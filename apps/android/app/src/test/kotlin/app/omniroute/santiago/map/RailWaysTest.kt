@@ -8,8 +8,6 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.terrain.TerrainVehicles
-import app.omniroute.santiago.terrain.told
 import app.omniroute.santiago.tracking.Fix
 import app.omniroute.santiago.tracking.Geo
 import app.omniroute.santiago.tracking.LL
@@ -152,22 +150,6 @@ class RailWaysTest {
 
     private fun apart(a: Coord, b: Coord) =
         hypot(a.lat - b.lat, (a.lon - b.lon) * cos(Math.toRadians(a.lat))) * METRES_PER_DEG
-
-    @Test
-    fun theTerrainHasThemOnTheSameTracks() {
-        val none = OwnVehicle({ 0.0 }, { 0.0 }, { 0L }, RailWays())
-        fun beside(rails: RailWays): Int =
-            rides
-                .flatMap { ride ->
-                    val terrain = TerrainVehicles(none, 200, rails = rails) { null }.told(listOf(ride))
-                    terrain.step(FleetView(null, 16.0, 1_000L, 130.0))
-                    val ends = terrain.bodies.single().ends
-                    List(ends.size / 2) { coord(ends[2 * it], ends[2 * it + 1]) }
-                }
-                .beside()
-        assertTrue(beside(RailWays()) > rides.size)
-        assertEquals(0, beside(surveyed()))
-    }
 
     @Test
     fun whatIsNotOnRailsOrHasNoWayStaysAsItWasSent() {

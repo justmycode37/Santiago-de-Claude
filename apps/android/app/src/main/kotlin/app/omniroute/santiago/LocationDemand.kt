@@ -7,7 +7,7 @@ import kante.v1.Coord
 
 internal enum class PositionMode {
     OFF,
-    /** Dot is off-screen or covered by a full sheet/terrain and no active feature needs 1 s fixes. */
+    /** Dot is off-screen or covered by a full sheet and no active feature needs 1 s fixes. */
     BACKGROUND_DOT,
     /** Dot is visible (or acquiring first fix): 1 s HIGH_ACCURACY moving, 5 s HIGH_ACCURACY standing still. */
     HIGH_ACCURACY_AUTO,
@@ -31,7 +31,6 @@ internal fun positionSubscription(
     hasFix: Boolean = false,
     fixPoint: Coord? = null,
     bounds: BBox? = null,
-    terrainOpen: Boolean = false,
     sheetCoversMap: Boolean = false,
     faceForward: Boolean = false,
     cameraHasSensor: Boolean = true,
@@ -53,7 +52,7 @@ internal fun positionSubscription(
                 hasFix = hasFix,
                 settled = hasFix,
                 offscreen = bounds != null && fixPoint != null && !bounds.contains(fixPoint),
-                covered = sheetCoversMap || terrainOpen,
+                covered = sheetCoversMap,
                 cameraSensor = cameraHasSensor,
                 needs = if (inVehicle) listOf("vehicle") else emptyList(),
             ),

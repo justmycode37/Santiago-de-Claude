@@ -2,7 +2,7 @@
 
 One engine in Rust draws the map of all three apps: [`engine/rust/crates/map`](../engine/rust/crates/map/src/lib.rs). It owns every pixel. A platform gives it a surface, fingers, files and the time, and draws nothing of the map itself.
 
-**State.** The engine draws the ground, its land, its aerial pictures and its names in all three apps, and moves the map. It also draws all that stands on the land: houses, trees, landmarks, cableways, bridges, stations and vehicles. The web and the iPhone have nothing else: one surface, which they hand to the engine, and no MapLibre. On Android a part of the 3D is still its own ([what is left](#what-is-left)), and the engine's pictures are laid into MapLibre's frame for it ([why](#in-maplibres-frame)).
+**State.** The engine draws all of the map in all three apps, and moves it: the ground, its land, its aerial pictures, its names, and all that stands on the land: houses, trees, landmarks, cableways, bridges, stations and vehicles. Each app has one surface, which it hands to the engine, and nothing else on its map.
 
 ## Rules
 
@@ -60,16 +60,7 @@ With the channel `land` on, the tilted ground lies on the land's heights ([`land
 - The camera turns about the ground under its middle and follows it softly. Before a steep slope all of it goes up, so the eye is never inside the land.
 - `Eye` knows where a place is on the screen, on that land. Names and layers ask it, and what lies behind a hill is not written.
 
-The iPhone and the web have it on. Android leaves it off: MapLibre Native has no terrain there, so what is drawn between the engine's two surfaces lies at height 0, and on a slope it would sink into the land or float beside its place:
-
-| On Android | Drawn by | Before `land` can go on |
-| --- | --- | --- |
-| Blocks of houses (`fill-extrusion`), on from 14.3 as soon as the map is tilted | a style layer | extruded from the engine's heights: a style layer has nowhere to take a base from |
-| Detailed houses, stations and the pit of an open level (`CityLayer`) | OpenGL of our own | the land's height for each house (`Eye::height`; the host has no function for it yet), the camera's `elevation`, and a depth that is shared with the land |
-| Hiking routes (raster), trails, a station's plan, mouths of tunnels | style layers | drawn into the pictures of the cells, as the engine's own lines are |
-| Taps and spoken places (`MapNow.spot`) | `kante_now_spot`, which takes the land as flat | `kante_map_spot` |
-
-The map tilts from zoom 14 and houses are on by default, so there is no tilted view without any of them. Turning the land on and off with these layers would lift the ground by hundreds of metres whenever one of them comes or goes. Until they are in Rust, Android's relief is MapLibre's shading on the flat map, and heights are seen in its terrain viewer.
+All three apps have it on. Only the web's introduction leaves it off.
 
 ### What is left out
 
@@ -92,7 +83,7 @@ The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](
 
 ## The camera
 
-It is the engine's on every platform. A host says what it wants, and reads after each frame how the map lies (`Now`); it works out no zoom, no pitch and no curve. Where MapLibre still draws something (on Android), its camera is set to the engine's after each frame and never the other way.
+It is the engine's on every platform. A host says what it wants, and reads after each frame how the map lies (`Now`); it works out no zoom, no pitch and no curve.
 
 | | |
 | --- | --- |
@@ -205,34 +196,13 @@ What is asked for waits until the station is there. `hit("station.state", …)` 
 
 The files are `app:stations3d/<key>.js` and `<key>.solid.js`; for a key `rail-<number>` only `app:stations3d/layouts/<first five digits>.json`. [`crates/station`](../engine/rust/crates/station/src/architecture/viewer/mod.rs) makes the floors, the way as one walks it, the framing and the room for the signs; [`make.rs`](../engine/rust/crates/map/src/viewer/make.rs) does that on the threads for jobs, [`walk.rs`](../engine/rust/crates/map/src/viewer/walk.rs) decides what is looked at. Another way, light or height is made while the last one is still shown.
 
-### Two surfaces
+### What lies over what
 
-Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:
+From the lowest to the highest:
 
 1. the ground, and what layers draw with `frame.below = true`
-2. what the host draws
+2. what stands on it in 3D
 3. the names, then what layers draw with `frame.below = false`
-
-With one surface, 1 and 3 follow each other on it, and what the engine itself draws in 3D lies between them. So it is on the web and on the iPhone; Android has two as long as it draws something of its own there. A new platform needs one.
-
-`kante_map_ground_changed` says whether the last frame changed the lower one or only the signs. Only a host that lays both into a frame of its own needs it.
-
-### In MapLibre's frame
-
-On Android MapLibre's own pictures lie between the engine's: relief and floors over the ground, the journey's lines over these. So the engine draws both surfaces off the screen (`SurfaceTexture`), and [`EnginePictures.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/EnginePictures.kt) lays them with custom layers of MapLibre's style. From the lowest:
-
-| Style layer | |
-| --- | --- |
-| `santiago-engine-ground` | the engine's lower surface |
-| MapLibre's own | relief, the floors of a station, blocks, hiking routes, mouths of tunnels |
-| `santiago-engine-route` | the lower surface once more, only along the open lines of the journey, so that none of those hides it |
-| `santiago-city` | the buildings, see-through over these lines; then the signs on a station's floors |
-| `santiago-still-map` | nothing: here the still map is copied ([why](android-performance.md#the-map-at-rest)) |
-| `santiago-engine-signs` | the engine's upper surface |
-
-- **One picture at a time.** The engine draws the next one when the last was `taken`, so none is dropped and it never runs ahead of MapLibre.
-- **Ground and camera change together.** A picture with another ground is let in between two frames of MapLibre's, after its camera was set to the engine's. Otherwise buildings would swim over the ground. One with other signs alone goes into any frame.
-- **The order is the style's.** A new layer that lies on the ground goes under `santiago-engine-route`, one that stands on it between that and `santiago-still-map`. Nothing goes over the signs, so nothing but the still copy needs them in this frame: a surface of their own over MapLibre's would do.
 
 ### The traveller's layer
 
@@ -307,7 +277,6 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 
 A new platform needs a `VehicleSource` of its own (the shared rules say where each car is), these two channels, and what it says to a screen reader.
 
-**Not here yet:** the bodies in Android's terrain viewer, which draws them and their badges itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space).
 
 ## Houses
 
@@ -353,7 +322,7 @@ They stand on the tilted map with the houses, whenever `scenery` says `houses`. 
 | | Host | How it draws |
 | --- | --- | --- |
 | Web | [`map-engine.ts`](../apps/web/src/map-engine/map-engine.ts), [`tiles-worker.ts`](../apps/web/src/map-engine/tiles-worker.ts) | On the page's thread; two workers build the tiles |
-| Android | [`MapEngineView.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapEngineView.kt) | On a thread of its own, [into MapLibre's frame](#in-maplibres-frame); two threads of the engine build the tiles |
+| Android | [`MapEngineView.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapEngineView.kt) | On a thread of its own (`map`), which has the surface, the clock and the engine to itself; two threads of the engine build the tiles |
 | iOS | [`MapEngineView.swift`](../apps/ios/Santiago/Map/MapEngineView.swift) | On the main thread, through [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) like Android; two threads of the engine build the tiles |
 
 Every host does the same: it calls `frame` when it was asked to, fetches what the engine asks for ([Offline](#offline)), and hands over fingers and answers. The phones have the engine in the one Rust library they link (`kante-client`).
@@ -372,13 +341,12 @@ The engine asks for files by address, and a host answers from the phone where it
 | Web | [`sw.ts`](../apps/web/src/sw/sw.ts), the service worker | Cache Storage, a cache for each shelf |
 | iOS | [`MapFiles.swift`](../apps/ios/Santiago/Map/Model/MapFiles.swift) | `Application Support/MapFiles`, in no backup, not to be read while the phone is locked |
 
-- **One door.** All that loads the map's files goes through the store: the engine, on Android MapLibre's layers too. What is there is not loaded again, and what two ask for at once is loaded once.
+- **One door.** All that loads the map's files goes through the store. What is there is not loaded again, and what two ask for at once is loaded once.
 - **There is there.** A file is the answer however old it is. After a week (fonts and signs: a month) it is asked for again behind it, with `If-Modified-Since`. "There is no such tile" is kept too: a tile is built once all of its files have an answer.
 - **Shelves.** What was loaded while the app may know the position tells where somebody was, so it lies on shelves of its own: `place` and `located`. Without the permission both go as a whole: they are renamed at once and then deleted, at the next start if the app ended before. What is on its way at that moment is shown and not kept. `common`, `seen` and `journey` stay.
 - **Ahead of time**, by itself: the map round the traveller (`place`, not on a ride), and along the journey that is followed (`journey`). Each platform has a small `MapKeep` that hands over fixes and ways and does what it is told: [iOS](../apps/ios/Santiago/Map/MapKeep.swift), [Android](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/MapKeep.kt), [web](../apps/web/src/app/map-keep.ts). One file after the other, after what is seen, and nothing in Low Data Mode, with Data Saver or without a network.
 - **What is wanted, what failed, when it is tried again and what is given up** is decided in Rust too (`Ahead`, `Step`). The host keeps `ahead` as it is from one question to the next. A `Step` says which loads to cancel and which to begin after how many seconds; the host says how each one `ended`, when a network may be used again (`online`), and when the place is to be forgotten (`forget`). So other ways of the same journey are loaded, a failure is tried again by itself (after 30 s, then twice as long each time, at most an hour), and a journey that is not followed any more is given up. A file that fails does not stop the others; `policy` names the answers that count as failures and how many are enough.
 - **The last place.** Without the permission no start opens the map where they were: the saved place goes too, and with it its tiles are not asked for again as what is seen. Android: `Planner.forgetLocation`. Web: [`place-kept.ts`](../apps/web/src/place-kept.ts), which asks the browser before anything reads the place, for a permission that was taken back while the page was closed.
-- **What others made of the tiles** goes with them: buildings and terrain on Android (`terrain-tiles`).
 - **Room.** 300 MB, the oldest first. What a place or a journey needs is not trimmed.
 
 The web differs where a browser does:
@@ -426,7 +394,4 @@ cargo run -p kante-map --example picture -- ../../apps/ios/Santiago/Resources/Da
 
 ## What is left
 
-MapLibre is still in the Android app for its custom layers: it has the surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own. The style of its layers is [`map-overlays.json`](../shared/map-overlays.json).
-
-1. As [here](map-3d-plan.md): on Android the engine's 3D in place of the renderers that draw it today. With the last of them MapLibre goes.
-2. All on real phones, Android with Vulkan and with OpenGL ES.
+It is to be seen on real phones, Android with Vulkan and with OpenGL ES.

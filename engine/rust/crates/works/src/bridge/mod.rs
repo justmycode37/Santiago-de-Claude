@@ -136,7 +136,7 @@ impl<'a> Base<'a> {
     /// - `chains`: at its first and its last end
     fn settled(&self, given: Line, goes_on: [bool; 2], stays: bool, chains: [Option<chains::Chain>; 2]) -> Rest {
         let mut out = Rest::new(given);
-        if out.line.len() < 2 {
+        if out.line.points.len() < 2 {
             return out;
         }
         let whole = out.line.length();

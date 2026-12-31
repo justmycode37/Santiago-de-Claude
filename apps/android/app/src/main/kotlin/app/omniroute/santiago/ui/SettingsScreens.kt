@@ -822,7 +822,7 @@ internal fun SettingsScreen(
                                         iconPath = WebIcons.Terrain,
                                         iconColor = colors.sun,
                                         glyphStyle = SettingsGlyphStyle.Tinted,
-                                        onClick = { model.openTerrain() },
+                                        onClick = { model.tiltMap() },
                                     )
                                 }
                             }
@@ -869,7 +869,7 @@ internal fun SettingsScreen(
                                         iconPath = WebIcons.MapPin,
                                         iconColor = colors.barSecondary,
                                         glyphStyle = SettingsGlyphStyle.Tinted,
-                                        detail = "© swisstopo · © OpenStreetMap · MapLibre",
+                                        detail = "© swisstopo · © OpenStreetMap",
                                         onClick = {
                                             model.send(Effect.Browse("https://www.openstreetmap.org/copyright"))
                                         },

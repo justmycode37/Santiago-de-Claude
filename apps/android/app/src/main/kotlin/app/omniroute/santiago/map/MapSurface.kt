@@ -5,57 +5,34 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PointF
-import android.graphics.RectF
 import android.net.ConnectivityManager
-import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.map.levels.LevelLayer
-import app.omniroute.santiago.rendering.MapReplay
 import kante.v1.BBox
 import kante.v1.Coord
-import kante.v1.Place
-import kante.v1.PlaceKind
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.maplibre.android.MapLibre
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapLibreMapOptions
-import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
-import org.maplibre.android.module.http.HttpRequestUtil
-import org.maplibre.android.offline.OfflineManager
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.FillExtrusionLayer
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.android.style.sources.VectorSource
-import org.maplibre.geojson.MultiPoint
-import org.maplibre.geojson.MultiPolygon
-import org.maplibre.geojson.Point
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Returning to the empty main map from a route auto-fit (via Planner's saved viewport restore) arrives on the same
@@ -78,16 +55,18 @@ internal fun shouldUseHomeTopInsetOnRouteReturn(
         emptyMainMap &&
         !vehicleActive
 
-/** One View and lifecycle per composition. Theme changes replace the style, never the MapView. */
+/**
+ * The map of the app: a surface that the engine draws on, and what Android alone has for it. That is the app's
+ * lifecycle, fingers, a screen reader, the display's rate, and the camera the planner asks for.
+ */
 internal class MapSurface(
     context: Context,
     snapshot: Bundle,
     private var frame: MapFrame,
-    private val hills: HillSnapshot = HillSnapshot(),
 ) : FrameLayout(context), DefaultLifecycleObserver, ComponentCallbacks2 {
     private val dp = resources.displayMetrics.density
     private val lowMemoryDevice = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
-    private var allowDem = false
+    private var savesData = false
     private val camera = CameraState(snapshot)
     private var homeTopWidth = 0
     private var homeTopHeight = 0
@@ -100,8 +79,6 @@ internal class MapSurface(
     private var started = false
     private var resumed = false
     private var released = false
-    private val mapView: MapView
-    private val initial = camera.initial(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
     private var rotates = frame.rotateGestures
     private val readiness = MapReadiness { says ->
         when (says) {
@@ -111,16 +88,16 @@ internal class MapSurface(
         }
     }
     private val late = Runnable { if (!released) readiness.late() }
-    /** The map as the overlay shows it, too. What is asked of the camera is asked of this. */
+    /** The map as it was drawn last. What is asked of the camera is asked of this. */
     private var seen: MapNow? = null
     internal val engine =
         MapEngineView(
             context,
             frame.theme.styleName,
-            initial.engineLook(),
+            camera.look,
             object : MapEngineEvents {
                 override fun onLook(now: MapNow) {
-                    if (!released) moveOverlays(now)
+                    if (!released) look(now)
                 }
 
                 override fun onMotion(moving: Boolean) {
@@ -141,76 +118,52 @@ internal class MapSurface(
                 override fun onState(state: MapState, error: String?) {
                     if (released) return
                     error?.let { Log.w("map", "the engine cannot draw: $it") }
+                    if (state >= MapState.DRAWS && state <= MapState.HELD_UP) surface.background = null
                     readiness.engine(state)
                     removeCallbacks(late)
                     if (state == MapState.HELD_UP) postDelayed(late, PATIENCE_MS)
                 }
             },
-            onPicture = ::showPicture,
         )
-    /** The one place the engine is seen: in the frame of [mapView]. */
-    private val pictures =
-        EnginePictures(dp) { if (!released) frame.onFailure(frame.error) }.also { it.engine = engine }
+    /** The one place the engine is seen. */
+    private val surface = SurfaceView(context)
 
-    /** The engine has drawn: MapLibre's camera is where it looks from ([moveOverlays]). */
-    private fun showPicture(ground: Boolean) {
-        if (released) return
-        if (!ground) {
-            pictures.turn.offer(ground = false)
-            replay.signsChanged()
-            return
+    private val onSurface =
+        object : SurfaceHolder.Callback2 {
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (!released) engine.show(holder.surface, width, height)
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                if (!released) engine.hide()
+            }
+
+            override fun surfaceRedrawNeeded(holder: SurfaceHolder) = Unit
+
+            // (the window comes back with the map in it; a first map is not waited for)
+            override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawn: Runnable) =
+                if (released || seen == null) drawn.run() else engine.draw(drawn)
         }
-        // Events run between two frames, so no frame that began with the camera before gets this picture.
-        mapView.queueEvent { pictures.turn.offer(ground = true) }
-        map?.triggerRepaint()
-    }
 
-    private fun CameraPosition.engineLook(): MapEngineLook {
-        val center = requireNotNull(target)
-        return MapEngineLook(center.longitude, center.latitude, zoom, bearing, tilt)
-    }
-
-    /** The overlay shows what the engine shows. It never leads. */
-    private fun moveOverlays(now: MapNow) {
+    private fun look(now: MapNow) {
         val before = seen
         seen = now
-        val moved = before == null || before.look != now.look || !before.covered.contentEquals(now.covered)
-        if (moved) map?.let { mirror(it, now) }
         if (before == null) {
             // (what was asked for before the engine had a size)
             applyCamera()
             updateVehicleCamera()
             idle()
-        }
-        if (!moved) return
+        } else if (before.look == now.look && before.covered.contentEquals(now.covered)) return
         positionPopup()
-        updateOverlays()
-        levels.onCameraMove(now.pitch)
-        markers.onCameraMove()
-    }
-
-    private fun mirror(controller: MapLibreMap, now: MapNow) {
-        val look = now.look
-        val next =
-            CameraPosition.Builder()
-                .target(LatLng(look.lat, look.lon))
-                .zoom(look.zoom)
-                .bearing(look.bearing)
-                .tilt(look.pitch)
-                .padding(now.covered)
-                .build()
-        controller.moveCamera(CameraUpdateFactory.newCameraPosition(next))
+        markers.onCameraMove(now)
     }
 
     /** The camera begins to move, whoever moves it, or it has come to rest: once each, not for every frame between. */
     private fun cameraMoves(moving: Boolean) {
-        replay.moving = moving
         frameRate?.busy()
-        if (moving) {
-            mapIdle = false
-            tunnels?.cancel()
-            city?.onCameraMoves()
-        } else idle()
+        if (!moving) idle()
     }
 
     /** Vehicles or the Follow marker have a new picture. */
@@ -219,12 +172,9 @@ internal class MapSurface(
         frameRate?.stepped()
     }
 
-    private val allowMeshes = Build.VERSION.SDK_INT >= 29 && !lowMemoryDevice
-    private val city = if (allowMeshes) CityLayer(context) else null
-    private var buildingVersion = -1
-    private val frameRate: MapFrameRate?
+    private val frameRate = MapFrameRate.of(surface)
     private val markers =
-        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context, loads = true))
+        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context))
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
     private val reader =
         MarkReader(
@@ -233,135 +183,27 @@ internal class MapSurface(
             opens = { transit.opens(it, frame) },
             open = { transit.open(it, frame) },
         )
-    // Signs change over a map that stands still without MapLibre drawing it again.
-    private val replay = MapReplay().also { it.signs = pictures.signs }
-    private val stations =
-        if (allowMeshes) {
-            StationLayer(context, scope, ::onStations)
-        } else null
-    private var roofMask: MultiPoint? = null
-    private var appliedMask: MultiPoint? = null
-    private var appliedLevelCut: MultiPolygon? = null
-    private val levels =
-        LevelLayer(
-            context = context,
-            scope = scope,
-            allowMeshes = allowMeshes,
-            lowMemory = lowMemoryDevice,
-            onState = { state -> if (!released) frame.onLevels(state) },
-            onCutChanged = { if (!released) updateOverlays() },
-        )
-    private var stationProfiles = emptyList<StationProfile>()
-    private var raisedWalks = false
-    private val tunnels = if (lowMemoryDevice) null else TunnelLayer(scope, ::onTunnels)
-    private var roadPortals = emptyList<Coord>()
-    private var map: MapLibreMap? = null
-    private var style: Style? = null
-    private var mapIdle = false
-    private val readHill = Runnable {
-        val now = seen ?: return@Runnable
-        val loaded = style ?: return@Runnable
-        if (!mapIdle || released || !resumed || frame.covered || !hills.waiting) return@Runnable
-        // Query outside the idle callback, on the UI thread required by VectorSource.
-        try {
-            hills.ready(
-                now.zoom,
-                { p ->
-                    val at = now.spot(coord(p.lat, p.lon))
-                    at != null && at.x >= 0 && at.x < width && at.y >= 0 && at.y < height
-                },
-            ) {
-                loaded
-                    .getSourceAs<VectorSource>(HillSnapshot.BASE)
-                    ?.querySourceFeatures(arrayOf("transportation"), null)
-                    .orEmpty()
-            }
-        } catch (_: RuntimeException) {
-            // A style being replaced cannot supply the streets.
-            hills.clear()
-        }
-    }
-    private var shown: StyleKey? = null
-    private var requested: StyleKey? = null
-    private val look
-        get() = StyleKey.of(frame.theme, frame.dark)
-
-    private var loadingStyle: Job? = null
-    private var installing = false
-    private val recovery = StyleRecovery()
-    private var buildingsVisible = false
-    private var hikingVisible = false
-    private var reliefVisible = false
+    private val levels = Levels(engine::update) { state -> if (!released) frame.onLevels(state) }
+    private val told = HashMap<String, String>()
     private val shapeKeys = mutableMapOf<String, Any>()
     private val shapeJobs = mutableMapOf<String, Job>()
     private val shapes = mutableMapOf<String, Shapes>()
+    private var hiking = false
     private var lastViewport: Pair<BBox, Double>? = null
-    private val tapMiss = MapTapMiss()
     private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val overlayLayers = arrayOf("level-sign-platform-bg", "level-sign-platform-solo-bg", "level-sign-island-bg")
 
     init {
-        MapLibre.getInstance(context.applicationContext)
-        // The layers over the map read the engine's own tiles: loaded and kept once, and forgotten with them.
-        HttpRequestUtil.setOkHttpClient(MapFiles.of(context).client)
-        OfflineManager.getInstance(context).setMaximumAmbientCacheSize(0, null)
-        val opts =
-            MapLibreMapOptions.createFromAttributes(context)
-                .camera(initial)
-                .minZoomPreference(6.0)
-                .maxZoomPreference(20.0)
-                .maxPitchPreference(60.0)
-                .doubleTapGesturesEnabled(false)
-                .rotateGesturesEnabled(false)
-                .scrollGesturesEnabled(false)
-                .tiltGesturesEnabled(false)
-                .zoomGesturesEnabled(false)
-                .quickZoomGesturesEnabled(false)
-                .compassEnabled(false)
-                .logoEnabled(false)
-                .attributionEnabled(false)
-                .foregroundLoadColor(emptyColor())
-        mapView = MapView(context, opts)
-        pictures.background = emptyColor()
-        val edges = (initial.padding ?: DoubleArray(4)).joinToString(",") { (it / dp).toString() }
-        engine.update("viewport", "[[$edges],$rotates]")
-        if (initial.tilt > FLAT) engine.tilt(true)
-        frameRate = MapFrameRate.of(mapView.renderView)
-        addView(mapView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        city?.let { layer ->
-            layer.onExtrusionsChanged = { if (!released) updateOverlays() }
-            layer.onUnsupported = {
-                buildingVersion = -1
-                if (!released) updateOverlays()
-            }
-            layer.onLevelsChanged = { if (!released) levels.drawingChanged() }
-            layer.attach(mapView)
-        }
-        stations?.scene = city
-        levels.city = city
-        levels.markers = markers
-        addView(reader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(markers, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        mapView.onCreate(null)
-        mapView.addOnDidFailLoadingMapListener {
-            if (installing && !released) {
-                val failed = requested
-                installing = false
-                requested = null
-                post {
-                    if (requested == null && !released && started) {
-                        if (failed == look) retryStyle() else applyTheme()
-                    }
-                }
-            }
-        }
-        mapView.addOnTileActionListener(hills::tile)
-        mapView.addOnDidBecomeIdleListener {
-            refreshTunnels()
-            mapIdle = true
-            if (hills.waiting) post(readHill)
-        }
-        mapView.getMapAsync { if (!released) connect(it) }
+        val edges = camera.edges(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        engine.update("viewport", "[[${edges.joinToString(",") { (it / dp).toString() }}],$rotates]")
+        engine.update("land", "true")
+        if (camera.look.pitch > FLAT) engine.tilt(true)
+        surface.holder.addCallback(onSurface)
+        surface.setBackgroundColor(emptyColor())
+        engine.watch(Levels.STATE) { if (!released) levels.told(it) }
+        for (view in listOf(surface, reader, markers)) addView(
+            view,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
+        )
         context.applicationContext.registerComponentCallbacks(this)
     }
 
@@ -369,16 +211,14 @@ internal class MapSurface(
 
     fun bind(next: Lifecycle, data: MapFrame, mapLabel: String) {
         if (released) return
-        // MapLibre exposes its own accessibility node. Label it in the chosen app language.
-        if (mapView.contentDescription != mapLabel) mapView.contentDescription = mapLabel
+        if (surface.contentDescription != mapLabel) surface.contentDescription = mapLabel
         val returning = data.foreground && !frame.foreground
         val changedTarget = frame.overlay?.session != data.overlay?.session || frame.overlay?.key != data.overlay?.key
         if (frame.route.journey !== data.route.journey && data.explorer?.selection?.boundToJourney == true) {
             post { if (!released) frame.explorer?.refreshRide(frame.route.journey) }
         }
         frame = data
-        pictures.background = emptyColor()
-        hills.follow(data.follow?.takeIf { data.foreground && !data.covered })
+        if (surface.background != null) surface.setBackgroundColor(emptyColor())
         if (lifecycle !== next) {
             lifecycle?.removeObserver(this)
             stopMap()
@@ -391,8 +231,7 @@ internal class MapSurface(
         }
         if (released) return
         if (!data.foreground) {
-            // Opaque full-screen panels cover the map. Keep its style,
-            // camera and icon atlas, but stop drawing vehicles and requesting new tiles.
+            // Opaque full-screen panels cover the map. Keep it, but draw nothing and ask for nothing new.
             if (started) stopMap()
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             return
@@ -406,21 +245,15 @@ internal class MapSurface(
             rotates = data.rotateGestures
             engine.update("viewport", "[null,$rotates]")
         }
-        transit.bind(data, levels.openStations)
+        transit.bind(data)
         avoidControls()
         markers.bind(data)
-        city?.bind(data.buildings, saver = !allowDem || data.overlay?.focus != null)
-        val controller = map
-        if (stations?.bind(data) == true && controller != null && started) {
-            lastViewport?.let { stations.refresh(it.first, controller.cameraPosition) }
-        }
-        levels.onFollowUpdate(data.follow, hiddenLevelPlatformRefs(data))
-        applyTheme()
+        levels.follow(data.follow)
+        engine.show(data.theme.styleName)
         refreshGeometry(data)
-        updateOverlays()
+        tellScenery()
         applyCamera()
         updateVehicleCamera(changedTarget)
-        if (mapIdle && hills.waiting) post(readHill)
         reader.changesSoon()
     }
 
@@ -429,241 +262,31 @@ internal class MapSurface(
         markers.updateHeading(heading)
     }
 
-    private fun connect(controller: MapLibreMap) {
-        map = controller
-        markers.map = controller
-        replay.repaintMap = controller::triggerRepaint
-        replay.queue = mapView::queueEvent
-        city?.map = controller
-        stations?.map = controller
-        seen?.let { mirror(controller, it) }
-        controller.addOnMapClickListener { point ->
-            if (!released) {
-                if (levels.isExpanded) {
-                    levels.closeExpanded()
-                    return@addOnMapClickListener true
-                }
-                val at = seen?.spot(point.coord())
-                val missed =
-                    at != null &&
-                        tapMiss.consume(
-                            at.x,
-                            at.y,
-                            SystemClock.uptimeMillis(),
-                            tapSlop,
-                            ViewConfiguration.getDoubleTapTimeout(),
-                        )
-                if (missed || at == null || !selectFeature(controller, at)) frame.onTap(point.coord())
-            }
-            true
-        }
-        controller.addOnMapLongClickListener { point ->
-            if (!released) {
-                frame.onLongPress(point.coord())
-                positionPopup()
-            }
-            true
-        }
-        applyTheme()
-        applyCamera()
-        updateVehicleCamera()
+    /** What stands on the land. */
+    private fun tellScenery() {
+        val much = if (lowMemoryDevice) LITTLE else 1.0
+        // (riding along, all of it flies past)
+        val lean = savesData || lowMemoryDevice || frame.overlay?.focus != null
+        fun what(name: String, isThere: Boolean) = JSONObject().put(name, isThere).put("much", much).put("lean", lean)
+        send("scenery", what("houses", frame.buildings))
+        send("stations", what("stations", frame.stations3d))
     }
 
-    private fun applyTheme() {
-        val controller = map ?: return
-        val key = look
-        val theme = key.theme
-        if (!started || released || installing || requested == key) return
-        loadingStyle?.cancel()
-        if (shown == key) {
-            requested = null
-            if (recovery.loaded()) readiness.overlay(true)
-            return
-        }
-        requested = key
-        engine.show(theme.styleName)
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    val json = MapStyles.load(context.applicationContext, key, recovery.retrying)
-                    if (released || !started || key != look) {
-                        requested = null
-                        return@launch
-                    }
-                    mapIdle = false
-                    hills.clear()
-                    hills.follow(frame.follow?.takeIf { frame.foreground && !frame.covered })
-                    style = null
-                    shown = null
-                    levels.styleLoaded(null)
-                    replay.forget()
-                    tunnels?.clear()
-                    installing = true
-                    buildingsVisible = false
-                    buildingVersion = -1
-                    appliedMask = null
-                    appliedLevelCut = null
-                    hikingVisible = false
-                    reliefVisible = false
-                    controller.setStyle(Style.Builder().fromJson(json)) { loaded ->
-                        if (released) return@setStyle
-                        installing = false
-                        style = loaded
-                        shown = key
-                        requested = null
-                        loaded.addImage("santiago-road-portal", roadPortalIcon(theme == BaseMap.NIGHT))
-                        for ((name, data) in shapes) updateSource(name, data.json)
-                        // The ground under all of it, and the journey where the city looks for it.
-                        pictures.install(loaded)
-                        city?.styleLoaded(loaded, theme)
-                        levels.styleLoaded(loaded)
-                        markers.styleChanged()
-                        replay.forget()
-                        replay.layer()?.let(loaded::addLayer)
-                        // Names, stops, pins and vehicles stand over everything that is built on the ground.
-                        pictures.installSigns(loaded)
-                        updateOverlays()
-                        if (recovery.loaded()) readiness.overlay(true)
-                        idle()
-                        // The SDK clears its single style callback after this call returns.
-                        // Post a newer request so it cannot lose its callback to an older style.
-                        if (key != look) post { applyTheme() }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    installing = false
-                    requested = null
-                    retryStyle()
-                }
-            }
-        loadingStyle = job
-        job.start()
-    }
-
-    private fun retryStyle() {
-        if (!started || released) return
-        if (!recovery.retrying) {
-            readiness.overlay(false)
-            frame.onFailure(frame.error)
-        }
-        requested = look
-        val backoff = recovery.failed()
-        loadingStyle = scope.launch {
-            delay(backoff)
-            requested = null
-            applyTheme()
-        }
-    }
-
-    private fun onStations(meshes: List<StationMesh>) {
-        if (released) return
-        city?.setStations(meshes)
-        // Only remove extrusions containing an actual roof sample. A station's rectangular
-        // extent would hide nearby blocks as well. Limit the geographic expression per tile.
-        val samples =
-            meshes
-                .asSequence()
-                .flatMap { station ->
-                    station.roofSamples.asSequence().take(12).map { p ->
-                        Point.fromLngLat(station.frame.longitude(p.x), station.frame.latitude(p.y))
-                    }
-                }
-                .take(24)
-                .toList()
-        roofMask = if (samples.isEmpty()) null else MultiPoint.fromLngLats(samples)
-        val profiles = meshes.mapNotNull { it.profile }
-        if (stationProfiles != profiles) {
-            stationProfiles = profiles
-            refreshRoute()
-        }
-        frame.onStationCredits(meshes.flatMap { it.credits }.distinct())
-        updateOverlays()
-    }
-
-    private fun updateOverlays() {
-        transit.stops(frame, levels.openStations)
-        transit.cover(levels.covered(), LevelLayer.COVER_M)
-        val loaded = style ?: return
-        if (hikingVisible != frame.hiking) {
-            hikingVisible = frame.hiking
-            loaded
-                .getLayer(HIKING)
-                ?.setProperties(
-                    PropertyFactory.visibility(if (hikingVisible) Property.VISIBLE else Property.NONE),
-                )
-        }
-        val position = seen ?: return
-        val tilt = position.pitch
-        val raised = frame.stations3d && !lowMemoryDevice && tilt > 5 && position.zoom >= 14.3
-        if (raisedWalks != raised) {
-            raisedWalks = raised
-            refreshRoute()
-        }
-        val shade = frame.relief && !frame.satellite && allowDem && tilt > 1.0
-        if (shade != reliefVisible) {
-            reliefVisible = shade
-            loaded
-                .getLayer(RELIEF)
-                ?.setProperties(
-                    PropertyFactory.visibility(if (shade) Property.VISIBLE else Property.NONE),
-                )
-        }
-        val show = frame.buildings && tilt > 1.0
-        val mask = if (raised) roofMask else null
-        val levelCut = levels.buildingCutMask()
-        val version = city?.extrusionVersion ?: 0
-        if (show && (mask !== appliedMask || levelCut != appliedLevelCut || version != buildingVersion)) {
-            val parts = ArrayList<Expression>(3)
-            parts.add(Expression.has("render_height"))
-            if (mask != null) parts.add(Expression.gt(Expression.distance(mask), 0.1))
-            if (levelCut != null) parts.add(Expression.gt(Expression.distance(levelCut), 0.1))
-            val filter = if (parts.size == 1) parts[0] else Expression.all(*parts.toTypedArray())
-            loaded.getLayerAs<FillExtrusionLayer>(BUILDINGS)?.setFilter(city?.extrusionFilter(filter) ?: filter)
-            appliedMask = mask
-            appliedLevelCut = levelCut
-            buildingVersion = version
-        }
-        if (show == buildingsVisible) return
-        buildingsVisible = show
-        replay.forget()
-        loaded
-            .getLayer(BUILDINGS)
-            ?.setProperties(
-                PropertyFactory.visibility(if (show) Property.VISIBLE else Property.NONE),
-            )
-    }
-
-    private fun refreshTunnels() {
-        if (released || !started || !resumed || width <= 0 || height <= 0 || tunnels == null) return
-        val controller = map ?: return
-        val loaded = style ?: return
-        val position = seen ?: return
-        val view = RectF(0f, 0f, width.toFloat(), height.toFloat())
-        tunnels.update(position.box, position.zoom) { layer, filter ->
-            // (a layer that is not there would turn into a query for *all* features, which is expensive in a city)
-            if (loaded.getLayer(layer) == null) emptyList() else controller.queryRenderedFeatures(view, filter, layer)
-        }
-    }
-
-    private fun onTunnels(mouths: List<Coord>) {
-        if (released || mouths == roadPortals) return
-        roadPortals = mouths
-        updateSource(ROAD_PORTALS, roadPortalShapes(mouths))
-    }
-
-    private fun refreshRoute() {
-        var route = frame.route
-        if (raisedWalks && stationProfiles.isNotEmpty() && route.trip == null && route.journey != null) {
-            route = route.copy(profiles = stationProfiles)
-        }
-        shape(ROUTE, route, route.journey == null && route.trip == null) { routeShapes(route) }
+    private fun send(channel: String, what: JSONObject) {
+        val message = what.toString()
+        if (told.put(channel, message) != message) engine.update(channel, message)
     }
 
     private fun refreshGeometry(data: MapFrame) {
-        refreshRoute()
+        val route = data.route
+        shape(ROUTE, route, route.journey == null && route.trip == null) { routeShapes(route) }
         val trails = data.trails
-        shape(TRAILS, trails, trails.isEmpty()) { trailShapes(trails) }
+        val dark = data.theme == BaseMap.NIGHT
+        shape(TRAILS, trails to dark, trails.isEmpty()) { trailShapes(trails, dark) }
+        if (data.hiking != hiking) {
+            hiking = data.hiking
+            engine.update("overlay", if (hiking) HIKING_OVERLAY else "null")
+        }
     }
 
     private fun shape(name: String, key: Any, empty: Boolean, build: suspend () -> Shapes) {
@@ -672,38 +295,15 @@ internal class MapSurface(
         shapeJobs.remove(name)?.cancel()
         if (empty) {
             shapes.remove(name)
-            updateSource(name, EMPTY_FEATURES)
-            if (name == ROUTE) stations?.setWalks(emptyList())
+            engine.update(name, if (name == ROUTE) """{"route":[]}""" else "[]")
             return
         }
         shapeJobs[name] = scope.launch {
             val data = withContext(Dispatchers.Default) { build() }
             val old = shapes.put(name, data)
             shapeJobs.remove(name)
-            if (old?.json != data.json) updateSource(name, data.json)
-            if (name == ROUTE) stations?.setWalks(data.walks)
+            if (old?.json != data.json) engine.update(name, data.json)
             applyCamera()
-        }
-    }
-
-    private fun updateSource(name: String, data: String) {
-        if (name == ROUTE) {
-            engine.update("transit.route", if (data == EMPTY_FEATURES) """{"route":[]}""" else data)
-            refreshRouteLines()
-            return
-        }
-        if (name == TRAILS) city?.setLines(name, data.takeUnless { it == EMPTY_FEATURES })
-        style?.getSourceAs<GeoJsonSource>(name)?.setGeoJson(data)
-    }
-
-    /** The engine has another journey: what stands on the ground lets the open stretches of it be seen. */
-    private fun refreshRouteLines() {
-        engine.read("transit.lines") { json ->
-            if (released) return@read
-            val open = OpenRoute.parse(json)
-            city?.setRoute(open.lines)
-            pictures.route(open.lines, open.width)
-            map?.triggerRepaint()
         }
     }
 
@@ -860,26 +460,13 @@ internal class MapSurface(
     }
 
     private fun idle() {
-        val controller = map ?: return
         val now = seen ?: return
         if (released || !started || width <= 0 || height <= 0) return
         positionPopup(dismissOutside = true)
         camera.save(now.look, now.covered)
         val box = now.box
         val centre = now.centre
-        val markerBounds = if (markers.width == mapView.width && markers.height == mapView.height) box else null
-        markers.onCameraIdle(controller, markerBounds)
-        updateOverlays()
-        city?.onCameraIdle()
-        stations?.refresh(box, controller.cameraPosition)
-        levels.onCameraIdle(
-            center = centre,
-            zoom = now.zoom,
-            tilt = now.pitch,
-            language = frame.language,
-            follow = frame.follow,
-            hiddenPlatformRefs = hiddenLevelPlatformRefs(frame),
-        )
+        markers.onCameraIdle(now)
         if (lastViewport?.first != box || lastViewport?.second != now.zoom) {
             lastViewport = box to now.zoom
             frame.onViewport(box, now.zoom)
@@ -893,6 +480,21 @@ internal class MapSurface(
         return seen?.place(x, y)
     }
 
+    suspend fun hill(points: JSONArray, bounds: JSONArray): JSONObject? {
+        engine.update("hill", JSONObject().put("points", points).put("bounds", bounds).toString())
+        try {
+            while (true) {
+                val told = suspendCancellableCoroutine {
+                    engine.read("hill") { said -> if (it.isActive) it.resume(said) }
+                }
+                if (told != null) return JSONObject(told)
+                delay(HILL_MS)
+            }
+        } finally {
+            engine.update("hill", "null")
+        }
+    }
+
     fun panBy(dx: Float, dy: Float) {
         if (released || !started || !dx.isFinite() || !dy.isFinite()) return
         keepManualView()
@@ -904,22 +506,11 @@ internal class MapSurface(
     }
 
     fun toggleLevelsExpanded() {
-        if (!released) levels.toggleExpanded()
+        if (!released) levels.expand(!levels.isExpanded)
     }
 
     fun closeLevelsExpanded() {
-        if (!released) levels.closeExpanded()
-    }
-
-    private fun hiddenLevelPlatformRefs(data: MapFrame): Set<String> {
-        val journey = data.route.journey ?: return emptySet()
-        val out = HashSet<String>()
-        for (leg in journey.legsList) {
-            if (!leg.hasRide()) continue
-            val ref = leg.ride.from.quay.label.trim()
-            if (ref.isNotEmpty()) out.add(ref)
-        }
-        return out
+        if (!released) levels.expand(false)
     }
 
     private fun positionPopup(dismissOutside: Boolean = false) {
@@ -934,13 +525,13 @@ internal class MapSurface(
 
     private fun avoidControls() = transit.avoid(frame, width, height, dp, layoutDirection == LAYOUT_DIRECTION_RTL)
 
-    private fun selectFeature(controller: MapLibreMap, at: PointF): Boolean =
+    private fun selectFeature(at: PointF): Boolean =
         transit
             .tap(
                 at,
                 frame,
                 vehicle = { exact -> markers.select(at, exact) },
-                sign = { selectSign(controller, at) },
+                sign = { selectSign(at) },
                 zoom = {
                     keepManualView()
                     frame.onGesture()
@@ -949,54 +540,49 @@ internal class MapSurface(
             )
             .also { if (it) positionPopup() }
 
-    /** Only signs of the currently open station floor are provided by the floor renderer. */
-    private fun selectSign(controller: MapLibreMap, at: PointF): Boolean {
-        val sign =
-            controller.queryRenderedFeatures(at, *overlayLayers).firstOrNull { it.hasProperty("stationId") }
-                ?: return false
-        val point = sign.geometry() as? Point ?: return false
-        val place =
-            Place.newBuilder()
-                .setKind(PlaceKind.PLACE_KIND_STATION)
-                .setId(sign.getStringProperty("stationId"))
-                .setName(sign.getStringProperty("name").orEmpty())
-                .setPos(coord(point.latitude(), point.longitude()))
-                .build()
-        frame.onPlatform(place, sign.getStringProperty("ref").orEmpty())
+    private fun selectSign(at: PointF): Boolean {
+        val point = seen?.place(at.x, at.y) ?: return false
+        val (station, ref) = picked(Levels.SIGNS, at.x, at.y)?.let { levels.platform(it, point) } ?: return false
+        frame.onPlatform(station, ref)
         return true
     }
 
-    // MapLibre confirms a single tap after the double-tap timeout (~300 ms). A visible
-    // feature is already an unambiguous target on finger-up. Leave background taps
-    // to MapLibre so a double tap on the map tilts it without also dropping a pin.
-    private var handledFeature = false
-    private val tiltDetector =
+    /**
+     * A mark is opened as soon as the finger is up. Beside them one waits whether it comes down again: the engine tilts
+     * the map then, and no pin is to be dropped.
+     */
+    private val taps =
         GestureDetector(
-                context,
-                object : GestureDetector.SimpleOnGestureListener() {
-                    var x = 0f
-                    var y = 0f
-                    var drag = false
-                    val slop = ViewConfiguration.get(context).scaledTouchSlop
+            context,
+            object : GestureDetector.SimpleOnGestureListener() {
+                private var isDone = false
 
-                    override fun onDown(e: MotionEvent) = true
+                override fun onDown(e: MotionEvent) = true
 
-                    override fun onSingleTapUp(e: MotionEvent): Boolean {
-                        val controller = map ?: return false
-                        if (e.eventTime - e.downTime >= ViewConfiguration.getLongPressTimeout()) return false
-                        android.os.Trace.beginSection("Santiago.tap")
-                        handledFeature =
-                            try {
-                                selectFeature(controller, PointF(e.x, e.y))
-                            } finally {
-                                android.os.Trace.endSection()
-                            }
-                        if (!handledFeature) tapMiss.record(e.x, e.y, e.eventTime)
-                        return handledFeature
-                    }
-                },
-            )
-            .apply { setIsLongpressEnabled(false) }
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    android.os.Trace.beginSection("Santiago.tap")
+                    isDone =
+                        try {
+                            selectFeature(PointF(e.x, e.y))
+                        } finally {
+                            android.os.Trace.endSection()
+                        }
+                    return true
+                }
+
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (released || isDone) return true
+                    if (levels.isExpanded) levels.expand(false) else seen?.place(e.x, e.y)?.let(frame.onTap)
+                    return true
+                }
+
+                override fun onLongPress(e: MotionEvent) {
+                    if (released) return
+                    frame.onLongPress(seen?.place(e.x, e.y) ?: return)
+                    positionPopup()
+                }
+            },
+        )
 
     // What the engine showed where the finger came down. It draws on a thread of its own, which this one does not wait
     // for: what the finger does until then is done in the same order afterwards.
@@ -1027,28 +613,14 @@ internal class MapSurface(
     }
 
     private fun touched(ev: MotionEvent): Boolean {
-        if (!released) {
-            frameRate?.busy()
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_CANCEL)
-                tapMiss.clear()
-            if (transit.touch(frame, ev, tapSlop, ::startGesture, ::unproject)) return true
-            engine.onTouchEvent(ev)
-            handledFeature = false
-            tiltDetector.onTouchEvent(ev)
-            if (handledFeature) {
-                // Finish this gesture for the map without scheduling the same selection twice.
-                val cancel = MotionEvent.obtain(ev)
-                try {
-                    cancel.action = MotionEvent.ACTION_CANCEL
-                    super.dispatchTouchEvent(cancel)
-                    tiltDetector.onTouchEvent(cancel)
-                } finally {
-                    cancel.recycle()
-                }
-                return true
-            }
-        }
-        return super.dispatchTouchEvent(ev)
+        frameRate?.busy()
+        if (!transit.touch(frame, ev, tapSlop, ::startGesture, ::unproject)) startGesture(ev)
+        return true
+    }
+
+    private fun startGesture(ev: MotionEvent) {
+        engine.onTouchEvent(ev)
+        taps.onTouchEvent(ev)
     }
 
     /** A mouse's wheel. */
@@ -1059,17 +631,9 @@ internal class MapSurface(
         return true
     }
 
-    private fun startGesture(first: MotionEvent) {
-        engine.onTouchEvent(first)
-        tiltDetector.onTouchEvent(first)
-        super.dispatchTouchEvent(first)
-    }
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        pictures.size(w, h)
         avoidControls()
-        replay.forget()
         if (w > 0 && h > 0)
             post {
                 applyCamera()
@@ -1085,16 +649,13 @@ internal class MapSurface(
     private fun startMap() {
         if (released || started || !frame.foreground) return
         started = true
-        allowDem =
-            !lowMemoryDevice &&
-                runCatching {
-                        context.getSystemService(ConnectivityManager::class.java)?.restrictBackgroundStatus !=
-                            ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-                    }
-                    .getOrDefault(false)
-        mapView.onStart()
-        city?.bind(frame.buildings, saver = !allowDem || frame.overlay?.focus != null)
-        applyTheme()
+        savesData =
+            runCatching {
+                    context.getSystemService(ConnectivityManager::class.java)?.restrictBackgroundStatus ==
+                        ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+                }
+                .getOrDefault(true)
+        tellScenery()
         applyCamera()
         idle()
     }
@@ -1103,9 +664,6 @@ internal class MapSurface(
         if (released || resumed || !frame.foreground) return
         resumed = true
         engine.running(true)
-        mapView.onResume()
-        city?.resume()
-        replay.running = true
         markers.running = true
         updateVehicleCamera()
     }
@@ -1129,16 +687,7 @@ internal class MapSurface(
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
         if (!released) {
-            HillLand.clear()
-            hills.clear()
-            stations?.trim()
-            levels.trim()
-            city?.trim()
-            markers.trimMeshes()
-            replay.trim()
-            tunnels?.clear()
             engine.trim()
-            mapView.onLowMemory()
         }
     }
 
@@ -1146,66 +695,43 @@ internal class MapSurface(
         if (!resumed) return
         // A full-screen panel may remove the view midway through a gesture, before idle.
         if (width > 0 && height > 0) seen?.let { camera.save(it.look, it.covered) }
-        tunnels?.cancel()
         removeCallbacks(vehicleTick)
         vehicleTickPending = false
         resumed = false
         markers.running = false
-        replay.running = false
-        // (a gesture this ends may never report the camera at rest)
-        replay.moving = false
-        // The copy is as large as the screen, and nobody sees it now. The render thread still runs what is queued
-        // before
-        // it pauses; afterwards it would keep the memory until the map is back.
-        replay.trim()
-        city?.pause()
         engine.running(false)
-        mapView.onPause()
     }
 
     private fun stopMap() {
         pauseMap()
         if (!started) return
         started = false
-        tunnels?.cancel()
-        // MapLibre's context goes now. The last picture is kept for the next one, so the map comes back with it.
-        mapView.queueEvent(pictures::rest)
-        mapView.onStop()
-        if (!installing) {
-            loadingStyle?.cancel()
-            requested = null
-        }
     }
 
     fun release() {
         if (released) return
         released = true
-        removeCallbacks(readHill)
         removeCallbacks(late)
-        hills.clear()
         pendingRouteFit = false
         lifecycle?.removeObserver(this)
         lifecycle = null
         context.applicationContext.unregisterComponentCallbacks(this)
         scope.cancel()
         stopMap()
-        replay.repaintMap = null
-        replay.queue = null
-        markers.map = null
-        city?.release()
-        levels.release()
-        stations?.map = null
-        stations?.trim()
-        map = null
-        style = null
-        mapView.onDestroy()
-        pictures.release()
+        markers.release()
+        surface.holder.removeCallback(onSurface)
+        // (its surface goes with this view)
+        engine.hide()
+        engine.close()
     }
 
     private companion object {
         const val FOLLOW = "follow"
-        val PICKED = listOf("transit", "vehicles", FOLLOW)
+        val PICKED = listOf("transit", "vehicles", Levels.SIGNS, FOLLOW)
+        /** The share of the houses that a phone with little memory draws. */
+        const val LITTLE = 0.5
         /** So long files may not come before the map says so. */
         const val PATIENCE_MS = 6_000L
+        const val HILL_MS = 400L
     }
 }

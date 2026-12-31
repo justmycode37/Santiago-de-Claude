@@ -6,13 +6,11 @@ The rule behind everything here: work that nobody can see does not run, and what
 
 ## The map at rest
 
-The [map's engine](map-engine.md) draws the ground and the signs over it (names, stops, pins, vehicles, the Follow marker) into two pictures off the screen, only when one of them changes. A picture of the vehicles that is the same as the last one is not handed to it (`map/MapMarkers.kt`).
+The [map's engine](map-engine.md) draws all of the map on one surface, only when something of it changes, and says after each frame whether another is needed. A picture of the vehicles that is the same as the last one is not handed to it (`map/MapMarkers.kt`).
 
-MapLibre [lays them into its frame](map-engine.md#in-maplibres-frame) with what is not in the engine yet, and can only draw whole frames. A vehicle that moves by a pixel would cost everything it draws again. `rendering/MapReplay.kt` avoids that. While the camera stands still it keeps one copy of MapLibre's picture, without the signs. When these change, the copy and the signs are drawn and swapped without MapLibre. The copy counts until MapLibre has something new to show for any reason, so nothing has to know what it contains. A moving map is always MapLibre's own.
+Most frames of a map that is looked at are due to a vehicle that moves by a pixel or a name that fades. For these the engine does not draw the ground, the land and what stands on it again: from the second frame on that differs in nothing else it keeps the picture of all that in a texture, and draws the signs over it (`Still` in [`gpu.rs`](../engine/rust/crates/map/src/gpu.rs)). Whether anything else has changed is one number made of all it was drawn from, so nothing has to say so. A moving map goes straight to the screen. Near by on the tilted map the vehicles are solid and stand among the houses: while one of these moves, all is drawn.
 
-- Every frame MapLibre draws while the camera is still renews the copy, as long as the signs asked for a frame in the last second. Do not reduce this to one copy "once the map has settled": MapLibre asks for more frames for 300 ms after it placed its labels, and vehicles asking for whole frames in that time keep it drawing for good.
-
-A layer of ours that draws inside MapLibre's frame must hand its shader program back. MapLibre sets all other GL state again after a custom layer, but it compares the program with its own record only. Without this, the next piece of the map is drawn with our shader, and MapLibre writes its texture unit into it for good. `rendering/MapLayerBridge.kt` takes care of it for every layer. Uniforms that are set once, such as sampler units, rely on that.
+`map/MapSurface.kt` tells the engine to draw less (`lean`) with Data Saver, on a phone with little memory and while a ride is followed, and gives back what the last picture does not need when the app goes to the background (`trim`).
 
 `map/MapFrameRate.kt` tells the display that 60 Hz will do while only vehicles move. A finger or the camera takes that back at once. It is 60 and not 30, because Android also holds the app's own animations to the hint.
 
@@ -20,7 +18,7 @@ A layer of ours that draws inside MapLibre's frame must hand its shader program 
 
 | Situation | What happens |
 | --- | --- |
-| Settings or another opaque page covers the map | The map surface stays, so that coming back is instant, but vehicles stand still and nothing is drawn. |
+| Settings or another opaque page covers the map | The map's surface stays, so that coming back is instant, but vehicles stand still and nothing is drawn. |
 | Vehicles move only outside the screen or under a sheet | They ask for no frame. The next step comes when the first one can reach the edge, at most a second later, and twice a second under a sheet. Only the reach of a badge or headsign counts as screen. As soon as the camera moves, everything near it is brought up to date and counts again. |
 | A sheet covers the whole map | Vehicles step twice a second. After ten seconds their live feed closes, and it opens again as the sheet comes down. |
 | Battery saver | Vehicles step at most ten times a second. |

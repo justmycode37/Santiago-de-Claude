@@ -127,8 +127,8 @@ internal fun hikingViewTransition(
  *   mostly present, else swisstopo `profile.json` in LV95).
  * - Import GPX files via Android SAF (bounded to 50 MB, thinned to 1,500 points, persisted in app-private storage under
  *   a 2M-char cap), rename, reverse, export back to GPX, or delete.
- * - Draw the active hike on the MapLibre map via [onRoutes] and plan journeys to trail endpoints via [onDirections]
- *   (keeping the trail drawn on the map through the journey).
+ * - Draw the active hike on the map via [onRoutes] and plan journeys to trail endpoints via [onDirections] (keeping the
+ *   trail drawn on the map through the journey).
  * - Report the open hike's start and end as [Place]s through [onEndpoints] (both null when no hike card is open) and
  *   the height profile's scrub position through [onScrubMarker] (null when the scrub is cleared), so the root can draw
  *   pins and a marker. Both are optional and do nothing unless given.

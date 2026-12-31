@@ -190,7 +190,7 @@ impl<'a> Ground<'a> {
         let ring: Vec<DVec2> = ring.iter().map(|p| self.frame.metres(*p)).collect();
         let mut corners: Vec<u32> = vec![];
         earcut::Earcut::new().earcut(ring.iter().map(|p| p.to_array()), &[], &mut corners);
-        for t in corners.chunks_exact(3) {
+        for t in corners.as_chunks::<3>().0 {
             let piece: Vec<DVec2> = t.iter().map(|i| ring[*i as usize]).collect();
             let at = piece[0].extend(most);
             self.say(piece, at, DVec2::ZERO, None, Some(STEEP));
@@ -280,7 +280,7 @@ impl<'a> Ground<'a> {
     }
     /// The land over a tube is no lower than its ceiling.
     fn over(&mut self, m: &Mouth, o: &Own) {
-        let far = m.hole.earth.max(SMOOTH).min(INSIDE);
+        let far = m.hole.earth.clamp(SMOOTH, INSIDE);
         let half = m.hole.wide / 2. + 0.3;
         let some = m.sections(far);
         for (i, w) in some.windows(2).enumerate() {

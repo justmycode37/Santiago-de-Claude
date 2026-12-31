@@ -123,6 +123,7 @@ import kante.v1.WalkStepKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 
 /** Honors both Compose `LocalReducedMotion` overrides and Android's system animator scale. */
 @Composable internal fun rememberFollowReducedMotion(): Boolean = LocalReducedMotion.current || reduceJourneyMotion()
@@ -181,7 +182,13 @@ fun FollowSheet(
                 val word by
                     produceState<String?>(null) {
                         value =
-                            withContext(Dispatchers.Default) { runCatching { hillStart(walk, hillMap) }.getOrNull() }
+                            withContext(Dispatchers.Default) {
+                                try {
+                                    hillStart(walk, hillMap)
+                                } catch (_: JSONException) {
+                                    null
+                                }
+                            }
                     }
                 word?.let { translator(it) }
             }

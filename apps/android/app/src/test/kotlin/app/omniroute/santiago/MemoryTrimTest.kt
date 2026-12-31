@@ -7,12 +7,8 @@ import app.omniroute.santiago.community.SampleRow
 import app.omniroute.santiago.community.indexJson
 import app.omniroute.santiago.community.tileJson
 import app.omniroute.santiago.i18n.TranslationAssets
-import app.omniroute.santiago.map.BaseMap
-import app.omniroute.santiago.map.StyleKey
-import app.omniroute.santiago.terrain.TerrainStopIndexCache
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +25,7 @@ class MemoryTrimTest {
         assertTrue(de.isNotEmpty())
         assertTrue(fr.isNotEmpty())
 
-        MemoryTrim.onUiHidden(StyleKey.of(BaseMap.NIGHT, dark = true))
+        MemoryTrim.onUiHidden()
 
         // Dictionaries reload seamlessly after trimming.
         assertEquals(de, TranslationAssets.immediateOfflineDictionary("de"))
@@ -73,9 +69,7 @@ class MemoryTrimTest {
 
     @Test
     fun onTrimMemoryHandlesUiHiddenAndBackgroundCleanly() {
-        TerrainStopIndexCache.overrideForTest(null)
-        MemoryTrim.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, StyleKey.of(BaseMap.DAY, dark = false))
-        MemoryTrim.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND, StyleKey.of(BaseMap.DAY, dark = false))
-        assertNull(TerrainStopIndexCache.peek())
+        MemoryTrim.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        MemoryTrim.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
     }
 }

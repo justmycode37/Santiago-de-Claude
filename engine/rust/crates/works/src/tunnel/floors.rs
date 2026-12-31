@@ -200,7 +200,7 @@ impl Floors {
         let p = self.frame.metres(p);
         let near = self.cells.get(&square(p))?.iter().filter_map(|n| Some((n, n.away(p, toward, goes, 0.)?)));
         let (n, a) = near.min_by(|a, b| a.1.metres.total_cmp(&b.1.metres))?;
-        (a.metres <= self.above(p, toward, goes)).then(|| n.sea + n.rise * a.along)
+        (a.metres <= self.above(p, toward, goes)).then_some(n.sea + n.rise * a.along)
     }
 
     /// The floor, metres above the sea, at each place of a way (longitude and latitude) that is in a long tunnel. It is in one if it
@@ -251,9 +251,9 @@ impl Floors {
         for (from, to, (passage, is_last)) in found {
             let (line, run) = &self.passages[passage];
             let long = run[run.len() - 1];
-            for k in from.k..=to.k {
-                let s = (k - from.k) as f64 / (to.k - from.k).max(1) as f64 * long;
-                out[k] = Some(place(line, run, if is_last { long - s } else { s }).z);
+            for (k, up) in out[from.k..=to.k].iter_mut().enumerate() {
+                let s = k as f64 / (to.k - from.k).max(1) as f64 * long;
+                *up = Some(place(line, run, if is_last { long - s } else { s }).z);
             }
         }
         out

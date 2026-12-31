@@ -142,8 +142,8 @@ fn no_joint_leaves_a_hole() {
                 let m = mesh(*s, is_long, &|_| Some(low));
                 let frame = Frame::of([LEVEL, s[0], s[1]]);
                 let at = |v: &Vertex| {
-                    let p = DVec2::new(f64::from(v.at[0]), f64::from(v.at[1])) * f64::from(m.step);
-                    (frame.mercator(p) * UNIT).extend(f64::from(m.base) + f64::from(v.at[2]) * f64::from(m.step))
+                    let p = DVec2::new(f64::from(v.at[0]), f64::from(v.at[1])) * m.step;
+                    (frame.mercator(p) * UNIT).extend(m.base + f64::from(v.at[2]) * m.step)
                 };
                 let solid = m
                     .runs

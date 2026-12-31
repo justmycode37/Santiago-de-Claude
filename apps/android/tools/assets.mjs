@@ -8,7 +8,6 @@ import { hfFile } from '../../web/src/util.ts';
 import { bundleCommunity } from './community.mjs';
 import { bundleStations } from './stations.mjs';
 import { bundleTranslationKeys } from './translation-keys.mjs';
-import { vehicleTops } from './vehicle-tops.mjs';
 import { webValue } from './web-source.mjs';
 
 const android = fileURLToPath(new URL('../', import.meta.url));
@@ -37,7 +36,6 @@ function copy(source, name) {
 
 // StopReferences parses the JSON in the stop-image scripts. Explore reads only the bundled 480px JPEGs.
 const patterns = [
-  'bridges/*.json',
   'ski/*.json',
   'mtb/*.json',
   'explore/*.json',
@@ -57,15 +55,20 @@ for (const pattern of patterns) {
   for (const name of files) copy(path.join(data, name), name);
 }
 
-// The operators' own vehicles on the map: which run where, and of the iPhone's models only what is seen from above.
-const vehicles = path.join(assets, 'vehicles');
-fs.mkdirSync(vehicles);
-for (const name of ['vehicles.json', 'fleet.json']) {
-  fs.copyFileSync(path.join(data, 'vehicles3d', name), path.join(vehicles, name));
-}
-const vehicleModels = path.join(root, 'apps/ios/scripts/vehicles/made');
-for (const name of fs.globSync('*.svm', { cwd: vehicleModels })) {
-  fs.writeFileSync(path.join(vehicles, name), vehicleTops(fs.readFileSync(path.join(vehicleModels, name))));
+// What the map's engine asks for as `app:<path>` (docs/map-engine.md): the operators' own vehicles and which run where, and the
+// iPhone's stations, stops, landmarks, bridges and tunnels. build.gradle leaves uncompressed what it reads in parts.
+fs.cpSync(path.join(data, 'vehicles3d'), path.join(assets, 'vehicles3d'), {
+  recursive: true,
+  filter: (name) => path.basename(name) !== 'index.json',
+});
+fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Stations'), path.join(assets, 'stations'), { recursive: true });
+fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Landmarks'), path.join(assets, 'landmarks'), {
+  recursive: true,
+});
+const built = path.join(assets, 'map');
+fs.mkdirSync(built);
+for (const name of ['works.bin', 'bridge-mouths.txt', 'cableways.bin', 'cableway-feet.txt', 'cableway-halls.txt']) {
+  fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(built, name));
 }
 
 // The survey of the railway tracks, how fast trains may go on them, and which each platform has (map/RailWays.kt): the iPhone's files.
@@ -80,12 +83,11 @@ await fetchModels();
 for (const model of models()) copy(cached(model), hfFile(model));
 
 const languages = webValue(root, 'apps/web/src/translate.ts', 'LANGS');
-fs.copyFileSync(path.join(root, 'shared/map-overlays.json'), path.join(assets, 'map-overlays.json'));
 fs.copyFileSync(path.join(root, 'shared/search-categories.json'), path.join(assets, 'categories.json'));
 fs.writeFileSync(path.join(assets, 'languages.json'), JSON.stringify(languages));
 const { missingImages } = bundleCommunity(root, assets);
 if (missingImages.length) throw new Error(`Missing event pictures: ${missingImages.join(', ')}`);
-bundleStations(root, output);
+bundleStations(root, assets);
 bundleTranslationKeys(root, assets);
 // The app reads these names instead of calling AssetManager.list("public") (PublicAssets.kt).
 // Keep last: the steps above can still add to public/.

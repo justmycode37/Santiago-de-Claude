@@ -7,9 +7,9 @@ What the engine does, and how, is in [map-engine.md](map-engine.md). This page s
 
 | | Web | iPhone | Android |
 | --- | --- | --- | --- |
-| Land, houses, trees, landmarks, cableways, bridges, what is dug, vehicles, stations and levels on the map | the engine | the engine | to be handed over |
+| Land, houses, trees, landmarks, cableways, bridges, what is dug, vehicles, stations and levels on the map | the engine | the engine | the engine |
 | One station by itself (`station`) | the engine | the engine | to be handed over |
-| Renderer of the app's own, MapLibre | none | none | the city layer and the terrain viewer |
+| Renderer of the app's own, MapLibre | none | none | the station viewer |
 
 ## Who draws what (`crates/map/src`)
 
@@ -52,13 +52,13 @@ Different from the first plan, because the code turned out simpler so:
 - Heights come only from `Eye`. The land grows with the tilt, and so does everything on it.
 - The look's reference is the iPhone's world ([look-13.md](look-13.md)).
 
-## Next: Android
+## What a host sends
 
-It is done when it has one surface, no renderer of its own and no MapLibre. It then sends what the web does:
-
-- `land: true`, and `scenery` with `houses`, `much` (1, less where frames are slow) and `lean` (a data saver, a slow connection, a followed ride). `gone` and `open` only while it still draws something itself.
+- `scenery` with `houses`, `much` (1, less where frames are slow) and `lean` (a data saver, a slow connection, a followed ride), and `land: true`.
 - `stations`, `levels` and its parts, and for a station by itself a second map with `station` ([how](map-engine.md#one-station-by-itself)).
 - For files `app:<path>` out of the bundle or the assets, with `#<from>-<to>` for a part of one: `map/works.bin`, `map/bridge-mouths.txt`, `map/cableways.bin`, `map/cableway-feet.txt`, `map/cableway-halls.txt`, `landmarks/`, `stations/`, `stations3d/`, `vehicles3d/`.
 - For swisstopo's houses the answer 403 means that there are none. It is kept.
 
-What was there only for hosts with a renderer of their own goes with the last of them: the second surface (`show_above`, `set_upper`), `kante_map_ground_changed`, `transit.lines`, `terrain` of the vehicles, `gone` and `open` of `scenery`, and in the shared rules what makes meshes for the apps (`scene`, `tunnels`).
+## Next
+
+Android's station viewer is still a renderer of its own ([`stations/`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/stations)). The viewer of the engine takes its place as on the web and the iPhone. With it goes SC1/130 of the shared rules.

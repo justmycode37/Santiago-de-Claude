@@ -666,7 +666,7 @@ struct Part {
 fn parts(decks: &[Deck], p: DVec2, far: f64) -> Vec<Part> {
     let mut out = vec![];
     for d in decks {
-        let last = d.line.len() - 1;
+        let last = d.line.points.len() - 1;
         for k in 1..=last {
             let (a, b, s, w) = (d.line.points[k - 1], d.line.points[k], d.line.sides[k - 1], d.line.sides[k]);
             let (half, across) = ((s.x + s.y) / 2., right(way((b - a).xy())));

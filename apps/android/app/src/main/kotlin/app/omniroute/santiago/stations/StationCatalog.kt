@@ -19,13 +19,13 @@ suspend fun stationKey(context: Context, stationId: String): String? = StationCa
 suspend fun layoutKey(context: Context, stationId: String): String? = StationCatalog.index(context).layout(stationId)
 
 /**
- * The station models packed into the app: `assets/public/stations3d/` (index.js, solid-index.js, <key>.js,
- * <key>.solid.js), and the layouts of the other railway stations (`layouts-…/<uic>.json`): platforms, tracks and stairs
- * as mapped, with no ways to walk.
+ * The station models packed into the app: `assets/stations3d/` (index.js, solid-index.js, <key>.js, <key>.solid.js),
+ * and the layouts of the other railway stations (`layouts-…/<uic>.json`): platforms, tracks and stairs as mapped, with
+ * no ways to walk.
  */
 object StationCatalog {
     /** Asset folders tried in order. */
-    var assetDirs: List<String> = listOf("public/stations3d", "stations3d", "www/stations3d")
+    var assetDirs: List<String> = listOf("stations3d")
 
     private const val RAIL = "rail-"
 
