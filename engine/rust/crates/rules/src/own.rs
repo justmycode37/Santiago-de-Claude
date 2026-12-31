@@ -206,6 +206,86 @@ mod tests {
         ask(id, "forget", json!({})).unwrap();
     }
 
+    /// Goes off as `drive` does, with each fix told of `late` seconds after it was measured, when a map has long drawn what comes after it.
+    fn late(id: u32, late: i32, end: i32) -> Value {
+        ask(id, "plan", at(900.0, json!({ "plan": plan() }))).unwrap();
+        for now in 960..=end {
+            let t = now - late;
+            let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+            let mut q = fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0));
+            (q["engine"], q["device"]) = (json!(f64::from(now) + 3600.0), json!(now));
+            ask(id, "show", at(f64::from(now), json!({}))).unwrap();
+            ask(id, "fix", q).unwrap();
+        }
+        ask(id, "show", at(f64::from(end), json!({}))).unwrap()
+    }
+
+    /// Fixes keep the time at which they were measured: none is lost though the map has drawn what comes after it, and the vehicle is where it has gone since.
+    #[test]
+    fn a_fix_that_comes_late_is_of_when_it_was_measured() {
+        let [now, later] = [(9041, 0), (9042, 3)].map(|(id, delay)| late(id, delay, 1060));
+        for (show, name) in [(&now, "at once"), (&later, "late")] {
+            assert_eq!((&show["id"], &show["isSeen"]), (&json!("a|2026-12-29"), &json!(true)), "{name}: {show}");
+        }
+        let [a, b] = [&now, &later].map(|show| show["middle"].as_f64().unwrap());
+        assert!((a - b).abs() < 25.0, "{a} m, {b} m: ten metres a second");
+        assert_eq!(later["fixedAt"], json!(4657.0), "measured three seconds ago");
+        for id in [9041, 9042] {
+            ask(id, "forget", json!({})).unwrap();
+        }
+    }
+
+    /// The device may set its clock by the network while they ride.
+    #[test]
+    fn it_goes_on_with_the_devices_clock_put_back() {
+        let id = 9043;
+        drive(id, 1040, |_, _| ());
+        for t in 1041..=1070 {
+            let metres = 45.0 + 10.0 * f64::from(t - 1009);
+            let mut q = fix(f64::from(t), metres, 10.0);
+            (q["device"], q["fix"]["t"]) = (json!(t - 5), json!(t - 5));
+            ask(id, "fix", q).unwrap();
+        }
+        let show = ask(id, "show", json!({"engine": 4670.0, "device": 1065.0})).unwrap();
+        assert!(show["isSeen"] == true && (show["middle"].as_f64().unwrap() - 655.0).abs() < 25.0, "{show}");
+        ask(id, "forget", json!({})).unwrap();
+    }
+
+    /// A recording has the times of the tracker's own clock, and an app that asked for that (`clock`) too: it comes to the same.
+    #[test]
+    fn a_ride_by_the_trackers_own_clock_is_the_same() {
+        let (told, own) = (9044, 9045);
+        // (each way has a number of its own)
+        let ask = |id, what, q| {
+            let mut said = ask(id, what, q).unwrap();
+            said.as_object_mut().map(|all| all.remove("revision"));
+            said
+        };
+        let mine = |mut q: Value| {
+            q.as_object_mut().unwrap().remove("device");
+            if let Some(t) = q["fix"]["t"].as_f64() {
+                q["fix"]["t"] = json!(t + 3600.0);
+            }
+            q
+        };
+        for id in [told, own] {
+            ask(id, "plan", at(900.0, json!({ "plan": plan() })));
+        }
+        for t in 960..=1060 {
+            let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
+            let q = fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0));
+            let a = ask(told, "fix", q.clone());
+            let clock = ask(own, "clock", at(f64::from(t), json!({})));
+            assert_eq!(clock["now"], json!(f64::from(t) + 3600.0));
+            assert_eq!(ask(own, "fix", mine(q)), a, "{t}");
+            let show = at(f64::from(t), json!({}));
+            assert_eq!(ask(told, "show", show.clone()), ask(own, "show", mine(show)), "{t}");
+        }
+        for id in [told, own] {
+            ask(id, "forget", json!({}));
+        }
+    }
+
     /// Where they are goes before where the vehicle has them.
     #[test]
     fn a_fresh_fix_far_off_goes_before_the_dot_in_the_vehicle() {

@@ -356,7 +356,7 @@ internal object OwnWire {
             .put("off", off)
     }
     data class Service(
-        val age: Long? = null,
+        val age: Int? = null,
         val calls: List<Call>,
         val congestion: Boolean,
         val id: String,
@@ -446,7 +446,7 @@ internal object OwnWire {
     data class Track(
         val ahead: Double? = null,
         val begin: Begin? = null,
-        val device: Double,
+        val device: Double? = null,
         val dot: List<Double>? = null,
         val engine: Double,
         val fix: Seen? = null,
@@ -468,7 +468,7 @@ internal object OwnWire {
         fun write(): JSONObject = JSONObject()
             .put("ahead", ahead?.let { it })
             .put("begin", begin?.let { it.write() })
-            .put("device", device)
+            .put("device", device?.let { it })
             .put("dot", dot?.let { JSONArray(it.map { it }) })
             .put("engine", engine)
             .put("fix", fix?.let { it.write() })

@@ -136,8 +136,11 @@ pub struct Begin {
 pub struct Track {
     tracker: u32,
     op: Op,
+    /// The engine's clock now, as the last answer has it (s).
     engine: f64,
-    device: f64,
+    /// The device's clock now (s). Fixes and steps are told of with the time it had when they were measured, also long after that.
+    /// None: `engine` is a moment on the tracker's own clock already (`Op::Clock`, a recording), and so are the times of fixes and steps.
+    device: Option<f64>,
     plan: Option<Plan>,
     near: Option<Vec<Near>>,
     fix: Option<Seen>,
@@ -219,9 +222,10 @@ impl Seen {
 impl Session {
     fn update(&mut self, q: Track) -> Result<Reply, String> {
         let mut reply = Reply::default();
-        let now = self.clock.now(q.engine, q.device);
+        let now = q.device.map_or(q.engine, |device| self.clock.now(q.engine, device));
+        let ahead = q.device.map_or(0., |device| now - device);
         reply.now = now;
-        let fix = q.fix.map(|f| f.fix(now - q.device)).filter(|f| f.accuracy >= 0.);
+        let fix = q.fix.map(|f| f.fix(ahead)).filter(|f| f.accuracy >= 0.);
         reply.revision = self.revision();
         let tracker = &mut self.tracker;
         let mut on = None;
@@ -269,7 +273,8 @@ impl Session {
                 }
             }
             Op::Step => {
-                tracker.step(q.steps.ok_or("missing steps")?, q.up, now + q.t.map_or(0., |t| (t - q.device).min(0.)))
+                let t = q.t.map_or(now, |t| (t + ahead).min(now));
+                tracker.step(q.steps.ok_or("missing steps")?, q.up, t)
             }
             Op::Walks => reply.left = tracker.walks(now, q.steps, q.is_proven.unwrap_or_default()),
             Op::Show => on = tracker.show(now),

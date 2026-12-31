@@ -51,7 +51,7 @@ struct TripReplay {
     }
 
     static let nearEnd = 12.0
-    private static let otherS = 15.0, looksS = 5.0, frame = 0.25
+    private static let looksS = 5.0, frame = 0.25
 
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
@@ -66,7 +66,7 @@ struct TripReplay {
     private var m: Traveller?, plan: Plan?, tracker = OwnTracker(), reminders = TripReminders(),
                 feel = TripFeel(), map = RideLog.Stands(), wasShown: [String: (seq: Int, share: Double)] = [:]
     private var known: [String: Kante_V1_Trip] = [:], booked: [String: (n: TripNotice, at: Double)] = [:]
-    private var correctedAt = -Double.infinity, saidTimes: [Int: Double] = [:], plannedBy: String?,
+    private var correctedAt = -Double.infinity, plannedBy: String?,
                 hops: [VehicleHop] = []
     private var polledAt = -Double.infinity, arrivedAt: Double?, isOver = false, isHidden = false
     private var fix: LiveFix?, fixes: [LiveFix] = [], glide: FollowGlide?, noted: (
@@ -208,8 +208,7 @@ struct TripReplay {
         let times = tracker.times(at: t, steady: true), isSeen = tracker.ride?.isSeen(t) == true
         if !all {
             correctedAt = t
-            guard times.contains(where: { abs((saidTimes[$0.seq] ?? 0) - $0.arr) >= Self.otherS }) else { return }
-            saidTimes = Dictionary(times.map { ($0.seq, $0.arr) }) { a, _ in a }
+            guard m!.f.trip.isNews(times, of: id) else { return }
         }
         m!.f.correct(isSeen: isSeen, now: t) { $0 == id ? times : [] }
     }

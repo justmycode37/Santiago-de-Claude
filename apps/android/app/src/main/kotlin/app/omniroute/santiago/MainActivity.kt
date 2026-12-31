@@ -45,9 +45,11 @@ import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -79,7 +81,7 @@ class MainActivity : ComponentActivity() {
             model.sheetFraction,
         )
 
-    private fun positionDemand(following: Boolean): Pair<PositionMode, Boolean> {
+    private fun positionDemand(following: Boolean, inVehicle: Boolean): Pair<PositionMode, Boolean> {
         val fix = model.fix
         return positionSubscription(
             panel = model.panel,
@@ -101,6 +103,7 @@ class MainActivity : ComponentActivity() {
             sheetCoversMap = sheetCoversMap(),
             faceForward = model.faceForward,
             cameraHasSensor = cameraHasSensor,
+            inVehicle = inVehicle,
         )
     }
 
@@ -108,7 +111,7 @@ class MainActivity : ComponentActivity() {
 
     private fun listenForLocation(following: Boolean = Follow.state.value != null) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        val (mode, compass) = positionDemand(following)
+        val (mode, compass) = positionDemand(following, Follow.wantsGps.value)
         if (mode != PositionMode.OFF) {
             Follow.setActivityLocationActive(position.configure(mode, compass))
         }
@@ -237,18 +240,15 @@ class MainActivity : ComponentActivity() {
         else NowCache.clear(this)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun observePositionDemand() {
         repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!hasLocation()) {
                 model.fix = null
                 model.heading = null
             }
-            combine(
-                    Follow.state.map { it != null }.distinctUntilChanged(),
-                    snapshotFlow { positionDemand(false) to positionDemand(true) },
-                ) { following, demand ->
-                    if (following) demand.second else demand.first
-                }
+            combine(Follow.state.map { it != null }.distinctUntilChanged(), Follow.wantsGps, ::Pair)
+                .flatMapLatest { (following, inVehicle) -> snapshotFlow { positionDemand(following, inVehicle) } }
                 .distinctUntilChanged()
                 .collect { (mode, compass) ->
                     if (mode != PositionMode.OFF) {

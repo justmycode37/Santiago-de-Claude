@@ -6,6 +6,7 @@ import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.FleetLayout
 import app.omniroute.santiago.map.FleetSlotKey
+import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.OwnOnMap
 import app.omniroute.santiago.map.VehicleKey
 import app.omniroute.santiago.map.VehicleMotion
@@ -159,6 +160,61 @@ class OwnVehicleTest {
     }
 
     @Test
+    fun theTerrainHasItWhereThePhoneIsAndTheOthersByTheirTimes() {
+        val o = own()
+        val terrain = OwnInTerrain(o)
+        val all = listOf(vehicle("b", 1, 0.0003), vehicle("a", 1))
+        assertNull("in none yet", terrain.frame(all, 4600))
+        o.follow(plan)
+        val metres = go(o, 50)
+        val at = terrain.frame(all, 4600)!!
+        assertEquals(VehicleKey("a", day), at.key)
+        assertTrue(at.moving)
+        // (as the motion of its times writes it: the middle first, then each joint)
+        val byTimes = VehicleMotion(vehicle("a", 1), 4600).let { m -> DoubleArray(m.len).also { m.sample(0.0, it, 0) } }
+        assertEquals(byTimes.size, at.body.size)
+        assertEquals(metres, Geo.distKm(zero, LL(at.body[0], at.body[1])) * 1000, 25.0)
+        assertTrue(Geo.distKm(zero, LL(byTimes[0], byTimes[1])) * 1000 < 30)
+        assertNotNull(at.dot)
+        assertNull("not among those that are drawn", terrain.frame(all.take(1), 4600))
+        o.reset()
+        assertNull(terrain.frame(all, 4600))
+    }
+
+    @Test
+    fun whoGetsOffBeforeTheirStopIsOffTheRoute() {
+        val o = own()
+        o.follow(plan)
+        go(o, 50)
+        assertTrue(o.status.isAboard && o.status.isUnderWay && o.status.wantsGps)
+        // (it halts at the second stop, and they walk away from there)
+        var metres = 450.0
+        repeat(90) {
+            device++
+            val v = min(900 - metres, min(10.5, max(1.0, (900 - metres) / 6)))
+            metres += v
+            o.at(east(metres), v)
+        }
+        repeat(80) {
+            device++
+            o.at(TestTrips.north(stops[1], 1.4 * it), 1.4, 0f)
+        }
+        assertNull(o.key)
+        assertNull(o.status.gotOff)
+        assertEquals(key, o.status.gotOffEarly?.first)
+        val tracker = Tracker()
+        val now = (device + 3600) * 1000L
+        val here = Fix(TestTrips.north(stops[1], 112.0), 6.0, now, 0f, 1.4f)
+        fun isOff(status: OwnStatus): Boolean {
+            tracker.update(model, here, now, own = status)
+            return tracker.view!!.getBoolean("off")
+        }
+        assertFalse("by the distance alone they are not yet", isOff(o.status.copy(gotOffEarly = null)))
+        assertTrue(isOff(o.status))
+        assertFalse("they ride again", isOff(OwnStatus(id = key, isGoing = true, isAboard = true, isUnderWay = true)))
+    }
+
+    @Test
     fun whoStaysAtTheStopIsInNone() {
         val o = own()
         o.follow(plan)
@@ -236,9 +292,9 @@ class OwnVehicleTest {
 
     @Test
     fun theLooksSayWhichRideEndsWhereAndWhetherItStandsThere() {
-        fun looks(own: OwnStatus, off: Int = -1): GetOffLook {
+        fun looks(own: OwnStatus): GetOffLook {
             val tracker = Tracker()
-            tracker.update(model, null, 4_600_000L, own = own, exit = off)
+            tracker.update(model, null, 4_600_000L, own = own)
             return model.getOffLooks(tracker.view!!).single()
         }
         val l = looks(OwnStatus())
@@ -247,7 +303,11 @@ class OwnVehicleTest {
         assertTrue(l.isAhead && !l.isThere && !l.isFar)
         assertTrue(looks(OwnStatus(id = key, standsAt = 2)).isThere)
         assertFalse(looks(OwnStatus(id = key, standsAt = 1)).isThere)
-        val past = looks(OwnStatus(id = key, standsAt = 2), off = 0)
+        // (it stands at their stop: they have been in it, and are as good as out)
+        val ride = Tracker()
+        ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, isAboard = true))
+        ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, standsAt = 2), exit = 0)
+        val past = model.getOffLooks(ride.view!!).single()
         assertTrue(past.wasOn && !past.isAhead && !past.isThere)
         assertEquals(9.0, l.usual!!, 0.2)
     }

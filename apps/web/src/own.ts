@@ -9,7 +9,7 @@ import * as wire from './own-wire.ts';
 export type OwnVehicleHop = KanteVehicleHop & { tripId: string; serviceDate: string };
 export type OwnShown = wire.Reply & { id: string; seq: number; at: number[] };
 export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
-const placeOf = (c: Coord | null | undefined) => lngLat(ll(c));
+const placeOf = (c: Coord) => lngLat(ll(c));
 export const lngLat = (p: number[]): LngLat => [p[1], p[0]];
 const wayOf = (w?: HopWay | null): wire.HopWay => ({
   path: w?.path ?? null,
@@ -19,8 +19,11 @@ const wayOf = (w?: HopWay | null): wire.HopWay => ({
   run: null,
   survey: null,
 });
-function nearOf(v: OwnVehicleHop, length: number, isLive: boolean): wire.Near | null {
-  if (!v.from || !v.to || v.nextSeq == null) return null;
+/** An answer may leave out where a vehicle goes: that one is no vehicle to sit in, and the others are told of all the same. */
+type WholeHop = OwnVehicleHop & Required<Pick<OwnVehicleHop, 'from' | 'to' | 'nextSeq'>>;
+const isWhole = (v: OwnVehicleHop): v is WholeHop =>
+  !!v.tripId && !!v.from && !!v.to && [v.nextSeq, v.dep, v.arr].every(Number.isFinite);
+function nearOf(v: WholeHop, length: number, isLive: boolean): wire.Near {
   const o = v.onward;
   return {
     id: tripKey(v),
@@ -34,7 +37,10 @@ function nearOf(v: OwnVehicleHop, length: number, isLive: boolean): wire.Near | 
       seq: v.nextSeq,
       way: wayOf(v.way),
       behind: v.behind ? wayOf(v.behind) : null,
-      onward: o?.to ? { seq: o.nextSeq, to: placeOf(o.to), dep: o.dep, arr: o.arr, way: wayOf(o.way) } : null,
+      onward:
+        o?.to && [o.nextSeq, o.dep, o.arr].every(Number.isFinite)
+          ? { seq: o.nextSeq, to: placeOf(o.to), dep: o.dep, arr: o.arr, way: wayOf(o.way) }
+          : null,
       mode: modeWord(v.line?.mode),
       name: v.line?.name ?? null,
       onRequest: false,
@@ -84,6 +90,14 @@ const hop = (h: wire.Hop) => ({
   nextSeq: h.seq,
   way: display(h.way),
 });
+/** An answer that cannot be read leaves all as it is without it. Never logged: the question says where they are. */
+function quietly<T>(ask: () => T): T | null {
+  try {
+    return ask();
+  } catch {
+    return null;
+  }
+}
 let trackers = 0;
 export class OwnVehicle {
   status: wire.Reply | null = null;
@@ -99,14 +113,11 @@ export class OwnVehicle {
   private ask(op: wire.Op, more: Partial<wire.Track> = {}) {
     const rules = this.rules();
     if (!rules) return null;
-    try {
-      const reply = wire.track(rules, { ...this.clocks(), ...more, op, tracker: this.tracker });
-      if (reply.revision !== this.status?.revision) this.piece = null;
-      this.status = reply;
-      return reply;
-    } catch {
-      return null; // (never logged: the question says where they are)
-    }
+    const reply = quietly(() => wire.track(rules, { ...this.clocks(), ...more, op, tracker: this.tracker }));
+    if (!reply) return null;
+    if (reply.revision !== this.status?.revision) this.piece = null;
+    this.status = reply;
+    return reply;
   }
   fix(f: Fix, shown: Record<string, [seq: number, share: number]>, dot: LngLat | null) {
     if (
@@ -121,13 +132,10 @@ export class OwnVehicle {
   know(all: OwnVehicleHop[], lengthOf: (v: OwnVehicleHop) => number, isLive: (v: OwnVehicleHop) => boolean) {
     const ask = this.rules();
     if (!this.fixed || !ask) return;
-    const vehicles = all.map((v) => ({ id: tripKey(v), from: placeOf(v.from), to: placeOf(v.to) }));
-    const near = wire.nearby(ask, { tracker: this.tracker, vehicles }).flatMap((i) => {
-      const v = all[i],
-        n = nearOf(v, lengthOf(v), isLive(v));
-      return n ? [n] : [];
-    });
-    this.ask('know', { near });
+    const whole = all.filter(isWhole),
+      vehicles = whole.map((v) => ({ id: tripKey(v), from: placeOf(v.from), to: placeOf(v.to) })),
+      near = quietly(() => wire.nearby(ask, { tracker: this.tracker, vehicles }));
+    if (near) this.ask('know', { near: near.map((i) => nearOf(whole[i], lengthOf(whole[i]), isLive(whole[i]))) });
   }
   follow(plan: wire.Plan | null) {
     const said = JSON.stringify(plan);
@@ -135,6 +143,21 @@ export class OwnVehicle {
   }
   look() {
     this.ask('status');
+  }
+  /** What the followed journey (`tracking` in the rules) is to know of it. `stepOf`: the step whose ride is in this vehicle, and ends at the stop `to` if that is given. */
+  following(stepOf: (id: string, to?: number) => number | null) {
+    const s = this.status,
+      on = s?.id ? stepOf(s.id) : null,
+      early = s?.gotOffEarly;
+    return {
+      detected: !!s?.id,
+      watched: !s?.id && this.said !== 'null',
+      carriedOn: s?.isAboard ? on : null,
+      underWay: s?.isUnderWay ? on : null,
+      standing: s?.id && s.stands != null ? stepOf(s.id, s.stands) : null,
+      early: early ? stepOf(early.id) : null,
+      earlyAt: early ? early.t * 1000 : null,
+    };
   }
   walks() {
     return !!this.ask('walks')?.left;
@@ -158,7 +181,7 @@ export class OwnVehicle {
       before = ride.legs[n - 1],
       ask = this.rules();
     if (!leg?.from || !leg.to || !ask) return null;
-    return wire.prepare(ask, {
+    const q: wire.Prepare = {
       leg: service(leg, [leg.from, ...leg.intermediate, leg.to]),
       trip: trip && service(trip, trip.calls, trip.liveInfo),
       length,
@@ -166,17 +189,20 @@ export class OwnVehicle {
       to: leg.to.seq,
       follows: before && tripKey(before),
       mode: modeWord((leg.line ?? trip?.line)?.mode),
-    }).plan;
+    };
+    return quietly(() => wire.prepare(ask, q).plan);
   }
   /** Which of the rides they are in, or get into next. */
   select(legs: wire.Leg[], now: Omit<wire.Select, 'legs' | 'id'>): number | null {
     const ask = this.rules();
-    return ask ? wire.select(ask, { ...now, legs, id: this.status?.id }) : null;
+    return ask ? quietly(() => wire.select(ask, { ...now, legs, id: this.status?.id })) : null;
   }
   private correction(trip: Trip, times: wire.Time[], isSeen: boolean) {
     const ask = this.rules();
     return ask && times.length
-      ? wire.correct(ask, { calls: trip.calls.map(call), times, isSeen, state: trip.liveInfo?.state ?? 0 })
+      ? quietly(() =>
+          wire.correct(ask, { calls: trip.calls.map(call), times, isSeen, state: trip.liveInfo?.state ?? 0 }),
+        )
       : null;
   }
   /** The trip with the times that the place of its vehicle makes. */
@@ -204,7 +230,7 @@ export class OwnVehicle {
     const ask = this.rules();
     if (!ask || on.id !== tripKey(v)) return null;
     if (this.piece?.seq !== on.seq)
-      this.piece = wire.geometry(ask, { tracker: this.tracker, metres: on.middle, piece: true });
+      this.piece = quietly(() => wire.geometry(ask, { tracker: this.tracker, metres: on.middle, piece: true }));
     const h = this.piece?.hop;
     if (!h?.way.path || on.share < h.way.start - 0.01 || on.share > h.way.end + 0.01) return null;
     const o = h.onward,
@@ -231,7 +257,7 @@ export class OwnVehicle {
       at: ms,
       ll: KANTE_LIVE.pointAtShare(rec, on.share),
       v: on.speed,
-      prev: this.piece.before ? { ...v, ...hop(this.piece.before), onward: undefined, behind: undefined } : null,
+      prev: this.piece?.before ? { ...v, ...hop(this.piece.before), onward: undefined, behind: undefined } : null,
     };
   }
 }

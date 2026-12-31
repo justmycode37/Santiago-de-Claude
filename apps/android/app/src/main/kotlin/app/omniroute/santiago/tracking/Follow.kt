@@ -103,6 +103,9 @@ object Follow {
      */
     internal val own = OwnVehicle()
 
+    /** They go in a vehicle: which one it is shows only in good fixes. */
+    internal val wantsGps = MutableStateFlow(false)
+
     private var session: Session? = null
     internal val currentKey: String?
         get() = session?.alarmKey
@@ -420,6 +423,7 @@ object Follow {
         val now = System.currentTimeMillis()
         val fix = location.validFix(now, SystemClock.elapsedRealtimeNanos()) ?: return
         own.fix(fix)
+        wantsGps.value = own.status.wantsGps
         if (session == null && !prefs.autoSpeed) return
         // walking pace is measured from every real fix, trip or not (the fixes as the phone gave them)
         if (prefs.autoSpeed && FixPolicy.accept(lastPaceFix, fix, now)) {

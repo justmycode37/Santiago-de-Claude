@@ -150,7 +150,7 @@ final class OwnVehicle {
         carry()
         let t = now()
         listenForSteps(t)
-        goes(tracker.wantsGps)
+        goes(tracker.wantsGps(at: t))
         if rides.isOn { rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
     }
     private func carry() {

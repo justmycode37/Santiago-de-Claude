@@ -81,12 +81,13 @@ nonisolated extension OwnWire {
 nonisolated extension OwnWire.HopWay {
     /// As the map draws it. A way that the app has told of is the app's own one again (`known`, by its text), with all that is measured along it; only one that Rust has joined of two parts is made anew.
     func display(_ known: [String: HopWayData]) -> HopWayData {
-        var w = path.flatMap { known[$0] } ?? made
+        var w = path.flatMap { known[$0] } ?? HopWayData(path: path)
         (w.start, w.end) = (start, end)
         w.motion = motion.map { .init(accel: $0.accel, brake: $0.brake, cruise: $0.cruise, lenM: $0.lenM,
                                       run: run.flatMap(TrainRun.init(table:))) }
         guard let s = survey, let path else { return w }
-        var line = LiveLine(s.points.map(VehicleBodies.coordinate), cum: s.cum)
+        let points = Polyline.decode(s.points)
+        var line = s.cum.map { LiveLine(points, cum: $0) } ?? LiveLine(points)
         if let r = s.rope, r.count == 4 { line.loop = .init(from: r[0], to: r[1], middle: r[2], length: r[3]) }
         var side: TrackSide?
         if let data = s.side, let right = data.first {
@@ -110,7 +111,7 @@ nonisolated extension OwnWire.HopWay {
 }
 
 nonisolated extension OwnWire.Hop {
-    func vehicle(_ known: [String: HopWayData]) -> VehicleHop {
+    func vehicle(_ known: [String: HopWayData] = [:]) -> VehicleHop {
         let m = (0 ... 11).compactMap(Kante_V1_Mode.init(rawValue:)).first { OwnWire.mode($0) == mode }
         var v = VehicleHop(from: VehicleBodies.coordinate(from), to: VehicleBodies.coordinate(to),
                            dep: dep, arr: arr, nextSeq: seq, way: way.display(known), onward: onward.map {

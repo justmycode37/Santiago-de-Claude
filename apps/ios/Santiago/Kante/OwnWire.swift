@@ -134,7 +134,7 @@ nonisolated enum OwnWire {
         var off: Int
     }
     struct Service: Codable, Sendable {
-        var age: UInt32? = nil
+        var age: Int? = nil
         var calls: [Call]
         var congestion: Bool
         var id: String
@@ -172,7 +172,7 @@ nonisolated enum OwnWire {
     struct Track: Codable, Sendable {
         var ahead: Double? = nil
         var begin: Begin? = nil
-        var device: Double
+        var device: Double? = nil
         var dot: [Double]? = nil
         var engine: Double
         var fix: Seen? = nil

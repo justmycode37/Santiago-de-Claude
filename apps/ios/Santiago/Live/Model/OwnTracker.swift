@@ -24,8 +24,9 @@ nonisolated final class OwnSession: Sendable {
     private let access = NSLock()
     nonisolated(unsafe) private var drawn = Drawn()
 
+    /// - Parameter t: on the tracker's own clock (`OwnClock`), as are all times in the app and in a recording: Rust takes them as they are. A fix or a step that comes late keeps the time it was measured at.
     func ask(_ op: OwnWire.Op, _ t: Double, _ fill: (inout OwnWire.Track) -> Void = { _ in }) -> OwnWire.Reply? {
-        var input = OwnWire.Track(device: t, engine: t, op: op, tracker: id)
+        var input = OwnWire.Track(engine: t, op: op, tracker: id)
         fill(&input)
         guard let reply = OwnWire.track(input) else { return nil }
         access.withLock {
@@ -101,7 +102,6 @@ nonisolated struct OwnTracker: Sendable {
     var out: OwnRide.Out? { state?.out }
     var trial: Bool? { state?.isTrial == true ? true : nil }
     var isLooking: Bool { state?.isLooking ?? true }
-    var wantsGps: Bool { state?.wantsGps == true }
     var gotOff: GotOff? {
         state?.gotOff.map { .init(id: $0.id, seq: $0.seq, t: $0.t,
                                   place: $0.at.map(VehicleBodies.coordinate), sigma: $0.sigma) }
@@ -122,6 +122,9 @@ nonisolated struct OwnTracker: Sendable {
     }
     func isGoing(at now: Double) -> Bool {
         status(now)?.isGoing == true
+    }
+    func wantsGps(at now: Double) -> Bool {
+        status(now)?.wantsGps == true
     }
     func isUnderWay(at now: Double) -> Bool {
         status(now)?.isUnderWay == true

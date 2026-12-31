@@ -198,7 +198,9 @@ internal class Tracker {
         exit: Int = passed,
         watched: Boolean = false,
     ): Track? {
-        val carrier = own.id?.let { key -> m.rides.firstOrNull { it.leg.key == key }?.index }
+        fun ride(key: String?) = key?.let { m.rides.firstOrNull { it.leg.key == key }?.index }
+        val carrier = ride(own.id)
+        val early = own.gotOffEarly
         val off = own.gotOff
         val left = off?.let { a ->
             m.rides
@@ -209,13 +211,16 @@ internal class Tracker {
         }
         val vehicle =
             JSONObject()
-                .put("carriedOn", carrier)
-                .put("underWay", carrier?.takeIf { own.isGoing })
+                .put("carriedOn", carrier.takeIf { own.isAboard })
+                .put("underWay", carrier.takeIf { own.isUnderWay })
                 .put("standing", m.rides.firstOrNull { it.leg.key == own.id && it.leg.to.seq == own.standsAt }?.index)
                 .put("detected", own.id != null)
                 .put("watched", watched && own.id == null)
                 .put("gotOff", left ?: exit.takeIf { it >= 0 })
                 .put("offAt", off?.t?.times(1000))
+                .put("offPlace", off?.at?.wire())
+                .put("early", ride(early?.first))
+                .put("earlyAt", early?.second?.times(1000))
         val q =
             JSONObject()
                 .put("state", state)

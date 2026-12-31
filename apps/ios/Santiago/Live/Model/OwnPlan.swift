@@ -24,15 +24,18 @@ nonisolated struct OwnPlan: Sendable {
     private static func service(_ id: String, _ calls: [Kante_V1_StopCall], _ path: [CLLocationCoordinate2D],
                                 _ at: [Int], _ trip: Kante_V1_Trip? = nil) -> OwnWire.Service
     {
-        let l = trip?.liveInfo
-        return .init(age: l.flatMap { $0.hasAgeS ? $0.ageS : nil }, calls: calls.map(call),
-                     congestion: l?.congestion ?? false, id: id, inaccurate: l?.inaccurate ?? false,
-                     observed: l.flatMap { $0.hasObservedSeq ? Int($0.observedSeq) : nil },
-                     path: path.map(VehicleBodies.point), pathAt: at, state: l?.state.rawValue ?? 0)
+        let points: [[Double]] = path.map { VehicleBodies.point($0) }
+        var out = OwnWire.Service(calls: calls.map { call($0) }, congestion: false, id: id, inaccurate: false,
+                                  path: points, pathAt: at, state: 0)
+        guard let l = trip?.liveInfo else { return out }
+        if l.hasAgeS { out.age = Int(l.ageS) }
+        if l.hasObservedSeq { out.observed = Int(l.observedSeq) }
+        (out.congestion, out.inaccurate, out.state) = (l.congestion, l.inaccurate, l.state.rawValue)
+        return out
     }
     private static func display(_ plan: OwnWire.Plan, _ line: Kante_V1_Line) -> [VehicleHop] {
         plan.hops.map {
-            var v = $0.vehicle
+            var v = $0.vehicle()
             v.lineName = line.name
             v.way = HopWayData(path: $0.way.path, side: .of(line.mode))
             return v
@@ -127,15 +130,21 @@ nonisolated struct OwnPlan: Sendable {
         return v
     }
 
+    private static func correction(_ trip: Kante_V1_Trip, _ times: [OwnRide.Times],
+                                   isSeen: Bool) -> OwnWire.Correction?
+    {
+        guard !times.isEmpty else { return nil }
+        return OwnWire.correct(.init(calls: trip.calls.map { call($0) }, isSeen: isSeen,
+                                     state: trip.liveInfo.state.rawValue, times: times.map(\.wire)))
+    }
+    /// Whether these times are worth another look at the journey that shows `trip`.
+    static func isNews(_ times: [OwnRide.Times], for trip: Kante_V1_Trip) -> Bool {
+        correction(trip, times, isSeen: false)?.news == true
+    }
     /// The trip with the times that the place of the vehicle makes: what the engine expected stays where it says nothing of a stop.
     /// - Parameter isSeen: the phone has it now; else it is as late as it was when it was seen last, and nobody observes that.
     static func corrected(_ trip: Kante_V1_Trip, by times: [OwnRide.Times], isSeen: Bool = true) -> Kante_V1_Trip {
-        guard !times.isEmpty, let correction = OwnWire.correct(.init(
-            calls: trip.calls.map(call),
-            isSeen: isSeen,
-            state: trip.liveInfo.state.rawValue,
-            times: times.map(\.wire)
-        )) else { return trip }
+        guard let correction = correction(trip, times, isSeen: isSeen) else { return trip }
         var out = trip
         for p in correction.patches {
             if let a = p.aimedArr { out.calls[p.index].aimedArr = a }
@@ -146,5 +155,16 @@ nonisolated struct OwnPlan: Sendable {
         }
         if out.hasLiveInfo, let state = Kante_V1_LiveState(rawValue: correction.state) { out.liveInfo.state = state }
         return out
+    }
+}
+
+nonisolated extension JourneyTimeline {
+    /// Whether the times by the place of the vehicle `id` are worth another look, by what is shown of its ride now.
+    func isNews(_ times: [OwnRide.Times], of id: String) -> Bool {
+        rides.contains { r in
+            zip(r.legs, r.live).contains { leg, live in
+                "\(leg.tripID)|\(leg.serviceDate)" == id && live.trip.map { OwnPlan.isNews(times, for: $0) } == true
+            }
+        }
     }
 }

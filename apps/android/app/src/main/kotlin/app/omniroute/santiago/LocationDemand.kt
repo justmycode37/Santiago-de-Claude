@@ -35,6 +35,7 @@ internal fun positionSubscription(
     sheetCoversMap: Boolean = false,
     faceForward: Boolean = false,
     cameraHasSensor: Boolean = true,
+    inVehicle: Boolean = false,
 ): Pair<PositionMode, Boolean> {
     val result =
         AppWire.location(
@@ -54,6 +55,7 @@ internal fun positionSubscription(
                 offscreen = bounds != null && fixPoint != null && !bounds.contains(fixPoint),
                 covered = sheetCoversMap || terrainOpen,
                 cameraSensor = cameraHasSensor,
+                needs = if (inVehicle) listOf("vehicle") else emptyList(),
             ),
         )
     val mode =

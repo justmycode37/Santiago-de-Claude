@@ -20,7 +20,7 @@ import kante.v1.Vehicle
 
 /**
  * One switch over all of it: which vehicle it is, the times its place makes, the dot in it, "Get off now" and the
- * closer fixes. Off, but for a build with `-PsantiagoOwnVehicle=true` (docs/own-vehicle.md).
+ * closer fixes. A build with `-PsantiagoOwnVehicle=false` leaves it out, to look for a fault (docs/own-vehicle.md).
  */
 internal object OwnSwitch {
     @Volatile var isOn = BuildConfig.OWN_VEHICLE
@@ -45,7 +45,15 @@ internal data class OwnStatus(
     val isNearExit: Boolean = false,
     /** The stop at which it stands as far as can be told: not one before which a signal may hold it. */
     val standsAt: Int? = null,
+    /** They are in it, and it does not stand where they get off: where they are on their journey is where it is. */
+    val isAboard: Boolean = false,
+    /** It goes: it leads, and not the ways of a station. */
+    val isUnderWay: Boolean = false,
+    /** Which vehicle it is, and where, shows only in good fixes: closer ones are worth it. */
+    val wantsGps: Boolean = false,
     val gotOff: GotOff? = null,
+    /** They got off on foot at a stop before theirs: from which vehicle, and when (s, the engine's clock). */
+    val gotOffEarly: Pair<String, Double>? = null,
 )
 
 /** Where it is now: how far along the way to the stop [seq], and where in it they sit. */
@@ -195,6 +203,10 @@ internal class OwnVehicle(
                 isLooking = s.isLooking,
                 isNearExit = s.isNearExit,
                 standsAt = s.stands?.toInt(),
+                isAboard = s.isAboard,
+                isUnderWay = s.isUnderWay,
+                wantsGps = s.wantsGps,
+                gotOffEarly = s.gotOffEarly?.let { it.id to it.t },
                 gotOff = s.gotOff?.let { GotOff(it.id, it.seq.toInt(), it.t, it.at?.ll()) },
             )
         return s

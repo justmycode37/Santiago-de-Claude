@@ -55,6 +55,7 @@ import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
 import { OWN, ownDot, ownMap } from './own-vehicle.ts';
+import { tripKey } from '../own.ts';
 import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace {
@@ -385,12 +386,7 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
       ? { point: latLon(userLngLat), acc: userAccuracy, raw: reading(raw) }
       : null;
   const off = journey.steps.findIndex((st) => st.type === 'ride' && st.s === tracking.gotOff);
-  const key = OWN.status?.id;
-  const on = key
-    ? journey.steps.findIndex(
-        (st) => st.type === 'ride' && st.s.legs.some((leg) => `${leg.tripId}|${leg.serviceDate}` === key),
-      )
-    : -1;
+  const got = off >= 0 ? journey.steps[off].got : null;
   const follow = {
     now,
     version: tracking.geoVersion,
@@ -406,11 +402,9 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
     recent: recentFixList().map(reading),
     vehicle: {
       gotOff: off >= 0 ? off : null,
-      offAt: off >= 0 ? journey.steps[off].got?.at : null,
-      standing: on >= 0 && OWN.status?.stands === rideAt(on)?.s.to?.seq ? on : null,
-      detected: !!key,
-      carriedOn: on >= 0 && OWN.status?.isAboard ? on : null,
-      underWay: on >= 0 && OWN.status?.isUnderWay ? on : null,
+      offAt: got?.at,
+      offPlace: got?.ll && latLon(got.ll),
+      ...OWN.following(stepIn),
     },
     anchor:
       tracking.track && tracking.track !== last?.track && tracking.track.v === tracking.geoVersion
@@ -426,6 +420,13 @@ function transition(now: number, probe?: TripPlace): FollowResult | null {
   const out = rules<FollowResult | null>('tracking', { follow: { ...follow, layout: geometry(lay) } });
   if (out) lay.id = out.id;
   return out;
+}
+/** The step whose ride is in this vehicle (`tripId|serviceDate`), and ends at the stop `to` if that is given. */
+function stepIn(id: string, to?: number): number | null {
+  const i = journey.steps.findIndex(
+    (st) => st.type === 'ride' && st.s.legs.some((leg) => tripKey(leg) === id) && (to == null || st.s.to?.seq === to),
+  );
+  return i < 0 ? null : i;
 }
 const rideAt = (i: number | null) => (i == null ? null : (journey.steps[i] as JourneyRideStep));
 export function missedRide(t: TripPlace, now: number): JourneyRideStep | null {

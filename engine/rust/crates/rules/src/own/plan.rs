@@ -34,7 +34,7 @@ pub struct Service {
     path: Vec<Place>,
     path_at: Vec<usize>,
     state: i32,
-    age: Option<u32>,
+    age: Option<i32>,
     observed: Option<i64>,
     inaccurate: bool,
     congestion: bool,

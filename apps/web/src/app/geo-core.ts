@@ -40,6 +40,9 @@ let epoch = 0;
 export const syncWatch = () => {
   if (geoCoreStarted) window.EARLY_GEO?.sync?.();
 };
+/** What wants good fixes though nothing on the screen does (`needs` of the location's plan in the rules). */
+let needs: () => string[] = () => [];
+export const wantFixes = (fn: typeof needs) => void (needs = fn);
 let hooks: GeoMapHooks | null = null,
   geoCoreStarted = false;
 
@@ -400,6 +403,7 @@ export function startGeoCore() {
         hasFix: !!userLngLat,
         settled: !!userLngLat,
         locked: body.contains('following-position'),
+        needs: needs(),
         covered: root.hasAttribute('data-busy'),
         picking: body.contains('pin-armed'),
         offscreen: !!userLngLat && hooks?.offscreen(userLngLat),

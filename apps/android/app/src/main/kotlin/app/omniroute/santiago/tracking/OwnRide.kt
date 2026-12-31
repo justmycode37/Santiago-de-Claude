@@ -54,7 +54,7 @@ internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (
             path = decode(path).map { it.place() },
             pathAt = at,
             state = (i?.state?.takeIf { it != LiveState.LIVE_STATE_UNSPECIFIED } ?: live?.live)?.number ?: 0,
-            age = i?.takeIf { it.hasAgeS() }?.ageS?.let(::u32),
+            age = i?.takeIf { it.hasAgeS() }?.ageS,
             observed = i?.takeIf { it.hasObservedSeq() }?.observedSeq?.toLong(),
             congestion = i?.congestion == true,
             inaccurate = i?.inaccurate == true,
