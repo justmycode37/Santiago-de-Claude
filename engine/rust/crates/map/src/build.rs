@@ -84,11 +84,21 @@ impl Built {
         self.raw.as_ref().is_some_and(|(what, _)| what.is_of_layers())
     }
 }
+/// By number, as they cross to the web's worker.
+const ALL: [What; What::Ways as usize + 1] = {
+    use What::*;
+    [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Hill, Ways]
+};
+const _: () = {
+    let mut n = 0;
+    while n < ALL.len() {
+        assert!(ALL[n] as usize == n);
+        n += 1;
+    }
+};
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        use What::*;
-        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Hill, Ways];
-        all.get(usize::from(n)).copied().unwrap_or(Ground)
+        ALL.get(usize::from(n)).copied().unwrap_or(Self::Ground)
     }
 }
 
