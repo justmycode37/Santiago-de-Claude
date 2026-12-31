@@ -9,12 +9,12 @@ import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
 import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../buildings.ts';
 import { EARTH_M, setCut, type Cut } from './cut.ts';
-import { Field } from './field.ts';
-import { STRIDE, TONES } from './mesh.ts';
+import { fieldsOf, type Field, type P } from './field.ts';
 import { Rails, type Sighted } from './rails.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
 import { seaOf, type Scene } from './scene.ts';
 import * as GL from './shaders.ts';
+import { STRIDE, TONES, toneColours } from './tones.ts';
 
 export const LEVELS = 'levels',
   LEVELS_LAND = 'levels-land',
@@ -102,7 +102,7 @@ export function metresIn(s: Scene, p: readonly [number, number]): [number, numbe
   const k = metre(s);
   return [(mercX(p[0]) - mercX(s.origin[0])) / k, -(mercY(p[1]) - mercY(s.origin[1])) / k];
 }
-export function placeOf(s: Scene, [x, y]: readonly [number, number]): LngLat {
+export function placeOf(s: Scene, [x, y]: P): LngLat {
   const k = metre(s);
   return new maplibregl.MercatorCoordinate(mercX(s.origin[0]) + x * k, mercY(s.origin[1]) - y * k).toLngLat().toArray();
 }
@@ -203,7 +203,7 @@ function meshOf(
     ib = makeBuf(g, indices as Uint32Array<ArrayBuffer>, g.ELEMENT_ARRAY_BUFFER);
   return { vb, ib, vao: makeVao(g, specs(vb), ib), count: indices.length };
 }
-const corners = (g: WebGL2RenderingContext, data: ArrayBuffer, indices: Uint32Array) =>
+const corners = (g: WebGL2RenderingContext, data: Uint8Array<ArrayBuffer>, indices: Uint32Array) =>
   meshOf(g, data, indices, (vb) => [
     [vb, 0, 3, g.SHORT, STRIDE, 0],
     [vb, 1, 1, g.UNSIGNED_BYTE, STRIDE, 6],
@@ -214,9 +214,6 @@ function drop(g: WebGL2RenderingContext | null, ...some: (Mesh | null | undefine
   if (!g || g.isContextLost()) return;
   for (const m of some) if (m) g.deleteVertexArray(m.vao), g.deleteBuffer(m.vb), g.deleteBuffer(m.ib);
 }
-/** The outline a level is seen in, as the pictures of `masks` have it. */
-export const fieldOf = (s: Scene, floor: number) =>
-  S.standing?.scene === s ? S.standing.fields[s.floors[floor].field] : null;
 function setup(g: WebGL2RenderingContext): boolean {
   if (S.prog || S.broken || g.isContextLost()) return !!S.prog;
   const p = (vs: string, fs: string) => program(g, vs, fs, GL.UNIFORMS);
@@ -250,19 +247,15 @@ function bring(g: WebGL2RenderingContext, s: Standing) {
   stats.bytes = s.scene.vertices.byteLength + s.scene.indices.byteLength + masks.length;
 }
 function standingOf(scene: Scene): Standing {
-  const size = scene.grid.width * scene.grid.height,
-    fields = Array.from(
-      { length: scene.masks.length / size },
-      (_, n) => new Field(scene.grid, scene.masks.subarray(n * size, (n + 1) * size)),
-    );
-  const sight = {
-    rails: new Rails(scene.rails, scene.onward),
-    floors: scene.floors.map(({ id, z, top, field }) => ({
-      ...{ id, z, top },
-      at: (x: number, y: number) => fields[field].at(x, y),
-      holds: (x: number, y: number) => fields[field].holds(x, y),
-    })),
-  };
+  const fields = fieldsOf(scene.grid, scene.masks),
+    sight = {
+      rails: new Rails(scene.rails, scene.onward),
+      floors: scene.floors.map(({ id, z, top, field }) => ({
+        ...{ id, z, top },
+        at: (x: number, y: number) => fields[field].at(x, y),
+        holds: (x: number, y: number) => fields[field].holds(x, y),
+      })),
+    };
   return { scene, fields, sight, sea: 0, seaFor: '', body: null, masks: null, around: new Map() };
 }
 function forget(g: WebGL2RenderingContext | null, s: Standing) {
@@ -397,7 +390,7 @@ function draw(g: WebGL2RenderingContext) {
       u_back: 0,
       u_clear: 0,
     },
-    tones = GL.toneColours(dark);
+    tones = toneColours(dark);
   const use = (q: Program) => {
     g.useProgram(q.p);
     setUniforms(g, q.u, common);

@@ -14,6 +14,19 @@ pub fn numbering() -> Value {
     })
 }
 
+/// The number on the signs for a level, or for a place on the stairs between
+/// two. `floors` are the surveyed levels with their numbers, the lowest first.
+pub fn floor_number(floors: &[(f64, f64)], at: f64) -> f64 {
+    match floors.iter().position(|f| f.0 >= at) {
+        Some(i) if i > 0 && floors[i].0 > at => {
+            let ((a, low), (b, high)) = (floors[i - 1], floors[i]);
+            low + (high - low) * (at - a) / (b - a)
+        }
+        Some(i) => floors[i].1 + at - floors[i].0,
+        None => at + floors.last().map_or(0., |f| f.1 - f.0),
+    }
+}
+
 /// OpenStreetMap has the island platform of Zürich Hardbrücke a level over
 /// the outer ones, though all four tracks lie on one, and so the bridge with
 /// the trams on the second. Every level that is read from it goes through here.
@@ -101,6 +114,16 @@ mod tests {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../data/stations3d");
         let text = std::fs::read_to_string(file.join(format!("{key}.js"))).unwrap();
         Station::new(&file::payload(&text).and_then(|v| file::model(v, key)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_place_between_two_floors_has_a_number_between_theirs() {
+        let floors = [(-5., -4.), (-4., -3.5), (0., 0.), (1., 2.)];
+        let near = |at: f64, is: f64| assert!((floor_number(&floors, at) - is).abs() < 1e-9, "{at}");
+        for (at, is) in [(-5., -4.), (-4.6, -3.8), (-4., -3.5), (0., 0.), (0.5, 1.), (-6., -5.), (3., 4.)] {
+            near(at, is);
+        }
+        assert_eq!(floor_number(&[], -2.5), -2.5);
     }
 
     #[test]

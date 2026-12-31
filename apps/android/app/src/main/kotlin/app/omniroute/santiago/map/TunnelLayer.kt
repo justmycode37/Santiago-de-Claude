@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import app.omniroute.santiago.kante.coord
 import kante.v1.BBox
 import kante.v1.Coord
@@ -16,12 +15,24 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
+
+/** What [TunnelLayer] needs of the streets and tracks: those in a tunnel, and the tracks in the open beside them. */
+internal val TUNNELS_AND_TRACKS: Expression =
+    Expression.any(
+        Expression.eq(Expression.get("brunnel"), "tunnel"),
+        Expression.match(Expression.get("class"), Expression.literal(false), *tracks()),
+    )
+
+private fun tracks() =
+    arrayOf(
+        Expression.stop("rail", Expression.literal(true)),
+        Expression.stop("transit", Expression.literal(true)),
+    )
 
 /** Filtered map queries use Native's spatial index. Never download a second set of tiles. */
 internal class TunnelLayer(
@@ -65,14 +76,12 @@ internal class TunnelLayer(
         }
     }
 
+    /** [read]: what the map has drawn of a layer, by a filter. */
     fun update(
-        map: MapLibreMap,
-        style: Style,
         box: BBox,
         zoom: Double,
-        width: Int,
-        height: Int,
         trains: Boolean,
+        read: (layer: String, filter: Expression) -> List<Feature>,
     ) {
         val next = Scan(box, zoom, trains)
         if (!next.active) return clear()
@@ -86,40 +95,26 @@ internal class TunnelLayer(
             // The native idle event also fires after a source update. Coalesce it and query
             // outside the renderer callback. Camera motion cancels the pending query.
             delay(125L)
-            val rect = RectF(0f, 0f, width.toFloat(), height.toFloat())
-            // These layers have the same names in both official styles. A missing layer must
-            // never turn into a query for *all* features, which is expensive in a city.
-            fun read(ids: List<String>): List<Feature> {
-                val layers = ids.filter { style.getLayer(it) != null }
-                if (layers.isEmpty()) return emptyList()
-                return map.queryRenderedFeatures(rect, *layers.toTypedArray())
-            }
-            val mouths =
-                read(
-                    buildList {
-                        if (next.roads) add("tunnel_road")
-                        if (next.rails) add("tunnel_public_transport")
-                    },
-                )
+            val found = read(TRANSPORT_QUERY, TUNNELS_AND_TRACKS)
             val network =
-                if (mouths.isEmpty()) null
-                else {
-                    val open = read(listOf("public_transport", "l1_public_transport", "l2_public_transport_aerialway"))
+                if (found.none { it.isInTunnel() }) null
+                else
                     withContext(Dispatchers.Default) {
                         val lines = ArrayList<TransportLine>()
-                        for (item in mouths) lines.include(item, tunnel = true)
-                        for (item in open) lines.include(item, tunnel = false)
+                        for (item in found) lines.include(item)
                         TunnelNetwork(box, zoom, lines)
                     }
-                }
             previous = next
             change(network?.roads.orEmpty(), network?.takeIf { next.rails && it.hasRailTunnels })
         }
     }
 }
 
-private fun MutableList<TransportLine>.include(feature: Feature, tunnel: Boolean) {
+private fun Feature.isInTunnel() = hasProperty("brunnel") && getStringProperty("brunnel") == "tunnel"
+
+private fun MutableList<TransportLine>.include(feature: Feature) {
     val kind = feature.getStringProperty("class") ?: return
+    val tunnel = feature.isInTunnel()
     if (!tunnel && kind != "rail" && kind != "transit") return
     fun addLine(points: List<Point>) {
         if (points.size < 2 || points.any { it.latitude() !in 44.0..49.0 || it.longitude() !in 3.0..14.0 }) return

@@ -11,26 +11,23 @@ import { addMapTap, openPlatform } from '../platforms.ts';
 import type { P } from './field.ts';
 import { showStops, transit } from '../transit.ts';
 import * as pit from './pit.ts';
-import type { Scene } from './scene.ts';
-import type { Sign, SignKind } from './signs.ts';
+import type { Scene, Sign, SignKind } from './scene.ts';
 
 const LAYER = 'levels-signs';
-/** From this zoom on each side of an island has its own number. */
-const EDGES = 18;
-/** From which zoom it is read, which one stays where two would lie on each other (the lower), and its words' size, points, and weight. */
-const LOOK: Record<SignKind, { from: number; rank: number; size?: number; weight?: number; glyph?: string }> = {
-  platform: { from: 16.2, rank: 0 },
-  island: { from: 16.2, rank: 0 },
-  passage: { from: 16.2, rank: 1, size: 13, weight: 600 },
-  exit: { from: 16.8, rank: 2, size: 12, weight: 600, glyph: 'M-3.2 5V-5h6.4V5M-5 5H5M1.2 0v.6' },
-  up: { from: 16.8, rank: 2, size: 12, weight: 600, glyph: 'M0 4.5V-4.5M-3.8-.7 0-4.5 3.8-.7' },
-  toilets: { from: 17.4, rank: 3, glyph: 'WC' },
-  lockers: { from: 17.4, rank: 3, glyph: 'M-4.5-2.5h9v6.5h-9zM-1.8-2.5v-2h3.6v2' },
-  info: { from: 17.4, rank: 3, glyph: 'M0-.8V4M0-3.8v.1' },
-  'meeting-point': { from: 17.4, rank: 3, glyph: 'M-5 0h3.2M5 0H1.8M0-5v3.2M0 5V1.8M0 0v.1' },
-  shop: { from: 17.6, rank: 4, size: 11, weight: 500 },
-  sector: { from: 17.8, rank: 5, size: 11, weight: 500 },
-  tickets: { from: 18.6, rank: 6, glyph: 'M-5-3h10v2a1 1 0 0 0 0 2v2h-10v-2a1 1 0 0 0 0-2z' },
+/** Which one stays where two would lie on each other (the lower), and its words' size, points, and weight. */
+const LOOK: Record<SignKind, { rank: number; size?: number; weight?: number; glyph?: string }> = {
+  platform: { rank: 0 },
+  island: { rank: 0 },
+  passage: { rank: 1, size: 13, weight: 600 },
+  exit: { rank: 2, size: 12, weight: 600, glyph: 'M-3.2 5V-5h6.4V5M-5 5H5M1.2 0v.6' },
+  up: { rank: 2, size: 12, weight: 600, glyph: 'M0 4.5V-4.5M-3.8-.7 0-4.5 3.8-.7' },
+  toilets: { rank: 3, glyph: 'WC' },
+  lockers: { rank: 3, glyph: 'M-4.5-2.5h9v6.5h-9zM-1.8-2.5v-2h3.6v2' },
+  info: { rank: 3, glyph: 'M0-.8V4M0-3.8v.1' },
+  'meeting-point': { rank: 3, glyph: 'M-5 0h3.2M5 0H1.8M0-5v3.2M0 5V1.8M0 0v.1' },
+  shop: { rank: 4, size: 11, weight: 500 },
+  sector: { rank: 5, size: 11, weight: 500 },
+  tickets: { rank: 6, glyph: 'M-5-3h10v2a1 1 0 0 0 0 2v2h-10v-2a1 1 0 0 0 0-2z' },
 };
 /** One on the picture of them all: where, how large, where its spot is in it, points. */
 interface Mark {
@@ -149,9 +146,7 @@ function drawn(s: Sign, dark: boolean): Drawn | null {
   };
 }
 function make(s: Scene, floor: number, dark: boolean) {
-  const own = s.signs.filter((x) => x.floor === floor),
-    // (an island has one sign from afar, and one at each edge from near)
-    paired = new Set(own.filter((x) => x.kind === 'island').flatMap((x) => x.text.split('/')));
+  const own = s.signs.filter((x) => x.floor === floor);
   S.marks = [];
   const all: { d: Drawn; m: Mark }[] = [];
   let [x, y, row] = [1, 1, 0];
@@ -159,13 +154,12 @@ function make(s: Scene, floor: number, dark: boolean) {
     const d = drawn(sign, dark);
     if (!d) continue;
     if (x + d.w + 1 > WIDE) [x, y, row] = [1, y + row + 1, 0];
-    const look = LOOK[sign.kind];
     const m: Mark = {
       sign,
       at: [sign.xy[0], sign.xy[1], s.floors[floor].z + 0.3],
-      from: sign.kind === 'platform' && paired.has(sign.text) ? EDGES : look.from,
-      to: sign.kind === 'island' ? EDGES : Infinity,
-      rank: look.rank,
+      from: sign.from,
+      to: sign.to ?? Infinity,
+      rank: LOOK[sign.kind].rank,
       ...{ x, y, w: d.w, h: d.h, ax: d.ax, ay: d.ay, much: 0, seen: null },
     };
     all.push({ d, m });
@@ -321,8 +315,6 @@ const layer: maplibregl.CustomLayerInterface = {
 
 // The map's own names
 
-/** So many metres long are the squares of the open land where the map writes no names: it gives way to what is above. */
-const STEP = 24;
 let covered = '';
 /** Names and numbers on the land where it is open are out of the way. */
 function cover() {
@@ -330,15 +322,8 @@ function cover() {
     key = now ? `${now.scene.key}/${now.scene.floors[now.floor].field}` : '';
   if (key === covered) return;
   covered = key;
-  const at: LngLat[] = [],
-    field = now && pit.fieldOf(now.scene, now.floor);
-  if (now && field) {
-    const [x0, y0] = field.corner,
-      [w, h] = field.size;
-    for (let y = y0; y < y0 + h; y += STEP)
-      for (let x = x0; x < x0 + w; x += STEP) if (field.holds(x, y)) at.push(pit.placeOf(now.scene, [x, y]));
-  }
-  transit('cover', { at, side: STEP });
+  // (it gives way to what is above squares of so many metres)
+  transit('cover', { at: now?.scene.floors[now.floor].cover.map((p) => pit.placeOf(now.scene, p)) ?? [], side: 24 });
 }
 /** The open level has signs of its own for the station's stops. */
 let own: string[] = [];

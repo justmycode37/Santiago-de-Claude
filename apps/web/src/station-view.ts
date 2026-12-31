@@ -30,6 +30,7 @@ import type { SolidChange, SolidOptions, SolidUserState, SolidView } from './sta
 import {
   planCoach,
   planNearestDoor,
+  sameBerth,
   type CoachPlan,
   type CoachPlanContext,
   type TrainCar,
@@ -1261,20 +1262,8 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
       hidden: false,
     }));
   const al = trainStates.find((x) => x.train.role === 'alight'),
-    bo = trainStates.find((x) => x.train.role === 'board'),
-    pk = StationRoute.platformKey;
-  if (
-    al &&
-    bo &&
-    al.train.mode === bo.train.mode &&
-    (al.train.mode === 'train'
-      ? !!al.train.alight.key &&
-        al.train.alight.key === bo.train.board.key &&
-        !!al.train.alight.ref &&
-        pk(al.train.alight.ref) === pk(bo.train.board.ref)
-      : al.train.alight.uic === bo.train.board.uic && pk(al.train.alight.ref) === pk(bo.train.board.ref))
-  )
-    trainStates[0].hidden = true;
+    bo = trainStates.find((x) => x.train.role === 'board');
+  if (al && bo && sameBerth(al.train, bo.train)) trainStates[0].hidden = true;
   for (const st of trainStates) draw(v, st);
   overviewAgain(v);
   renderTrain();

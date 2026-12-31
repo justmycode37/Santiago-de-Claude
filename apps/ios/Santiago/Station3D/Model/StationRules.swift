@@ -74,6 +74,29 @@ nonisolated struct StationRules: Sendable {
         let reply: Reply? = ask("closures", Self.nowhere, Self.nowhere, .init(day: day))
         return reply?.closures ?? Closures()
     }
+
+    // MARK: - Vehicles
+
+    struct Standing: Decodable { var layout: TrainLayout?, layouts: [TrainLayout]? }
+    /// Where trains, trams and buses stand (`TrainLayout`).
+    func vehicles(_ what: String, _ question: some Encodable) -> Standing? {
+        ask(what, question, Self.nowhere, .init())
+    }
+
+    // MARK: - Doors
+
+    /// A train as an end of a walk, by the doors of each coach in question. `exact`: right at a door, not only in its sector.
+    struct TrainEnd: Encodable {
+        struct Stop: Encodable { var uic: String?, ref: String }
+        var stop: Stop, doors: [[TrainLayout.Door]], exact = false
+    }
+    /// The shortest walk between two coaches and the doors it takes. `rank`: how it compares with others.
+    struct DoorWalk: Decodable { var from: Int, to: Int, seconds: Int, rank: Double }
+    struct DoorWalks: Decodable { var walks: [[DoorWalk?]], best: [Int]? }
+    /// The best doors for a walk to a train, from one, or from train to train: from each coach (or the place) to each.
+    func doors(_ from: some Encodable, _ to: some Encodable, _ prefs: StationRouter.Prefs) -> DoorWalks? {
+        ask("doors", from, to, prefs)
+    }
 }
 
 nonisolated extension Station3D.Model {

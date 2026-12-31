@@ -39,6 +39,11 @@ nonisolated enum Station {
         models.read(name, IdentityWire.model)
     }
 
+    /// What the signs call these levels of a station (`floors`: its levels with their numbers) or places between two.
+    static func floorNumbers(_ floors: [IdentityWire.Floor], at: [Double]) -> [Double] {
+        IdentityWire.floorNumbers(.init(at: at, floors: floors)) ?? at
+    }
+
     static func uic(of stationID: String) -> String? {
         IdentityWire.uic([stationID])
     }

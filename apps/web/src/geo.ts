@@ -42,23 +42,6 @@ export const distKm = (a: Ll, b: Ll) =>
       ),
     ),
   );
-export function pathBearing(p: readonly Ll[], atEnd: boolean, m = 40): number | null {
-  const n = p.length,
-    q = (i: number) => p[atEnd ? n - 1 - i : i];
-  let to: Ll | undefined,
-    run = 0;
-  for (let i = 1; i < n; i++) {
-    const a = q(i - 1),
-      b = q(i),
-      d = distM(a, b);
-    if (d > 0 && run + d >= m) {
-      to = lerpLL(a, b, (m - run) / d);
-      break;
-    }
-    [run, to] = [run + d, b];
-  }
-  return to && distM(q(0), to) >= 1e-6 ? (bearingDeg(q(0), to) + (atEnd ? 180 : 0)) % 360 : null;
-}
 export const boxAround = (p: Ll, half: number): [w: number, s: number, e: number, n: number] =>
   ((dx, dy) => [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy])(half / kxAt(p[1]), half / M_PER_DEG);
 export const localFrame = (origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame =>

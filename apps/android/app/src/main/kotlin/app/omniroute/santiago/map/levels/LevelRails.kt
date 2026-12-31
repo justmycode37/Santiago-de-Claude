@@ -48,7 +48,7 @@ private constructor(
             val p = model.toLocal(coordsLatLon[2 * i], coordsLatLon[2 * i + 1])
             if (!p.x.isFinite() || !p.y.isFinite()) return
             points.put(JSONArray().put(p.x).put(p.y))
-            inside = inside || activeField.contains(p.x, p.y, padM = 8.0)
+            inside = inside || activeField.contains(p.x, p.y, padM = BESIDE_M)
         }
         sample(0)
         if (coordCount > 2) sample(coordCount / 2)
@@ -76,18 +76,20 @@ private constructor(
     }
 
     companion object {
+        /** So far beside a level a vehicle still counts to it, metres. */
+        private const val BESIDE_M = 5.0
+
         fun build(
             model: Station3D.Model,
             solid: StationSolid,
-            offeredFloorIds: List<Double>,
-            floorZById: Map<Double, Double>,
+            floors: List<LevelFloor>,
             regionBounds: DoubleArray,
         ): LevelRails =
             LevelRails(model) {
                 fun track(level: Double, line: List<XY>): JSONArray {
                     val pts = JSONArray()
                     for (p in line) pts.put(JSONArray().put(p.x).put(p.y))
-                    val z = floorZById[LevelNumbers.normZero(level)] ?: model.z(level)
+                    val z = floors.firstOrNull { it.id == level }?.z ?: model.z(level)
                     return JSONArray().put(level).put(z).put(pts)
                 }
                 val tracks = JSONArray()
@@ -112,7 +114,7 @@ private constructor(
                 val station =
                     JSONObject()
                         .put("bounds", JSONArray(regionBounds.toList()))
-                        .put("offered", JSONArray(offeredFloorIds))
+                        .put("offered", JSONArray(floors.map { it.id }))
                         .put("tracks", tracks)
                         .put("fallback", fallback)
                         .put("platforms", platforms)

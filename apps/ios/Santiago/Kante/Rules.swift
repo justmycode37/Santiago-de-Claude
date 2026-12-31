@@ -152,4 +152,13 @@ nonisolated struct SceneBatch {
             used = n
         }
     }
+
+    /// What a packet begins with: the length of its JSON, and that, filled up to whole numbers. (After it the packed numbers are to be read.)
+    mutating func header() -> Data {
+        let size: UInt32 = read(), json: [UInt8] = array((Int(size) + 3) / 4 * 4)
+        return Data(json.prefix(Int(size)))
+    }
+    mutating func header<Head: Decodable>(_: Head.Type) -> Head? {
+        try? JSONDecoder().decode(Head.self, from: header())
+    }
 }

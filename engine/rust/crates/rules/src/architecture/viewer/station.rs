@@ -7,7 +7,10 @@ use super::{
     },
     *,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+/// What hides something from somebody on a floor, by the height of the floor. Tags as in [`World::obstacles`].
+pub(super) type Sight = Vec<(f64, Vec<(Segment, i32)>)>;
 
 #[derive(Default)]
 pub(crate) struct Station {
@@ -22,6 +25,8 @@ pub(crate) struct Station {
     pub(super) sectors: Vec<Sector>,
     /// A plan without a surveyed model.
     pub(super) layout: bool,
+    /// For the ways somebody looked round on last. A way opens the walls and rooms it goes through.
+    sight: Mutex<Vec<(Vec<way::Row>, Arc<Sight>)>>,
 }
 
 /// An open station, by its number.
@@ -38,6 +43,19 @@ impl Handle {
     /// The walls of every floor with their doorways.
     pub fn walls(self) -> Vec<(f64, Vec<Segment>)> {
         World::of(self).walls()
+    }
+    /// What stands between the eye and a name on the floor at a height, and the room it belongs to.
+    pub(super) fn sight(&self, route: &way::Route) -> Arc<Sight> {
+        // (a lock that a panic left behind still holds whole entries)
+        let known = || self.sight.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, sight)) = known().iter().find(|s| s.0 == route.points) {
+            return sight.clone();
+        }
+        let sight = Arc::new(World::of(self.clone()).sight(route.clone()));
+        let mut all = known();
+        all.truncate(1);
+        all.insert(0, (route.points.clone(), sight.clone()));
+        sight
     }
 }
 impl std::ops::Deref for Handle {
@@ -149,6 +167,7 @@ impl Station {
                 .map(|a| (a.level, std::iter::once(a.ring).chain(a.holes).collect()))
                 .collect(),
             layout: model.layout.is_some(),
+            sight: Mutex::default(),
             roofs: model.shell_mesh,
             pois: model.pois,
             props: model.props,

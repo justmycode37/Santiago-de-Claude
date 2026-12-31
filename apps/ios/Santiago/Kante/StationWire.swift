@@ -5,6 +5,16 @@ nonisolated enum StationWire {
         var kind: Format
         var text: String
     }
+    struct Berth: Codable, Sendable {
+        var key: String? = nil
+        var mode: String
+        var ref: String
+        var uic: String
+    }
+    struct Change: Codable, Sendable {
+        var alight: Berth
+        var board: Berth
+    }
     struct Evidence: Codable, Sendable {
         var edge: Bool = false
         var key: String? = nil
@@ -34,6 +44,14 @@ nonisolated enum StationWire {
         var layout: String? = nil
         var model: String? = nil
         var solid: String? = nil
+    }
+    struct Ride: Codable, Sendable {
+        var arriving: Bool
+        var bearing: Double? = nil
+        var geometry: String
+        var path: String
+        var rail: Bool
+        var straight: Bool
     }
     struct Spot: Codable, Sendable {
         var station: Int
@@ -73,8 +91,10 @@ nonisolated enum StationWire {
     }
     static func endpoint(_ input: Evidence) -> Endpoint? { Rules.ask(.station, ["endpoint": input]) }
     static func file<T: Decodable>(_ input: Asset) -> T? { Rules.ask(.station, ["file": input]) }
+    static func heading(_ input: Ride) -> Double? { Rules.ask(.station, ["heading": input]) }
     static func link(_ input: Link) -> Street? { Rules.ask(.station, ["link": input]) }
     static func open(_ input: Published) -> Int? { Rules.ask(.station, ["open": input]) }
     static func outside(_ input: Spot) -> Double? { Rules.ask(.station, ["outside": input]) }
+    static func shared(_ input: Change) -> Bool? { Rules.ask(.station, ["shared": input]) }
     static func transfer(_ input: Transfer) -> Selected? { Rules.ask(.station, ["transfer": input]) }
 }

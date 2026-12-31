@@ -8,41 +8,23 @@ nonisolated struct LevelRails: Sendable {
     private struct Rail { var line: [XY], low: XY, high: XY, up: Double, floor: Int }
     private let rails: [Rail]
     /// From where a track ends straight on to where the land is closed again: the station's plan ends before its pit does.
-    private var onward: [Rail] = []
+    private let onward: [Rail]
 
+    typealias Line = (line: [XY], up: Double, floor: Int)
     /// - Parameters:
     ///   - lines: each track, metres round the station, as high over the sea as `up`, on that floor
-    init(_ lines: [(line: [XY], up: Double, floor: Int)]) {
-        rails = lines.compactMap { l in
-            guard let a = l.line.first, l.line.count > 1 else { return nil }
-            return Rail(
-                line: l.line,
-                low: l.line.reduce(a, simd_min) - Self.beside,
-                high: l.line.reduce(a, simd_max) + Self.beside,
-                up: l.up,
-                floor: l.floor
-            )
-        }
+    init(_ lines: [Line], onward: [Line]) {
+        (rails, self.onward) = (lines.compactMap(Self.rail), onward.compactMap(Self.rail))
     }
-
-    /// - Parameter isOpen: whether the land is open at a place while that floor is looked at
-    mutating func lead(out isOpen: (Int, XY) -> Bool) {
-        onward = rails.flatMap { r in
-            [(r.line[0], r.line[1]), (r.line[r.line.count - 1], r.line[r.line.count - 2])].compactMap { end, before in
-                guard end != before, isOpen(r.floor, end) else { return nil }
-                let way = simd_normalize(end - before)
-                return stride(from: 5.0, through: 200, by: 5).first { !isOpen(r.floor, end + way * $0) }.map { d in
-                    let out = end + way * d
-                    return Rail(
-                        line: [end, out],
-                        low: simd_min(end, out) - Self.beside,
-                        high: simd_max(end, out) + Self.beside,
-                        up: r.up,
-                        floor: r.floor
-                    )
-                }
-            }
-        }
+    private static func rail(_ l: Line) -> Rail? {
+        guard let a = l.line.first, l.line.count > 1 else { return nil }
+        return Rail(
+            line: l.line,
+            low: l.line.reduce(a, simd_min) - beside,
+            high: l.line.reduce(a, simd_max) + beside,
+            up: l.up,
+            floor: l.floor
+        )
     }
 
     /// The track nearest to a place in or before the station, as far as `reach` metres away, and how far that is.

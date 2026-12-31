@@ -1178,13 +1178,6 @@ test('pinch-twist, geo & geom2d', () => {
         [100, 100, 45],
         [0, 0, 0],
       ].every(([e, n, d]) => close(G.bearingDeg(O, at(e, n)), d, d === 45 ? 0.01 : 1e-9)) &&
-      close(G.pathBearing([O, at(30, 0), at(30, 500)], false), G.bearingDeg(O, at(30, 10)), 0.05) &&
-      close(G.pathBearing([O, at(10, 0)], false), 90, 1e-6) &&
-      close(G.pathBearing([at(0, -100), O], true), 0, 1e-9) &&
-      G.pathBearing([O], false) === null &&
-      G.pathBearing([], true) === null &&
-      G.pathBearing([O, O], false) === null &&
-      G.pathBearing([O, at(0, 40), at(0, 40)], false) === 0 &&
       close(G.lengthKm(L), 0.3, 1e-6) &&
       G.segAt(cum, 0.05) === 1 &&
       G.segAt(cum, 0.2) === 3 &&

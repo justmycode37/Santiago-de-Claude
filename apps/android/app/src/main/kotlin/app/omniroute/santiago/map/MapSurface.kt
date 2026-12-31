@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.PointF
+import android.graphics.RectF
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
@@ -668,7 +669,11 @@ internal class MapSurface(
         val position = seen ?: return
         val box = position.box
         val trains = allowMeshes && position.zoom >= 15 && frame.vehicles.any { it.line.mode.onRails() }
-        tunnels.update(controller, loaded, box, position.zoom, width, height, trains)
+        val view = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        tunnels.update(box, position.zoom, trains) { layer, filter ->
+            // (a layer that is not there would turn into a query for *all* features, which is expensive in a city)
+            if (loaded.getLayer(layer) == null) emptyList() else controller.queryRenderedFeatures(view, filter, layer)
+        }
     }
 
     private fun onTunnels(roads: List<Coord>, tracks: TunnelNetwork?) {

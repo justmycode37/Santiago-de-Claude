@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-private fun XY.json() = JSONArray().put(x).put(y)
+internal fun XY.json() = JSONArray().put(x).put(y)
 
 internal fun XYL.json() = JSONArray().put(x).put(y).put(level)
 
@@ -104,7 +104,7 @@ private fun JSONObject.route(model: Station3D.Model) =
 
 /** An opened station. Without its [id] it has no answers. */
 internal class StationRules(private val model: Station3D.Model, val id: Long?) {
-    private fun ask(what: String, from: Any?, to: Endpoint? = null, p: Prefs = Prefs()): JSONObject? {
+    private fun ask(what: String, from: Any?, to: Any? = null, p: Prefs = Prefs()): JSONObject? {
         val prefs =
             JSONObject()
                 .put("day", p.day ?: StationRouter.today())
@@ -114,8 +114,8 @@ internal class StationRules(private val model: Station3D.Model, val id: Long?) {
                 .put("noEscalators", p.noEscalators)
                 .put("walkKmh", p.walkKmh.takeIf { it.isFinite() })
                 .put("timed", p.timed)
-        val q = JSONObject().put("id", id ?: return null).put("what", what).put("to", to?.json()).put("prefs", prefs)
-        q.put("from", if (from is Endpoint) from.json() else from)
+        val q = JSONObject().put("id", id ?: return null).put("what", what).put("prefs", prefs)
+        q.put("from", if (from is Endpoint) from.json() else from).put("to", if (to is Endpoint) to.json() else to)
         val isWay = what == "route" || what == "walk"
         if (isWay) q.put("exact", true)
         return Rules.ask(if (isWay) RuleName.STATION_STEPS else RuleName.WAYS, JSONObject().put("ask", q))
@@ -141,6 +141,13 @@ internal class StationRules(private val model: Station3D.Model, val id: Long?) {
                 }
             }
         return SectorTimes(times.getString("best"), list, times.getInt("spreadSeconds"))
+    }
+
+    /** The one of a train's [doors] at [stop] with the shortest walk to it. Null: there is a way to none of them. */
+    fun door(from: Endpoint, stop: Endpoint.Stop, doors: List<StationTrain.Door>, p: Prefs): StationTrain.Door? {
+        val places = doors.array { JSONObject().put("xy", it.spot.json()).put("sector", it.sector) }
+        val walks = ask("doors", from, stop.json().put("doors", JSONArray().put(places)), p)?.optJSONArray("walks")
+        return walks?.optJSONArray(0)?.optJSONObject(0)?.let { doors[it.getInt("to")] }
     }
 
     /** Whether the model has the platform or bay of a timetable. */
@@ -190,6 +197,13 @@ internal class StationRules(private val model: Station3D.Model, val id: Long?) {
         val query = places.array { (xy, number) -> JSONObject().put("xy", xy.json()).put("number", number) }
         val floors = ask("floors", query)?.optJSONArray("floors") ?: return places.map { null }
         return floors.items { if (isNull(it)) null else getDouble(it) }
+    }
+
+    /** Where a "train", or a tram or bus ("vehicle") stands, and the "usual" trains at the ends of a way. */
+    fun vehicles(what: String, from: JSONObject): List<JSONObject> {
+        val answer = ask(what, from) ?: return emptyList()
+        return answer.optJSONArray("layouts")?.items { getJSONObject(it) }
+            ?: listOfNotNull(answer.optJSONObject("layout"))
     }
 
     /** What the station announces on a day. */

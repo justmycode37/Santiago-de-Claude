@@ -46,10 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.map.levels.LevelPickerFloor
 import app.omniroute.santiago.map.levels.LevelPickerState
-import app.omniroute.santiago.map.levels.LevelWords
 import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.ui.glass.liquidGlassSurface
-import kotlin.math.abs
 
 /**
  * Station level picker at the trailing map edge, matching the iPhone's behaviour and level names in Android's own
@@ -79,25 +77,20 @@ internal fun MapLevelPicker(
     val platformOneTpl = tr("Platform {1}")
     val platformsManyTpl = tr("Platforms {1}")
     val levelPosTpl = tr("Level {1}")
-    val levelNegTpl = tr("Level −{1}")
     val levelWithNameTpl = tr("Level {1}, {2}")
 
     fun formatFloorName(floor: LevelPickerFloor): String =
-        LevelWords.floorName(
-            displayLevel = floor.displayId,
-            platformRefs = floor.platformRefs,
-            modelLevelName = floor.modelName,
-            language = language,
-        ) { key, arg ->
-            when (key) {
-                "Platform {1}" -> platformOneTpl.replace("{1}", arg)
-                "Platforms {1}" -> platformsManyTpl.replace("{1}", arg)
-                "Level −{1}" -> levelNegTpl.replace("{1}", arg)
-                else -> levelPosTpl.replace("{1}", arg)
-            }
+        floor.name.said(language) { key, arg ->
+            val template =
+                when (key) {
+                    "Platform {1}" -> platformOneTpl
+                    "Platforms {1}" -> platformsManyTpl
+                    else -> levelPosTpl
+                }
+            template.replace("{1}", arg)
         }
 
-    fun isSameFloor(a: Double?, b: Double?): Boolean = a != null && b != null && abs(a - b) < 0.05
+    fun isSameFloor(a: Double?, b: Double?): Boolean = a != null && a == b
 
     BackHandler(enabled = levels.expanded) { onClose() }
 

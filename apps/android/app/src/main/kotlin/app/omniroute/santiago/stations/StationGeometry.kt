@@ -184,7 +184,11 @@ class Fill(
     }
 }
 
-/** A label in world metres (x east, height, −y), with its level and the closed room it is in (-1: none). */
+/**
+ * A label in world metres (x east, height, −y), with its level and the closed room it is in (-1: none). How much it
+ * matters ([priority]), from how near ([near], 0 for everywhere) and whether it is away from the way ([aside]) are as
+ * the shared viewer says.
+ */
 class SceneLabel(
     val text: String,
     val kind: String,
@@ -193,6 +197,9 @@ class SceneLabel(
     val z: Double,
     val level: Double,
     val room: Int = -1,
+    val priority: Int = 0,
+    val near: Double = 0.0,
+    val aside: Boolean = false,
 )
 
 /** Everything the renderer draws of a station, built once off the main thread. */

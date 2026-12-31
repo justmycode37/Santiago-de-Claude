@@ -1,5 +1,6 @@
 //! Train formation at a stop, the portion to board and the position of its coaches on a platform.
 //! Adapters supply timetable identifiers, local station geometry in metres and walk costs.
+pub(crate) mod berth;
 mod fleet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -17,9 +18,7 @@ pub enum Question {
     At(At),
     Section(Vec<Coach>),
     Picks { coaches: Vec<Coach>, cls: u8, wheelchair: bool, alight: Option<Vec<String>> },
-    Layout(Platform),
     Pick(Vec<Candidate>),
-    Walk(Vec<Option<Walk>>),
     Chain(Chain),
     Nearest { coaches: Option<Vec<Coach>>, section: bool, missing: Option<String> },
 }
@@ -35,19 +34,7 @@ impl Question {
             Self::At(at) => at.coaches(),
             Self::Section(coaches) => json!(exclusive(&coaches)),
             Self::Picks { coaches, cls, wheelchair, alight } => picks(&coaches, cls, wheelchair, alight.as_deref()),
-            Self::Layout(model) => model.layout().unwrap_or(Value::Null),
             Self::Pick(candidates) => json!(pick(&candidates)),
-            Self::Walk(walks) => {
-                let best = walks
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, w)| {
-                        let w = w.as_ref()?;
-                        Some((i, w.seconds + if w.relaxed { 100_000. } else { 0. }))
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1));
-                best.map_or(Value::Null, |(i, rank)| json!({"index":i,"rank":rank}))
-            }
             Self::Chain(chain) => json!(chain.path()),
             Self::Nearest { coaches, section, missing } => {
                 let list = coaches.as_deref().unwrap_or_default();
@@ -523,12 +510,6 @@ fn pick(candidates: &[Candidate]) -> Option<&str> {
     best
 }
 
-#[derive(Deserialize)]
-pub struct Walk {
-    seconds: f64,
-    relaxed: bool,
-}
-
 type Costs = Vec<Option<f64>>;
 #[derive(Deserialize)]
 pub struct Chain {
@@ -586,7 +567,7 @@ impl Chain {
     }
 }
 
-// Station geometry. Only spans, signs and stop nodes of the requested platform cross the bridge.
+// Station geometry (berth.rs reads it from the open station).
 #[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
 struct Point(f64, f64);
 impl std::ops::Sub for Point {
@@ -622,36 +603,36 @@ impl Point {
     }
 }
 
-#[derive(Deserialize)]
 struct Track {
-    tagged: bool,
+    key: String,
     level: f64,
     kind: Option<String>,
     line: Vec<Point>,
 }
-#[derive(Deserialize)]
 struct Span {
+    key: String,
     name: String,
     a: Point,
     b: Point,
-    line: Option<Vec<Point>>,
+    line: Vec<Point>,
 }
-#[derive(Deserialize)]
 struct Mark {
+    key: String,
     name: String,
     xy: Point,
 }
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Platform {
+struct Platform<'a> {
+    key: String,
     level: f64,
-    tracks: Vec<Track>,
-    spans: Vec<Span>,
-    marks: Vec<Mark>,
+    tracks: &'a [Track],
+    spans: Vec<&'a Span>,
+    marks: Vec<&'a Mark>,
     stop: Option<Point>,
-    nodes: Vec<Point>,
+    nodes: &'a [Point],
     coaches: Vec<Coach>,
     sectors: Vec<String>,
+    /// Any part of the platform will do for a train without coaches.
+    whole: bool,
     approx: bool,
     around: Option<Point>,
     max_len: Option<f64>,
@@ -730,19 +711,20 @@ impl Edge {
     }
 }
 const NEAR: f64 = 14.;
-impl Platform {
+impl Platform<'_> {
+    fn tagged(&self, t: &Track) -> bool {
+        !t.key.is_empty() && t.key == self.key
+    }
     fn tracks(&self, same_level: bool) -> impl Iterator<Item = &Track> {
         self.tracks.iter().filter(move |t| {
-            t.line.len() >= 2
-                && t.kind.as_deref() != Some("tram")
-                && (!same_level || (t.level + 0.5).floor() == (self.level + 0.5).floor())
+            t.kind.as_deref() != Some("tram") && (!same_level || (t.level + 0.5).floor() == (self.level + 0.5).floor())
         })
     }
     fn closest(&self, p: Point, on_platform: bool) -> Option<(&Track, Near)> {
-        let tagged = self.tracks(on_platform).any(|t| t.tagged);
+        let tagged = self.tracks(on_platform).any(|t| self.tagged(t));
         let choose = |only_tagged: bool, limit: f64| {
             self.tracks(on_platform)
-                .filter(|t| !only_tagged || t.tagged)
+                .filter(|t| !only_tagged || self.tagged(t))
                 .map(|t| (t, near(&t.line, p)))
                 .filter(|(_, n)| n.d < limit)
                 .min_by(|a, b| a.1.d.total_cmp(&b.1.d))
@@ -755,7 +737,7 @@ impl Platform {
     }
     fn edge(&self) -> Option<Edge> {
         if !self.spans.is_empty() {
-            let mut rest: Vec<_> = self.spans.iter().collect();
+            let mut rest = self.spans.clone();
             let mut next = rest
                 .iter()
                 .position(|s| {
@@ -773,7 +755,7 @@ impl Platform {
             let mut s = 0.;
             for span in chain.into_iter().chain(rest) {
                 let ends = [span.a, span.b];
-                let line = span.line.as_deref().filter(|l| l.len() >= 2).unwrap_or(&ends);
+                let line = if span.line.len() >= 2 { &span.line[..] } else { &ends };
                 if let Some(&p) = points.last() {
                     s += (line[0] - p).len();
                 }
@@ -795,7 +777,7 @@ impl Platform {
                 false,
             );
         }
-        let mut marks: Vec<_> = self.marks.iter().collect();
+        let mut marks = self.marks.clone();
         let mid = marks.iter().fold(Point::default(), |p, m| p + m.xy) * (1. / marks.len().max(1) as f64);
         let end = marks.iter().min_by(|a, b| (b.xy - mid).len().total_cmp(&(a.xy - mid).len()))?.xy;
         marks.sort_by(|a, b| (a.xy - end).len().total_cmp(&(b.xy - end).len()));
@@ -823,7 +805,7 @@ impl Platform {
         let line = &self.closest(self.stop?, true)?.0.line;
         let acc = lengths(line);
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for &node in &self.nodes {
+        for &node in self.nodes {
             let s = along(line, &acc, node);
             lo = lo.min(s);
             hi = hi.max(s);
@@ -845,7 +827,8 @@ impl Platform {
             .tracks(true)
             .map(|t| (t, line.iter().map(|&p| near(&t.line, p).d).fold(f64::INFINITY, f64::min)))
             .collect();
-        let mut used: Vec<_> = tracks.iter().filter_map(|&(t, d)| (t.tagged && d < NEAR * 2.).then_some(t)).collect();
+        let mut used: Vec<_> =
+            tracks.iter().filter_map(|&(t, d)| (self.tagged(t) && d < NEAR * 2.).then_some(t)).collect();
         if used.is_empty() {
             if let Some(&(t, _)) = tracks.iter().filter(|(_, d)| *d < NEAR).min_by(|a, b| a.1.total_cmp(&b.1)) {
                 used.push(t);
@@ -915,7 +898,7 @@ impl Platform {
             }));
         }
         Some(json!({
-            "edge": line, "acc": acc, "off": off, "side": side, "sectors": sectors, "cars": placed,
+            "kind": "train", "level": self.level, "side": side, "sectors": sectors, "cars": placed,
             "guessed": edge.approx || count == 0, "approx": edge.approx, "narrow": narrow
         }))
     }
@@ -953,7 +936,7 @@ impl Platform {
             }
             return Some(cars);
         }
-        let Some((mut a, mut b)) = edge.range(&self.sectors) else {
+        let Some((mut a, mut b)) = (if self.whole { Some((lo, hi)) } else { edge.range(&self.sectors) }) else {
             return Some(vec![]);
         };
         if edge.approx {
@@ -1071,44 +1054,9 @@ mod tests {
     }
 
     #[test]
-    fn reversed_train_keeps_coach_indices_and_door_sides() {
-        let layout = ask(json!({"layout":{
-            "spans":[{"name":"B","a":[50,0],"b":[100,0]},{"name":"A","a":[0,0],"b":[50,0]}],
-            "tracks":[{"line":[[-10,2],[110,2]],"level":0,"kind":"narrow_gauge","tagged":true}],
-            "coaches":[{"kind":"loco","sectors":["B"]},{"kind":"coach","sectors":["Sektor A"]}]
-        }}));
-        assert_eq!(layout["narrow"], true);
-        assert_eq!(layout["guessed"], false);
-        let cars = &layout["cars"];
-        assert_eq!(cars[0]["idx"], 1);
-        assert_eq!(cars[0]["s1"], cars[1]["s0"]);
-        assert_eq!(cars[1]["doors"], json!([]));
-        assert_eq!(cars[0]["doors"][0]["sector"], "A");
-        assert!(cars[0]["doors"][0]["xy"][1].as_f64().unwrap() < 0.);
-    }
-
-    #[test]
-    fn drawing_without_sectors_is_bounded_and_never_trusted_for_routing() {
-        let platform = json!({"stop":[20,2],"nodes":[[0,2],[500,2]],"tracks":[
-            {"tagged":true,"level":0,"line":[[0,0],[500,0]]}
-        ]});
-        assert!(ask(json!({"layout":platform})).is_null());
-        let mut approximate = platform;
-        approximate["approx"] = json!(true);
-        approximate["around"] = json!([485, 1]);
-        approximate["maxLen"] = json!(106);
-        let layout = ask(json!({"layout":approximate}));
-        assert_eq!(layout["guessed"], true);
-        assert_eq!(layout["sectors"], json!([]));
-        assert_eq!(layout["cars"][0]["idx"], 1000);
-        assert_eq!(layout["cars"][3]["s1"], 494.);
-    }
-
-    #[test]
     fn walking_costs_distinguish_unmeasured_and_unreachable() {
         assert_eq!(ask(json!({"pick":[{"id":"a","inS":10,"outS":-1},{"id":"b","inS":20}]})), Value::Null);
         assert_eq!(ask(json!({"pick":[{"id":"a","inS":10,"outS":1},{"id":"b","inS":9,"outS":2.4}]})), "b");
-        assert_eq!(ask(json!({"walk":[null,{"seconds":2,"relaxed":true},{"seconds":5,"relaxed":false}]}))["index"], 2);
         assert_eq!(
             ask(json!({"chain":{"counts":[2,2,1],"first":[3,5],"changes":[[[null,11],[1,8]],null]}})),
             json!([1, 0, 0])

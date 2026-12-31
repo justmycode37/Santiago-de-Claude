@@ -7,7 +7,6 @@ import app.omniroute.santiago.map.LEVEL_SIGNS
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.stations.XY
-import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -76,32 +75,19 @@ class LevelRenderingContractTest {
     }
 
     @Test
-    fun theMapWritesNoNamesOnAnyPartOfAnOpenLevel() {
-        // An L of cells of a metre: a hall, and a passage as narrow as two of them.
-        val (nx, ny) = 120 to 100
-        val mask = ByteArray(nx * ny) { i -> if ((i % nx < 60 && i / nx < 50) || (i % nx in 20..31)) 1 else 0 }
-        val field = LevelField(-10.0, 5.0, 1.0, nx, ny, mask, ByteArray(nx * ny), emptyList(), -10.0, 5.0, 110.0, 105.0)
-        val side = LevelLayer.COVER_M
-        val squares = field.squares(side)
-        for (i in mask.indices step 7) {
-            if (mask[i].toInt() == 0) continue
-            val (x, y) = field.x0 + i % nx + 0.5 to field.y0 + i / nx + 0.5
-            assertTrue("$x $y", squares.any { abs(it.x - x) <= side / 2 && abs(it.y - y) <= side / 2 })
-        }
-        assertTrue("the open ground keeps its names", squares.none { it.x > 60 })
-    }
-
-    @Test
     fun levelShadersAreValidEs300Sources() {
         for (src in
             listOf(
                 LevelGlShaders.VERTEX,
+                LevelGlShaders.GROUND_VERTEX,
                 LevelGlShaders.SOLID_FRAGMENT,
+                LevelGlShaders.GROUND_FRAGMENT,
                 LevelGlShaders.RIM_BACK_FRAGMENT,
                 LevelGlShaders.RIM_FRONT_FRAGMENT,
             )) {
             assertTrue(src.trimStart().startsWith("#version 300 es"))
             assertTrue(src.contains("void main()"))
+            assertFalse("one version only", src.lastIndexOf("#version") > 0)
         }
     }
 

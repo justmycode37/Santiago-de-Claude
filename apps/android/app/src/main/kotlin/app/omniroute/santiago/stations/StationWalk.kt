@@ -1,40 +1,25 @@
 package app.omniroute.santiago.stations
 
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A way as somebody walks it: corners rounded, through the middle of doorways, and what hides the view from it. */
+/** A way as somebody walks it: corners rounded, through the middle of doorways. */
 internal class StationWalk
 private constructor(
     val model: Station3D.Model,
     val route: StationRouter.Route,
     private val way: JSONObject?,
-    private val walls: Map<Double, String>,
 ) {
     /** Only the graph's way, without a station round it. */
-    constructor(model: Station3D.Model, route: StationRouter.Route) : this(model, route, null, emptyMap())
+    constructor(model: Station3D.Model, route: StationRouter.Route) : this(model, route, null)
 
     /** The way with its path, as the viewer takes it. */
     fun viewerData(): JSONObject = JSONObject().put("route", route.viewerData(model)).put("way", way)
 
     /** Along the platform where the way ends. */
     val axis: XY? = way?.optJSONArray("axis")?.let { XY(it.getDouble(0), it.getDouble(1)) }
-
-    /**
-     * Which places (with the closed room each is in, or -1) a wall hides at eye height. A room's own walls don't hide
-     * what is in it.
-     */
-    fun hidden(eye: XY, level: Double, places: List<Pair<XY, Int>>): List<Boolean> {
-        val lines = walls.minByOrNull { abs(it.key - level) }?.value
-        if (places.isEmpty() || lines == null) return places.map { false }
-        val to = places.array { (at, room) -> at.pair().put(room) }
-        val answer = StationViewer("sight", "{\"from\":${eye.pair()},\"to\":$to,\"walls\":$lines}").result as JSONArray
-        return List(answer.length()) { answer.getBoolean(it) }
-    }
 
     /**
      * The way as drawn, with the step at hand marked and the metres behind you faded: from above a tube with a pin at
@@ -87,13 +72,7 @@ private constructor(
             val input =
                 JSONObject().put("station", model.drawn()).put("route", route.viewerData(model)).put("wayOnly", true)
             val answer = StationViewer("world", input).result as JSONObject
-            val floors = answer.getJSONArray("walls")
-            val walls =
-                (0 until floors.length()).associate { i ->
-                    val floor = floors.getJSONArray(i)
-                    Station3D.normZero(floor.getDouble(0)) to floor.getJSONArray(1).toString()
-                }
-            return StationWalk(model, route, answer.optJSONObject("way"), walls)
+            return StationWalk(model, route, answer.optJSONObject("way"))
         }
     }
 }
@@ -188,33 +167,5 @@ internal class StationPlayClock(private val walk: StationWalk, private val first
     private companion object {
         /** East, north, level, height, metres along the way, the heading in plan, the look in the scene. */
         const val FRAME = 10
-    }
-}
-
-/** Which labels a wall hides from the eye in first person. Asked again only once the eye has moved on. */
-internal class StationSight(private val walk: StationWalk?, private val labels: List<DisplayLabel>) {
-    private var eye: XY? = null
-    private var level = 0.0
-    private var hidden = BooleanArray(labels.size)
-
-    fun hidden(from: XY, on: Double): BooleanArray {
-        val was = eye
-        if (walk == null || was != null && (from - was).length < 0.4 && abs(on - level) < 0.1) return hidden
-        eye = from
-        level = on
-        val near =
-            labels.indices.filter { i ->
-                val l = labels[i]
-                l.priority < 95 && abs(l.level - on) <= 0.5 && hypot(l.x - from.x, l.z + from.y) <= FAR
-            }
-        val answer = walk.hidden(from, on, near.map { XY(labels[it].x, -labels[it].z) to labels[it].room })
-        hidden = BooleanArray(labels.size)
-        near.forEachIndexed { k, i -> hidden[i] = answer[k] }
-        return hidden
-    }
-
-    companion object {
-        /** Metres at which a label is still of use to somebody walking. */
-        const val FAR = 90.0
     }
 }

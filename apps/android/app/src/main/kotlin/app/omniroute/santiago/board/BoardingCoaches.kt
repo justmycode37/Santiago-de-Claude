@@ -45,25 +45,25 @@ internal fun boardingCoachesOf(
         platformLabel = platformLabel,
         sectors = view.sectors,
         pickSectors = picks.flatMap { list[it].sectors }.distinct().sorted(),
-        coaches =
-            list.mapIndexed { i, c ->
-                BoardingCoach(
-                    c.number,
-                    c.travelClass,
-                    c.sectors,
-                    i in picks,
-                    c.wheelchair,
-                    c.bike,
-                    c.closed,
-                    c.kind,
-                    c.lengthM,
-                    c.declassed,
-                    c.family,
-                )
-            },
+        coaches = list.mapIndexed { i, c -> c.atPlatform(recommended = i in picks) },
         unplaced = view.coaches == null && view.unplacedCoaches != null,
     )
 }
+
+internal fun TrainCoach.atPlatform(recommended: Boolean) =
+    BoardingCoach(
+        number,
+        travelClass,
+        sectors,
+        recommended,
+        wheelchair,
+        bike,
+        closed,
+        kind,
+        lengthM,
+        declassed,
+        family,
+    )
 
 /** The call in [trip] matching an external platform/station hint (quay id, sloid, station id or UIC). */
 internal fun callSeqForHint(trip: kante.v1.Trip, hint: String?): Int? {

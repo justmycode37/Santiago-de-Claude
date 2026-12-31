@@ -52,22 +52,38 @@ final class StationPlanTests: XCTestCase {
         try StationPlan.build(m, s, route: r, showAll: showAll, firstPerson: firstPerson, look: .init(dark: false)).plan
     }
 
+    /// Whether walls hide places (with the closed room each is in) from an eye.
+    private func hidden(in plan: StationPlan, _ eye: XY, level: Double,
+                        _ places: [(XY, Int?)]) throws -> [Bool]
+    {
+        let floor = Float(plan.z(level)), up = SIMD3<Float>(0, 1.6, 0)
+        let items = places.map { at, room in
+            StationLabels.Item(
+                .init(style: .stops, text: "x", at: plan.scene(at, plan.z(level)) + up, z: plan.z(level),
+                      room: room),
+                stretch: 1,
+                size: SIMD2(1, 1)
+            )
+        }
+        // (from above, 100 m to each side)
+        var view = StationLabels.View(matrix: [0.01, 0, 0, 0, 0, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 0, 1],
+                                      size: SIMD2(900, 900))
+        view.eye = .init(at: plan.scene(eye, plan.z(level)) + up, floor: floor, station: plan.station,
+                         route: plan.way, centre: plan.centre)
+        let shown = try StationLabels.place(JSONEncoder().encode(items), in: view).placed.map(\.index)
+        return places.indices.map { !shown.contains($0) }
+    }
+
     func testDoorwayWhereTheWayGoes() throws {
         let (m, s) = Self.model(), plan = try plan(m, s, route(m), firstPerson: true)
         XCTAssertEqual(plan.stretch, 1)
         // (one walks through at y 4)
-        XCTAssertEqual(plan.hidden(from: XY(15, 4), level: 0, [(XY(25, 4), nil)]), [false])
-        XCTAssertEqual(plan.hidden(from: XY(15, 8), level: 0, [(XY(25, 8), nil), (XY(16, 8), nil)]), [true, false])
+        XCTAssertEqual(try hidden(in: plan, XY(15, 4), level: 0, [(XY(25, 4), nil)]), [false])
+        XCTAssertEqual(try hidden(in: plan, XY(15, 8), level: 0, [(XY(25, 8), nil), (XY(16, 8), nil)]), [true, false])
         // what is said of a shop is not hidden by its own walls
-        XCTAssertEqual(plan.hidden(from: XY(27, 6), level: 0, [(XY(27, 14), nil), (XY(27, 14), 0)]), [true, false])
-        XCTAssertEqual(plan.hidden(from: XY(15, 8), level: 1, [(XY(25, 8), nil)]), [false])
-    }
-
-    func testLevelMapHasTheSameDoorways() {
-        let (m, s) = Self.model(), plan = LevelFloorPlan(m, s)
-        XCTAssertEqual(plan.walls[0]?.count, 2)
-        XCTAssertTrue(plan.isOnFloor(1, XY(5, 5))); XCTAssertFalse(plan.isOnFloor(1, XY(50, 5)))
-        XCTAssertEqual(plan.edgeRuns(0) { $0.y > 19 }.count, 1)
+        XCTAssertEqual(try hidden(in: plan, XY(27, 6), level: 0, [(XY(27, 14), nil)]), [true])
+        XCTAssertEqual(try hidden(in: plan, XY(27, 6), level: 0, [(XY(27, 14), 0)]), [false])
+        XCTAssertEqual(try hidden(in: plan, XY(15, 8), level: 1, [(XY(25, 8), nil)]), [false])
     }
 
     /// A line is held in every cell of its box: one across all that a station may be is far more in memory than in its file.
@@ -88,7 +104,7 @@ final class StationPlanTests: XCTestCase {
         var m = whole
         m.graph.edges += [.init(a: -1, b: 1), .init(a: 0, b: 99)]
         let plan = try plan(m, s, route(m), firstPerson: true)
-        let seen = plan.hidden(from: XY(15, 4), level: 0, [(XY(25, 4), nil), (XY(25, 12), nil)])
+        let seen = try hidden(in: plan, XY(15, 4), level: 0, [(XY(25, 4), nil), (XY(25, 12), nil)])
         XCTAssertEqual(seen, [false, true], "one still walks through here")
     }
 
