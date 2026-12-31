@@ -18,7 +18,9 @@ import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationFixture
 import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScript
+import app.omniroute.santiago.stations.StationViewState
 import app.omniroute.santiago.stations.open
 import java.io.IOException
 import java.time.Instant
@@ -108,6 +110,40 @@ class StationTransfersTest {
         assertEquals(point(15), start())
         atEnd.setPos(point(7))
         assertEquals(point(7), start())
+    }
+
+    /** The 3D view and the timed walk of a journey go to the same spot. */
+    @Test
+    fun the3dWalkEndsWhereTheTimedWalkDoes() = runBlocking {
+        fun start(e: StationRouter.Route) =
+            e.points.first().let { p -> model.toLatLng(p.xy).let { coord(it.first, it.second) } }
+        val quay = quay("3").toBuilder().setPos(point(15))
+        suspend fun starts(): Pair<Coord, Coord> {
+            val from = quay.build()
+            val a = StationViewState.endpoint(model, from.stationPoint()!!, withUic = true)
+            val b = StationViewState.endpoint(model, quay("1").stationPoint()!!, withUic = true)
+            val walk = stations.refine(change(a = from), plain).getLegs(1).walk
+            return start(model.rules.route(a, b, StationRouter.Prefs(day = "2026-12-16"))!!) to
+                decodePath(walk.geometry).first()
+        }
+        // Only the platform's name is certain: the train can stand anywhere at it.
+        for (precision in
+            listOf(
+                QuayPrecision.QUAY_PRECISION_EDGE_AT_STATION,
+                QuayPrecision.QUAY_PRECISION_STATION,
+                QuayPrecision.QUAY_PRECISION_UNSPECIFIED,
+            )) {
+            quay.setPrecision(precision)
+            assertEquals(StationPoint.Platform("3", rail), quay.build().stationPoint())
+            val (view, timed) = starts()
+            assertTrue(view.withinMetres(timed, .2) && view.withinMetres(point(7), .2))
+        }
+        quay.setPrecision(QuayPrecision.QUAY_PRECISION_EDGE)
+        val (view, timed) = starts()
+        assertTrue(view.withinMetres(timed, .2) && view.withinMetres(point(15), .2))
+        // Somebody who picks a sector does not mean that spot any more.
+        val stop = quay.build().stationPoint() as StationPoint.Platform
+        assertTrue(stop.spot != null && stop.inSector("B").spot == null)
     }
 
     @Test
