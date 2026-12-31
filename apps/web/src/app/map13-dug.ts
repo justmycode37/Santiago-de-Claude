@@ -7,7 +7,7 @@ import { overlay as map } from './overlay.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { ROUTE, transitView } from './journey-map.ts';
 import { LIT, eye, lookNow, makeBuf, makeVao, mul, program, risen, type Program } from './gl-layer.ts';
-import { LAYER as HOUSES } from './scenery.ts';
+import { LAYER as HOUSES } from './overlay-depth.ts';
 import { aim, bindCut, pixelwise, twin } from './levels/cut.ts';
 import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';

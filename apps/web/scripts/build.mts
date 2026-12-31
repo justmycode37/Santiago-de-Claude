@@ -206,7 +206,7 @@ const LOOK_PARTS = [
   'src/shell/search-page.ts',
   'src/shell/search-trip.ts',
   'src/app/map13.ts',
-  'src/app/xray.ts',
+  'src/app/bridge-layer.ts',
   'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));

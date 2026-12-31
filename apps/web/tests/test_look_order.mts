@@ -52,7 +52,7 @@ fakeModule('terrain.ts', {
   overDraped: () => 'names',
   ramp: () => 1,
 });
-fakeModule('scenery.ts', { LAYER: 'buildings' });
+fakeModule('overlay-depth.ts', { LAYER: 'buildings' });
 fakeModule('gl-layer.ts', {
   ON_PHOTO: {},
   ease: (x: number) => x,

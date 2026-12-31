@@ -2,7 +2,7 @@
 mod build;
 mod camera;
 mod cut;
-mod dark;
+mod drawn;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 mod flight;
@@ -32,6 +32,7 @@ mod style;
 mod touch;
 pub mod transit;
 mod trees;
+mod tunnels;
 pub mod vehicles;
 mod ways;
 #[cfg(target_arch = "wasm32")]
