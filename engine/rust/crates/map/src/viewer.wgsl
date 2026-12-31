@@ -29,10 +29,6 @@ struct Place_std140_0
 };
 
 @binding(1) @group(0) var<uniform> place_0 : Place_std140_0;
-@binding(0) @group(2) var laid_0 : texture_2d<f32>;
-
-@binding(1) @group(2) var slanted_0 : sampler;
-
 struct Light_std140_0
 {
     @align(16) sun_0 : vec4<f32>,
@@ -45,6 +41,10 @@ struct Light_std140_0
 };
 
 @binding(0) @group(0) var<uniform> light_0 : Light_std140_0;
+@binding(0) @group(2) var laid_0 : texture_2d<f32>;
+
+@binding(1) @group(2) var slanted_0 : sampler;
+
 fn turned_0( v_0 : vec3<f32>) -> vec3<f32>
 {
     var s_0 : f32 = sin(values_0.at_0.w);
@@ -217,6 +217,11 @@ fn windowOf_0( st_7 : vec2<f32>,  isRoom_1 : bool) -> vec3<f32>
         _S17 = span_0(_S16, 0.05000000074505806f, 0.72000002861022949f) * band_0(st_7.x, 0.030999999493360519f, 1.0f);
     }
     return mix(c_7 * vec3<f32>(_S17), linear_0(hex_0(u32(2763306))), vec3<f32>(span_0(_S16, 0.75f, 0.87999999523162842f)));
+}
+
+fn least_0() -> f32
+{
+    return max(0.60000002384185791f, 1.25f / light_0.tops_0.z);
 }
 
 fn isInside_0() -> bool
@@ -472,7 +477,32 @@ fn viewerFragment( _S24 : pixelInput_0, @builtin(position) position_1 : vec4<f32
             }
         }
     }
+    var _S31 : f32 = _S24.uv_2.y;
+    var once_0 : f32 = length(vec2<f32>(dpdx(_S31), dpdy(_S31))) * least_0() * light_0.tops_0.z;
     if(isAway_0(_S24.at_6, _S24.height_3))
+    {
+        _S27 = true;
+    }
+    else
+    {
+        if(k_2 == i32(0))
+        {
+            _S27 = ((_S24.colour_3.w) < 0.5f);
+        }
+        else
+        {
+            _S27 = false;
+        }
+        if(_S27)
+        {
+            _S27 = (once_0 > 1.0f);
+        }
+        else
+        {
+            _S27 = false;
+        }
+    }
+    if(_S27)
     {
         discard;
     }
@@ -530,8 +560,8 @@ fn viewerFragment( _S24 : pixelInput_0, @builtin(position) position_1 : vec4<f32
     }
     if(_S27)
     {
-        var _S31 : pixelOutput_0 = pixelOutput_0( finished_0(_S24.at_6, _S24.colour_3.xyz, 1.0f) );
-        return _S31;
+        var _S32 : pixelOutput_0 = pixelOutput_0( finished_0(_S24.at_6, _S24.colour_3.xyz, 1.0f) );
+        return _S32;
     }
     var light_1 : vec3<f32>;
     if(isBack_0)
@@ -587,19 +617,19 @@ fn viewerFragment( _S24 : pixelInput_0, @builtin(position) position_1 : vec4<f32
     }
     if(_S27)
     {
-        var _S32 : i32;
+        var _S33 : i32;
         if(isDark_0())
         {
-            _S32 = i32(526344);
+            _S33 = i32(526344);
         }
         else
         {
-            _S32 = i32(5592405);
+            _S33 = i32(5592405);
         }
-        c_11 = linear_0(hex_0(u32(_S32)));
+        c_11 = linear_0(hex_0(u32(_S33)));
     }
-    var _S33 : pixelOutput_0 = pixelOutput_0( finished_0(_S24.at_6, c_11, 1.0f) );
-    return _S33;
+    var _S34 : pixelOutput_0 = pixelOutput_0( finished_0(_S24.at_6, c_11, 1.0f) );
+    return _S34;
 }
 
 struct pixelOutput_1
@@ -617,45 +647,45 @@ struct pixelInput_1
 };
 
 @fragment
-fn paneFragment( _S34 : pixelInput_1, @builtin(position) position_2 : vec4<f32>) -> pixelOutput_1
+fn paneFragment( _S35 : pixelInput_1, @builtin(position) position_2 : vec4<f32>) -> pixelOutput_1
 {
-    if(isAway_0(_S34.at_7, _S34.height_4))
+    if(isAway_0(_S35.at_7, _S35.height_4))
     {
         discard;
     }
-    var alpha_2 : f32 = _S34.colour_4.w * values_0.own_0.z;
+    var alpha_2 : f32 = _S35.colour_4.w * values_0.own_0.z;
     if((kind_1()) == i32(12))
     {
-        var _S35 : pixelOutput_1 = pixelOutput_1( finished_0(_S34.at_7, _S34.colour_4.xyz, alpha_2) );
-        return _S35;
+        var _S36 : pixelOutput_1 = pixelOutput_1( finished_0(_S35.at_7, _S35.colour_4.xyz, alpha_2) );
+        return _S36;
     }
-    var n_2 : vec3<f32> = normalize(_S34.normal_3.xyz);
-    var isBack_1 : bool = ((dot(n_2, eye_1() - _S34.at_7)) < 0.0f);
-    var _S36 : bool;
+    var n_2 : vec3<f32> = normalize(_S35.normal_3.xyz);
+    var isBack_1 : bool = ((dot(n_2, eye_1() - _S35.at_7)) < 0.0f);
+    var _S37 : bool;
     if(isBack_1)
     {
-        _S36 = isInside_0();
+        _S37 = isInside_0();
     }
     else
     {
-        _S36 = false;
+        _S37 = false;
     }
-    if(_S36)
+    if(_S37)
     {
         discard;
     }
-    var _S37 : vec3<f32> = _S34.colour_4.xyz;
-    var _S38 : vec3<f32>;
+    var _S38 : vec3<f32> = _S35.colour_4.xyz;
+    var _S39 : vec3<f32>;
     if(isBack_1)
     {
-        _S38 = (vec3<f32>(0) - n_2);
+        _S39 = (vec3<f32>(0) - n_2);
     }
     else
     {
-        _S38 = n_2;
+        _S39 = n_2;
     }
-    var _S39 : pixelOutput_1 = pixelOutput_1( finished_0(_S34.at_7, _S37 * lit_0(_S38), alpha_2) );
-    return _S39;
+    var _S40 : pixelOutput_1 = pixelOutput_1( finished_0(_S35.at_7, _S38 * lit_0(_S39), alpha_2) );
+    return _S40;
 }
 
 struct pixelOutput_2
@@ -673,36 +703,36 @@ struct pixelInput_2
 };
 
 @fragment
-fn trainFragment( _S40 : pixelInput_2, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_2
+fn trainFragment( _S41 : pixelInput_2, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_2
 {
-    var _S41 : bool = isInside_0();
-    var _S42 : bool;
-    if(!_S41)
+    var _S42 : bool = isInside_0();
+    var _S43 : bool;
+    if(!_S42)
     {
-        _S42 = ((_S40.height_5) > (values_0.heights_0.x));
+        _S43 = ((_S41.height_5) > (values_0.heights_0.x));
     }
     else
     {
-        _S42 = false;
+        _S43 = false;
     }
-    if(_S42)
+    if(_S43)
     {
         discard;
     }
-    var toEye_0 : vec3<f32> = eye_1() - _S40.at_8;
-    var facing_0 : f32 = dot(normalize(_S40.normal_4.xyz), normalize(toEye_0));
-    var _S43 : f32 = 1.0f - abs(facing_0);
-    var rim_0 : f32 = _S43 * _S43;
-    var h_0 : f32 = _S40.at_8.y - _S40.height_5 + 1.0f;
+    var toEye_0 : vec3<f32> = eye_1() - _S41.at_8;
+    var facing_0 : f32 = dot(normalize(_S41.normal_4.xyz), normalize(toEye_0));
+    var _S44 : f32 = 1.0f - abs(facing_0);
+    var rim_0 : f32 = _S44 * _S44;
+    var h_0 : f32 = _S41.at_8.y - _S41.height_5 + 1.0f;
     var clock_0 : f32 = values_0.heights_0.z;
     var strength_0 : f32 = values_0.own_0.z;
     var scan_0 : f32 = 0.60000002384185791f + 0.40000000596046448f * sin(h_0 * 10.0f - clock_0 * 2.5999999046325684f);
     var sweep_0 : f32 = smoothstep(0.92000001668930054f, 1.0f, fract(h_0 * 0.2199999988079071f - clock_0 * 0.34999999403953552f));
     var alpha_3 : f32;
     var c_12 : vec3<f32>;
-    if(((_S40.normal_4.w) > 0.5f))
+    if(((_S41.normal_4.w) > 0.5f))
     {
-        var _S44 : f32 = 0.85000002384185791f * _S40.colour_5.w;
+        var _S45 : f32 = 0.85000002384185791f * _S41.colour_5.w;
         if((facing_0 > 0.0f))
         {
             alpha_3 = 1.0f;
@@ -711,13 +741,13 @@ fn trainFragment( _S40 : pixelInput_2, @builtin(position) position_3 : vec4<f32>
         {
             alpha_3 = 0.2800000011920929f;
         }
-        var _S45 : f32 = saturate(_S44 * alpha_3 * strength_0);
-        c_12 = _S40.colour_5.xyz;
-        alpha_3 = _S45;
+        var _S46 : f32 = saturate(_S45 * alpha_3 * strength_0);
+        c_12 = _S41.colour_5.xyz;
+        alpha_3 = _S46;
     }
     else
     {
-        var _S46 : f32 = strength_0 * _S40.colour_5.w;
+        var _S47 : f32 = strength_0 * _S41.colour_5.w;
         if(isDark_0())
         {
             alpha_3 = 0.079999998211860657f;
@@ -726,49 +756,49 @@ fn trainFragment( _S40 : pixelInput_2, @builtin(position) position_3 : vec4<f32>
         {
             alpha_3 = 0.25999999046325684f;
         }
-        var _S47 : f32 = 0.69999998807907104f * rim_0;
-        var _S48 : f32 = saturate(_S46 * ((alpha_3 + _S47) * scan_0 + 0.34999999403953552f * sweep_0));
-        c_12 = _S40.colour_5.xyz * vec3<f32>((0.75f + _S47)) + vec3<f32>((sweep_0 * 0.34999999403953552f));
-        alpha_3 = _S48;
+        var _S48 : f32 = 0.69999998807907104f * rim_0;
+        var _S49 : f32 = saturate(_S47 * ((alpha_3 + _S48) * scan_0 + 0.34999999403953552f * sweep_0));
+        c_12 = _S41.colour_5.xyz * vec3<f32>((0.75f + _S48)) + vec3<f32>((sweep_0 * 0.34999999403953552f));
+        alpha_3 = _S49;
     }
-    if(_S41)
+    if(_S42)
     {
         alpha_3 = alpha_3 * (1.0f - smoothstep(16.0f, 110.0f, length(toEye_0)));
     }
-    var _S49 : vec3<f32> = shown_0(saturate(c_12)) * vec3<f32>(alpha_3);
+    var _S50 : vec3<f32> = shown_0(saturate(c_12)) * vec3<f32>(alpha_3);
     if(isDark_0())
     {
         alpha_3 = 0.0f;
     }
-    var _S50 : pixelOutput_2 = pixelOutput_2( vec4<f32>(_S49, alpha_3) );
-    return _S50;
-}
-
-fn least_0() -> f32
-{
-    return max(0.60000002384185791f, 1.25f / light_0.tops_0.z);
+    var _S51 : pixelOutput_2 = pixelOutput_2( vec4<f32>(_S50, alpha_3) );
+    return _S51;
 }
 
 fn across_0( p_2 : vec4<f32>,  way_1 : vec4<f32>) -> vec2<f32>
 {
     var t_0 : vec2<f32> = (way_1.xy * vec2<f32>(p_2.w) - p_2.xy * vec2<f32>(way_1.w)) / light_0.kind_0.zw;
     var l_1 : f32 = length(t_0);
-    var _S51 : vec2<f32>;
+    var _S52 : vec2<f32>;
     if((l_1 > 9.99999971718068537e-10f))
     {
-        _S51 = vec2<f32>(- t_0.y, t_0.x) / vec2<f32>(l_1);
+        _S52 = vec2<f32>(- t_0.y, t_0.x) / vec2<f32>(l_1);
     }
     else
     {
-        _S51 = vec2<f32>(0.0f, 1.0f);
+        _S52 = vec2<f32>(0.0f, 1.0f);
     }
-    return _S51;
+    return _S52;
 }
 
 fn apart_0( p_3 : vec4<f32>,  side_0 : vec4<f32>,  across_1 : vec2<f32>) -> f32
 {
-    var _S52 : f32 = p_3.w;
-    return abs(dot((side_0.xy * vec2<f32>(_S52) - p_3.xy * vec2<f32>(side_0.w)) / light_0.kind_0.zw, across_1)) / max(_S52 * _S52, 9.9999997473787516e-05f);
+    var _S53 : f32 = p_3.w;
+    return abs(dot((side_0.xy * vec2<f32>(_S53) - p_3.xy * vec2<f32>(side_0.w)) / light_0.kind_0.zw, across_1)) / max(_S53 * _S53, 9.9999997473787516e-05f);
+}
+
+fn goesOver_0( wide_0 : f32) -> f32
+{
+    return 1.0f - smoothstep(1.0f, 1.5f, wide_0);
 }
 
 struct Line_0
@@ -778,6 +808,7 @@ struct Line_0
     @location(1) height_6 : f32,
     @location(2) colour_6 : vec4<f32>,
     @location(3) aside_0 : vec3<f32>,
+    @location(4) face_0 : vec4<f32>,
 };
 
 struct vertexInput_1
@@ -785,77 +816,111 @@ struct vertexInput_1
     @location(0) corner_0 : vec2<f32>,
     @location(1) a_0 : vec3<f32>,
     @location(2) colour_7 : vec4<f32>,
-    @location(3) wide_0 : f32,
+    @location(3) wide_1 : f32,
     @location(4) heightA_0 : f32,
     @location(5) b_0 : vec3<f32>,
     @location(6) heightB_0 : f32,
+    @location(7) high_0 : f32,
+    @location(8) face_1 : vec4<f32>,
 };
 
 @vertex
-fn lineVertex( _S53 : vertexInput_1) -> Line_0
+fn lineVertex( _S54 : vertexInput_1) -> Line_0
 {
-    var a_1 : vec3<f32> = turned_0(_S53.a_0 * values_0.size_0.xyz);
-    var b_1 : vec3<f32> = turned_0(_S53.b_0 * values_0.size_0.xyz);
+    var a_1 : vec3<f32> = turned_0(_S54.a_0 * values_0.size_0.xyz);
+    var b_1 : vec3<f32> = turned_0(_S54.b_0 * values_0.size_0.xyz);
     var way_2 : vec3<f32> = b_1 - a_1;
     var o_1 : Line_0;
-    var _S54 : bool = ((_S53.corner_0.x) < 0.5f);
-    var _S55 : vec3<f32>;
-    if(_S54)
+    var _S55 : bool = ((_S54.corner_0.x) < 0.5f);
+    var _S56 : vec3<f32>;
+    if(_S55)
     {
-        _S55 = a_1;
+        _S56 = a_1;
     }
     else
     {
-        _S55 = b_1;
+        _S56 = b_1;
     }
-    o_1.at_9 = _S55 + values_0.at_0.xyz;
-    var wide_1 : f32;
-    if(_S54)
+    o_1.at_9 = _S56 + values_0.at_0.xyz;
+    var wide_2 : f32;
+    if(_S55)
     {
-        wide_1 = _S53.heightA_0;
+        wide_2 = _S54.heightA_0;
     }
     else
     {
-        wide_1 = _S53.heightB_0;
+        wide_2 = _S54.heightB_0;
     }
-    o_1.height_6 = wide_1;
-    var _S56 : f32 = least_0();
-    var _S57 : vec4<f32> = onScreen_0(o_1.at_9 + (eye_1() - o_1.at_9) * vec3<f32>((0.0012000000569969416f + 2.0f * _S56 * light_0.kind_0.w / length(vec3<f32>(place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(2)])))));
-    var p_4 : vec4<f32> = _S57;
-    var _S58 : f32 = way_2.x;
-    var _S59 : f32 = way_2.z;
-    var n_3 : vec2<f32> = across_0(_S57, (((vec4<f32>(_S58, - _S59, way_2.y, 0.0f)) * (mat4x4<f32>(place_0.clip_0.data_0[i32(0)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(2)][i32(0)], place_0.clip_0.data_0[i32(3)][i32(0)], place_0.clip_0.data_0[i32(0)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(2)][i32(1)], place_0.clip_0.data_0[i32(3)][i32(1)], place_0.clip_0.data_0[i32(0)][i32(2)], place_0.clip_0.data_0[i32(1)][i32(2)], place_0.clip_0.data_0[i32(2)][i32(2)], place_0.clip_0.data_0[i32(3)][i32(2)], place_0.clip_0.data_0[i32(0)][i32(3)], place_0.clip_0.data_0[i32(1)][i32(3)], place_0.clip_0.data_0[i32(2)][i32(3)], place_0.clip_0.data_0[i32(3)][i32(3)])))));
+    o_1.height_6 = wide_2;
+    var _S57 : f32 = least_0();
+    var _S58 : vec3<f32> = eye_1();
+    var _S59 : vec4<f32> = onScreen_0(o_1.at_9 + (_S58 - o_1.at_9) * vec3<f32>((0.0012000000569969416f + 2.0f * _S57 * light_0.kind_0.w / length(vec3<f32>(place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(2)])))));
+    var p_4 : vec4<f32> = _S59;
+    var _S60 : f32 = way_2.x;
+    var _S61 : f32 = way_2.z;
+    var _S62 : f32 = - _S61;
+    var n_3 : vec2<f32> = across_0(_S59, (((vec4<f32>(_S60, _S62, way_2.y, 0.0f)) * (mat4x4<f32>(place_0.clip_0.data_0[i32(0)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(2)][i32(0)], place_0.clip_0.data_0[i32(3)][i32(0)], place_0.clip_0.data_0[i32(0)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(2)][i32(1)], place_0.clip_0.data_0[i32(3)][i32(1)], place_0.clip_0.data_0[i32(0)][i32(2)], place_0.clip_0.data_0[i32(1)][i32(2)], place_0.clip_0.data_0[i32(2)][i32(2)], place_0.clip_0.data_0[i32(3)][i32(2)], place_0.clip_0.data_0[i32(0)][i32(3)], place_0.clip_0.data_0[i32(1)][i32(3)], place_0.clip_0.data_0[i32(2)][i32(3)], place_0.clip_0.data_0[i32(3)][i32(3)])))));
     var alpha_4 : f32;
-    if(((_S53.wide_0) > 0.0f))
+    if(((_S54.wide_1) > 0.0f))
     {
-        var side_1 : vec2<f32> = vec2<f32>(_S59, - _S58) / vec2<f32>(max(length(way_2.xz), 0.0010000000474974513f)) * vec2<f32>(_S53.wide_0);
+        var side_1 : vec2<f32> = vec2<f32>(_S61, - _S60) / vec2<f32>(max(length(way_2.xz), 0.0010000000474974513f)) * vec2<f32>(_S54.wide_1);
         var is_0 : f32 = apart_0(p_4, (((vec4<f32>(side_1.x, - side_1.y, 0.0f, 0.0f)) * (mat4x4<f32>(place_0.clip_0.data_0[i32(0)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(2)][i32(0)], place_0.clip_0.data_0[i32(3)][i32(0)], place_0.clip_0.data_0[i32(0)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(2)][i32(1)], place_0.clip_0.data_0[i32(3)][i32(1)], place_0.clip_0.data_0[i32(0)][i32(2)], place_0.clip_0.data_0[i32(1)][i32(2)], place_0.clip_0.data_0[i32(2)][i32(2)], place_0.clip_0.data_0[i32(3)][i32(2)], place_0.clip_0.data_0[i32(0)][i32(3)], place_0.clip_0.data_0[i32(1)][i32(3)], place_0.clip_0.data_0[i32(2)][i32(3)], place_0.clip_0.data_0[i32(3)][i32(3)])))), n_3);
-        var alpha_5 : f32 = sqrt(saturate(is_0 / _S56));
+        var alpha_5 : f32 = sqrt(saturate(is_0 / _S57));
         if(isInside_0())
         {
-            wide_1 = alpha_5 * (1.0f - smoothstep(1.0f, 2.0f, is_0 / _S56));
+            wide_2 = alpha_5 * (1.0f - smoothstep(1.0f, 2.0f, is_0 / _S57));
         }
         else
         {
-            wide_1 = alpha_5;
+            wide_2 = alpha_5;
         }
-        var _S60 : f32 = wide_1;
-        wide_1 = max(_S56, is_0);
-        alpha_4 = _S60;
+        var _S63 : f32 = wide_2;
+        wide_2 = max(_S57, is_0);
+        alpha_4 = _S63;
     }
     else
     {
-        wide_1 = _S56;
+        wide_2 = _S57;
         alpha_4 = 1.0f;
     }
+    o_1.face_0 = vec4<f32>(0.0f, 0.0f, 0.0f, 100.0f * p_4.w);
+    if((_S54.high_0) != 0.0f)
+    {
+        var n3_0 : vec3<f32> = normalize(vec3<f32>(_S62, 0.0f, _S60) + vec3<f32>(0.0f, 9.99999997475242708e-07f, 0.0f));
+        var isLeft_0 : bool = ((dot(n3_0, _S58 - o_1.at_9)) < 0.0f);
+        var is_1 : f32 = apart_0(p_4, (((vec4<f32>(0.0f, 0.0f, _S54.high_0, 0.0f)) * (mat4x4<f32>(place_0.clip_0.data_0[i32(0)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(2)][i32(0)], place_0.clip_0.data_0[i32(3)][i32(0)], place_0.clip_0.data_0[i32(0)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(2)][i32(1)], place_0.clip_0.data_0[i32(3)][i32(1)], place_0.clip_0.data_0[i32(0)][i32(2)], place_0.clip_0.data_0[i32(1)][i32(2)], place_0.clip_0.data_0[i32(2)][i32(2)], place_0.clip_0.data_0[i32(3)][i32(2)], place_0.clip_0.data_0[i32(0)][i32(3)], place_0.clip_0.data_0[i32(1)][i32(3)], place_0.clip_0.data_0[i32(2)][i32(3)], place_0.clip_0.data_0[i32(3)][i32(3)])))), n_3) / _S57;
+        var _S64 : bool;
+        if(isLeft_0)
+        {
+            _S64 = ((_S54.high_0) < 0.0f);
+        }
+        else
+        {
+            _S64 = false;
+        }
+        if(!_S64)
+        {
+            var _S65 : vec3<f32> = linear_0(_S54.face_1.xyz);
+            if(isLeft_0)
+            {
+                _S56 = (vec3<f32>(0) - n3_0);
+            }
+            else
+            {
+                _S56 = n3_0;
+            }
+            o_1.face_0 = vec4<f32>(_S65 * lit_0(_S56), is_1 * p_4.w);
+            p_4 = p_4 + (((vec4<f32>(0.0f, 0.0f, - abs(_S54.high_0) / 2.0f * goesOver_0(is_1), 0.0f)) * (mat4x4<f32>(place_0.clip_0.data_0[i32(0)][i32(0)], place_0.clip_0.data_0[i32(1)][i32(0)], place_0.clip_0.data_0[i32(2)][i32(0)], place_0.clip_0.data_0[i32(3)][i32(0)], place_0.clip_0.data_0[i32(0)][i32(1)], place_0.clip_0.data_0[i32(1)][i32(1)], place_0.clip_0.data_0[i32(2)][i32(1)], place_0.clip_0.data_0[i32(3)][i32(1)], place_0.clip_0.data_0[i32(0)][i32(2)], place_0.clip_0.data_0[i32(1)][i32(2)], place_0.clip_0.data_0[i32(2)][i32(2)], place_0.clip_0.data_0[i32(3)][i32(2)], place_0.clip_0.data_0[i32(0)][i32(3)], place_0.clip_0.data_0[i32(1)][i32(3)], place_0.clip_0.data_0[i32(2)][i32(3)], place_0.clip_0.data_0[i32(3)][i32(3)]))));
+        }
+    }
     var pixels_0 : f32 = light_0.tops_0.z;
-    var half_0 : f32 = wide_1 * pixels_0 / 2.0f;
-    var out_0 : f32 = _S53.corner_0.y * (half_0 + 0.5f);
-    var _S61 : vec2<f32> = p_4.xy + n_3 * vec2<f32>(out_0) / vec2<f32>(pixels_0) * light_0.kind_0.zw * vec2<f32>(p_4.w);
-    p_4.x = _S61.x;
-    p_4.y = _S61.y;
+    var half_0 : f32 = wide_2 * pixels_0 / 2.0f;
+    var out_0 : f32 = _S54.corner_0.y * (half_0 + 0.5f);
+    var _S66 : vec2<f32> = p_4.xy + n_3 * vec2<f32>(out_0) / vec2<f32>(pixels_0) * light_0.kind_0.zw * vec2<f32>(p_4.w);
+    p_4.x = _S66.x;
+    p_4.y = _S66.y;
     o_1.position_4 = p_4;
-    o_1.colour_6 = vec4<f32>(linear_0(_S53.colour_7.xyz), _S53.colour_7.w * alpha_4);
+    o_1.colour_6 = vec4<f32>(linear_0(_S54.colour_7.xyz), _S54.colour_7.w * alpha_4);
     o_1.aside_0 = vec3<f32>(out_0 * p_4.w, p_4.w, half_0);
     return o_1;
 }
@@ -871,16 +936,21 @@ struct pixelInput_3
     @location(1) height_7 : f32,
     @location(2) colour_8 : vec4<f32>,
     @location(3) aside_1 : vec3<f32>,
+    @location(4) face_2 : vec4<f32>,
 };
 
 @fragment
-fn lineFragment( _S62 : pixelInput_3, @builtin(position) position_5 : vec4<f32>) -> pixelOutput_3
+fn lineFragment( _S67 : pixelInput_3, @builtin(position) position_5 : vec4<f32>) -> pixelOutput_3
 {
-    if(isAway_0(_S62.at_10, _S62.height_7))
+    if(isAway_0(_S67.at_10, _S67.height_7))
     {
         discard;
     }
-    var _S63 : pixelOutput_3 = pixelOutput_3( finished_0(_S62.at_10, _S62.colour_8.xyz, _S62.colour_8.w * values_0.own_0.z * saturate(_S62.aside_1.z + 0.5f - abs(_S62.aside_1.x / _S62.aside_1.y))) );
-    return _S63;
+    var _S68 : f32 = _S67.aside_1.y;
+    var edge_0 : f32 = saturate(_S67.aside_1.z + 0.5f - abs(_S67.aside_1.x / _S68));
+    var c_13 : vec4<f32> = finished_0(_S67.at_10, _S67.colour_8.xyz, _S67.colour_8.w * values_0.own_0.z * edge_0);
+    var wide_3 : f32 = _S67.face_2.w / _S68;
+    var _S69 : pixelOutput_3 = pixelOutput_3( c_13 + finished_0(_S67.at_10, _S67.face_2.xyz, goesOver_0(wide_3) * sqrt(saturate(wide_3)) * values_0.own_0.z * edge_0) * vec4<f32>((1.0f - c_13.w)) );
+    return _S69;
 }
 

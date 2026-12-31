@@ -85,7 +85,14 @@ struct Ends
     [[vk::location(4)]] float heightA : HEIGHT_FROM;
     [[vk::location(5)]] float3 b : TO;
     [[vk::location(6)]] float heightB : HEIGHT_TO;
+    /// The upright face whose upper edge it is: how high, metres; 0: there is none; below 0: seen from the right of it only.
+    [[vk::location(7)]] float high : HIGH;
+    [[vk::location(8)]] float4 face : FACE;
 };
+/// What is wider than a line can be anyway, as `Line.face` has it.
+static const float NONE = 100;
+/// How much a line stands for the face under it, by how wide that is, a line being 1. Below 1 the face itself is not drawn.
+float goesOver(float wide) { return 1 - smoothstep(1, 1.5, wide); }
 struct Line
 {
     float4 position : SV_Position;
@@ -94,6 +101,8 @@ struct Line
     [[vk::location(2)]] float4 colour;
     /// Pixels from its middle, and 1, both by how far away it is: their share goes evenly over the screen. Then half its width.
     [[vk::location(3)]] float3 aside;
+    /// The colour of the face it stands for, and how wide that is, a line being 1, by how far away it is.
+    [[vk::location(4)]] float4 face;
 };
 [shader("vertex")]
 Line lineVertex(Ends e)
@@ -116,6 +125,20 @@ Line lineVertex(Ends e)
         // (at eye height rails are there as they are, and this only where they get too thin)
         if (isInside()) alpha *= 1 - smoothstep(1, 2, is / wide);
         wide = max(wide, is);
+    }
+    o.face = float4(0, 0, 0, NONE * p.w);
+    if (e.high != 0)
+    {
+        float3 n3 = normalize(float3(-way.z, 0, way.x) + float3(0, 1e-6, 0));
+        // (to the right of the line, as it is from above)
+        bool isLeft = dot(n3, eye() - o.at) < 0;
+        float is = apart(p, mul(place.clip, float4(0, 0, e.high, 0)), n) / least();
+        if (!(isLeft && e.high < 0))
+        {
+            o.face = float4(linear(e.face.rgb) * lit(isLeft ? -n3 : n3), is * p.w);
+            // (where it is all there is of the face it lies on the middle of that)
+            p += mul(place.clip, float4(0, 0, -abs(e.high) / 2 * goesOver(is), 0));
+        }
     }
     float pixels = light.tops.z, half = wide * pixels / 2, out = e.corner.y * (half + 0.5);
     p.xy += n * out / pixels * light.kind.zw * p.w;
@@ -260,7 +283,9 @@ float4 viewerFragment(Seen p) : SV_Target
     else if (k == BED) made = bedOf(st);
     else if (k == CEILING) { made = ceilingOf(st); glow = lampOf(st) * 1.1; }
     else if (k == FRONT || k == ROOM) { made = frontOf(st, k == ROOM); glow = windowOf(st, k == ROOM) * 0.9; }
-    if (isAway(p.at, p.height)) discard;
+    // (`uv.y` goes from 0 to 1 over what has a line on its edge: see `Mesh::rim`)
+    float once = length(float2(ddx(st.y), ddy(st.y))) * least() * light.tops.z;
+    if (isAway(p.at, p.height) || k == BODY && p.colour.a < 0.5 && once > 1) discard;
     float3 n = normalize(p.normal.xyz);
     bool isBack = dot(n, eye() - p.at) < 0;
     // (the ceiling of the floor below is not seen from the street; the case is seen from inside only, so that it rims the line)
@@ -292,7 +317,9 @@ float4 lineFragment(Line p) : SV_Target
 {
     if (isAway(p.at, p.height)) discard;
     float edge = saturate(p.aside.z + 0.5 - abs(p.aside.x / p.aside.y));
-    return finished(p.at, p.colour.rgb, p.colour.a * values.own.z * edge);
+    float4 c = finished(p.at, p.colour.rgb, p.colour.a * values.own.z * edge);
+    float wide = p.face.w / p.aside.y;
+    return c + finished(p.at, p.face.rgb, goesOver(wide) * sqrt(saturate(wide)) * values.own.z * edge) * (1 - c.a);
 }
 
 /// A vehicle as a picture of light: brighter at its rims, with lines that run down it. What is on its skin (windows, doors) is

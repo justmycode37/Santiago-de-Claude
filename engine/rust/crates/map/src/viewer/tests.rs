@@ -142,26 +142,51 @@ fn lines_alone(address: &str) -> Option<Vec<u8>> {
             "ring": [[x, y], [x + 120., y + 35.], [x + 90., y + 160.], [x - 30., y + 120.]]})
     };
     let (tracks, shell): (Vec<_>, Vec<_>) = ((-4..5).map(track).collect(), (-3..3).map(house).collect());
+    // And another with a kerb, between two bits of track.
+    let kerb = json!({"level": 0, "z": 0, "kind": "edge", "line": [[-60, -400], [60, 500]]});
+    let bit = |x: i32| json!({"level": 0, "z": 0, "line": [[x, 0], [x + 9, 0]]});
     let levels = json!([{"id": 0, "z": 0, "name": ""}]);
-    let file = match address.strip_prefix("app:stations3d/lines")? {
-        ".js" => json!({"key": "lines", "origin": [8, 47], "bbox": [-600, -600, 600, 700], "levels": levels,
+    let name = address.strip_prefix("app:stations3d/")?;
+    let (key, end) = name.split_at(name.find('.')?);
+    let (tracks, shell, walls) = match key {
+        "lines" => (tracks, shell, vec![]),
+        "kerb" => (vec![bit(-600), bit(590)], vec![], vec![kerb]),
+        _ => return None,
+    };
+    let file = match end {
+        ".js" => json!({"key": key, "origin": [8, 47], "bbox": [-600, -600, 600, 700], "levels": levels,
             "heights": [[0, 0]], "graph": {"nodes": [], "edges": []}}),
-        _ => json!({"key": "lines", "levels": levels, "slabs": [], "walls": [], "rooms": [], "connectors": [],
+        _ => json!({"key": key, "levels": levels, "slabs": [], "walls": walls, "rooms": [], "connectors": [],
             "labels": [], "tracks": tracks, "shell": shell}),
     };
     Some(file.to_string().into_bytes())
+}
+/// How much the only line in the middle of a picture, which goes across, changes on its way: 0 is evenly dark.
+fn unevenness(picture: &[u8]) -> f64 {
+    let [w, h] = SIZE.map(|n| n as usize);
+    let sky = f64::from(picture[1]);
+    let of_column = |x: usize| (0..h).map(|y| (f64::from(picture[(y * w + x) * 4 + 1]) - sky).abs()).sum::<f64>();
+    let all: Vec<f64> = (w * 2 / 5..w * 3 / 5).map(of_column).collect();
+    let mean = all.iter().sum::<f64>() / all.len() as f64;
+    assert!(mean > 5., "no line: {mean}");
+    (all.iter().map(|c| (c - mean).powi(2)).sum::<f64>() / all.len() as f64).sqrt() / mean
 }
 #[test]
 fn from_far_away_its_tracks_and_outlines_are_whole_lines() {
     for style in [LIGHT, DARK] {
         let Some(town) = Town::over(DVec2::splat(0.5), 0, style, lines_alone) else { return };
         let mut view = View(town, 0);
-        view.say("station", json!({"open": {"key": "lines"}}));
         for ratio in [1., 3.] {
             let [w, h] = SIZE.map(|n| f64::from(n) / ratio);
             view.0.map.resize(w, h, ratio);
+            view.say("station", json!({"open": {"key": "lines"}}));
             let broken = dots(&view.see(json!("whole")));
             assert!(broken < 0.09, "{ratio}: {broken}");
+            view.say("station", json!({"open": {"key": "kerb"}}));
+            let picture = view.see(json!("whole"));
+            keep(&format!("kerb-{}-{ratio}", style == DARK), &picture);
+            let uneven = unevenness(&picture);
+            assert!(uneven < 0.08, "{ratio}: {uneven}");
         }
     }
 }

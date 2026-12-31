@@ -23,7 +23,8 @@ const AT_LINE: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     step_mode: wgpu::VertexStepMode::Vertex,
     attributes: &wgpu::vertex_attr_array![0 => Float32x2],
 };
-/// Two `Corner`s in one: the ends of a line. The first number of `uv` is how wide it is, metres.
+/// Two `Corner`s in one: the ends of a line. The first number of `uv` is how wide it is at the one, metres; at the other it is
+/// how high the face is that it lies on, and the colour is that one's (`Mesh::rim`).
 const ENDS: wgpu::VertexBufferLayout<'static> = {
     const fn at(shader_location: u32, offset: usize, format: wgpu::VertexFormat) -> wgpu::VertexAttribute {
         wgpu::VertexAttribute { format, offset: offset as u64, shader_location }
@@ -40,6 +41,8 @@ const ENDS: wgpu::VertexBufferLayout<'static> = {
             at(4, offset_of!(Corner, height), Float32),
             at(5, NEXT + offset_of!(Corner, at), Float32x3),
             at(6, NEXT + offset_of!(Corner, height), Float32),
+            at(7, NEXT + offset_of!(Corner, uv), Float32),
+            at(8, NEXT + offset_of!(Corner, colour), Unorm8x4),
         ],
     }
 };

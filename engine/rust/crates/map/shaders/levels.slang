@@ -7,7 +7,7 @@ import world;
 // above the sea. Of a cut, the picture of its outline and how high the ground beside its floor is; of a plane only the first and
 // the last.
 
-static const int FLOOR = 0, PLATFORM = 1, WALL = 3, ROOM = 5, STEP = 7, RISER = 8, BELT = 9, TRACK = 12, LINE = 13, PANE = 15,
+static const int FLOOR = 0, PLATFORM = 1, SIDE = 2, WALL = 3, ROOM = 5, STEP = 7, RISER = 8, BELT = 9, TRACK = 12, LINE = 13, PANE = 15,
                  PILLAR = 16, RIM = 17, SOIL = 18, LIP = 20;
 /// In the order of `levels::mesh::Tone`, on the light map and on the dark one.
 static const uint LIGHT[21] = { 0xFFFFFF, 0xFBFBFB, 0xC9CCCE, 0xE3E5E7, 0xB3B7BA, 0xCFD0D1, 0xDCDDDE, 0xF6F7F7, 0xC1C3C4, 0xB0B3B4, 0xFFFFFF,
@@ -39,9 +39,10 @@ float pointAt(float far) { return far * light.kind.z / length(place.clip[0].xyz)
 struct Corner
 {
     /// 1/32 m round the station and over its level 0; what it is of, and over that the side it is on of what is long and thin,
-    /// 256ths of a turn from the east.
+    /// 256ths of a turn from the east; of the side of a floor how much of it is seen, 1/32 m.
     [[vk::location(0)]] int4 at : PLACE;
-    /// The last: half as wide as that is, 1/256 m over 127; below 0: it is of stairs.
+    /// The last: half as wide as that is, 1/256 m over 127; below 0: it is of stairs. Of the side of a floor
+    /// 1 at its upper edge, and 2 more where nothing lies against it.
     [[vk::location(1)]] float4 normal : NORMAL;
     /// Of a track 1/32 m along and 1/512 of half the gauge across; of all else the second is the height over the floor, 1/32 m.
     /// Of the cut the first is how high the land is over what the second counts from, and of its edge how far it is turned; the
@@ -79,9 +80,32 @@ Seen levelVertex(Corner c)
     float3 at = float3(c.at.xyz) / 32;
     float deep = place.own.z - at.z, share = c.normal.w < 0 ? -1 : 1;
     at.z *= place.lift;
-    if (c.normal.w > 0)
+    int more = (c.at.w >> 8) & 255;
+    if ((c.at.w & 255) == SIDE)
     {
-        float turn = float((c.at.w >> 8) & 255) * (6.2831853 / 256), half = c.normal.w * 127 / 256;
+        // (where one sees less of it than a line it is laid down, as wide as that: over the bed of a track beside it, else on the
+        // floor's own edge, as land may lie beside that)
+        if (more > 0)
+        {
+            float high = float(more) / 32 * place.lift, top = at.z - float(c.uv.y) / 32 * place.lift + place.own.w;
+            float4 p = mul(place.clip, float4(at.xy, top, 1));
+            float2 n = across(p, mul(place.clip, float4(-c.normal.y, c.normal.x, 0, 0)));
+            share = apart(p, mul(place.clip, float4(0, 0, high, 0)), n) / least();
+            if (share < 1.3 && dot(c.normal.xy, at.xy - place.eye.xy) < 0)
+            {
+                float wide = min(least() / max(apart(p, mul(place.clip, float4(c.normal.xy, 0, 0)), n), 1e-4), 3.0);
+                int kind = int(c.normal.w * 127 + 0.5);
+                bool isUp = (kind & 1) == 1, isFree = kind > 1;
+                float out = isFree ? (isUp ? 0.0 : wide) : isUp ? -wide : 0.0;
+                float3 laid = float3(at.xy + c.normal.xy * out, top - place.own.w + (!isFree ? 0.02 : isUp ? 0.0 : -0.3 * high));
+                at = lerp(laid, at, saturate((share - 1) / 0.3));
+            }
+            share = min(share, 1);
+        }
+    }
+    else if (c.normal.w > 0)
+    {
+        float turn = float(more) * (6.2831853 / 256), half = c.normal.w * 127 / 256;
         float2 side = float2(cos(turn), sin(turn));
         float4 p = mul(place.clip, float4(at.xy, at.z + place.own.w, 1));
         float2 n = across(p, mul(place.clip, float4(-side.y, side.x, 0, 0)));

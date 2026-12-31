@@ -66,11 +66,14 @@ impl World {
                         at(0., -half, -0.25),
                         self.c("truss"),
                     );
+                    self.is_rimmed(m, self.pov);
                     for s in [-half, half] {
                         m.quad(at(0., s, -0.25), at(1., s, -0.25), at(1., s, 0.), at(0., s, 0.), self.c("truss"))
                     }
                 } else {
+                    self.is_rimmed(m, self.pov);
                     m.beam(up(a, -0.3), up(b, -0.3), width, 0.3, self.c("truss"));
+                    m.alpha = None;
                     m.beam(up(a, 0.012), up(b, 0.012), width, 0., tread);
                     if moving || c.steep {
                         let count = (length / if moving { 2. } else { 0.6 }).round().clamp(1., 500.) as usize;
@@ -117,6 +120,7 @@ impl World {
                         m.quad(at(0., s, 0.), at(1., s, 0.), at(1., s, h), at(0., s, h), self.c("glass"));
                         m.use_group("body");
                         m.cut = Some(low * stretch);
+                        self.is_rimmed(m, pov);
                         m.beam(
                             at(0., s, h),
                             at(1., s, h),
@@ -128,7 +132,17 @@ impl World {
                             m.beam(at(0., s, 0.), at(1., s, 0.), 0.16, 0.16 * scale, self.c("riser"))
                         }
                         if !pov {
-                            line(m, at(0., s, h), at(1., s, h), self.c("outline"))
+                            let rim = Rim { high: 0.06, face: self.c("handrail"), is_side: false };
+                            let h = if self.strokes { h + rim.high } else { h };
+                            self.rim(m, at(0., s, h), at(1., s, h), rim);
+                            if ramp {
+                                let rim = Rim { high: 0.16, face: self.c("riser"), is_side: false };
+                                self.plain_rim(m, at(0., s, 0.16), at(1., s, 0.16), rim)
+                            }
+                            // (its outer side is on the right of a line that goes round it)
+                            let ends = if sign < 0. { [0., 1.] } else { [1., 0.] };
+                            let [a, b] = ends.map(|t| at(t, s, 0.));
+                            self.plain_rim(m, a, b, Rim { high: 0.28, face: self.c("truss"), is_side: true })
                         }
                     }
                 }
