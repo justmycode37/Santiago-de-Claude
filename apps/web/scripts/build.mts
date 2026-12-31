@@ -857,6 +857,7 @@ export function copyStatic(release: boolean): void {
       if (release && f.endsWith('.css')) fs.writeFileSync(outPath(f), minifyCss(readText(from)) + '\n');
       else copy(at(from), outPath(f));
   for (const [d, from] of Object.entries(STATIC_DIRS)) copyDir(at(from), outPath(d));
+  ensureDir(outPath('map'));
   for (const [f, from] of Object.entries(APP_FILES)) copy(at(from), outPath(f));
   ensureDir(outPath('demo'));
   for (const f of DEMO) copy(at(f), outPath(f));
