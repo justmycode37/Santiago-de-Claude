@@ -170,6 +170,45 @@ fn a_ride_knows_its_tunnels() {
     assert!(rails.tunnels(&above, Train).is_empty());
     assert_eq!(rails.tunnels(&[at(200.), at(800.)], Train), [(0., 1.)]);
 }
+/// Followed, a journey learns of another platform on the day, and its train goes another way: each client tells the whole
+/// route anew, and the tunnels are those of the new way.
+#[test]
+fn a_ride_led_over_another_way_has_the_tunnels_of_that_way() {
+    let mut t = Transit::default();
+    let mut told = |path: &[Point], mode: u8, late: i32| -> (Vec<(f64, f64)>, bool) {
+        update(
+            &mut t,
+            json!({"route":[{"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":mode}}],
+                "stops":[{"name":"Aarau","delayS":late}]},"path":path}]}),
+        );
+        let laid: Value = serde_json::from_str(&t.tell("laid").unwrap()).unwrap();
+        let line = &laid["lines"][0];
+        assert_eq!(line["to"], json!(path.len() - 1));
+        // (the flat map cuts its line at the same mouths)
+        let is_deep = t.route.deep(0).iter().any(|&d| d > 0.);
+        (serde_json::from_value(line["tunnels"].clone()).unwrap(), is_deep)
+    };
+    let way = trip::decode("m}d`Hccas@j@oCjHaa@", 1e5);
+    let first = told(&way, 1, 0);
+    assert!(!first.0.is_empty() && first.1);
+    // Only its times are new.
+    assert_eq!(told(&way, 1, 120), first);
+    // Beside the tunnel there is none, and back in it there is.
+    let beside: Vec<Point> = way.iter().map(|p| [p[0], p[1] + 300. / 111_195.]).collect();
+    assert_eq!(told(&beside, 1, 120), (vec![], false));
+    assert_eq!(told(&way, 1, 120), first);
+    // From farther away the same tunnel is another share of the way: it stays where it is.
+    let long = |way: &[Point]| way.windows(2).map(|p| (world(p[1]) - world(p[0])).length()).sum::<f64>();
+    let last = way[way.len() - 1];
+    let on: Vec<Point> = way.iter().copied().chain([[last[0], last[1] - 2000. / 111_195.]]).collect();
+    let farther = told(&on, 1, 120);
+    let metre = 1. / (40_075_016.7 * way[0][1].to_radians().cos());
+    let mouth = |found: &[(f64, f64)], way: &[Point]| found[0].0 * long(way) / metre;
+    assert!((mouth(&farther.0, &on) - mouth(&first.0, &way)).abs() < 1.);
+    assert!(farther.1 && farther.0 != first.0);
+    // The same way on the street is a bus's.
+    assert_eq!(told(&way, 3, 120), (vec![], false));
+}
 #[test]
 fn trains_in_the_open_over_a_tunnel_are_not_in_it() {
     let found = |way: &str| Rails::all().tunnels(&trip::decode(way, 1e5), kante_line::LineMode::Train);
