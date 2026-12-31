@@ -542,7 +542,7 @@ impl Gpu {
 
     /// Draws a frame into `to`, `size` pixels large.
     pub fn draw(&mut self, to: &wgpu::TextureView, size: [u32; 2], picture: &Picture) {
-        let deep = !picture.land.is_empty();
+        let deep = !picture.land.is_empty() || picture.solids.is_some();
         if self.canvas.as_ref().is_none_or(|c| c.size != size) {
             let colour = samples(&self.device, "canvas", size, self.format, SAMPLES);
             self.canvas = Some(Canvas { size, colour, depth: None });
@@ -604,10 +604,11 @@ impl Gpu {
             });
             self.triangles = Some((buffer, all.len() as u32));
         }
-        let has_flat = !picture.ground.draws.is_empty() || !picture.anew.is_empty();
         for (pipe, deep, is_needed) in [
-            (Pipe::Ground, false, has_flat),
-            (Pipe::Photo, false, is_photo),
+            (Pipe::Ground, false, !picture.anew.is_empty()),
+            (Pipe::Ground, deep, !picture.ground.draws.is_empty()),
+            (Pipe::Photo, false, is_photo && !picture.anew.is_empty()),
+            (Pipe::Photo, deep, !picture.ground.photos.is_empty()),
             (Pipe::Shade, false, is_shaded),
             (Pipe::Land, true, deep),
             (Pipe::Sign, deep, quads > 0),
@@ -623,14 +624,14 @@ impl Gpu {
             let samples = self.cell.as_ref().unwrap_or(&cell.picture);
             let mut pass = start(&mut commands, samples, Some(&cell.picture), None, picture.colour);
             pass.set_bind_group(0, &self.bound, &[]);
-            self.ground(&mut pass, ground, &mut tile, &mut photo);
+            self.ground(&mut pass, ground, false, &mut tile, &mut photo);
         }
         let Some(canvas) = &self.canvas else { return };
         {
             let depth = canvas.depth.as_ref().filter(|_| deep);
             let mut pass = start(&mut commands, &canvas.colour, Some(to), depth, picture.colour);
             pass.set_bind_group(0, &self.bound, &[]);
-            self.ground(&mut pass, &picture.ground, &mut tile, &mut photo);
+            self.ground(&mut pass, &picture.ground, deep, &mut tile, &mut photo);
             if let Some((triangles, count)) = self.triangles.as_ref().filter(|_| deep) {
                 pass.set_pipeline(&self.pipelines[&(Pipe::Land, true)]);
                 pass.set_index_buffer(triangles.slice(..), wgpu::IndexFormat::Uint16);
@@ -649,7 +650,7 @@ impl Gpu {
                     pass.draw(0..4, which.start as u32..which.end as u32);
                 }
             };
-            let solids = picture.solids.filter(|_| deep);
+            let solids = picture.solids;
             if let Some(draw) = solids {
                 draw(&mut self.stage.pass(&mut pass, How::Colour));
             }
@@ -657,14 +658,18 @@ impl Gpu {
             if let Some(draw) = solids.filter(|_| below > 0) {
                 draw(&mut self.stage.pass(&mut pass, How::Through));
             }
+            if let Some(draw) = solids {
+                draw(&mut self.stage.pass(&mut pass, How::Moving));
+            }
             signs(&mut pass, below..quads);
         }
         self.queue.submit([commands.finish()]);
     }
 
-    fn ground(&self, pass: &mut wgpu::RenderPass, g: &Ground, tile: &mut u32, photo: &mut u32) {
+    /// - `deep`: the picture it is drawn in has a depth
+    fn ground(&self, pass: &mut wgpu::RenderPass, g: &Ground, deep: bool, tile: &mut u32, photo: &mut u32) {
         if !g.photos.is_empty() {
-            pass.set_pipeline(&self.pipelines[&(Pipe::Photo, false)]);
+            pass.set_pipeline(&self.pipelines[&(Pipe::Photo, deep)]);
             pass.set_vertex_buffer(0, self.corners.slice(..));
             for p in &g.photos {
                 pass.set_bind_group(1, p.texture, &[]);
@@ -676,7 +681,7 @@ impl Gpu {
         *tile += (g.draws.len() + usize::from(g.relief.is_some())) as u32;
         for over in 0..2 {
             if g.draws.iter().any(|d| !d.runs[over].is_empty()) {
-                pass.set_pipeline(&self.pipelines[&(Pipe::Ground, false)]);
+                pass.set_pipeline(&self.pipelines[&(Pipe::Ground, deep)]);
             }
             for (i, d) in g.draws.iter().enumerate().filter(|(_, d)| !d.runs[over].is_empty()) {
                 pass.set_bind_group(1, &self.tiles_bound, &[(first + i as u32) * STRIDE as u32]);

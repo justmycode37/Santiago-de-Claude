@@ -28,8 +28,10 @@ pub trait Layer: Send {
     }
     /// Draws that.
     fn solid(&self, _pass: &mut Pass<'_, '_>) {}
+    /// Draws what of it moves: after all that is solid and all that lies on the ground, so that it hides both.
+    fn moving(&self, _pass: &mut Pass<'_, '_>) {}
     /// What was asked for with `World::make`, ready to be kept; nothing: there is none.
-    fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage) {}
+    fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage, _now: f64) {}
     /// What of it the line of sight `ray` meets first (`Eye::ray`): how much of the line is before it, and what it is.
     fn meets(&self, _eye: &Eye<'_>, _ray: [DVec3; 2]) -> Option<(f64, String)> {
         None

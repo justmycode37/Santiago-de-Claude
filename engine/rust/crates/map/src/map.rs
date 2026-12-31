@@ -12,7 +12,7 @@ use crate::sprite::Sprite;
 use crate::style::Style;
 use crate::tile::EXTENT;
 use crate::touch::Touch;
-use crate::world::{self, Pass, World};
+use crate::world::{self, How, Pass, World};
 use glam::{DMat4, DVec2, DVec3};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::hash::{Hash, Hasher};
@@ -311,12 +311,12 @@ impl Map {
         self.photos.clear();
         self.laid.clear();
         // (the land is the same in every style)
-        self.decoding.retain(|(what, _)| *what == What::Houses);
+        self.decoding.retain(|(what, _)| what.is_of_layers());
         self.aerial.clear();
         self.looks.clear();
         self.look_list.clear();
         self.written = None;
-        self.jobs.retain(|j| j.what == What::Houses);
+        self.jobs.retain(|j| j.what.is_of_layers());
         self.built.retain(|(_, b)| b.is_of_layers());
         self.sprite_files = [None, None];
         self.sprite = Sprite::default();
@@ -517,14 +517,14 @@ impl Map {
 
     fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
         for (_, layer) in &mut self.layers {
-            layer.made(what, id, file, &self.gpu.stage);
+            layer.made(what, id, file, &self.gpu.stage, self.now);
         }
     }
 
     /// The next tile to build, the nearest to the middle first; what stands on them comes after them.
     pub fn job(&mut self) -> Option<Job> {
         let far = |j: &Job| {
-            if j.what == What::Houses {
+            if j.what.is_of_layers() {
                 return f64::MAX;
             }
             let (low, side) = j.id.square();
@@ -550,7 +550,7 @@ impl Map {
     fn take_in(&mut self, id: TileId, mut built: Built) {
         if let Some((what, bytes)) = built.raw {
             self.decoding.remove(&(what, id));
-            if what == What::Houses {
+            if what.is_of_layers() {
                 self.made(what, id, Some(&bytes).filter(|b| !b.is_empty()).map(|b| &b[..]));
             } else if what == What::Land {
                 let heights = land::parts(&bytes)
@@ -665,6 +665,8 @@ impl Map {
             eye,
             now: self.now,
             calm: self.touch.is_calm(),
+            ratio: self.ratio,
+            dark: self.style.ground[1] < 0.5 && self.style.photos.is_none(),
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
             stage: &mut self.gpu.stage,
@@ -699,7 +701,12 @@ impl Map {
     #[cfg(any(test, target_arch = "wasm32"))]
     pub fn draw_distances(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
         let layers = &self.layers;
-        self.gpu.stage.distances(to, pixels, |pass| layers.iter().for_each(|(_, l)| l.solid(pass)));
+        self.gpu.stage.distances(to, pixels, |pass| {
+            layers.iter().for_each(|(_, l)| {
+                l.solid(pass);
+                l.moving(pass);
+            })
+        });
     }
 
     /// Keeps the camera's plane at the ground under its middle. - Returns: whether it is still on its way there.
@@ -829,6 +836,7 @@ impl Map {
             (camera.size.to_array().map(f64::to_bits), camera.covered.map(f64::to_bits), pixels).hash(&mut h);
             (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
             bytemuck::cast_slice::<Quad, u8>(&self.scene.below).hash(&mut h);
+            self.gpu.stage.state().hash(&mut h);
             h.finish()
         });
         self.ground_changed = ground.is_none() || ground != self.ground;
@@ -838,7 +846,9 @@ impl Map {
         let has_upper = self.upper.is_some();
         let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
         let layers = &self.layers;
-        let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
+        let solids = |pass: &mut Pass| {
+            layers.iter().for_each(|(_, l)| if pass.how == How::Moving { l.moving(pass) } else { l.solid(pass) });
+        };
         let mut picture = Picture {
             colour: self.style.ground,
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },

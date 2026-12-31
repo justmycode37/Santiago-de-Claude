@@ -302,7 +302,7 @@ impl Layer for Houses {
         }
     }
 
-    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage) {
+    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage, _: f64) {
         if what != What::Houses {
             return;
         }

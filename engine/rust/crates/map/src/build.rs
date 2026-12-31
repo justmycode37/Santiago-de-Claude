@@ -49,7 +49,7 @@ pub struct SignKind {
 }
 
 /// What a job makes of a file: the areas, lines and signs of a tile; the pixels of a picture from the air; the metres of the
-/// land; the buildings of a cell.
+/// land; the buildings of a cell; the shapes or a painted page of a kind of vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum What {
@@ -57,16 +57,22 @@ pub enum What {
     Photo,
     Land,
     Houses,
+    Vehicle,
+}
+impl What {
+    /// It is for a layer, and the same in every style.
+    pub fn is_of_layers(self) -> bool {
+        matches!(self, Self::Houses | Self::Vehicle)
+    }
 }
 impl Built {
-    /// It is for a layer, and the same in every style.
     pub fn is_of_layers(&self) -> bool {
-        matches!(self.raw, Some((What::Houses, _)))
+        self.raw.as_ref().is_some_and(|(what, _)| what.is_of_layers())
     }
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        [Self::Ground, Self::Photo, Self::Land, Self::Houses][usize::from(n.min(3))]
+        [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Vehicle][usize::from(n.min(4))]
     }
 }
 
@@ -155,6 +161,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Photo => file.and_then(crate::photo::decode),
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
+        What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }

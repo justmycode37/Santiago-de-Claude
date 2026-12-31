@@ -5,13 +5,11 @@ use crate::camera::TileId;
 use crate::gpu::{room, uniform, DEPTH, SAMPLES, STRIDE};
 use crate::land::Eye;
 use glam::{DVec2, DVec3, Vec3Swizzles};
+use rustc_hash::FxHasher;
 use std::cell::Cell;
+use std::hash::{Hash, Hasher};
 #[cfg(any(test, target_arch = "wasm32"))]
-use {
-    crate::gpu::{samples, start},
-    rustc_hash::FxHasher,
-    std::hash::{Hash, Hasher},
-};
+use crate::gpu::{samples, start};
 
 /// From which pitch and zoom on things grow out of the flat map, and where they have all of their height.
 const PITCHES: [f64; 2] = [3., 16.];
@@ -69,6 +67,10 @@ pub struct World<'a> {
     pub now: f64,
     /// Less motion was asked for.
     pub calm: bool,
+    /// Pixels a point.
+    pub ratio: f64,
+    /// The light is that of the dark map; over pictures from the air it is day.
+    pub dark: bool,
     /// A journey is looked at as a whole: what is no help on the way is left out.
     pub quiet: bool,
     /// How much of their height things have at this zoom and pitch, 0…1; on the map without heights they have none.
@@ -113,8 +115,9 @@ impl<'a> World<'a> {
 pub struct Stage {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    format: wgpu::TextureFormat,
-    shared: wgpu::BindGroupLayout,
+    pub(crate) format: wgpu::TextureFormat,
+    /// Group 0 of all that stands: the light and its place.
+    pub(crate) shared: wgpu::BindGroupLayout,
     own: wgpu::BindGroupLayout,
     lights: wgpu::Buffer,
     at: wgpu::Buffer,
@@ -267,6 +270,12 @@ impl Stage {
         self.writes.update(|n| n + 1);
     }
 
+    /// Into a buffer that a layer has made itself.
+    pub fn write(&self, to: &wgpu::Buffer, bytes: &[u8]) {
+        self.queue.write_buffer(to, 0, bytes);
+        self.writes.update(|n| n + 1);
+    }
+
     /// Nothing stands on the map in this frame.
     pub fn is_empty(&self) -> bool {
         self.places.is_empty()
@@ -294,14 +303,21 @@ impl Stage {
         Pass { pass, stage: self, how }
     }
 
+    /// Another one whenever a picture of it would be another.
+    pub(crate) fn state(&self) -> u64 {
+        let mut h = FxHasher::default();
+        h.write(bytemuck::cast_slice(&self.places));
+        self.writes.get().hash(&mut h);
+        h.finish()
+    }
+
     /// Whether the distances of this frame are others than those drawn last, and then whether there are any at all.
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn news(&mut self, size: [u32; 2]) -> Option<bool> {
         let mut h = FxHasher::default();
         // (without anything there is one empty picture, whatever the size)
         if !self.places.is_empty() {
-            h.write(bytemuck::cast_slice(&self.places));
-            (size, self.writes.get()).hash(&mut h);
+            (size, self.state()).hash(&mut h);
         }
         let now = Some(h.finish());
         (std::mem::replace(&mut self.told, now) != now).then_some(!self.places.is_empty())
@@ -327,25 +343,27 @@ impl Stage {
     }
 }
 
-/// What of the things is drawn: their colours, the same once more over what lies on the ground, or how far away they are.
+/// What of the things is drawn: their colours, the same once more over what lies on the ground, what moves among them, or how
+/// far away they are.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How {
     Colour,
     Through,
+    Moving,
     #[cfg(any(test, target_arch = "wasm32"))]
     Distance,
 }
 
 pub struct Pass<'a, 'p> {
-    pass: &'a mut wgpu::RenderPass<'p>,
+    pub(crate) pass: &'a mut wgpu::RenderPass<'p>,
     stage: &'a Stage,
-    how: How,
+    pub(crate) how: How,
 }
 impl Pass<'_, '_> {
     /// What is drawn from here on is of this kind.
     pub fn with(&mut self, program: &Program) {
         self.pass.set_pipeline(match self.how {
-            How::Colour | How::Through => &program.colour,
+            How::Colour | How::Through | How::Moving => &program.colour,
             #[cfg(any(test, target_arch = "wasm32"))]
             How::Distance => &program.distance,
         });
