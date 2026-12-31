@@ -278,7 +278,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ],
   [
     '../live.ts',
-    [],
+    ['lengthOf', 'makeOf'],
     {
       KANTE_LIVE: {
         runOrWait: (l: number, w: number) =>
@@ -2704,6 +2704,40 @@ test('hasForecast & lateMin for extra journeys without aimedDep', () => {
     'extra',
   );
   assert(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'timetable');
+});
+
+await testAsync('the position counts no more: the journey goes by its times, and off a ride is off it', async () => {
+  let { shows } = await showPlatform(Mode.RAIL, 'S');
+  for (let k = 0; k <= 25; k++) shows(20 + 10 * k, k);
+  const steps = S.journey.steps,
+    i = steps.findIndex((st: { type: string }) => st.type === 'ride'),
+    s = steps[i].s,
+    exits = () => TR.trackingView(clock)!.exits.find((x: { i: number }) => x.i === i)!;
+  assert(S.tracking.track && TR.wasOnRide(steps[i]), 'on it');
+  LOC.onPositionError({ code: 1 });
+  TR.forgetTrack(false);
+  eq([S.tracking.track, LOC.userLngLat], [null, null]);
+  TR.trackJourney();
+  eq(
+    [S.tracking.track, exits().isAhead, TR.wasOnRide(steps[i]), TR.passedAt()],
+    [null, true, true, -1],
+    'by its times; they have been on it',
+  );
+  // (off it, and then nothing is known of where)
+  S.tracking.gotOff = s;
+  steps[i].got = { at: clock, ll: steps[i].arrLL };
+  TR.trackJourney();
+  eq(TR.passedAt(), i);
+  [S.tracking.gotOff, steps[i].got] = [null, undefined];
+  TR.forgetTrack(false);
+  TR.trackJourney();
+  eq([TR.passedAt(), exits().isAhead], [i, false], 'nobody is told to get off it again');
+  TR.forgetTrack(true);
+  TR.trackJourney();
+  eq([TR.passedAt(), TR.wasOnRide(steps[i]), S.tracking.arrivedAt], [-1, false, null], 'a simulated ride was none');
+  ({ shows } = await showPlatform(Mode.RAIL, 'S'));
+  shows(20, 0);
+  assert(S.tracking.track, 'the next fix counts again');
 });
 
 await testAsync('first steps off a through bus (live-line busExit & continuingStraight)', async () => {

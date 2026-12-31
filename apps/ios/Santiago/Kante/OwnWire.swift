@@ -73,6 +73,7 @@ nonisolated enum OwnWire {
         var survey: Survey? = nil
     }
     struct Leg: Codable, Sendable {
+        var cancelled: Bool
         var end: Double? = nil
         var group: Int
         var id: String

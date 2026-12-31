@@ -1090,7 +1090,8 @@ object Follow {
             val r = if (model.live(now) && !tracker.arrivedForGood) model.ownRide(own.key, here, gotOff, now) else null
             val leg = r?.let { journey.getLegs(it.index).ride }
             val trip = leg?.let { trips[it.key]?.trip }
-            val planFor = listOf(r?.index, leg, trip)
+            // (which vehicle runs is known only once the lists are read)
+            val planFor = listOf(r?.index, leg, trip, leg?.length)
             if (own.plan == null || planFor != ownPlanFor) {
                 ownPlanFor = planFor
                 own.follow(if (r == null || leg == null) null else model.ownPlan(r, leg, trip, decode))
@@ -1125,7 +1126,11 @@ object Follow {
 
         /** "Get off now": as the vehicle comes into their stop, else by the time it is expected there. */
         private fun getOffAlerts(now: Long): List<TimedAlert> {
-            if (!OwnSwitch.works || !prefs.alightBuzz) return emptyList()
+            if (!OwnSwitch.works || !prefs.alightBuzz) {
+                // (switched off as it is being said: the page and the notification say it no longer)
+                if (getOffLeg >= 0) unsayGetOff(getOffLeg)
+                return emptyList()
+            }
             val looks = model.getOffLooks(tracker.view ?: return emptyList())
             val before = getOff.state
             // (off the route, or left behind)

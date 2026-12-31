@@ -469,6 +469,24 @@ export function clockMoved(by: number) {
   }
   resetWalk();
 }
+/** The step of the last ride they have got off from, also once nothing more is known of where that was (-1: none). */
+export const passedAt = () => session()?.known.passed ?? -1;
+/** Where they were counts no more: the journey goes by its times until there is another fix. That they are off the route goes too. What has come of its rides (been on, missed, got off) has no place in it and stays, so that nobody is told to get off a ride they have left; that of a simulation goes. */
+export function forgetTrack(switched: boolean) {
+  const last = session();
+  tracking.track = null;
+  if (!last) return;
+  if (!switched)
+    return void sessions.set(journey.steps, {
+      ...last,
+      state: undefined,
+      track: null,
+      known: { ...last.known, early: null },
+    });
+  sessions.delete(journey.steps);
+  tracking.arrivedAt = null;
+  for (const st of journey.steps) if (st.type === 'ride') ridden.delete(st.s), rolling.delete(st.s);
+}
 export function trackJourney() {
   trackOnce();
   placeUserDot();

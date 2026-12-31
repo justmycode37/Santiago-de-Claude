@@ -175,7 +175,7 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 
 ### Vehicles
 
-[`vehicles.rs`](../engine/rust/crates/map/src/vehicles.rs) draws all vehicles, with their badges and signs, and the ride that is followed. It is a layer on two channels: `vehicles` has the fleet, `follow` the badge of the ride, its estimated dot and the position. A host sends a new picture when something moved, not when the camera did, and draws nothing of it itself.
+[`vehicles.rs`](../engine/rust/crates/map/src/vehicles.rs) draws all vehicles, with their badges and signs, and the ride that is followed. It is a layer on two channels: `vehicles` has the fleet, `follow` the badge of the ride, its estimated dot and the position. A host sends a new picture when something moved, not when the camera did, and draws nothing of it itself. Its rows come from [the shared fleet](shared-logic.md#the-vehicles-of-a-map).
 
 | The host says, as JSON | The engine decides |
 | --- | --- |

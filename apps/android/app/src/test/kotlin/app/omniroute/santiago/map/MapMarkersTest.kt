@@ -227,9 +227,7 @@ class MapMarkersTest {
                 )
                 .build()
         val feed = listOf(pointVehicle("second", eastM = 20.0, northM = 0.0))
-        assertFalse(isTripSubstituteExpired(cached, nowMs, nowMs, 219.9))
         engineNowS = 220.0
-        assertTrue(isTripSubstituteExpired(cached, nowMs, nowMs, engineNowS))
         view.bind(frameFor(vehicles = feed, vehicleTime = 100, trip = cached))
         drainAll()
         assertTrue(view.activeKeysSnapshot.isEmpty())
@@ -250,12 +248,12 @@ class MapMarkersTest {
         view.bind(frameFor(vehicles = largeFeed, vehicleTime = 100))
 
         // Heavy resolution and motion construction happen off-main, not synchronously inside bind().
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
         assertEquals(1, workQueue.dispatched)
         drainAll()
-        assertEquals(FLEET_MAX_VEHICLES, view.activeDrawing.vehicleCount)
-        assertTrue(view.activeDrawing.containsKey(VehicleKey("west-1", "2026-12-17")))
-        assertFalse(view.activeDrawing.containsKey(VehicleKey("east-360", "2026-12-17")))
+        assertEquals(300, view.fleet.members.size)
+        assertTrue((VehicleKey("west-1", "2026-12-17") in view.fleet.keys))
+        assertFalse((VehicleKey("east-360", "2026-12-17") in view.fleet.keys))
 
         // First >800 m pan: step pass itself must NOT run or dispatch fleet build synchronously.
         val beforeFirstPan = workQueue.dispatched
@@ -295,12 +293,12 @@ class MapMarkersTest {
         assertEquals("coalesced pan dispatches exactly one off-main reselect", beforeBurst + 1, workQueue.dispatched)
         drainAll()
 
-        assertEquals(FLEET_MAX_VEHICLES, view.activeDrawing.vehicleCount)
+        assertEquals(300, view.fleet.members.size)
         // The pan ends at 3,300 m. east-200 is centred, while east-1 is
         // 99.5 m away and outside the nearest 300 (a radius of about 75 m).
-        assertTrue(view.activeDrawing.containsKey(VehicleKey("east-200", "2026-12-17")))
-        assertFalse(view.activeDrawing.containsKey(VehicleKey("east-1", "2026-12-17")))
-        assertFalse(view.activeDrawing.containsKey(VehicleKey("west-1", "2026-12-17")))
+        assertTrue((VehicleKey("east-200", "2026-12-17") in view.fleet.keys))
+        assertFalse((VehicleKey("east-1", "2026-12-17") in view.fleet.keys))
+        assertFalse((VehicleKey("west-1", "2026-12-17") in view.fleet.keys))
     }
 
     @Test
@@ -363,15 +361,15 @@ class MapMarkersTest {
             zoom = 15.5,
             pxPerMetre = 1.5f,
         )
-        assertTrue(view.activeDrawing.placesInFocus)
+        assertTrue(view.fleet.placesInFocus)
 
-        // Answer 3 still omits v2 -> missed = 2 (still within FLEET_MISS_GRACE = 2).
+        // Answer 3 still omits v2 -> missed = 2 (still within two misses).
         nowMs = 40_000L
         view.bind(frameFor(vehicles = listOf(v1Moved.toBuilder().build()), vehicleTime = 130))
         drainAll()
         assertEquals(setOf(v1.key, v2.key), view.activeKeysSnapshot)
 
-        // Answer 4 still omits v2 -> missed = 3 > FLEET_MISS_GRACE -> dropped cleanly.
+        // Answer 4 still omits v2 -> missed = 3 > two -> dropped cleanly.
         nowMs = 55_000L
         view.bind(frameFor(vehicles = listOf(v1Moved.toBuilder().build()), vehicleTime = 145))
         drainAll()
@@ -388,37 +386,32 @@ class MapMarkersTest {
         assertEquals(1, workQueue.tasks.size)
 
         view.bind(frameFor(vehicles = emptyList(), vehicleTime = null, hiking = true))
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
         assertTrue(view.activeKeysSnapshot.isEmpty())
-        assertEquals(0, view.cachedMotionCount)
 
         // Let the cancelled worker block finish; stale result must never commit over disabled state.
         drainAll()
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
         assertTrue(view.activeKeysSnapshot.isEmpty())
-        assertEquals(0, view.cachedMotionCount)
 
         // Re-enable and commit, then queue another build and release() before worker finishes.
         view.bind(frameFor(vehicles = feed, vehicleTime = 210, hiking = false))
         drainAll()
-        assertEquals(FLEET_MAX_VEHICLES, view.activeDrawing.vehicleCount)
-        assertTrue(view.cachedMotionCount >= FLEET_MAX_VEHICLES)
+        assertEquals(300, view.fleet.members.size)
 
         val refreshed = feed.map { it.toBuilder().setHeading(85f).build() }
         view.bind(frameFor(vehicles = refreshed, vehicleTime = 220))
         assertEquals(1, workQueue.tasks.size)
         view.release()
-        assertEquals(0, view.activeDrawing.vehicleCount)
-        assertEquals(0, view.cachedMotionCount)
+        assertEquals(0, view.fleet.members.size)
 
         drainAll()
-        assertEquals(0, view.activeDrawing.vehicleCount)
-        assertEquals(0, view.cachedMotionCount)
+        assertEquals(0, view.fleet.members.size)
 
         // Further binds after release() remain no-ops.
         view.bind(frameFor(vehicles = refreshed, vehicleTime = 230))
         drainAll()
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
     }
 
     @Test

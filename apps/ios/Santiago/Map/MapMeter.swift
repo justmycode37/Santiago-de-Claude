@@ -9,7 +9,7 @@
     final class VehicleFleet: VehicleSource {
         let vehicles: [MapVehicle]
         let layout = VehicleLayout()
-        var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
+        var focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
         private var began = Date()
         /// All of them where they were at first.
         func restart() {
@@ -304,7 +304,7 @@
     /// stands there: one off its disc has slipped. Measures too how far they are from where the map has their places.
     final class MapDrift: NSObject, MapLayer, VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout()
-        let isStale = false, focusedVehicle: String? = nil, openVehicle: String? = nil, showsAtAnyZoom = true
+        let focusedVehicle: String? = nil, openVehicle: String? = nil, showsAtAnyZoom = true
         private let map: MapModel, middle: CLLocationCoordinate2D
         private lazy var layer = VehicleLayer(source: self)
         private var offsets: [Double] = []

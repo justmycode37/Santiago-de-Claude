@@ -72,6 +72,7 @@ export function resetGeoCore() {
   release();
   clearPosition();
   fixListeners.clear();
+  forgetListeners.clear();
   accessListeners.clear();
   access = undefined;
   hooks = null;
@@ -113,6 +114,11 @@ export const fixComing = () =>
   !geoS.failed &&
   !geoS.outside &&
   (userLngLat ? Date.now() - geoS.waitedOut > CHAIN_MS : !geoS.waitedOut && !!window.EARLY_GEO?.started);
+/** The position they had is not theirs to go by any more: `switched`, it was a simulated one, or is one from now on. */
+export type Forgotten = (switched: boolean) => void;
+const forgetListeners = new Set<Forgotten>();
+/** Whatever is worked out from positions goes with them, at once: a permission taken back, a place abroad, a simulation begun or ended. */
+export const onForgotten = (fn: Forgotten) => void forgetListeners.add(fn);
 export const inSwitzerland = (ll: LngLat) => !!cleanLocation(ll);
 export const onFix = (fn: FixListener): (() => void) => (
   fixListeners.add(fn),
@@ -226,7 +232,7 @@ export function onceHere(go: () => void) {
 
 const restartWatch = () => void (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.());
 
-function clearPosition() {
+function clearPosition(switched = false) {
   userLngLat = null;
   userAccuracy = 0;
   filter.reset();
@@ -238,6 +244,13 @@ function clearPosition() {
     lastSimulated: false,
   });
   hooks?.onClear();
+  for (const fn of [...forgetListeners]) {
+    try {
+      fn(switched);
+    } catch (e) {
+      console.error('position forgotten', (e as Error).name); // (what went wrong may say where they were)
+    }
+  }
 }
 
 export function simulatePosition(position: PositionFix) {
@@ -252,7 +265,7 @@ export function simulatePosition(position: PositionFix) {
 export function restorePosition() {
   if (!geoS.simulating) return;
   geoS.simulating = false;
-  clearPosition();
+  clearPosition(true);
   if (geoS.lastRealPos && !geoS.permDenied) onPosition(geoS.lastRealPos);
   syncWatch();
 }
@@ -290,7 +303,7 @@ export function onPosition(pos: PositionFix) {
     },
   });
   if (!decision.follows) return;
-  if (changed) clearPosition();
+  if (changed) clearPosition(true);
   if (!simulated) {
     if (access !== 'granted') sayAccess('here');
     const dead = geoS.permDenied;

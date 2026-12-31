@@ -24,7 +24,7 @@ It is on in all three, for everybody who lets the app know where they are. "Get 
 | `track` | What happens to one traveller's tracker (`op`), and what is thought then |
 | `nearby` | Which of the vehicles of an answer are worth telling it of. Only those need the rest of what `know` takes |
 | `prepare` | The ride of a followed journey as `plan` takes it: from its trip as the engine answered it last, else as it was planned |
-| `select` | Which ride of the journey they are in, or get into next |
+| `select` | Which ride of the journey they are in, or get into next: the one to look for first. None where that one is `cancelled`: what comes in its place has to show itself, as any other vehicle, and no later ride is looked for in it |
 | `correct` | The times that the place of the vehicle makes, stop by stop, and whether they are worth drawing the journey anew |
 | `geometry` | A piece of the way, to draw the vehicle on. It holds until `revision` in an answer to `track` is another one |
 
@@ -61,11 +61,13 @@ where it stands), `stands` (the same, but only once nothing else explains it: a 
 One more app needs these, and no rule of its own:
 
 - **Tell**: each fix, each answer with vehicles, the trip of the followed journey, and steps while `isNearExit`.
-- **Both clocks**, and `reset` when the app goes on at another time or may not know where they are any more.
+- **Both clocks**, and `reset` when the app goes on at another time or may not know where they are any more. With it goes at once what was made of it: the vehicle and the dot, the times by its place (the engine's hold again), and the notice if it is being said.
 - **Look** once a second while something is followed, for `gotOff` and the times, and ask for closer fixes while `wantsGps` (the need `vehicle` of the shared location plan).
 - **Pass on** to the followed journey (`tracking`) what it says: `detected`, `watched`, `carriedOn`, `underWay`, `standing`, `gotOff`, `early`. What follows from it is decided there.
 - **Draw** the vehicle at `share` of the piece, and the dot at `dot`.
-- **Book and say** the notice, and keep its `state` with the journey.
+- **Its length**: the one it is drawn with, the operator's own vehicle where that is known. The rules take that of a followed ride from `prepare` alone, not from `know`.
+- **Ask** `select` for the ride with all legs of the journey, and tell the tracker of that one alone. A train that changes its number is one ride (`group`) of several legs.
+- **Book and say** the notice, and keep its `state` with the journey. Who has it switched off is told nowhere: neither on the screen nor aloud nor by a notification, and what is being said goes as it is switched off.
 - **Permissions**, the switch, and running on in the background.
 
 It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). Only the iPhone does. Without them the engine's lines and speeds hold.
@@ -94,6 +96,8 @@ What is not the same, and why:
 - Vehicles are known where the map asks for them: from zoom 14 on, and at any zoom those of an open journey. While one is followed the others stay on the map.
 - Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, where the timetable is open in the browser.
 - The followed ride goes by the place of its vehicle. What the engine answered is kept beside it (`answered` in `said.ts`): the engine is asked with that, and it holds again once the place makes no times any more.
+- **Where they were counts no more** once the permission is denied or has to be asked for again, abroad, and as a simulated ride begins or ends (`onForgotten` in `app/geo-core.ts`, `test_own_forgotten.mts`). No other fix is waited for.
+  The last place and the map kept round it go too. What has come of a ride (been on, missed, got off) has no place in it and stays with the open journey, so that nobody is told to get off a ride they have left. That of a simulated one goes.
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - No steps are counted: browsers tell of none. Who has got off is known by the fixes.
@@ -106,6 +110,8 @@ What is not the same, and why:
 - The followed trip goes by the place of its vehicle. The journey that is kept and asked about keeps the engine's times, so nothing worked out from a position is sent. The details of a followed journey show the engine's times.
 - "Get off now" is booked as an exact alarm for the time the vehicle is expected, and moved as that changes. If it stands at their stop earlier, the notice comes at once and the alarm goes. Both share one claim, so it
   comes once. Without the service (location refused behind other apps) the alarm stays at the last time known. Without the right to exact alarms Android may deliver it late.
+- A ride has two alerts, each with an alarm of its own: "Next: …" two minutes before the stop, and "Get off now" some 8 s before the vehicle is there. Each comes once, whether the app or its alarm says it. "Vibrate before your stop" is for both. Without the vehicle (`-PsantiagoOwnVehicle=false`) there is the first alone.
+- A permission taken back ends the app's process, and the tracker with it. What is kept of the trip has no place in it.
 - Steps are counted near their stop only, from the accelerometer and barometer.
 - The engine's library is missing on 32-bit phones: all is as without it there.
 - The [3D terrain](map-terrain.md) draws the vehicle and the dot by the same place as the map (`OwnInTerrain`).

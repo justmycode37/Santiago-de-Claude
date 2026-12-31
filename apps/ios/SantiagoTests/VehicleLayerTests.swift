@@ -10,7 +10,7 @@ struct VehicleLayerTests {
     private final class Source: VehicleSource {
         var vehicles: [MapVehicle] = []
         let layout = VehicleLayout()
-        var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
+        var focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
         /// nil: whoever is followed has the others step back.
         var stepsBack: Bool?
         var stepsOthersBack: Bool { stepsBack ?? (focusedVehicle != nil) }
@@ -460,7 +460,9 @@ struct VehicleLayerTests {
         #expect(first().map { $0.colour >> 24 == 255 && $0.flags & Traffic.Coach.faded == 0 } == true)
         #expect(elements().first?.accessibilityValue == String(localized: "No live data for this trip"))
         #expect(layer.debugRows["a"].map { !$0.live && $0.strength == 1 } == true)
-        source.isStale = true
+        // (the last answer was a minute and a half ago)
+        _ = source.layout.answer(scope: "", time: nil, clock: CACurrentMediaTime() - 95, at: Self.hb,
+                                 rows: [.init(id: "a", at: Self.hb, isKept: true)])
         layer.themeChanged(host.theme)
         #expect(first().map { $0.colour >> 24 == 128 && $0.flags & Traffic.Coach.faded != 0 } == true)
     }
@@ -554,7 +556,7 @@ struct VehicleLayerTests {
             layer.debugRows["train"]?.strength ?? -1
         }
         stands(Self.hb)
-        #expect(await until { drawn() == 1 && source.layout.shown["train"]?.hop.standing == true })
+        #expect(await until { drawn() == 1 && source.layout.shown["train"]?.stands == true })
         stands(Self.at(0, 12))
         #expect(await until { drawn() < 1 })
         #expect(await until { drawn() == 1 && LiveGeo.distM(

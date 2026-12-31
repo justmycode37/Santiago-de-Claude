@@ -9,11 +9,10 @@ import { deckOf } from '../src/app/models-worker.ts';
 import { hallsOf, isUnder } from '../src/app/halls.ts';
 import { Tunnels, coachesOf, drawnWidth, round } from '../src/app/traffic.ts';
 import { CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
-import { MeetingLayout } from '../src/app/vehicle-meet.ts';
 import { Track } from '../src/app/vehicle-track.ts';
 import { distKm } from '../src/geo.ts';
 import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
-import { KANTE_LIVE, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
+import { KANTE_LIVE, VehicleFleet, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
 import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way, withRules } from './test-util.mts';
 import { loadRules } from '../src/rules.ts';
 
@@ -255,14 +254,14 @@ test('a train that comes up to one that stands stops behind it, without a jump',
       way: way(encodePath([at(a), at(b)], HOP_PRECISION)),
     }) as unknown as LayoutVehicle;
   const list = [rec('stands', 0, 1000, -60, 0), rec('comes', 0, 1000, 0, 60)],
-    l = new MeetingLayout<LayoutVehicle>(),
+    fleet = new VehicleFleet<LayoutVehicle>(),
     len = lengthOf(makeOf(line));
   let last = -Infinity,
     jump = 0,
     gap = Infinity;
   for (let ms = 20000; ms <= 75000; ms += 50) {
-    l.step(list, ms / 1000, ms);
-    const placed = new Map(l.place(list, ms, () => true).map((P) => [P.v.tripId, P])),
+    const { placed: all } = fleet.frame(list, ms / 1000, ms / 1000, { zoom: 17 }),
+      placed = new Map(all.map((P) => [P.v.tripId, P])),
       a = placed.get('stands')!.cars!,
       b = placed.get('comes')!.cars!,
       head = distKm(at(0), b.at(-1)![1]) * 1000;

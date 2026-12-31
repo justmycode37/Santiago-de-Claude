@@ -11,7 +11,7 @@ final class LiveVehicleMotionTests: XCTestCase {
     private let a = CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4400)
     private var b: CLLocationCoordinate2D { LiveGeo.offset(a, east: 0, north: 1000) } // 1 km north
     private var c: CLLocationCoordinate2D { LiveGeo.offset(b, east: 1000, north: 0) } // then 1 km east
-    private let paths = HopPaths()
+    private let bodies = VehicleBodies()
 
     private func path(_ pts: [CLLocationCoordinate2D]) -> String {
         Polyline
@@ -44,35 +44,35 @@ final class LiveVehicleMotionTests: XCTestCase {
 
     func testAVehicleGoesOnFromItsAnswerAtThePaceOfItsHop() {
         let v = bentHop(frac: 0.25, t: 1000)
-        XCTAssertEqual(VehicleMotion.hopFrac(v, 1000), 0.25, accuracy: 1e-9)
-        XCTAssertEqual(VehicleMotion.hopFrac(v, 1025), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(VehicleMotion.hopFrac(v, 5000), 1, "stays at the stop it was heading for")
+        XCTAssertEqual((bodies.mark(v, at: 1000)?.f ?? -1), 0.25, accuracy: 1e-9)
+        XCTAssertEqual((bodies.mark(v, at: 1025)?.f ?? -1), 0.5, accuracy: 1e-9)
+        XCTAssertEqual((bodies.mark(v, at: 5000)?.f ?? -1), 1, "stays at the stop it was heading for")
         // no answer time: by its times
         var timed = v
         timed.frac = nil
         timed.t = nil
-        XCTAssertEqual(VehicleMotion.hopFrac(timed, 1050), 0.5, accuracy: 1e-9)
-        XCTAssertEqual(VehicleMotion.hopFrac(timed, 900), 0)
+        XCTAssertEqual((bodies.mark(timed, at: 1050)?.f ?? -1), 0.5, accuracy: 1e-9)
+        XCTAssertEqual((bodies.mark(timed, at: 900)?.f ?? -1), 0)
     }
 
     func testItIsPlacedAlongItsWayNotOnTheStraightLine() {
         let v = bentHop()
         // half the time of an even hop on a way that is 1 km north, then 1 km east: at the corner
-        let mid = VehicleMotion.position(v, at: 1050, paths: paths)
+        let mid = bodies.position(v, at: 1050)
         XCTAssertEqual(LiveGeo.distM(mid, b), 0, accuracy: 3)
         // a quarter of the way: 500 m north
         XCTAssertEqual(
-            LiveGeo.distM(VehicleMotion.position(v, at: 1025, paths: paths), LiveGeo.offset(a, east: 0, north: 500)),
+            LiveGeo.distM(bodies.position(v, at: 1025), LiveGeo.offset(a, east: 0, north: 500)),
             0,
             accuracy: 3
         )
-        XCTAssertEqual(LiveGeo.distM(VehicleMotion.position(v, at: 1100, paths: paths), c), 0, accuracy: 3)
+        XCTAssertEqual(LiveGeo.distM(bodies.position(v, at: 1100), c), 0, accuracy: 3)
     }
 
     func testWithoutAWayItGoesStraight() {
         var v = bentHop()
         v.way = nil
-        let mid = VehicleMotion.position(v, at: 1050, paths: paths)
+        let mid = bodies.position(v, at: 1050)
         XCTAssertEqual(
             LiveGeo.distM(mid, CLLocationCoordinate2D(
                 latitude: (a.latitude + c.latitude) / 2,
@@ -97,19 +97,19 @@ final class LiveVehicleMotionTests: XCTestCase {
             way: HopWayData(path: part, start: 0.25, end: 0.75)
         )
         XCTAssertEqual(
-            LiveGeo.distM(VehicleMotion.position(v, at: 0, paths: paths), LiveGeo.offset(a, east: 0, north: 1000)),
+            LiveGeo.distM(bodies.position(v, at: 0), LiveGeo.offset(a, east: 0, north: 1000)),
             0,
             accuracy: 3
         )
         // run off the part sent: it waits at its end until the next answer
         XCTAssertEqual(
-            LiveGeo.distM(VehicleMotion.position(v, at: 190, paths: paths), LiveGeo.offset(a, east: 0, north: 1500)),
+            LiveGeo.distM(bodies.position(v, at: 190), LiveGeo.offset(a, east: 0, north: 1500)),
             0,
             accuracy: 3
         )
     }
 
-    func testAfterItsHopItStandsAtTheStopAndThenDrivesOnward() {
+    func testAfterItsHopItStandsAtTheStopAndThenDrivesOnward() throws {
         var v = bentHop()
         v.onward = OnwardHop(
             nextSeq: 3,
@@ -119,15 +119,15 @@ final class LiveVehicleMotionTests: XCTestCase {
             way: HopWayData()
         )
         // reached the stop at 1100, leaves at 1130
-        let hop = VehicleMotion.hopAt(v, 1110, paths: paths)
-        XCTAssertTrue(hop.standing)
-        XCTAssertEqual(LiveGeo.distM(VehicleMotion.position(v, at: 1110, paths: paths), c), 0, accuracy: 3)
+        let hop = try XCTUnwrap(bodies.mark(v, at: 1110))
+        XCTAssertTrue(hop.stands)
+        XCTAssertEqual(LiveGeo.distM(bodies.position(v, at: 1110), c), 0, accuracy: 3)
         // on the way to the next stop at 1160: halfway
-        let next = VehicleMotion.hopAt(v, 1160, paths: paths)
-        XCTAssertEqual(next.nextSeq, 3)
-        XCTAssertEqual(VehicleMotion.hopFrac(next, 1160), 0.5, accuracy: 1e-9)
+        let next = try XCTUnwrap(bodies.mark(v, at: 1160))
+        XCTAssertEqual(next.seq, 3)
+        XCTAssertEqual(next.f, 0.5, accuracy: 1e-9)
         XCTAssertEqual(
-            LiveGeo.distM(VehicleMotion.position(v, at: 1160, paths: paths), LiveGeo.offset(c, east: 0, north: 500)),
+            LiveGeo.distM(bodies.position(v, at: 1160), LiveGeo.offset(c, east: 0, north: 500)),
             0,
             accuracy: 2
         )
@@ -137,13 +137,14 @@ final class LiveVehicleMotionTests: XCTestCase {
 
     func testWhatIsShownNeverGoesBackAndCatchesUpAtMostTwiceAsFast() {
         let v = bentHop(frac: 0.2, t: 1000)
-        var shown = VehicleMotion.show(nil, answer: v, at: 1020, dt: 0, paths: paths)
+        let drive = VehicleDrive()
+        var shown = drive.show(v, at: 1020, dt: 0)
         XCTAssertEqual(shown.f, 0.4, accuracy: 1e-6, "the first time it is put where it is")
         // an answer that has it behind (a delay: it is only at 0.3 by its own times now)
         let late = bentHop(frac: 0.3, t: 1030)
         var last = shown.f
         for step in 1 ... 20 {
-            shown = VehicleMotion.show(shown, answer: late, at: 1030 + Double(step) * 0.5, dt: 0.5, paths: paths)
+            shown = drive.show(late, at: 1030 + Double(step) * 0.5, dt: 0.5)
             XCTAssertGreaterThanOrEqual(shown.f, last - 1e-9, "never back along its way")
             last = shown.f
         }
@@ -152,11 +153,12 @@ final class LiveVehicleMotionTests: XCTestCase {
     func testItComesToAStandAtTheEndOfItsHop() {
         let m = HopMotion(accel: 1.5, brake: 1.5, cruise: 23.8, lenM: 2000)
         let v = bentHop(frac: 0, t: 1000, motion: m)
-        var shown = VehicleMotion.show(nil, answer: v, at: 1000, dt: 0, paths: paths)
+        let drive = VehicleDrive()
+        var shown = drive.show(v, at: 1000, dt: 0)
         var t = 1000.0
         while t < 1105 {
             t += 0.5
-            shown = VehicleMotion.show(shown, answer: v, at: t, dt: 0.5, paths: paths)
+            shown = drive.show(v, at: t, dt: 0.5)
         }
         XCTAssertEqual(shown.f, 1, accuracy: 0.005)
         XCTAssertEqual(shown.speed, 0, accuracy: 0.5)
@@ -165,19 +167,20 @@ final class LiveVehicleMotionTests: XCTestCase {
 
     func testANewerAnswerForTheSameHopIsFollowedNotJumpedTo() {
         let v = bentHop(frac: 0.2, t: 1000)
-        var shown = VehicleMotion.show(nil, answer: v, at: 1000, dt: 0, paths: paths)
+        let drive = VehicleDrive()
+        var shown = drive.show(v, at: 1000, dt: 0)
         // the next answer has it 8 % further on than shown: it closes the gap over some seconds
         let newer = bentHop(frac: 0.28, t: 1000)
-        let after = VehicleMotion.show(shown, answer: newer, at: 1000, dt: 0.5, paths: paths)
+        let after = drive.show(newer, at: 1000, dt: 0.5)
         XCTAssertLessThan(after.f, 0.28)
         XCTAssertGreaterThanOrEqual(after.f, shown.f)
         shown = after
         var t = 1000.0
         for _ in 0 ..< 60 {
             t += 0.5
-            shown = VehicleMotion.show(shown, answer: newer, at: t, dt: 0.5, paths: paths)
+            shown = drive.show(newer, at: t, dt: 0.5)
         }
-        XCTAssertEqual(shown.f, VehicleMotion.hopFrac(newer, t), accuracy: 0.02)
+        XCTAssertEqual(shown.f, (bodies.mark(newer, at: t)?.f ?? -1), accuracy: 0.02)
     }
 
     /// Its departure is known only a minute after it: it is to be a kilometre further on, and goes away and comes there, never seen between.
@@ -193,12 +196,12 @@ final class LiveVehicleMotionTests: XCTestCase {
                 way: HopWayData(path: path([a, end]))
             )
         }
-        let paths = HopPaths()
-        var s = VehicleMotion.show(nil, answer: hop(1000), at: 1001, dt: 0, paths: paths), was = s, least = 1.0,
+        let drive = VehicleDrive()
+        var s = drive.show(hop(1000), at: 1001, dt: 0), was = s, least = 1.0,
             t = 1001.0
         for k in 1 ... 60 {
             t = 1001 + Double(k) / 30
-            s = VehicleMotion.show(s, answer: hop(k < 10 ? 1000 : 930), at: t, dt: 1 / 30, paths: paths)
+            s = drive.show(hop(k < 10 ? 1000 : 930), at: t, dt: 1 / 30)
             if LiveGeo.distM(s.coordinate, was.coordinate) > 10 { XCTAssertLessThan(s.strength, 0.2) }
             (least, was) = (min(least, s.strength), s)
         }
@@ -206,18 +209,15 @@ final class LiveVehicleMotionTests: XCTestCase {
         XCTAssertEqual(s.strength, 1)
         XCTAssertEqual(LiveGeo.distM(a, s.coordinate), (t - 930) * 30, accuracy: 60)
         // (seen again after a while it is there at once)
-        XCTAssertEqual(
-            VehicleMotion
-                .show(VehicleMotion.show(nil, answer: hop(1000), at: 1001, dt: 0, paths: paths), answer: hop(930),
-                      at: 1010, dt: 9, paths: paths).strength,
-            1
-        )
+        let later = VehicleDrive()
+        _ = later.show(hop(1000), at: 1001, dt: 0)
+        XCTAssertEqual(later.show(hop(930), at: 1010, dt: 9).strength, 1)
     }
 
     func testBoxes() {
         let box = LiveBox(south: 46.9, west: 7.4, north: 47.0, east: 7.5)
-        XCTAssertTrue(VehicleMotion.pad(box, 0.3).contains(box))
-        XCTAssertFalse(box.contains(VehicleMotion.pad(box, 0.3)))
+        XCTAssertTrue(box.padded(0.3).contains(box))
+        XCTAssertFalse(box.contains(box.padded(0.3)))
         XCTAssertTrue(box.isAskable)
         XCTAssertFalse(LiveBox(south: 46, west: 6, north: 48, east: 9).isAskable)
     }
@@ -227,14 +227,14 @@ final class LiveVehicleMotionTests: XCTestCase {
         XCTAssertTrue(b.contains(point: .init(latitude: 46.95, longitude: 7.45)))
         XCTAssertFalse(b.contains(point: .init(latitude: 47.01, longitude: 7.45)))
         XCTAssertFalse(b.contains(point: .init(latitude: 46.95, longitude: 7.39)))
-        let wider = VehicleMotion.pad(b, 0.15)
+        let wider = b.padded(0.15)
         XCTAssertTrue(wider.contains(point: .init(latitude: 47.01, longitude: 7.45)), "a little around the map is kept")
     }
 
-    /// The way of a ride is text: one that is none may lie anywhere, and is short enough to be asked for.
-    func testABoxNowhereOnEarthCanBeAskedFor() {
+    /// The way of a ride is text: one that is none may lie anywhere. It is not asked for, and written all the same.
+    func testABoxNowhereOnEarthIsNotAskedFor() {
         let box = LiveBox(south: 300, west: 300, north: 300.01, east: 300.01)
-        XCTAssertTrue(box.isAskable)
+        XCTAssertFalse(box.isAskable)
         XCTAssertEqual(box.proto.southWest.latE7, .max)
         XCTAssertEqual(box.proto.northEast.lonE7, .max)
     }

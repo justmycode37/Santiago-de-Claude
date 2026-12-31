@@ -50,14 +50,13 @@ impl TripPoint {
     }
 }
 
-#[derive(Deserialize)]
 pub struct Forecast {
-    shown: Option<(f64, f64)>,
-    ahead: f64,
-    len: f64,
-    time: Schedule,
-    standing: bool,
-    onward: Option<Schedule>,
+    pub shown: Option<(f64, f64)>,
+    pub ahead: f64,
+    pub len: f64,
+    pub time: Schedule,
+    pub standing: bool,
+    pub onward: Option<Schedule>,
 }
 impl Forecast {
     pub fn at(&self) -> (bool, f64) {

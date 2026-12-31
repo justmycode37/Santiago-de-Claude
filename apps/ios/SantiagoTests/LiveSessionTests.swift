@@ -3025,7 +3025,7 @@ final class LiveSessionTests: XCTestCase {
             asked.contains(point: Town.at(20 * 200 + 3000, 0)) && asked.contains(point: Town.at(20 * 200 - 3000, 0)),
             "beyond the view"
         )
-        XCTAssertLessThan(asked.diagonalKm, 15)
+        XCTAssertLessThan(Self.diagonalKm(asked), 15)
         goes(-49 ... 0)
         XCTAssertEqual(vehicles.own.id, "train|2026-12-08")
         let seat = try XCTUnwrap(vehicles.carried(), "the camera of a trip goes with it")
@@ -3136,6 +3136,12 @@ final class LiveSessionTests: XCTestCase {
         vehicles.stop()
     }
 
+    /// As many as are on the map at once (the rules' `LIMIT`).
+    private static let vehiclesShown = 300
+    private static func diagonalKm(_ b: LiveBox) -> Double {
+        LiveGeo.distM(.init(latitude: b.south, longitude: b.west), .init(latitude: b.north, longitude: b.east)) / 1000
+    }
+
     /// A journey is followed: from near all vehicles are on the map as without one, from further off the journey's own; and of too many it is not those that are left out.
     func testTheOthersStayOnTheMapDuringAJourney() async throws {
         let now = Date.now.timeIntervalSince1970, line = Fx.line("4", category: "T", mode: .tram)
@@ -3153,7 +3159,7 @@ final class LiveSessionTests: XCTestCase {
             }
         }
         Wire.vehicles = .with { v in
-            v.vehicles = (0 ..< LiveVehiclesStore.cap + 20).map { vehicle("other\($0)", Double($0 % 40) * 10) }
+            v.vehicles = (0 ..< Self.vehiclesShown + 20).map { vehicle("other\($0)", Double($0 % 40) * 10) }
             v.vehicles.append(vehicle("mine", 9000))
         }
         wire()
@@ -3187,9 +3193,9 @@ final class LiveSessionTests: XCTestCase {
             north: c.latitude + 0.02,
             east: c.longitude + 0.13
         ))
-        await until("all of them") { vehicles.vehicles.count == LiveVehiclesStore.cap }
+        await until("all of them") { vehicles.vehicles.count == Self.vehiclesShown }
         XCTAssertNotNil(vehicles.vehicle(mine), "the farthest of them, and never left out")
-        XCTAssertLessThan(try XCTUnwrap(Wire.boxes.last).diagonalKm, 4, "asked for is what the map shows")
+        XCTAssertLessThan(Self.diagonalKm(try XCTUnwrap(Wire.boxes.last)), 4, "asked for is what the map shows")
         vehicles.mineKey = mine
         XCTAssertEqual(vehicles.focusedVehicle, mine)
         XCTAssertFalse(vehicles.stepsOthersBack)

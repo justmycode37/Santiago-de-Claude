@@ -22,10 +22,9 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.levels.ActiveLevelFilter
 import app.omniroute.santiago.tracking.Follow
+import app.omniroute.santiago.ui.readSystemHighContrast
 import kante.v1.BBox
 import kante.v1.Coord
-import kante.v1.Mode
-import kante.v1.Trip
 import kante.v1.Vehicle
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -37,6 +36,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +46,14 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.maps.MapLibreMap
 
 private const val PAN_RESELECT_COALESCE_MS = 80L
+/** From so many vehicles on the shared fleet leaves the farthest out: a pan this far may want others of them. */
+private const val FULL_ANSWER = 300
+private const val PAN_RESELECT_METRES = 800.0
+/** An answer that comes while three wait takes the place of the oldest. */
+private const val MAX_WAITING_ANSWERS = 3
+/** What follows somebody is drawn thirty times a second, and half a second apart behind a sheet. */
+internal const val MIN_VEHICLE_STEP_MS = 33L
+internal const val HIDDEN_STEP_MS = 500L
 /** A sheet that leaves no more of the map free than this (the status bar and a little) hides everything that moves. */
 private const val HIDDEN_STRIP_DP = 72f
 /** The map shows through beside the round corners of a sheet, this far down. */
@@ -255,20 +263,15 @@ internal class MapMarkers(
     private var publishedFollow: String? = null
     private var released = false
     private var buildGeneration = 0L
-    private var nextAnswerSeq = 0L
-    private var continuityState = FleetContinuitySnapshot.OFF
-    private var lastScheduledScope: FleetScope = FleetScope.Off
-    private var pendingMaxEngineTime: Int? = null
-    private val pendingAnswers = ArrayDeque<PendingAnswer>(4)
+    private val pendingAnswers = ArrayDeque<FleetAnswer>(MAX_WAITING_ANSWERS)
+    private var lastAnswer: FleetAnswer? = null
+    private var lastScope = OFF
     private var pendingReselect = false
     private var panReselectPosted = false
     private var lastPanBuildAtMs = Long.MIN_VALUE
     private var scheduledTickUptimeMs = Long.MIN_VALUE
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val fleetLayout = FleetLayout()
-    private var fleet = VehicleDrawing(emptyList(), 0, fleetLayout)
-    private var motionCache: Map<VehicleKey, CachedMotion> = emptyMap()
-    private var fleetEntries: List<FleetEntryMeta> = emptyList()
+    internal val fleet = Fleet()
     private var activeFleetKeys: Set<VehicleKey> = emptySet()
     private var fleetReceived = 0L
     private var tripReceived = 0L
@@ -287,20 +290,15 @@ internal class MapMarkers(
     private var openBoundsSheet = 0f
     private var openBounds: BBox? = null
     private var lastEffectiveReducedMotion: Boolean? = null
+    private var highContrast = false
     private val power = context.getSystemService(PowerManager::class.java)
     private var saver = false
     private var lastZoom = 15.0
     private var lastTilt = 0.0
 
     internal var viewportCenterOverride: Pair<Double, Double>? = null
-    internal val activeDrawing: VehicleDrawing
-        get() = fleet
-
     internal val activeKeysSnapshot: Set<VehicleKey>
         get() = activeFleetKeys
-
-    internal val cachedMotionCount: Int
-        get() = motionCache.size
 
     internal val currentVehicleScene: JSONObject
         get() = JSONObject(fleet.picture)
@@ -323,43 +321,11 @@ internal class MapMarkers(
     internal val hasCachedVisibleBoundsForTest: Boolean
         get() = visibleBoundsCache.hasCached
 
-    private data class PendingAnswer(
-        val seq: Long,
-        val scope: FleetScope,
-        val vehicles: List<Vehicle>,
-        val vehicleTime: Int?,
-        val receivedAt: Long,
-        val enqueuedAtMs: Long,
-    )
-
-    private data class FleetEntryMeta(
-        val key: VehicleKey,
-        val receivedAt: Long,
-        val sourceTrip: Trip?,
-    )
-
-    private data class CachedMotion(
-        val vehicle: Vehicle,
-        val engineTime: Int?,
-        val selected: Boolean,
-        val sourceTrip: Trip?,
-        val receivedAt: Long,
-        val details: PlatformDetails?,
-        val motion: VehicleMotion,
-    )
-
-    private class FleetBuildResult(
-        val nextContinuity: FleetContinuitySnapshot,
-        val drawing: VehicleDrawing?,
-        val nextCache: Map<VehicleKey, CachedMotion>,
-        val entries: List<FleetEntryMeta>,
-    )
-
     private val panReselectRunnable = Runnable {
         panReselectPosted = false
         if (released || !scope.isActive) return@Runnable
         val frame = data ?: return@Runnable
-        if (scopeOf(frame) == FleetScope.Off) return@Runnable
+        if (scopeOf(frame) == OFF) return@Runnable
         val (centerLat, centerLon) = viewportCenter(frame)
         if (lastSelectLat.isFinite() && lastSelectLon.isFinite()) {
             val dx = (centerLon - lastSelectLon) * cos(Math.toRadians(centerLat))
@@ -372,8 +338,7 @@ internal class MapMarkers(
     }
 
     private val followMarkers = FollowMarkerController()
-    private val ownOnMap =
-        OwnOnMap(Follow.own, fleetLayout) { followMarkers.sample(clockMs()).gpsCoord }.apply { start() }
+    private val ownOnMap = OwnOnMap(Follow.own, fleet) { followMarkers.sample(clockMs()).gpsCoord }.apply { start() }
     private var latestFollowVehicleSpec: FollowVehicleSpec? = null
     private var latestFollowVehicleInteractive = false
     private val scratchFollowBounds = RectF()
@@ -450,32 +415,11 @@ internal class MapMarkers(
     private fun placesInFocusOf(frame: MapFrame): Boolean =
         frame.searchPins && (frame.places.isNotEmpty() || frame.selectedPlace != null)
 
-    private fun isEntryExpired(entry: FleetEntryMeta, nowMs: Long, engineNowS: Double): Boolean =
-        if (entry.sourceTrip != null) {
-            isTripSubstituteExpired(entry.sourceTrip, entry.receivedAt, nowMs, engineNowS)
-        } else {
-            nowMs - entry.receivedAt >= VEHICLE_EXPIRE_MS
-        }
-
-    private fun refreshActiveFleetKeys(nowMs: Long, engineNowS: Double = engineClockS()): Boolean {
-        if (fleetEntries.isEmpty()) {
-            if (activeFleetKeys.isEmpty()) return false
-            activeFleetKeys = emptySet()
-            return true
-        }
-        var expiredAny = false
-        for (entry in fleetEntries) {
-            if (entry.key in activeFleetKeys && isEntryExpired(entry, nowMs, engineNowS)) {
-                expiredAny = true
-                break
-            }
-        }
-        if (!expiredAny) return false
-        val remaining = HashSet<VehicleKey>(fleetEntries.size)
-        for (entry in fleetEntries) {
-            if (!isEntryExpired(entry, nowMs, engineNowS)) remaining.add(entry.key)
-        }
-        activeFleetKeys = remaining
+    /** The followed vehicle has a marker of its own as soon as the fleet has it no more. */
+    private fun fleetChanged(): Boolean {
+        val keys = fleet.keys
+        if (keys == activeFleetKeys) return false
+        activeFleetKeys = keys
         return true
     }
 
@@ -491,27 +435,39 @@ internal class MapMarkers(
             nowMs = nowMs,
         )
 
-    private fun scopeOf(frame: MapFrame): FleetScope {
+    /** What the feed was asked for. */
+    private fun scopeOf(frame: MapFrame): String {
         val overlay = frame.overlay
-        if (overlay?.line != null) {
-            val lineKey = frame.explorer?.line?.line?.explorerKey ?: "overlay:${overlay.session}"
-            return FleetScope.Line(lineKey)
-        }
-        if (frame.hiking || (frame.vehicles.isEmpty() && frame.vehicleTime == null)) {
-            return FleetScope.Off
-        }
-        return FleetScope.Map
+        if (overlay?.line != null) return "line:" + (frame.explorer?.line?.line?.explorerKey ?: overlay.session)
+        return if (frame.hiking || (frame.vehicles.isEmpty() && frame.vehicleTime == null)) OFF else "map"
     }
 
-    private fun journeyKeysOf(frame: MapFrame): Set<VehicleKey> {
-        if (frame.overlay != null) return emptySet()
-        val legs = frame.route.journey?.legsList ?: return emptySet()
-        if (legs.isEmpty()) return emptySet()
-        val keys = HashSet<VehicleKey>(4)
-        for (leg in legs) {
-            if (leg.hasRide() && leg.ride.tripId.isNotBlank()) keys.add(leg.ride.key)
+    private fun journeyKeysOf(frame: MapFrame): Set<String> {
+        val legs = frame.route.journey?.legsList?.takeIf { frame.overlay == null } ?: return emptySet()
+        return legs.filter { it.hasRide() && it.ride.tripId.isNotBlank() }.mapTo(HashSet()) { it.ride.key.id }
+    }
+
+    private fun wanted(frame: MapFrame): FleetWant {
+        val (lat, lon) = viewportCenter(frame)
+        lastSelectLat = lat
+        lastSelectLon = lon
+        val journey = journeyKeysOf(frame)
+        val hold = Follow.own.key
+        val overlay = frame.overlay
+        if (overlay != null) {
+            val focus = overlay.focus?.takeIf { it.vehicle.usableOnMap() }
+            val key = overlay.key?.id
+            return FleetWant(lat, lon, key, journey, hold, focus, over = true, without = key.takeIf { focus == null })
         }
-        return keys
+        val trip = frame.route.trip ?: return FleetWant(lat, lon, null, journey, hold)
+        val guest =
+            trip
+                .mapVehicle()
+                ?.takeIf { it.usableOnMap() }
+                ?.let {
+                    TimedVehicle(it, trip.position.t, tripReceived, trip)
+                }
+        return FleetWant(lat, lon, if (trip.tripId.isBlank()) "#guest" else trip.key.id, journey, hold, guest)
     }
 
     private fun viewportCenter(frame: MapFrame): Pair<Double, Double> {
@@ -528,12 +484,11 @@ internal class MapMarkers(
                 ?: frame.userLocation?.takeIf { it.usable() }
                 ?: frame.origin?.pos?.takeIf { it.usable() }
         if (fallback != null) return fallback.lat to fallback.lon
-        val first = frame.vehicles.firstOrNull { it.usableOnMap() }
-        if (first != null) {
-            val scratch = DoubleArray(2)
-            first.approxLatLon(null, scratch)
-            return scratch[0] to scratch[1]
-        }
+        frame.vehicles
+            .firstNotNullOfOrNull { it.location }
+            ?.let {
+                return it.lat to it.lon
+            }
         return 46.9480 to 7.4474
     }
 
@@ -573,9 +528,7 @@ internal class MapMarkers(
 
     private fun checkPanReselect(frame: MapFrame, targetLat: Double, targetLon: Double) {
         if (released || !targetLat.isFinite() || !targetLon.isFinite()) return
-        if (scopeOf(frame) == FleetScope.Off) return
-        val sourceCount = max(frame.vehicles.size, continuityState.lastAnswerVehicles.size)
-        if (sourceCount < FLEET_MAX_VEHICLES) return
+        if (scopeOf(frame) == OFF || frame.vehicles.size < FULL_ANSWER) return
         if (!lastSelectLat.isFinite() || !lastSelectLon.isFinite()) return
         val dx = (targetLon - lastSelectLon) * cos(Math.toRadians(targetLat))
         val movedM = METRES_PER_DEG * hypot(dx, targetLat - lastSelectLat)
@@ -607,64 +560,21 @@ internal class MapMarkers(
         }
     }
 
-    private fun clearFleetImmediately(received: Long): Boolean {
+    private fun clearFleet(): Boolean {
         buildGeneration++
         cancelPendingPanCallback()
         pendingAnswers.clear()
         pendingReselect = false
-        pendingMaxEngineTime = null
         load?.cancel()
         load = null
-        val hadFleet =
-            fleet.vehicleCount > 0 ||
-                fleetEntries.isNotEmpty() ||
-                activeFleetKeys.isNotEmpty() ||
-                continuityState != FleetContinuitySnapshot.OFF
-        continuityState = FleetContinuitySnapshot.OFF
-        fleetLayout.clear()
-        motionCache = emptyMap()
-        fleet = VehicleDrawing(emptyList(), received, fleetLayout)
-        fleetEntries = emptyList()
-        activeFleetKeys = emptySet()
+        lastAnswer = null
+        fleet.clear()
         lastSelectLat = Double.NaN
         lastSelectLon = Double.NaN
         vehicleDirty = true
         nextVehicleStepAtMs = Long.MAX_VALUE
         lastVehicleStepAtMs = Long.MIN_VALUE
-        return hadFleet
-    }
-
-    private fun enqueueFleetUpdate(
-        frame: MapFrame,
-        nextScope: FleetScope,
-        newAnswer: Boolean,
-        nowMs: Long,
-    ) {
-        cancelPendingPanCallback()
-        if (newAnswer && nextScope != FleetScope.Off) {
-            val refTime = pendingMaxEngineTime ?: continuityState.takeIf { it.scope == nextScope }?.lastEngineTime
-            val vt = frame.vehicleTime
-            val outOfOrder = refTime != null && refTime != 0 && vt != null && vt != 0 && vt.toUInt() < refTime.toUInt()
-            if (!outOfOrder) {
-                if (vt != null && vt != 0) pendingMaxEngineTime = vt
-                if (pendingAnswers.size >= FLEET_MISS_GRACE + 1) pendingAnswers.removeFirst()
-                pendingAnswers.addLast(
-                    PendingAnswer(
-                        seq = ++nextAnswerSeq,
-                        scope = nextScope,
-                        vehicles = frame.vehicles,
-                        vehicleTime = vt,
-                        receivedAt = fleetReceived,
-                        enqueuedAtMs = nowMs,
-                    ),
-                )
-            } else {
-                pendingReselect = true
-            }
-        } else {
-            pendingReselect = true
-        }
-        ensureBuildLoopRunning()
+        return fleetChanged()
     }
 
     private fun ensureBuildLoopRunning() {
@@ -680,82 +590,36 @@ internal class MapMarkers(
     private suspend fun runBuildLoop(gen: Long) {
         while (!released && gen == buildGeneration && scope.isActive) {
             val frame = data ?: break
-            val hasAnswers = pendingAnswers.isNotEmpty()
-            if (!hasAnswers && !pendingReselect) break
-
-            val answersSnapshot = if (hasAnswers) ArrayList(pendingAnswers) else emptyList()
-            val lastTakenSeq = answersSnapshot.lastOrNull()?.seq ?: -1L
+            if (pendingAnswers.isEmpty() && !pendingReselect) break
             pendingReselect = false
-
-            val nextScope = scopeOf(frame)
-            val overlay = frame.overlay
-            val (centerLat, centerLon) = viewportCenter(frame)
-            lastSelectLat = centerLat
-            lastSelectLon = centerLon
-            val requestNowMs = clockMs()
-            val requestFleetReceived = fleetReceived
-            val requestTripReceived = tripReceived
-            val requestRouteTrip = frame.route.trip.takeIf { overlay == null }
-            val requestJourneyKeys = journeyKeysOf(frame)
-            val knownSnapshot = fleetLayout.snapshotKnown()
-            val baseContinuity = continuityState
-            val prevCache = motionCache
+            val answers = ArrayList(pendingAnswers)
+            pendingAnswers.clear()
+            val now = scopeOf(frame)
+            val vehicles = if (now == OFF) emptyList() else frame.vehicles
+            val known = lastAnswer?.takeIf { it.scope == now } ?: FleetAnswer(now, vehicles, null, fleetReceived)
+            val want = wanted(frame)
             val appContext = context.applicationContext
-
-            val result =
+            val (next, last) =
                 withContext(work) {
-                    buildFleetOffMain(
-                        baseContinuity = baseContinuity,
-                        answers = answersSnapshot,
-                        nextScope = nextScope,
-                        vehicles = frame.vehicles,
-                        vehicleTime = frame.vehicleTime,
-                        receivedAt = requestFleetReceived,
-                        nowMs = requestNowMs,
-                        centerLat = centerLat,
-                        centerLon = centerLon,
-                        overlayKey = overlay?.key,
-                        overlayFocus = overlay?.focus,
-                        routeTrip = requestRouteTrip,
-                        tripReceivedAt = requestTripReceived,
-                        journeyKeys = requestJourneyKeys,
-                        knownSnapshot = knownSnapshot,
-                        prevCache = prevCache,
-                        appContext = appContext,
-                    )
+                    // Each answer counts once. Another view or focus chooses from the last one anew.
+                    var last: FleetAnswer? = null
+                    var next: Map<String, VehicleMotion>? = null
+                    suspend fun take(answer: FleetAnswer, again: Boolean) {
+                        ensureActive()
+                        next = fleet.take(answer, again, want) { platforms(appContext)?.details } ?: return
+                        last = answer
+                    }
+                    VehicleBodies.learn(appContext.assets::open)
+                    for (answer in answers) take(answer, again = false)
+                    if (last?.scope != now) take(known, again = true)
+                    next.orEmpty() to last
                 }
 
             if (released || gen != buildGeneration || !scope.isActive) return
 
-            if (lastTakenSeq >= 0L) {
-                while (pendingAnswers.isNotEmpty() && pendingAnswers.first().seq <= lastTakenSeq) {
-                    pendingAnswers.removeFirst()
-                }
-            }
-            continuityState = result.nextContinuity
-            if (pendingAnswers.isEmpty()) {
-                pendingMaxEngineTime = result.nextContinuity.lastEngineTime
-            }
-
-            if (result.drawing == null) {
-                fleetLayout.clear()
-                motionCache = emptyMap()
-                fleet = VehicleDrawing(emptyList(), requestFleetReceived, fleetLayout)
-                fleetEntries = emptyList()
-                activeFleetKeys = emptySet()
-            } else {
-                result.drawing.attachLayout(fleetLayout)
-                fleet = result.drawing
-                motionCache = result.nextCache
-                fleetEntries = result.entries
-                val finishedAt = clockMs()
-                val engineNow = engineClockS()
-                val fresh = HashSet<VehicleKey>(result.entries.size)
-                for (entry in result.entries) {
-                    if (!isEntryExpired(entry, finishedAt, engineNow)) fresh.add(entry.key)
-                }
-                activeFleetKeys = fresh
-            }
+            lastAnswer = last
+            fleet.show(next, want.selected)
+            fleetChanged()
             data?.let { bindFollowMarkers(it, clockMs()) }
             vehicleDirty = true
             followDirty = true
@@ -767,137 +631,8 @@ internal class MapMarkers(
         }
     }
 
-    private suspend fun buildFleetOffMain(
-        baseContinuity: FleetContinuitySnapshot,
-        answers: List<PendingAnswer>,
-        nextScope: FleetScope,
-        vehicles: List<Vehicle>,
-        vehicleTime: Int?,
-        receivedAt: Long,
-        nowMs: Long,
-        centerLat: Double,
-        centerLon: Double,
-        overlayKey: VehicleKey?,
-        overlayFocus: TimedVehicle?,
-        routeTrip: Trip?,
-        tripReceivedAt: Long,
-        journeyKeys: Set<VehicleKey>,
-        knownSnapshot: KnownFleetPositions,
-        prevCache: Map<VehicleKey, CachedMotion>,
-        appContext: Context,
-    ): FleetBuildResult {
-        var current = baseContinuity
-        var members: List<FleetMember> = emptyList()
-        // Count each answer once. Camera or focus changes reselect from the
-        // last snapshot without treating missing vehicles as another miss.
-        fun resolve(answer: PendingAnswer?, at: Long) {
-            val step =
-                current.resolve(
-                    nextScope = answer?.scope ?: nextScope,
-                    vehicles = answer?.vehicles ?: vehicles,
-                    vehicleTime = if (answer == null) vehicleTime else answer.vehicleTime,
-                    receivedAt = answer?.receivedAt ?: receivedAt,
-                    newAnswer = answer != null,
-                    nowMs = at,
-                    centerLat = centerLat,
-                    centerLon = centerLon,
-                    overlayKey = overlayKey,
-                    overlayFocus = overlayFocus,
-                    routeTrip = routeTrip,
-                    tripReceivedAt = tripReceivedAt,
-                    journeyKeys = journeyKeys,
-                    knownSnapshot = knownSnapshot,
-                )
-            current = step.first
-            members = step.second
-        }
-        for ((index, answer) in answers.withIndex()) {
-            val at = if (index == answers.lastIndex) max(answer.enqueuedAtMs, nowMs) else answer.enqueuedAtMs
-            resolve(answer, at)
-        }
-        if (answers.lastOrNull()?.scope != nextScope) resolve(null, nowMs)
-
-        if (members.isEmpty()) {
-            return FleetBuildResult(
-                nextContinuity = current,
-                drawing = null,
-                nextCache = emptyMap(),
-                entries = emptyList(),
-            )
-        }
-
-        val needsMarks = members.any {
-            it.selected || it.sourceTrip != null || it.vehicle.line.mode == Mode.MODE_TRAM
-        }
-        val marks = if (needsMarks) platforms(appContext)?.details else null
-        val retainCap = FLEET_MAX_VEHICLES * 2
-        val nextMap = HashMap<VehicleKey, CachedMotion>(min(retainCap, members.size + prevCache.size))
-        val motions = ArrayList<VehicleMotion>(members.size)
-        val entries = ArrayList<FleetEntryMeta>(members.size)
-        val fallbackReceived = current.lastAnswerReceivedAt.takeIf { it != Long.MIN_VALUE } ?: receivedAt
-
-        for (m in members) {
-            val k = if (m.vehicle.tripId.isNotBlank()) m.vehicle.key else null
-            val cached = if (k != null) prevCache[k] else null
-            val reuseCached =
-                cached != null &&
-                    cached.vehicle == m.vehicle &&
-                    cached.engineTime == m.engineTime &&
-                    cached.selected == m.selected &&
-                    cached.sourceTrip == m.sourceTrip &&
-                    cached.receivedAt == m.receivedAt &&
-                    cached.details === marks
-            val motion =
-                if (reuseCached) {
-                    cached.motion
-                } else {
-                    VehicleMotion(
-                        vehicle = m.vehicle,
-                        engineTime = m.engineTime,
-                        selected = m.selected,
-                        sourceTrip = m.sourceTrip,
-                        receivedAt = m.receivedAt,
-                        details = marks,
-                    )
-                }
-            motions.add(motion)
-            if (k != null) {
-                nextMap[k] =
-                    if (reuseCached) {
-                        cached
-                    } else {
-                        CachedMotion(
-                            vehicle = m.vehicle,
-                            engineTime = m.engineTime,
-                            selected = m.selected,
-                            sourceTrip = m.sourceTrip,
-                            receivedAt = m.receivedAt,
-                            details = marks,
-                            motion = motion,
-                        )
-                    }
-                entries.add(FleetEntryMeta(k, m.receivedAt, m.sourceTrip))
-            }
-        }
-        if (baseContinuity.scope == nextScope && prevCache.isNotEmpty() && nextMap.size < retainCap) {
-            for ((k, cached) in prevCache) {
-                if (nextMap.size >= retainCap) break
-                if (k in nextMap || cached.selected || cached.sourceTrip != null) continue
-                if (nowMs - cached.receivedAt < VEHICLE_EXPIRE_MS) {
-                    nextMap[k] = cached
-                }
-            }
-        }
-        val drawing = VehicleDrawing(motions, fallbackReceived)
-        return FleetBuildResult(
-            nextContinuity = current,
-            drawing = drawing,
-            nextCache = nextMap,
-            entries = entries,
-        )
-    }
-
     fun bind(frame: MapFrame) {
+        highContrast = readSystemHighContrast(context)
         if (released || !scope.isActive) return
         val old = data
         val wasHidden = data?.covered == true || behindSheet()
@@ -934,43 +669,37 @@ internal class MapMarkers(
                 tripReceived = vehicleReceipt(frame.route.trip?.position?.t, nowMs, engineMs)
             }
 
-            if (nextScope != lastScheduledScope) {
-                lastScheduledScope = nextScope
+            if (nextScope != lastScope) {
+                lastScope = nextScope
                 pendingAnswers.clear()
-                pendingMaxEngineTime = null
                 if (load?.isActive == true) {
                     buildGeneration++
                     load?.cancel()
                     load = null
-                    continuityState = FleetContinuitySnapshot.OFF
                 }
             }
 
             if (
-                nextScope == FleetScope.Off &&
-                    frame.overlay?.focus == null &&
-                    (frame.overlay != null || frame.route.trip == null)
+                nextScope == OFF && frame.overlay?.focus == null && (frame.overlay != null || frame.route.trip == null)
             ) {
-                fleetClearedNow = clearFleetImmediately(fleetReceived)
+                fleetClearedNow = clearFleet()
             } else {
-                enqueueFleetUpdate(
-                    frame = frame,
-                    nextScope = nextScope,
-                    newAnswer =
-                        vehiclesChanged || (scopeChanged && (frame.vehicles.isNotEmpty() || frame.vehicleTime != null)),
-                    nowMs = nowMs,
-                )
+                cancelPendingPanCallback()
+                if (nextScope != OFF && (vehiclesChanged || scopeChanged)) {
+                    if (pendingAnswers.size >= MAX_WAITING_ANSWERS) pendingAnswers.removeFirst()
+                    pendingAnswers.addLast(FleetAnswer(nextScope, frame.vehicles, frame.vehicleTime, fleetReceived))
+                }
+                pendingReselect = true
+                ensureBuildLoopRunning()
             }
         }
 
-        val expiredChanged = refreshActiveFleetKeys(nowMs)
         val followChanged = bindFollowMarkers(frame, nowMs)
         val oldPlacesFocus = old != null && placesInFocusOf(old)
         val newPlacesFocus = placesInFocusOf(frame)
         val vehiclesNeedStep =
             old == null ||
                 fleetClearedNow ||
-                expiredChanged ||
                 old.dark != frame.dark ||
                 old.theme != frame.theme ||
                 old.reducedMotion != frame.reducedMotion ||
@@ -982,7 +711,6 @@ internal class MapMarkers(
             old == null ||
                 followChanged ||
                 old.covered && !frame.covered ||
-                expiredChanged ||
                 old.dark != frame.dark ||
                 old.reducedMotion != frame.reducedMotion
 
@@ -1002,13 +730,7 @@ internal class MapMarkers(
         currentHeading = heading
         val frame = data ?: return
         val nowMs = clockMs()
-        val expiredChanged = refreshActiveFleetKeys(nowMs)
-        val followChanged = bindFollowMarkers(frame, nowMs)
-        if (expiredChanged) {
-            vehicleDirty = true
-            followDirty = true
-            stepAndPushNow(forceVehicles = true, forceFollow = true)
-        } else if (followChanged) {
+        if (bindFollowMarkers(frame, nowMs)) {
             followDirty = true
             stepAndPushNow(forceVehicles = false, forceFollow = true)
         }
@@ -1133,7 +855,7 @@ internal class MapMarkers(
 
     fun followPoint(key: VehicleKey, ahead: Double): Coord? {
         val reduced = data?.let(::effectiveReducedMotion) == true
-        return fleet.followPointAt(key, ahead, clockMs(), engineClockS(), reduced)
+        return fleet.followPoint(key, ahead, clockMs(), reduced)
     }
 
     private fun stepAndPushNow(
@@ -1155,15 +877,8 @@ internal class MapMarkers(
             vehicleDirty = true
             followDirty = true
         }
-        var runVehicles = forceVehicles || vehicleDirty || isVehicleStepDue(nowMs)
+        val runVehicles = forceVehicles || vehicleDirty || isVehicleStepDue(nowMs) || nowMs >= fleet.expiresAt
         var runFollow = forceFollow || followDirty || followMarkers.animating
-        if (!runVehicles && runFollow && frame.follow != null && fleetEntries.isNotEmpty()) {
-            if (refreshActiveFleetKeys(nowMs)) {
-                bindFollowMarkers(frame, nowMs)
-                vehicleDirty = true
-                runVehicles = true
-            }
-        }
         if (!runVehicles && !runFollow) {
             val delay = nextCombinedDelay(nowMs, reducedMotion, followAnimating = followMarkers.animating)
             scheduleNextTick(delay)
@@ -1196,8 +911,8 @@ internal class MapMarkers(
                 reducedMotion = reducedMotion,
             )
             // (the dot goes with the vehicle they sit in, step by step)
-            if (fleetLayout.hasOwn) runFollow = true
-            if (refreshActiveFleetKeys(nowMs, engineNow)) {
+            if (fleet.hasOwn) runFollow = true
+            if (fleetChanged()) {
                 bindFollowMarkers(frame, nowMs)
                 followDirty = true
                 runFollow = true
@@ -1237,17 +952,21 @@ internal class MapMarkers(
     ) {
         fleet.placesInFocus = placesInFocusOf(frame)
         vehicleStepsForTest++
-        val vehFrame =
+        val vehicleDelay =
             fleet.step(
-                visibleBounds,
-                zoom,
-                tunnels,
-                nowMs,
-                engineNow,
-                reducedMotion,
-                edgeMarginM(zoom, pxPerMetre),
-                openBounds,
-                levelFilter,
+                FleetView(
+                    bounds = visibleBounds,
+                    zoom = zoom,
+                    nowMs = nowMs,
+                    engineNowS = engineNow,
+                    pxPerMetre = pxPerMetre,
+                    reducedMotion = reducedMotion,
+                    highContrast = highContrast,
+                    edgeMarginM = edgeMarginM(zoom, pxPerMetre),
+                    open = openBounds,
+                    tunnels = tunnels,
+                    levels = levelFilter,
+                ),
             )
         if (published != fleet.picture) {
             published = fleet.picture
@@ -1257,19 +976,6 @@ internal class MapMarkers(
         }
         vehicleDirty = false
         lastVehicleStepAtMs = nowMs
-        val vehicleDelay =
-            vehicleUpdateDelayMs(
-                running = running,
-                reducedMotion = reducedMotion,
-                hasAnyActiveVehicles = vehFrame.hasAnyActiveVehicles,
-                hasVisibleVehicles = vehFrame.hasVisibleVehicles,
-                hasVisibleMoving = vehFrame.hasVisibleMoving,
-                maxVisibleSpeedMps = vehFrame.maxVisibleSpeedMps,
-                pxPerMetre = pxPerMetre,
-                nextStaticEventMs = vehFrame.nextStaticEventMs,
-                followAnimating = false,
-                nextArrivalMs = vehFrame.nextArrivalMs,
-            )
         nextVehicleStepAtMs =
             when {
                 vehicleDelay < 0L -> Long.MAX_VALUE
@@ -1322,9 +1028,7 @@ internal class MapMarkers(
             engineNow = engineNow,
             reducedMotion = reducedMotion,
         )
-        if (refreshActiveFleetKeys(nowMs, engineNow)) {
-            bindFollowMarkers(frame, nowMs)
-        }
+        if (fleetChanged()) bindFollowMarkers(frame, nowMs)
         val rendered = sampleAndPublishFollow(frame, nowMs)
         followDirty = false
         return nextCombinedDelay(nowMs, reducedMotion, rendered.animating)
@@ -1381,12 +1085,6 @@ internal class MapMarkers(
     }
 
     fun trimMeshes() {
-        if (fleetEntries.isEmpty()) {
-            fleetLayout.clear()
-            motionCache = emptyMap()
-        } else if (motionCache.size > activeFleetKeys.size) {
-            motionCache = motionCache.filterKeys { it in activeFleetKeys }
-        }
         published = null
         vehicleDirty = true
         followDirty = true
@@ -1396,15 +1094,9 @@ internal class MapMarkers(
     internal fun release() {
         released = true
         ownOnMap.stop()
-        buildGeneration++
-        cancelPendingPanCallback()
         cancelPendingTick()
-        pendingAnswers.clear()
-        pendingReselect = false
-        pendingMaxEngineTime = null
-        lastScheduledScope = FleetScope.Off
-        load?.cancel()
-        load = null
+        clearFleet()
+        lastScope = OFF
         visibleBoundsCache.invalidate()
         currentHeading = null
         vehicleDirty = true
@@ -1416,14 +1108,6 @@ internal class MapMarkers(
         publishedFollow = null
         update("vehicles", "{}")
         update("follow", "{}")
-        continuityState = FleetContinuitySnapshot.OFF
-        fleetLayout.clear()
-        motionCache = emptyMap()
-        fleetEntries = emptyList()
-        activeFleetKeys = emptySet()
-        fleet = VehicleDrawing(emptyList(), 0, fleetLayout)
-        lastSelectLat = Double.NaN
-        lastSelectLon = Double.NaN
         latestFollowVehicleSpec = null
         latestFollowVehicleInteractive = false
         setWillNotDraw(true)
@@ -1449,7 +1133,7 @@ internal class MapMarkers(
         val json = hit("vehicles", at.x, at.y) ?: return false
         val nearest = JSONArray(json).optJSONObject(0) ?: return false
         if (exact && nearest.getDouble("distance") > 0) return false
-        val vehicle = fleet.vehicle(nearest.getString("id")) ?: return false
+        val vehicle = fleet.members[nearest.getString("id")]?.vehicle ?: return false
         frame.onVehicle(vehicle)
         return true
     }
@@ -1584,5 +1268,7 @@ internal class MapMarkers(
 
     companion object {
         internal const val VIRTUAL_VEHICLE_ID = 1
+        /** The scope of a map without the live feed. */
+        private const val OFF = "off"
     }
 }

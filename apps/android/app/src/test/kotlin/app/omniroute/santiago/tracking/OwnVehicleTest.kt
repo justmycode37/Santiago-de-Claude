@@ -4,12 +4,15 @@ import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
-import app.omniroute.santiago.map.FleetLayout
-import app.omniroute.santiago.map.FleetSlotKey
+import app.omniroute.santiago.map.Fleet
+import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.OwnOnMap
+import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.VehicleKey
 import app.omniroute.santiago.map.VehicleMotion
+import app.omniroute.santiago.map.told
+import java.io.File
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -140,21 +143,19 @@ class OwnVehicleTest {
         assertEquals(key, o.key)
         assertTrue("known at $since", since < 1012)
 
-        val layout = FleetLayout()
-        val map = OwnOnMap(o, layout) { null }.apply { start() }
-        val slot = FleetSlotKey.Stable(VehicleKey("a", day))
-        val other = FleetSlotKey.Stable(VehicleKey("b", day))
-        layout.beginFrame()
-        val mine = layout.stepVehicle(slot, VehicleMotion(vehicle("a", 1), 4600), 4600.0, 5L)
-        val theirs = layout.stepVehicle(other, VehicleMotion(vehicle("b", 1, 0.0003), 4600), 4600.0, 5L)
-        assertEquals(metres, mine.f * 900, 25.0)
-        assertTrue("the other one goes by its times", theirs.f < 0.01)
-        assertTrue(layout.hasOwn)
+        val fleet = Fleet()
+        val map = OwnOnMap(o, fleet) { null }.apply { start() }
+        fleet.told(listOf(vehicle("a", 1), vehicle("b", 1, 0.0003)), 4600, 0L)
+        fleet.step(FleetView(null, 16.0, 5L, 4600.0))
+        val hops = o.onMap!!.shown()
+        assertEquals(1, hops.getValue(key).first)
+        assertEquals(metres, hops.getValue(key).second * 900, 25.0)
+        assertTrue("the other one goes by its times", hops.getValue("b|$day").second < 0.01)
+        assertTrue(fleet.hasOwn)
         assertNotNull(map.dot)
-        assertEquals(1, o.onMap!!.shown().getValue(key).first)
         map.stop()
-        layout.beginFrame()
-        assertFalse(layout.hasOwn)
+        fleet.step(FleetView(null, 16.0, 6L, 4600.0))
+        assertFalse(fleet.hasOwn)
         assertNull(map.dot)
         assertNull(o.onMap)
     }
@@ -324,6 +325,40 @@ class OwnVehicleTest {
     }
 
     @Test
+    fun aRideThatIsCancelledIsNotLookedForAndTheOneThatRunsIs() {
+        fun leg(id: String, off: Boolean) = Leg.newBuilder().setRide(leg.toBuilder().setTripId(id).setCancelled(off))
+        fun model(off: Boolean, live: Boolean? = null): TripModel {
+            val told = live?.let { mapOf("first|$day" to LiveTrip(trip.toBuilder().setCancelled(it).build(), 0L)) }
+            val j = Journey.newBuilder().addLegs(leg("first", off)).addLegs(leg("second", false)).build()
+            return buildModel(j, told.orEmpty(), emptyMap(), 0)
+        }
+        fun TripModel.planned(key: String? = null, from: Int = 0) = ownRide(key, from, -1, 4_700_000L)?.leg?.tripId
+        assertEquals("first", model(off = false).planned())
+        assertNull("nor the one after it, before they are on the way there", model(off = true).planned())
+        assertNull("as the last answer has it", model(off = false, live = true).planned())
+        assertEquals("it runs after all", "first", model(off = true, live = false).planned())
+        assertEquals("second", model(off = true).planned(from = 1))
+        assertEquals("they sit in that one", "second", model(off = true).planned(key = "second|$day"))
+        assertNull(model(off = true).planned(key = "first|$day"))
+    }
+
+    @Test
+    fun theRideIsAsLongAsItsVehicleIsDrawn() {
+        val root =
+            generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "data/vehicles3d").isDirectory }
+        val plain = VehicleBodies.forLine(tram).length
+        assertEquals(plain, plan!!.length, 0.0)
+        try {
+            VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }
+            val drawn = VehicleBodies.of(vehicle("a", 1)).length
+            assertNotEquals("the operator's own is another one", plain, drawn, 0.1)
+            assertEquals(drawn, plan!!.length, 0.0)
+        } finally {
+            VehicleBodies.forgetForTests()
+        }
+    }
+
+    @Test
     fun whoHasGotOffIsOnTheWayFromThere() {
         val m = TestTrips.model()
         val now = (TestTrips.T + 700) * 1000
@@ -386,9 +421,9 @@ class OwnVehicleTest {
         assertEquals(0, asked)
         assertEquals(OwnStatus(), o.status)
         assertNull(o.plan)
-        val layout = FleetLayout()
-        val map = OwnOnMap(o, layout) { null }.apply { start() }
-        assertNull(layout.own)
+        val fleet = Fleet()
+        val map = OwnOnMap(o, fleet) { null }.apply { start() }
+        assertNull(fleet.own)
         assertNull(o.onMap)
         assertNull(map.dot)
     }

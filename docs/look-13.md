@@ -90,7 +90,7 @@ What the first page needs comes first; the rest waits until it is seen or the pa
 | Search and keys | `apps/web/src/shell/strip.ts`, `apps/web/src/shell/keys.ts`, `apps/web/src/shell/search*.ts` |
 | Connections and journeys | `apps/web/src/shell/trip.ts`, `apps/web/styles/trip.css`, `apps/web/src/app/sheet*.ts`, `apps/web/src/app/pill.ts` |
 | The map's look | `apps/web/src/app/map13*.ts`, `apps/web/styles/map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `apps/web/src/shell/map-buttons.ts` |
-| Vehicles and landmarks | `apps/web/src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts`, `vehicle-meet.ts` (`docs/models-3d.md`) |
+| Vehicles and landmarks | `apps/web/src/app/model-*.ts`, `models-worker.ts`, `fleet.ts`, `traffic.ts`, `vehicle-track.ts` (`docs/models-3d.md`) |
 | Shared: ask first | `index.html`, `apps/web/styles/shell.css`, `apps/web/src/main.ts`, `apps/web/src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
 Each page's file has one entry, `start(host)`, called once by the frame; `strip`, `keys` and `trip` have `start()` as

@@ -9,22 +9,26 @@ import app.omniroute.santiago.tracking.OwnSwitch
 import app.omniroute.santiago.tracking.OwnVehicle
 import app.omniroute.santiago.tracking.coord
 import app.omniroute.santiago.tracking.ll
-import app.omniroute.santiago.tracking.tripKey
 import kante.v1.Coord
 import kante.v1.HopWay
 import kante.v1.Motion
 import kante.v1.Span
 import kante.v1.Vehicle
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** A vehicle where a phone has it: [share] of the way of [hop], at [speed] m/s. */
-internal class OwnPlaced(val hop: FleetHop, val share: Double, val speed: Double)
+/** A vehicle where a phone has it by [shown]: at [share] of the way of [record]. */
+internal class OwnPlaced(val record: JSONObject, val shown: OwnShown, val share: Double)
 
 /**
  * Where the phone has the vehicle somebody sits in, on the way that the rules have of it. Where none is known it stays
  * where its times have it. Used on the main thread.
  */
 internal class OwnPlace(private val vehicle: OwnVehicle) {
-    private var lastHop: FleetHop? = null
+    /** The way it is on with those before and after it: decoded once. */
+    private class Piece(val hop: OwnWire.Hop, val here: Track, val behind: Track?, val onward: WayTo?)
+
+    private var piece: Piece? = null
     private var revision = -1L
 
     /** What the last [of] went by. */
@@ -32,67 +36,65 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
         private set
 
     /** null: it is not the one they sit in, or goes by its times. */
-    fun of(key: VehicleKey, motion: VehicleMotion): OwnPlaced? {
-        val id = vehicle.key ?: return null
-        if (id != tripKey(key.tripId, key.serviceDate)) return null
+    fun of(id: String, motion: VehicleMotion): OwnPlaced? {
+        if (id != vehicle.key) return null
         val on = vehicle.show()?.takeIf { it.id == id } ?: return null
         now = on
-        val hop = hopTo(on, motion) ?: return null
+        val p = pieceTo(on) ?: return null
         // (a part of a long way may end before the vehicle)
-        val track = hop.track ?: return null
-        if (on.share < track.spanStart - 0.01 || on.share > track.spanEnd + 0.01) return null
-        return OwnPlaced(hop, on.share.coerceIn(0.0, 1.0), on.speed)
+        if (on.share < p.here.spanStart - 0.01 || on.share > p.here.spanEnd + 0.01) return null
+        return OwnPlaced(record(id, motion, p), on, on.share.coerceIn(0.0, 1.0))
     }
 
     private fun track(w: OwnWire.HopWay): Track? {
         val path = w.path ?: return null
-        val way =
-            HopWay.newBuilder()
-                .setPath(path)
-                .setSpan(Span.newBuilder().setStart(w.start.toFloat()).setEnd(w.end.toFloat()))
-                .build()
+        val span = Span.newBuilder().setStart(w.start.toFloat()).setEnd(w.end.toFloat())
+        val way = HopWay.newBuilder().setPath(path).setSpan(span).build()
         return Track(decodePath(path, HOP_PRECISION), way).takeIf { it.valid }
     }
 
-    /** Rust owns the current segment and neighbours. Only the decoded drawing is cached. */
-    private fun hopTo(on: OwnShown, motion: VehicleMotion): FleetHop? {
-        lastHop
-            ?.takeIf { revision == vehicle.revision && it.owner === motion && it.nextSeq == on.seq }
+    /** Rust owns the current segment and neighbours. Only the decoded paths are cached. */
+    private fun pieceTo(on: OwnShown): Piece? {
+        piece
+            ?.takeIf { revision == vehicle.revision && it.hop.seq == on.seq.toLong() }
             ?.let {
                 return it
             }
         val h = vehicle.piece(on.middle) ?: return null
         val here = track(h.way) ?: return null
-        val ahead = h.onward?.way?.let(::track)?.takeIf { it.startsAtStop }
-        val behind = h.behind?.let(::track)?.takeIf { it.endsAtStop }
-        val from = LL(h.from[0], h.from[1]).coord()
-        return FleetHop(
-                owner = motion,
-                hasHop = true,
-                standing = false,
-                from = from,
-                to = LL(h.to[0], h.to[1]).coord(),
-                nextSeq = h.seq.toInt(),
-                dep = h.dep,
-                arr = h.arr,
-                hasFrac = false,
-                frac = 0.0,
-                t = null,
-                track = here,
-                motionModel = Motion.getDefaultInstance(),
-                behind = behind,
-                ahead = ahead,
-                fromMark = null,
-                toMark = null,
-                point = from,
-                hasPoint = false,
-                goesOn = ahead != null,
-                onwardPhase = false,
-            )
-            .also {
-                lastHop = it
-                revision = vehicle.revision
+        val to = LL(h.to[0], h.to[1]).coord()
+        val onward =
+            h.onward?.let { o ->
+                val track = track(o.way)?.takeIf { it.startsAtStop } ?: return@let null
+                val end = LL(o.to[0], o.to[1]).coord()
+                WayTo(o.seq.toInt(), to, end, o.dep, o.arr, track, Motion.getDefaultInstance())
             }
+        return Piece(h, here, h.behind?.let(::track)?.takeIf { it.endsAtStop }, onward).also {
+            piece = it
+            revision = vehicle.revision
+        }
+    }
+
+    /** As the shared fleet is told of a vehicle. */
+    private fun record(id: String, motion: VehicleMotion, p: Piece): JSONObject {
+        val told = motion.record(id)
+        // (no mark of a cab: where the phone has it is where it is)
+        return JSONObject()
+            .put("id", id)
+            .put("mode", motion.vehicle.line.modeValue)
+            .put("raw", true)
+            .put("from", JSONArray(p.hop.from))
+            .put("to", JSONArray(p.hop.to))
+            .put("seq", p.hop.seq)
+            .put("dep", p.hop.dep)
+            .put("arr", p.hop.arr)
+            .put("motion", Motion.getDefaultInstance().wire())
+            .put("way", p.here.reference())
+            .put("behind", p.behind?.reference())
+            .put("onward", p.onward?.onward())
+            .put("goesOn", p.onward != null)
+            .put("make", told.get("make"))
+            .put("look", told.get("look"))
     }
 }
 
@@ -102,27 +104,27 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
  */
 internal class OwnOnMap(
     private val vehicle: OwnVehicle,
-    private val layout: FleetLayout,
+    private val fleet: Fleet,
     private val dotNow: () -> Coord?,
 ) : OwnVehicle.OnMap {
     private val place = OwnPlace(vehicle)
 
     /** Where they are in the vehicle while the map draws that by their phone; else the dot is where the fixes are. */
     val dot: Coord?
-        get() = if (layout.hasOwn) place.now?.inVehicle else null
+        get() = if (fleet.hasOwn) place.now?.inVehicle else null
 
     fun start() {
         if (!OwnSwitch.isOn) return
-        layout.own = place::of
+        fleet.own = place::of
         vehicle.onMap = this
     }
 
     fun stop() {
-        layout.own = null
+        fleet.own = null
         if (vehicle.onMap === this) vehicle.onMap = null
     }
 
-    override fun shown(): Map<String, Pair<Int, Double>> = layout.shownHops()
+    override fun shown(): Map<String, Pair<Int, Double>> = fleet.shownHops()
 
     override fun dot(): LL? = dotNow()?.ll()
 }
@@ -146,13 +148,13 @@ internal class OwnInTerrain(private val vehicle: OwnVehicle) {
     fun frame(vehicles: List<Vehicle>, engineTime: Int?): Frame? {
         val id = vehicle.key ?: return null
         val mine =
-            motion?.vehicle?.takeIf { v -> vehicles.any { it === v } }
-                ?: vehicles.firstOrNull { tripKey(it.tripId, it.serviceDate) == id }
+            motion?.vehicle?.takeIf { v -> vehicles.any { it === v } && v.key.id == id }
+                ?: vehicles.firstOrNull { it.key.id == id }
                 ?: return null
         val m = motion?.takeIf { it.vehicle === mine } ?: VehicleMotion(mine, engineTime).also { motion = it }
-        val at = place.of(mine.key, m) ?: return null
+        val at = place.of(id, m) ?: return null
         val body = DoubleArray(m.len)
-        m.sampleBody(at.hop, at.share, null, 0.0, body, 0)
-        return Frame(mine.key, body, at.speed > 0.05, place.now?.inVehicle)
+        m.sampleAt(at, body, 0)
+        return Frame(mine.key, body, at.shown.speed > 0.05, place.now?.inVehicle)
     }
 }

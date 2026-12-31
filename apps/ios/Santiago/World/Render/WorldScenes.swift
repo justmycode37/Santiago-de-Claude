@@ -748,7 +748,7 @@
     /// Cabins that are always at the same place, for pictures of what hangs on the ropes. They go by a straight line from station to station, as some do in the timetable.
     private final class CabinFleet: VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout()
-        let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = false
+        let openVehicle: String? = nil, showsAtAnyZoom = false
         private var followed: MapVehicle?, began = Date()
         var focusedVehicle: String? { followed?.id }
 
@@ -812,7 +812,7 @@
     /// One vehicle on a real way that climbs, for `world-climb`.
     private final class ClimbingRide: VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout(), start: CLLocationCoordinate2D
-        let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+        let openVehicle: String? = nil, showsAtAnyZoom = true
         var focusedVehicle: String? { vehicles[0].id }
         private let began = Date(), over: Double, last: Double
         private static let zero = 1000.0
@@ -883,7 +883,7 @@
     /// A bus that stands on a slip road, for `world-bus`.
     private final class SlipRide: VehicleSource {
         let vehicles: [MapVehicle], layout = VehicleLayout()
-        let isStale = false, openVehicle: String? = nil, showsAtAnyZoom = true
+        let openVehicle: String? = nil, showsAtAnyZoom = true
         var focusedVehicle: String? { nil }
         private let now: Double
 

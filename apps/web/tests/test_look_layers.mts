@@ -1,5 +1,6 @@
 // What may fail in the new look's 3D without taking the map with it: a chunk that is gone, a file that never comes, an error while the vehicles are drawn.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_layers.mts
+import fs from 'node:fs';
 import { LoadError, orWithout } from '../src/lazy.ts';
 import { assert, deepEq, eq, fakeModule, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
 
@@ -111,7 +112,6 @@ await testAsync(
     fakeModule('xray.ts', { LAYER: 'xray' });
     fakeModule('vehicle-3d.ts', { groundAt: () => 0, view3D: () => null });
     fakeModule('../theme.ts', { currentTheme: () => 'light' });
-    fakeModule('vehicle-meet.ts', { MeetingLayout: class {} });
     const { canDraw, start } = await loadMod('model-layer.ts'),
       warn = console.warn,
       args = { defaultProjectionData: { mainMatrix: new Float32Array(16) } };
@@ -130,4 +130,14 @@ await testAsync(
     deepEq([canDraw(), asked, warned.length, again], [false, 1, 1, 1]);
   },
 );
+
+group('Houses before the way');
+await testAsync('they lie over the map’s own canvas: their alpha leaves out only what shines through', async () => {
+  // The page lays house - a * ground, of alpha 1 - a, over the map: the house as it is, and a of what differs from the
+  // bare ground there. With any other alpha the map comes on top of the house, and both turn white.
+  const source = fs.readFileSync(new URL('../src/app/buildings.ts', import.meta.url), 'utf8'),
+    [, colour, alpha] = source.match(/fragColor = vec4\(fragColor\.rgb - (a \* u_behind), (.+?)\);/)!,
+    [, from, to] = source.match(/g\.enable\(g\.BLEND\), g\.blendFunc\(g\.(\w+), g\.(\w+)\)/)!;
+  eq([colour, alpha, from, to], ['a * u_behind', '1.0 - a', 'ONE', 'ONE_MINUS_SRC_ALPHA']);
+});
 finish('look_layers');

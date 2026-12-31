@@ -42,7 +42,7 @@ nonisolated struct LevelMesh: Sendable {
     ///   - scale: from the model's metres to those of a `LocalFrame` round its origin
     ///   - cell: metres between two points of the fields (the tests, whose code isn't optimised, look at the large stations a little coarser)
     init(_ model: Station3D.Model, _ solid: Solid, floors offered: [Double], scale: XY, cell: Double = LevelMesh.cell) {
-        let plan = LevelPlan(model, solid)
+        let plan = LevelFloorPlan(model, solid)
         guard !plan.walls.isEmpty else { return }
         let levels = plan.levels.filter { offered.contains($0.id) }
         let tracks = Dictionary(uniqueKeysWithValues: Dictionary(
@@ -268,13 +268,13 @@ nonisolated struct LevelMesh: Sendable {
 
     private struct Builder {
         typealias V3 = SIMD3<Double>
-        let plan: LevelPlan, scale: XY
+        let plan: LevelFloorPlan, scale: XY
         var vertices: [LevelVertex] = [], solid: [UInt32] = [], glass: [UInt32] = []
         /// The floor `v` is counted from.
         private var foot = 0.0
         /// Flights are the same on each of their floors: made once.
         private var flights: [Int: [UInt32]] = [:]
-        init(plan: LevelPlan, scale: XY) {
+        init(plan: LevelFloorPlan, scale: XY) {
             (self.plan, self.scale) = (plan, scale)
         }
 

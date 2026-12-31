@@ -45,8 +45,7 @@ export const LAYER = 'buildings',
   GONE_MARK = 4e5;
 export const ease = (t: number) => t * t * (3 - 2 * t),
   risen = (from = MIN_ZOOM) => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), from - 0.5, from + 0.5);
-const XRAY_LAYER = 'xray',
-  MIN_ZOOM = 15,
+const MIN_ZOOM = 15,
   FLAT = 3,
   RISEN = 16,
   RADIUS = 1100,
@@ -729,8 +728,9 @@ void main() {
   vec3 c = shade(v_pos, v_h) * mix(1.0, u_station, v_station);
   fragColor = vec4(mix(c, u_ground, 0.65 * smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius)), 1.0);
 #ifdef FAINTLY
-  // What is behind comes on top by as much as it differs from the bare ground: the way, and nothing of the wall is lost
-  float a = texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see; fragColor = vec4(fragColor.rgb - a * u_behind, a);
+  // What is behind comes on top by as much as it differs from the bare ground: the way, and nothing of the wall is lost.
+  // (the way is on the map's own canvas, under this one: only what is let through of it may be missing in the alpha)
+  float a = texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see; fragColor = vec4(fragColor.rgb - a * u_behind, 1.0 - a);
 #endif
 }`;
 const SEE_FS = FS.replace('\n', `\n#define ${look13 ? 'FAINTLY' : 'SEE_THROUGH'}\n`);
@@ -1174,7 +1174,7 @@ function draw(g: WebGL2RenderingContext) {
       // (their depth alone, then their nearest walls once each)
       if (faintly)
         g.colorMask(!depth, !depth, !depth, !depth),
-          depth || (g.enable(g.BLEND), g.blendFuncSeparate(g.ONE, g.SRC_ALPHA, g.ZERO, g.ONE));
+          depth || (g.enable(g.BLEND), g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA));
       for (const t of S.frame)
         if ((S.masked && !!t.crossed) === see) {
           if (see && !depth) crossed++;
@@ -1287,8 +1287,7 @@ export const stats = {
 };
 if (CHECK_STYLES) (window as unknown as { buildings3d?: typeof stats }).buildings3d = stats;
 const syncShown = () => setVisible(LAYER, !!S.wanted.length && map.getPitch() > FLAT);
-const addLayer = () =>
-  ensureLayer(LAYER, layer, map.getLayer(XRAY_LAYER) ? XRAY_LAYER : overDraped(LAYER, 'bridges')) && syncShown();
+const addLayer = () => ensureLayer(LAYER, layer, overDraped(LAYER, 'bridges')) && syncShown();
 export function start() {
   let last = 0,
     timer = 0,

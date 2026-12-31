@@ -11,7 +11,6 @@ import app.omniroute.santiago.map.VehicleBodies
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Coord
 import kante.v1.HopWay
-import kante.v1.Line
 import kante.v1.LiveInfo
 import kante.v1.LiveState
 import kante.v1.Mode
@@ -65,6 +64,10 @@ internal data class OwnShown(
     val dot: LL?,
     val middle: Double,
     val elsewhere: Boolean,
+    /** It is suddenly somewhere else than it was. */
+    val jumped: Boolean,
+    /** They have only just been found in it. */
+    val isEntering: Boolean,
 )
 
 /** When it is at a stop (s, the engine's clock). */
@@ -104,8 +107,6 @@ private fun wayOf(w: HopWay) =
                 },
     )
 
-internal fun lengthOf(line: Line): Double = VehicleBodies.forLine(line).length
-
 /** Its times are measured or expected ones, not the timetable's. */
 internal fun isLive(info: LiveInfo?, state: LiveState): Boolean =
     when (info?.state?.takeIf { it != LiveState.LIVE_STATE_UNSPECIFIED } ?: state) {
@@ -143,7 +144,7 @@ private fun nearOf(v: Vehicle): OwnWire.Near {
         hop,
         tripKey(v.tripId, v.serviceDate),
         isLive(if (v.hasLiveInfo()) v.liveInfo else null, v.live),
-        lengthOf(v.line),
+        VehicleBodies.of(v).length,
     )
 }
 
@@ -272,6 +273,8 @@ internal class OwnVehicle(
             s.dot?.ll(),
             s.middle,
             s.elsewhere,
+            s.jumped,
+            s.isEntering,
         )
     }
 

@@ -153,7 +153,7 @@ struct TripReplay {
         case .stop:
             m = nil
             book(reminders.stop(), t)
-            planVehicle(nil, t)
+            planVehicle(isOver: true, t)
         }
     }
 
@@ -203,9 +203,10 @@ struct TripReplay {
     // MARK: TrackingStore.update
 
     private mutating func correctTimes(_ t: Double, all: Bool = false) {
-        guard all || t - correctedAt >= Self.looksS, let id = tracker.ride?.id else { return }
-        _ = tracker.show(at: t)
-        let times = tracker.times(at: t, steady: true), isSeen = tracker.ride?.isSeen(t) == true
+        let id = tracker.ride?.id
+        guard id != nil || m!.f.trip.hasOwnTimes, all || t - correctedAt >= Self.looksS else { return }
+        if id != nil { _ = tracker.show(at: t) }
+        let times = id == nil ? [] : tracker.times(at: t, steady: true), isSeen = tracker.ride?.isSeen(t) == true
         if !all {
             correctedAt = t
             guard m!.f.trip.isNews(times, of: id) else { return }
@@ -222,7 +223,7 @@ struct TripReplay {
         if f.isOver(arrivedAt: arrivedAt, askedAt: polledAt, now: t) {
             isOver = true
             book(reminders.stop(), t)
-            return planVehicle(nil, t)
+            return planVehicle(isOver: true, t)
         }
         let g = f.guidance(now: t)
         book(reminders.syncStops(f, wanted: true, now: t), t)
@@ -231,18 +232,16 @@ struct TripReplay {
         if felt.isAlight, let g { book(reminders.alight(f, g, isFelt: !isHidden, now: t), t) }
         book(reminders.changed(f, isHidden: isHidden, wanted: true, now: t), t)
         ring(t)
-        let from = f.progress(now: t)?.i ?? 0
-        planVehicle(f.isLive(now: t) && f.track?.arrived != true ? f.trip.steps.indices
-            .first { $0 >= from && f.trip.steps[$0].kind == .ride } : nil, t)
+        planVehicle(isOver: !f.isLive(now: t) || f.track?.arrived == true, t)
     }
 
-    private mutating func planVehicle(_ step: Int?, _ t: Double) {
-        guard let step, let f = m?.f, let n = f.trip.steps[step].ride, !f.trip.rides[n].cancelled else {
+    private mutating func planVehicle(isOver: Bool, _ t: Double) {
+        guard !isOver, let f = m?.f, let (n, k) = f.ownRide(tracker.ride?.id, now: t) else {
             if plannedBy != nil { (plannedBy, hops) = (nil, []); tracker.plan(nil) }
             return
         }
-        let r = f.trip.rides[n], k = TripVehicle.leg(of: r, now: t), trip = r.live[k].told
-        guard let p = OwnPlan(r, trip: trip, now: t) else { return }
+        let r = f.trip.rides[n], trip = r.live[k].told
+        guard let p = OwnPlan(r, leg: k, trip: trip) else { return }
         let isSame = plannedBy == p.id && zip(hops, p.hops).allSatisfy { $0.dep == $1.dep && $0.arr == $1.arr } && hops
             .count == p
             .hops.count && tracker.plan?.isSure == p.isSure

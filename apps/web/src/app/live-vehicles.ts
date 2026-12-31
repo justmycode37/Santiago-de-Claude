@@ -18,7 +18,6 @@ import {
   LiveState,
   Mode,
   ll,
-  sameCoord,
   type BBox,
   type Line,
   type LiveInfo,
@@ -31,12 +30,12 @@ import {
   oneAtATime,
   tramStopMark,
   type KanteJourneyLike,
-  type KanteShownVehicle,
+  type AskedBox,
   type LaidHopWay,
   type LaidOnward,
 } from '../live.ts';
 import { DrawnLines, layRoad, lineTiles, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { VehicleLayout, lengthOf, makeOf, mergeAnswer, repaintDue, type Make } from '../live.ts';
+import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Make, type Placed } from '../live.ts';
 import { tileLines } from '../live-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { RAIL_MODES, RailLay } from './rail-lay.ts';
@@ -63,7 +62,6 @@ export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> 
   t: number;
   j: KanteJourneyLike;
   info: LiveInfo | null;
-  missed?: number;
 }
 type Pt = { x: number; y: number };
 type VehFocusSample = { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; old: number };
@@ -75,14 +73,14 @@ const VEH_MIN_ZOOM = 14,
   VEH_DIM_MS = 45000;
 const LINE_CLASSES = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
-let layout = new VehicleLayout<LiveVehicle>();
-const vehKey = VehicleLayout.key,
+const fleet = new VehicleFleet<LiveVehicle>();
+const vehKey = VehicleFleet.key,
   tileState = new Map<string, number>();
 const laid = { road: new Map<string, Laid | 'asked'>(), rail: new Map<string, Laid | 'asked'>() };
 const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>(),
   askedModels = new Set<string>();
 let vehList: LiveVehicle[] = [],
-  vehBox: KanteBbox | null = null,
+  vehBox: AskedBox | null = null,
   vehPollTimer: number | null = null,
   worker: Worker | null = null;
 let vehReq = 0,
@@ -103,8 +101,8 @@ let roads = new DrawnLines(),
   lineFilter: { key: string; match: (line: Line) => boolean; box: KanteBbox } | null = null;
 let focusKey: string | null = null,
   focusAt: LngLat | null = null,
-  focusSample: VehFocusSample | null = null,
-  focusDrawn: LngLat | null = null;
+  focusSample: VehFocusSample | null = null;
+
 let followHandler: ((v: LiveVehicle) => void) | null = null,
   drawnTrips = new Set<string>(),
   bodies = new Set<string>();
@@ -114,7 +112,7 @@ let drawnAny = false,
 let solid: { layer: typeof import('./model-layer.ts'); tunnels: Tunnels } | null = null;
 let drove: {
     at: number;
-    placed: ReturnType<typeof layout.place>;
+    placed: Placed<LiveVehicle>[];
     heights: [number, number][][];
     away: Map<string, boolean[]>;
   } | null = null,
@@ -139,13 +137,7 @@ function idler(step: (until: number) => boolean, minMs = 4) {
 const vehIdler = (each: (v: LiveVehicle) => unknown, minMs = 4) =>
   idler((until) => vehList.some((v) => performance.now() > until || !!each(v)), minMs);
 const relayLater = idler((until) => KANTE_LIVE.relayLines(until - performance.now()));
-const layLater = vehIdler(
-  (v) =>
-    (v.line.mode === Mode.BUS || v.line.mode === Mode.ON_DEMAND) &&
-    [v.way, v.onward?.way, v.behind].forEach(
-      (w) => w?.path && KANTE_LIVE.pointAtShare(w === v.way ? v : { ...v, way: w }, 0.5),
-    ),
-);
+const layLater = vehIdler(KANTE_LIVE.layRoads);
 try {
   if (typeof __LINES_WORKER__ === 'string' && window.Worker)
     worker = new Worker(new URL(__LINES_WORKER__, document.baseURI));
@@ -254,6 +246,12 @@ const tileUrl = () =>
   (map.getSource('base_v1.0.0') as maplibregl.VectorTileSource | undefined)?.tiles?.[0] ||
   'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf';
 const boundsBox = (b = map.getBounds()): KanteBbox => [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+const grown = ([w, s, e, n]: KanteBbox, share: number, x = (e - w) * share, y = (n - s) * share): KanteBbox => [
+  w - x,
+  s - y,
+  e + x,
+  n + y,
+];
 const linesReady = (p: LngLat) => (tileState.get(tileKey(p, 14)) ?? -1) > 0 || performance.now() - linesFrom > 2500;
 async function loadTileHere(t: string) {
   const [x, y] = t.split('/').map(Number);
@@ -279,12 +277,7 @@ async function loadTileHere(t: string) {
 function linesForView() {
   if (!vehBox || !publicMap() || map.getZoom() < (map.getPitch() > TILTED ? BRIDGE_ZOOM : BODY_MIN_ZOOM)) return;
   const now = performance.now(),
-    { ask, keep } = lineTiles(
-      tilesInBox(KANTE_LIVE.padBbox(boundsBox(), 0.1), 14),
-      map.getCenter().toArray(),
-      tileState,
-      now,
-    );
+    { ask, keep } = lineTiles(tilesInBox(grown(boundsBox(), 0.1), 14), map.getCenter().toArray(), tileState, now);
   if (!ask.length) return;
   if (keep) {
     [tileGen, roads, rails] = [tileGen + 1, roads.only(keep), rails.only(keep)];
@@ -362,7 +355,20 @@ export function vehStop() {
   stopFetch();
   cancelAnimationFrame(vehRaf);
   [vehRaf, vehMode, vehBox, vehList, vehAt] = [0, '', null, [], 0];
-  [() => layout.forget(new Set()), () => vehPopup.remove(), paint].forEach((fn) => fn());
+  [() => fleet.keep([]), () => vehPopup.remove(), paint].forEach((fn) => fn());
+}
+/** Which of the engine's vehicles are wanted now. */
+const wanted =
+  ({ trips, line, one } = activeFilter(), mine = ownKey()) =>
+  (v: Pick<Vehicle, 'tripId' | 'serviceDate' | 'line'>) => {
+    const k = vehKey(v);
+    if (trips) return showsAll() || trips.has(k) || k === focusKey || k === mine;
+    return line ? line.match(v.line || NO_LINE) : !one || k === focusKey;
+  };
+function only(list: LiveVehicle[]) {
+  if (list.length === vehList.length) return;
+  vehList = list;
+  fleet.keep(vehList.map(vehKey));
 }
 export function vehUpdate() {
   if (!vehWanted()) return void ((vehBox || vehList.length) && vehStop());
@@ -380,19 +386,22 @@ export function vehUpdate() {
           : 'local';
   const view: KanteBbox = trips
     ? journeyView(shown)
-    : line && KANTE_LIVE.bboxContains(line.box, shown)
+    : line && [0, 1].every((i) => line.box[i] <= shown[i] && line.box[i + 2] >= shown[i + 2])
       ? line.box
       : one
         ? followView(shown)
         : shown;
-  if (mode === vehMode && vehBox && KANTE_LIVE.bboxContains(vehBox, view)) return;
-  (mode !== vehMode ? vehStop : stopFetch)();
-  [vehMode, vehBox] = [mode, KANTE_LIVE.padBbox(view, trips || line || one ? 0.3 : 0.35)];
-  if (!KANTE_LIVE.bboxOk(vehBox)) return void (vehBox = null);
+  if (!rulesNow()) return void loadRules().then(vehUpdate, () => {});
+  const box = coverBox(view, mode === vehMode ? vehBox : null);
+  if (box?.same) return;
+  stopFetch();
+  // (those that are wanted either way go on from where they are)
+  if (mode !== vehMode) only(vehList.filter(wanted()));
+  [vehMode, vehBox] = [mode, box];
+  if (!box) return;
   linesForView();
   railLook();
-  const bbox = KANTE_LIVE.bboxOf(vehBox);
-  openFeed(bbox, publicView);
+  openFeed(KANTE_LIVE.bboxOf(box.box), publicView);
   paintLoop();
 }
 
@@ -437,62 +446,47 @@ function openFeed(bbox: BBox, publicView: boolean) {
 }
 function vehSet(data: VehiclesResponse) {
   const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000,
-    { trips, line, one } = activeFilter(),
-    onlyKey = one ? focusKey : null;
+    { trips } = activeFilter();
   vehAt = Date.now();
   if (ownOn)
     OWN.know(
       (data?.vehicles || []).map((v) => ({ ...v, line: v.line || NO_LINE })),
-      (v) => lengthOf(layout.makes(v as LiveVehicle, ll(v.from))),
+      (v) => ownMap.lengthOf(v as LiveVehicle, ll(v.from)),
       (v) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(v as unknown as Vehicle)),
     );
   const mine = ownKey(),
-    had = vehList.find((v) => vehKey(v) === mine),
-    all = !!trips && showsAll();
-  let list = (data?.vehicles || []).filter((v) =>
-    ((k) =>
-      trips
-        ? all || trips.has(k) || k === focusKey || k === mine
-        : line
-          ? line.match(v.line || NO_LINE)
-          : !onlyKey || k === onlyKey)(vehKey(v)),
-  );
-  if (list.length > 300) {
-    const c = map.getCenter(),
-      rows = list.map((v) => {
-        const [lon, lat] = ll(v.point || v.from),
-          id = vehKey(v);
-        return { at: [lat, lon], priority: id === focusKey || (all && trips?.has(id)) || id === mine };
-      }),
-      rank = { at: [c.lat, c.lng], limit: 300, rows },
-      order = rulesNow()?.<number[]>('vehicle-map', { rank });
-    if (order) list = order.map((i) => list[i]);
-  }
-  vehList = mergeAnswer(
-    vehList,
-    list.map(
-      (v): LiveVehicle => ({
+    c = map.getCenter().toArray() as LngLat,
+    list = (data?.vehicles || []).filter(wanted()).map((v) => ({ ...v, line: v.line || NO_LINE, t })),
+    tier = (k: string) => (k === focusKey || k === mine ? 0 : trips?.has(k) ? 1 : 2),
+    got = fleet.answer({
+      scope: vehMode,
+      time: t,
+      clock: vehAt / 1000,
+      at: c,
+      rows: list.map((v) => ({ v, tier: tier(vehKey(v)) })),
+      // (the one they sit in goes on by their phone, also where an answer leaves it out)
+      hold: mine ? [mine] : [],
+    });
+  if (!got) return;
+  vehList = railLay.dress([
+    ...got.show.map((i): LiveVehicle => {
+      const v = list[i];
+      return {
         ...v,
-        line: v.line || NO_LINE,
-        t,
         j: KANTE_LIVE.journeyLike(v.line, v.headsign),
         info: KANTE_LIVE.liveInfoOf(v),
-      }),
-    ),
-  );
-  vehList = railLay.dress(vehList);
-  // (the one they sit in goes on by their phone, also where an answer leaves it out)
-  if (had && !vehList.some((v) => vehKey(v) === mine)) vehList = [...vehList, had];
+      };
+    }),
+    ...vehList.filter((v) => got.keep.includes(vehKey(v))),
+  ]);
   railLook();
-  for (const fn of [() => layout.forget(new Set(vehList.map(vehKey))), layLater, paintLoop]) fn();
+  for (const fn of [layLater, paintLoop]) fn();
 }
-const inRect = (q: Pt, mx: number, my = mx) => q.x > -mx && q.y > -my && q.x < cssW + mx && q.y < cssH + my;
 function size() {
   const c = map.getCanvas();
   [cssW, cssH] = [c.clientWidth, c.clientHeight];
   return cssW > 0 && cssH > 0;
 }
-const projector = () => (p: LngLat) => map.project(p);
 const mapFrame = map as unknown as { _frameRequest?: unknown },
   frameTime = () => document.timeline?.currentTime ?? null;
 const paintLoop = () => {
@@ -524,144 +518,130 @@ function paintWithMap() {
   paintedAt = Number(mapDrewAt ?? performance.now());
   paint();
 }
-const dropOld = () => {
-  if (Date.now() - vehAt > 120000 && vehList.length)
-    // (without a network the one they sit in goes on by their phone)
-    [
-      () => (vehList = vehList.filter((v) => vehKey(v) === ownKey())),
-      () => layout.forget(new Set(vehList.map(vehKey))),
-      () => vehPopup.remove(),
-    ].forEach((fn) => fn());
+fleet.look = (v) => {
+  const c = lineColor(v.j),
+    state = v.info?.state ?? v.live;
+  return {
+    label: lineLabel(v.j),
+    headsign: v.headsign,
+    colors: [c.bg, c.fg, c.line, c.dline].map(rgb),
+    extra: !!v.extra,
+    live: state !== LiveState.STALE && state !== LiveState.TIMETABLE,
+  };
 };
-const geographic = ([lon, lat]: LngLat) => [lat, lon];
+/** Moves them on, and says how those in view lie. */
+function moved(at: number, v3: View3D | null) {
+  const mpp = metresPerPixel(map.getCenter().lat, map.getZoom());
+  fleet.depths = !!v3;
+  KANTE_LIVE.layBudget(4);
+  try {
+    const got = fleet.frame(
+      vehList,
+      vehNow(),
+      Date.now() / 1000,
+      { box: boundsBox(), pad: 60 * mpp, zoom: map.getZoom(), focus: focusKey, hides: isLaying },
+      at,
+    );
+    if (got.gone.length) {
+      vehList = vehList.filter((v) => !got.gone.includes(vehKey(v)));
+      vehPopup.remove();
+    }
+    fastest = got.fastest;
+    return got.placed;
+  } finally {
+    if (KANTE_LIVE.layBudget(Infinity)) layLater();
+  }
+}
+/** A bus is not shown before its roads are known, nor a tram before its platforms are. */
+function isLaying(v: LiveVehicle, k: string) {
+  if (map.getZoom() < BODY_MIN_ZOOM) return false;
+  if (
+    !boardingPointsReady &&
+    v.line.mode === Mode.TRAM &&
+    /Basler Verkehrs|Baselland Transport/i.test(v.line.operator)
+  ) {
+    startPlatforms();
+    return true;
+  }
+  const road = v.line.mode === Mode.BUS || v.line.mode === Mode.ON_DEMAND;
+  return road && !((bodies.has(k) || linesReady(ll(v.point ?? v.from))) && KANTE_LIVE.isLaid(v));
+}
+const geographic = ([a, b]: LngLat): LngLat => [b, a];
 const rgb = (s: string) => parseInt(s.replace('#', ''), 16);
 function paint() {
   if (!vehList.length && !drawnAny) return;
   const now = performance.now(),
-    zoom = map.getZoom(),
-    tNow = vehNow(),
-    drawn = new Set<string>();
-  dropOld();
-  drawnTrips = drawn;
-  fastest = 0;
+    zoom = map.getZoom();
+  drawnTrips = new Set();
   const trips = journeyTrips(),
     anyZoom = !!(trips || lineFilter || focusKey);
-  if (!vehList.length || !size() || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !anyZoom)) {
+  if (!vehList.length || !size() || !Number.isFinite(vehNow()) || (zoom < VEH_MIN_ZOOM && !anyZoom)) {
     drawnAny = false;
+    fastest = 0;
     focusSample = null;
     engine.update('vehicles', '{}');
     return;
   }
-  const project = projector(),
-    v3 = view3D(),
-    terrain = isSolid() && drove ? drove : null;
+  const v3 = view3D(),
+    terrain = isSolid() && drove ? drove : null,
+    placed = terrain?.placed ?? moved(now, v3),
+    plane = v3 ? map.getCenterElevation() : 0;
   drawnAny = true;
-  focusDrawn = null;
-  layout.depths = !!v3;
-  const rows: object[] = [];
-  const add = (v: LiveVehicle, k: string, s: KanteShownVehicle, u: number, body: object) => {
-    const c = lineColor(v.j),
-      state = v.info?.state ?? v.live;
-    drawn.add(k);
-    fastest = Math.max(fastest, u);
-    rows.push({
-      id: k,
-      at: geographic(s.ll),
-      mode: v.line.mode,
-      label: lineLabel(v.j),
-      headsign: v.headsign,
-      colors: [c.bg, c.fg, c.line, c.dline].map(rgb),
-      extra: !!v.extra,
-      live: state !== LiveState.STALE && state !== LiveState.TIMETABLE,
-      strength: s.strength,
-      platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(s) : undefined,
-      ...body,
-    });
-  };
-  KANTE_LIVE.layBudget(4);
-  try {
-    if (!terrain) layout.step(vehList, tNow, now, (p) => inRect(project(p), cssW, cssH));
-    if (zoom < BODY_MIN_ZOOM) {
-      bodies.clear();
-      for (const v of vehList) {
-        const k = vehKey(v),
-          s = layout.shown.get(k);
-        if (!s || !inRect(project(s.ll), 180)) continue;
-        const spot = v3 && KANTE_LIVE.bodyDepths(s.rec, s.f, 0, s.prev, 0, [0])[0];
-        add(v, k, s, s.v ?? 0, { z: v3 && spot ? wayHeight(v3, s.ll, spot) - map.getCenterElevation() : undefined });
-      }
-    } else {
-      const placed =
-        terrain?.placed ?? layout.place(vehList, now, inViewOf(project, 1 / metresPerPixel(map.getCenter().lat, zoom)));
-      placed.forEach(({ v, k, s, make, cars, tunnel, u, ends }, n) => {
-        const pair = cars?.[cars.length >> 1];
-        if (k === focusKey && pair) focusDrawn = [(pair[0][0] + pair[1][0]) / 2, (pair[0][1] + pair[1][1]) / 2];
-        // (on the land the engine knows them; it has neither bridges nor tunnels)
-        const heights =
-          v3 && (terrain || ends?.some(Boolean))
-            ? (
-                terrain?.heights[n] ??
-                cars?.map(([a, b], j) => [wayHeight(v3, a, ends?.[2 * j]), wayHeight(v3, b, ends?.[2 * j + 1])])
-              )?.map((pair) => pair.map((z) => z - map.getCenterElevation()))
-            : undefined;
-        add(v, k, s, u, {
-          make,
-          cars: cars?.map((pair) => pair.map(geographic)),
-          tunnel,
-          heights,
-          hidden: terrain?.away.get(k),
-        });
-      });
-      bodies = drawn;
-    }
-  } finally {
-    if (KANTE_LIVE.layBudget(Infinity)) layLater();
-  }
+  const rows = placed.map((P, n) => {
+    const { k, row, at, make, cars, tunnel, ends } = P;
+    drawnTrips.add(k);
+    // (on the land the engine knows them; it has neither bridges nor tunnels)
+    const high = (p: LngLat, i: number) => wayHeight(v3!, p, ends?.[i]) - plane,
+      heights =
+        !v3 || !cars
+          ? undefined
+          : terrain
+            ? terrain.heights[n].map((pair) => pair.map((z) => z - plane))
+            : ends && cars.map(([a, b], j) => [high(a, 2 * j), high(b, 2 * j + 1)]);
+    return {
+      ...row,
+      make,
+      cars: cars?.map((pair) => pair.map(geographic)),
+      seen: undefined,
+      tunnel,
+      heights: heights ?? undefined,
+      z: v3 && !cars && ends ? high(at, 0) : undefined,
+      hidden: terrain?.away.get(k),
+      platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(P) : undefined,
+    };
+  });
+  if (zoom < BODY_MIN_ZOOM) bodies.clear();
+  else bodies = drawnTrips;
   engine.update(
     'vehicles',
     JSON.stringify({
       rows,
       focus: focusKey,
+      open: openKey,
       carried: ownKey(),
       aside: !!focusKey,
       anyZoom,
-      stale: Date.now() - vehAt > VEH_DIM_MS,
       strong: matchMedia('(prefers-contrast: more)').matches,
       reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
       terrain: terrain ? 1 : 0,
     }),
   );
-  if (focusKey)
-    focusSample = ((s, v, old) =>
-      s && v
-        ? {
-            key: focusKey!,
-            ll: focusDrawn || s.ll,
-            at: now,
-            v,
-            drawn: drawn.has(focusKey!),
-            old: old > VEH_DIM_MS ? old : 0,
-          }
-        : null)(
-      layout.shown.get(focusKey),
-      vehList.find((x) => vehKey(x) === focusKey),
-      Date.now() - vehAt,
-    );
+  if (!focusKey) return;
+  const v = vehList.find((x) => vehKey(x) === focusKey),
+    there = placed.find((P) => P.k === focusKey)?.row.at ?? (v && fleet.shown([focusKey])[focusKey]?.at),
+    old = Date.now() - vehAt;
+  focusSample =
+    v && there
+      ? {
+          key: focusKey,
+          ll: geographic(there),
+          at: now,
+          v,
+          drawn: drawnTrips.has(focusKey),
+          old: old > VEH_DIM_MS ? old : 0,
+        }
+      : null;
 }
-const inViewOf =
-  (project: (p: LngLat) => Pt, pxPerM: number, pad = 60) =>
-  (p: LngLat, v: LiveVehicle, make: Make, reachM: number): boolean | 'near' => {
-    const needPlats =
-      !boardingPointsReady && v.line.mode === Mode.TRAM && /Basler Verkehrs|Baselland Transport/i.test(v.line.operator);
-    if (needPlats) startPlatforms();
-    if (
-      needPlats ||
-      (make.road && !((bodies.has(vehKey(v)) || linesReady(p)) && KANTE_LIVE.isLaid(layout.shown.get(vehKey(v))!.rec)))
-    )
-      return false;
-    const q = project(p);
-    return inRect(q, pad + reachM * pxPerM) ? true : inRect(q, cssW, cssH) ? 'near' : false;
-  };
 /** Where each of them is in this frame of the map, for the layer that draws it (model-layer.ts); what this canvas draws in the same frame goes by the same places. */
 /** While one looks at a level of a station (levels/vehicles.ts) it changes a vehicle's parts, and says which are not there at all. */
 let lookInto: ((parts: Coach[], zero: LngLat) => boolean[] | null) | null = null;
@@ -669,27 +649,15 @@ export const looksInto = (fn: typeof lookInto) => void (lookInto = fn);
 function drive() {
   drove = null;
   if (!solid || !vehList.length || document.hidden) return null;
-  dropOld();
   const now = performance.now(),
-    tNow = vehNow(),
     zoom = map.getZoom(),
     v3 = view3D(),
     { layer, tunnels } = solid,
     c = map.getCenter().toArray() as LngLat;
-  if (zoom < BODY_MIN_ZOOM || !vehList.length || !Number.isFinite(tNow) || !size()) return null;
-  const project = projector(),
-    pxPerM = 1 / metresPerPixel(c[1], zoom),
+  if (zoom < BODY_MIN_ZOOM || !Number.isFinite(vehNow()) || !size()) return null;
+  const pxPerM = 1 / metresPerPixel(c[1], zoom),
     dark = currentTheme() === 'dark',
-    old = Date.now() - vehAt > VEH_DIM_MS;
-  layout.depths = !!v3;
-  KANTE_LIVE.layBudget(4);
-  let placed: ReturnType<typeof layout.place>;
-  try {
-    layout.step(vehList, tNow, now, (p) => inRect(project(p), cssW, cssH));
-    placed = layout.place(vehList, now, inViewOf(project, pxPerM));
-  } finally {
-    if (KANTE_LIVE.layBudget(Infinity)) layLater();
-  }
+    placed = moved(now, v3);
   // (over a landmark's bridge as high as its way, not as our own bridge would have it there)
   // (and on the ground exactly on the land as it is drawn, or it would sink into it)
   const land = v3 ? layer.drawnLand() : null;
@@ -703,7 +671,7 @@ function drive() {
   };
   const heights = placed.map((P) =>
     v3
-      ? (P.cars ?? [[P.s.ll, P.s.ll] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [
+      ? (P.cars ?? [[P.at, P.at] as [LngLat, LngLat]]).map(([p, q], j): [number, number] => [
           high(v3, P.v, p, q, P.ends?.[2 * j]),
           high(v3, P.v, q, p, P.ends?.[2 * j + 1]),
         ])
@@ -716,20 +684,20 @@ function drive() {
     place = layer.round(zero),
     away = new Map<string, boolean[]>(),
     coaches = placed.flatMap((P, i) => {
-      const { v, s, make, k } = P,
+      const { v, row, make, k } = P,
         lc = lineColor(v.j),
         aside = !!focusKey && k !== focusKey;
-      if (s.change != null) railChanging = true;
+      if (row.change != null) railChanging = true;
       const parts = layer.coachesOf(
         {
           key: k,
           make,
           cars: P.cars,
-          at: s.ll,
+          at: P.at,
           tunnel: P.tunnel,
           heights: heights[i],
           colour: dark ? lc.dline : lc.bg,
-          there: (aside ? 0.25 : old ? 0.5 : 1) * (s.strength ?? 1),
+          there: (aside ? 0.25 : row.stale ? 0.5 : 1) * row.strength,
           aside,
           tram: v.line.mode === Mode.TRAM,
         },
@@ -767,6 +735,12 @@ function vehicleAt(p: Pt) {
 }
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
 popupLayer(vehPopup, 'vehicle-popup');
+/** The one whose card is open: its badge has room first, and says where it goes. */
+let openKey: string | null = null;
+vehPopup.on('close', () => {
+  openKey = null;
+  paint();
+});
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 export { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform };
 export function start() {
@@ -778,16 +752,13 @@ export function start() {
   };
   window.addEventListener('online', connectionChanged);
   window.addEventListener('offline', connectionChanged);
-  if (ownOn) layout.own = ownDrawn;
+  if (ownOn) fleet.own = ownDrawn;
   // (it goes on by the phone, however old the answer is)
+  ownMap.lengthOf = (v, at) => lengthOf(fleet.makes(v as LiveVehicle, at));
   ownMap.isDrawn = (key) => drawnTrips.has(key);
   ownMap.shown = () =>
     Object.fromEntries(
-      vehList.flatMap((v) => {
-        const s = layout.shown.get(vehKey(v)),
-          stands = s && sameCoord(s.rec.from, s.rec.to);
-        return s?.rec.nextSeq != null ? [[vehKey(v), [s.rec.nextSeq, stands ? 1 : s.f] as [number, number]]] : [];
-      }),
+      Object.entries(fleet.shown()).map(([k, s]) => [k, [s.seq, s.stands ? 1 : s.f] as [number, number]]),
     );
   if (look13)
     when3dWanted(
@@ -795,9 +766,7 @@ export function start() {
         void load(import.meta.url, () => import('./model-layer.ts'))
           .then((layer) => {
             solid = { layer, tunnels: new layer.Tunnels() };
-            layout = new layer.MeetingLayout(layout);
-            if (ownOn) layout.own = ownDrawn;
-            layout.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
+            fleet.makes = (v, at) => layer.fleet()?.make(v.line, at, vehKey(v)) ?? makeOf(v.line);
             layer.start(drive);
           })
           .catch((e: unknown) => console.warn(e)),
@@ -809,8 +778,8 @@ export function start() {
   addMapTap((p) => {
     const hit = vehList.length ? vehicleAt(p) : null,
       v = hit && vehList[hit.i],
-      s = v ? layout.shown.get(vehKey(v)) : undefined;
-    const at = s ? s.ll : v?.from ? ll(v.from) : null;
+      s = v ? fleet.shown([vehKey(v)])[vehKey(v)] : undefined;
+    const at = s ? geographic(s.at) : v?.from ? ll(v.from) : null;
     return v && at
       ? {
           d: hit!.d,
@@ -867,6 +836,8 @@ export function start() {
                 ),
               )
               .addTo(map);
+            openKey = vehKey(v);
+            paint();
           },
         }
       : null;
@@ -900,7 +871,7 @@ function stationAt(uic: string) {
   }
   return m ? { m, router } : null;
 }
-function tramEdge(s: KanteShownVehicle, key: string) {
+function tramEdge({ k, row }: Placed<LiveVehicle>, key: string) {
   tramStops ??= PLATFORMS.size
     ? new Map(
         Object.keys(window.STATION3D_INDEX || {}).flatMap((uic) =>
@@ -913,12 +884,12 @@ function tramEdge(s: KanteShownVehicle, key: string) {
   if (!edge || !st3) return [];
   const { m, router } = st3,
     cache = modelLines.get(m) ?? modelLines.set(m, new Map()).get(m)!;
-  const way = [key, s.rec.way?.path, s.prev?.way?.path, s.rec.onward?.way?.path, s.rec.behind?.path].join('|');
+  const way = [key, row.ride?.behind, row.ride?.now, row.ride?.next].join('|');
   if (cache.has(way)) return cache.get(way)!;
   const stop = m.stops.find(
       (st) => st.mode === 'tram' && st.uic === edge.uic && platformKey(st.ref) === platformKey(edge.ref),
     ),
-    body = stop && KANTE_LIVE.bodyAt(s.rec, 1, 65, s.prev);
+    body = stop && fleet.line(k, 1, 65);
   if (!body) return [];
   const cum = cumKm(body),
     lines: LngLat[][] = [];
@@ -935,16 +906,16 @@ function tramEdge(s: KanteShownVehicle, key: string) {
   if (cache.size > 150) cache.clear();
   return cache.set(way, lines).get(way)!;
 }
-function platformOfVehicle(s: KanteShownVehicle) {
-  const mode = s.rec.line?.mode,
-    to = ll(s.rec.to);
-  if ((mode !== Mode.TRAM && mode !== Mode.RAIL) || distKm(s.ll, to) > 0.09) return;
+function platformOfVehicle(P: Placed<LiveVehicle>) {
+  const { mode } = P.v.line,
+    to = geographic(P.row.to);
+  if ((mode !== Mode.TRAM && mode !== Mode.RAIL) || distKm(P.at, to) > 0.09) return;
   const key = keyOf(to),
     data = platformDetail.sectors?.[key],
     st3 = mode === Mode.RAIL && data ? stationAt(data[0]) : null;
   const lines =
     mode === Mode.TRAM
-      ? tramEdge(s, key)
+      ? tramEdge(P, key)
       : st3
         ? (st3.m.sectorSpans || [])
             .filter((sp) => platformKey(sp.ref) === platformKey(data![1]))
