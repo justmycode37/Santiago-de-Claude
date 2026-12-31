@@ -50,7 +50,7 @@ impl Question {
             Self::Itinerary(q) => crate::json(q.course()),
             Self::Moved(q) => crate::json(q.moves()),
             Self::Late(q) => crate::json(q.fit()),
-            Self::Aboard(q) => crate::json(q.from_last()),
+            Self::Aboard(q) => crate::json(q.along()),
             Self::Observed(q) => crate::json(q.end()),
             Self::Distinct(q) => crate::json(q.distinct()),
             Self::Turns(q) => crate::json(q.turns()),

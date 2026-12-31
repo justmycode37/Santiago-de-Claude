@@ -151,8 +151,11 @@ fn the_walk_on_from_a_via_waits_for_the_stay_and_a_late_ride() {
     assert_eq!(late["legs"][1]["start"], 300.);
     assert_eq!(late["legs"][2]["start"], 380.);
     assert_eq!(late["changes"][0]["spare"], -10.);
-    assert_eq!(late["changes"][0]["level"], "missed");
-    assert_eq!(late["legs"][1]["missed"], true);
+    assert_eq!(late["changes"][0]["level"], "tight", "they can still leave the via sooner");
+    assert_eq!(late["legs"][1]["missed"], false);
+    let gone = course(410);
+    assert_eq!(gone["changes"][0]["level"], "missed");
+    assert_eq!(gone["legs"][1]["missed"], true);
 }
 
 #[test]

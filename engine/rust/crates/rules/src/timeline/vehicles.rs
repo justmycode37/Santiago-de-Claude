@@ -193,7 +193,7 @@ pub(super) struct Underway {
 }
 impl Aboard {
     /// None: it begins there already, or the trip does not have that part. The plan is good as it is.
-    pub(super) fn from_last(self) -> Option<Underway> {
+    pub(super) fn along(self) -> Option<Underway> {
         if self.trip.from >= self.board {
             return None;
         }
