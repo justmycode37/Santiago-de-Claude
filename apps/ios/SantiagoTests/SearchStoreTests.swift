@@ -29,33 +29,14 @@ final class SearchStoreTests: XCTestCase {
         clock.stop(for: self)
     }
 
-    private func panMap(by longitude: Double = 0.001) {
-        // A simulator fix arriving between scenarios would make the map private.
-        app.location.pretend(nil)
-        let map = app.map
-        var v = MapViewport(center: spot, region: .init(center: spot, latitudinalMeters: 900, longitudinalMeters: 900),
-                            bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
-                            zoom: 15, heading: 0, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852))
-        map.settled(v)
-        XCTAssertFalse(store.context.publicMap)
-        map.gesture(.pan)
-        XCTAssertFalse(store.context.publicMap)
-        v.center.longitude += longitude
-        v.region.center = v.center
-        map.settled(v)
-        XCTAssertTrue(map.wasPanned)
-        XCTAssertTrue(store.context.publicMap)
-    }
-
-    func testProgrammaticMapMoveRevokesPlaceRequests() {
-        panMap()
-        app.journeys.via = JourneyVia(place: JourneyEnd(title: "A", latitude: 46.96, longitude: 7.42), stayS: 600)
-        XCTAssertFalse(store.context.publicMap)
-        app.journeys.via = nil
-        app.map.show(spot)
-        XCTAssertFalse(store.context.publicMap)
-        engine.reverses { _ in XCTFail("private pin sent for lookup"); return nil }
-        XCTAssertNil(store.dropPin(at: spot))
+    private func panMap(by longitude: Double) {
+        let c = CLLocationCoordinate2D(latitude: spot.latitude, longitude: spot.longitude + longitude)
+        app.map.gesture(.pan)
+        app.map.settled(MapViewport(
+            center: c, region: .init(center: c, latitudinalMeters: 900, longitudinalMeters: 900),
+            bounds: GeoBox(west: 7.4, south: 46.9, east: 7.5, north: 47),
+            zoom: 15, heading: 0, pitch: 0, distance: 1500, size: CGSize(width: 393, height: 852)
+        ))
     }
 
     private func place(_ name: String, _ lon: Double) -> SearchResult {
@@ -127,8 +108,8 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.page, .now, "back where it was asked for")
     }
 
-    func testGPSAndHomePinsNeverGoToReverseSearch() async {
-        engine.reverses { _ in XCTFail("private position sent to reverse search"); return nil }
+    func testHereAndHomeKeepTheNameOfAPin() async {
+        engine.reverses { _ in XCTFail("nobody asked what stands there"); return nil }
         let pin = await store.spot(at: spot)
         XCTAssertEqual(pin?.name, SearchStore.pinName)
         store.startAssigning(.home)
@@ -154,27 +135,37 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(s.assigning)
     }
 
-    func testWorkPinNeedsNoNetwork() async {
-        engine.reverses { _ in XCTFail("work pin sent for lookup"); return nil }
+    func testAPinForWorkIsNotNamed() async {
+        engine.reverses { _ in XCTFail("nobody asked what stands there"); return nil }
         store.pickOnMap(.saved(.work))
         store.mapTapped(spot)
         await store.spotTask?.value
         XCTAssertEqual(store.saved.get(.work)?.p.title, SearchStore.pinName)
     }
 
-    func testTripPinsStayLocal() async {
-        engine.reverses { _ in XCTFail("trip pin sent for lookup"); return nil }
+    func testAPinOfTheTripIsNamedByWhatStandsThere() async {
+        engine.reverses { _ in enginePlace("poi:1", "Grosse Schanze", lon: 7.4386) { $0.distM = 1 } }
+        let app = app
+        func name(_ end: TripEnd) -> String? {
+            switch end {
+            case .from: app.from?.name
+            case .to: app.to?.name
+            case .via: app.journeys.via?.place.title
+            }
+        }
         for end in [TripEnd.from, .to, .via(0)] {
             (app.from, app.to) = (nil, nil)
             store.pickOnMap(.trip(end))
             store.mapTapped(spot)
             await store.spotTask?.value
-            switch end {
-            case .from: XCTAssertEqual(app.from?.name, SearchStore.pinName)
-            case .to: XCTAssertEqual(app.to?.name, SearchStore.pinName)
-            case .via: XCTAssertEqual(app.journeys.via?.place.title, SearchStore.pinName)
-            }
+            await eventually { name(end) == "Grosse Schanze" }
+            XCTAssertEqual(name(end), "Grosse Schanze")
         }
+        XCTAssertTrue(store.movePin(.via(0), to: .init(latitude: 46.955, longitude: 7.43)))
+        await eventually {
+            app.journeys.via.map { abs($0.place.longitude - 7.43) < 1e-6 } == true && name(.via(0)) == "Grosse Schanze"
+        }
+        XCTAssertEqual(name(.via(0)), "Grosse Schanze", "also where it is moved to")
     }
 
     // MARK: A place of the trip by a tap on the map
@@ -211,10 +202,9 @@ final class SearchStoreTests: XCTestCase {
         let world = LocalEngineTests.World()
         let answer = Fx.chosen(.with { $0.journeys = [Fx.direct("pin", dep: 10)] }, for: .with { $0.choose = .init() })
         let data = try answer.serializedData()
-        world.change { $0.replies["CachedPlan"] = .done(data, isLive: false) }
+        world.change { $0.replies["Plan"] = .done(data, isLive: false) }
         let local = await world.opened()
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil, local: local))
-        engine.reverses { _ in XCTFail("moved trip pin sent for lookup"); return nil }
         trip()
         let before = app.journeys.tripNumber
         XCTAssertTrue(store.movePin(.to, to: spot))
@@ -223,7 +213,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.to?.name, SearchStore.pinName)
         XCTAssertGreaterThan(app.journeys.tripNumber, before, "planned again")
         XCTAssertEqual(app.from?.name, "One")
-        XCTAssertTrue(world.now.asked.contains("CachedPlan"))
+        XCTAssertTrue(world.now.asked.contains("Plan"))
         XCTAssertEqual(app.journeys.phase, .loaded)
         XCTAssertNil(store.moved, "the journeys go there by now")
 
@@ -372,18 +362,15 @@ final class SearchStoreTests: XCTestCase {
 
     // MARK: While Home is set
 
-    func testAStationSelectedAsHomeIsPrivateEvenWhenItWasFoundInSearch() throws {
+    func testAStationSelectedAsHomeStaysAStation() throws {
         let row = KanteSearch.result(.with {
             ($0.id, $0.kind, $0.name, $0.pos) = ("st:Bern", .station, "Bern", Kante_V1_Coord(spot))
         })
-        XCTAssertTrue(JourneyEnd(row.appPlace).isPublicStation)
         store.startAssigning(.home)
         store.pick(row)
         store.pick(saved: try XCTUnwrap(store.saved.get(.home)))
         let home = JourneyEnd(try XCTUnwrap(app.to))
         XCTAssertEqual(home.station, "st:Bern")
-        XCTAssertNil(JourneyEnd(row.appPlace).publicStart(to: home))
-        XCTAssertNil(home.publicStart(to: JourneyEnd(row.appPlace)))
     }
 
     func testOnlyAPlaceOfTheHistoryCanBeHome() {
@@ -431,7 +418,7 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.mapPath, [.journeys])
     }
 
-    /// Pan to a different centre for each case so a cached answer cannot bypass the gate.
+    /// Pan to a different centre for each case so that a kept answer does not come before the gate opens.
     private func startBarSearch(_ bars: SearchCategory, inView: Bool = false, offset: Int = 0) async -> Gate {
         let gate = Gate()
         engine.asked = []
@@ -668,11 +655,9 @@ final class SearchStoreTests: XCTestCase {
     // MARK: A dropped pin
 
     func testAPinStarredBeforeItsNameCameStaysSaved() async {
-        panMap()
         engine.reverses { _ in enginePlace("poi:1", "Grosse Schanze", lon: 7.4386) { $0.distM = 1 } }
         let s = store
         let naming = s.dropPin(at: spot)
-        XCTAssertNotNil(naming)
         guard case .place(let pin) = app.path.last else { return XCTFail("no card") }
         s.toggleStar(pin)
         XCTAssertEqual(s.saved.favs.map(\.label), [SearchStore.pinName])

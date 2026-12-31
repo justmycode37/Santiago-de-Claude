@@ -592,7 +592,6 @@ await testAsync('missing coaches and forecasts never trigger a request to a seco
     });
     const tr = (n: string, occupancy?: Station3DTrain['occupancy']): Station3DTrain => ({
       id: 'trip-' + n,
-      publicTrip: true,
       mode: 'train',
       role: 'board',
       board: end(UB),
@@ -622,19 +621,14 @@ await testAsync('missing coaches and forecasts never trigger a request to a seco
           return create(FormationSchema);
         },
       },
-      train = { ...tr('1083'), operator: 'SBB', trip: 'test-trip', publicTrip: false },
-      local = await loadTrain(train, remote, true),
+      train = { ...tr('1083'), operator: 'SBB', trip: 'test-trip' },
       occupancy = { first: 2, second: null } as const;
-    eq([local.crowd, local.coaches, !!local.retry], [null, null, false]);
-    eq((await loadTrain({ ...train, occupancy }, remote)).crowd, occupancy);
-    eq((await formationFor(train, remote)).formation, null);
-    eq([calls, asked], [[], []]);
     eq((await loadTrain(tr('20900', null), eng)).crowd, null);
     eq((await loadTrain(tr('20900', occupancy), eng)).crowd, occupancy);
-    const missing = await loadTrain({ ...train, publicTrip: true }, remote);
+    const missing = await loadTrain(train, remote);
     eq([missing.crowd, missing.coaches, missing.missing], [null, null, 'none']);
     const failed = await loadTrain(
-      { ...train, publicTrip: true },
+      train,
       {
         base: remote.base,
         formation: async () => {
@@ -666,9 +660,9 @@ await testAsync('the train you get off stands in its published order, or as a ty
     ],
   });
   let calls = 0;
-  const load = (number: string, formation: Formation | null, publicTrip = true) => {
+  const load = (number: string, formation: Formation | null) => {
     const end = { uic: UB, ref: '7', sectors: 'A-C' } as RideEnd;
-    const train = { id: number, trip: number, number, publicTrip, role: 'alight', mode: 'train', through: true };
+    const train = { id: number, trip: number, number, role: 'alight', mode: 'train', through: true };
     const at = {
       operator: 'SBB',
       category: 'IC',
@@ -698,11 +692,7 @@ await testAsync('the train you get off stands in its published order, or as a ty
     [1, 2, 2],
   );
   eq(calls, 1);
-  for (const typical of [
-    await load('9102', create(FormationSchema)),
-    await load('9103', null),
-    await load('9101', turning, false),
-  ]) {
+  for (const typical of [await load('9102', create(FormationSchema)), await load('9103', null)]) {
     eq(typical.coaches, null);
     const cars = drawn(typical);
     assert(cars.length >= 2 && cars.every((c) => c === null));
@@ -879,7 +869,6 @@ await testAsync(
     });
     const ride = (role: 'board' | 'alight', fromEnt: string, toEnt: string, id = 'ride1'): Station3DTrain => ({
       id,
-      publicTrip: true,
       mode: 'train',
       role,
       through: true,

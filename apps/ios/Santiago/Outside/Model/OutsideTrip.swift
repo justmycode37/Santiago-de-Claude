@@ -82,7 +82,7 @@ nonisolated enum OutsideBoard {
 
     static func load(_ stop: OutsideStop, client: KanteClient) async -> Result<[OutsideDeparture], Error> {
         await load(stop) { station in
-            try await client.nearbyDepartures(.with { $0.station = station; $0.limit = 200 })
+            try await client.departuresNow(.with { $0.station = station; $0.limit = 200 })
         }
     }
 

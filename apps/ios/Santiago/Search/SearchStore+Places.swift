@@ -250,11 +250,16 @@ extension SearchStore {
     func dropPin(at c: CLLocationCoordinate2D) -> Task<Void, Never>? {
         let at = LatLon(c)
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return nil }
-        let r = Self.pin(at), mayName = context.publicMap
-        openCard(r)
-        guard mayName else { return nil }
+        openCard(Self.pin(at))
+        return namePin(at: c)
+    }
+
+    /// The pin there is called by what stands there, once that is known.
+    @discardableResult
+    func namePin(at c: CLLocationCoordinate2D) -> Task<Void, Never> {
+        let at = LatLon(c), pin = Self.pin(at)
         return Task { [weak self, places] in
-            if let name = try? await places.reverse(at) { self?.rename(r, title: name) }
+            if let name = try? await places.reverse(at) { self?.rename(pin, title: name) }
         }
     }
 

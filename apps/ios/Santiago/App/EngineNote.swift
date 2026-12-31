@@ -63,7 +63,7 @@ struct EngineLine: View {
 private extension EngineStand {
     var symbol: String {
         switch self {
-        case .loading, .opening, .heldBack, .waysComing, .waysHeldBack: "arrow.down.circle"
+        case .loading, .opening, .heldBack: "arrow.down.circle"
         case .noStorage: "internaldrive"
         case .offline: "wifi.exclamationmark"
         default: "exclamationmark.triangle"

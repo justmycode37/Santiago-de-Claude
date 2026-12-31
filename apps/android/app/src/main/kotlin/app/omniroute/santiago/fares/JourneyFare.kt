@@ -89,7 +89,7 @@ import org.json.JSONObject
 //      and nothing at all while it loads or when none is known. Trip history on: a row with the price (live, else
 //      the one saved for the route) that opens a form to confirm the trip into the trip history. A trip is kept only
 //      when the rider presses Confirm trip / Save fares; nothing is saved on Start.
-//      Only a current public plan can trigger a lookup automatically. It sends only
+//      Only a current plan can trigger a lookup automatically. It sends only
 //      the rides' public station UICs, timetabled times and categories (PublicFareLookup): never the trip's ends as
 //      places, the position, walks or anything kept on the device. One lookup per journey's rides, kept for this
 //      process (FareQuotes), at most 10 s, cancelled with the footer. ----
@@ -172,11 +172,10 @@ internal object FareQuotes {
  */
 internal fun fareQuoteEligible(
     extracted: ExtractedJourneyTrip,
-    publicPlan: Boolean,
     current: Boolean,
     held: Boolean,
 ): Boolean {
-    val facts = JSONObject().put("publicPlan", publicPlan).put("current", current).put("held", held)
+    val facts = JSONObject().put("current", current).put("held", held)
     return extracted.sbbUrl != null &&
         extracted.sections.isNotEmpty() &&
         Rules.ask(RuleName.FARES, JSONObject().put("automatic", facts)) == true
@@ -294,7 +293,6 @@ fun JourneyFare(
     from: Place?,
     to: Place?,
     historyEnabled: Boolean,
-    publicPlan: Boolean,
     current: Boolean,
     held: Boolean,
     modifier: Modifier = Modifier,
@@ -304,7 +302,7 @@ fun JourneyFare(
     val store = remember(context) { FareHistoryStore.from(context) }
     val extracted = remember(journey, from, to) { extractJourneyTrip(journey, from, to) } ?: return
     val hasTicket = extracted.sbbUrl != null
-    val eligible = fareQuoteEligible(extracted, publicPlan, current, held || journey.legsList.any { it.ride.onboard })
+    val eligible = fareQuoteEligible(extracted, current, held || journey.legsList.any { it.ride.onboard })
     val sections = extracted.sections
 
     // the quote: null while it is asked for; QuotedFare(null) once there is no price

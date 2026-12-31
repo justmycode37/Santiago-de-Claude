@@ -529,7 +529,7 @@ private fun AreaContent(c: SportsController, area: Area, onDirections: (Endpoint
                 }
             }
             AreaTab.LIFTS -> {
-                if (sport == Sport.SKI && !c.privateArea) item(key = "lift-status") { LiftStatusRow(c) }
+                if (sport == Sport.SKI) item(key = "lift-status") { LiftStatusRow(c) }
                 if (shown.isEmpty()) item(key = "lifts-empty") { Empty(tr("Nothing matches.")) }
                 items(shown, key = { "l$it" }) { i ->
                     val l = area.lifts[i]

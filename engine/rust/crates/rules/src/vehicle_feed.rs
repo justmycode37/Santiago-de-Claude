@@ -1,5 +1,4 @@
-//! Scheduling for one map feed. Hosts attest whether a viewport is public and own the
-//! cancellable I/O. No coordinates, vehicle IDs or clock timestamps cross this boundary.
+//! Scheduling for one map feed. Hosts own the cancellable I/O. No coordinates, vehicle IDs or clock timestamps cross this boundary.
 use serde::{Deserialize, Serialize};
 #[cfg(any(test, feature = "bindings"))]
 use serde_json::json;
@@ -14,7 +13,6 @@ const RETRY: u64 = 2_000;
 pub enum Mode {
     #[default]
     Stop,
-    Cached,
     Poll,
 }
 
@@ -32,7 +30,6 @@ pub enum Question {
 pub struct Select {
     active: bool,
     connected: bool,
-    public_view: bool,
     current: Mode,
 }
 
@@ -69,14 +66,8 @@ pub fn schema() -> Value {
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::Select(Select { active, connected, public_view, current }) => {
-                let mode = if !active || !connected {
-                    Mode::Stop
-                } else if !public_view {
-                    Mode::Cached
-                } else {
-                    Mode::Poll
-                };
+            Self::Select(Select { active, connected, current }) => {
+                let mode = if active && connected { Mode::Poll } else { Mode::Stop };
                 crate::json(Selection { mode, cancel: current != Mode::Stop && current != mode })
             }
             Self::Poll(Poll { failures, ok, empty }) => {
@@ -108,15 +99,9 @@ mod tests {
     }
 
     #[test]
-    fn only_local_snapshots_are_selected() {
-        for (active, connected, public, mode) in [
-            (true, true, true, "poll"),
-            (true, true, false, "cached"),
-            (false, true, true, "stop"),
-            (true, false, true, "stop"),
-        ] {
-            let a = ask(json!({"select":{"active":active,"connected":connected,
-                "publicView":public,"current":"poll"}}));
+    fn snapshots_are_polled_while_the_map_is_active_and_connected() {
+        for (active, connected, mode) in [(true, true, "poll"), (false, true, "stop"), (true, false, "stop")] {
+            let a = ask(json!({"select":{"active":active,"connected":connected,"current":"poll"}}));
             assert_eq!(a, json!({"mode":mode,"cancel":mode!="poll"}));
         }
     }

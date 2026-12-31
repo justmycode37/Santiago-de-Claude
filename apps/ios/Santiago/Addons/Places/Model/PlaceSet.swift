@@ -99,14 +99,12 @@ nonisolated struct PlaceSet: Sendable {
     }
 
     /// A tile, from this device or else from the net.
-    /// - Parameter onlyKept: never from the net
-    @concurrent func tile(_ key: String, of index: PlaceIndex, onlyKept: Bool = false,
+    @concurrent func tile(_ key: String, of index: PlaceIndex,
                           sparing: Bool = false) async -> (places: [MapPlace]?, outcome: Outcome)
     {
         guard let file = file(key, of: index) else { return (nil, .failed) }
         if let data = try? Data(contentsOf: file), let places = try? PlaceParsing
             .places(tile: key, data: data, index: index) { return (places, .whole) }
-        if onlyKept { return (nil, .failed) }
         var request = URLRequest(url: base.appendingPathComponent(file.lastPathComponent))
         request.timeoutInterval = 30
         request.cachePolicy = .reloadRevalidatingCacheData // (a tile keeps its name from build to build)

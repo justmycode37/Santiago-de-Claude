@@ -298,8 +298,6 @@ nonisolated struct Journey: Identifiable, Sendable {
     var api: Kante_V1_Journey
     /// It as it was planned, for asking what it says now (`asked`): also where they have taken another vehicle since.
     var held: Kante_V1_HeldJourney
-    /// Only a newly planned station journey carries this provenance. Rides and IDs can match a saved or onboard journey.
-    var fromPublicPlan = false
     /// What the engine said of it last, where `api.said` goes by the place of the vehicle they are in (`RideLive.engine`).
     var engineSaid: Kante_V1_JourneySaid?
     /// Its legs as the trip is shown, in order.

@@ -8,6 +8,7 @@ import {
   Hills,
   QuayPrecision,
   WalkKind,
+  coord,
   ll,
   lls,
   pathOf,
@@ -27,7 +28,6 @@ import {
 } from './kante-api.ts';
 import { loadRules, rulesNow } from './rules.ts';
 import { planDecision, PlanFlow, journeyRules as timelineRules } from './plan-flow.ts';
-import { linkStart, routeCoord } from './public-points.ts';
 import { rideName } from './ride-name.ts';
 import { hear, unsay } from './said.ts';
 import { SETTINGS } from './settings.ts';
@@ -90,7 +90,7 @@ export interface JourneyOptions {
   realtime?: boolean;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
   via?: JourneyVia | null;
-  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose; publicTrip?: boolean };
+  request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose };
 }
 export interface JourneyEdge {
   ref: string;
@@ -394,12 +394,12 @@ type TimeQuery = KanteTimeQuery & {
 };
 type ViaAsk = JourneyVia | null | undefined;
 const placeRef = (p: { lngLat: LngLat; kanteId?: string }): KanteAsk<typeof PlaceRefSchema> => ({
-  pos: routeCoord(p.lngLat),
+  pos: coord(p.lngLat),
   ...(p.kanteId?.startsWith('st:') ? { id: p.kanteId } : {}),
 });
 import type { Projected as Point } from './plan-wire.ts';
 const project = (ref: Point, ll: LngLat): KanteAsk<typeof PlaceRefSchema> => ({
-  ...(ref.positioned && { pos: routeCoord(ll) }),
+  ...(ref.positioned && { pos: coord(ll) }),
   ...(ref.id && { id: ref.id }),
 });
 const preferences = (c: Choose = {}) => ({
@@ -449,7 +449,7 @@ export function viaRefusal(e: unknown) {
   }
 }
 export function request(
-  from: LngLat | string | null | undefined,
+  from: LngLat | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
   routing?: RoutingOptions,
@@ -464,12 +464,10 @@ export function request(
     if (!Number.isFinite(t)) return null;
     seconds = Math.floor(t / 1000);
   }
-  const stops = viasOf(via),
-    linked = typeof from === 'string';
+  const stops = viasOf(via);
   const prepared = planDecision({
     prepare: {
-      from: { id: linked ? from : undefined, positioned: !linked },
-      linked,
+      from: { positioned: true },
       to: { id: dest.kanteId, positioned: true },
       via: stops.map((v) => ({ id: v.kanteId, positioned: true, stayS: v.stayS })),
       time: seconds,
@@ -477,9 +475,8 @@ export function request(
     },
   });
   if (!prepared) return null;
-  const start = prepared.from!;
   const body: PlanBody = {
-    start: { case: 'from', value: linked ? linkStart(start.id!) : project(start, from) },
+    start: { case: 'from', value: project(prepared.from!, from) },
     to: project(prepared.to, dest.lngLat),
     options: routing || options(),
   };
@@ -488,31 +485,15 @@ export function request(
   if (prepared.arriveBy) body.arriveBy = true;
   return body;
 }
-type PlanPermission = { publicTrip?: boolean };
-const flows = new WeakMap<PlanPermission, PlanFlow>();
-export async function ask(
-  body: PlanAsk,
-  permission: PlanPermission = {},
-  deny?: () => void,
-  current?: () => boolean,
-  signal?: AbortSignal,
-): Promise<PlanResponse | null> {
+const flows = new WeakMap<JourneyOptions['request'], PlanFlow>();
+export async function ask(body: PlanAsk, current?: () => boolean, signal?: AbortSignal): Promise<PlanResponse | null> {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   if (!rulesNow()) await loadRules();
   let query = body;
   while (!current || current()) {
     let res;
     try {
-      res = await KANTE.plan(
-        query,
-        permission.publicTrip,
-        () => {
-          if (current && !current()) return;
-          permission.publicTrip = false;
-          deny?.();
-        },
-        signal,
-      );
+      res = await KANTE.plan(query, signal);
     } catch (e) {
       switch (refusal(e, query.via?.length)) {
         case 'omitVia': {
@@ -552,12 +533,11 @@ const cursors = (r?: { earlier?: string | null; later?: string | null } | null) 
   later: r?.later,
 });
 async function plans(
-  from: LngLat | string | null | undefined,
+  from: LngLat | null | undefined,
   dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined,
   query?: TimeQuery | null,
   want?: { rides: string },
   via?: ViaAsk,
-  publicTrip = false,
   flow = new PlanFlow(),
   retry = false,
 ): Promise<JourneyOptions | null> {
@@ -583,7 +563,7 @@ async function plans(
     undefined,
     !!query?.preferences,
   );
-  return (await execute(flow, flow.begin(publicTrip, retry), { body, choose, publicTrip }, via))?.options ?? null;
+  return (await execute(flow, flow.begin(retry), { body, choose }, via))?.options ?? null;
 }
 
 type Page = { old: JourneyOptions; cursor: string; selection?: () => Journey | null };
@@ -597,13 +577,10 @@ async function execute(
   requireLive = false,
 ): Promise<Published | null> {
   const { body, choose } = request;
-  request.publicTrip = ticket.remote;
   try {
     const dispatch = page ? choosing(choose ?? {}, page.cursor, true) : choose;
     const res = await ask(
       { ...body, choose: dispatch, ...(page && { page: page.cursor }) },
-      request,
-      () => flow.revoke(ticket),
       () => flow.current(ticket),
       ticket.signal,
     );
@@ -642,7 +619,6 @@ async function execute(
     };
     let rows = complete(!!page?.selection);
     if (rows === 'coverage') rows = complete(false, await KANTE.ready().catch(() => null));
-    request.publicTrip &&= flow.publicTrip;
     if (!rows || rows === 'coverage') return null;
     const all = [...previous, ...incoming, selected],
       { sources } = rows,
@@ -661,7 +637,6 @@ async function execute(
     return { options: result, selected: of(sources.kept), boundary: rows.boundary };
   } catch (error) {
     if (!flow.finish(ticket)) return null;
-    request.publicTrip &&= flow.publicTrip;
     throw error;
   }
 }
@@ -669,7 +644,7 @@ function flowFor(request: JourneyOptions['request']) {
   let flow = flows.get(request);
   if (!flow) {
     flow = new PlanFlow();
-    flow.restore(request, false);
+    flow.restore(request);
     flows.set(request, flow);
   }
   return flow;
@@ -678,13 +653,7 @@ async function again(o: JourneyOptions, conn: Journey) {
   const r = o.request,
     flow = flowFor(r);
   const choose = choosing({ ...r.choose, wanted: { rides: ridesOf(conn) } }, undefined, true);
-  try {
-    return (
-      (await execute(flow, flow.begin(!!r.publicTrip, true), { ...r, choose }, o.via, undefined, true))?.options ?? null
-    );
-  } finally {
-    r.publicTrip &&= flow.publicTrip;
-  }
+  return (await execute(flow, flow.begin(true), { ...r, choose }, o.via, undefined, true))?.options ?? null;
 }
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later', selection?: () => Journey | null) {
   const r = o?.request;
@@ -693,7 +662,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   if (!page) return false;
   const { cursor } = page;
   const flow = flowFor(r),
-    ticket = flow.page(dir, !!r.publicTrip);
+    ticket = flow.page(dir);
   if (!ticket) return false;
   const result = await execute(flow, ticket, r, o.via, { old: o, cursor, selection });
   return result ? { selected: result.selected, boundary: result.boundary } : false;
@@ -764,7 +733,9 @@ async function onboard(
   if (!base) return null;
   const next = nextSeq == null ? null : (trip.calls || []).find((c) => c.seq === nextSeq),
     nextArr = next ? (next.arr ?? next.dep ?? null) : null,
-    { nextSeq: nextCall } = planDecision({ prepare: { onboard: true, nextSeq, nextAt: nextArr, now: nowS } })!;
+    { nextSeq: nextCall } = planDecision({
+      prepare: { onboard: true, to: { id: dest.kanteId, positioned: true }, nextSeq, nextAt: nextArr, now: nowS },
+    })!;
   const body: PlanBody = {
     to: base.to,
     options: base.options,

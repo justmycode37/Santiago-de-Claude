@@ -90,9 +90,9 @@ class RestoredProcessTest {
     }
 
     @Test
-    fun aNearbyBoardAndItsTripsStayLocalAfterRestart() {
-        val board = Panel.Board(bern, localOnly = true)
-        val trip = Panel.TripInfo(kante.v1.TripRequest.getDefaultInstance(), localOnly = true)
+    fun aBoardAndItsTripsAreThereAfterRestart() {
+        val board = Panel.Board(bern, "7")
+        val trip = Panel.TripInfo(kante.v1.TripRequest.newBuilder().setId("t").build(), "q")
         for (page in listOf(board, trip)) assertEquals(page, page.savePage()?.restorePage())
     }
 

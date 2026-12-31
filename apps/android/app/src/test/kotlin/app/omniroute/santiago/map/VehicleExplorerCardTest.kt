@@ -8,7 +8,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -27,10 +26,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
@@ -218,7 +217,7 @@ class VehicleExplorerCardTest {
     fun destinationSearchFiltersBeforeRequestingAndReturnsTheSelectedFleet() {
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val boxes = java.util.concurrent.CopyOnWriteArrayList<kante.v1.BBox>()
-        val engine = CachedPlanSession(LocalEngine.Answer.None)
+        val engine = PlanSession(LocalEngine.Answer.None)
         engine.vehicles = { request ->
             boxes.add(request.bbox)
             LocalEngine.Answer.Done(live.toByteArray(), true)
@@ -641,7 +640,6 @@ class VehicleExplorerCardTest {
             throw IOException("offline")
         }
         val currentLive = mutableStateOf<VehiclesResponse?>(live)
-        val localOnly = mutableStateOf(true)
         state.inspect(leaving, now)
 
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -657,7 +655,6 @@ class VehicleExplorerCardTest {
                         userLocation = bern,
                         onTrip = { trip, date -> opened = VehicleKey(trip, date) },
                         onBoard = { board = it },
-                        localOnly = localOnly.value,
                     )
                 }
             }
@@ -670,21 +667,6 @@ class VehicleExplorerCardTest {
             }
         }
 
-        // An empty local cache cannot trigger a public lookup, even on retry.
-        waitForRetryBanner()
-        assertEquals(0, calls.get())
-        ui.onNodeWithTag("vehicle-retry").performClick()
-        ui.waitForIdle()
-        assertEquals(0, calls.get())
-        ui.runOnIdle {
-            localOnly.value = false
-            // Tests that ran before in this process can leave Compose without its own notification.
-            Snapshot.sendApplyNotifications()
-        }
-        ui.waitUntil(10_000L) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            calls.get() > 0
-        }
         // Healthy live tracking + failed getTrip: never says "Live updates unavailable"
         waitForRetryBanner()
         ui.onNodeWithText("Estimated position").assertIsDisplayed()

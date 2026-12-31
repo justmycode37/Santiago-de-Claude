@@ -51,13 +51,7 @@ nonisolated final class EngineClock: @unchecked Sendable {
     }
 }
 
-/// Both modes ask the local engine. Only a public viewport may load additional data.
 nonisolated extension FeedWire {
-    static func select(publicView: Bool, current: Mode) -> Selection {
-        select(.init(active: true, connected: true, current: current, publicView: publicView))
-            ?? Selection(cancel: current != .cached, mode: .cached)
-    }
-
     static func polled(failures: UInt32, ok: Bool, empty: Bool) -> Delay {
         poll(.init(empty: empty, failures: failures, ok: ok))
             ?? Delay(failures: 0, waitMs: StartupPolicy.vehiclePollMs)

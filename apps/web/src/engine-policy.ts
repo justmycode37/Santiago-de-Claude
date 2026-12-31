@@ -8,15 +8,3 @@ export const LOCAL_PLAN_MS = 60_000;
 export const LOCAL_RETRY_MS = 3_000;
 export const WAIT_FILES_MS = 8_000;
 export const WAIT_TRIP_FILES_MS = 55_000;
-export const cachedMethod = new Map<string, string>([
-  ['Plan', 'CachedPlan'],
-  ['PlanWalk', 'CachedWalk'],
-  ['Vehicles', 'CachedVehicles'],
-  ['Refresh', 'CachedRefresh'],
-  ['Due', 'CachedDue'],
-  ['Match', 'CachedMatch'],
-  ['GetTrip', 'CachedGetTrip'],
-  ['Departures', 'CachedDepartures'],
-  ['Identify', 'CachedIdentify'],
-  ['Reverse', 'CachedReverse'],
-]);

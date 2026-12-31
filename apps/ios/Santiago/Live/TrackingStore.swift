@@ -232,9 +232,7 @@ final class TrackingStore {
 
     /// Starts following a journey (the one followed already goes on as it was).
     func start(journeyID id: String) {
-        guard !follows(id), let j = app.journeys.journey(id: id), var t = app.journeys.timelines[j.id] else { return }
-        // Keep the permission of this result when the page changes. IDs alone can also name a private timeline.
-        if resumed?.id == id || !j.fromPublicPlan || j.held != t.journey.held { t.keepPrivate() }
+        guard !follows(id), let j = app.journeys.journey(id: id), let t = app.journeys.timelines[j.id] else { return }
         stop()
         session += 1
         clockJumped = clock.jumped
@@ -384,7 +382,7 @@ final class TrackingStore {
         guard var t = await Self.timeline(of: k) else { return nil }
         let at = now
         if let q = t.question(now: at, isFollowed: true) {
-            t.take(try? await engine.cachedRefresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
+            t.take(try? await engine.refresh([q.journey]), to: q, at: Date(timeIntervalSince1970: at))
         }
         guard t.end > now else { return nil }
         var k = k
@@ -787,7 +785,7 @@ final class TrackingStore {
         guard let f = follower, !tasks.isRunning("trips") else { return }
         let started = EngineClock.instant, at = now
         network.asked(at: started)
-        let refresh = engine.cachedRefresh
+        let refresh = engine.refresh
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         guard let q = f.trip.question(now: at, isFollowed: true) else {
             askedAt = at
@@ -1106,7 +1104,6 @@ final class TrackingStore {
 
     /// The walk from where they are, off the way.
     private func walk(_ ask: WalkAsk) {
-        follower?.trip.keepPrivate()
         let engine = engine
         run("walk", isLater: true) { [weak self] isMine in
             var walk: Kante_V1_Walk?, refused = false
@@ -1182,7 +1179,7 @@ final class TrackingStore {
 
     private func look(_ l: RideWatch.Look, _ isMine: () -> Bool) async {
         let engine = engine
-        guard let around = try? await app.kante.cachedVehicles(.with { $0.bbox = OnboardModel.box(
+        guard let around = try? await app.kante.vehicles(.with { $0.bbox = OnboardModel.box(
             around: l.center,
             half: l.half
         ).proto }), isMine() else {
@@ -1193,7 +1190,7 @@ final class TrackingStore {
         near = near.filter { at - $0.value.at <= 60 }
         let keys = picks.vehicles.map { (id: $0.tripID, date: $0.serviceDate, key: $0.tripKey) }
             .filter { near[$0.key] == nil }
-        let got = await Self.all(keys) { k in try? await engine.cachedTrip(.with { $0.id = k.id; $0.date = k.date }) }
+        let got = await Self.all(keys) { k in try? await engine.trip(.with { $0.id = k.id; $0.date = k.date }) }
         guard isMine() else { return }
         for (k, t) in got { if let t { near[k.key] = .init(trip: t, at: now) } }
         let trips = picks.vehicles.compactMap { near[$0.tripKey] }
@@ -1225,7 +1222,7 @@ final class TrackingStore {
             guard isMine() else { return }
             var p = refresh
             if let fresh = try? await engine
-                .cachedLiveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
+                .liveTrip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }),
                let self
             { (
                 p.trip,
@@ -1390,7 +1387,7 @@ final class TrackingStore {
         let journeys = app.journeys, asked = Date(timeIntervalSince1970: now)
         var offer: JourneyStore.OnboardOffer?, refusal: String?
         do {
-            let t = try await engine.cachedTrip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
+            let t = try await engine.trip(.with { $0.id = on.leg.tripID; $0.date = on.leg.serviceDate })
             guard isMine() else { return false }
             offer = try await journeys.planOnboard(t, at: asked, lastSeq: on.lastSeq, nextSeq: on.nextSeq, of: next)
         } catch { refusal = JourneyPlanner.viaRefusal(error) }
@@ -1414,8 +1411,7 @@ final class TrackingStore {
     ///   - trip: what is left of the trip; nil: as it was
     ///   - isAhead: it has not begun, and leaves from where it did
     func goOn(_ id: String, for trip: FollowedTrip? = nil, isAhead: Bool = false) {
-        guard let f = follower, var t = app.journeys.timelines[id] else { return }
-        t.keepPrivate()
+        guard let f = follower, let t = app.journeys.timelines[id] else { return }
         if let trip { own = app.journeys.named(trip) }
         feel.goOn(from: f.trip, to: t)
         reminders.run(reminders.rules.dropLeave(of: f.trip))

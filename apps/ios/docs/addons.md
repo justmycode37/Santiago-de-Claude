@@ -35,8 +35,8 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 
 The whole set (`PlaceSet`, some 450 files, 7.3 MB) is loaded once for each build of the data, always all of it in the order of the index, four files at
 a time: while the app is in front, after the engine has what it asks for, not in Low Data Mode. It stays in `Caches/map-places`; what is there is not
-asked for again, so an interrupted load goes on, and the build before stays in use until the new one is whole. With a position or a trip the map and the
-search only read what is kept; a map moved by hand without either also loads the tiles in view at once.
+asked for again, so an interrupted load goes on, and the build before stays in use until the new one is whole. The tiles
+in view and those around a search are loaded at once.
 
 ## Fare optimizer
 

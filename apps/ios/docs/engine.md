@@ -25,12 +25,12 @@ This builds `KanteEngine/KanteEngine.xcframework` using [Rust](https://rustup.rs
 
 Only `GetMeta` and `GetFormation` can make a network RPC. Cold starts, timeouts, missing files, unavailable rules
 and local errors never redirect a query to another service. The client may download timetable files, live data
-and selected index or map files. The requested files may reveal a search prefix or an area of interest.
+and selected index or map files. The requested files may reveal a search prefix, an area of interest or the areas a trip goes through.
 
-A station-only plan may request extra files when the shared privacy rules approve the selection.
-Personal plans and walks use cached files. Held rides, reminders and tracking all use `CachedRefresh`.
+Every plan loads the files it needs. Held rides, reminders and tracking all use `Refresh`, which works on a locked
+phone too: it then reads only the files that are kept (`diskOnly`).
 Only a response with live data can update a known delay. A new journey or board may show timetable times alone.
-The vehicle layer polls local snapshots. With a personal view or missing rules it uses only cached data.
+The vehicle layer polls local snapshots.
 
 ## Not ready yet, or not to be had
 
@@ -40,10 +40,8 @@ The vehicle layer polls local snapshots. With a personal view or missing rules i
   initial timetable, with up to three retries for release data. Now, the last way home and Explore ask again when it opens.
 - **Not to be had**: each cause has its words and, where one can do something, a button (`EngineWords`): Low Data Mode, too little storage, closed
   for want of memory, left alone after it ended the app, a form of the files this version does not know, and one for the rest.
-- **Where the stairs are** (`EngineWatch.ways`: `waysComing`, `waysHeldBack`, `waysFailed`) comes after the timetable. A plan with few stairs or none that has
-  no answer for want of it (`KANTE_NOT_NOW`, code 2 and 3) says so, and is planned again once it is there (`KANTE_PATHS`, `plansAgain`); so are the cards on Now
-  and the last way home. A file of a release that came but cannot be written is told as status 507, with what is in it.
-- `KANTE_NOT_NOW` with code 1 is "not yet" as well (`KanteError.Reason.notYet`), with code 0 there will be no answer (`private`).
+- `KANTE_NOT_NOW` with code 1 is "not yet" as well (`KanteError.Reason.notYet`), with code 0 there will be no answer (`missing`).
+- A file of a release that came but cannot be written is told as status 507, with what is in it.
 - **An estimated walk** (`Walk.approximate`): "walk estimated" in the list and on the step, only direction and distance instead of turns, and the note
   that it was not checked for stairs where few or none are wanted. It is looked for again as the journey opens and every five minutes. A change's
   time is the timetable's, so nothing is said of it.
@@ -60,8 +58,8 @@ The vehicle layer polls local snapshots. With a personal view or missing rules i
   The limit is 150,000 on a 4 GB phone and 75,000 on a 3 GB phone. iOS must report at least 450 MB of
   available memory when it provides a reading. Storage and repeated low-memory shutdowns can still block startup.
 - When the app ended twice within a week with the engine open on the screen, it stays off for the rest of the week, or until the next build (`EngineEnds`).
-- The timetable is loaded once for each release (14 MB; where the stairs are, two more files of 2 MB each), a new trip takes 3 to 4 MB of map. In Low Data Mode only the small files are
-  loaded (which release there is, the delays of now); the timetable after a tap on "Load 18 MB", with where the stairs are; these alone after "Load 4 MB". A load that breaks off starts from the beginning.
+- The timetable is loaded once for each release (14 MB), a new trip takes 3 to 4 MB of map, and the first one with few stairs or none two more files of 2 MB each. In Low Data Mode the timetable
+  waits for a tap on "Load 14 MB"; what a question needs is loaded all the same. A load that breaks off starts from the beginning.
 - It gets ready for a trip from where you are (not on a ride) and to the first place a search finds.
 
 The whole app on an iPhone 16 Pro Max, measured with the scene `engine-bench` (ten trips across the country, a debug build, 28 December 2026):

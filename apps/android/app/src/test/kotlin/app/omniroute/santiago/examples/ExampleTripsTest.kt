@@ -18,10 +18,10 @@ import app.omniroute.santiago.journeys.JourneyResults
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.sharing.viaOf
@@ -67,7 +67,7 @@ class ExampleTripsTest {
     private lateinit var host: ActivityController<ComponentActivity>
 
     private var reply: LocalEngine.Answer = LocalEngine.Answer.None
-    private val cache = CachedPlanSession { reply }
+    private val cache = PlanSession { reply }
     private val client by lazy { runBlocking { cache.offlineClient(host.get().cacheDir) } }
     private val language = Locale.getDefault()
 
@@ -143,9 +143,7 @@ class ExampleTripsTest {
                 ?: LocalEngine.Answer.Done(x.answers[stored].toByteArray(), false)
         var plan =
             try {
-                runBlocking {
-                    client.planJourneys(asked, prefs.lessOutside, cacheOnly = true)
-                }
+                runBlocking { client.planJourneys(asked, prefs.lessOutside) }
             } catch (e: KanteException) {
                 if (x.refused?.getInt("code") != e.code || e.message != x.refused.getString("message")) throw e
                 return mapOf("trips" to "none")
@@ -265,7 +263,6 @@ class ExampleTripsTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             !model.loading
         }
-        assertTrue("An exact pin left the device", "Plan" !in cache.remoteCalls)
         return cache.queries.single()
     }
 

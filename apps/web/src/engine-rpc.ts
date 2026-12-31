@@ -1,5 +1,5 @@
 import { startupSessions } from './startup-policy.ts';
-import { cachedMethod, LOCAL_PLAN_MS, LOCAL_QUERY_MS, OPENING_MS, REOPEN_PLAN_MS } from './engine-policy.ts';
+import { LOCAL_PLAN_MS, LOCAL_QUERY_MS, OPENING_MS, REOPEN_PLAN_MS } from './engine-policy.ts';
 import { create, fromBinary, toBinary, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   Code,
@@ -12,17 +12,9 @@ import {
 } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { Engine, LocalEngine, MetaSchema, PlanRequestSchema } from './gen/kante/v1/engine_pb.js';
-import { NO_PATHS } from './kante-api.ts';
 type SessionClient = Client<typeof LocalEngine>;
 export interface EngineRpc {
   client: Client<typeof Engine> & SessionClient;
-  /** Personal inputs may read files on disk but may never request missing shards. */
-  cached: Pick<
-    SessionClient,
-    'plan' | 'planWalk' | 'vehicles' | 'due' | 'reverse' | 'refresh' | 'identify' | 'getTrip' | 'departures'
-  > & {
-    liveTrip: SessionClient['getTrip'];
-  };
   liveTrip: SessionClient['getTrip'];
   errorOf: (e: unknown) => RpcFailure;
   local: LocalSide | null;
@@ -69,10 +61,8 @@ export type EngineSaid =
       done?: Uint8Array;
       code?: string;
       message?: string;
-      /** Not ready yet: what everybody loads is still to come. */
+      /** Not ready yet: the timetable is still to come. */
       later?: boolean;
-      /** All that is missing are the footpaths for few stairs and none. (With `later` they are on their way.) */
-      noPaths?: boolean;
       live: boolean;
     };
 export interface WorkerLike {
@@ -81,10 +71,9 @@ export interface WorkerLike {
   onerror: ((e: never) => void) | null;
 }
 
-function cachedBytes(reply: EngineSaid & { type: 'answer' }, signal: AbortSignal | undefined, liveOnly: boolean) {
+function bytesOf(reply: EngineSaid & { type: 'answer' }, signal: AbortSignal | undefined, liveOnly: boolean) {
   if (signal?.aborted) throw new ConnectError('stopped', Code.Canceled);
-  if (reply.later) throw notReady(reply.noPaths);
-  if (reply.noPaths) throw new ConnectError(NO_PATHS, Code.Unavailable);
+  if (reply.later) throw notReady();
   if (reply.code) throw new ConnectError(reply.message ?? '', Code[reply.code as keyof typeof Code]);
   if (!reply.done || (!reply.live && liveOnly)) throw new ConnectError('No local answer', Code.Unavailable);
   return reply.done;
@@ -102,45 +91,40 @@ export const engineRpc = (
   // pass through that transport, even while opening, after a crash or without rules.
   const remote = createClient(Engine, createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }));
   const local = worker ? session(baseUrl, worker, wasm, onAlone, onReady) : null;
-  const clientFor = (privateOnly: boolean) =>
-    createClient(LocalEngine, {
-      stream() {
-        throw new ConnectError('Unsupported operation', Code.Unimplemented);
-      },
-      async unary(method, signal, timeoutMs, _header, input, context) {
-        const name = privateOnly ? cachedMethod.get(method.name) : method.name;
-        if (!name || !local) throw new ConnectError('Local engine unavailable', Code.Unavailable);
-        const bytes = toBinary(method.input, create(method.input, input));
-        const reply = await local.ask(
-          name,
-          bytes,
-          signal,
-          timeoutMs ?? (method.name === 'Plan' ? LOCAL_PLAN_MS : LOCAL_QUERY_MS),
-        );
-        const message = fromBinary(
-          method.output,
-          cachedBytes(reply, signal, !!startupSessions.get(method.name)?.live || !!context?.get(LIVE_ONLY)),
-        );
-        if (method.name !== 'Search') local.live(reply.live);
-        return {
-          stream: false,
-          service: method.parent,
-          method,
-          header: new Headers(),
-          trailer: new Headers(),
-          message,
-        };
-      },
-    });
-  const queries = clientFor(false),
-    cached = clientFor(true);
+  const queries = createClient(LocalEngine, {
+    stream() {
+      throw new ConnectError('Unsupported operation', Code.Unimplemented);
+    },
+    async unary(method, signal, timeoutMs, _header, input, context) {
+      if (!local) throw new ConnectError('Local engine unavailable', Code.Unavailable);
+      const bytes = toBinary(method.input, create(method.input, input));
+      const reply = await local.ask(
+        method.name,
+        bytes,
+        signal,
+        timeoutMs ?? (method.name === 'Plan' ? LOCAL_PLAN_MS : LOCAL_QUERY_MS),
+      );
+      const message = fromBinary(
+        method.output,
+        bytesOf(reply, signal, !!startupSessions.get(method.name)?.live || !!context?.get(LIVE_ONLY)),
+      );
+      if (method.name !== 'Search') local.live(reply.live);
+      return {
+        stream: false,
+        service: method.parent,
+        method,
+        header: new Headers(),
+        trailer: new Headers(),
+        message,
+      };
+    },
+  });
   return {
     client: {
       ...queries,
       ...remote,
       getMeta: (r, o) => (local ? local.metadata(remote, r, o) : remote.getMeta(r, o)),
     },
-    cached: { ...cached, liveTrip: (r, o) => cached.getTrip(r, liveOnly(o)) },
     liveTrip: (r, o) => queries.getTrip(r, liveOnly(o)),
     local,
     errorOf: (e) => {
@@ -151,7 +135,7 @@ export const engineRpc = (
 };
 
 /** A request can be retried once the data finish loading. */
-const notReady = (noPaths = false) => new ConnectError(noPaths ? NO_PATHS : 'not ready yet', Code.Aborted);
+const notReady = () => new ConnectError('not ready yet', Code.Aborted);
 const LATE_META_MS = 3000,
   /** Retry a temporary failure when a new request arrives. */
   RETRY_OPEN_MS = 5000;
@@ -266,7 +250,7 @@ function session(base: string, open: () => WorkerLike | null, wasm: string, onAl
             opening.delete(wake);
             resolve();
           };
-          const timer = setTimeout(wake, method === 'CachedPlan' || method === 'Plan' ? REOPEN_PLAN_MS : OPENING_MS);
+          const timer = setTimeout(wake, method === 'Plan' ? REOPEN_PLAN_MS : OPENING_MS);
           opening.add(wake);
           signal?.addEventListener('abort', wake, { once: true });
         });

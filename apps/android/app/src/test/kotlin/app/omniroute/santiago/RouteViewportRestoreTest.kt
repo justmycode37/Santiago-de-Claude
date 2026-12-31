@@ -12,9 +12,7 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.swissZone
 import app.omniroute.santiago.journeys.testLine
 import app.omniroute.santiago.journeys.trip
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
@@ -118,13 +116,8 @@ class RouteViewportRestoreTest {
             .chosen()
     }
 
-    private val cached = CachedPlanSession { query ->
-        val to = if (query.to.id == basel.id) basel else zurich
-        LocalEngine.Answer.Done(journeyOffer(bern, to).toByteArray(), false)
-    }
-
     private val offlineClient by lazy {
-        localClient(cached) { method, bytes ->
+        localClient { method, bytes ->
             when (val name = method) {
                 "Plan" -> {
                     val parsed = PlanRequest.parseFrom(bytes)
@@ -397,9 +390,7 @@ class RouteViewportRestoreTest {
         started.library.remember(zurich, bern)
         started.startFromHistory(started.library.recents.single())
         awaitPlanDone(started)
-        assertTrue("History must use the cache-only plan", sent.isEmpty())
-        assertTrue("History must never go over HTTP", "Plan" !in cached.remoteCalls)
-        assertEquals(zurich.id, cached.queries.single().to.id)
+        assertEquals(zurich.id, sent.single().to.id)
         started.details(requireNotNull(started.active))
         started.closeResults()
 
@@ -757,8 +748,7 @@ class RouteViewportRestoreTest {
             Thread.sleep(10)
         }
         awaitPlanDone()
-        assertEquals(listOf(zurich.id), sent.map { it.to.id })
-        assertEquals(basel.id, cached.queries.single().to.id)
+        assertEquals(listOf(zurich.id, basel.id), sent.map { it.to.id })
         val route2Fit = requireNotNull(model.camera)
         assertTrue(route2Fit.fit)
         assertEquals("the fit is the very next move", route1FitId + 1, route2Fit.id)

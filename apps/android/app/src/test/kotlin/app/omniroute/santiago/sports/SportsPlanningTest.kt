@@ -24,7 +24,7 @@ class SportsPlanningTest {
         throw IOException("No local route")
     }
 
-    private val station = Place.newBuilder().setName("Private alias").setId("st:1").setPos(coord(47.1, 8.2)).build()
+    private val station = Place.newBuilder().setName("Alias").setId("st:1").setPos(coord(47.1, 8.2)).build()
     private val draft = SkiDayDraft(LocalDate.now().plusDays(2), LocalTime.NOON, station)
     private val area =
         parseArea(
@@ -46,27 +46,22 @@ class SportsPlanningTest {
     }
 
     @Test
-    fun inheritedStationAndGpsStayLocalEvenOnRetryButChoosingTheSameStationCanAsk() = runBlocking {
-        val client = publicClient()
+    fun aDayIsPlannedFromAStationOrAPosition() = runBlocking {
+        val client = client(PlanSession(LocalEngine.Answer.None))
         assertTrue(compare(client, draft).partial)
         assertTrue(compare(client, draft.copy(soonest = true)).partial)
         assertTrue(compare(client, draft.copy(from = station.toBuilder().clearId().build())).partial)
-        assertTrue(compare(client, draft.startAtStation(station, privateArea = true)).partial)
-        assertTrue(sent.isEmpty())
-        compare(client, draft.startAtStation(station, privateArea = false))
-        assertEquals(station.id, sent.single().from.id)
-        assertTrue(sent.single().from.exact)
-        assertFalse(sent.single().from.hasPos())
-        assertFalse(sent.single().from.hasName())
+        assertTrue(compare(client, draft.startAt(station)).partial)
+        assertEquals(List(4) { PlaceRef.newBuilder().setPos(station.pos).build() }, sent.map { it.from })
     }
 
     @Test
-    fun privateSelectionAndReturnPagesKeepTheOriginalPolicyAndChoice() = runBlocking {
+    fun theWayHomeKeepsItsPagesAndTheChoiceSoFar() = runBlocking {
         val ride = Journey.newBuilder().setId("train").addLegs(kante.v1.Leg.newBuilder().setRide(RideLeg.newBuilder()))
         val choice = Choice.newBuilder().addOffers(Offer.newBuilder().setId("train")).build()
         val plan = PlanResponse.newBuilder().addJourneys(ride).setEarlier("prev").setChoice(choice).build()
-        val engine = CachedPlanSession(LocalEngine.Answer.Done(plan.toByteArray(), false))
-        val client = client(engine)
+        val engine = PlanSession(LocalEngine.Answer.Done(plan.toByteArray(), false))
+        val client = engine.offlineClient(folder.root)
         val outbound = compare(client, draft).plans.getValue(0)
         val trip = outbound.open(outbound.trips.single())
         assertTrue(trip.journey.hasHeld())
@@ -81,7 +76,7 @@ class SportsPlanningTest {
             else if (page++ == 0) """{"is":{"earlier":true}}""" else """{"is":{"index":0}}"""
         }
         val home = skiHome(null, host, draft.day, selected).last!!
-        assertFalse(home.publicTrip)
+        assertEquals(station, home.to)
         val requests = engine.queries
         assertEquals(3, requests.size)
         assertEquals(station.pos, requests.first().from.pos)
@@ -89,30 +84,25 @@ class SportsPlanningTest {
         assertEquals("prev", requests.last().page)
         assertEquals(choice, requests.last().choose.shown)
         assertTrue(requests.all { it.choose.lessOutside })
-        assertTrue(sent.isEmpty())
+        assertTrue(engine.remoteCalls.isEmpty())
     }
 
     @Test
-    fun replacingThePrivateOriginWithAValleyDoesNotAllowFallback() = runBlocking {
-        val engine = CachedPlanSession(LocalEngine.Answer.None)
-        val client = client(engine)
+    fun anAlternativeIsPlannedFromTheOtherPlaceWithoutRetries() = runBlocking {
+        val client = client(PlanSession(LocalEngine.Answer.None))
         val start = station.asOriginRef()
         val valley = PlaceRef.newBuilder().setPos(coord(46.5, 7.6)).build()
         val top = PlaceRef.newBuilder().setPos(coord(46.6, 7.7)).build()
         val request = PlanRequest.newBuilder().setFrom(start).setTo(top).build()
         for (origin in listOf(valley, start)) {
-            val result = runCatching { client.sportsAlternative(request, false, origin, top, 123) }
+            val result = runCatching { client.sportsAlternative(request, origin, top, 123) }
             assertTrue(result.exceptionOrNull() is IOException)
         }
-        assertEquals(listOf(valley, start), engine.queries.map { it.from })
-        assertTrue(sent.isEmpty())
-        val public = publicClient()
-        runCatching { public.sportsAlternative(request, true, valley, top, 123) }
-        assertEquals(valley, sent.single().from)
-        assertEquals(123, sent.single().time)
+        assertEquals(listOf(valley, start), sent.map { it.from })
+        assertTrue(sent.all { it.time == 123 })
     }
 
-    private suspend fun client(session: CachedPlanSession): KanteClient =
+    private suspend fun client(session: PlanSession): KanteClient =
         localClient(session) { method, request ->
             check(method == "Plan")
             sent += PlanRequest.parseFrom(request)

@@ -63,21 +63,20 @@ nonisolated enum StartupPolicy {
     static let rideFixS = 10
     static let roughPositionM = 500
     struct Session: Sendable {
-        let name: String
         let live: Bool
         let seconds: Double
     }
     static let sessions: [String: Session] = [
-        "Departures": .init(name: "CachedDepartures", live: false, seconds: 10000.0 / 1000),
-        "Due": .init(name: "CachedDue", live: false, seconds: 10000.0 / 1000),
-        "GetTrip": .init(name: "CachedGetTrip", live: false, seconds: 10000.0 / 1000),
-        "Identify": .init(name: "CachedIdentify", live: false, seconds: 10000.0 / 1000),
-        "Match": .init(name: "CachedMatch", live: false, seconds: 10000.0 / 1000),
-        "Plan": .init(name: "CachedPlan", live: false, seconds: 60000.0 / 1000),
-        "PlanWalk": .init(name: "CachedWalk", live: false, seconds: 10000.0 / 1000),
-        "Refresh": .init(name: "CachedRefresh", live: true, seconds: 10000.0 / 1000),
-        "Reverse": .init(name: "CachedReverse", live: false, seconds: 10000.0 / 1000),
-        "Vehicles": .init(name: "CachedVehicles", live: true, seconds: 10000.0 / 1000),
+        "Departures": .init(live: false, seconds: 10000.0 / 1000),
+        "Due": .init(live: false, seconds: 10000.0 / 1000),
+        "GetTrip": .init(live: false, seconds: 10000.0 / 1000),
+        "Identify": .init(live: false, seconds: 10000.0 / 1000),
+        "Match": .init(live: false, seconds: 10000.0 / 1000),
+        "Plan": .init(live: false, seconds: 60000.0 / 1000),
+        "PlanWalk": .init(live: false, seconds: 10000.0 / 1000),
+        "Refresh": .init(live: true, seconds: 10000.0 / 1000),
+        "Reverse": .init(live: false, seconds: 10000.0 / 1000),
+        "Vehicles": .init(live: true, seconds: 10000.0 / 1000),
     ]
     static let settleM = 30
     static let settleMs = 30000

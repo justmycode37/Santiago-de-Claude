@@ -407,7 +407,6 @@ class MainActivity : ComponentActivity() {
                     effect.from.name,
                     effect.to.name,
                     model.travelOptions?.takeIf { preview == null } ?: model.settings.prefs.options(),
-                    publicRequest = model.publicFollow(effect),
                     startsElsewhere = effect.startsElsewhere(),
                 )
                 preview?.startedAtMs = Follow.state.value?.startedAtMs
@@ -418,7 +417,7 @@ class MainActivity : ComponentActivity() {
                 val current = model.shareRecord() ?: return
                 val active = model.active ?: return
                 if (!effect.matches(current, active) || model.panel != Panel.Details) return
-                model.tell(toggleReminder(Effect.Reminder(current, active, model.publicReminder)))
+                model.tell(toggleReminder(Effect.Reminder(current, active)))
                 model.reminderRevision++
             }
         }

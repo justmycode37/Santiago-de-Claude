@@ -37,10 +37,8 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.chosen
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.sharing.SharedTrip
@@ -374,42 +372,40 @@ internal object PhoneExperienceFixtures {
 
     fun offlineClient(
         planRequests: CopyOnWriteArrayList<PlanRequest> = CopyOnWriteArrayList(),
-        cache: CachedPlanSession = CachedPlanSession(LocalEngine.Answer.None),
         nowSecProvider: () -> Int = { EngineClock.nowS().toInt() },
-    ): KanteClient =
-        localClient(cache) { method, bytes ->
-            val nowSec = nowSecProvider()
-            when (val rpc = method) {
-                "Search" -> {
-                    val query = SearchRequest.parseFrom(bytes).q.trim().lowercase()
-                    SearchResponse.newBuilder()
-                        .apply {
-                            when {
-                                query.startsWith("ber") -> {
-                                    addResults(bern)
-                                    addResults(cafe)
-                                }
-                                query.startsWith("z") -> addResults(zurich)
-                                else -> {
-                                    addResults(bern)
-                                    addResults(zurich)
-                                }
+    ): KanteClient = localClient { method, bytes ->
+        val nowSec = nowSecProvider()
+        when (val rpc = method) {
+            "Search" -> {
+                val query = SearchRequest.parseFrom(bytes).q.trim().lowercase()
+                SearchResponse.newBuilder()
+                    .apply {
+                        when {
+                            query.startsWith("ber") -> {
+                                addResults(bern)
+                                addResults(cafe)
+                            }
+                            query.startsWith("z") -> addResults(zurich)
+                            else -> {
+                                addResults(bern)
+                                addResults(zurich)
                             }
                         }
-                        .build()
-                }
-                "Plan" -> {
-                    planRequests += PlanRequest.parseFrom(bytes)
-                    planResponse(nowSec)
-                }
-                "Departures" -> boardResponse(nowSec)
-                "GetTrip" -> {
-                    if (TripRequest.parseFrom(bytes).id == "ux-tram-A") tramTrip(nowSec)
-                    else throw IOException("Offline fixture has no trip for request")
-                }
-                else -> throw IOException("Offline UX test has no fixture for $rpc")
+                    }
+                    .build()
             }
+            "Plan" -> {
+                planRequests += PlanRequest.parseFrom(bytes)
+                planResponse(nowSec)
+            }
+            "Departures" -> boardResponse(nowSec)
+            "GetTrip" -> {
+                if (TripRequest.parseFrom(bytes).id == "ux-tram-A") tramTrip(nowSec)
+                else throw IOException("Offline fixture has no trip for request")
+            }
+            else -> throw IOException("Offline UX test has no fixture for $rpc")
         }
+    }
 }
 
 /**

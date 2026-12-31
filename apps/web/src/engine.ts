@@ -16,10 +16,9 @@ import type {
 } from './gen/kante/v1/engine_pb.js';
 import SERVER from '../../../shared/server.json' with { type: 'json' };
 import type { EngineRpc, RpcFailure, WorkerLike } from './engine-rpc.ts';
-import { CODE, NO_PATHS, REQUEST_HEADERS } from './kante-api.ts';
+import { CODE, REQUEST_HEADERS } from './kante-api.ts';
 import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
-import { publicPlan, publicStation } from './public-points.ts';
 export interface KanteWalkDir {
   kind: 'depart' | 'walk' | 'stairs-up' | 'stairs-down';
   text: string;
@@ -40,12 +39,11 @@ export interface KanteEngineUrl {
   fromLink: boolean;
   ignored?: string;
 }
-export type KanteFailure = 'off' | 'down' | 'refused' | 'private';
+export type KanteFailure = 'off' | 'down' | 'refused';
 export interface KanteError extends Error {
   reason: KanteFailure;
-  /** Of 'private': not ready yet, so it is worth asking again. */
+  /** The timetable is still on its way, so it is worth asking again. */
   isSoon?: boolean;
-  noPaths?: boolean;
   code?: Code;
 }
 export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
@@ -231,7 +229,9 @@ function mapError(rpc: EngineRpc, e: unknown): KanteError {
   const err = rpc.errorOf(e);
   if (unsent(err)) return fail('refused', 'engine: invalid request: ' + err.rawMessage, CODE.InvalidArgument);
   if (NO.has(err.code)) return fail('refused', 'engine: ' + err.message, err.code);
-  return fail('down', 'engine: ' + (err.rawMessage || err.codeName || 'no answer'), err.code);
+  return Object.assign(fail('down', 'engine: ' + (err.rawMessage || err.codeName || 'no answer'), err.code), {
+    isSoon: err.code === CODE.Aborted,
+  });
 }
 async function call<T>(
   ask: (client: EngineRpc['client'], o: RpcOptions, rpc: EngineRpc) => Promise<T>,
@@ -265,45 +265,19 @@ async function call<T>(
     stop?.();
   }
 }
-/** A missing local answer says nothing about the server or its clock. `waits`: where the timetable is not here yet it is asked again, for a minute. */
-async function cached<T>(
-  ask: (here: EngineRpc['cached'], opts: RpcOptions) => Promise<T>,
-  timeoutMs = LOCAL_QUERY_MS,
-  waits = false,
-  signal?: AbortSignal,
-) {
-  if (!BASE) throw fail('off', 'engine switched off');
-  const till = performance.now() + (waits ? LOCAL_PLAN_MS : 0);
-  let isSoon = false,
-    noPaths = false;
-  do {
-    signal?.throwIfAborted();
-    if (isSoon) await new Promise((go) => setTimeout(go, LOCAL_RETRY_MS));
-    signal?.throwIfAborted();
-    const got = await clientWithin(true, LOAD_MS);
-    signal?.throwIfAborted();
-    isSoon = 'failure' in got && got.failure === 'slow';
-    if ('rpc' in got) {
-      try {
-        return await ask(got.rpc.cached, { timeoutMs, signal });
-      } catch (e) {
-        signal?.throwIfAborted();
-        const err = got.rpc.errorOf(e);
-        if (NO.has(err.code)) throw fail('refused', err.message, err.code);
-        isSoon = err.code === CODE.Aborted;
-        noPaths = err.rawMessage === NO_PATHS;
-      }
+/** Where the timetable is not here yet it is asked again, for a minute. */
+async function planned(req: KanteAsk<typeof PlanRequestSchema>, signal?: AbortSignal) {
+  const till = performance.now() + LOCAL_PLAN_MS;
+  for (;;) {
+    try {
+      return await call((rpc, o) => rpc.plan(req, { ...o, signal }), { timeout: LOCAL_PLAN_MS });
+    } catch (e) {
+      signal?.throwIfAborted();
+      if (!(e as KanteError).isSoon || performance.now() + LOCAL_RETRY_MS >= till) throw e;
     }
-  } while (isSoon && performance.now() + LOCAL_RETRY_MS < till);
-  throw Object.assign(
-    fail(
-      'private',
-      isSoon
-        ? 'The timetable is still loading on this device.'
-        : 'This trip needs data that is not available on this device.',
-    ),
-    { isSoon, noPaths },
-  );
+    await new Promise((go) => setTimeout(go, LOCAL_RETRY_MS));
+    signal?.throwIfAborted();
+  }
 }
 function ready(force?: boolean, isEarly = false): Promise<Meta | null> {
   if (!BASE || (meta && !force)) return Promise.resolve(BASE ? meta : null);
@@ -349,63 +323,30 @@ export const KANTE = {
   onMeta: (fn: (meta: Meta) => void): (() => void) => (metaListeners.add(fn), () => metaListeners.delete(fn)),
   failure: (e: unknown): KanteFailure | null =>
     e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null,
-  /** Of a private question without an answer: the timetable is still on its way. */
+  /** The timetable is still on its way. */
   isSoon: (e: unknown) => !!(e as KanteError | null)?.isSoon,
-  /** All that it lacks are the footpaths for few stairs and none. */
-  noPaths: (e: unknown) => !!(e as KanteError | null)?.noPaths,
   meta: () => call((rpc, o) => rpc.getMeta({}, o), { remote: true }),
   search: (req: KanteAsk<typeof SearchRequestSchema>) => call((rpc, o) => rpc.search(req, o)),
-  /** Only public stations can request additional data files. */
-  reverse: async (at: Coord | string) => {
-    const body = typeof at === 'string' ? { station: at } : { pos: at };
-    return typeof at === 'string' && (await publicStation(at))
-      ? call((rpc, o) => rpc.reverse(body, o))
-      : cached((rpc, o) => rpc.reverse(body, o));
-  },
+  reverse: (at: Coord | string) =>
+    call((rpc, o) => rpc.reverse(typeof at === 'string' ? { station: at } : { pos: at }, o)),
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>, signal?: AbortSignal) =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, { ...o, signal })),
   /** `id`: a trip's, with its day, or a ride's name (`ridesOf`) alone. */
   trip: (id: string, date = '') => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   /** Of a ride whose delay is known: not by the timetable alone. */
   liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
-  /** A station or vehicle chosen by proximity can reveal the traveller's location. */
-  cached: {
-    departures: (req: KanteAsk<typeof DeparturesRequestSchema>, signal?: AbortSignal) =>
-      cached((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o), LOCAL_QUERY_MS, false, signal),
-    trip: (id: string, date: string) => cached((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
-    liveTrip: (id: string, date: string) => cached((rpc, o) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
-  },
-  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys'], publicTrip = false, signal?: AbortSignal) =>
-    publicTrip
-      ? call((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, { ...o, signal }))
-      : cached((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, o), LOCAL_QUERY_MS, false, signal),
-  vehicles: (bbox: BBox, t?: number, publicView = false) =>
-    publicView
-      ? call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o))
-      : cached((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
-  due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number) =>
-    cached((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), ms),
-  plan: async (
-    req: KanteAsk<typeof PlanRequestSchema>,
-    publicTrip = false,
-    restrict?: () => void,
-    signal?: AbortSignal,
-  ) => {
-    const body = req.time != null || req.page ? req : { ...req, time: CLOCK.simS() },
-      approved = publicTrip && (await publicPlan(body));
-    signal?.throwIfAborted();
-    if (approved) return call((rpc, o) => rpc.plan(approved, { ...o, signal }), { timeout: LOCAL_PLAN_MS });
-    // A denied request stays private even after dropping a via, paging or refreshing the result.
-    if (publicTrip) restrict?.();
-    return cached((rpc, o) => rpc.plan(body, o), LOCAL_PLAN_MS, true, signal);
-  },
-  /** Let the local engine prepare likely public journeys. */
+  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys'], signal?: AbortSignal) =>
+    call((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, { ...o, signal })),
+  vehicles: (bbox: BBox, t?: number) => call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
+  due: (req: KanteAsk<typeof DueRequestSchema>, timeout?: number) =>
+    call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout }),
+  plan: (req: KanteAsk<typeof PlanRequestSchema>, signal?: AbortSignal) =>
+    planned(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, signal),
+  /** Let the local engine prepare a likely journey. */
   prepare: (req: KanteAsk<typeof PlanRequestSchema>) =>
     local ? local.prepare(req.time != null ? req : { ...req, time: CLOCK.simS() }) : void (likely = req),
-  walk: (req: KanteAsk<typeof WalkRequestSchema>, publicWalk = false) => {
-    const body = req.time != null ? req : { ...req, time: CLOCK.simS() };
-    return publicWalk ? call((rpc, o) => rpc.planWalk(body, o)) : cached((rpc, o) => rpc.planWalk(body, o));
-  },
+  walk: (req: KanteAsk<typeof WalkRequestSchema>) =>
+    call((rpc, o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
   formation: (evu: string, date: string, train: string) =>
     call((rpc, o) => rpc.getFormation({ evu, date, train }, o), { remote: true }),
 };

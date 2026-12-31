@@ -20,7 +20,6 @@ type Case = {
   name: string;
   class: 1 | 2;
   wheelchair: boolean;
-  public: boolean;
   rides: { train: string | null; board: End; alight: End }[];
   plans: { board: Said; alight: Said | null }[];
 };
@@ -59,7 +58,7 @@ const said = (p: CoachPlan | null, e: CoachEnd | null | undefined): Said | null 
   };
 };
 
-for (const [n, c] of all.cases.entries())
+for (const [n, c] of all.cases.entries()) {
   await testAsync(c.name, async () => {
     let asked = 0;
     const engine: TrainEngine = {
@@ -74,7 +73,7 @@ for (const [n, c] of all.cases.entries())
     };
     const row = c.rides.map(
       (r, i): Station3DTrain => ({
-        ...{ id: `${c.name} ${i}`, mode: 'train', role: 'board', through: true, publicTrip: c.public },
+        ...{ id: `${c.name} ${i}`, mode: 'train', role: 'board', through: true },
         ...{ number: String(10 * n + 10 + i), operator: 'SBB', category: 'IC', line: 'IC', headsign: '' },
         ...{ date: all.day, dep: null, uic: r.board.uic, ref: r.board.ref, sectors: r.board.sectors },
         board: end(r.board),
@@ -97,7 +96,8 @@ for (const [n, c] of all.cases.entries())
     );
     if (process.env.SHOW_PLANS) return console.log(JSON.stringify(plans));
     eq(plans, c.plans);
-    eq(asked, c.public ? row.length : 0, 'a private trip is not asked about');
+    eq(asked, row.length);
   });
+}
 finish('coach_plans');
 process.exit();

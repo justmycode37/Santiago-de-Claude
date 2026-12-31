@@ -15,7 +15,6 @@ struct LiveStores: ViewModifier {
     /// What decides whether the vehicles are asked for again: where the map is, whether it is seen and has been drawn, and whether Settings has them on.
     private struct Wanted: Equatable {
         var region: RegionKey?
-        var publicMap: Bool
         var on: Bool
         var isAsleep: Bool
         var isAway: Bool
@@ -25,7 +24,6 @@ struct LiveStores: ViewModifier {
     private var wanted: Wanted {
         Wanted(
             region: app.map.region.map { RegionKey($0) },
-            publicMap: app.publicPlaceMap,
             on: app.settings.settings.liveVehicles,
             isAsleep: app.map.isAsleep,
             isAway: app.map.isAway,
@@ -99,7 +97,7 @@ struct LiveStores: ViewModifier {
     private var awaited: TripReminders
         .Leave? { reminders.rules.leave.flatMap { l in tracking.trip.map(l.isOf) == true ? nil : l } }
     private var awaitedKey: [String]? {
-        awaited.map { [$0.trip, $0.kept?.rides ?? "", $0.fromPublicPlan ? "public" : "private"] }
+        awaited.map { [$0.trip, $0.kept?.rides ?? ""] }
     }
     private var isMoving: Bool { reminders.rules.isLeaveMoving(now: AppClock.now.timeIntervalSince1970) }
     private var leaveTrip: JourneyTimeline? { awaited.flatMap { l in

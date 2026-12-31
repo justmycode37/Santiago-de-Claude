@@ -91,7 +91,7 @@ class NowTest {
             val result =
                 query.load(100) { method, bytes, alone ->
                     calls++
-                    assertEquals("CachedPlan", method)
+                    assertEquals("Plan", method)
                     assertTrue(alone)
                     val request = PlanRequest.parseFrom(bytes)
                     assertFalse(request.from.hasName())
@@ -132,7 +132,7 @@ class NowTest {
         val answer =
             picker.load(now) { method, bytes, alone ->
                 calls++
-                assertEquals("CachedPlan", method)
+                assertEquals("Plan", method)
                 assertTrue(alone)
                 val request = PlanRequest.parseFrom(bytes)
                 assertTrue(request.arriveBy)
@@ -172,7 +172,7 @@ class NowTest {
         val requestForCard = query.copy(saved = saved)
         val answer =
             requestForCard.load(100) { method, bytes, alone ->
-                assertEquals("CachedPlan", method)
+                assertEquals("Plan", method)
                 assertTrue(alone)
                 val request = PlanRequest.parseFrom(bytes)
                 assertEquals(123456, request.time)
@@ -193,7 +193,7 @@ class NowTest {
         val miss =
             requestForCard.load(100) { method, _, alone ->
                 calls++
-                assertEquals("CachedPlan", method)
+                assertEquals("Plan", method)
                 assertTrue(alone)
                 LocalEngine.Answer.None
             }
@@ -260,7 +260,7 @@ class NowTest {
         var pages = 0
         val answer =
             query.copy(evening = evening).load(evening.end - 3600) { method, bytes, alone ->
-                assertEquals("CachedPlan", method)
+                assertEquals("Plan", method)
                 assertTrue(alone)
                 val request = PlanRequest.parseFrom(bytes)
                 assertEquals(if (pages == 0) "" else pages.toString(), request.page)

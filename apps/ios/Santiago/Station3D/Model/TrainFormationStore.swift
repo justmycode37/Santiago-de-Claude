@@ -117,15 +117,10 @@ nonisolated final class TrainFormationStore: Sendable {
     }
 
     func formation(of t: StationTrain, fresh: Bool = false) async -> Got {
-        await formation(operatorName: t.operatorName, number: t.number, day: t.day,
-                        fromPublicPlan: t.fromPublicPlan, fresh: fresh)
+        await formation(operatorName: t.operatorName, number: t.number, day: t.day, fresh: fresh)
     }
 
-    func formation(operatorName: String, number: String, day: String,
-                   fromPublicPlan: Bool, fresh: Bool = false) async -> Got
-    {
-        // Reject private rides before joining any public cache entry or starting a retry.
-        guard fromPublicPlan else { return Got(missing: .nokey) }
+    func formation(operatorName: String, number: String, day: String, fresh: Bool = false) async -> Got {
         let train = Int(number).map(String.init) ?? number
         guard let evu = TrainFormation.evu(of: operatorName), !train.isEmpty, train != "0" else {
             return Got(missing: .operatorUnknown)

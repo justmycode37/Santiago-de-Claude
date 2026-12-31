@@ -3,10 +3,7 @@ package app.omniroute.santiago.journeys
 import android.content.Context
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
-import app.omniroute.santiago.kante.PlanSource
 import app.omniroute.santiago.kante.PlanWire
-import app.omniroute.santiago.kante.PublicPlan
-import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.transfers.stationTransfers
 import kante.v1.Choice
@@ -44,13 +41,8 @@ private fun List<Via>.points() = map {
     PlanWire.Point(id = it.place.id, positioned = it.place.hasPos(), stayS = it.stayS.toLong())
 }
 
-private fun PlanWire.Projected.ref(position: Coord, original: PlaceRef = PlaceRef.getDefaultInstance()): PlaceRef =
-    // Preserve unknown fields so the privacy gate can reject unrecognized payloads.
-    original
-        .toBuilder()
-        .clearName()
-        .clearPos()
-        .clearId()
+private fun PlanWire.Projected.ref(position: Coord): PlaceRef =
+    PlaceRef.newBuilder()
         .apply {
             this@ref.id?.let { setId(it) }
             if (positioned) setPos(position)
@@ -58,7 +50,6 @@ private fun PlanWire.Projected.ref(position: Coord, original: PlaceRef = PlaceRe
         }
         .build()
 
-/** Bind references to the exact place objects that provided their provenance. */
 internal fun planRequest(
     from: Place?,
     to: Place,
@@ -69,7 +60,6 @@ internal fun planRequest(
     time: Int?,
     arriveBy: Boolean,
     windowS: Int,
-    directory: Boolean,
     wanted: String?,
 ): PlanRequest? {
     val input =
@@ -78,7 +68,6 @@ internal fun planRequest(
             to = PlanWire.Point(id = to.id, positioned = to.hasPos()),
             via = vias.points(),
             onboard = onboard != null,
-            directory = directory,
             time = time?.toLong(),
             arriveBy = arriveBy,
         )
@@ -109,36 +98,22 @@ internal class JourneyQuery(
     lessOutside: Boolean = false,
     wanted: String? = null,
     shown: Choice? = null,
-    cacheOnly: Boolean,
-    private val source: PlanSource = PlanSource.STATIONS,
 ) {
     private val query = choosing(request, lessOutside, wanted, shown)
-    private val approved =
-        when {
-            query == null || cacheOnly || request.viaList.any { !it.place.id.startsWith("st:") } -> null
-            source == PlanSource.STATIONS -> PublicPlan.check(query, source)
-            else -> query.forDirectory()?.let { PublicPlan.check(it, source) }
-        }
-
-    /** The caller retains this decision for live refresh and retries, even when the request fails. */
-    val publicTrip: Boolean
-        get() = approved != null
 
     var leftOut = false
         private set
 
-    suspend fun ask(client: KanteClient, context: Context? = null, remote: Boolean = publicTrip): PlanResponse =
+    suspend fun ask(client: KanteClient, context: Context? = null): PlanResponse =
         withContext(Dispatchers.Default) {
             val prepared = query ?: throw KanteException(14, "Journey planning is unavailable.")
-            val grant = approved?.takeIf { remote }
-            var local = grant?.request ?: prepared.withoutLabels()
+            var local = prepared.withoutLabels()
             leftOut = false
             var answer: PlanResponse
             while (true) {
                 ensureActive()
                 try {
-                    val access = if (leftOut && grant != null) PublicPlan.check(local, source) else grant
-                    answer = if (access == null) client.cachedPlan(local) else client.plan(access)
+                    answer = client.plan(local)
                     break
                 } catch (error: KanteException) {
                     val review =
@@ -164,8 +139,7 @@ internal class JourneyQuery(
             val review = PlanWire.Review(preferences = prepared.choose.preferences(), ranked = answer.choice.ranked)
             if (PlanWire.review(review) != PlanWire.ReviewDecision.ACCEPT) throw FlexiblePlanningUnavailable()
             if (!leftOut) answer = answer.asked(request.viaList)
-            context?.let { stationTransfers(it, client.takeIf { grant != null }) }?.refine(answer, request.options)
-                ?: answer
+            context?.let { stationTransfers(it, client) }?.refine(answer, request.options) ?: answer
         }
 }
 
@@ -173,37 +147,7 @@ internal suspend fun KanteClient.planJourneys(
     request: PlanRequest,
     lessOutside: Boolean = false,
     wanted: String? = null,
-    cacheOnly: Boolean,
-    source: PlanSource = PlanSource.STATIONS,
-): PlanResponse = JourneyQuery(request, lessOutside, wanted, cacheOnly = cacheOnly, source = source).ask(this)
-
-/** The engine can start the walk to the platform at the station's canonical point. */
-internal fun Place.publicOriginRef(): PlaceRef =
-    if (id.startsWith("st:")) PlaceRef.newBuilder().setId(id).setExact(hasPos()).build() else asOriginRef()
-
-internal fun PlaceRef.stationIdOnly(): PlaceRef =
-    if (id.startsWith("st:")) PlaceRef.newBuilder().setId(id).build() else this
-
-/** Display names and the precise positions that accompany public station IDs stay on the phone. */
-private fun PlanRequest.forDirectory(): PlanRequest? {
-    val input =
-        PlanWire.Trip(
-            directory = true,
-            from =
-                if (hasFrom()) PlanWire.Point(id = from.id, positioned = from.hasPos(), exact = from.exact) else null,
-            to = PlanWire.Point(id = to.id, positioned = to.hasPos()),
-            via = viaList.points(),
-        )
-    val recipe = PlanWire.prepare(input) ?: return null
-    val request = toBuilder()
-    recipe.from?.let { request.from = it.ref(from.pos, from) }
-    if (hasTo()) request.to = recipe.to.ref(to.pos, to)
-    viaList.forEachIndexed { index, via ->
-        val ref = recipe.via[index].ref(via.place.pos, via.place)
-        request.setVia(index, via.toBuilder().setPlace(ref))
-    }
-    return request.build()
-}
+): PlanResponse = JourneyQuery(request, lessOutside, wanted).ask(this)
 
 internal fun PlanRequest.withoutLabels(): PlanRequest {
     val request = toBuilder()

@@ -1,8 +1,8 @@
 package app.omniroute.santiago.incoming
 
 import app.omniroute.santiago.SITE
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import java.io.IOException
@@ -76,7 +76,7 @@ class IncomingTest {
     @Test
     fun nativeEntryPointUsesOnlyKanteReverseAndKeepsTheExactPin() = runBlocking {
         val requests = ConcurrentLinkedQueue<ReverseRequest>()
-        val cache = CachedPlanSession(LocalEngine.Answer.None)
+        val cache = PlanSession(LocalEngine.Answer.None)
         cache.reverse = { query ->
             requests.add(query)
             val response =

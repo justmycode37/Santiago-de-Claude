@@ -4,6 +4,7 @@ import com.google.protobuf.MessageLite
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.PlanRequest
 import kante.v1.ReverseRequest
 import kante.v1.TripRequest
@@ -15,7 +16,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 
-internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngine.Answer) : EngineSession {
+/**
+ * An engine that answers a plan with [respond], or every question with what [localClient] gave it. [vehicles], [trips]
+ * and [reverse] go before both.
+ */
+internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Answer) : EngineSession {
     constructor(answer: LocalEngine.Answer) : this({ answer })
 
     private lateinit var engine: LocalEngine
@@ -46,7 +51,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
     var reverse: ((ReverseRequest) -> LocalEngine.Answer)? = null
     var vehicles: ((VehiclesRequest) -> LocalEngine.Answer)? = null
     var trips: ((TripRequest) -> LocalEngine.Answer)? = null
-    val queries = mutableListOf<PlanRequest>()
+    val queries = CopyOnWriteArrayList<PlanRequest>()
     val localMethods = ConcurrentLinkedQueue<String>()
     private val tasks = ConcurrentLinkedQueue<EngineTask>()
 
@@ -58,13 +63,21 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
         check(alone)
         localMethods.add(method)
         if (method in pending) return
-        val answerPublic = this.request
-        if (!method.startsWith("Cached") && answerPublic != null) {
+        val plan = if (method == "Plan") PlanRequest.parseFrom(request).also(queries::add) else null
+        val own =
+            when (method) {
+                "Reverse" -> reverse?.let { { it(ReverseRequest.parseFrom(request)) } }
+                "Vehicles" -> vehicles?.let { { it(VehiclesRequest.parseFrom(request)) } }
+                "GetTrip" -> trips?.let { { it(TripRequest.parseFrom(request)) } }
+                else -> null
+            }
+        val reply = this.request
+        if (own == null && reply != null) {
             // A delayed answer must not block the session from receiving a cancellation or a newer query.
             Dispatchers.IO.asExecutor().execute {
                 val answer =
                     try {
-                        LocalEngine.Answer.Done(answerPublic(method, request).toByteArray(), true)
+                        LocalEngine.Answer.Done(reply(method, request).toByteArray(), true)
                     } catch (e: KanteException) {
                         LocalEngine.Answer.Refused(e.code, e.message.orEmpty())
                     } catch (_: IOException) {
@@ -75,17 +88,7 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
             }
             return
         }
-        val answer =
-            if (method == "CachedPlan") {
-                val query = PlanRequest.parseFrom(request)
-                queries += query
-                respond(query)
-            } else if (method == "CachedReverse")
-                reverse?.invoke(ReverseRequest.parseFrom(request)) ?: LocalEngine.Answer.None
-            else if (method == "CachedVehicles")
-                vehicles?.invoke(VehiclesRequest.parseFrom(request)) ?: LocalEngine.Answer.None
-            else if (method == "CachedGetTrip") trips?.invoke(TripRequest.parseFrom(request)) ?: LocalEngine.Answer.None
-            else LocalEngine.Answer.None
+        val answer = own?.invoke() ?: plan?.let(respond) ?: LocalEngine.Answer.None
         tasks += EngineTask.Said(id, answer)
     }
 
@@ -106,9 +109,9 @@ internal class CachedPlanSession(private val respond: (PlanRequest) -> LocalEngi
     override fun free() {}
 }
 
-/** Public and cache-only questions pass through the real local dispatcher. No server replies are simulated. */
+/** Questions pass through the real local dispatcher. No server replies are simulated. */
 internal fun localClient(
-    session: CachedPlanSession = CachedPlanSession(LocalEngine.Answer.None),
+    session: PlanSession = PlanSession(LocalEngine.Answer.None),
     answer: (String, ByteArray) -> MessageLite,
 ): KanteClient {
     session.request = answer

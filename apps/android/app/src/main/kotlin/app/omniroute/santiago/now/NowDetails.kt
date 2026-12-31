@@ -35,7 +35,7 @@ import app.omniroute.santiago.ui.TopBar
 import app.omniroute.santiago.ui.displayName
 import app.omniroute.santiago.ui.tr
 
-/** A private preview from here or the time picker uses the cached answer without planning again. */
+/** A preview from here or the time picker uses the cached answer without planning again. */
 @Composable
 internal fun NowDetails(model: Planner, selection: NowSelection, close: () -> Unit) {
     val context = LocalContext.current

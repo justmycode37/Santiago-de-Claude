@@ -125,16 +125,13 @@
                 if found == nil { try? await Task.sleep(for: .seconds(1)) }
             }
             guard let p = found else { return nil }
-            var place = AppPlace(
+            return AppPlace(
                 id: p.id,
                 name: p.name,
                 coordinate: p.pos.coordinate,
                 kind: p.kind == .station ? .stop : .poi,
                 kanteID: p.id
             )
-            // Mirror the provenance of a selection made in station search.
-            place.isPublicStation = p.id.hasPrefix("st:")
-            return place
         }
     }
 #endif

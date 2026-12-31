@@ -176,10 +176,6 @@ nonisolated struct JourneyTimeline: Sendable {
         applyLiveTimes()
     }
 
-    mutating func keepPrivate() {
-        journey.fromPublicPlan = false
-    }
-
     /// When to set out, or without a walk when the first ride leaves, as things are now.
     var start: Double {
         (steps.first?.kind == .walk ? steps[0].t0 : rides.first?.from.live(arrival: false)) ?? Double(journey.dep)
@@ -295,7 +291,6 @@ nonisolated struct JourneyTimeline: Sendable {
                       $0.rideLeg?.tripID == was.tripID && $0.rideLeg?.serviceDate == was.serviceDate && $0.rideLeg?.from
                           .seq == was.from.seq
                   }) else { return false }
-        keepPrivate()
         rides[n] = new
         journey.api.legs[k].ride = new.legs[0]
         journey.unsay(leg: new.leg)

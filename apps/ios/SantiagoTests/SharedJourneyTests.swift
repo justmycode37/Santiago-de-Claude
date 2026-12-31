@@ -32,17 +32,6 @@ final class SharedJourneyTests: XCTestCase {
         rides: rides.joined(separator: " "),
         description: "13:45 – 16:00 · IC 8 → IC 1 → 12"
     )
-    func testOnlyFreshStationSelectionsAllowReversal() throws {
-        var a = full.from, b = full.to
-        a.isPublicStation = true
-        XCTAssertNil(a.publicStart(to: b))
-        b.isPublicStation = true
-        XCTAssertEqual(a.publicStart(to: b), a.kanteID)
-        XCTAssertEqual(b.publicStart(to: a), b.kanteID)
-        let saved = try JSONDecoder().decode(JourneyEnd.self, from: JSONEncoder().encode(a))
-        XCTAssertNil(saved.publicStart(to: b))
-        XCTAssertNil(b.publicStart(to: saved))
-    }
 
     private let olten = JourneyVia(
         place: JourneyEnd(title: "Olten", latitude: 47.3519353, longitude: 7.9077161, kanteID: st(218)),
@@ -117,7 +106,7 @@ final class SharedJourneyTests: XCTestCase {
         let asked = await places.asked
         XCTAssertEqual(asked.count, 4, "each place once")
         let unnamed = try await LinkTrip(link: link, now: Self.now)?.journey { r in
-            if r.hasPos { throw KanteError(reason: .private) }
+            if r.hasPos { throw KanteError(reason: .missing) }
             return try await places.answer(r)
         }
         XCTAssertEqual(unnamed?.from.title, JourneyEnd.sharedStart)

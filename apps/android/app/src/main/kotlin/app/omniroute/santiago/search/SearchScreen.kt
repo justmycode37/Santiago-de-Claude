@@ -454,10 +454,9 @@ internal fun SearchScreen(
                 tap = true,
                 direct = savedRole != null && savedRole != "fav",
             )
-        val local = savedRole != null || model.localSelection
         when (action?.getString("action")) {
-            "card" -> model.show(place, localOnly = local)
-            "choose" -> model.choose(place, search.start, search.role, localOnly = local)
+            "card" -> model.show(place)
+            "choose" -> model.choose(place, search.start, search.role)
         }
     }
 
@@ -534,7 +533,7 @@ internal fun SearchScreen(
             "saved" -> pickSaved(saved.first())
             "recent" -> model.startFromHistory(typedHistory.first())
             "map" -> openPlacesOnMap()
-            "card" -> model.show(shownResults.first(), localOnly = model.localSelection)
+            "card" -> model.show(shownResults.first())
             "choose" -> choose(shownResults.first())
         }
     }

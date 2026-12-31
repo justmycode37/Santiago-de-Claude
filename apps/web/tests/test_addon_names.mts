@@ -19,7 +19,6 @@ import {
   nothing,
   withRules,
 } from './test-util.mts';
-import { publicPoint } from '../src/public-points.ts';
 import { fromSwiss, nextDay, swissDate } from '../src/swiss-time.ts';
 import { FEl, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 import { installSheetMocks, mkQuay, mkWalkLeg, type PointInit } from './test_translate_names.mts';
@@ -399,7 +398,7 @@ async function trip(n: string, hut: LngLat, atVia = false) {
   );
   const query = { mode: 'dep', date: '', time: '' },
     origin = { ll: O, label: 'Zqxheim Weg 1' },
-    dest = { title: `Zqx${n}ziel Hütte`, lngLat: publicPoint(hut) };
+    dest = { title: `Zqx${n}ziel Hütte`, lngLat: hut };
   const options = await J.plans(O, dest, query);
   Object.assign(S.journey, {
     origin,

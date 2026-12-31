@@ -794,7 +794,7 @@ impl Vehicle {
     fn is_waiting(&mut self, clock: f64, own: bool, roads: &mut roads::Shared) -> bool {
         let Some(r) = self.record.as_ref().filter(|r| r.road()) else { return false };
         let is_new = |w: &&Way| !self.kept.plain && !self.kept.ways.iter().any(|k| k.key == w.key);
-        r.ways().filter(is_new).for_each(|w| roads.want(w, own));
+        r.ways().filter(is_new).for_each(|w| roads.want(w));
         if own || !self.kept.ways.is_empty() || !r.ways().any(|w| roads.waits(w)) {
             self.waits = None;
             return false;
@@ -2383,9 +2383,7 @@ mod tests {
         };
         let (at, tile) = (&line[1], &told["tile"]);
         let near = json!([num(&at[0]) - 1e-4, num(&at[1]) - 1e-4, num(&at[0]) + 1e-4, num(&at[1]) + 1e-4]);
-        let tiles = |clock: f64| {
-            roads(json!({"tiles":{"zoom":17,"view":near,"at":at,"clock":clock,"public":true,"loads":false}}))
-        };
+        let tiles = |clock: f64| roads(json!({"tiles":{"zoom":17,"view":near,"at":at,"clock":clock,"loads":false}}));
         let see = |map: &Map, clock: f64, more: Value| {
             let pace = json!({"running":true,"scale":0.5,"edge":0.});
             let mut q = json!({"clock":clock,"zoom":17,"roads":true,"pace":pace});
@@ -2513,7 +2511,7 @@ mod tests {
         map.step(50., 30.);
         assert_eq!(see(&map, 30., json!({}))["rows"], json!([]));
         let beside = json!([num(&at[0]) + 0.1, num(&at[1]), num(&at[0]) + 0.101, num(&at[1]) + 0.001]);
-        let c = roads(json!({"tiles":{"zoom":17,"view":beside,"at":at,"clock":30,"public":true,"loads":true}}));
+        let c = roads(json!({"tiles":{"zoom":17,"view":beside,"at":at,"clock":30,"loads":true}}));
         assert_eq!(c["ask"], json!([]));
         roads(json!("lay"));
         assert_eq!(id(&see(&map, 30., json!({}))), raw, "at once")

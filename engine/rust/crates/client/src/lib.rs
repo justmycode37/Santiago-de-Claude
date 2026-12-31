@@ -314,6 +314,10 @@ impl Engine {
 
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
+        self.ask_with(method, request, true)
+    }
+    /// `lines`: it may want those the vehicles run on. Without them a ride goes straight from stop to stop.
+    pub fn ask_with(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer> {
         if method == suggest::METHOD {
             return self.places.suggest(to(request)?);
         }
@@ -325,13 +329,13 @@ impl Engine {
                 return Ok(answer);
             }
         }
-        let answer = self.go_on(method, request);
+        let answer = self.go_on(method, request, lines);
         if answer.is_err() {
             self.give_up();
         }
         answer
     }
-    fn go_on(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
+    fn go_on(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer> {
         if self.was.is_none() {
             self.places.trim();
             self.trim_shapes(SHAPES_KEPT);
@@ -357,17 +361,10 @@ impl Engine {
                 self.ground.want("live/profiles".into());
             }
             note("ask");
-            let cached = session::cached_method(method);
-            let answer = answer(&self.app, cached.unwrap_or(method), request)?;
+            let answer = answer(&self.app, method, request)?;
             note("answered");
             let mut wants = self.ground.take();
-            // An occupancy file identifies a travel date. Omit the optional forecast for this question only.
-            if cached.is_some() {
-                wants.retain(|name| !name.starts_with("occupancy/"));
-            }
-            if matches!(method, session::UNSEEN | session::BARE) {
-                wants.retain(|name| !name.starts_with("shapes/"));
-            }
+            wants.retain(|w| lines || !w.starts_with("shapes/"));
             if wants.is_empty() {
                 break answer;
             }
@@ -389,14 +386,6 @@ impl Engine {
             Ok(m) => Answer::Done(m),
             Err(s) => Answer::Refused(s),
         })
-    }
-    /// Where pieces of the map cannot be had: the trip that a `Plan` names by its rides, without the map (`Plan::known`). No other one.
-    pub fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>> {
-        let asked = to(request)?;
-        let known = self.without_map(|app| answers::Plan::asked(app, asked).map(|p| p.known(app)));
-        // (stairs are never guessed; a line is only drawn)
-        let is_wrong = self.ground.take().iter().any(|w| w.starts_with("footpaths/"));
-        Ok(known.ok().flatten().filter(|_| !is_wrong).map(|m| m.encode_to_vec()))
     }
     /// A `Plan` without the map: by the timetable, with every walk guessed from the distance and marked so (`Walk.approximate`). It wants no piece of the
     /// map, but still the footpaths between the stops for who cannot take stairs, and with `lines` those the vehicles run on.
@@ -465,12 +454,6 @@ impl Engine {
             let _ = self.join();
         }
         kante_core::pool::released();
-    }
-    /// The files every device loads as one set, in this order: the footpaths for few stairs and none, and the lines that the vehicles run on.
-    pub fn set(&self) -> Vec<String> {
-        let lines = self.app.shapes.as_ref().and_then(|s| s.lazy.as_ref()).map_or(0, |l| l.blocks.len());
-        let paths = ["footpaths/step-free", "footpaths/few"].map(String::from);
-        paths.into_iter().chain((0..lines).map(|n| format!("shapes/{n}"))).collect()
     }
     /// Its last day is over, by the clock of the device.
     pub fn is_over(&self) -> bool {
@@ -635,7 +618,7 @@ mod mem {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use super::session::{Core, Do, Fault, Paths, Rules, Said, Session, Source, State};
+    use super::session::{Core, Do, Fault, Rules, Said, Session, Source, State};
     use super::*;
     use wasm_bindgen::prelude::*;
 
@@ -644,11 +627,8 @@ mod web {
         Fault::Failed(format!("{e:#}"))
     }
     impl Core for Engine {
-        fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
-            Engine::ask(self, method, request).map_err(failed)
-        }
-        fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
-            Engine::ask_roughly(self, request).map_err(failed)
+        fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
+            Engine::ask_with(self, method, request, lines).map_err(failed)
         }
         fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault> {
             Engine::estimate(self, request, lines).map_err(failed)
@@ -665,9 +645,6 @@ mod web {
         fn rest(&mut self) -> Result<(), Fault> {
             Engine::rest(self);
             Ok(())
-        }
-        fn set(&self) -> Vec<String> {
-            Engine::set(self)
         }
         fn is_over(&self) -> bool {
             Engine::is_over(self)
@@ -732,8 +709,6 @@ mod web {
                     }
                     Said::None => Task { id, ..of("none") },
                     Said::Later => Task { id, code: "Later".into(), ..of("none") },
-                    Said::PathsLater => Task { id, code: "PathsLater".into(), ..of("none") },
-                    Said::PathsHeld => Task { id, code: "PathsHeld".into(), ..of("none") },
                 }
             }
             Do::State(s) => of(match s {
@@ -741,14 +716,6 @@ mod web {
                 State::Open => "open",
                 State::Asleep => "asleep",
             }),
-            Do::Paths(p) => {
-                let code = match p {
-                    Paths::Held => "Held",
-                    Paths::Loading => "Loading",
-                    Paths::There => "There",
-                };
-                Task { code: code.into(), ..of("paths") }
-            }
             Do::Tidy(text) => Task { text, ..of("tidy") },
             Do::Quiet => of("quiet"),
             Do::Log(text) => Task { text, ..of("log") },
@@ -1196,104 +1163,6 @@ mod tests {
         asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
         let Answer::Wants(w) = e.estimate(&asked.encode_to_vec(), true).unwrap() else { panic!("guessed stairs") };
         assert_eq!(w, ["footpaths/step-free"]);
-        assert_eq!(e.set(), ["footpaths/step-free", "footpaths/few"]);
-    }
-
-    struct Real(Engine);
-    impl session::Core for Real {
-        fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, session::Fault> {
-            self.0.ask(method, request).map_err(failed)
-        }
-        fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, session::Fault> {
-            self.0.ask_roughly(request).map_err(failed)
-        }
-        fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, session::Fault> {
-            self.0.estimate(request, lines).map_err(failed)
-        }
-        fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), session::Fault> {
-            self.0.add(name, data).map_err(failed)
-        }
-        fn live(&mut self, data: Option<&[u8]>, now_s: Option<i64>) -> Result<(), session::Fault> {
-            self.0.live(data, now_s).map_err(failed)
-        }
-        fn give_up(&mut self) {
-            self.0.give_up();
-        }
-        fn rest(&mut self) -> Result<(), session::Fault> {
-            self.0.rest();
-            Ok(())
-        }
-        fn set(&self) -> Vec<String> {
-            self.0.set()
-        }
-        fn is_over(&self) -> bool {
-            self.0.is_over()
-        }
-    }
-    fn failed(e: anyhow::Error) -> session::Fault {
-        session::Fault::Failed(format!("{e:#}"))
-    }
-    struct Once(Option<Engine>);
-    impl session::Source for Once {
-        type Core = Real;
-        fn open(&mut self, _: &str, _: Option<&[u8]>) -> Result<Option<Real>, session::Fault> {
-            Ok(self.0.take().map(Real))
-        }
-        fn forget(&mut self, _: &str) {}
-    }
-
-    /// A trip without stairs looks for its footpaths just as they come: whichever is told first.
-    #[test]
-    fn footpaths_that_come_while_they_are_looked_for() {
-        use session::{Do, Rules, Said, Session};
-        let paths = || {
-            let none = Footpaths { off: vec![0; 3].into(), ..Default::default() };
-            file::write(1, |w| base::put_footpaths(w, &none)).unwrap()
-        };
-        for is_first in [true, false] {
-            let noted = br#"{"format":FORMAT,"release":"0000000000000001"}"#;
-            let noted = String::from_utf8_lossy(noted).replace("FORMAT", &FORMAT.to_string());
-            let rules = Rules { format: FORMAT, sleeps: true };
-            let source = Once(Some(engine_with(two_stops())));
-            let mut s = Session::new(source, rules, Some(noted.as_bytes()), true, 0);
-            s.front(true, 0);
-            let mut asked = from_stop_to_stop();
-            asked.options = Some(pb::PlanOptions { stairs: pb::Stairs::Never as i32, ..Default::default() });
-            s.ask(1, "CachedPlan", asked.encode_to_vec(), true, 0);
-            let (mut came, mut is_told, mut looked) = (Vec::new(), false, 0);
-            let said = loop {
-                match s.next(0) {
-                    Do::Room => s.room(true, true),
-                    Do::Get { id, kept_only: true, .. } => {
-                        looked += 1;
-                        let mut tell = |s: &mut Session<Once>| {
-                            for id in std::mem::take(&mut came) {
-                                s.got(id, 200, Vec::new(), "", 0, 0, 0);
-                            }
-                        };
-                        if is_told {
-                            s.got(id, 200, paths(), "", 0, 0, 0);
-                            continue;
-                        }
-                        is_told = true;
-                        if is_first {
-                            tell(&mut s);
-                            s.got(id, 0, Vec::new(), "", 0, 0, 0);
-                        } else {
-                            s.got(id, 0, Vec::new(), "", 0, 0, 0);
-                            tell(&mut s);
-                        }
-                    }
-                    Do::Get { id, path, .. } if path.contains("footpaths/") => came.push(id),
-                    Do::Get { id, .. } => s.got(id, 503, Vec::new(), "", 0, 0, 0),
-                    Do::Answer(1, said) => break said,
-                    Do::Wait(_) => panic!("it waits for nothing"),
-                    _ => {}
-                }
-            };
-            assert!(matches!(said, Said::Done { .. }), "{is_first}: {said:?}");
-            assert_eq!(looked, 2);
-        }
     }
 
     #[test]
@@ -1306,9 +1175,8 @@ mod tests {
     #[test]
     fn what_was_asked_without_the_map_leaves_the_map_as_it_was() {
         let mut e = engine();
-        assert_eq!(e.ask_roughly(&[]).unwrap(), None);
         e.ground.want("ground/1".into());
         assert!(e.app.walk.is_some() && e.app.doors.is_some() && e.ground.short());
-        assert!(e.ask_roughly(&[1]).is_err() && e.app.walk.is_some() && !e.ground.is_all.load(Relaxed));
+        assert!(e.estimate(&[1], true).is_err() && e.app.walk.is_some() && !e.ground.is_all.load(Relaxed));
     }
 }

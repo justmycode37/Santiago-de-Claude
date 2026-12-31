@@ -73,13 +73,11 @@ let refresh = async () => create(PB.RefreshResponseSchema, { realtime: true }),
   unavailable = false;
 const engine = {
   failure: () => 'offline',
-  refresh(held: PB.HeldJourney[], remote = false) {
-    assert(!remote, 'private refresh');
+  refresh(held: PB.HeldJourney[]) {
     asked.push(held);
     return refresh();
   },
-  async plan(body: PB.PlanRequest, remote = false) {
-    assert(!remote, 'private plan');
+  async plan(body: PB.PlanRequest) {
     if (unavailable) throw new Error('offline');
     plans.push(body);
     return planned;

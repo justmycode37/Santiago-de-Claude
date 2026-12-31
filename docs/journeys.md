@@ -17,10 +17,9 @@ and live status and `GetFormation` for train information. Only those two use a n
 - A local plan has up to 60 seconds to open the session and a separate 60 seconds for the query.
   Other queries normally allow 15 seconds to open and 10 seconds to answer. An explicit shorter
   deadline or cancellation still applies. Expired questions are removed before a worker can replay them.
-- Permission for a public trip allows the local engine to download missing geographic files. Private
-  journeys can use only the geographic files already stored. A failed check stays private, including
-  on retries, paging and refresh.
-- `KANTE.failure(e)` distinguishes `off`, `down`, `private` and `refused`. A missing session or
+- A question downloads the pieces of the map that it misses, wherever the trip begins. What cannot be had
+  leaves a plan with [estimated walks](../engine/client/README.md#without-the-map).
+- `KANTE.failure(e)` distinguishes `off`, `down` and `refused`. A missing session or
   geographic file is different from a valid search with no matches. A timetable date outside the
   available range is reported using `validFrom` and `validTo` from metadata. Cached metadata is
   usable offline with its live status cleared.
@@ -402,8 +401,7 @@ follow, or of a ride under way, says since when its times are: "No connection ·
 the phone is offline, or "Last live update 09:28" once the newest answer is over 75 s old (two missed). The trip's
 notification on the lock screen (Android) says the same after its line. Back online, the app retries the open trip and any missing metadata.
 Vehicle snapshots and nearby-ride checks can start independently of metadata. Rust schedules one
-snapshot at a time and retries empty or failed reads. A private view uses `CachedVehicles` and
-a public view can use `Vehicles`. Both require live data, as does `Refresh`.
+snapshot at a time and retries empty or failed reads. `Vehicles` requires live data, as does `Refresh`.
 
 A journey's live times never go back: the engine drops live times that cannot be true (a vehicle logged onto the
 wrong run, a frozen clock) and keeps every trip's times running forward
@@ -411,7 +409,7 @@ wrong run, a frozen clock) and keeps every trip's times running forward
 journey whose times would go back all the same (`runs_forward()` in `engine/rust/crates/answer/src/plan.rs`).
 
 `apps/web/src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
-(`live-vehicles.ts`, `Vehicles` or `CachedVehicles`) use: positions moved on in time, km along the drawn ride,
+(`live-vehicles.ts`, `Vehicles`) use: positions moved on in time, km along the drawn ride,
 the honest wording of how a position was worked out, and the bounding boxes. Where each vehicle on the map is drawn,
 frame by frame, is `apps/web/src/live.ts` (its body as rigid carriages, kept behind the one in front without ever going
 back); buses are laid onto the roads the base map draws, on every platform by the shared rules

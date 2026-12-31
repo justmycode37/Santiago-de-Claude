@@ -80,53 +80,43 @@ export const STARTUP = {
   "sessions": {
     "Departures": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedDepartures"
+      "ms": 10000
     },
     "Due": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedDue"
+      "ms": 10000
     },
     "GetTrip": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedGetTrip"
+      "ms": 10000
     },
     "Identify": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedIdentify"
+      "ms": 10000
     },
     "Match": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedMatch"
+      "ms": 10000
     },
     "Plan": {
       "live": false,
-      "ms": 60000,
-      "name": "CachedPlan"
+      "ms": 60000
     },
     "PlanWalk": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedWalk"
+      "ms": 10000
     },
     "Refresh": {
       "live": true,
-      "ms": 10000,
-      "name": "CachedRefresh"
+      "ms": 10000
     },
     "Reverse": {
       "live": false,
-      "ms": 10000,
-      "name": "CachedReverse"
+      "ms": 10000
     },
     "Vehicles": {
       "live": true,
-      "ms": 10000,
-      "name": "CachedVehicles"
+      "ms": 10000
     }
   },
   "settleM": 30,
@@ -140,4 +130,4 @@ export const STARTUP = {
     "water"
   ]
 } as const;
-export const startupSessions = new Map<string, { name: string; live: boolean; ms: number }>(Object.entries(STARTUP.sessions));
+export const startupSessions = new Map<string, { live: boolean; ms: number }>(Object.entries(STARTUP.sessions));

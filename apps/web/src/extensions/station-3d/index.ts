@@ -176,13 +176,12 @@ export function activate(ctx: ExtensionContext): void {
   });
   const timers = new Set<ReturnType<typeof setTimeout>>();
   ctx.contribute('journey.planned', ({ req, steps }) => {
-    if (req !== journey.req || !journey.options?.request?.publicTrip) return;
+    if (req !== journey.req) return;
     const keys = new Set(steps.map((st) => s3Plan(st)?.key).filter((k): k is string => !!k));
     if (!keys.size) return;
     const t = setTimeout(() => {
       timers.delete(t);
-      if (req === journey.req && journey.options?.request?.publicTrip && !ctx.signal.aborted)
-        keys.forEach((k) => Station3D.preload(k));
+      if (req === journey.req && !ctx.signal.aborted) keys.forEach((k) => Station3D.preload(k));
     }, PRELOAD_MS);
     timers.add(t);
   });

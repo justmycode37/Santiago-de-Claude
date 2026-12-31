@@ -10,11 +10,7 @@ actor LocalEngine {
         case none
         /// The timetable is still on its way.
         case notYet
-        /// All that is missing are the ways for few stairs and none.
-        case noWays(Ways)
     }
-    /// The ways for few stairs and none: `held`, they are missing and are not being loaded.
-    enum Ways: Int, Sendable { case held, loading, there }
     /// `asleep`: nobody asked for a while; it has given its memory back, and opens with the next question.
     enum State: Int, Sendable { case closed, open, asleep }
     /// What it is made of; the tests bring their own.
@@ -26,7 +22,7 @@ actor LocalEngine {
         var session: @Sendable (Data?, Int64) -> any EngineSession
         /// Asks the server, and tells when its answer begins to come.
         var get: @Sendable (URLRequest, @Sendable () -> Void) async throws -> (Data, HTTPURLResponse)
-        /// The same for the timetable, and tells how much of it is here (0 to 1), where that is known.
+        /// The same for the large files, and tells how much of it is here (0 to 1), where that is known.
         var getLarge: (@Sendable (URLRequest, @escaping @Sendable (Double) -> Void) async throws
             -> (Data, HTTPURLResponse))?
         var clock: @Sendable () -> Double = { AppClock.shared.steadyNow }
@@ -58,19 +54,12 @@ actor LocalEngine {
     /// Tells that from now on (the last of it: what was between nobody needs).
     nonisolated let stands: AsyncStream<EngineStand>
     private let tellStand: AsyncStream<EngineStand>.Continuation
-    /// Why it cannot say yet where the stairs are; nil: it can, or nobody has asked.
-    nonisolated var ways: EngineStand? { watch.withLock { $0.ways } }
-    /// Tells that from now on.
-    nonisolated let waysNews: AsyncStream<EngineStand?>
-    private let tellWays: AsyncStream<EngineStand?>.Continuation
     /// Who waits until it is open, or cannot be.
     private var patient: [UInt64: AsyncStream<Void>.Continuation] = [:]
     /// When the server was asked last because somebody waits; in seconds.
     private var triedAt = -Double.infinity
     /// In Low Data Mode too the timetable is loaded: somebody said so.
     private var mayLoad = false
-    /// So are the ways without stairs, until the app ends.
-    private var mayLoadWays = false
 
     /// A query at launch waits for the first foreground or background event.
     private var isSoon = true
@@ -85,7 +74,6 @@ actor LocalEngine {
         self.parts = parts
         (states, tellState) = AsyncStream.makeStream()
         (stands, tellStand) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
-        (waysNews, tellWays) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     }
 
     /// The app is in front: it is got ready. In the background it is given up, with its memory: iOS ends the apps with much of it first.
@@ -125,25 +113,18 @@ actor LocalEngine {
         session = nil
         see { $0.begins() }
     }
-    /// In Low Data Mode: the timetable is loaded all the same, this once, and with it where the stairs are.
+    /// In Low Data Mode: the timetable is loaded all the same, this once.
     func load() {
         mayLoad = true
-        loadWays()
         again(atOnce: true)
-    }
-    /// The same for where the stairs are. The session asks for that with the next question that needs it.
-    func loadWays() {
-        mayLoadWays = true
-        see { $0.loadsWays() }
     }
 
     private func see(_ what: (inout EngineWatch) -> Void) {
-        let (old, new, waysWere, ways) = watch.withLock { w in
-            let old = w.stand, ways = w.ways
+        let (old, new) = watch.withLock { w in
+            let old = w.stand
             what(&w)
-            return (old, w.stand, ways, w.ways)
+            return (old, w.stand)
         }
-        if waysWere != ways { tellWays.yield(ways) }
         guard old != new else { return }
         tellStand.yield(new)
         guard !new.isComing else { return }
@@ -265,11 +246,8 @@ actor LocalEngine {
                 let memory = parts.hasRoom(), storage = parts.hasStorage()
                 see { $0.room(memory: memory, storage: storage) }
                 session.room(memory: memory, storage: storage)
-            case .said(let id, let answer):
-                if case .noWays(let ways) = answer { see { $0.waysAre(ways) } }
-                give(id, answer)
+            case .said(let id, let answer): give(id, answer)
             case .state(let state): now(state)
-            case .ways(let ways): see { $0.waysAre(ways) }
             case .tidy(let release):
                 // (looked up now: a newer release may be on its way)
                 let folder = parts.folder,
@@ -321,25 +299,24 @@ actor LocalEngine {
         }
     }
     private func fetched(_ path: String, _ etag: String, _ pauseS: Double, _ diskOnly: Bool) async -> EngineFile {
-        // A private question cannot start or join a network fetch, even when a file is locked or missing.
+        // (for a held ride while the phone is locked: what is kept, and nothing is loaded)
         if diskOnly { return await Self.onDisk(place(path)) ?? EngineFile(code: 0, data: Data()) }
         var r = URLRequest(
             url: parts.server.appending(path: path),
             cachePolicy: .reloadIgnoringLocalCacheData,
             timeoutInterval: pauseS
         )
-        r.allowsConstrainedNetworkAccess = Self.isSmall(path) || mayLoad && EngineWatch.isBase(path)
-            || mayLoadWays && EngineWatch.isWays(path)
+        // (in Low Data Mode the timetable waits until somebody says so; the rest is what a question needs)
+        r.allowsConstrainedNetworkAccess = !EngineWatch.isBase(path) || mayLoad
         if !etag.isEmpty { r.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         guard let at = place(path) else { return await Self.asked(r, parts) }
         var tells: (@Sendable (Double) -> Void)?
         if EngineWatch.isBase(path) {
             tells = { [weak self] part in Task { [weak self] in await self?.came(path, part) } }
+        } else if path.contains("/footpaths/") {
+            // (some MB too: only a line on which nothing comes ends them)
+            tells = { _ in }
         }
-        // (these are only loaded to be kept, and are read from here)
-        let isRead = EngineWatch.isWays(path) || path.contains("/shapes/")
-        // (as the timetable: only a line on which nothing comes ends them)
-        if isRead { tells = { _ in } }
         // (asked for again while it is on its way: the one download answers both)
         let load = coming[path] ?? Task<EngineFile, Never> { [r, tells] in
             defer { coming[path] = nil }
@@ -359,10 +336,6 @@ actor LocalEngine {
     private func came(_ path: String, _ part: Double) {
         // (told late, after the file itself)
         if coming[path] != nil { see { $0.came(part) } }
-    }
-    /// In Low Data Mode too: which release there is, and the delays of now.
-    private nonisolated static func isSmall(_ path: String) -> Bool {
-        path == EngineWatch.release || path == "live/now"
     }
     @concurrent private nonisolated static func kept(_ at: URL, or r: URLRequest, _ parts: Parts,
                                                      came: (@Sendable (Double) -> Void)?) async -> EngineFile
@@ -408,8 +381,7 @@ actor LocalEngine {
                 came: came.withLock { $0 }
             )
         } catch {
-            // (not which file: that tells where one is)
-            parts.log("A file did not come: \((error as? URLError)?.code.rawValue ?? 0)")
+            parts.log("\(r.url?.path() ?? "") did not come: \((error as? URLError)?.code.rawValue ?? 0)")
             return EngineFile(
                 code: 0,
                 data: Data(),
@@ -462,9 +434,7 @@ actor LocalEngine {
             includingPropertiesForKeys: [.contentModificationDateKey]
         )
         while let f = walk?.nextObject() as? URL {
-            // (the lines and the ways without stairs are few, and are loaded all or not at all)
-            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin",
-                  !["shapes", "footpaths"].contains(f.deletingLastPathComponent().lastPathComponent) else { continue }
+            guard f.pathExtension == "bin", f.lastPathComponent != "base.bin" else { continue }
             let used = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             all.append((f, used ?? .distantPast))
         }

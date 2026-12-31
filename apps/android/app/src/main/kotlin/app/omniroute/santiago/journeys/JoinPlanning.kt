@@ -5,7 +5,6 @@ import app.omniroute.santiago.kante.JoinWire
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
-import app.omniroute.santiago.kante.PATHS_NOT_READY
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.askWithin
@@ -19,6 +18,7 @@ import app.omniroute.santiago.tracking.tripKey
 import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.*
 import kotlinx.coroutines.*
@@ -31,15 +31,14 @@ private suspend fun <T, R> Iterable<T>.inParallel(block: suspend (T) -> R): List
     map { async { block(it) } }.awaitAll()
 }
 
-/** One search, scoped to the sheet. Only the on-device engine is reachable, even on a cache miss. */
+/** One search, scoped to the sheet. Only the on-device engine is asked. */
 internal class JoinPlanner(
     private val ask: suspend (String, ByteArray, Boolean) -> LocalEngine.Answer,
     private val now: () -> Double = EngineClock::engineNow,
 ) {
     private val gate = Semaphore(6)
     private val failed = AtomicInteger()
-    /** What is still on its way: the timetable before the footpaths. 0: nothing. */
-    private val notReady = AtomicInteger()
+    private val notReady = AtomicBoolean()
 
     private suspend fun <T : MessageLite> request(method: String, question: MessageLite, parser: Parser<T>): T? =
         gate.withPermit {
@@ -49,26 +48,22 @@ internal class JoinPlanner(
                 is LocalEngine.Answer.Done,
                 is LocalEngine.Answer.Refused -> failed.set(0)
                 LocalEngine.Answer.Later -> {
-                    notReady.set(NOT_READY)
-                    failed.incrementAndGet()
-                }
-                LocalEngine.Answer.PathsLater -> {
-                    notReady.compareAndSet(0, PATHS_NOT_READY)
+                    notReady.set(true)
                     failed.incrementAndGet()
                 }
                 else -> failed.incrementAndGet()
             }
             if (answer !is LocalEngine.Answer.Done) return@withPermit null
             answer.use { done ->
-                if (method == "CachedRefresh" && !done.isLive) return@withPermit null
+                if (method == "Refresh" && !done.isLive) return@withPermit null
                 parser.parseBuffer(done.buffer)
             }
         }
 
     private fun notThere(): IOException =
-        notReady.get().let { if (it == 0) IOException("No cached plan") else KanteException(it, "Still loading.") }
+        if (notReady.get()) KanteException(NOT_READY, "Still loading.") else IOException("No plan")
 
-    private suspend fun plan(query: PlanRequest): PlanResponse? = request("CachedPlan", query, PlanResponse.parser())
+    private suspend fun plan(query: PlanRequest): PlanResponse? = request("Plan", query, PlanResponse.parser())
 
     private suspend fun trip(ride: RideLeg): Trip? {
         val query = TripRequest.newBuilder().setId(ride.tripId).setDate(ride.serviceDate).build()
@@ -88,7 +83,7 @@ internal class JoinPlanner(
                     .setOptions(query.options)
                     .setTime(call.dep)
                     .build()
-            return request("CachedWalk", q, Walk.parser())
+            return request("PlanWalk", q, Walk.parser())
         }
         if (target.walk) {
             val path = walk(query.from)
@@ -194,7 +189,7 @@ internal class JoinPlanner(
             .inParallel { batch ->
                 val ways = batch.map { found[it] }
                 val q = RefreshRequest.newBuilder().addAllJourneys(ways.map { it.journey.asHeld(emptyMap()) }).build()
-                val answer = request("CachedRefresh", q, RefreshResponse.parser())?.takeIf { it.realtime }
+                val answer = request("Refresh", q, RefreshResponse.parser())?.takeIf { it.realtime }
                 val trips =
                     answer?.tripsList.orEmpty().associate {
                         tripKey(it.tripId, it.serviceDate) to LiveTrip(it, EngineClock.nowMs())

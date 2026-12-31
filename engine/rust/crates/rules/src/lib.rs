@@ -50,7 +50,6 @@ mod plan_flow;
 mod preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub use preferences::startup_policy;
-mod privacy;
 mod railway;
 mod ranking;
 mod reminders;
@@ -106,7 +105,6 @@ enum Question {
     PlaceStore(place_store::Question),
     PlanFlow(plan_flow::Question),
     Preferences(preferences::Question),
-    Privacy(privacy::Question),
     Railway(railway::Question),
     Ranking(ranking::Question),
     SearchIntent(search_intent::Question),
@@ -170,7 +168,6 @@ pub fn answer(question: &str) -> String {
         Ok(Question::PlaceStore(q)) => Ok(q.answer()),
         Ok(Question::PlanFlow(q)) => Ok(q.answer()),
         Ok(Question::Preferences(q)) => Ok(json(q.resolve())),
-        Ok(Question::Privacy(q)) => Ok(json(q.allowed())),
         Ok(Question::Railway(q)) => Ok(q.answer()),
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
         Ok(Question::SearchIntent(q)) => Ok(q.answer()),

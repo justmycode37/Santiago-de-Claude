@@ -2,11 +2,8 @@ package app.omniroute.santiago.kante
 
 import app.omniroute.santiago.board.FormationCache
 import app.omniroute.santiago.board.FormationLoadState
-import app.omniroute.santiago.board.FormationMissing
-import app.omniroute.santiago.board.KanteBoardDataSource
 import app.omniroute.santiago.board.loadFormationWithRetries
 import app.omniroute.santiago.community.repoRoot
-import app.omniroute.santiago.journeys.JourneyQuery
 import app.omniroute.santiago.journeys.PlanFlow
 import app.omniroute.santiago.journeys.boardingFormationSource
 import app.omniroute.santiago.journeys.planJourneys
@@ -29,7 +26,6 @@ import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -74,7 +70,7 @@ class KanteClientTest {
     }
 
     @Test
-    fun privateFormationReadsOnlyExistingAnswersAndNeverSuppressesAPublicLookup() = runBlocking {
+    fun aTrainsFormationIsAskedForOnce() = runBlocking {
         val calls = mutableListOf<String>()
         val formation = Formation.newBuilder().addVehicles(FormationVehicle.newBuilder().setPosition(1)).build()
         val client = client { request ->
@@ -82,20 +78,16 @@ class KanteClientTest {
             response(request, data(formation) + ok).build()
         }
         val cache = FormationCache()
-        suspend fun ask(localOnly: Boolean, force: Boolean = false) =
+        suspend fun ask() =
             loadFormationWithRetries(
-                dataSource = boardingFormationSource(client, localOnly).data,
+                dataSource = boardingFormationSource(client).data,
                 operator = "Schweizerische Bundesbahnen SBB",
                 serviceDate = "2026-12-16",
                 trainNumber = "1083",
-                forceRefresh = force,
                 cache = cache,
                 retryDelaysMs = longArrayOf(),
             ) {}
-        assertEquals(FormationLoadState.Unavailable(FormationMissing.NONE), ask(localOnly = true))
-        assertTrue(calls.isEmpty())
-        assertEquals(FormationLoadState.Loaded(formation), ask(localOnly = false))
-        assertEquals(FormationLoadState.Loaded(formation), ask(localOnly = true, force = true))
+        repeat(2) { assertEquals(FormationLoadState.Loaded(formation), ask()) }
         assertEquals(listOf("GetFormation"), calls)
     }
 
@@ -109,24 +101,16 @@ class KanteClientTest {
         val fix = coord(46.9488, 7.4391)
         val point = PlaceRef.newBuilder().setPos(fix)
         val plan = PlanRequest.newBuilder().setFrom(point).setTo(point).setPage("later").build()
-        failure(14) { client.planJourneys(plan, cacheOnly = true) }
-        failure(14) { client.cachedWalk(WalkRequest.newBuilder().setFrom(point).build()) }
-        failure(14) { client.cachedRefresh(listOf(HeldJourney.getDefaultInstance())) }
-        failure(14) { client.cachedVehicles(VehiclesRequest.getDefaultInstance()) }
+        failure(14) { client.planJourneys(plan) }
         failure(14) { client.reverse(ReverseRequest.newBuilder().setPos(fix).build()) }
         failure(14) { client.identify(IdentifyRequest.newBuilder().setPos(fix).build()) }
         failure(14) { client.due(DueRequest.newBuilder().setNear(fix).build()) }
-        val nearby = KanteBoardDataSource(client, localOnly = true)
-        failure(14) { nearby.departures(DeparturesRequest.getDefaultInstance()) }
-        failure(14) { nearby.getTrip(TripRequest.getDefaultInstance()) }
-        failure(14) { nearby.liveTrip(TripRequest.getDefaultInstance()) }
-        failure(9) { nearby.getFormation(FormationRequest.getDefaultInstance()) }
         failure(14) { client.due(DueRequest.newBuilder().setStation("st:1").build()) }
         failure(14) { client.search(SearchRequest.getDefaultInstance()) }
-        failure(14) { client.planWalk(WalkRequest.getDefaultInstance()) }
+        failure(14) { client.planWalk(WalkRequest.newBuilder().setFrom(point).build()) }
         failure(14) { client.reach(ReachRequest.getDefaultInstance()) }
         failure(14) { client.vehicles(VehiclesRequest.getDefaultInstance()) }
-        failure(14) { client.refresh(emptyList()) }
+        failure(14) { client.refresh(listOf(HeldJourney.getDefaultInstance())) }
         failure(14) { client.getTrip(TripRequest.getDefaultInstance()) }
         failure(14) { client.liveTrip(TripRequest.getDefaultInstance()) }
         failure(14) { client.departures(DeparturesRequest.getDefaultInstance()) }
@@ -134,14 +118,13 @@ class KanteClientTest {
     }
 
     @Test
-    fun deniedPageAndLateRepliesStayPrivateThroughRetryAndCancellation() {
+    fun lateRepliesAreDroppedThroughRetryAndCancellation() {
         val flow = PlanFlow()
         val plan = PlanResponse.newBuilder().setEarlier("one").setLater("two").build()
         val tickets = mutableMapOf<String, PlanFlow.Ticket>()
         val steps = JSONArray(File(checkNotNull(repoRoot()), "shared/plan-flow.json").readText())
         for (i in 0 until steps.length()) {
             val step = steps.getJSONObject(i)
-            val allowed = step.optBoolean("allowed")
             val event = step.getString("event")
             val outcome =
                 when (event) {
@@ -150,12 +133,12 @@ class KanteClientTest {
                     "earlier",
                     "later" -> {
                         val ticket =
-                            if (event == "start" || event == "retry") flow.begin(event == "retry", allowed)
-                            else flow.page(event == "earlier", allowed)
+                            if (event == "start" || event == "retry") flow.begin(event == "retry")
+                            else flow.page(event == "earlier")
                         if (ticket == null) "rejected"
                         else {
                             tickets[step.getString("ticket")] = ticket
-                            if (ticket.remote) "public" else "local"
+                            "accepted"
                         }
                     }
                     "success",
@@ -168,13 +151,12 @@ class KanteClientTest {
                         )
                             "accepted"
                         else "rejected"
-                    "refresh" -> if (flow.refresh(allowed)) "public" else "local"
                     "cancel" -> {
                         flow.cancel()
                         "accepted"
                     }
                     "restore" -> {
-                        flow.restore(plan, allowed)
+                        flow.restore(plan)
                         "accepted"
                     }
                     else -> error(event)
@@ -191,148 +173,20 @@ class KanteClientTest {
         val real = Rules.forTests
         val flow = PlanFlow()
         val plan = PlanResponse.newBuilder().setLater("two").build()
-        val first = checkNotNull(flow.begin(retry = false, allowed = true))
+        val first = checkNotNull(flow.begin(retry = false))
         Rules.forTests = { null }
         try {
             flow.cancel()
-            assertFalse(flow.publicTrip)
-            assertNull(flow.begin(retry = false, allowed = true))
-            assertNull(flow.page(earlier = false, allowed = true))
+            assertNull(flow.begin(retry = false))
+            assertNull(flow.page(earlier = false))
         } finally {
             Rules.forTests = real
         }
-        val second = checkNotNull(flow.begin(retry = false, allowed = false))
+        val second = checkNotNull(flow.begin(retry = false))
         assertEquals(first.id, second.id)
         assertFalse(flow.finish(first, plan))
         assertTrue(flow.finish(second, plan))
-        assertFalse(flow.refresh(allowed = true))
-    }
-
-    @Test
-    fun savedPlacesAndReversedPrivateTripsNeverAcquireDirectoryPermission() {
-        fun point(id: String) = kante.v1.Place.newBuilder().setId(id).build()
-        val a = point("st:a")
-        val b = point("st:b")
-        val c = point("pl:c")
-        val privateEnds = TripEnds(a, b, false)
-        assertEquals(false, privateEnds.boundTo(b, a))
-        assertEquals(false, privateEnds.boundTo(c, b))
-        assertNull(TripEnds(a, b, true).boundTo(c, b))
-        fun fresh(prior: Boolean?, saved: kante.v1.Place? = null) =
-            CatalogueSelection(b, a, emptyList(), prior) { it == saved }.query(false, false, false)
-        assertTrue(fresh(null))
-        assertFalse(fresh(privateEnds.boundTo(b, a)))
-        assertFalse(fresh(null, a))
-        assertFalse(fresh(null, b))
-        assertFalse(CatalogueSelection(a, b, emptyList(), null) { error("unavailable") }.resume(true, emptyList()))
-    }
-
-    @Test
-    fun matchingPublicGrantsUseTheSameEligibilityOnEveryPlatform() {
-        val cases = JSONArray(File(checkNotNull(repoRoot()), "shared/plan-privacy.json").readText())
-        fun point(p: JSONObject) =
-            PlaceRef.newBuilder()
-                .apply {
-                    if (p.has("id")) id = p.getString("id")
-                    exact = p.optBoolean("exact")
-                    if (p.optBoolean("positioned")) pos = coord(47.0, 8.0)
-                    if (p.has("name")) name = p.getString("name")
-                }
-                .build()
-        for (index in 0 until cases.length()) {
-            val case = cases.getJSONObject(index)
-            val request =
-                PlanRequest.newBuilder()
-                    .setPage("next")
-                    .setFrom(point(case.getJSONObject("from")))
-                    .setTo(point(case.getJSONObject("to")))
-            val via = case.optJSONArray("via") ?: JSONArray()
-            for (i in 0 until via.length()) {
-                request.addVia(Via.newBuilder().setPlace(point(via.getJSONObject(i))))
-            }
-            if (case.optBoolean("wanted"))
-                request.setChoose(Choose.newBuilder().setWanted(Wanted.newBuilder().setRides("r")))
-            val source = PlanSource.valueOf(case.getString("source").uppercase())
-            val query = request.build()
-            val grant = PublicPlan.check(query, source)
-            assertEquals(case.getString("name"), case.getBoolean("allow"), grant != null)
-            assertFalse(JourneyQuery(query, cacheOnly = true, source = source).publicTrip)
-            // Android's planner attests only station vias. The shared rule can also handle a
-            // directory via if a selection owner can establish its provenance independently.
-            if (query.viaList.any { it.place.hasPos() }) {
-                assertFalse(JourneyQuery(query, cacheOnly = false, source = source).publicTrip)
-            }
-        }
-    }
-
-    @Test
-    fun unknownDataCannotRideOnAnApprovedQueryOrPage() {
-        val unknown = byteArrayOf(0x78, 1)
-        val station = PlaceRef.newBuilder().setId("st:Bern")
-        val base =
-            PlanRequest.newBuilder()
-                .setFrom(station.setExact(true))
-                .setTo(PlaceRef.newBuilder().setId("st:Thun"))
-                .setOptions(PlanOptions.newBuilder().setWalkSpeed(1f))
-                .setChoose(
-                    Choose.newBuilder().setShown(Choice.newBuilder().addOffers(Offer.newBuilder().setId("best"))),
-                )
-                .build()
-        assertNotNull(PublicPlan.check(base, PlanSource.STATIONS))
-        val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setId("st:Spiez")).build()
-        assertNotNull(PublicPlan.check(base.toBuilder().addVia(via).build(), PlanSource.STATIONS))
-        val retiredField = byteArrayOf(0x0a, 4) + "home".toByteArray()
-        val offer = Offer.parseFrom(base.choose.shown.getOffers(0).toByteArray() + unknown)
-        val shown = base.choose.shown.toBuilder().setOffers(0, offer)
-        val coordinate = Coord.parseFrom(coord(47.0, 8.0).toByteArray() + unknown)
-        for (changed in
-            listOf(
-                PlanRequest.parseFrom(base.toByteArray() + unknown),
-                base.toBuilder().addVia(Via.getDefaultInstance()).build(),
-                base.toBuilder().addVia(Via.parseFrom(retiredField)).build(),
-                base.toBuilder().addVia(Via.parseFrom(via.toByteArray() + retiredField)).build(),
-                base.toBuilder().setOptions(PlanOptions.parseFrom(base.options.toByteArray() + unknown)).build(),
-                base.toBuilder().setChoose(base.choose.toBuilder().setShown(shown)).build(),
-                base.toBuilder().setTo(PlaceRef.newBuilder().setPos(coordinate)).build(),
-            )) assertNull(PublicPlan.check(changed, PlanSource.DIRECTORY))
-    }
-
-    @Test
-    fun planPermissionIsCheckedAgainForEveryPageAndVia() = runBlocking {
-        val sent = mutableListOf<String>()
-        val client = client { request ->
-            sent += request.url.pathSegments.last()
-            response(request, data(PlanResponse.getDefaultInstance()) + ok).build()
-        }
-        val station = PlaceRef.newBuilder().setId("st:Bern").build()
-        val via = Via.newBuilder().setPlace(station).build()
-        val request =
-            PlanRequest.newBuilder()
-                .setFrom(station.toBuilder().setExact(true))
-                .setTo(PlaceRef.newBuilder().setId("st:Thun"))
-                .addVia(via)
-                .addVia(via)
-                .setPage("later")
-                .build()
-        suspend fun ask(p: PlanRequest, wanted: String? = null) =
-            client.planJourneys(p, cacheOnly = false, wanted = wanted)
-        failure(14) { ask(request.toBuilder().setFrom(station).build()) }
-        failure(14) { ask(request.toBuilder().setTo(station.toBuilder().setPos(coord(47.0, 8.0))).build()) }
-        failure(14) { ask(request.toBuilder().setVia(1, via.toBuilder().clearPlace()).build()) }
-        failure(14) {
-            ask(request.toBuilder().setVia(0, via.toBuilder().setPlace(station.toBuilder().setHeading(0f))).build())
-        }
-        failure(14) { ask(request, "saved rides") }
-        failure(14) { client.reverse(ReverseRequest.newBuilder().setStation("st:").build()) }
-        assertTrue(sent.isEmpty())
-        failure(14) { ask(request) }
-        failure(14) {
-            client.planJourneys(request, cacheOnly = false, source = PlanSource.LINK, wanted = "linked rides")
-        }
-        failure(14) { client.reverse(ReverseRequest.newBuilder().setStation("st:Bern").build()) }
-        Rules.forTests = { null }
-        failure(14) { ask(request) }
-        assertTrue(sent.isEmpty())
+        assertNotNull(flow.page(earlier = false))
     }
 
     @Test

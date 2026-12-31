@@ -13,10 +13,13 @@ fn doubles(b: &mut Writer, values: &[f64]) {
 }
 
 #[test]
-fn a_batch_is_answered_by_its_leading_word() {
+fn same_indices_through_json_pipe_and_binary_abi() {
     let mut q = batch(2);
     q.u32(1);
     let direct = crate::answer_bytes(&[b"\0SC1".as_slice(), &q.0].concat());
+    let pipe = json!({"scene":{"buffer":STANDARD.encode(&q.0)}});
+    let answer: Value = serde_json::from_str(&crate::answer(&pipe.to_string())).unwrap();
+    assert_eq!(answer["is"], STANDARD.encode(&direct));
     assert_eq!(direct.len(), 5 * 6 * 2);
     assert_eq!(&direct[..6], &[0, 0, 2, 0, 1, 0]);
     let mut q = batch(1);

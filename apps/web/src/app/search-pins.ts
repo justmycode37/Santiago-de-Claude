@@ -1,6 +1,5 @@
 import { intent, selection, response } from '../search-intent.ts';
 import { likely } from './ahead.ts';
-import { publicMap } from './search-map.ts';
 import {
   KIND,
   form,
@@ -27,14 +26,8 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE, groupLines, lineQuery, type LineGroup } from '../live.ts';
 import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { showLoadFailed, showToast } from '../toast.ts';
-import {
-  combineResults,
-  searchKante,
-  loadPlaces,
-  searchPlaces,
-  searchPlacesOnline,
-  typeAheadOff,
-} from './search-places.ts';
+import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAheadOff } from './search-places.ts';
+import { loadPlaces } from './map-places.ts';
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
 import { renderSavedJourneys, renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
@@ -134,8 +127,7 @@ function onInput() {
   timer = setTimeout(() => void look(text, q, id), plan.delay);
 }
 async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, id: number) {
-  const from = origin(),
-    publicView = publicMap();
+  const from = origin();
   let groups: LineGroup[] = [],
     foundBox: KanteBbox | null = null;
   const plan = windows(from);
@@ -146,7 +138,7 @@ async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, 
       key = round.join(',');
     let hit = cache.get(key);
     if (!hit || Date.now() - hit.at > plan.cache) {
-      const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round), undefined, publicView).catch(() => null);
+      const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round)).catch(() => null);
       if (stale()) return;
       if (!data) break;
       if (cache.size > 8) cache.clear();

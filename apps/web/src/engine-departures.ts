@@ -151,25 +151,18 @@ function recent(uic: string | number, st: KanteBoardStop, edge?: number | null) 
 const noStation = (e: unknown) =>
   KANTE.failure(e) === 'refused' &&
   ((e as KanteError).code === CODE.NotFound || /unknown station/.test((e as KanteError).message));
-async function load(
-  uic: string | number,
-  st: KanteBoardStop,
-  edge?: number | null,
-  nearby = false,
-  signal?: AbortSignal,
-) {
+async function load(uic: string | number, st: KanteBoardStop, edge?: number | null, signal?: AbortSignal) {
   if (!KANTE) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   await loadRules();
-  const id = KANTE.stationIdOf(uic),
-    client = nearby ? KANTE.cached : KANTE;
-  if (!id || (!nearby && stationOf.get(id) === null)) return [];
+  const id = KANTE.stationIdOf(uic);
+  if (!id || stationOf.get(id) === null) return [];
   signal?.throwIfAborted();
   const settings = turn()!;
-  const known = !nearby && stationOf.get(id);
+  const known = stationOf.get(id);
   let data: DeparturesResponse | null = null;
   for (const station of known ? [known] : stationCandidates(id)) {
     try {
-      data = await client.departures(
+      data = await KANTE.departures(
         {
           at: { case: 'station', value: station },
           limit: settings.limit,
@@ -178,7 +171,7 @@ async function load(
         signal,
       );
       signal?.throwIfAborted();
-      if (!nearby) stationOf.set(id, station);
+      stationOf.set(id, station);
       break;
     } catch (e) {
       signal?.throwIfAborted();
@@ -186,7 +179,7 @@ async function load(
     }
   }
   if (!data) {
-    if (!nearby) stationOf.set(id, null);
+    stationOf.set(id, null);
     return [];
   }
   data = marked(data);
@@ -197,8 +190,7 @@ async function load(
 }
 const stationId = (uic: string | number): string | null =>
   ((id) => (id ? (stationOf.has(id) ? stationOf.get(id)! : id) : null))(KANTE?.stationIdOf(uic));
-const nearby = (uic: string | number, st: KanteBoardStop, signal?: AbortSignal) => load(uic, st, null, true, signal);
-export const KANTE_BOARD = { load, nearby, recent, recentSnapshot, toBoard, edgesOfQuays, stationId, page, turn };
+export const KANTE_BOARD = { load, recent, recentSnapshot, toBoard, edgesOfQuays, stationId, page, turn };
 interface Service {
   time: number;
   headsign: string;

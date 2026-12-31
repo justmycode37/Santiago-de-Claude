@@ -744,7 +744,7 @@ export async function pickOnboard(p: OnboardPick) {
   setOnboard(r, { kind: 'busy', what: 'plan' });
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
-    const fresh = KANTE ? await KANTE.cached.liveTrip(trip.tripId, trip.serviceDate).catch(() => null) : null;
+    const fresh = KANTE ? await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null) : null;
     if (!still()) return drop();
     if (fresh) {
       [trip, at] = [fresh, Date.now()];

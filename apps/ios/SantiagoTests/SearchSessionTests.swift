@@ -7,7 +7,7 @@ final class SearchSessionTests: XCTestCase {
     let here = LatLon(lat: 46.948, lon: 7.4474)
     let engine = FakeEngine(), tiles = FakeTiles()
     let clock = StoppedClock()
-    var online = true, start: LatLon?
+    var online = true
 
     func session(_ field: SearchField = .to) -> SearchSession {
         let area = SearchArea(
@@ -19,7 +19,7 @@ final class SearchSessionTests: XCTestCase {
         return SearchSession(field: field, env: .init(
             places: PlaceSearch(engine: engine, memory: AnswerMemory()),
             tiles: tiles,
-            context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start, byHand: true) },
+            context: { [here] in SearchContext(gps: nil, center: here, view: area) },
             isOnline: { self.online }
         ))
     }
@@ -167,7 +167,7 @@ final class SearchSessionTests: XCTestCase {
         let s = SearchSession(env: .init(
             places: PlaceSearch(engine: engine, memory: AnswerMemory()),
             tiles: tiles,
-            context: { [here] in SearchContext(gps: here, center: here, view: area, byHand: true) }
+            context: { [here] in SearchContext(gps: here, center: here, view: area) }
         ))
         var isBack = false
         s.type("kramgasse")
@@ -179,7 +179,7 @@ final class SearchSessionTests: XCTestCase {
         await gate.open()
         await eventually { isBack }
         XCTAssertEqual(s.results.first?.kanteID, "poi:4")
-        XCTAssertEqual(tiles.loads, 0, "GPS must not select tiles to download")
+        XCTAssertGreaterThan(tiles.loads, 0)
     }
 
     func testNothingFound() async {
@@ -190,7 +190,7 @@ final class SearchSessionTests: XCTestCase {
 
     /// While the set of places is on its way "No results" would not be true; once it is there it is looked in.
     func testThePlacesAreStillLoading() async {
-        start = LatLon(lat: 46.949, lon: 7.45)
+        tiles.isLoaded = false
         engine.answers { _ in [] }
         tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
         let s = session()
@@ -209,7 +209,6 @@ final class SearchSessionTests: XCTestCase {
         s.placesCame()
         await eventually { s.isDone && !s.results.isEmpty }
         XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
-        XCTAssertEqual(tiles.loads, 0)
         // a category says the same
         tiles.places = []
         tiles.setState = .coming
@@ -221,6 +220,10 @@ final class SearchSessionTests: XCTestCase {
         )
         let best = await s.best(of: water, inView: false)
         XCTAssertEqual(best.missing, .placesComing)
+        // (those in view are here already)
+        tiles.isLoaded = true
+        let there = await s.best(of: water, inView: false)
+        XCTAssertNil(there.missing)
     }
 
     func testOpeningTheTimetableRetriesOnlyTheCurrentUnansweredSearch() async {
@@ -250,18 +253,6 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertEqual(s.results.count, 2)
     }
 
-    func testPickedStartUsesAlreadyLoadedTilesOnly() async {
-        start = LatLon(lat: 46.949, lon: 7.45)
-        engine.answers { _ in [] }
-        tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
-        tiles.add("Kramgassbrunnen", 0, here)
-        let s = session()
-        await search(s, "kramgassb")
-        XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
-        _ = await s.searchArea("kramgassb")
-        XCTAssertEqual(tiles.loads, 0)
-    }
-
     func testOnlyThePlacesOfTheMap() async {
         (online, engine.isDown) = (false, true)
         tiles.kinds = [.init(group: "water", glyph: "drop", rank: 2, label: "Drinking water")]
@@ -269,7 +260,7 @@ final class SearchSessionTests: XCTestCase {
         let s = session()
         await search(s, "kramgassb")
         XCTAssertEqual(s.results.map(\.title), ["Kramgassbrunnen"])
-        XCTAssertGreaterThan(tiles.loads, 0, "an independent public view can request tiles")
+        XCTAssertGreaterThan(tiles.loads, 0)
         XCTAssertTrue(s.isPartial)
         XCTAssertEqual(s.partialNote, "No connection: stops and addresses show once you’re online.")
         online = true

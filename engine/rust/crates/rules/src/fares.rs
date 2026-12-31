@@ -14,7 +14,6 @@ pub enum Question {
     /// A ticket link alone says nothing about permission to send its rides.
     #[serde(rename_all = "camelCase")]
     Automatic {
-        public_plan: bool,
         current: bool,
         held: bool,
     },
@@ -56,7 +55,7 @@ pub fn answer(question: Question) -> Value {
     match question {
         Question::Ledger(q) => q.apply(),
         Question::Identify(trip) => json(trip.identify()),
-        Question::Automatic { public_plan, current, held } => json(public_plan && current && !held),
+        Question::Automatic { current, held } => json(current && !held),
         Question::Lookup { rides } => json(ledger::lookup(&rides)),
         Question::Entry(entry) => entry.resolve(),
         Question::Advise { trips, profile, now } => json(advise(&trips, &profile, now)),
@@ -83,14 +82,9 @@ mod tests {
     }
 
     #[test]
-    fn automatic_quotes_need_a_current_public_plan_and_no_held_ride() {
-        for public in [false, true] {
-            for current in [false, true] {
-                for held in [false, true] {
-                    let access = json!({"publicPlan":public,"current":current,"held":held});
-                    assert_eq!(ask(json!({"automatic":access})), public && current && !held);
-                }
-            }
+    fn automatic_quotes_need_a_current_plan_and_no_held_ride() {
+        for (current, held) in [(true, false), (true, true), (false, false), (false, true)] {
+            assert_eq!(ask(json!({"automatic":{"current":current,"held":held}})), current && !held);
         }
         let mut ride = json!({"from":"8507000","to":"8503000","category":"IC","dep":1798455720,"arr":1798459080});
         assert_eq!(

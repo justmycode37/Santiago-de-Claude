@@ -72,8 +72,7 @@ final class PlaceSearchTests: XCTestCase {
             q,
             center: at ?? center,
             origin: from ?? at ?? center,
-            area: area,
-            publicMap: true
+            area: area
         )
     }
     func place(_ title: String, _ info: [String: String]? = nil, lon: Double = 7.447, id: String? = nil) -> AppPlace {
@@ -263,11 +262,9 @@ final class PlaceSearchTests: XCTestCase {
         return [d.address, d.phone, d.website, d.weekLines.isEmpty ? "" : "hours", d.photo == nil ? "" : "photo"]
     }
 
-    func testStoredNamesAndPrivateOriginsStayOnDevice() async throws {
+    func testAStoredNameIsNotLookedUp() {
         let got = kept(place("Bijou, old name", id: "poi:50"))
         XCTAssertEqual(got, ["", "", "", "", ""])
-        let local = try await places.search("pharmacy", center: center, origin: origin)
-        XCTAssertEqual(local.category, "Pharmacies")
         XCTAssertTrue(engine.asked.isEmpty)
     }
 

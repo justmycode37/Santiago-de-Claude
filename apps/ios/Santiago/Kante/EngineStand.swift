@@ -25,18 +25,16 @@ nonisolated enum EngineStand: Equatable, Sendable {
     case nothingThere
     /// This phone has too little memory for it, whatever is done.
     case unfit
-    /// It is open, but where the stairs are is not here yet: on its way, not loaded in Low Data Mode, or it did not come. (Only of `EngineWatch.ways`.)
-    case waysComing, waysHeldBack, waysFailed
 
     /// It comes by itself, before long.
     var isComing: Bool {
         switch self {
-        case .opening, .loading, .waysComing: true
+        case .opening, .loading: true
         default: false
         }
     }
     /// Asked again a little later there may be an answer.
-    var mayCome: Bool { isComing || self == .ready || self == .away || self == .offline || self == .waysFailed }
+    var mayCome: Bool { isComing || self == .ready || self == .away || self == .offline }
     /// It stays so until something is done about it, also while the app is away.
     var isLasting: Bool { [.noStorage, .closed, .outdated, .nothingThere].contains(self) }
 }
@@ -57,17 +55,10 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     private var isChecking = false, isBaseComing = false
     /// The session no longer waits for the timetable, which still comes.
     private(set) var isLate = false
-    /// Why there is no answer with few stairs or none, though it is open; nil: nothing is missing, or nobody has looked.
-    private(set) var ways: EngineStand?
-    private var waysThere: Set<String> = []
 
     static let release = "client/release.json"
     static func isBase(_ path: String) -> Bool {
         path.hasPrefix("client/") && path.hasSuffix("/base.bin")
-    }
-    /// The two files that say where the stairs are, for everybody.
-    static func isWays(_ path: String) -> Bool {
-        path.hasPrefix("client/") && path.contains("/footpaths/")
     }
 
     /// It was closed for want of storage when it was looked at last.
@@ -75,11 +66,7 @@ nonisolated struct EngineWatch: Equatable, Sendable {
 
     /// It has a new session, which knows nothing of what was.
     mutating func begins() {
-        self = EngineWatch(ways: ways, waysThere: waysThere)
-    }
-    init() {}
-    private init(ways: EngineStand?, waysThere: Set<String>) {
-        (self.ways, self.waysThere) = (ways, waysThere)
+        self = EngineWatch()
     }
 
     mutating func front(_ on: Bool, leftAlone: Bool = false) {
@@ -90,8 +77,6 @@ nonisolated struct EngineWatch: Equatable, Sendable {
     /// It is tried again.
     mutating func asks(_ path: String) {
         isBack = false
-        // (in Low Data Mode it is tried again and again: that is still why)
-        if Self.isWays(path), ways != .waysHeldBack { ways = .waysComing }
         if path == Self.release {
             isChecking = true
             if !isOpen, !isBaseComing { (stand, why, otherwise) = (.opening, nil, nil) }
@@ -103,18 +88,6 @@ nonisolated struct EngineWatch: Equatable, Sendable {
 
     mutating func came(_ part: Double) {
         if isBaseComing, stand.isComing { stand = .loading(min(1, max(0, part))) }
-    }
-    /// In Low Data Mode somebody wants the ways all the same, or once more.
-    mutating func loadsWays() {
-        if ways != nil { ways = .waysComing }
-    }
-    /// The session itself says how they stand. (Why they are not loaded, Low Data Mode or not, it does not know.)
-    mutating func waysAre(_ new: LocalEngine.Ways) {
-        switch new {
-        case .there: ways = nil
-        case .loading: if ways != .waysHeldBack { ways = .waysComing }
-        case .held: if ways != .waysHeldBack { ways = .waysFailed }
-        }
     }
     mutating func got(_ path: String, _ file: EngineFile) {
         isBack = false
@@ -137,11 +110,6 @@ nonisolated struct EngineWatch: Equatable, Sendable {
                 .code == 404 ? .nothingThere : .offline
             guard !isOpen, stand.isComing else { return }
             if let why { if wasLate { stand = why } } else { (stand, otherwise) = (.opening, .closed) }
-        } else if Self.isWays(path) {
-            guard file.code == 200 else { return ways = file.isHeldBack ? .waysHeldBack : .waysFailed }
-            let folder = path.split(separator: "/").dropLast().joined(separator: "/") + "/"
-            waysThere = waysThere.filter { $0.hasPrefix(folder) }.union([path])
-            if waysThere.count >= 2 { ways = nil }
         }
     }
     mutating func room(memory: Bool, storage: Bool) {

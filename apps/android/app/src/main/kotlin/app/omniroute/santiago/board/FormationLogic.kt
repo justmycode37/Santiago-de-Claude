@@ -331,21 +331,13 @@ internal suspend fun loadFormationWithRetries(
     }
 
     val cacheKey = "$evu|$serviceDate|$cleanNumber"
-    if (forceRefresh && !dataSource.localOnly) {
+    if (forceRefresh) {
         cache.invalidate(cacheKey)
     } else {
         cache.get(cacheKey, clockMs())?.let { cached ->
             onState(cached)
             return cached
         }
-    }
-
-    // A private trip can reuse a cached formation. A cache miss must not trigger a request
-    // or suppress a later lookup for a public journey.
-    if (dataSource.localOnly) {
-        val unavailable = FormationLoadState.Unavailable(FormationMissing.NONE)
-        onState(unavailable)
-        return unavailable
     }
 
     val request = FormationRequest.newBuilder().setEvu(evu).setDate(serviceDate).setTrain(cleanNumber).build()

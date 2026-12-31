@@ -18,10 +18,7 @@ internal class PlanFlow(initial: PlanWire.State? = null) {
     private var epoch = Any()
     var work: Job? = null
 
-    class Ticket internal constructor(internal val id: Long, val remote: Boolean, internal val epoch: Any)
-
-    val publicTrip: Boolean
-        get() = state?.publicTrip == true
+    class Ticket internal constructor(internal val id: Long, internal val epoch: Any)
 
     fun continuing() = PlanFlow(state)
 
@@ -34,13 +31,12 @@ internal class PlanFlow(initial: PlanWire.State? = null) {
         return reply?.takeIf { it.accepted }
     }
 
-    private fun issue(input: PlanWire.Question) = step(input)?.let { Ticket(it.state.id, it.remote, epoch) }
+    private fun issue(input: PlanWire.Question) = step(input)?.let { Ticket(it.state.id, epoch) }
 
-    fun begin(retry: Boolean, allowed: Boolean, resetList: Boolean = false) =
-        issue(PlanWire.Question(event = Event.BEGIN, allowed = allowed, retry = retry, resetList = resetList))
+    fun begin(retry: Boolean, resetList: Boolean = false) =
+        issue(PlanWire.Question(event = Event.BEGIN, retry = retry, resetList = resetList))
 
-    fun page(earlier: Boolean, allowed: Boolean) =
-        issue(PlanWire.Question(event = if (earlier) Event.EARLIER else Event.LATER, allowed = allowed))
+    fun page(earlier: Boolean) = issue(PlanWire.Question(event = if (earlier) Event.EARLIER else Event.LATER))
 
     fun finish(ticket: Ticket, result: PlanResponse? = null): Boolean =
         ticket.epoch === epoch &&
@@ -53,11 +49,10 @@ internal class PlanFlow(initial: PlanWire.State? = null) {
                 ),
             ) != null
 
-    fun restore(result: PlanResponse?, allowed: Boolean) {
+    fun restore(result: PlanResponse?) {
         step(
             PlanWire.Question(
                 event = Event.RESTORE,
-                allowed = allowed,
                 earlier = !result?.earlier.isNullOrEmpty(),
                 later = !result?.later.isNullOrEmpty(),
             ),
@@ -67,13 +62,6 @@ internal class PlanFlow(initial: PlanWire.State? = null) {
     fun cancel() {
         step(PlanWire.Question(event = Event.CANCEL))
     }
-
-    fun revoke() {
-        state?.let { step(PlanWire.Question(event = Event.REVOKE, id = it.id)) }
-    }
-
-    fun refresh(allowed: Boolean): Boolean =
-        step(PlanWire.Question(event = Event.REFRESH, allowed = allowed))?.remote == true
 
     /** A boundary lookup may suspend. Read the current selection again when the metadata arrives. */
     suspend fun complete(
@@ -105,18 +93,16 @@ internal class PlanFlow(initial: PlanWire.State? = null) {
         return null
     }
 
-    fun restoreSelection(result: PlanResponse, index: Int, recorded: Boolean, allowed: Boolean): Journey? {
+    fun restoreSelection(result: PlanResponse, index: Int): Journey? {
         val restored =
             PlanWire.restore(
                 PlanWire.Snapshot(
                     index = index,
                     list = result.journeysList.map { it.id },
                     walk = result.walkOnly.id.takeIf { result.hasWalkOnly() },
-                    recorded = recorded,
-                    allowed = allowed,
                 ),
             )
-        restore(result, restored?.allowed == true)
+        restore(result)
         val id = restored?.selected ?: return null
         return (result.journeysList + result.walkOnly).first { it.id == id }
     }

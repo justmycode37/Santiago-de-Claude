@@ -113,10 +113,9 @@ fun TripSheet(
     onStation3D: ((Quay, BoardingCoaches?) -> Unit)? = null,
     /** Reports the coaches at the selected stop whenever they change (null: none known). */
     onCoaches: ((BoardingCoaches?) -> Unit)? = null,
-    localOnly: Boolean = false,
     onFollowVehicle: ((Trip) -> Unit)? = null,
 ) {
-    val dataSource = remember(client, localOnly) { KanteBoardDataSource(client, localOnly) }
+    val dataSource = remember(client) { KanteBoardDataSource(client) }
     internalTripSheet(
         dataSource = dataSource,
         request = request,

@@ -10,7 +10,6 @@ import { EXTENSIONS } from '../extensions/runtime.ts';
 import { LAYERS } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { nowMs } from '../now.ts';
-import { publicPoint } from '../public-points.ts';
 import { SETTINGS } from '../settings.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 import { showToast } from '../toast.ts';
@@ -125,7 +124,6 @@ export async function openArea(sport: 'ski' | 'mtb', id: string, door: LngLat | 
         [box[2], box[3]],
       ],
       { padding: { top: 90, bottom: 170, left: map.getPadding().left ? 0 : 24, right: 24 }, maxZoom: 14 },
-      { sport, sportArea: id },
     );
   else if (door) map.easeTo({ center: door, zoom: 13 });
 }
@@ -146,7 +144,7 @@ export const openTrip = (t: Trip) =>
     subtitle: t.town,
     kind: 'other',
     origin: 'place',
-    lngLat: publicPoint(t.at),
+    lngLat: t.at,
     category: placeKind(t.kind),
     info: Object.fromEntries(
       Object.entries({ openingHours: t.hours, website: t.website, wheelchair: t.wheelchair }).filter(([, v]) => v),
@@ -164,7 +162,7 @@ export function openMore(s: Suggestion, data: Data): void {
 export function plan(s: Suggestion, data: Data): void {
   const hike = s.kind === 'hike' ? data.hikes.find((h) => h.id === keyOf(s)) : undefined;
   if (!startHere()) return;
-  showDestinationJourney({ title: hike?.from ?? s.name, lngLat: publicPoint(s.at) }, false, undefined, {
+  showDestinationJourney({ title: hike?.from ?? s.name, lngLat: s.at }, false, undefined, {
     query: query(directions(s, nowMs())),
   });
 }

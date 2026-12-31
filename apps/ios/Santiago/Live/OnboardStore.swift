@@ -105,7 +105,7 @@ final class OnboardStore {
         var request = Kante_V1_VehiclesRequest()
         request.bbox = OnboardModel.box(around: me, half: OnboardModel.halfBox(speed: speed)).proto
         let kante = app.kante
-        guard let answer = try? await kante.cachedVehicles(request), id == generation else {
+        guard let answer = try? await kante.vehicles(request), id == generation else {
             if id == generation { state = .fail(.down, line: nil) }
             return
         }
@@ -149,7 +149,7 @@ final class OnboardStore {
                     var r = Kante_V1_TripRequest()
                     r.id = parts[0]
                     r.date = parts[1]
-                    return try? await kante.cachedTrip(r)
+                    return try? await kante.trip(r)
                 }
             }
             var out: [Kante_V1_Trip] = []
@@ -174,7 +174,7 @@ final class OnboardStore {
             var r = Kante_V1_TripRequest()
             r.id = trip.tripID
             r.date = trip.serviceDate
-            if let fresh = try? await app.kante.cachedTrip(r, liveOnly: true) {
+            if let fresh = try? await app.kante.liveTrip(r) {
                 guard id == generation else { return }
                 trip = fresh
                 at = AppClock.now.timeIntervalSince1970
@@ -220,7 +220,7 @@ final class OnboardStore {
         var r = Kante_V1_TripRequest()
         r.id = parts[0]
         r.date = parts[1]
-        guard let trip = try? await app.kante.cachedTrip(r), id == generation else {
+        guard let trip = try? await app.kante.trip(r), id == generation else {
             if id == generation { state = .fail(.down, line: nil) }
             return
         }

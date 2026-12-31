@@ -23,14 +23,11 @@ enum {
                         // slow or did not come
   KANTE_SAID_NO = 7,    // the answer to `id`: `code` the gRPC status, `data` what is said of it
   KANTE_NOT_NOW = 8,    // no answer to `id`: something is missing that cannot be had now, a file or live data (unless `alone`). `code` 0: asking
-                        // again changes nothing, 1: not ready yet, 2: only the footpaths for few stairs and none are missing, and on their way, 3: those are
-                        // missing and not being loaded
+                        // again changes nothing, 1: not ready yet
   KANTE_STATE = 10,     // `code` 0: closed, 1: open, 2: asleep (it has no memory, and opens with the next question)
   KANTE_TIDY = 11,      // what is kept of other releases than `data` may go, and of very many files those not used for long
   KANTE_LOG = 12,       // `data` for the log
   KANTE_ENDED = 13,     // after a mistake in it: it does nothing any more, and answers nothing. A new one is to be told that the app is in front
-  KANTE_PATHS = 14,     // how the footpaths for few stairs and none stand, each time that it changes. `code` 0: missing and not being loaded, 1: on their way,
-                        // 2: there, and a trip that failed for want of them is worth asking for again
 };
 /// Freed with kante_task_free().
 typedef struct { int32_t kind, code; uint64_t id; int64_t ms; uint8_t *data; size_t len; } KanteTask;

@@ -166,28 +166,6 @@ final class LiveVehicleFeedTests: XCTestCase {
         try RulesDoor.open()
     }
 
-    func testOnlyPublicViewsCanLoadAdditionalFiles() {
-        let start = FeedWire.select(publicView: true, current: .stop)
-        XCTAssertEqual(start.mode, .poll)
-        let own = FeedWire.select(publicView: false, current: start.mode)
-        XCTAssertTrue(own.cancel)
-        XCTAssertEqual(own.mode, .cached)
-    }
-
-    #if !canImport(KanteEngine)
-        func testLostBridgeRestrictsPollingAndCanRecover() {
-            Rules.$isShut.withValue(true) {
-                let shut = FeedWire.select(publicView: true, current: .poll)
-                XCTAssertTrue(shut.cancel)
-                XCTAssertEqual(shut.mode, .cached)
-                XCTAssertGreaterThan(FeedWire.polled(failures: 0, ok: false, empty: true).waitMs, 0)
-            }
-            let open = FeedWire.select(publicView: true, current: .cached)
-            XCTAssertTrue(open.cancel)
-            XCTAssertEqual(open.mode, .poll)
-        }
-    #endif
-
     func testPollingBacksOffAndResets() {
         let first = FeedWire.polled(failures: 0, ok: false, empty: false)
         let later = FeedWire.polled(failures: first.failures, ok: false, empty: false)

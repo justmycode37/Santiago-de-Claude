@@ -451,7 +451,7 @@ final class ARGuidanceStore {
             var q = Kante_V1_TripRequest()
             q.id = trip
             q.date = day
-            if let t = try? await kante.cachedTrip(q), let call = t.calls.first(where: { $0.quay.id == r.quayID }),
+            if let t = try? await kante.trip(q), let call = t.calls.first(where: { $0.quay.id == r.quayID }),
                !call.quay.pos.isZero { return call.quay.pos.coordinate }
         }
         let key = PlatformPack.platformKey(r.quayLabel)
@@ -470,7 +470,7 @@ final class ARGuidanceStore {
                 var r = Kante_V1_TripRequest()
                 r.id = trip
                 r.date = day
-                if let t = try? await self?.kante.cachedTrip(r), let self, g == self.generation,
+                if let t = try? await self?.kante.trip(r), let self, g == self.generation,
                    let call = t.calls.last(where: { $0.quay.stationID == to }),
                    call.hasArr { self.rides[i].arrival = Date(kante: call.arr) }
                 try? await Task.sleep(for: .seconds(30))
@@ -686,8 +686,6 @@ final class ARGuidanceStore {
 
     private func loadDepartures(_ c: ScanSession.Candidate) {
         let uic = c.uic, stop = c.stop, asked = scan.generation
-        // (a stop is asked of the server only once the camera has recognised it, not for being near)
-        let isRecognised = scan.recognised(c, Self.now()) != nil
         scan.update(uic) { $0.departuresBusy = true }
         Task { [weak self] in
             guard let kante = self?.kante else { return }
@@ -700,10 +698,7 @@ final class ARGuidanceStore {
                     r.station = station
                     r.limit = 200
                     do {
-                        do { answer = try await kante.nearbyDepartures(r) } catch {
-                            guard isRecognised else { throw error }
-                            answer = try await kante.departures(r)
-                        }
+                        answer = try await kante.departures(r)
                         if let a = answer { answer = await DeparturesModel.shared.marked(a) }
                         failure = nil
                     } catch let e as KanteError {

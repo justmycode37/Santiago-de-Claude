@@ -162,10 +162,8 @@ nonisolated struct AwaitedJourney: Sendable {
     private(set) var timeline: JourneyTimeline
     /// Made from what was kept: until something is heard of it, the reminder knows more than this.
     private(set) var isRebuilt = false
-    let fromPublicPlan: Bool
 
-    init(trip: String, _ timeline: JourneyTimeline, isRebuilt: Bool = false, fromPublicPlan: Bool = false) {
-        self.fromPublicPlan = fromPublicPlan && (isRebuilt || timeline.journey.fromPublicPlan)
+    init(trip: String, _ timeline: JourneyTimeline, isRebuilt: Bool = false) {
         (
             self.trip,
             self.timeline,
@@ -179,10 +177,6 @@ nonisolated struct AwaitedJourney: Sendable {
     /// `t` makes the same rides: what is heard of the one is heard of the other.
     func hasRides(of t: JourneyTimeline) -> Bool {
         !t.rides.isEmpty && t.journey.ridesKey == timeline.journey.ridesKey
-    }
-    /// A private trip can use the same trains but include a walk from the traveller's location.
-    func canUse(_ t: JourneyTimeline) -> Bool {
-        !fromPublicPlan || t.journey.fromPublicPlan
     }
     /// It is the same trip.
     func isSame(as t: JourneyTimeline) -> Bool {
@@ -199,9 +193,8 @@ nonisolated struct AwaitedJourney: Sendable {
     /// The page has it by a new plan, or with newer walks or live times: its walks and planned times count, and what was heard live since is put on
     /// them again. (A journey with other rides is not the reminder's.)
     mutating func take(from t: JourneyTimeline) {
-        guard isSame(as: t), canUse(t) else { return }
+        guard isSame(as: t) else { return }
         var new = t, isMissing = false
-        if !fromPublicPlan { new.keepPrivate() }
         for (i, r) in timeline.rides.enumerated() where new.rides.indices.contains(i) {
             for (n, own) in r.live.enumerated()
                 where new.rides[i].live.indices.contains(n) && own.at > new.rides[i].live[n].at

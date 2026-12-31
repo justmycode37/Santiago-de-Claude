@@ -1,7 +1,6 @@
 import { uicOf } from '../station-identity.ts';
 import { incomingLink } from '../incoming.ts';
 import { mapSpace } from './map-space.ts';
-import { publicPoint } from '../public-points.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
@@ -130,7 +129,7 @@ const directionsButton = (id: string, st: { name: string; mode: PlatformMode; ed
         showDestinationJourney({
           title: st.name,
           subtitle: MODE_WORD[st.mode],
-          lngLat: publicPoint(edgeCentre(st.edges)),
+          lngLat: edgeCentre(st.edges),
           ...(kanteId ? { kanteId, origin: 'kante' } : {}),
         }))(KANTE?.stationIdOf(id) || undefined),
     GO_SVG,
@@ -390,7 +389,7 @@ export async function openPlatform(f: PlatformTap) {
       }
     }
     try {
-      const board = await KANTE_BOARD.load(uic, st, f.properties.i, false, request.signal);
+      const board = await KANTE_BOARD.load(uic, st, f.properties.i, request.signal);
       if (!request.finish(true)?.replace || !alive()) return;
       askedAt = nowMs();
       stale.textContent = '';

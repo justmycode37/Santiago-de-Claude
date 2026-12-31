@@ -62,22 +62,22 @@ export function fareEntry(
   });
 }
 
-/** Permission may be revoked while awaiting the timetable. Recheck before the POST. */
+/** Another journey may be open once the timetable has answered: that is looked at again before the POST. */
 export async function automaticQuote(
   rides: FareRide[],
-  access: () => { publicPlan: boolean; current: boolean; held: boolean },
+  access: () => { current: boolean; held: boolean },
 ): Promise<TicketFare | null> {
   const rules = rulesNow();
   if (!rules) return null;
-  const permitted = () => rules<boolean>('fares', { automatic: access() });
-  if (!permitted()) return null;
+  const wanted = () => rules<boolean>('fares', { automatic: access() });
+  if (!wanted()) return null;
   const query = rules<Record<string, string> | null>('fares', { lookup: { rides } });
   if (!query) return null;
   const api = 'https://transport.opendata.ch/v1/';
   const signal = AbortSignal.timeout?.(10000);
   const list = await fetch(`${api}connections?${new URLSearchParams(query)}`, { signal });
   const body = list.ok ? await connectionIn(await list.text(), rides) : null;
-  if (!body || !permitted()) return null;
+  if (!body || !wanted()) return null;
   const fare = await fetch(`${api}fare`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

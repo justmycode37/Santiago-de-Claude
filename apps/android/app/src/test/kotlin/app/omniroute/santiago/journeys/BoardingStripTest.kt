@@ -301,13 +301,6 @@ class BoardingStripTest {
     }
 
     @Test
-    fun theTrainOfAPrivateTripIsNeverAskedFor() {
-        val engine = CountingEngine(turning(), localOnly = true)
-        assertEquals(emptyList<StationTrain.Ride>(), formed(engine))
-        assertEquals(0, engine.calls)
-    }
-
-    @Test
     fun onlyTrainsThatRunAreAskedForByTheTripYouAreOnThere() {
         val service = intoBern.service!!
         assertEquals("1083", service.number)
@@ -338,7 +331,6 @@ class BoardingStripTest {
     private class CountingEngine(
         val formation: Formation,
         private val failures: Int = 0,
-        override val localOnly: Boolean = false,
     ) : BoardDataSource {
         var calls = 0
 

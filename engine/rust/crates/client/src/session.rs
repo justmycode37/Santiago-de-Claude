@@ -21,23 +21,17 @@ const HELD: i64 = 4_500;
 const CHECK: i64 = 30 * 60_000;
 const HINT: i64 = 60_000;
 const CHECK_PAUSE: i64 = 6_000;
-/// The longest pause in a file, which the app looks after; how long all of a piece is waited for that a question needs. What everybody loads may take as long
-/// as it goes on coming, on a slow connection too: that limit is only for an app that never says what came of it.
+/// The longest pause in a file, which the app looks after; how long all of a piece is waited for that a question needs. The timetable may take as long as it
+/// goes on coming, on a slow connection too: that limit is only for an app that never says what came of it.
 const FILE_PAUSE: i64 = 20_000;
 const FILE: i64 = 30_000;
 const LARGE: i64 = 60 * 60_000;
 /// The app's word for a file that came and could not be written.
 const NOT_KEPT: u32 = 507;
 const FILES_AT_ONCE: usize = 24;
-/// The footpaths for few stairs and none, and the lines that the vehicles run on, are few files, which are loaded all or not at all (`Session::whole_set`): so
-/// many at a time, after a failure not again before (where there is no room for them, not before `CHECK` or until the app comes to the front again), and no more
-/// often than this from the start.
+/// Without them a ride is drawn straight from stop to stop.
 const LINES: &str = "shapes/";
-const PATHS: &str = "footpaths/";
-const SET_AT_ONCE: usize = 4;
-const NO_SET: i64 = 15_000;
-const SET_AT_MOST: usize = 2;
-/// A question that only takes what is kept waits so long for the timetable, or for a file of the set: a trip, and any other.
+/// A question waits so long for the timetable: a trip, and any other.
 const TRIP_WAITS: i64 = kante_rules::transport::WAIT_TRIP_FILES_MS as i64;
 const WAITS: i64 = kante_rules::transport::WAIT_FILES_MS as i64;
 const ROUNDS: usize = 40;
@@ -50,22 +44,8 @@ const SHORT: i64 = 60_000;
 const BREAKS: i64 = 10 * 60_000;
 const TRIP: &str = "Plan";
 const PREPARE: &str = "Prepare";
-const REFRESH: &str = "CachedRefresh";
-/// The same while the phone is locked, when the files that tell where one was cannot be read: without the lines, which nobody sees then.
-pub(super) const UNSEEN: &str = "UnseenRefresh";
-/// A `CachedPlan` without the lines, which are not there yet.
-pub(super) const BARE: &str = "BarePlan";
+const REFRESH: &str = "Refresh";
 const NEVER: i64 = i64::MIN / 2;
-
-// A fix, a saved place or the first search result can select a revealing piece of the map.
-pub(super) fn cached_method(method: &str) -> Option<&str> {
-    match method {
-        BARE => Some(TRIP),
-        UNSEEN => Some("Refresh"),
-        PREPARE => Some(PREPARE),
-        _ => kante_rules::transport::session_method(method),
-    }
-}
 
 pub enum Fault {
     Failed(String),
@@ -75,17 +55,14 @@ pub enum Fault {
 
 /// The engine, and in the tests one that is made up.
 pub trait Core {
-    fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault>;
-    /// A `Plan` without the map: of a trip known by its rides.
-    fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault>;
-    /// Any `Plan` without the map, its walks guessed. `lines`: it may want those the vehicles run on.
+    /// `lines`: it may want those the vehicles run on.
+    fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault>;
+    /// A `Plan` without the map, its walks guessed.
     fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault>;
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault>;
     fn live(&mut self, data: Option<&[u8]>, now_s: Option<i64>) -> Result<(), Fault>;
     fn give_up(&mut self);
     fn rest(&mut self) -> Result<(), Fault>;
-    /// The files that are loaded all or not at all, in this order: `footpaths/…`, then `shapes/0` and so on.
-    fn set(&self) -> Vec<String>;
     /// Its timetable ended before today.
     fn is_over(&self) -> bool;
 }
@@ -113,12 +90,8 @@ pub enum Said {
     },
     /// Something is missing that cannot be had now: a file, or live data (unless `alone`).
     None,
-    /// To a question that only takes what is kept: not ready yet. The timetable or a file that everybody loads is still to come, so it is worth asking again.
+    /// Not ready yet: the timetable is still to come, so it is worth asking again.
     Later,
-    /// The same, and all that is missing are the footpaths for few stairs and none: they are being loaded.
-    PathsLater,
-    /// They are missing, and are not being loaded now: that failed, or there is no room for them. `Do::Paths` says when they are there.
-    PathsHeld,
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -127,14 +100,6 @@ pub enum State {
     Open,
     /// Nobody asked for a while: it has no memory, and opens with the next question.
     Asleep,
-}
-
-/// The footpaths for few stairs and none: without them there is no trip for who asks for that.
-#[derive(Debug, PartialEq, Clone, Copy)]
-pub enum Paths {
-    Held,
-    Loading,
-    There,
 }
 
 /// What the app is to do.
@@ -163,8 +128,6 @@ pub enum Do {
     Answer(u64, Said),
     /// (`Closed` also each time that it could not be opened)
     State(State),
-    /// Each time that this changes while it is open. (With `There` a trip is worth asking for again.)
-    Paths(Paths),
     /// What is kept of other releases may go, and of very many files those not used for long.
     Tidy(String),
     /// Nobody has asked for a while, and the engine does not sleep here (`Rules::sleeps`).
@@ -187,12 +150,8 @@ struct Question {
     /// Nor is there all of the map that it takes: the next round is without.
     shards: bool,
     rough: bool,
-    /// The lines are not there yet: it goes without.
+    /// Nor are the lines: they are only drawn.
     bare: bool,
-    /// The file of the set that it waits for.
-    awaits: Option<usize>,
-    /// It has looked for one twice: that may have come just as it looked.
-    again: bool,
     /// Nobody waits for it: something is got ready.
     ahead: bool,
     asked: i64,
@@ -204,16 +163,13 @@ struct Question {
 }
 
 impl Question {
-    fn is_cached(&self) -> bool {
-        cached_method(&self.method).is_some()
-    }
     /// When it no longer waits for what is not ready yet.
     fn waits_till(&self) -> i64 {
-        self.asked + if cached_method(&self.method) == Some(TRIP) { TRIP_WAITS } else { WAITS }
+        self.asked + if self.method == TRIP { TRIP_WAITS } else { WAITS }
     }
     /// When it no longer waits for live data.
     fn is_patient_till(&self) -> i64 {
-        let is_about_delays = matches!(self.method.as_str(), REFRESH | "CachedDepartures" | "CachedGetTrip");
+        let is_about_delays = matches!(self.method.as_str(), REFRESH | "Departures" | "GetTrip");
         self.since + if is_about_delays { HELD } else { ALONE }
     }
     fn ahead(method: &str, request: Vec<u8>, asked: i64) -> Question {
@@ -225,8 +181,6 @@ impl Question {
             shards: false,
             rough: false,
             bare: false,
-            awaits: None,
-            again: false,
             ahead: true,
             asked,
             since: asked,
@@ -244,34 +198,13 @@ enum For {
     },
     Base(String),
     File(String),
+    /// Only if it is kept already: the phone is locked.
     Kept(String),
-    /// One file of a release's set: only to be kept.
-    Set(String, usize),
 }
 struct Get {
     id: u64,
     what: For,
     till: i64,
-}
-
-/// The set of a release, and which of its files is the next to be asked for.
-struct Set {
-    release: String,
-    names: Vec<String>,
-    next: usize,
-    /// How often it began with the first one. (0: another start had them all.)
-    times: usize,
-    /// Not after a failure, until a next question; when that was.
-    goes: bool,
-    failed: i64,
-    pause: i64,
-    /// Which of the footpaths, its first files, are here.
-    paths: Vec<bool>,
-}
-impl Set {
-    fn is_full(&self, now: i64) -> bool {
-        self.pause == CHECK && now - self.failed < CHECK
-    }
 }
 
 struct Live {
@@ -334,10 +267,6 @@ pub struct Session<S: Source> {
     work: Option<Question>,
     /// A trip nobody waits for any more (its caller cancelled): what it needs is still loaded when there is nothing else to do, for the time without the server.
     left: Option<Vec<u8>>,
-    set: Option<Set>,
-    paths: Option<Paths>,
-    /// Of this release all of the set was loaded.
-    whole: Option<String>,
     /// When it had something to do last; whether it has rested since.
     busy: i64,
     is_rested: bool,
@@ -363,15 +292,11 @@ fn is_name(name: &str) -> bool {
 fn is_release(name: &str) -> bool {
     name.len() == 16 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
-/// Noted where all of the set was loaded.
-const WHOLE: &str = "\"set\":true";
 /// The same release header is stored with the cached timetable.
 #[derive(serde::Deserialize)]
 struct Release {
     format: u32,
     release: String,
-    #[serde(default)]
-    set: bool,
 }
 
 fn read_release(json: &[u8]) -> Option<Release> {
@@ -382,10 +307,8 @@ impl<S: Source> Session<S> {
     /// `noted`: what `Do::Note` said another time. `again`: in the place of another one that has just ended, whose files are there: it can be asked at once.
     pub fn new(source: S, rules: Rules, noted: Option<&[u8]>, again: bool, now: i64) -> Self {
         let header = noted.and_then(read_release).filter(|r| r.format == rules.format && is_release(&r.release));
-        let is_whole = header.as_ref().is_some_and(|r| r.set);
         let noted = header.map(|r| r.release);
         let is_there = again && noted.is_some();
-        let whole = noted.clone().filter(|_| is_whole);
         Session {
             source,
             now,
@@ -405,9 +328,6 @@ impl<S: Source> Session<S> {
             line: VecDeque::new(),
             work: None,
             left: None,
-            set: None,
-            paths: None,
-            whole,
             busy: now,
             is_rested: false,
             is_quiet: false,
@@ -435,9 +355,6 @@ impl<S: Source> Session<S> {
         let is_back = std::mem::replace(&mut self.visibility, Visibility::Foreground) != Visibility::Foreground;
         if is_back {
             (self.short, self.busy) = (NEVER, now);
-            if let Some(s) = self.set.as_mut().filter(|s| s.pause == CHECK) {
-                s.failed = NEVER;
-            }
         }
         // Why it could not be opened may be over by now, storage above all: what comes of this is said in any case.
         let was_off = is_back && !self.may_open;
@@ -476,14 +393,6 @@ impl<S: Source> Session<S> {
         {
             self.check();
         }
-        if online {
-            if let Some(s) = self.set.as_mut().filter(|s| s.pause == NO_SET) {
-                s.failed = NEVER;
-            }
-            if self.core.is_some() {
-                self.go_on_with_set();
-            }
-        }
     }
 
     /// Memory is short: it gives back what it can, and is closed until the app comes to the front again if that was not enough.
@@ -520,44 +429,35 @@ impl<S: Source> Session<S> {
                 self.set(State::Asleep);
             }
         }
-        let cached = cached_method(method).is_some();
-        // A private question can wake a kept timetable, or wait for one that is opening or of which the server is just being asked.
-        if cached {
-            if self.state == State::Closed && !self.is_at_it() && !self.is_checking() {
-                let said = self.not_open_said();
+        if self.state == State::Closed {
+            self.again(false, now);
+            // (it waits for a timetable that is opening, also while it is found out which)
+            if !alone || !(self.is_at_it() || self.is_checking()) {
+                let said = if alone { self.not_open_said() } else { Said::None };
                 return self.out.push_back(Do::Answer(id, said));
             }
-            self.go_on_with_set();
-            if self.core.is_some() {
-                self.want_live();
-            }
-        } else if self.state == State::Closed {
-            self.again(false, now);
-            if !alone || !(self.is_at_it() || self.is_checking()) {
-                return self.out.push_back(Do::Answer(id, Said::None));
-            }
-        } else {
+        }
+        if self.visibility != Visibility::Background {
             self.nothing_ahead();
             if now - self.checked > CHECK {
                 self.check();
             }
-            if method != "Search" {
-                self.want_live();
-            }
-            if method == TRIP && self.left.as_ref() == Some(&request) {
-                self.left = None;
-            }
+        }
+        if method != "Search" {
+            self.want_live();
+        }
+        if method == TRIP && self.left.as_ref() == Some(&request) {
+            self.left = None;
         }
         self.line.push_back(Question {
             id,
             method: method.into(),
             request,
-            alone: alone || cached,
+            alone,
             shards: false,
             rough: false,
-            bare: false,
-            awaits: None,
-            again: false,
+            // (the files of the lines cannot be read while the phone is locked, and nobody sees them then)
+            bare: self.visibility == Visibility::Background,
             ahead: false,
             asked: now,
             since: now,
@@ -566,7 +466,7 @@ impl<S: Source> Session<S> {
         });
     }
 
-    /// Prepare a possible trip using only local data. `wakes` allows reopening a timetable still on the device.
+    /// Loads and works out ahead what a trip from or to the places of a `PlanRequest` needs. A question stops it. `wakes`: also when it is asleep.
     pub fn prepare(&mut self, request: Vec<u8>, wakes: bool, now: i64) {
         self.now = now;
         if self.visibility == Visibility::Background
@@ -576,11 +476,8 @@ impl<S: Source> Session<S> {
             return;
         }
         self.nothing_ahead();
+        self.want_live();
         self.line.push_back(Question::ahead(PREPARE, request, now));
-    }
-
-    fn current_method(&self) -> Option<&str> {
-        self.work.as_ref().or(self.line.front()).map(|q| q.method.as_str())
     }
 
     /// Nobody waits for this answer any more: there is none. (What is on its way for it still comes, and is kept. Of a trip also the rest is loaded: `left`.)
@@ -662,8 +559,6 @@ impl<S: Source> Session<S> {
                 }
                 _ => {}
             },
-            For::Set(release, n) => self.got_of_set(release, n, status),
-            For::Kept(_) if self.current_method().and_then(cached_method).is_none() => (),
             For::File(path) | For::Kept(path) => {
                 let is_ours = |name: &str| self.path(name) == path;
                 let Some(n) =
@@ -674,18 +569,14 @@ impl<S: Source> Session<S> {
                 let is_live = path.starts_with("live/");
                 let file = match status {
                     200 => Some(data),
-                    404 if is_live => None,
-                    // (the learned times are not worth the walks)
-                    _ if is_live && self.work.as_ref().is_some_and(|q| q.is_cached()) => None,
+                    // (neither the learned times nor the forecasts are worth the answer)
+                    _ if is_live => None,
                     _ => {
-                        if is_live {
-                            // (whether there is any live data still is found out before the next question)
-                            self.live.came = NEVER;
-                        } else if status == 404 && !path.contains("/kinds/") && !path.contains("/suggest/") {
+                        if status == 404 && !path.contains("/kinds/") && !path.contains("/suggest/") {
                             // Older releases lack the optional category layer.
                             self.hint();
                         }
-                        self.log(&format!("A file did not come ({status})"));
+                        self.log(&format!("{path} did not come ({status})"));
                         return self.misses(n);
                     }
                 };
@@ -702,10 +593,6 @@ impl<S: Source> Session<S> {
             self.got(id, 0, Vec::new(), "", 0, now, now);
         }
         self.time_is_up();
-        if self.out.is_empty() {
-            self.next_of_set();
-        }
-        self.tell_paths();
         if self.out.is_empty() && self.work_on() {
             self.out.push_back(Do::More);
         }
@@ -766,8 +653,6 @@ impl<S: Source> Session<S> {
         let files = self.gets.iter().map(|g| g.till);
         let alone = self.line.iter().filter(|q| q.alone).map(|q| q.is_patient_till()).filter(|&t| t > self.now);
         let later = self.line.iter().filter(|q| self.is_not_ready(q)).map(|q| q.waits_till());
-        let again = self.set.as_ref().filter(|s| !s.goes && self.line.iter().any(|q| q.awaits.is_some()));
-        let again = again.map(|s| s.failed + s.pause).filter(|&t| t > self.now);
         let is_idle = self.core.is_some() && self.work.is_none() && self.line.is_empty();
         let pause = match (self.is_rested, self.is_quiet) {
             _ if !is_idle => None,
@@ -776,7 +661,7 @@ impl<S: Source> Session<S> {
             (true, false) if matches!(self.opening, Opening::No) => Some(self.busy + SLEEP),
             _ => None,
         };
-        files.chain(alone).chain(later).chain(again).chain(pause).min()
+        files.chain(alone).chain(later).chain(pause).min()
     }
 
     // ---- open and closed
@@ -792,16 +677,7 @@ impl<S: Source> Session<S> {
 
     fn close(&mut self) {
         self.answer_all(true);
-        self.paths = None;
         (self.core, self.live, self.wanted, self.opening, self.left) = (None, NO, None, Opening::No, None);
-        // (the set goes on with the next question, or when it is open again)
-        if let Some(s) = &mut self.set {
-            let first = self.gets.iter().filter_map(|g| match &g.what {
-                For::Set(release, n) if *release == s.release => Some(*n),
-                _ => None,
-            });
-            (s.next, s.goes) = (first.min().unwrap_or(s.next).min(s.next), false);
-        }
         // (files still come, to be kept)
         self.gets.retain(|g| matches!(g.what, For::File(_) | For::Base(_)));
         self.set(State::Closed);
@@ -814,7 +690,7 @@ impl<S: Source> Session<S> {
             self.set(State::Closed);
         }
     }
-    /// What a question that only takes what is kept hears where it is closed: that may pass, or not.
+    /// What a question hears where it is closed: that may pass, or not.
     fn not_open_said(&self) -> Said {
         if self.may_open && self.now - self.short >= SHORT {
             Said::Later
@@ -823,30 +699,27 @@ impl<S: Source> Session<S> {
         }
     }
     fn answer_all(&mut self, may: bool) {
-        let cached = if may { self.not_open_said() } else { Said::None };
-        let said = |q: &Question| if q.is_cached() { cached.clone() } else { Said::None };
-        if let Some(said) = self.work.as_ref().map(said) {
-            self.answer_work(said);
+        let said = if may { self.not_open_said() } else { Said::None };
+        if self.work.is_some() {
+            self.answer_work(said.clone());
         }
         for q in std::mem::take(&mut self.line).into_iter().filter(|q| !q.ahead) {
-            self.out.push_back(Do::Answer(q.id, said(&q)));
+            self.out.push_back(Do::Answer(q.id, said.clone()));
         }
     }
-    /// It waits for the timetable, or for a file that everybody loads.
+    /// It waits for the timetable.
     fn is_not_ready(&self, q: &Question) -> bool {
-        q.is_cached() && !q.ahead && (self.core.is_none() || q.awaits.is_some())
+        !q.ahead && self.core.is_none()
     }
     fn time_is_up(&mut self) {
         while let Some(n) = self.line.iter().position(|q| self.is_not_ready(q) && q.waits_till() <= self.now) {
             let q = self.line.remove(n).unwrap();
-            let said = if q.awaits.is_some() { self.paths_said() } else { Said::Later };
-            self.out.push_back(Do::Answer(q.id, said));
+            self.out.push_back(Do::Answer(q.id, Said::Later));
         }
     }
 
     /// It is not to be relied on any more, nor is what it unpacked: a new one, unless that happens again and again.
     fn is_broken(&mut self) {
-        let cached = self.current_method().and_then(cached_method).is_some();
         self.log("It broke");
         let release = self.release.clone();
         self.core = None;
@@ -860,7 +733,7 @@ impl<S: Source> Session<S> {
         self.source.forget(&release);
         if is_again {
             // (left alone for a while)
-        } else if !cached {
+        } else if self.visibility == Visibility::Foreground {
             self.wanted = Some(release);
         }
     }
@@ -1025,8 +898,8 @@ impl<S: Source> Session<S> {
                     }
                     return true;
                 }
-                _ if self.state == State::Asleep && self.current_method().and_then(cached_method).is_some() => {
-                    // The kept timetable is gone. Stay asleep until an actual question needs it.
+                _ if self.visibility == Visibility::Background => {
+                    // The kept timetable is gone. A locked phone does not load another one.
                     if let Some(q) = self.line.pop_front().filter(|q| !q.ahead) {
                         self.out.push_back(Do::Answer(q.id, Said::None));
                     }
@@ -1061,8 +934,7 @@ impl<S: Source> Session<S> {
         }
         self.release = Some(release);
         let now = self.now;
-        self.line.iter_mut().filter(|q| q.is_cached()).for_each(|q| q.since = now);
-        self.whole_set();
+        self.line.iter_mut().for_each(|q| q.since = now);
         // (also in place of another one: what was got ready is gone)
         self.state = State::Open;
         self.out.push_back(Do::State(State::Open));
@@ -1070,8 +942,7 @@ impl<S: Source> Session<S> {
 
     fn note(&mut self, release: &str) {
         let format = self.rules.format;
-        let whole = if self.whole.as_deref() == Some(release) { format!(",{WHOLE}") } else { String::new() };
-        self.out.push_back(Do::Note(format!("{{\"format\":{format},\"release\":\"{release}\"{whole}}}")));
+        self.out.push_back(Do::Note(format!("{{\"format\":{format},\"release\":\"{release}\"}}")));
     }
 
     fn rest(&mut self) {
@@ -1159,23 +1030,16 @@ impl<S: Source> Session<S> {
     fn begin(&mut self) -> bool {
         let mut n = 0;
         while n < self.line.len() {
-            if self.line[n].awaits.is_some() {
-                n += 1;
-                continue;
-            }
             // Place indexes are fixed for a release. A delayed vehicle feed
             // must not delay a local category or name lookup.
             if self.line[n].method != "Search" && !self.is_live_fresh() {
-                if self.line[n].method != PREPARE {
-                    self.want_live();
-                }
+                self.want_live();
                 let q = &self.line[n];
                 if self.is_live_on_its_way() && !(q.alone && self.now >= q.is_patient_till()) {
                     n += 1;
                     continue;
                 }
-                let method = cached_method(&q.method).unwrap_or(&q.method);
-                if !q.alone || kante_rules::transport::requires_live(method) {
+                if !q.alone || kante_rules::transport::requires_live(&q.method) {
                     let q = self.line.remove(n).unwrap();
                     self.out.push_back(Do::Answer(q.id, Said::None));
                     self.leave(q.method, q.request);
@@ -1204,12 +1068,12 @@ impl<S: Source> Session<S> {
     /// Asks for the files that the question still waits for. False: they are all here.
     fn fetch(&mut self) -> bool {
         let Some(q) = &self.work else { return false };
-        let private = q.is_cached();
+        let is_locked = self.visibility == Visibility::Background;
         let missing: Vec<_> = q.files.iter().filter(|f| f.1.is_none()).map(|f| self.path(&f.0)).collect();
         // (what is still on its way for others does not count)
         for path in missing.iter().take(FILES_AT_ONCE) {
             let what =
-                if private && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
+                if is_locked && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
             if self.gets.iter().any(|g| g.what == what) {
                 continue;
             }
@@ -1218,197 +1082,18 @@ impl<S: Source> Session<S> {
         !missing.is_empty()
     }
 
-    // ---- the set
-
-    /// The footpaths and the lines. One of these files is never fetched because a question misses it, as that would tell which one it was: all of them are
-    /// loaded, always in the same order, whatever is asked and whatever is kept already. That begins as soon as the timetable is open, once for a release.
-    fn whole_set(&mut self) {
-        let (Some(core), Some(release)) = (&self.core, &self.release) else { return };
-        if self.set.as_ref().is_none_or(|s| s.release != *release) {
-            let (release, names) = (release.clone(), core.set());
-            let (next, times) = if self.whole.as_ref() == Some(&release) { (names.len(), 0) } else { (0, 1) };
-            let paths = names.iter().take_while(|n| n.starts_with(PATHS)).map(|_| times == 0).collect();
-            self.set = Some(Set { release, names, next, times, goes: false, failed: NEVER, pause: NO_SET, paths });
-        }
-        self.go_on_with_set();
-    }
-    /// What was begun is brought to its end by any question that only takes what is kept, not only by one that misses something. (Not while the phone is
-    /// locked: nothing can be kept.)
-    fn go_on_with_set(&mut self) {
-        if let Some(s) = &mut self.set {
-            s.goes |= self.visibility == Visibility::Foreground && self.now - s.failed >= s.pause;
-        }
-    }
-    fn next_of_set(&mut self) {
-        if self.line.iter().any(|q| q.awaits.is_some()) {
-            self.go_on_with_set();
-        }
-        // (the pieces of the map that somebody waits for come first)
-        if self.work.as_ref().is_some_and(|q| !q.is_cached() && !q.ahead && q.files.iter().any(|f| f.1.is_none())) {
-            return;
-        }
-        let Some(s) = self.set.as_mut().filter(|s| s.goes && self.release.as_ref() == Some(&s.release)) else {
-            return;
-        };
-        let on_their_way = self.gets.iter().filter(|g| matches!(&g.what, For::Set(r, _) if *r == s.release)).count();
-        let from = s.next;
-        s.next = s.names.len().min(from + SET_AT_ONCE.saturating_sub(on_their_way));
-        let (release, names) = (s.release.clone(), s.names[from..s.next].to_vec());
-        for (n, name) in names.iter().enumerate() {
-            let path = self.path(name);
-            self.get(For::Set(release.clone(), from + n), path, String::new(), FILE_PAUSE, LARGE);
-        }
-    }
-    fn paths_now(&self) -> Option<Paths> {
-        // (also while it sleeps: who was told that they are on their way waits to hear of them)
-        let is_there = self.state != State::Closed && self.visibility == Visibility::Foreground;
-        let release = self.release.as_ref().filter(|_| is_there)?;
-        let s = self.set.as_ref().filter(|s| s.release == *release && !s.paths.is_empty())?;
-        let is_coming = |n: usize| self.is_on_its_way(release, Some(n)) || s.goes && s.next <= n;
-        let mut missing = (0..s.paths.len()).filter(|&n| !s.paths[n]).peekable();
-        Some(if missing.peek().is_none() {
-            Paths::There
-        } else if missing.all(is_coming) {
-            Paths::Loading
-        } else {
-            Paths::Held
-        })
-    }
-    fn tell_paths(&mut self) {
-        if let Some(p) = self.paths_now().filter(|p| self.paths != Some(*p)) {
-            self.paths = Some(p);
-            self.out.push_back(Do::Paths(p));
-        }
-    }
-    fn paths_said(&self) -> Said {
-        if self.paths_now() == Some(Paths::Held) {
-            Said::PathsHeld
-        } else {
-            Said::PathsLater
-        }
-    }
-    fn is_on_its_way(&self, release: &str, n: Option<usize>) -> bool {
-        self.gets.iter().any(|g| matches!(&g.what, For::Set(r, i) if r == release && n.is_none_or(|n| n == *i)))
-    }
-    fn got_of_set(&mut self, release: String, n: usize, status: u32) {
-        let is_last = !self.is_on_its_way(&release, None);
-        let Some(s) = self.set.as_mut().filter(|s| s.release == release) else { return };
-        if status != 200 {
-            // (not loaded again and again where it cannot be written)
-            let pause = if status == NOT_KEPT { CHECK } else { NO_SET };
-            (s.next, s.goes) = (s.next.min(n), false);
-            // (of several that were on their way the one that has to wait longest counts)
-            if self.now + pause >= s.failed + s.pause {
-                (s.failed, s.pause) = (self.now, pause);
-            }
-            if status == 404 {
-                self.hint();
-            }
-            while let Some(i) = self.line.iter().position(|q| status == NOT_KEPT && q.awaits.is_some()) {
-                let q = self.line.remove(i).unwrap();
-                self.out.push_back(Do::Answer(q.id, Said::PathsHeld));
-            }
-            return;
-        }
-        if let Some(is_here) = s.paths.get_mut(n) {
-            *is_here = true;
-        }
-        let is_whole = is_last && s.next == s.names.len();
-        for q in self.line.iter_mut().filter(|q| q.awaits == Some(n)) {
-            q.awaits = None;
-        }
-        if is_whole && self.whole.as_ref() != Some(&release) {
-            self.whole = Some(release.clone());
-            self.note(&release);
-        }
-    }
-    /// Whether a file of the set that is not kept is still to come. Where another start had them all, they are loaded once more.
-    fn will_come(&mut self, name: &str) -> Option<usize> {
-        self.whole_set();
-        let n = self.set.as_ref()?.names.iter().position(|x| x == name)?;
-        if self.set.as_ref()?.times == 0 {
-            self.set_again();
-        }
-        let s = self.set.as_ref()?;
-        let (is_next, release) = (n >= s.next, s.release.clone());
-        (is_next || self.is_on_its_way(&release, Some(n))).then_some(n)
-    }
-    /// One file is no good. Fetched alone it would tell that it was needed: all go.
-    fn drop_set(&mut self) {
-        let names = self.core.as_ref().map_or_else(Vec::new, |c| c.set());
-        for name in names {
-            self.out.push_back(Do::Drop(self.path(&name)));
-        }
-        self.set_again();
-    }
-    /// It is not all here any more: from the first one on, unless that was done so often already. (What is still kept the app takes from there.)
-    fn set_again(&mut self) -> bool {
-        let Some(s) = self.set.as_mut() else { return false };
-        s.paths.fill(false);
-        let may = s.times < SET_AT_MOST;
-        if may {
-            (s.next, s.times) = (0, s.times + 1);
-        }
-        if let Some(release) = self.whole.take() {
-            self.note(&release);
-        }
-        may
-    }
-
     /// The question it is at misses its `n`th file.
     fn misses(&mut self, n: usize) {
-        let Some(q) = &self.work else { return };
-        let (name, cached, is_trip) = (q.files[n].0.clone(), q.is_cached(), cached_method(&q.method) == Some(TRIP));
-        if cached && !q.ahead && (name.starts_with(LINES) || name.starts_with(PATHS)) {
-            let is_path = name.starts_with(PATHS);
-            let mut coming = self.will_come(&name);
-            // It came and is gone again: the system cleared what was kept, while the app was suspended for example. (A trip has looked twice by then.)
-            let is_sure = !is_trip || name.starts_with(LINES) || self.work.as_ref().is_some_and(|q| q.again);
-            if coming.is_none() && is_sure && self.set_again() {
-                coming = self.will_come(&name);
-            }
-            let q = self.work.as_mut().unwrap();
-            if is_trip && name.starts_with(LINES) {
-                q.files.remove(n);
-                q.bare = true;
-                return;
-            }
-            let Some(at) = coming else {
-                if is_trip && !std::mem::replace(&mut q.again, true) {
-                    q.files.clear();
-                    // (it begins anew: else the same file wanted twice is a mistake)
-                    if let Some(core) = &mut self.core {
-                        core.give_up();
-                    }
-                    return;
-                }
-                if !is_path {
-                    return self.answer_work(Said::None);
-                }
-                return self.answer_work(Said::PathsHeld);
-            };
-            if is_path && self.set.as_ref().is_some_and(|s| s.is_full(self.now)) {
-                return self.answer_work(Said::PathsHeld);
-            }
-            if is_trip {
-                // Which stairs there are is never guessed: it waits until everybody's footpaths are here.
-                (q.awaits, q.files) = (Some(at), Vec::new());
-                let q = self.work.take();
-                self.line.extend(q);
-                if let Some(core) = &mut self.core {
-                    core.give_up();
-                }
-                return self.has_worked();
-            }
-            let said = if is_path { self.paths_said() } else { Said::Later };
-            return self.answer_work(said);
-        }
-        if !self.goes_without() {
+        let Some(q) = &mut self.work else { return };
+        if q.files[n].0.starts_with(LINES) {
+            q.files.remove(n);
+            q.bare = true;
+        } else if !self.goes_without() {
             self.answer_work(Said::None);
         }
     }
 
-    /// The map that a trip takes cannot be had, or is not fetched for it: it is asked for without.
+    /// The map that a trip takes cannot be had: it is asked for without.
     fn goes_without(&mut self) -> bool {
         let Some(q) = self.work.as_mut() else { return false };
         // The optional exact page is the first stage of the same local
@@ -1418,7 +1103,7 @@ impl<S: Source> Session<S> {
             q.files.clear();
             return true;
         }
-        if q.rough || !q.alone || q.ahead || cached_method(&q.method).unwrap_or(&q.method) != TRIP {
+        if q.rough || !q.alone || q.ahead || q.method != TRIP {
             return false;
         }
         (q.rough, q.files) = (true, Vec::new());
@@ -1428,28 +1113,22 @@ impl<S: Source> Session<S> {
     /// The files that came go to the engine, and it is asked again.
     fn round(&mut self) {
         let Some(q) = &mut self.work else { return };
-        let (cached, files) = (q.is_cached(), std::mem::take(&mut q.files));
+        let files = std::mem::take(&mut q.files);
         for (name, file) in files {
             let Some(core) = &mut self.core else { return };
             match core.add(&name, file.flatten().as_deref()) {
                 Ok(()) => {}
                 Err(Fault::Broken) => return self.is_broken(),
                 Err(Fault::Failed(_)) => {
-                    // (not which: the pieces of the map tell where one was)
-                    self.log("A file was no good");
-                    if name.starts_with(LINES) || cached && name.starts_with(PATHS) {
-                        self.drop_set();
-                        let may = cached && self.will_come(&name).is_some();
-                        return self.answer_work(match name.starts_with(PATHS) {
-                            true if cached => self.paths_said(),
-                            _ if may => Said::Later,
-                            _ => Said::None,
-                        });
-                    }
+                    self.log(&format!("{name} is no good"));
                     if !is_of_now(&name) {
                         self.out.push_back(Do::Drop(self.path(&name)));
                     }
-                    if (cached || name.starts_with("suggest/")) && self.goes_without() {
+                    if name.starts_with(LINES) {
+                        self.work.as_mut().unwrap().bare = true;
+                        continue;
+                    }
+                    if self.goes_without() {
                         return;
                     }
                     return self.answer_work(Said::None);
@@ -1459,28 +1138,16 @@ impl<S: Source> Session<S> {
         let (Some(core), Some(q)) = (&mut self.core, &mut self.work) else { return };
         let live = self.live.there;
         let late = !live && !self.live.none;
-        if q.rough && !cached {
-            let said = match core.ask_roughly(&q.request) {
-                Ok(Some(data)) => Said::Done { data, live, late },
-                Ok(None) | Err(Fault::Failed(_)) => Said::None,
-                Err(Fault::Broken) => return self.is_broken(),
-            };
-            return self.answer_work(said);
-        }
-        let is_unseen = q.method == REFRESH && self.visibility == Visibility::Background;
         let suggest = q.method == "Search" && !q.shards;
         let method = match q.method.as_str() {
             // Try an exact packed result before consulting local text shards.
             _ if suggest => crate::suggest::METHOD,
-            _ if is_unseen => UNSEEN,
-            _ if cached && q.bare => BARE,
             m => m,
         };
-        let answer = if q.rough { core.estimate(&q.request, !q.bare) } else { core.ask(method, &q.request) };
+        let answer = if q.rough { core.estimate(&q.request, !q.bare) } else { core.ask(method, &q.request, !q.bare) };
         let said = match answer {
             Ok(Answer::Done(data)) => Said::Done { data, live, late },
             Ok(Answer::Refused(s)) => Said::Refused { code: s.code, message: s.message },
-            Ok(Answer::Wants(_)) if q.method == PREPARE => Said::None,
             Ok(Answer::Wants(names)) if names.iter().any(|n| n == kante_search::near::OUTSIDE_COVERAGE) => {
                 if self.goes_without() {
                     return;
