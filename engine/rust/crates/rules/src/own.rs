@@ -484,7 +484,8 @@ mod tests {
         // (the tracks lie 4 m beside the line, and turn to the north beyond the stop)
         let survey = json!({"points": fine(&[at(0.0, 4.0), at(900.0, 4.0)]), "cum": null, "rope": null,
             "tail": fine(&[at(-60.0, 4.0), at(0.0, 4.0)]), "lead": fine(&[at(900.0, 4.0), at(900.0, 64.0)]),
-            "before": null, "after": 60.0, "side": [0.0, 0.0, 0.0], "passes": false, "limits": null});
+            "before": null, "after": 60.0, "side": [0.0, 0.0, 0.0], "passes": false,
+            "levels": [0, 1], "tailLevels": [0, 0], "leadLevels": null, "limits": null});
         // (half of its time gone it is a quarter on)
         let run = json!([[0.0, 0.5, 1.0], [0.0, 0.25, 1.0], [0.5, 0.5, 1.5]]);
         let way = json!({"path": encode(&[at(0.0, 0.0), at(900.0, 0.0)]), "survey": survey, "run": run});
