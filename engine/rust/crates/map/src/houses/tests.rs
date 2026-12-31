@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
 pub(crate) const SIZE: [u32; 2] = [256, 256];
-const FILE: &[u8] = include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
+pub(crate) const FILE: &[u8] =
+    include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
 const HERE: &str = "sb3_0/11/1320/1630.b3dm";
 pub(crate) const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
@@ -25,15 +26,7 @@ impl Town {
     /// Over the three houses of the file.
     pub fn new() -> Option<Self> {
         let [lon, lat] = File::read(FILE).unwrap().middle();
-        Self::over(mercator(lon, lat), 500, STYLE, |a| match a {
-            a if a.ends_with(HERE) => Some(FILE.into()),
-            a if a == root() => Some(br#"{"root":{"children":[{"content":{"uri":"1/sb3_0/tileset.json"}}]}}"#.into()),
-            a if a.ends_with("sb3_0/tileset.json") => {
-                let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
-                Some(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
-            }
-            _ => None,
-        })
+        Self::over(mercator(lon, lat), 500, STYLE, files)
     }
     /// The same over another place, on land so many metres above the sea.
     /// - `files`: what there is of an address besides
@@ -111,6 +104,18 @@ impl Town {
         self.rest()
     }
 }
+/// The three houses, and what says where they are.
+pub(crate) fn files(address: &str) -> Option<Vec<u8>> {
+    match address {
+        a if a.ends_with(HERE) => Some(FILE.into()),
+        a if a == root() => Some(br#"{"root":{"children":[{"content":{"uri":"1/sb3_0/tileset.json"}}]}}"#.into()),
+        a if a.ends_with("sb3_0/tileset.json") => {
+            let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
+            Some(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
+        }
+        _ => None,
+    }
+}
 /// What comes with the apps: `app:<path>`, or some bytes of it, `app:<path>#<from>-<to>`.
 fn of_the_app(address: &str) -> Option<Vec<u8>> {
     let path = address.strip_prefix("app:")?;
@@ -119,6 +124,7 @@ fn of_the_app(address: &str) -> Option<Vec<u8>> {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../");
     let mut file = std::fs::File::open(match folder {
         "stations" => format!("{root}apps/ios/Santiago/Resources/Stations/{name}"),
+        "landmarks" => format!("{root}apps/ios/Santiago/Resources/Landmarks/{name}"),
         _ => format!("{root}data/{path}"),
     })
     .ok()?;
