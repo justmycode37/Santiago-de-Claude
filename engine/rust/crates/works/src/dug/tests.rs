@@ -29,6 +29,7 @@ fn ask(square: [u32; 3], land: impl Fn(DVec2) -> f64) -> Ask {
         land(DVec2::new(v.x, -v.y))
     };
     Ask {
+        lowered: vec![],
         square,
         tunnels: TUNNELS.round(f.at, room),
         shores: SHORES.round(f.at, room),
@@ -194,4 +195,26 @@ fn a_quay_is_a_wall() {
         }
     }
     assert!(asked > 7 && fit == asked, "{fit} of {asked}");
+}
+
+/// Under a landmark the land goes down as far as that needs, up to the edge, and beside it is as it was.
+#[test]
+fn a_landmark_lowers_the_land() {
+    let at = DVec2::new(8.54884, 47.36673);
+    let (square, frame) = (square(at), Frame::of(square(at)));
+    let middle = frame.metres(at);
+    let ring =
+        [[-15., -8.], [15., -8.], [15., 8.], [0., 2.], [-15., 8.]].map(|p| frame.degrees(middle + DVec2::from(p)));
+    let mut ask = ask(square, |_| 415.);
+    (ask.tunnels, ask.shores, ask.lowered) = (Default::default(), Default::default(), vec![(409.6, ring.to_vec())]);
+    let land = Above::new(&Dug::new(&ask), &[Layer::Laid]);
+    let z = |x: f64, y: f64| land.at((middle + DVec2::new(x, y)).as_vec2());
+    for p in [(0., 0.), (-14.9, -7.9), (14.9, 7.5), (0., 1.8), (7., -7.8)] {
+        assert!(
+            z(p.0, p.1).iter().all(|z| (z - 409.6).abs() < 0.1) && !z(p.0, p.1).is_empty(),
+            "{p:?}: {:?}",
+            z(p.0, p.1)
+        );
+    }
+    assert!([(18.5, 0.), (0., -11.5)].iter().all(|p| z(p.0, p.1).iter().all(|z| (z - 415.).abs() < 0.1)));
 }

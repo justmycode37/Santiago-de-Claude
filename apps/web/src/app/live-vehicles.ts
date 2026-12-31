@@ -66,10 +66,10 @@ declare const __LINES_WORKER__: string | undefined;
 declare const __RAILS_DIR__: string | undefined;
 const VEH_MIN_ZOOM = 14,
   BODY_MIN_ZOOM = 15,
-  // Trains lie on their own tracks from this zoom and tilt on.
-  TRACK_ZOOM = 14,
-  TILTED = 3,
-  VEH_DIM_MS = 45000;
+  VEH_DIM_MS = 45000,
+  // (from here on trains lie on their own tracks, on a map tilted by more than so many degrees)
+  RAILS_ZOOM = 14,
+  TILTED = 3;
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
 const fleet = new VehicleFleet<LiveVehicle>();
 const vehKey = VehicleFleet.key;
@@ -125,7 +125,7 @@ const look13 = lookIs13();
 const railLay = new RailLay<LiveVehicle>({
   post: (m) => worker?.postMessage(m satisfies LinesAsk),
   on: () =>
-    look13 && !!worker && typeof __RAILS_DIR__ === 'string' && !!vehBox && map.pitch > TILTED && map.zoom >= TRACK_ZOOM,
+    look13 && !!worker && typeof __RAILS_DIR__ === 'string' && !!vehBox && map.pitch > TILTED && map.zoom >= RAILS_ZOOM,
   tiles: () => {
     const [w, s, e, n] = boundsBox(),
       of = (key: string) => key.split('/').map(Number),
@@ -626,7 +626,7 @@ function stationAt(uic: string) {
   }
   return m ? { m, router } : null;
 }
-function tramEdge({ k, row }: Placed<LiveVehicle>, key: string) {
+function tramEdge({ k, v }: Placed<LiveVehicle>, key: string) {
   tramStops ??= PLATFORMS.size
     ? new Map(
         Object.keys(window.STATION3D_INDEX || {}).flatMap((uic) =>
@@ -639,7 +639,7 @@ function tramEdge({ k, row }: Placed<LiveVehicle>, key: string) {
   if (!edge || !st3) return [];
   const { m, router } = st3,
     cache = modelLines.get(m) ?? modelLines.set(m, new Map()).get(m)!;
-  const way = [key, row.ride?.behind, row.ride?.now, row.ride?.next].join('|');
+  const way = [key, v.behind?.path, v.way?.path, v.onward?.way?.path].join('|');
   if (cache.has(way)) return cache.get(way)!;
   const stop = m.stops.find(
       (st) => st.mode === 'tram' && st.uic === edge.uic && platformKey(st.ref) === platformKey(edge.ref),

@@ -13,11 +13,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Cells on each side of a square: 1.6 m wide.
 const GRID: i32 = 256;
+const CELL: f64 = 1.7;
 /// Metres the land beside a hole goes with it, and what a way in leaves free beside itself.
 const BESIDE: f64 = 0.5;
 /// How steep a bank is that is cut, and one that is filled.
 const CUT: f64 = 1.2;
 const FILL: f64 = 0.6;
+/// The same where land is taken away for something that stands there.
+const STEEP: f64 = 6.;
 /// How steep a road comes up to the map's land, and metres it has for that.
 const CLIMB: f64 = 0.13;
 const RUN_UP: f64 = 24.;
@@ -44,6 +47,8 @@ struct Bound {
     /// It is no lower than that, but for so many metres a metre beside it; and no higher.
     low: Option<f64>,
     up: Option<f64>,
+    /// Metres beside it where that is the same as on it.
+    wide: f64,
 }
 /// A wall's place on the ground, where no land is; and its line, over which nothing says anything of the land.
 struct Wall {
@@ -159,6 +164,7 @@ impl<'a> Ground<'a> {
             out.roof(file, r);
         }
         out.shores(&ask.shores.walls);
+        ask.lowered.iter().for_each(|(most, ring)| out.lowered(*most, ring));
         let low_high = |all: &[DVec2]| {
             let low = all.iter().copied().fold(DVec2::INFINITY, DVec2::min) - REACH;
             (low, all.iter().copied().fold(DVec2::NEG_INFINITY, DVec2::max) + REACH)
@@ -177,7 +183,19 @@ impl<'a> Ground<'a> {
         Own { at: self.frame.metres(place), scale: Frame::new(place).metre / self.frame.metre, sea }
     }
     fn say(&mut self, piece: Vec<DVec2>, at: DVec3, slope: DVec2, low: Option<f64>, up: Option<f64>) {
-        self.bounds.push(Bound { piece, at: at.xy(), z: at.z, slope, low, up });
+        self.bounds.push(Bound { piece, at: at.xy(), z: at.z, slope, low, up, wide: 0. });
+    }
+    /// (the grid's step beside it, too: else what is right within its edge would stick out)
+    fn lowered(&mut self, most: f64, ring: &[DVec2]) {
+        let ring: Vec<DVec2> = ring.iter().map(|p| self.frame.metres(*p)).collect();
+        let mut corners: Vec<u32> = vec![];
+        earcut::Earcut::new().earcut(ring.iter().map(|p| p.to_array()), &[], &mut corners);
+        for t in corners.chunks_exact(3) {
+            let piece: Vec<DVec2> = t.iter().map(|i| ring[*i as usize]).collect();
+            let at = piece[0].extend(most);
+            self.say(piece, at, DVec2::ZERO, None, Some(STEEP));
+            self.bounds.last_mut().expect("it was just said").wide = CELL;
+        }
     }
     fn wall(&mut self, feet: Vec<DVec2>, line: Option<[DVec2; 2]>) {
         self.walls.push(Wall { feet, line });
@@ -451,8 +469,10 @@ impl<'a> Ground<'a> {
                 continue;
             }
             let z = b.z + (n - b.at).dot(b.slope);
-            let (l, u) =
-                (b.low.map_or(f64::NEG_INFINITY, |k| z - k * away), b.up.map_or(f64::INFINITY, |k| z + k * away));
+            let (l, u) = (
+                b.low.map_or(f64::NEG_INFINITY, |k| z - k * away),
+                b.up.map_or(f64::INFINITY, |k| z + k * (away - b.wide).max(0.)),
+            );
             // (what would change nothing need not be asked for walls)
             let is_told = l > low.max(land) || u < up;
             let hides = |w: &usize| self.walls[*w].line.is_some_and(|line| meets([p, n], line));

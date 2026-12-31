@@ -61,10 +61,9 @@ impl Solid {
             _ => Self::Never,
         }
     }
-    /// How much of it is left. - `bridges`, `ropes`: they stand there; `land`: the map lies on it, with its houses
-    fn left(self, zoom: f64, [bridges, ropes, land]: [bool; 3]) -> f32 {
+    /// How much of it is left. - `ropes`: they stand there; `land`: the map lies on it, with its houses
+    fn left(self, zoom: f64, [ropes, land]: [bool; 2]) -> f32 {
         match self {
-            Self::Bridge if bridges => 0.,
             Self::Rope if ropes => 0.,
             Self::Lift { is_slim } if ropes => 1. - crate::ways::hangs(zoom, is_slim) as f32,
             Self::House if land => ((15.5 - zoom) * 2.).clamp(0., 1.) as f32,
@@ -120,8 +119,8 @@ impl Look {
             }
     }
 
-    /// - `stands`: whether bridges, cableways and the land do in 3D
-    pub fn row(&self, zoom: f64, sprite: &Sprite, stands: [bool; 3], quiet: bool) -> Row {
+    /// - `stands`: whether cableways and the land do in 3D
+    pub fn row(&self, zoom: f64, sprite: &Sprite, stands: [bool; 2], quiet: bool) -> Row {
         let mut row = Row::default();
         if quiet && self.aside || zoom < self.least.0 || zoom >= self.most.0 {
             return row;
@@ -155,6 +154,10 @@ impl Look {
                     }
                 }
             }
+        }
+        // (whether that stands there each piece of the ground knows for itself)
+        if self.solid == Solid::Bridge {
+            row[1][3] = -1.;
         }
         row
     }

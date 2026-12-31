@@ -59,52 +59,83 @@ const BUS: &[Point] = &[[-1.27, 0.3], [-1.28, 2.75], [-1.15, 3.05], [0., 3.12]];
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
-pub(super) struct Train {
-    cars: Vec<Car>,
-    side: Point,
-    centre: Point,
-    kind: String,
-    narrow: bool,
-    level: f64,
-    floor: f64,
-    depth: Option<f64>,
-    stretch: Option<f64>,
-    off_track: bool,
-    compact: bool,
-    dark: bool,
-    targets: Vec<i32>,
-    sectors: Vec<(Point, Point, bool)>,
-    route: Option<i64>,
-    heading: Option<f64>,
+pub struct Train {
+    pub cars: Vec<Car>,
+    pub side: Point,
+    pub centre: Point,
+    pub kind: String,
+    pub narrow: bool,
+    pub level: f64,
+    pub floor: f64,
+    pub depth: Option<f64>,
+    pub stretch: Option<f64>,
+    pub off_track: bool,
+    pub compact: bool,
+    pub dark: bool,
+    pub targets: Vec<i32>,
+    pub sectors: Vec<(Point, Point, bool)>,
+    pub route: Option<i64>,
+    pub heading: Option<f64>,
+    /// All cars in one, with what is on their skins as faces of its own over them, in these colours: a vehicle's, and those of
+    /// the cars that are the traveller's. The cut height is a metre over the foot of the vehicle.
+    #[serde(skip)]
+    pub drawn: Option<[u32; 2]>,
+}
+/// What is on a skin is light, and covers so much of what is under it.
+const INK: u32 = 0xf5f5f7;
+fn cover(kind: &str) -> f64 {
+    match kind {
+        "window" => 0.92,
+        "faint" => 0.35,
+        "door" => 0.18,
+        "frame" | "yellow" | "red" => 0.75,
+        _ => 1.,
+    }
+}
+/// The frame of a door.
+const FRAME: [[f64; 4]; 4] = [[0., 0., 0.04, 1.], [0.96, 0., 1., 1.], [0.04, 0., 0.96, 0.02], [0.04, 0.98, 0.96, 1.]];
+/// The digit of a class as boxes in a square, from the left lower corner of each to its right upper one.
+fn digit(n: &str) -> &'static [[f64; 4]] {
+    match n {
+        "1" => &[[0.42, 0., 0.62, 1.], [0.26, 0.72, 0.42, 0.88]],
+        "2" => &[
+            [0.2, 0., 0.8, 0.17],
+            [0.2, 0.17, 0.4, 0.5],
+            [0.2, 0.415, 0.8, 0.585],
+            [0.6, 0.585, 0.8, 0.83],
+            [0.2, 0.83, 0.8, 1.],
+        ],
+        _ => &[],
+    }
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Car {
-    a: Point,
-    b: Point,
-    nose_a: bool,
-    nose_b: bool,
-    idx: i32,
-    coach: Option<Coach>,
+pub struct Car {
+    pub a: Point,
+    pub b: Point,
+    pub nose_a: bool,
+    pub nose_b: bool,
+    pub idx: i32,
+    pub coach: Option<Coach>,
 }
 #[derive(Deserialize)]
-struct Coach {
-    kind: String,
+pub struct Coach {
+    pub kind: String,
     #[serde(alias = "classes")]
-    cls: Option<i32>,
-    closed: bool,
+    pub cls: Option<i32>,
+    pub closed: bool,
     #[serde(default)]
-    recommended: bool,
+    pub recommended: bool,
     #[serde(default)]
-    declassed: bool,
+    pub declassed: bool,
 }
 #[derive(Serialize)]
-struct Mark {
-    kind: String,
-    x0: f64,
-    x1: f64,
-    h0: f64,
-    h1: f64,
+pub struct Mark {
+    pub kind: String,
+    pub x0: f64,
+    pub x1: f64,
+    pub h0: f64,
+    pub h1: f64,
 }
 fn marks(l: f64, half: &[Point], car: &Car, cls: i32) -> Vec<Mark> {
     let mut out = Vec::new();
@@ -194,6 +225,11 @@ fn marks(l: f64, half: &[Point], car: &Car, cls: i32) -> Vec<Mark> {
 }
 impl Train {
     pub fn build(self) -> Option<Vec<u8>> {
+        let (skins, foot, mesh) = self.mesh()?;
+        Some(mesh.finish(json!({"skins": skins, "foot": foot})))
+    }
+    /// What is on the skins of its cars, the height of its foot, and its triangles.
+    pub fn mesh(self) -> Option<(Vec<Value>, f64, Mesh)> {
         let mut m = Mesh::new(self.compact, self.centre);
         m.level(self.level);
         let stretch = self.stretch.unwrap_or(1.);
@@ -265,9 +301,11 @@ impl Train {
             if self.compact {
                 m.use_group("train")
             } else {
-                m.use_group(&name);
+                m.use_group(if self.drawn.is_some() { "hull" } else { &name });
                 m.cut = Some(z + 1.);
-                skins.push(json!({"name":name,"on":on,"marks":marks(l,half,car,cls)}));
+                if self.drawn.is_none() {
+                    skins.push(json!({"name":name,"on":on,"marks":marks(l,half,car,cls)}));
+                }
             }
             let profile: Vec<_> =
                 half.iter().copied().chain(half.iter().rev().skip(1).map(|&[x, y]| [-x, y])).collect();
@@ -292,6 +330,8 @@ impl Train {
             }
             let base = half[0][1];
             let at = |(x, w, h): (f64, f64, f64), k: usize| q(x, -profile[k][0] * w, base + (profile[k][1] - base) * h);
+            let skin = self.drawn.map_or(0xffffff, |c| c[usize::from(on)]);
+            let hull = m.group.clone();
             for pair in rings.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 let main = a.1 == 1. && b.1 == 1.;
@@ -301,11 +341,11 @@ impl Train {
                     let (s, t, r, v) = (at(a, k), at(a, j), at(b, j), at(b, k));
                     if !self.compact {
                         let uv = |x, i: usize| if j == 0 { [-1.; 2] } else { [x / l, per[i] / total] };
-                        m.panel([s, t, r, v], 0xffffff, [uv(a.0, k), uv(a.0, j), uv(b.0, j), uv(b.0, k)]);
+                        m.panel([s, t, r, v], skin, [uv(a.0, k), uv(a.0, j), uv(b.0, j), uv(b.0, k)]);
                         if [0, 1, n - 2, n - 1, n / 2].contains(&k) {
                             m.group = "edges".into();
-                            m.line(s, v, u32::from(on));
-                            m.group.clone_from(&name)
+                            m.line(s, v, self.drawn.map_or(u32::from(on), |c| c[usize::from(on)]));
+                            m.group.clone_from(&hull)
                         }
                         continue;
                     }
@@ -370,8 +410,8 @@ impl Train {
                     }
                     if !self.compact {
                         m.group = "edges".into();
-                        m.line(a, b, u32::from(on));
-                        m.group.clone_from(&name)
+                        m.line(a, b, self.drawn.map_or(u32::from(on), |c| c[usize::from(on)]));
+                        m.group.clone_from(&hull)
                     }
                 }
                 if self.compact && cab(nose) && c.is_some_and(|c| !c.closed) && matches!(kind, "coach" | "loco") {
@@ -389,6 +429,68 @@ impl Train {
                     m.mat = 0.;
                     m.quad(q(x, -0.88, 1.35), q(x, 0.88, 1.35), q(x, 0.84, 1.9), q(x, -0.84, 1.9), glass)
                 }
+            }
+            if self.drawn.is_some() {
+                // (each once on either side, cut where the car bends)
+                m.group = "marks".into();
+                m.solid = true;
+                let height = |v: f64| {
+                    let run = v * total;
+                    let k = per.partition_point(|&p| p <= run).clamp(1, n - 1);
+                    (k - 1, (run - per[k - 1]) / (per[k] - per[k - 1]).max(1e-9))
+                };
+                let spot = |x: f64, v: f64| {
+                    let i = rings.partition_point(|r| r.0 <= x).clamp(1, rings.len() - 1);
+                    let share = ((x - rings[i - 1].0) / (rings[i].0 - rings[i - 1].0).max(1e-9)).clamp(0., 1.);
+                    let (k, up) = height(v);
+                    let on = |r| {
+                        let (a, b) = (at(rings[r], k), at(rings[r], k + 1));
+                        plus(a, diff(b, a), up)
+                    };
+                    plus(on(i - 1), diff(on(i), on(i - 1)), share)
+                };
+                let lay = |m: &mut Mesh, [x0, x1]: Point, [v0, v1]: Point| {
+                    let within = |cuts: &mut dyn Iterator<Item = f64>, a: f64, b: f64| {
+                        let mut all = vec![a];
+                        all.extend(cuts.filter(|c| *c > a + 1e-6 && *c < b - 1e-6));
+                        all.push(b);
+                        all
+                    };
+                    let xs = within(&mut rings.iter().map(|r| r.0), x0, x1);
+                    let vs = within(&mut per.iter().map(|p| p / total), v0, v1);
+                    for x in xs.windows(2) {
+                        for v in vs.windows(2) {
+                            let q = [spot(x[0], v[0]), spot(x[0], v[1]), spot(x[1], v[1]), spot(x[1], v[0])];
+                            m.quad(q[0], q[1], q[2], q[3], INK)
+                        }
+                    }
+                };
+                for mark in marks(l, half, car, cls) {
+                    m.alpha = Some(cover(&mark.kind));
+                    let ([x0, x1], [a, b]) = ([mark.x0 * l, mark.x1 * l], [mark.h0, mark.h1]);
+                    let boxes = digit(&mark.kind);
+                    // (a digit is read from outside, so the one on the other side is turned round)
+                    for box_ in boxes {
+                        let up = |v: f64| a + (b - a) * v;
+                        let side = |v: f64| x0 + (x1 - x0) * v;
+                        lay(&mut m, [side(box_[0]), side(box_[2])], [up(box_[1]), up(box_[3])]);
+                        lay(&mut m, [side(1. - box_[2]), side(1. - box_[0])], [1. - up(box_[3]), 1. - up(box_[1])]);
+                    }
+                    if boxes.is_empty() {
+                        lay(&mut m, [x0, x1], [a, b]);
+                        lay(&mut m, [x0, x1], [1. - b, 1. - a]);
+                    }
+                    if mark.kind == "door" {
+                        m.alpha = Some(cover("frame"));
+                        for box_ in FRAME {
+                            let (x, v) = ([box_[0], box_[2]].map(|v| x0 + (x1 - x0) * v), [box_[1], box_[3]]);
+                            let v = v.map(|v| a + (b - a) * v);
+                            lay(&mut m, x, v);
+                            lay(&mut m, x, [1. - v[1], 1. - v[0]]);
+                        }
+                    }
+                }
+                (m.alpha, m.solid) = (None, false);
             }
             if self.compact {
                 if !self.off_track {
@@ -446,6 +548,6 @@ impl Train {
                 }
             }
         }
-        Some(m.finish(json!({"skins":skins,"foot":z})))
+        Some((skins, z, m))
     }
 }

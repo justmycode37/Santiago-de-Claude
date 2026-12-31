@@ -17,7 +17,7 @@ pub(crate) struct Town {
     pub map: Map,
     files: fn(&str) -> Option<Vec<u8>>,
     picture: wgpu::Texture,
-    now: f64,
+    pub now: f64,
     pub asked: BTreeSet<String>,
     land: Vec<u8>,
     _alone: MutexGuard<'static, ()>,

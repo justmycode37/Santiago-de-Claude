@@ -23,18 +23,9 @@ export const SRC = path.join(WEB, 'src');
 export const STATIC_DIRS: Record<string, string> = {
   ...Object.fromEntries(['icons', 'profile-website', 'preview'].map((d) => [d, d])),
   ...Object.fromEntries(
-    [
-      'event-images',
-      'stop-images',
-      'stations3d',
-      'models',
-      'map-places',
-      'bridges',
-      'ski',
-      'mtb',
-      'explore',
-      'vehicles3d',
-    ].map((d) => [d, `data/${d}`]),
+    ['event-images', 'stop-images', 'stations3d', 'models', 'map-places', 'ski', 'mtb', 'explore', 'vehicles3d'].map(
+      (d) => [d, `data/${d}`],
+    ),
   ),
   landmarks: 'apps/ios/Santiago/Resources/Landmarks',
   stations: 'apps/ios/Santiago/Resources/Stations',
@@ -43,6 +34,7 @@ export const STATIC_DIRS: Record<string, string> = {
 const APP_FILES = Object.fromEntries(
   [
     'bridges.bin',
+    'bridge-mouths.txt',
     'tunnels.bin',
     'shores.bin',
     'walls.bin',

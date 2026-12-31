@@ -7,34 +7,34 @@ pub(super) mod props;
 mod track;
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct World {
-    station: Handle,
+pub struct World {
+    pub station: Handle,
     #[serde(default)]
-    route: Route,
+    pub route: Route,
     /// Draw only what lies round the way.
     #[serde(default)]
-    focused: bool,
+    pub focused: bool,
     /// Lay the way and find what hides the view from it, and nothing else.
     #[serde(default)]
-    way_only: bool,
+    pub way_only: bool,
     #[serde(default)]
-    centre: Point,
+    pub centre: Point,
     #[serde(default)]
-    compact: bool,
+    pub compact: bool,
     #[serde(default)]
-    pov: bool,
+    pub pov: bool,
     /// Another height for the overview than the usual one.
-    stretch: Option<f64>,
+    pub stretch: Option<f64>,
     #[serde(default)]
-    buildings: bool,
+    pub buildings: bool,
     /// Whole sRGB numbers by name. A name of `COLOURS` that is missing is an error.
     #[serde(default)]
-    colors: HashMap<String, i64>,
+    pub colors: HashMap<String, i64>,
     #[serde(skip)]
     focus: Option<Focus>,
 }
 /// What every host has a colour for. `upper` (decks over the street) and `platform` (their areas) are up to it.
-pub(super) const COLOURS: [&str; 27] = [
+pub const COLOURS: [&str; 27] = [
     "top",
     "deep",
     "wall",
@@ -70,11 +70,11 @@ impl std::ops::Deref for World {
     }
 }
 /// The floors of the way, and the ground within 40 m of it.
-#[derive(Serialize, Clone)]
-struct Focus {
-    levels: Vec<f64>,
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Focus {
+    pub levels: Vec<f64>,
     #[serde(rename = "box")]
-    area: [f64; 4],
+    pub area: [f64; 4],
 }
 impl Focus {
     fn reaches(&self, [x, y]: Point, r: f64) -> bool {
@@ -83,29 +83,35 @@ impl Focus {
     }
 }
 /// A name in the scene. The host styles and translates it, and may raise its priority.
-#[derive(Serialize)]
-struct Label<'a> {
-    kind: &'a str,
-    text: &'a str,
-    x: f64,
-    y: f64,
-    z: f64,
-    level: f64,
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Label {
+    pub kind: String,
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub level: f64,
     /// Metres of the anchor over the floor.
-    up: f64,
-    priority: u8,
+    pub up: f64,
+    pub priority: u8,
     /// How far away it is still of use, 0 for everywhere.
-    near: u16,
+    pub near: u16,
     /// The closed room that it stands in, whose walls do not hide it.
-    room: Option<usize>,
+    pub room: Option<usize>,
+    /// Away from the way, which a view of only its surroundings leaves out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aside: bool,
 }
-/// `aside`: away from the way, which a view of only its surroundings leaves out.
+/// What there is besides the triangles.
 #[derive(Serialize)]
-struct Named<'a> {
-    #[serde(flatten)]
-    label: Label<'a>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    aside: bool,
+pub struct Scene {
+    fills: Vec<Value>,
+    pub labels: Vec<Label>,
+    pub way: Option<Way>,
+    pub focus: Option<Focus>,
+    /// East, up and south from the model's own middle, and the same of the far corner.
+    #[serde(rename = "box")]
+    pub area: [f64; 6],
 }
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -379,7 +385,15 @@ impl World {
         plan.levels.iter().map(|l| (l.z, world.obstacles(l, &plan.storey(l), &lifts))).collect()
     }
 
-    pub fn build(mut self) -> Result<Vec<u8>, String> {
+    pub fn build(self) -> Result<Vec<u8>, String> {
+        let way_only = self.way_only;
+        let (scene, mesh) = self.scene()?;
+        if way_only {
+            return Ok(packet(json!({"way": scene.way, "focus": scene.focus}), &[]));
+        }
+        Ok(mesh.finish(json!(scene)))
+    }
+    pub fn scene(mut self) -> Result<(Scene, Mesh), String> {
         let missing: Vec<_> = COLOURS.into_iter().filter(|&k| !self.way_only && !self.colors.contains_key(k)).collect();
         if !missing.is_empty() {
             return Err(format!("no colour for {}", missing.join(", ")));
@@ -391,11 +405,14 @@ impl World {
         let lifts = self.route.lifts();
         let way = self.way(&storeys, &lifts);
         if self.way_only {
-            return Ok(packet(json!({"way": way, "focus": self.focus}), &[]));
+            return Ok((
+                Scene { fills: vec![], labels: vec![], way, focus: self.focus, area: [0.; 6] },
+                Mesh::default(),
+            ));
         }
         let mut m = Mesh::new(self.compact, self.centre);
         let mut fills = vec![];
-        let mut labels = vec![];
+        let mut labels = Vec::<Label>::new();
         let mut box3 =
             [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         let mut extend = |[x, y, z]: V| {
@@ -586,7 +603,7 @@ impl World {
                 let said = |p: &Marker| p.level == id && p.name == item.name && inside([p.x, p.y], &r.ring);
                 if !item.name.is_empty() && !s.pins.iter().any(said) {
                     let ([x, y], room) = (centre(&r.ring), Some(r.i));
-                    let (kind, text) = (&*item.kind, &*item.name);
+                    let (kind, text) = (item.kind.clone(), item.name.clone());
                     labels.push(Label {
                         kind,
                         text,
@@ -598,6 +615,7 @@ impl World {
                         priority: 15,
                         near: 110,
                         room,
+                        aside: false,
                     })
                 }
             }
@@ -605,7 +623,7 @@ impl World {
                 let item = &s.pins[pin.i];
                 if !item.name.is_empty() {
                     let ([x, y], room) = (pin.at, room_at(pin.at));
-                    let (kind, text) = (&*item.kind, &*item.name);
+                    let (kind, text) = (item.kind.clone(), item.name.clone());
                     labels.push(Label {
                         kind,
                         text,
@@ -617,6 +635,7 @@ impl World {
                         priority: 15,
                         near: 110,
                         room,
+                        aside: false,
                     })
                 }
             }
@@ -636,8 +655,20 @@ impl World {
                     "sector" => (25, 140),
                     _ => (15, 110),
                 };
-                let (kind, text, room) = (&*a.kind, &*a.text, room_at([a.x, a.y]));
-                labels.push(Label { kind, text, x: a.x, y: a.y, z: a.z, level: id, up: 2.4, priority, near, room })
+                let (kind, text, room) = (a.kind.clone(), a.text.clone(), room_at([a.x, a.y]));
+                labels.push(Label {
+                    kind,
+                    text,
+                    x: a.x,
+                    y: a.y,
+                    z: a.z,
+                    level: id,
+                    up: 2.4,
+                    priority,
+                    near,
+                    room,
+                    aside: false,
+                })
             }
             for a in &self.pois {
                 let line = || {
@@ -645,8 +676,20 @@ impl World {
                 };
                 let at @ [x, y] = a.xy;
                 if self.storey(a.level) == id && line().any(|v| distance(at, [xy3(v[0]), xy3(v[1])]) <= 35.) {
-                    let (kind, text, room) = ("facility", &*a.kind, room_at(at));
-                    labels.push(Label { kind, text, x, y, z: l.z, level: id, up: 2.2, priority: 40, near: 160, room })
+                    let (kind, text, room) = ("facility".into(), a.kind.clone(), room_at(at));
+                    labels.push(Label {
+                        kind,
+                        text,
+                        x,
+                        y,
+                        z: l.z,
+                        level: id,
+                        up: 2.2,
+                        priority: 40,
+                        near: 160,
+                        room,
+                        aside: false,
+                    })
                 }
             }
             // From above the floor has its name at the north-west corner of its largest slab.
@@ -656,9 +699,9 @@ impl World {
                 .filter_map(|s| s.rings.first())
                 .max_by(|a, b| area(a).total_cmp(&area(b)));
             if let Some(&[x, y]) = big.and_then(|r| r.iter().min_by(|a, b| (a[0] - a[1]).total_cmp(&(b[0] - b[1])))) {
-                let text = s.levels.iter().find(|f| f.id == id).map_or("", |f| &*f.name);
+                let text = s.levels.iter().find(|f| f.id == id).map_or(String::new(), |f| f.name.clone());
                 labels.push(Label {
-                    kind: "level",
+                    kind: "level".into(),
                     text,
                     x,
                     y,
@@ -668,6 +711,7 @@ impl World {
                     priority: 60,
                     near: 0,
                     room: None,
+                    aside: false,
                 })
             }
             self.props(&mut m, l, &storey);
@@ -681,8 +725,20 @@ impl World {
             m.level(self.floor(sh.base));
             if sh.kind == "building" && !sh.name.is_empty() && names.insert(&sh.name) {
                 let ([x, y], level) = (centre(&sh.ring), self.floor(sh.base));
-                let (kind, text) = ("landmark", &*sh.name);
-                labels.push(Label { kind, text, x, y, z: sh.base, level, up: 1.5, priority: 20, near: 220, room: None })
+                let (kind, text) = ("landmark".into(), sh.name.clone());
+                labels.push(Label {
+                    kind,
+                    text,
+                    x,
+                    y,
+                    z: sh.base,
+                    level,
+                    up: 1.5,
+                    priority: 20,
+                    near: 220,
+                    room: None,
+                    aside: false,
+                })
             }
             let rings: Vec<_> = std::iter::once(&sh.ring).chain(&sh.holes).cloned().collect();
             if !self.pov && sh.kind != "deck" {
@@ -718,17 +774,13 @@ impl World {
                 }
             }
         }
-        let labels: Vec<_> = labels
-            .into_iter()
-            .map(|label| {
-                let far = if label.kind == "landmark" { 90. } else { 0. };
-                let aside = around.as_ref().is_some_and(|way| {
-                    !way.reaches([label.x, label.y], far) || far == 0. && !way.levels.contains(&label.level)
-                });
-                Named { label, aside }
-            })
-            .collect();
-        Ok(m.finish(json!({"fills": fills, "labels": labels, "way": way, "focus": self.focus, "box": box3})))
+        for l in &mut labels {
+            let far = if l.kind == "landmark" { 90. } else { 0. };
+            l.aside = around
+                .as_ref()
+                .is_some_and(|way| !way.reaches([l.x, l.y], far) || far == 0. && !way.levels.contains(&l.level));
+        }
+        Ok((Scene { fills, labels, way, focus: self.focus, area: box3 }, m))
     }
 }
 fn area(r: &Line) -> f64 {

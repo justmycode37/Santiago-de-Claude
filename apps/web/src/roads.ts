@@ -80,11 +80,8 @@ export class RoadsAhead {
       v = ask && this.host.view();
     if (!v) return;
     const { box, at, ...rest } = v,
-      // (the map loads the same files: all in view cost nothing)
       view = {
         ...rest,
-        loads: true,
-        all: true,
         view: [box[1], box[0], box[3], box[2]],
         at: [at[1], at[0]],
         clock: this.host.now(),

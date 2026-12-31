@@ -1,6 +1,7 @@
 //! Which names are shown over a station, and where. An app styles, translates and measures them; how much each matters,
 //! how many there is room for, from how far one is of use and what hides it is the same everywhere.
 use super::*;
+use std::sync::Arc;
 
 /// What the traveller must see: it stays in any case, and moves up over what is there already.
 const REQUIRED: f64 = 99.;
@@ -8,100 +9,103 @@ const REQUIRED: f64 = 99.;
 const FAR: f64 = 90.;
 
 #[derive(Deserialize)]
-pub(super) struct Labels {
-    view: View,
-    items: Vec<Item>,
+pub struct Labels {
+    pub view: View,
+    pub items: Vec<Item>,
 }
 /// Everything is in the coordinates of the app's own scene: x to the east, y up, z to the south.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct View {
+pub struct View {
     /// From the scene to the clip space, by columns.
-    matrix: [f64; 16],
-    size: Point,
+    pub matrix: [f64; 16],
+    pub size: Point,
     /// Units of `size` to a point of the screen.
     #[serde(default = "one")]
-    scale: f64,
+    pub scale: f64,
     /// What controls cover at the top and at the bottom.
     #[serde(default)]
-    inset: Point,
+    pub inset: Point,
     /// Other controls: left, top, right, bottom.
     #[serde(default)]
-    covered: Vec<[f64; 4]>,
+    pub covered: Vec<[f64; 4]>,
     /// Points to keep to the sides; a label moves in for that.
-    margin: Option<f64>,
+    pub margin: Option<f64>,
     /// From the camera to what it looks at, from above.
     #[serde(default)]
-    distance: f64,
+    pub distance: f64,
     /// First person.
-    eye: Option<Eye>,
+    pub eye: Option<Eye>,
     /// Nothing over this height is drawn.
-    top: Option<f64>,
+    pub top: Option<f64>,
     /// The heights of the lowest and highest floor at hand.
-    floors: Option<Point>,
+    pub floors: Option<Point>,
     /// The scene is cut open here: a stretch in plan, its radius and the height over which it is open.
     #[serde(default)]
-    cut: Vec<[f64; 6]>,
+    pub cut: Vec<[f64; 6]>,
     /// Somebody on the next change of floor, who takes its name along.
-    rider: Option<V>,
+    pub rider: Option<V>,
     /// A way is shown, or only a step of it, or somebody walks it.
     #[serde(default)]
-    route: bool,
+    pub route: bool,
     #[serde(default)]
-    step: bool,
+    pub step: bool,
     #[serde(default)]
-    playing: bool,
+    pub playing: bool,
     /// Only what is around the way.
     #[serde(default)]
-    focused: bool,
+    pub focused: bool,
     /// The view is of one train, whose coaches one picks.
     #[serde(default)]
-    train: bool,
+    pub train: bool,
 }
 fn one() -> f64 {
     1.
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Eye {
-    at: V,
+pub struct Eye {
+    pub at: V,
     /// The height of the floor it is on.
-    floor: f64,
-    station: Option<Handle>,
+    pub floor: f64,
+    pub station: Option<Handle>,
+    /// What stands on the floors, where the station itself is not at hand.
+    #[serde(skip)]
+    pub sight: Option<Arc<Sight>>,
     #[serde(default)]
-    route: way::Route,
+    pub route: way::Route,
     /// The place of the station in the middle of the scene.
     #[serde(default)]
-    centre: Point,
+    pub centre: Point,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Item {
+pub struct Item {
     /// As the scene names it, or: start, end, step, next (change of floor), coach, vehicle, stops, board, picked.
-    kind: String,
+    pub kind: String,
     /// Where its foot is.
-    at: V,
+    pub at: V,
     /// The height of its floor.
-    floor: f64,
+    pub floor: f64,
     #[serde(default)]
-    priority: f64,
+    pub priority: f64,
     #[serde(default)]
-    near: f64,
-    room: Option<usize>,
+    pub near: f64,
+    pub room: Option<usize>,
     #[serde(default)]
-    aside: bool,
+    pub aside: bool,
     /// The traveller's own: the platform they go to, their coach, the vehicle to get on.
     #[serde(default)]
-    chosen: bool,
+    pub chosen: bool,
     /// Its size in the view. A label without one is asked for once it is needed.
-    size: Option<Point>,
+    pub size: Option<Point>,
 }
 #[derive(Serialize)]
-struct Placed {
+pub struct Placed {
     /// Labels that need their size first. Then nothing is placed yet.
-    measure: Vec<usize>,
+    pub measure: Vec<usize>,
     /// Index, the middle of the foot, by how much that moved, and how much the label matters.
-    placed: Vec<(usize, f64, f64, f64, f64, f64)>,
+    pub placed: Vec<(usize, f64, f64, f64, f64, f64)>,
 }
 
 impl Item {
@@ -138,13 +142,13 @@ impl Eye {
     }
     /// A label within 80 cm of a wall is on it, a room does not hide its own name, and one sees over railings.
     fn is_hidden(&self, item: &Item, at: V) -> bool {
-        let Some(station) = &self.station else { return false };
         let plan = |p: V| [p[0] + self.centre[0], self.centre[1] - p[2]];
         let (from, to) = (plan(self.at), plan(at));
         let d = sub(to, from);
         let l = len(d);
         let ab = [from, add(from, d, 1. - 0.8 / l)];
-        let sight = station.sight(&self.route);
+        let asked = || self.station.as_ref().map(|s| s.sight(&self.route));
+        let Some(sight) = self.sight.clone().or_else(asked) else { return false };
         let floor = sight.iter().min_by(|a, b| (a.0 - self.floor).abs().total_cmp(&(b.0 - self.floor).abs()));
         l >= 1.
             && floor.into_iter().flat_map(|f| &f.1).any(|&(wall, tag)| {
@@ -222,8 +226,8 @@ fn meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
 }
 
 impl Labels {
-    pub fn place(self) -> impl Serialize {
-        let Self { view, items } = &self;
+    pub fn place(&self) -> Placed {
+        let Self { view, items } = self;
         // (a train names the sectors along itself)
         let own = items.iter().any(|i| i.kind == "sector" && i.chosen);
         let mut seen: Vec<_> = (items.iter().enumerate())
