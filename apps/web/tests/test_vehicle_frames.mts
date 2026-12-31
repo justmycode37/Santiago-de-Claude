@@ -49,7 +49,7 @@ let answer = [train('goes', 47, 2), train('stands', 47.001, 0)];
 fakeModule('map.ts', {
   map: {
     update: (channel: string, json: string) => channel === 'vehicles' && void drawn.push(JSON.parse(json)),
-    zoom: 16,
+    zoom: 15,
     center: [8, 47],
     bounds: [7.98, 46.99, 8.02, 47.01],
     width: 1200,
@@ -116,13 +116,13 @@ async function told() {
 }
 
 group('Vehicles while the camera stands still');
-await testAsync('a train that drives is told as often as it moves by half a point, and not in every frame', async () => {
+await testAsync('a train that drives is told some twenty times a second, not in every frame', async () => {
   live.start();
   await settle(6);
   await told();
   run(1);
   const got = run(5);
-  assert(got >= 15 && got < 45, String(got));
+  assert(got >= 15 && got <= 25, String(got));
 });
 live.vehStop();
 finish('vehicle_frames');

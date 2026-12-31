@@ -218,5 +218,5 @@
 0 2 0 apps/web/src/train-layout.ts
 2 2 0 apps/web/src/train-split.ts
 1 1 0 apps/web/src/walk-pace-impl.ts
-3 1 0 apps/web/src/walk-start.ts
+1 1 0 apps/web/src/walk-start.ts
 2 0 0 apps/web/src/ways-worker.ts
