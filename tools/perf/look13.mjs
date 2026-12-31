@@ -29,7 +29,7 @@ const runs = Number(opt('--runs', 2)),
 const stands = () =>
   map.loaded() &&
   map.areTilesLoaded() &&
-  (map.getPitch() < 4 || (window.buildings3d?.cells() > 0 && window.buildings3d.settled()));
+  (map.getPitch() < 4 || ((s) => s?.cells > 0 && !s.waits)(window.scenery?.()));
 async function visit(ctx, look, size, first) {
   const page = await ctx.newPage(),
     cdp = await ctx.newCDPSession(page);
@@ -86,9 +86,9 @@ async function visit(ctx, look, size, first) {
     }
     await cdp.send('HeapProfiler.collectGarbage');
     out.heapMB = r0((await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6);
-    out.housesMB = await page.evaluate(() => Math.round((window.buildings3d?.gpuBytes() ?? 0) / 1e6));
+    out.housesMB = await page.evaluate(() => Math.round((window.scenery?.()?.bytes ?? 0) / 1e6));
     [out.triangles, out['tree triangles']] = await page.evaluate(() => [
-      window.buildings3d?.triangles,
+      window.scenery?.()?.triangles,
       window.trees3d?.triangles ?? 0,
     ]);
   }

@@ -7,7 +7,6 @@ import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { digsWays } from './vehicle-3d.ts';
 import { ROUTE, transitView } from './journey-map.ts';
 import {
-  LAYER as HOUSES,
   LIT,
   eye,
   lookNow,
@@ -17,7 +16,8 @@ import {
   program,
   risen,
   type Program,
-} from './buildings.ts';
+} from './gl-layer.ts';
+import { LAYER as HOUSES } from './scenery.ts';
 import { aim, bindCut, isCutAt, pixelwise, twin } from './levels/cut.ts';
 import { GROUND } from './map13-ground.ts';
 import { HOUSES as SHARE, is3dWanted, level, onLevel } from './map13-pace.ts';

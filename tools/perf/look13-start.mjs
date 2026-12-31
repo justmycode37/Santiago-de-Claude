@@ -117,7 +117,7 @@ function probe({ clock, look }) {
         m.areTilesLoaded()
       );
     },
-    houses: () => (window.buildings3d?.cells?.() ?? 0) > 0,
+    houses: () => (window.scenery?.()?.cells ?? 0) > 0,
   };
   const step = () => {
     for (const [k, test] of Object.entries(tests))
@@ -446,7 +446,7 @@ async function visit({ profile, look, size, name, args, shots, id, trace, map })
             return null;
           };
         document.querySelectorAll('.look-tab')[1].click();
-        const houses = await until(() => (window.buildings3d?.cells() ?? 0) > 0 && !window.map.isMoving());
+        const houses = await until(() => (window.scenery?.()?.cells ?? 0) > 0 && !window.map.isMoving());
         window.map.jumpTo({ center: [7.4391, 46.9486], zoom: 17.8 });
         const vehicle = await until(() => (window.models3d?.whole ?? 0) + (window.models3d?.simple ?? 0) > 0);
         return { 'tap to houses': houses, 'tap to vehicle': vehicle };

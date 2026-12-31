@@ -174,6 +174,10 @@ pub struct Map {
     asks: Vec<Ask>,
     needs: FxHashMap<u32, Need>,
     waiting: FxHashSet<Need>,
+    /// What layers gave for what is made of the files they wait for (`World::make_with`).
+    besides: FxHashMap<(What, TileId), Vec<u8>>,
+    /// The buildings in whose place a layer has something: in the last frame, and in this one.
+    replaced: [FxHashSet<u64>; 2],
     /// Not before: when to ask again, and how often it has failed.
     failed: FxHashMap<Need, (f64, u32)>,
     next: u32,
@@ -261,6 +265,8 @@ impl Map {
             asks: vec![],
             needs: FxHashMap::default(),
             waiting: FxHashSet::default(),
+            besides: FxHashMap::default(),
+            replaced: Default::default(),
             failed: FxHashMap::default(),
             next: 0,
             jobs: vec![],
@@ -371,14 +377,14 @@ impl Map {
         self.photos.clear();
         self.laid.clear();
         // (the land is the same in every style)
-        self.decoding.retain(|(what, _)| matches!(what, What::Houses | What::Overlay));
+        self.decoding.retain(|(what, _)| what.is_of_layers());
         self.aerial.clear();
         // (they have the numbers of looks in them)
         self.cuts.clear();
         self.looks.clear();
         self.look_list.clear();
         self.written = None;
-        self.jobs.retain(|j| matches!(j.what, What::Houses | What::Overlay));
+        self.jobs.retain(|j| j.what.is_of_layers());
         self.built.retain(|(_, b)| b.is_of_layers());
         self.sprite_files = [None, None];
         self.sprite = Sprite::default();
@@ -568,7 +574,8 @@ impl Map {
     fn decode(&mut self, what: What, id: TileId, file: Option<Vec<u8>>) {
         self.decoding.insert((what, id));
         let stamp = if what == What::Overlay { self.overlays } else { self.stamp };
-        self.jobs.push(Job { style: self.style.clone(), stamp, id, files: vec![file], what });
+        let files = [file].into_iter().chain(self.besides.remove(&(what, id)).map(Some)).collect();
+        self.jobs.push(Job { style: self.style.clone(), stamp, id, files, what });
     }
 
     fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
@@ -580,7 +587,7 @@ impl Map {
     /// The next tile to build, the nearest to the middle first; what stands on them comes after them.
     pub fn job(&mut self) -> Option<Job> {
         let far = |j: &Job| {
-            if j.what == What::Houses {
+            if j.what.is_of_layers() {
                 return f64::MAX;
             }
             let (low, side) = j.id.square();
@@ -610,18 +617,18 @@ impl Map {
     fn take_in(&mut self, id: TileId, mut built: Built) {
         if let Some((what, bytes)) = built.raw {
             self.decoding.remove(&(what, id));
-            if what == What::Houses {
+            if what == What::Overlay {
+                let alpha = self.overlay.as_ref().map_or(1., |o| o.alpha.clamp(0., 1.));
+                let bytes: Vec<u8> = bytes.iter().map(|b| (f64::from(*b) * alpha).round() as u8).collect();
+                let image = (bytes.len() == 256 * 256 * 4).then(|| self.gpu.photo(&bytes));
+                self.covers.insert(id, (self.frame, image));
+            } else if what.is_of_layers() {
                 self.made(what, id, Some(&bytes).filter(|b| !b.is_empty()).map(|b| &b[..]));
             } else if what == What::Land {
                 let heights = land::parts(&bytes)
                     .map(|(metres, slopes)| Heights::new(metres, self.gpu.slopes(slopes), self.frame));
                 self.land.tiles.insert(id, heights);
                 self.signs_changed = true;
-            } else if what == What::Overlay {
-                let alpha = self.overlay.as_ref().map_or(1., |o| o.alpha.clamp(0., 1.));
-                let bytes: Vec<u8> = bytes.iter().map(|b| (f64::from(*b) * alpha).round() as u8).collect();
-                let image = (bytes.len() == 256 * 256 * 4).then(|| self.gpu.photo(&bytes));
-                self.covers.insert(id, (self.frame, image));
             } else {
                 let image = (bytes.len() == 256 * 256 * 4).then(|| self.gpu.photo(&bytes));
                 self.photos.insert(id, (self.frame, image));
@@ -732,6 +739,8 @@ impl Map {
         let camera = self.camera;
         let eye = Eye::new(&camera, (self.has_land && camera.pitch > 0.).then_some(&self.land));
         self.gpu.stage.begin();
+        let [replaced, replaces] = &mut self.replaced;
+        replaces.clear();
         let mut world = World {
             eye,
             now: self.now,
@@ -739,6 +748,8 @@ impl Map {
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
             stage: &mut self.gpu.stage,
+            replaced,
+            replaces,
             files: &mut files,
             makes: &mut makes,
         };
@@ -746,14 +757,20 @@ impl Map {
         for (_, layer) in &mut self.layers {
             moves |= layer.stand(&mut world);
         }
+        moves |= self.replaced[0] != self.replaced[1];
+        self.replaced.swap(0, 1);
         self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some());
-        let wanted: FxHashSet<_> = makes.iter().map(|(what, id, _)| (*what, *id)).collect();
+        let wanted: FxHashSet<_> = makes.iter().map(|(what, id, ..)| (*what, *id)).collect();
         let is_gone = |n: &Need| matches!(n, Need::Made(what, id, _) if !wanted.contains(&(*what, *id)));
         let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         files.into_iter().for_each(|f| self.need(Need::File(f)));
-        for (what, id, address) in makes {
+        self.besides.retain(|key, _| wanted.contains(key));
+        for (what, id, address, besides) in makes {
             if !self.decoding.contains(&(what, id)) {
+                if let Some(besides) = besides {
+                    self.besides.insert((what, id), besides);
+                }
                 self.need(Need::Made(what, id, address));
             }
         }
@@ -904,13 +921,16 @@ impl Map {
         let has_upper = self.upper.is_some();
         let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
         let layers = &self.layers;
+        let stands = !is_hidden && !self.gpu.stage.is_empty();
         let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
+        let overs = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.over(pass));
         let mut picture = Picture {
             colour: self.style.ground,
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
             below: if has_upper && is_hidden { &[] } else { &self.scene.below },
             quads,
-            solids: (!is_hidden && !self.gpu.stage.is_empty()).then_some(&solids),
+            solids: stands.then_some(&solids),
+            overs: stands.then_some(&overs),
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);

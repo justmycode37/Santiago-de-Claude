@@ -5,18 +5,16 @@ import { map } from './map.ts';
 import { currentTheme } from '../theme.ts';
 import type { Bridge } from '../bridge-decks.ts';
 import { clamp, EQUATOR_M, mercX, mercY, pointAtKm } from '../geo.ts';
-import { buildingKey } from '../building-tiles.ts';
 import { MODEL_LAYERS, drawnLand, overDraped, ramp } from './terrain.ts';
 import {
-  LAYER as HOUSES,
   ON_PHOTO,
   lookNow,
   makeBuf,
   program,
-  replaceHouses,
   setUniforms,
   type Program,
-} from './buildings.ts';
+} from './gl-layer.ts';
+import { LAYER as HOUSES, replaceHouses } from './scenery.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
 
 import { groundAt, view3D } from './vehicle-3d.ts';
@@ -87,7 +85,6 @@ type Car = { kind: Kind; head: VehicleCar | null; vao: WebGLVertexArrayObject[];
 type Mesh = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number; bytes: number };
 type Standing = {
   entry: LandmarkEntry;
-  keys: number[];
   head: Omit<LandmarkFile, 'body'> | null;
   meshes: (Mesh | null)[];
   deck: Deck | null;
@@ -227,7 +224,6 @@ function readIndex() {
     ];
     S.standing = land.landmarks.map((entry) => ({
       entry,
-      keys: entry.replaces.map(buildingKey),
       head: null,
       meshes: [],
       deck: null,
@@ -822,7 +818,7 @@ function tones(look: Look, dark: boolean): Float32Array {
   return (S.tones = { look, values }).values;
 }
 function goes(s: Standing) {
-  if (s.stands) replaceHouses(s.keys, false), S.version++;
+  if (s.stands) replaceHouses(s.entry.replaces, false), S.version++;
   s.meshes.forEach(dropMesh);
   Object.assign(s, { stands: false, meshes: [], level: -1, before: -1, head: null, deck: null });
 }
@@ -906,7 +902,7 @@ function prepareLandmarks(g: WebGL2RenderingContext, main: ArrayLike<number>, no
       level = there.reduce((a, b) => (Math.abs(b - best) < Math.abs(a - best) ? b : a), there[0]);
     if (level === undefined) continue;
     // At once, not in a fade: it takes the plain one's place in this very frame.
-    if (!s.stands) Object.assign(s, { stands: true, level, before: -1 }), replaceHouses(s.keys, true), S.version++;
+    if (!s.stands) Object.assign(s, { stands: true, level, before: -1 }), replaceHouses(s.entry.replaces, true), S.version++;
     else if (level !== s.level) Object.assign(s, { before: s.level, level, since: now });
     const t = s.before < 0 ? 1 : Math.min(1, (now - s.since) / FADE_MS);
     if (t >= 1) {
@@ -1002,7 +998,7 @@ const SHARES = [1, 0.7, 0.45, 0.25];
 const gone = () => {
   for (const k of S.kinds) if (k.state === 'there' || k.state === 'copying') leave(k);
   for (const s of S.standing)
-    s.stands && replaceHouses(s.keys, false),
+    s.stands && replaceHouses(s.entry.replaces, false),
       Object.assign(s, { stands: false, meshes: [], level: -1, before: -1, head: null, deck: null });
   Object.assign(S, {
     model: null,

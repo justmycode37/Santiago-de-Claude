@@ -12,7 +12,6 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
-import { buildingKey } from '../src/building-tiles.ts';
 import { dugTiles } from './dug.mts';
 import { decodeRailData, decodeRailSpeeds, partitionRailLines, railTile, RAIL_TILE_Z } from './rail-tiles.mts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
@@ -101,7 +100,6 @@ const SCRIPTS = ['src/translate.ts'],
 const WORKERS = {
   tiles: 'src/map-engine/tiles-worker.ts',
   lines: 'src/app/lines-worker.ts',
-  buildings: 'src/app/buildings-worker.ts',
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
   models: 'src/app/models-worker.ts',
@@ -184,10 +182,7 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
     (release) => ((css) => Buffer.from(release ? minifyCss(css) : css))(from.map(readText).join('\n')),
   ]),
   ['platforms.bin', '__PLATFORMS__', ['data/stops/platforms.js', 'src/platform-pack.ts'], platformsBin],
-  ['draco-decoder.js', '__DRACO_JS__', ['node_modules/draco3d/draco_decoder_nodejs.js']],
-  ['draco-decoder.wasm', '__DRACO_WASM__', ['node_modules/draco3d/draco_decoder.wasm']],
   ['kante.wasm', '__KANTE_WASM__', [`${PROGRAM}_bg.wasm`]],
-  ['station-buildings.bin', '__STATION_BUILDINGS__', ['data/map/station-buildings.json'], stationBuildingsBin],
   ['station-index.js', '__STATION_INDEX__', ['data/stations3d/index.js'], undefined, 'stations3d/index.js'],
   [
     'station-layout-index.js',
@@ -868,13 +863,6 @@ export const stationLayoutFile = (pack: { stations: Record<string, unknown> }, u
   JSON.stringify({ ...pack, stations: { [uic]: pack.stations[uic] } });
 export function platformsBin(): Buffer {
   return execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--pack-platforms'], { maxBuffer: 1 << 26 });
-}
-export function stationBuildingsBin(): Buffer {
-  const ids = Object.values(
-    JSON.parse(readText('data/map/station-buildings.json')).stations as Record<string, string[]>,
-  ).flat();
-  const keys = [...new Set(ids.map((id) => buildingKey(id)).filter((k) => k > 0))].sort((a, b) => a - b);
-  return Buffer.from(new Float64Array(keys).buffer);
 }
 function namedData(release: boolean, rules: string): { made: Made[]; define: Record<string, string> } {
   const made: Made[] = [],
