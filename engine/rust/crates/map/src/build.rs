@@ -6,6 +6,7 @@ use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Asked, Bits, Rule, Value};
 use crate::style::{Paint, Placement, SignLook, Style};
 use crate::tile::{self, Kind, Spot, EXTENT};
+use crate::tunnels;
 use kante_station::Order;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -202,8 +203,15 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         .iter()
         .enumerate()
         .map(|(i, file)| {
-            let wanted = |name: &str| style.layers.iter().any(|l| l.source == i && l.from == name);
-            file.as_ref().and_then(|b| tile::read(b, wanted).ok()).unwrap_or_default()
+            let is_drawn = |name: &str| style.layers.iter().any(|l| l.source == i && l.from == name);
+            let signs_tunnels = id.z >= tunnels::FROM && is_drawn(tunnels::MOUTHS);
+            let wanted = |name: &str| is_drawn(name) || signs_tunnels && name == tunnels::STREETS;
+            let mut layers = file.as_ref().and_then(|b| tile::read(b, wanted).ok()).unwrap_or_default();
+            if signs_tunnels {
+                let streets = layers.iter().find(|l| l.name == tunnels::STREETS);
+                layers.extend(streets.map(|l| tunnels::mouths(l, id)));
+            }
+            layers
         })
         .collect();
     // A tile is drawn from its own zoom on, and for a little while further out, until a coarser one is there. The deepest

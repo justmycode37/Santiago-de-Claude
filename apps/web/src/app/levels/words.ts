@@ -18,7 +18,9 @@ export interface Said {
   text: string;
 }
 export const nameOf = ({ kind, text }: Said) =>
-  ({ platform: 'Platform ', platforms: 'Platforms ', level: 'Level ' })[kind] ? `${kind[0].toUpperCase()}${kind.slice(1)} ${text}` : text;
+  ({ platform: 'Platform ', platforms: 'Platforms ', level: 'Level ' })[kind]
+    ? `${kind[0].toUpperCase()}${kind.slice(1)} ${text}`
+    : text;
 
 export type Part = string | { name: string };
 /** A part of a name: one of ours, or a name with one of ours at its end ("Seestrasse underpass"), or before a letter ("Bus A/B"). */

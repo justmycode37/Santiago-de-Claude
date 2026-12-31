@@ -7,7 +7,7 @@ import { overlay as map, transportSource } from './overlay.ts';
 import { overDraped } from './terrain.ts';
 
 import { LIT, RISE_MS, ease, eye, lookNow, mul, program, risen, type Program } from './gl-layer.ts';
-import { LAYER as BUILDINGS_LAYER } from './scenery.ts';
+import { LAYER as BUILDINGS_LAYER } from './overlay-depth.ts';
 import {
   BRIDGE_ZOOM,
   TILTED,

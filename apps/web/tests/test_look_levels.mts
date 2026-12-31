@@ -48,14 +48,14 @@ test('no word of ours stays English, at any of the stations', () => {
     lost: string[] = [];
   for (const [key] of JSON.parse(text('places.json')) as [string][]) {
     const { levels, offered } = solid(key);
+    // (a floor with platforms goes by their numbers)
     for (const name of new Set(levels.filter((f) => offered.includes(f.id)).map((f) => f.name)))
-      // (a floor with platforms goes by their numbers)
       if (!/^Platforms\b/.test(name))
-      for (const p of wordsIn(name)) {
-        if (typeof p !== 'string') english.test(p.name) && lost.push(`${key}: ${name}: "${p.name}" as a name`);
-        else if (/\p{L}/u.test(p))
-          for (const { l, own, put } of langs) if (!own.has(p) && put(p) === null) lost.push(`${l}: ${name}: "${p}"`);
-      }
+        for (const p of wordsIn(name)) {
+          if (typeof p !== 'string') english.test(p.name) && lost.push(`${key}: ${name}: "${p.name}" as a name`);
+          else if (/\p{L}/u.test(p))
+            for (const { l, own, put } of langs) if (!own.has(p) && put(p) === null) lost.push(`${l}: ${name}: "${p}"`);
+        }
   }
   deepEq(lost, []);
   const parts = (n: string) =>
@@ -186,17 +186,20 @@ await testAsync('a level that is chosen, one that comes by the journey, and a si
   tap({ x: 1, y: 1 })!.open();
   deepEq(boards, [{ id: '8503000', i: 1 }]);
 });
-await testAsync('one from the list: its levels are open once it is there; if it does not come, that is said once', async () => {
-  const { goTo } = await loadMod('levels/index.ts');
-  const goes = goTo('basel');
-  places = PLACES;
-  map.tell('drawn');
-  await goes;
-  deepEq(map.view.center, PLACES.find((p) => p.key === 'basel')!.at);
-  state = { ...FAR, none: ['basel'] };
-  map.tell('drawn');
-  state = { ...FAR, none: ['basel', 'bern'] };
-  map.tell('drawn');
-  deepEq([opened, toasts], [['basel', null], ['The levels of this station could not be loaded.']]);
-});
+await testAsync(
+  'one from the list: its levels are open once it is there; if it does not come, that is said once',
+  async () => {
+    const { goTo } = await loadMod('levels/index.ts');
+    const goes = goTo('basel');
+    places = PLACES;
+    map.tell('drawn');
+    await goes;
+    deepEq(map.view.center, PLACES.find((p) => p.key === 'basel')!.at);
+    state = { ...FAR, none: ['basel'] };
+    map.tell('drawn');
+    state = { ...FAR, none: ['basel', 'bern'] };
+    map.tell('drawn');
+    deepEq([opened, toasts], [['basel', null], ['The levels of this station could not be loaded.']]);
+  },
+);
 finish('look_levels');
