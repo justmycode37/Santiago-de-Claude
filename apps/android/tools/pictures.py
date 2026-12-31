@@ -100,7 +100,9 @@ def main(out, steps):
         time.sleep(1.5)
     listener.terminate()
     # What ended by itself: the app, the system's own processes, or all of it because one hung for a minute.
-    (out / "ends.txt").write_bytes(adb("logcat", "-d", "-b", "crash", "-v", "time") + adb("shell", "dumpsys", "dropbox", "--print"))
+    (out / "ends.txt").write_bytes(
+        adb("logcat", "-d", "-b", "crash", "-v", "time") + adb("shell", "dumpsys", "dropbox", "--print")
+    )
     (out / "memory.txt").write_bytes(adb("shell", "dumpsys", "meminfo", APP) + adb("shell", "cat", "/proc/meminfo"))
     # (what the map itself complains of: a missing font or picture is said nowhere else)
     lines = (out / "log.txt").read_bytes().splitlines(keepends=True)

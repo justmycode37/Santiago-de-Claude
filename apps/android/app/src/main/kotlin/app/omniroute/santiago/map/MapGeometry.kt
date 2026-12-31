@@ -107,7 +107,10 @@ internal fun trailShapes(trails: List<MapTrail>, dark: Boolean): Shapes {
                 .put("width", width)
                 .put("order", order)
         val color = trail.color.takeIf(hexColor::matches) ?: "#097568"
-        if (trail.dashed) shapes.put(stroke(color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true).putOpt("lift", trail.lift))
+        if (trail.dashed)
+            shapes.put(
+                stroke(color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true).putOpt("lift", trail.lift),
+            )
         else shapes.put(stroke(if (dark) "#0b0d10" else "#ffffff", 0.93, 7, 0)).put(stroke(color, 1.0, 4, 1))
     }
     return Shapes(shapes.toString(), bounds)

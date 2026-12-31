@@ -111,8 +111,8 @@ private fun isDeviceOffline(context: Context): Boolean = runCatching {
  * The demo (`docs/onboarding.md`, "The demo"): a short journey in Bern on a tilted map, in three acts, above a bar that
  * shows the act, supports tapping/scrubbing across the three acts, and offers a button ("Skip the demo", becoming
  * "Next" on arrival). With reduced motion nothing moves by itself: the button reads "Next" and each press shows the
- * next act as a still picture. Holding a finger on the picture plays it twice as fast. Where the engine
- * cannot draw (previews, tests), or the map does not come in time, the same journey is drawn instead of the map so the demo never
+ * next act as a still picture. Holding a finger on the picture plays it twice as fast. Where the engine cannot draw
+ * (previews, tests), or the map does not come in time, the same journey is drawn instead of the map so the demo never
  * blocks on the network.
  */
 @Composable

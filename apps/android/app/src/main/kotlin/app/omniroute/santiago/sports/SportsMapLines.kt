@@ -1,6 +1,9 @@
 package app.omniroute.santiago.sports
 
-/** A line for the map before it is a MapTrail: `#rrggbb`, dashed or not, and of a lift whether that is "open" or "closed". */
+/**
+ * A line for the map before it is a MapTrail: `#rrggbb`, dashed or not, and of a lift whether that is "open" or
+ * "closed".
+ */
 internal data class LineSpec(
     val points: List<LngLat>,
     val color: String,
