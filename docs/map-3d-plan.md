@@ -57,11 +57,11 @@ pub enum Stage { Solid, Fading, Decal, Moving, Glass }   // in this order, one p
 ## Shaders
 Each owner has `shaders/<name>.slang`, which imports `world.slang`; `shaders/build.sh` makes one checked-in `src/<name>.wgsl` for each.
 - group 0: `World` (matrix from metres round the eye, sun, sky, haze, wall, roof, edge, shade, time, focal, rise, dark, satellite) and later the cut; group 1: the `Slot`; groups 2 and 3: yours.
-- `world.slang` has `clipOf`, `forward`, `hazed`, `dithered`, `Place.at`: as `World/Render/WorldShaders.swift` has them today.
+- `world.slang` has `clipOf`, `forward`, `hazed`, `dithered`, `Place.at`.
 - Limits are WebGL2's everywhere: no storage buffers, no compute, 16 kB a uniform, 16-bit or normalised attributes, 4 groups.
 
 ## Look
-Reference = the iPhone's world (`WorldLook`, docs/look-13.md), which the web's new look follows too. Android gets the same.
+Reference = the look the iPhone's own world had (docs/look-13.md), which the web's new look follows too. Android gets the same.
 
 ## Rules
 - Nothing of a thing that is not there yet: no placeholder. A tile comes in when it can be drawn, and comes in by `dithered` or by growing.

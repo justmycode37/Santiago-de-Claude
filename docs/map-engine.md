@@ -306,7 +306,7 @@ On the land, lines follow it and shine through a hill before them; a walk goes u
 
 A new platform needs a `VehicleSource` of its own (the shared rules say where each car is), these two channels, and what it says to a screen reader.
 
-**Not here yet:** the bodies in the apps' 3D terrain. Each app's terrain renderer still draws them itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space), and says so with `terrain`; the Android one draws its own badges, too.
+**Not here yet:** the bodies in Android's terrain viewer, which draws them and their badges itself, from [the shared fleet's coaches](shared-logic.md#coaches-in-space).
 
 ## Trees, landmarks and cableways
 
