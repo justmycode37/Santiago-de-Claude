@@ -263,6 +263,8 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
   const solo = await planCoach({ ...one, id: one.id + 's' }, ask),
     chain = [one, two];
   const both = await Promise.all(chain.map((t) => planCoach({ ...t, chain }, ask)));
+  // (a train nobody can reach has a plan that says so; without any plan its coaches were never looked at)
+  if (![solo, ...both].every(Boolean)) throw new Error(`Ride ${i}: no plan, was its formation refused?`);
   const near = await planNearestDoor({ ...one, id: one.id + 'n' }, ask, names(a.m, refs[0]).slice(0, 2), null),
     arrival = SR.route(a.m, wayIn as any, { stop: { uic: UIC[a.k], ref: refs[0] } }, prefs)?.points.at(-1);
   const at = arrival && xy(arrival),
@@ -282,6 +284,8 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
     arrival: said(byArrival),
   });
 }
+
+if (!rides.some((r) => r.solo.coach && r.chain.every((p: any) => p.coach))) throw new Error('No ride has a coach');
 
 // ---- stations with only a layout ----
 (globalThis as any).window = ctx.window;

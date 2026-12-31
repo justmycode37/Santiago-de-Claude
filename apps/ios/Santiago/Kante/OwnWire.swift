@@ -32,6 +32,12 @@ nonisolated enum OwnWire {
         var state: Int
         var times: [Time]
     }
+    struct Felt: Codable, Sendable {
+        var t: Double
+        var x: Double
+        var y: Double
+        var z: Double
+    }
     struct Geometry: Codable, Sendable {
         var high: Double? = nil
         var hops: [Hop]? = nil
@@ -98,7 +104,7 @@ nonisolated enum OwnWire {
         var to: [Double]
         var way: HopWay = .init()
     }
-    enum Op: String, Codable, Sendable { case plan, know, fix, step, walks, status, show, times, place, reset, forget, clock, said, attach, rawTimes, steady, sense, begin, advance, leave }
+    enum Op: String, Codable, Sendable { case plan, know, fix, step, motion, walks, status, show, times, place, reset, forget, clock, said, attach, rawTimes, steady, sense, begin, advance, leave }
     enum Out: String, Codable, Sendable { case beside, onFoot, platform, overdue, unlikely, forgotten }
     struct Plan: Codable, Sendable {
         var follows: String? = nil
@@ -176,6 +182,7 @@ nonisolated enum OwnWire {
         var device: Double? = nil
         var dot: [Double]? = nil
         var engine: Double
+        var felt: [Felt]? = nil
         var fix: Seen? = nil
         var id: String? = nil
         var isProven: Bool? = nil

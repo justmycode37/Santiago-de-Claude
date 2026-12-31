@@ -11,7 +11,7 @@ import org.json.JSONObject
 /**
  * What the camera reads, matched with the stops and departures around by the rules all apps share (docs/ar-matching.md
  * lists what can be asked). Each of these keeps its own stops and departures in the library until it is closed. Where
- * the app was built without the library, or the phone has 32 bits, there is no answer, and the camera names nothing.
+ * the app was built without the library there is no answer, and the camera names nothing.
  */
 internal class Sight : Closeable {
     private val camera = last.incrementAndGet()
