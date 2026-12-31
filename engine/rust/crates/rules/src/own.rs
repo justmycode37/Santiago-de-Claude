@@ -377,7 +377,7 @@ mod tests {
                 ask(id, "fix", fix(f64::from(t), metres, speed)).unwrap();
             }
             assert_eq!(ask(id, "status", at(1100.0, json!({}))).unwrap()["isNearExit"], true);
-            let mut out = None;
+            let mut out = None::<i32>;
             for t in 1101..=1130 {
                 let end = f64::from(t);
                 let q = if how == "motion" {
