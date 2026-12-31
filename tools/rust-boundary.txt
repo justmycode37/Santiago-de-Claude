@@ -39,7 +39,6 @@
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/sports/SportsRouting.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/sports/SportsRows.kt
 3 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/sports/SportsTrips.kt
-1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/stations/StationEnvelope.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/stations/StationRouterSearch.kt
 3 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/stations/StationRouterSteps.kt
 1 0 0 apps/android/app/src/main/kotlin/app/omniroute/santiago/storage/Library.kt
