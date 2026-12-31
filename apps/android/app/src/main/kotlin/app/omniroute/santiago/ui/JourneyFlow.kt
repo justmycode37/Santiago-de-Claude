@@ -27,6 +27,7 @@ import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
 import app.omniroute.santiago.stations.StationRouter
+import app.omniroute.santiago.stations.layoutKey
 import app.omniroute.santiago.stations.stationKey
 import app.omniroute.santiago.storage.samePlace
 import app.omniroute.santiago.system.hasLocation
@@ -963,7 +964,12 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
     val available = model.settings.addons["station-3d"] == true
     val key by
         produceState<String?>(null, station, available, panel.localOnly) {
-            value = if (available) stationKey(context, station.id) ?: stationKey(context, station.name) else null
+            value =
+                if (available)
+                    stationKey(context, station.id)
+                        ?: stationKey(context, station.name)
+                        ?: layoutKey(context, station.id)
+                else null
             if (!panel.localOnly) context.widgetStop(station)
         }
     BoardSheet(
