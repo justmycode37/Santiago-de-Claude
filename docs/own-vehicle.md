@@ -113,7 +113,7 @@ What is not the same, and why:
 - A ride has two alerts, each with an alarm of its own: "Next: …" two minutes before the stop, and "Get off now" some 8 s before the vehicle is there. Each comes once, whether the app or its alarm says it. "Vibrate before your stop" is for both. Without the vehicle (`-PsantiagoOwnVehicle=false`) there is the first alone.
 - A permission taken back ends the app's process, and the tracker with it. What is kept of the trip has no place in it.
 - Steps are counted near their stop only, from the accelerometer and barometer.
-- The engine's library is missing on 32-bit phones: all is as without it there.
+- Every phone the app runs on has the rules, those with 32 bits too. In a build made without their library all is as without it.
 - The [3D terrain](map-terrain.md) draws the vehicle and the dot by the same place as the map, and tells of the vehicles around while it is open (`TerrainVehicles`).
 
 ## Still open

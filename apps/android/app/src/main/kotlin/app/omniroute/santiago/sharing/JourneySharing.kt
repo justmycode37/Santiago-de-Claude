@@ -186,7 +186,7 @@ internal fun bookmarkFor(trip: SharedTrip, journey: Journey): JourneyBookmark? {
     )
 }
 
-/** What is sent: [link] is null where it cannot be said in one, or this phone has no rules for it (32 bits). */
+/** What is sent: [link] is null where it cannot be said in one, or the app was built without the rules. */
 internal data class SentTrip(val description: String, val link: String?)
 
 /**
