@@ -201,25 +201,35 @@ nonisolated final class MapFiles: @unchecked Sendable {
     // MARK: Kept ahead
 
     /// All of these are to lie on a shelf of their own, and nothing else there. One after the other: the service is for everybody.
-    /// - Returns: false: not all of them could be had
-    @concurrent func keep(_ wanted: [MapFilesWire.Wanted], on shelf: Shelf) async -> Bool {
+    /// - Parameter isDear: nothing is to be asked for now
+    @concurrent func keep(_ wanted: [MapFilesWire.Wanted], on shelf: Shelf,
+                          isDear: @Sendable () -> Bool = { false }) async -> MapFilesWire.Outcome
+    {
         let since = lock.withLock { forgotten }, folder = folder(shelf)
+        guard let policy else { return .failed }
+        var failures = 0
         for w in wanted where !FileManager.default.fileExists(atPath: folder.appending(path: w.name).path) {
-            guard !Task.isCancelled, let url = URL(string: w.address) else { return false }
-            let here: Data
-            if let found = find(w.name) { here = found.data } else {
+            guard !Task.isCancelled, let url = URL(string: w.address) else { return .failed }
+            var here = find(w.name)?.data
+            if here == nil {
+                if isDear() { return .dear }
                 let kept = MapFilesWire.Kept(name: w.name, oldAfterS: 0, shelf: shelf)
-                guard let (data, status) = try? await load(url, kept, since: since), status < 500, status != 429
-                else { return false }
-                guard status == 200 || status == 204 else { continue }
-                here = data
+                let answer = try? await load(url, kept, since: since)
+                if let answer, !policy.again.contains(UInt32(max(0, answer.1))) {
+                    guard answer.1 == 200 || answer.1 == 204 else { continue }
+                    here = answer.0
+                }
             }
             // (it was there for another reason, or came for one)
-            if !FileManager.default.fileExists(atPath: folder.appending(path: w.name).path) {
+            if let here, !FileManager.default.fileExists(atPath: folder.appending(path: w.name).path) {
                 put(here, w.name, on: shelf, since: since)
             }
+            if !FileManager.default.fileExists(atPath: folder.appending(path: w.name).path) {
+                failures += 1
+                if failures >= Int(policy.failures) { return .failed }
+            }
         }
-        guard !Task.isCancelled else { return false }
+        guard failures == 0, !Task.isCancelled else { return .failed }
         let names = Set(wanted.map(\.name))
         lock.withLock {
             guard since == forgotten || !told.contains(shelf) else { return }
@@ -231,7 +241,7 @@ nonisolated final class MapFiles: @unchecked Sendable {
                 try? FileManager.default.removeItem(at: file)
             }
         }
-        return true
+        return .done
     }
 
     // MARK: Forgotten

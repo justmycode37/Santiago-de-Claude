@@ -15,6 +15,8 @@ final class JourneyMapLayer: MapLayer {
     private var isFollowed = false
     /// The engine was not there yet when it was asked for the lines.
     private var isUnanswered = false
+    /// Of `drawing.builds`: the ways of it that are loaded ahead.
+    private var kept: Int?
     /// How long a ride's line is waited for at most until it is known which tracks it goes on. The survey is read in a tenth of a second; an unoptimised build takes some four.
     private var patience: Task<Void, Never>?
     private static let waits = Duration.seconds(6)
@@ -121,17 +123,16 @@ final class JourneyMapLayer: MapLayer {
             if drawing.builds != builds { stretches = [:] }
             lead.show(parts?.lines ?? [])
             lead.go(to: progress, now: CACurrentMediaTime())
-            if isFollowed, let parts {
-                app.map.keeper.journey(journey.id) {
-                    MapFilesWire.Journey(
-                        rides: parts.lines.filter { $0.kind == .ride }.map { MapFilesWire.Point.line($0.coordinates) },
-                        stops: parts.legs.flatMap { [$0.calls.first, $0.calls.last] }
-                            .compactMap { $0.map { .init(CLLocationCoordinate2D(pair: $0.at)) } },
-                        walks: parts.lines.filter { $0.kind == .walk }.map { MapFilesWire.Point.line($0.coordinates) }
-                    )
-                }
+            // (also when the same journey goes another way: a walk from where they are, another platform)
+            if isFollowed, let parts, kept != drawing.builds {
+                kept = drawing.builds
+                app.map.keeper.journey(parts)
             }
         } else { drawing.show(nil) }
+        if kept != nil, tracking.trip == nil {
+            kept = nil
+            app.map.keeper.journey(nil)
+        }
         findTracks()
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         draw()

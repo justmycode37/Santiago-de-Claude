@@ -17,57 +17,43 @@ extension MapFiles {
     }
 }
 
-/// Keeps the map round where the traveller is and along the journey they follow on the phone (`MapFiles`), for tunnels, mountains and abroad: Rust says
-/// which files these are, and when a place is worth it.
+/// Hands what the map is to be loaded ahead for to `MapAhead`, for tunnels, mountains and abroad: where the traveller is, and the ways they follow on the phone.
 final class MapKeep {
-    private let files = MapFiles.shared
-    private let policy = MapFilesWire.policy(.init(located: true))
-    private var stay: MapFilesWire.Stay?
-    /// What is kept, or on its way: one place and one journey, the next takes the place of the last.
-    private var place: String?, journey: String?
-    private var work: [MapFiles.Shelf: Task<Void, Never>] = [:]
+    private let files = MapFiles.shared, path = NWPathMonitor()
+    private lazy var ahead = MapAhead(files: files) { [path] in Self.isDear(path.currentPath) }
+    private var watch: Task<Void, Never>?
     private var clearing: Task<Void, Never>?
 
     /// - Parameter isKept: false: there is no map of ours there
     func place(_ c: CLLocationCoordinate2D, speed: Double?, isKept: Bool) {
         files.located()
-        guard isKept, let round = MapFilesWire.place(.init(
-            at: .init(c),
-            key: place,
-            now: ProcessInfo.processInfo.systemUptime,
-            speed: speed,
-            stay: stay
-        )) else { return }
-        (stay, place) = (round.stay, round.key)
-        guard let wanted = round.files else { return }
-        keep(wanted, on: .place, after: policy?.placeAfterS ?? 0) { [weak self] in self?.place = nil }
+        guard isKept else { return }
+        look()
+        ahead.place(.init(c), speed: speed)
     }
 
-    func journey(_ id: String, _ parts: () -> MapFilesWire.Journey) {
-        guard journey != id, let wanted = MapFilesWire.journey(parts()) else { return }
-        journey = id
-        keep(wanted, on: .journey, after: policy?.journeyAfterS ?? 0) { [weak self] in self?.journey = nil }
+    /// - Parameter parts: nil: they follow none any more
+    func journey(_ parts: JourneyMapParts?) {
+        look()
+        let lines = parts?.lines ?? []
+        ahead.journey(
+            rides: lines.filter { $0.kind == .ride }.map { MapFilesWire.Point.line($0.coordinates) },
+            stops: (parts?.legs ?? []).flatMap { [$0.calls.first, $0.calls.last] }
+                .compactMap { $0.map { .init(CLLocationCoordinate2D(pair: $0.at)) } },
+            walks: lines.filter { $0.kind != .ride }.map { MapFilesWire.Point.line($0.coordinates) }
+        )
     }
 
-    /// - Parameter failed: it is tried again when it is asked for again
-    private func keep(_ wanted: [MapFilesWire.Wanted], on shelf: MapFiles.Shelf, after seconds: Double,
-                      failed: @escaping () -> Void)
-    {
-        work[shelf]?.cancel()
-        work[shelf] = Task { [files] in
-            try? await Task.sleep(for: .seconds(seconds)) // (after what is seen)
-            guard !Task.isCancelled else { return }
-            var isDone = false
-            if await !Self.isDear() { isDone = await files.keep(wanted, on: shelf) }
-            if !isDone, !Task.isCancelled { failed() }
+    /// What failed for want of a network is tried again as soon as there is one.
+    private func look() {
+        guard watch == nil else { return }
+        watch = Task { [weak self, path] in
+            for await now in path where !Self.isDear(now) { self?.ahead.online() }
         }
     }
 
-    /// The app may not know where the traveller is any more: what tells of it goes, and what is still on its way does not come.
     func forgetPlace() {
-        work.removeValue(forKey: .place)?.cancel()
-        (stay, place) = (nil, nil)
-        files.forget()
+        ahead.forgetPlace()
         tidy()
     }
 
@@ -98,11 +84,8 @@ final class MapKeep {
     }
 
     /// Low Data Mode, or no network at all.
-    static func isDear() async -> Bool {
-        let watch = NWPathMonitor()
-        defer { watch.cancel() }
-        for await path in watch { return path.isConstrained || path.status != .satisfied }
-        return true
+    private nonisolated static func isDear(_ path: NWPath) -> Bool {
+        path.isConstrained || path.status != .satisfied
     }
 }
 

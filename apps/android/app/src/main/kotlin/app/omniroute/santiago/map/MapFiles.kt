@@ -3,6 +3,7 @@ package app.omniroute.santiago.map
 import android.content.Context
 import android.util.Log
 import app.omniroute.santiago.kante.MapFilesWire
+import app.omniroute.santiago.kante.MapFilesWire.Outcome
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.system.hasLocation
@@ -188,56 +189,67 @@ internal class MapFiles(
 
     /**
      * All of these are to lie on a shelf of their own, and nothing else there. One after the other: the service is for
-     * everybody.
+     * everybody. What fails is passed over, but not for ever: the network may be gone.
      *
-     * @return false: not all of them could be had, or they are not wanted any more
+     * @param isDear nothing is loaded now
+     * @param isWanted false: somebody gave it up
      */
-    fun keep(wanted: List<MapFilesWire.Wanted>, shelf: Shelf, isWanted: () -> Boolean): Boolean {
+    fun keep(
+        wanted: List<MapFilesWire.Wanted>,
+        shelf: Shelf,
+        isDear: () -> Boolean = { false },
+        isWanted: () -> Boolean = { true },
+    ): Outcome {
         val since = forgotten
         val folder = File(root, shelf.wire)
+        val policy = policy ?: return Outcome.FAILED
+        var failures = 0L
         for (w in wanted) {
+            if (!isWanted()) return Outcome.FAILED
             if (File(folder, w.name).exists()) continue
-            if (!isWanted()) return false
-            if (find(w.name) == null) {
-                val ask = Request.Builder().url(w.address).tag(Ahead::class.java, Ahead(shelf, since)).build()
-                val code =
-                    try {
-                        client.newCall(ask).execute().use { it.code }
-                    } catch (_: IOException) {
-                        return false
-                    }
-                if (code >= 500 || code == TOO_MANY) return false
-            }
-            // (it was there for another reason, or came for one)
-            if (!File(folder, w.name).exists())
-                find(w.name)?.let { found ->
-                    val bytes =
-                        try {
-                            found.readBytes()
-                        } catch (_: IOException) {
-                            return false // (it went just now)
-                        }
-                    keep(shelf.wire, w.name, bytes, since)
-                }
+            if (find(w.name) == null && isDear()) return Outcome.DEAR
+            if (!isSettled(w, shelf, since, policy) && ++failures >= policy.failures) return Outcome.FAILED
         }
-        if (!isWanted()) return false
+        if (failures > 0 || !isWanted()) return Outcome.FAILED
         val names = wanted.mapTo(HashSet()) { it.name }
         synchronized(shelves) {
-            if (since != forgotten && shelf in told) return false
+            if (since != forgotten && shelf in told) return Outcome.FAILED
             val leftovers = MapFilesWire.policy(MapFilesWire.Access(isLocated()))?.leftovers
             val to = leftovers?.let { File(root, it.wire).apply { mkdirs() } }
             folder
                 .listFiles { f -> f.name !in names }
                 ?.forEach { if (to == null || !it.renameTo(File(to, it.name))) it.delete() }
         }
-        return true
+        return Outcome.DONE
+    }
+
+    /** One of them. False: it is to be tried again. (What the service refuses for good does not come another time.) */
+    private fun isSettled(w: MapFilesWire.Wanted, shelf: Shelf, since: Int, policy: MapFilesWire.Policy): Boolean {
+        val file = File(File(root, shelf.wire), w.name)
+        try {
+            if (find(w.name) == null) {
+                val ask = Request.Builder().url(w.address).tag(Ahead::class.java, Ahead(shelf, since)).build()
+                val response = client.newCall(ask).execute().use { it }
+                if (!response.isSuccessful) return response.code.toLong() !in policy.again
+            }
+            // (it was there for another reason, or came for one)
+            if (!file.exists()) keep(shelf.wire, w.name, (find(w.name) ?: return false).readBytes(), since)
+        } catch (_: IOException) {
+            return false // (no network, or it went just now)
+        }
+        return file.exists()
     }
 
     private fun trim() {
         val held =
             policy?.shelves.orEmpty().flatMap { shelf ->
                 File(root, shelf.wire).listFiles().orEmpty().map {
-                    MapFilesWire.Held(it.length(), it.name, shelf, it.lastModified() / 1e3)
+                    MapFilesWire.Held(
+                        bytes = it.length(),
+                        name = it.name,
+                        shelf = shelf,
+                        time = it.lastModified() / 1e3,
+                    )
                 }
             }
         MapFilesWire.trim(held)?.forEach { File(File(root, it.shelf.wire), it.name).delete() }
@@ -285,7 +297,6 @@ internal class MapFiles(
         private const val OK = 200
         private const val NO_CONTENT = 204
         private const val NOT_MODIFIED = 304
-        private const val TOO_MANY = 429
 
         @Volatile private var instance: MapFiles? = null
 
