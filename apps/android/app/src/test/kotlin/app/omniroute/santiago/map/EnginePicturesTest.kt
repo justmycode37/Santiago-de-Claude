@@ -28,6 +28,9 @@ class EnginePicturesTest {
         return ids + MapReplay.LAYER + EnginePictures.SIGNS + GLASS_LAYER
     }
 
+    /** The hills' shading; an aerial picture has its own shadows and gets none. */
+    private fun relief(theme: BaseMap) = if (theme == BaseMap.AERIAL) emptyList() else listOf(RELIEF)
+
     @Test
     fun nothingThatStandsOrLiesOnTheMapHidesItsSigns() {
         for (theme in BaseMap.entries) {
@@ -35,7 +38,8 @@ class EnginePicturesTest {
             assertEquals(EnginePictures.GROUND, order.first())
             val signs = order.indexOf(EnginePictures.SIGNS)
             for (id in
-                listOf(RELIEF, BUILDINGS, HIKING, "trail-line", "road-portal", EnginePictures.ROUTE, CITY)) assertTrue(
+                relief(theme) +
+                    listOf(BUILDINGS, HIKING, "trail-line", "road-portal", EnginePictures.ROUTE, CITY)) assertTrue(
                 "$id in $theme",
                 order.indexOf(id) in 1 until signs,
             )
@@ -49,7 +53,7 @@ class EnginePicturesTest {
         for (theme in BaseMap.entries) {
             val order = order(theme)
             val route = order.indexOf(EnginePictures.ROUTE)
-            for (id in listOf(RELIEF, BUILDINGS, HIKING, "level-plan-floor", "trail-dashed")) assertTrue(
+            for (id in relief(theme) + listOf(BUILDINGS, HIKING, "level-plan-floor", "trail-dashed")) assertTrue(
                 "$id in $theme",
                 order.indexOf(id) in 1 until route,
             )

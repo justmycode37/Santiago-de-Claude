@@ -38,6 +38,11 @@ impl Station {
             };
             return stop.is_some() || q["tolerance"].is_null() && q["within"].as_f64().is_none_or(near);
         }
+        // A platform the model does not have is where the train stands at it. The street leads on from there.
+        // Without that spot its position can be the centre of the station.
+        if stop.is_none() {
+            return point(&q["stop"]["at"]).is_some();
+        }
         let (uic, reference) = (label(&q["stop"]["uic"]), platform_key(&label(&q["stop"]["ref"])));
         let uic = identity::station_uic(&uic).unwrap_or(uic);
         stop.is_some_and(|s| label(&s["uic"]) == uic && platform_key(&label(&s["ref"])) == reference)

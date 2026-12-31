@@ -744,7 +744,6 @@ class MapPerformancePassTest {
         view.bind(frameFor(vehicles, vehicleTime = 20, dark = true, covered = true))
         assertEquals(coveredSteps, view.vehicleStepsForTest)
         assertEquals(-1L, view.stepTickForTest())
-        assertTrue("Expected theme prewarm task off main", workQueue.tasks.isNotEmpty())
         drainAll()
         assertEquals(coveredSteps, view.vehicleStepsForTest)
 

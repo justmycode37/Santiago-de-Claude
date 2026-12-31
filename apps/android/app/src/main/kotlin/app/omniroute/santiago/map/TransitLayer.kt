@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.PointF
 import android.view.MotionEvent
 import app.omniroute.santiago.community.eventCount
-import app.omniroute.santiago.i18n.TranslationAssets
+import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.isStation
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
@@ -50,14 +50,6 @@ internal fun placeKinds(place: Place, language: String): List<String> {
         .filter(String::isNotEmpty)
         .distinct()
         .flatMap { kind -> listOf(kind) + (KIND_LANGUAGES + language).map { localizedPlaceKind(kind, it) } }
-}
-
-private fun pinName(place: Place, language: String): String {
-    val name = localizedPlaceTitle(place, language)
-    // (the app's own words, such as "Dropped pin")
-    if (place.kind != PlaceKind.PLACE_KIND_COORD || place.id.isNotBlank()) return name
-    return TranslationAssets.immediateOfflineDictionary(language.lowercase().substringBefore('-').substringBefore('_'))[
-            name.trim()] ?: name
 }
 
 /** A pin of a journey that can be moved: where it starts, where it ends, or the place on the way of that number. */
@@ -114,6 +106,7 @@ internal class TransitLayer(
     private val scope: CoroutineScope,
     private val update: (channel: String, json: String) -> Unit,
     private val pick: (channel: String, x: Float, y: Float) -> String?,
+    private val translate: (String) -> String = AppLocalization::translate,
 ) {
     private val assets = context.applicationContext.assets
     private var loading = false
@@ -126,6 +119,12 @@ internal class TransitLayer(
     private var drag: String? = null
     private var down = PointF()
     private var moving = false
+
+    private fun pinName(place: Place, language: String): String {
+        val name = localizedPlaceTitle(place, language)
+        // (the app's own words, such as "Dropped pin" or "Map centre")
+        return if (place.kind == PlaceKind.PLACE_KIND_COORD && place.id.isBlank()) translate(name.trim()) else name
+    }
 
     private fun send(key: String, value: Any?) =
         update("transit.$key", JSONObject().put(key, value ?: JSONObject.NULL).toString())

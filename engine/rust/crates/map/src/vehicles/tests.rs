@@ -1,10 +1,13 @@
 use super::*;
 use serde_json::{json, Value};
 
+mod golden;
+
 pub(super) struct Picture {
     camera: Camera,
     pub now: f64,
     triangles: Vec<Ink>,
+    areas: Vec<[Vec2; 3]>,
     words: Vec<String>,
     taken: Vec<Rect>,
     pub asked: Vec<String>,
@@ -29,6 +32,7 @@ impl Picture {
             camera,
             now: 0.,
             triangles: vec![],
+            areas: vec![],
             words: vec![],
             taken: vec![],
             asked: vec![],
@@ -61,7 +65,8 @@ impl Canvas for Picture {
     }
     fn tri(&mut self, p: [Vec2; 3], ink: Ink) {
         assert!(p.iter().all(|v| v.is_finite()));
-        self.triangles.push(ink)
+        self.triangles.push(ink);
+        self.areas.push(p)
     }
     fn art(&self, name: &str) -> (bool, u32) {
         (self.here.iter().any(|n| n == name), 0)

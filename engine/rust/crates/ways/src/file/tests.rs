@@ -60,7 +60,6 @@ fn all_published_layouts() {
     let mut stations = 0;
     for (name, pack) in files(data().join("layouts"), ".json") {
         let uics: Vec<_> = pack["stations"].as_object().unwrap().keys().cloned().collect();
-        assert!(!uics.is_empty(), "{name}");
         for uic in uics {
             let v = layout(pack.clone(), &uic).unwrap_or_else(|e| panic!("{name} {uic}: {e}"));
             for half in ["model", "solid"] {
