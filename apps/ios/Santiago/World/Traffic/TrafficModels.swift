@@ -248,17 +248,6 @@ final class TrafficModels {
         (k.reading, k.state, k.tried) = (nil, .none, -.infinity)
     }
 
-    /// How wide what joins a coach to the next one is, and from which height to which; as much wider and higher as the coach is drawn.
-    func join(_ c: Traffic.Coach) -> SIMD3<Float>? {
-        guard let n = c.model, n < cars.count else { return nil }
-        let m = cars[n], up = c.height / m.size.z
-        return cars[n].page < 0 ? SIMD3(c.width * 0.55, 0.9, 3.0 * up) : SIMD3(
-            m.join.x * c.width / m.size.y,
-            m.join.y * up,
-            m.join.z * up
-        )
-    }
-
     /// A file, read: its pages lie in a buffer the graphics chip copies them from, one after the other.
     nonisolated fileprivate struct Opened { var head: VehicleModel.Head, shapes: [UInt8], places: [[Level]],
                                                 pages: any MTLBuffer

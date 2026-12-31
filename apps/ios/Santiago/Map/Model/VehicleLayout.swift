@@ -453,6 +453,39 @@ nonisolated final class VehicleLayout {
         return lay(p.vehicle, row, pull, clock)
     }
 
+    // MARK: Its parts in space
+
+    /// What the world knows of one that it draws: how high the land or the way is under its parts, and where they lie if they were pulled from their way.
+    struct Standing: Encodable {
+        var id: String, at: [Double]?, cars: [[[Double]]]?, seas: [[Double?]], roped = false, marked = false, up: Bool?
+    }
+    /// One part, or what stands for all of them: metres round the asked place, to the east, to the north and above the sea (engine/rust/crates/coach).
+    struct Coach: Decodable {
+        var part: Int, rear: SIMD3<Float>, front: SIMD3<Float>, width: Float, height: Float
+        /// As in `Traffic.Coach`.
+        var flags: UInt32
+        /// Its number in the roster; -1: a plain shape.
+        var car: Int
+        var link: Float, joint: Traffic.Joint?, doors: [Float]?
+    }
+    struct Stood: Decodable {
+        var coaches: [Coach]
+        /// From the roof of a plain cabin to its rope.
+        var bar: Traffic.Joint?
+        /// Metres above the sea of each part's rear and front, also of those that are not seen, as far as that is known.
+        var seas: [[Double?]]
+    }
+    /// How the parts of some stand, one answer for each.
+    /// - Parameters:
+    ///   - zero: what they are measured from; nil: only their heights are wanted, for the flat map
+    ///   - scale: points a metre
+    func coaches(_ rows: [Standing], round zero: CLLocationCoordinate2D?, zoom: Double, scale: Double) -> [Stood?] {
+        struct Stage: Encodable { var zero: [Double]?, zoom: Double, scale: Double, rows: [Standing] }
+        guard !rows.isEmpty else { return [] }
+        return ask(["coaches": Stage(zero: zero.map(VehicleBodies.point), zoom: zoom, scale: scale, rows: rows)])
+            ?? rows.map { _ in nil }
+    }
+
     private func deck(_ v: MapVehicle, _ row: Row, _ decks: Decks?) -> Deck? {
         guard let decks, let ride = row.ride?.resolve(bodies.paths, v.hop.mode), let rear = row.lie?.along.first?[0],
               let front = row.lie?.along.last?[1] else { return nil }
@@ -586,16 +619,6 @@ nonisolated enum VehicleLook {
     /// open one without live data is as solid as any other. Only those that step back from the one that is followed are fainter, and those of which nothing is heard any more, before they go.
     static func inWorld(_ v: MapVehicle, isAside: Bool, isStale: Bool) -> (share: Double, flags: UInt32) {
         isAside ? (0.25, Traffic.Coach.aside) : isStale ? (0.5, Traffic.Coach.faded) : (1, 0)
-    }
-
-    /// Points across: true to size, from further away wider, but never so wide that two on tracks beside each other touch.
-    static func width(_ make: VehicleMake, zoom: Double, pointsPerMetre: Double) -> Double {
-        let most = make.road ? 3.3 : make.width >= 2.8 ? 4.0 : make.width + 0.4 // m from one lane or track to the next
-        return max(
-            make.width * pointsPerMetre,
-            min(5 + min(max((zoom - bodyZoom) * 1.5, 0), 3), most * pointsPerMetre),
-            2.5
-        )
     }
 
     /// Whether they are drawn again `since` seconds after the last time: when the fastest moves less than a point, a few

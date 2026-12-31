@@ -306,11 +306,9 @@ struct CablewayRideTests {
         #expect(at.map { Double($0.tall) / 4 < most } == true && beside?.tall == free[2].tall)
     }
 
-    /// Every cabin that is modelled has its arm, and it reaches over the cabin's roof.
+    /// A cabin has its arm from the roster, and one that is not modelled the plain one.
     @Test func everyCabinHasItsArm() throws {
-        let roster = try #require(VehicleRoster.shared), hung = roster.cars.filter { CablewayArm.known[$0.id] != nil }
-        #expect(hung.count == CablewayArm.known.count)
-        for c in hung { #expect(CablewayArm.known[c.id]! > c.height + 0.5, "\(c.id)") }
+        let roster = try #require(VehicleRoster.shared)
         let makes = VehicleMakes(roster: { roster }), cabin = makes.of(
             mode: .cableway,
             category: "GB",
@@ -318,6 +316,7 @@ struct CablewayRideTests {
             name: "GB 1"
         )
         #expect(cabin.hangs && cabin.arm > 3)
+        #expect(VehicleMake.of(mode: .cableway, category: "GB", operator: "", name: "GB 1").arm == CablewayArm.plain)
     }
 
     /// The camera goes along with a cabin as with all that climbs (`FollowClimbTests`), here over the app's own coarse land: the plane is where it hangs, it stays in the middle at the tilt that was chosen, and the
