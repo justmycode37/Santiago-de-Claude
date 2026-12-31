@@ -364,6 +364,36 @@ fn one_local_walk_request_per_deviation_and_no_duplicate_fixes() {
     assert_eq!(timed_out["track"]["off"], true);
     assert_eq!(timed_out["view"]["notices"], json!(["OFF_ROUTE"]));
 }
+#[test]
+fn a_station_match_does_not_ask_again_at_once_for_a_way_that_failed() {
+    let mut q = journey();
+    q["reroute"] = json!({});
+    // (time enough that the train is not missed meanwhile)
+    q["steps"][1]["t0"] = json!(390000);
+    q["steps"][1]["calls"][0]["at"] = json!(390000);
+    advance(&mut q, 100000, Some([0., 0.001]));
+    advance(&mut q, 103000, Some([0.001, 0.001]));
+    let asked = advance(&mut q, 107000, Some([0.001, 0.001]));
+    assert!(asked["effects"]["walk"]["fromKm"].is_number());
+    q["station"] = json!({"step":0,"at":107000,"goal":"R|2","there":false,"elsewhere":false,"walkedAt":107000,
+        "advance":{"metres":60,"fromKm":0}});
+    advance(&mut q, 107000, None);
+    let failed = json!({"guidance":{"state":q["reroute"]["state"],"step":0,"version":0,"now":107500,
+        "event":{"answer":{"id":asked["effects"]["walk"]["id"],"current":0,"superseded":true,"refused":false}}}});
+    let failed: Value = serde_json::from_str(&crate::answer(&failed.to_string())).unwrap();
+    q["reroute"]["state"] = failed["is"]["state"].clone();
+    q["station"]["advance"] = Value::Null;
+    advance(&mut q, 108000, Some([0.001, 0.001]));
+    q["station"] = Value::Null;
+    let mut again = |at: i64| {
+        (0..3).any(|k| {
+            let out = advance(&mut q, at + 2000 * k, Some([0.001, 0.001 + 1e-5 * k as f64]));
+            out["effects"]["walk"]["fromKm"].is_number()
+        })
+    };
+    assert!(!again(112000));
+    assert!(again(138000));
+}
 /// In the last coach they stay behind the stop's point, and by their place it always comes in some seconds.
 #[test]
 fn a_train_that_stands_short_of_the_stops_point_is_there_from_its_time_on() {
