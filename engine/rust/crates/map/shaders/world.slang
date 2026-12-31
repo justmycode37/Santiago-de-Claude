@@ -12,11 +12,13 @@ public struct Light
     public float4 roof;
     /// The bare ground, and how much of it there is in what is furthest away.
     public float4 ground;
-    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1; and how high the ground of the two places
-    /// is that `open` says, metres above the sea.
+    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1; and how much of the picture's half a point is,
+    /// across and down.
     public float4 kind;
     /// A place one looks into: how far it has gone over, 0…1, from which mask to which, and how far all round it steps back.
     public float4 open;
+    /// How high the ground of both is, metres above the sea.
+    public float4 tops;
 };
 
 /// Metres east and north of a place, and above the sea.
@@ -110,7 +112,7 @@ public bool leaves(int mask, float3 at)
 {
     if (mask == 0) return false;
     if (holds(at.xy, mask)) return true;
-    float top = (mask == int(light.open.z) ? light.kind.w : light.kind.z) - place.eye.z;
+    float top = (mask == int(light.open.z) ? light.tops.y : light.tops.x) - place.eye.z;
     float3 p = at - place.eye;
     return top < -0.5 && p.z > top + 0.1 && p.z < -0.1 && holds(place.eye.xy + p.xy * (top / p.z), mask);
 }

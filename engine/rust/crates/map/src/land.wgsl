@@ -29,6 +29,7 @@ struct Light_std140_0
     @align(16) ground_0 : vec4<f32>,
     @align(16) kind_0 : vec4<f32>,
     @align(16) open_0 : vec4<f32>,
+    @align(16) tops_0 : vec4<f32>,
 };
 
 @binding(0) @group(0) var<uniform> light_0 : Light_std140_0;
@@ -141,11 +142,11 @@ fn leaves_0( mask_1 : i32,  at_3 : vec3<f32>) -> bool
     var _S8 : f32;
     if(mask_1 == i32(light_0.open_0.z))
     {
-        _S8 = light_0.kind_0.w;
+        _S8 = light_0.tops_0.y;
     }
     else
     {
-        _S8 = light_0.kind_0.z;
+        _S8 = light_0.tops_0.x;
     }
     var top_0 : f32 = _S8 - place_0.eye_0.z;
     var p_3 : vec3<f32> = at_3 - place_0.eye_0;
