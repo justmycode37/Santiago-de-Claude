@@ -177,12 +177,14 @@ internal object OwnWire {
         ) }
     }
     data class Leg(
+        val cancelled: Boolean,
         val end: Double? = null,
         val group: Int,
         val id: String,
         val step: Int
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("cancelled", cancelled)
             .put("end", end?.let { it })
             .put("group", group)
             .put("id", id)
