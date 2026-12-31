@@ -234,6 +234,8 @@ jobs:
           # shellcheck disable=SC2016 # getprop runs in the emulator.
           timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb install -r apps/android/app/build/outputs/apk/debug/*.apk
+          # (the same layout with fewer pixels: the runner's four cores are the phone and its graphics chip)
+          adb shell wm size 720x1600 && adb shell wm density 280
           python3 apps/android/tools/pictures.py shots "$STEPS"
       - uses: actions/upload-artifact@v4
         if: always()

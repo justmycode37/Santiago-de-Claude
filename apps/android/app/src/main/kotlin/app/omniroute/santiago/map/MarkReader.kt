@@ -78,6 +78,8 @@ internal class MarkReader(
 
     /** The map stands still, or something else is on it. */
     fun changed() {
+        // (who turns their screen reader on later finds none that have gone since: they are asked for anew)
+        if (!isRead) marks = emptyList()
         if (!isRead || isAsking) return
         isAsking = true
         shown { all ->

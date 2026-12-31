@@ -47,6 +47,9 @@ def main(out, steps):
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     wide, high = (int(x) for x in re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size").decode())[-1])
+    # (from the first moment: the phone forgets its log after a few minutes, and with it why something ended)
+    log = (out / "log.txt").open("wb")
+    listener = subprocess.Popen(["adb", "logcat", "-v", "time", "*:I"], stdout=log)
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
     for step in filter(None, (s.strip() for s in steps.split(";"))):
         what, _, rest = step.partition(" ")
@@ -85,9 +88,13 @@ def main(out, steps):
         else:
             print("no such step")
         time.sleep(1.5)
-    (out / "log.txt").write_bytes(adb("logcat", "-d", "-t", "4000"))
+    listener.terminate()
+    # What ended by itself: the app, the system's own processes, or all of it because one hung for a minute.
+    (out / "ends.txt").write_bytes(adb("logcat", "-d", "-b", "crash", "-v", "time") + adb("shell", "dumpsys", "dropbox", "--print"))
+    (out / "memory.txt").write_bytes(adb("shell", "dumpsys", "meminfo", APP) + adb("shell", "cat", "/proc/meminfo"))
     # (what the map itself complains of: a missing font or picture is said nowhere else)
-    (out / "map.txt").write_bytes(adb("logcat", "-d", "-v", "time", "kante-map:I", "*:S"))
+    lines = (out / "log.txt").read_bytes().splitlines(keepends=True)
+    (out / "map.txt").write_bytes(b"".join(line for line in lines if b"kante-map" in line))
 
 
 main(sys.argv[1], sys.argv[2])
