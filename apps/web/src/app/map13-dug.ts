@@ -2,7 +2,8 @@
 // MapLibre's land has no holes. First the pieces of it that lie over something dug (`lids`), as far as they are seen, are marked in the stencil;
 // then the depth there is set to the farthest; then what lies below is drawn as if there were no land. Three small draws a square, no picture of its own.
 import type * as maplibregl from 'maplibre-gl';
-import { CHECK_STYLES, map } from './map.ts';
+import { CHECK_STYLES } from './map.ts';
+import { overlay as map } from './overlay.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { ROUTE, transitView } from './journey-map.ts';
 import { LIT, eye, lookNow, makeBuf, makeVao, mul, program, risen, type Program } from './gl-layer.ts';
@@ -417,7 +418,7 @@ const layer: maplibregl.CustomLayerInterface = {
 /** Right over the ground, under all that stands on it: whatever comes later is drawn into what is dug as well. */
 function add() {
   const order = map.getLayersOrder(),
-    next = order.find((id) => ['levels-land', 'landmarks', 'bridges', HOUSES].includes(id));
+    next = order.find((id) => ['levels-land', 'bridges', HOUSES].includes(id));
   if (!next || !map.getLayer(HOUSES)) return;
   if (!map.getLayer(LAYER)) map.addLayer(layer, next);
   else if (order.indexOf(LAYER) > order.indexOf(next)) map.moveLayer(LAYER, next);

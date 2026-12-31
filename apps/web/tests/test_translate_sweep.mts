@@ -481,8 +481,15 @@ if (isEntry(import.meta.url)) {
     }
   }
   for (const [href, names] of wanted) {
+    if (/\/(marks|overlay)\.ts$/.test(href)) continue; // (come with map.ts)
     const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
-    fakeModule(href, Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])), SRC_URL);
+    fakeModule(
+      href,
+      href === new URL('map.ts', APP_URL).href
+        ? own
+        : Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])),
+      SRC_URL,
+    );
   }
   class Marker {
     setLngLat = () => this;

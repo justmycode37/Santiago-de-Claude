@@ -61,7 +61,7 @@ impl Layer for Digs {
                 let ends = [DVec2::new(-w, -s), DVec2::new(w, s) * 2.];
                 Arc::new(Masks::new(world.stage, place, ends, [16; 2], vec![layer(0), layer(8)]))
             });
-            world.open(Cut { masks: masks.clone(), was, now, share, tops: [top; 2], dim: 0. });
+            world.open(Cut { masks: masks.clone(), was, now, share, tops: [top; 2], dim: 0., looked: None });
         }
         false
     }
@@ -181,7 +181,7 @@ fn a_box_is_cut_where_it_lies_over_the_outline_or_before_it() {
     // (rows from the south, pixels from the west)
     assert!(masks.holds(1, at(2., 2.)) && !masks.holds(1, at(7., 2.)) && masks.holds(1, at(7., 7.)));
     assert!(!masks.holds(0, at(2., 2.)) && !masks.holds(2, at(2., 2.)) && !masks.holds(1, at(-1., 2.)));
-    let cut = Cut { masks: Arc::new(masks), was: 0, now: 1, share: 1., tops: [0., 400.], dim: 0. };
+    let cut = Cut { masks: Arc::new(masks), was: 0, now: 1, share: 1., tops: [0., 400.], dim: 0., looked: None };
     assert!(cut.holds(at(2., 2.)));
     // From another place its box is where it was.
     let [low, high] = cut.ends(at(-100., 50.));

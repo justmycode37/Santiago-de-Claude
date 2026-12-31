@@ -1,4 +1,4 @@
-import { MAP_BOUNDS, map } from './map.ts';
+import { map } from './map.ts';
 import { mapWords, routeLegs, type JourneyRideStep, type JourneyStep, type MapLeg } from './journey-steps.ts';
 import { journey, tracking } from './state.ts';
 import { isQuiet, openRides, transit } from './transit.ts';
@@ -10,11 +10,13 @@ export const [journeyEl, jHead, jBody, jFoot, jHandle] = ['journey', 'jHead', 'j
 const S = { listening: false, active: false };
 /** The journey is looked at as a whole, as the engine has it: houses, trees and what is dug in the ground go too. */
 export let transitView = false;
+const told = new Set<(on: boolean) => void>();
+export const onTransitView = (fn: (on: boolean) => void) => void told.add(fn);
 function updateTransitView() {
   const next = isQuiet();
   if (transitView === next) return;
   transitView = next;
-  if (map.style?._loaded) map.setGlobalStateProperty('transit', next);
+  told.forEach((fn) => fn(next));
 }
 export const friendPaths = (): LngLat[][] => (journey.join && !journey.join.asking ? journey.join.paths : []);
 
@@ -63,20 +65,12 @@ export function setRoute(steps: JourneyStep[]) {
   legs = routeLegs(steps, SETTINGS.prefs().stations3dMap ? storeysOf : undefined);
   above = null;
   whole = legs.map((l) => l.path ?? (steps[l.step] as JourneyRideStep).stops);
-  if (S.active !== !!legs.length)
-    map.setMaxBounds(
-      (S.active = !!legs.length)
-        ? [
-            [0, 40],
-            [17, 53],
-          ]
-        : MAP_BOUNDS,
-    );
+  S.active = !!legs.length;
   if (!S.listening) {
     S.listening = true;
     SETTINGS.onChange((patch) => 'stations3dMap' in patch && S.active && setRoute(journey.steps));
-    // ('idle': also once the engine is there)
-    for (const event of ['zoomend', 'idle'] as const) map.on(event, updateTransitView);
+    // ('whole': also once the engine is there)
+    for (const event of ['rests', 'whole'] as const) map.hear(event, updateTransitView);
   }
   sendRoute([
     ...legs,

@@ -26,7 +26,6 @@ import {
 import {
   activateSportArea,
   atUrl,
-  buildSportLayers,
   CLOSE_ICON,
   fmtMin,
   liftTopEnd as makeLiftTopEnd,
@@ -34,7 +33,6 @@ import {
   sportStatsTable,
   startWords as makeStartWords,
   statsCell,
-  zoomW,
   type AreaInfo,
   type End,
   type SportApi,
@@ -105,19 +103,22 @@ const MAP_ICON =
   'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
 const BUSY_NOTE = 'Lift waits are estimates. Lifts infosnow says are closed are left out.',
   RADAR = 'https://liftradar.eu/';
-const runColor = (dark: boolean): maplibregl.ExpressionSpecification => [
-  'match',
-  ['coalesce', ['get', 'd'], ''],
-  ['novice', 'easy'],
-  '#2a6fdb',
-  'intermediate',
-  '#d8312b',
-  ['advanced', 'expert'],
-  dark ? '#eeeeee' : '#111111',
-  'freeride',
-  '#e8a200',
-  dark ? '#9a9a9f' : '#7a7a80',
-];
+const runColour = (level: string | undefined, dark: boolean): string => {
+  switch (level) {
+    case 'novice':
+    case 'easy':
+      return '#2a6fdb';
+    case 'intermediate':
+      return '#d8312b';
+    case 'advanced':
+    case 'expert':
+      return dark ? '#eeeeee' : '#111111';
+    case 'freeride':
+      return '#e8a200';
+    default:
+      return dark ? '#9a9a9f' : '#7a7a80';
+  }
+};
 const onSlopes = (a: SkiArea, p: LL) =>
   [...a.lifts.flatMap((l) => [l.c[0], l.c.at(-1)!]), ...a.pistes.flatMap((x) => x.c)].some(
     (c) => distM(c, p) <= REACH_M,
@@ -449,39 +450,11 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     icon: SKIER,
     snapM: SNAP_M,
     liftNames: LIFT_NAMES,
-    mainLayersIds: ['ski-pistes'],
-    dimLines: [['ski-pistes', 1]],
     noRoutePrefix: () => `No runs${busyOn ? ' or open lifts' : ''} lead there from `,
-    dimOverride: (id, _, k) => (id === 'ski-lifts' ? ['*', k, ['case', ['get', 'x'], 0.3, 1]] : undefined),
-    layers: (dark) =>
-      buildSportLayers(
-        'ski',
-        dark,
-        runColor(dark),
-        '#FF7241',
-        [
-          {
-            id: 'ski-pistes',
-            type: 'line',
-            source: 'ski',
-            minzoom: 10,
-            filter: ['==', ['get', 't'], 'p'],
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': runColor(dark), 'line-width': zoomW(10, 1.2, 15, 4) },
-          },
-        ],
-        ['case', ['get', 'x'], 0.3, 1],
-      ),
-    mainFeatures: (a) =>
-      a.pistes.map(
-        (p): GeoJSON.Feature => ({
-          type: 'Feature',
-          properties: { t: 'p', d: p.d || '', n: p.n || p.r || '' },
-          geometry: { type: 'LineString', coordinates: p.c },
-        }),
-      ),
+    ways: (a, dark) =>
+      a.pistes.map((p) => ({ line: p.c, name: p.n || p.r || '', colour: runColour(p.d, dark), look: 'plain' })),
     liftClosed: (id, i) => busyOn && isFresh(known.get(id)?.updated) && known.get(id)?.open[i] === false,
-    routeLegD: (l) => (l.kind === 'piste' ? l.what || '' : ''),
+    routeColour: (l, dark) => runColour(l.kind === 'piste' ? l.what : undefined, dark),
     areasAt,
     placeKind: (p) => PLACE_NAMES[p.k] || 'Snack bar',
     liftExtra: (id, a, i) => (busyOn ? [busyLine(id, a, i)] : []),

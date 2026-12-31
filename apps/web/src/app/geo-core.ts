@@ -1,5 +1,5 @@
-// Pure Geolocation state, GPS filtering, and permission recovery (MapLibre-free).
-// location.ts attaches map markers, accuracy halo, and heading beam on top once MapLibre loads.
+// Pure Geolocation state, GPS filtering, and permission recovery (without the map).
+// location.ts attaches map markers, accuracy halo, and heading beam on top once the map is there.
 import { STARTUP } from '../startup-policy.ts';
 import { showToast } from '../toast.ts';
 import { journey } from './state.ts';

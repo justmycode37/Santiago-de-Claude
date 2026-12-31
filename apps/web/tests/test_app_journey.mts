@@ -33,6 +33,7 @@ import {
   type MockSpec,
   sayer,
 } from './test-util.mts';
+import { fakeMap } from './fake-map.mts';
 
 const fmtHm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 const mkBus = () => {
@@ -937,10 +938,7 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
           'map.ts',
           {
             map: {
-              setMaxBounds: nothing,
-              on: (e: string, fn: () => void) => void (e === 'zoomend' && zoomed.push(fn)),
-              style: { _loaded: true },
-              setGlobalStateProperty: (_: string, now: boolean) => void shownWhole.push(now),
+              hear: (e: string, fn: () => void) => void (e === 'rests' && zoomed.push(fn)),
             },
             MAP_BOUNDS: [],
           },
@@ -962,7 +960,10 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
         ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
       ],
       async () => {
-        const { setRoute, previewRoute, ROUTE } = await import(new URL('journey-map.ts?t6', APP_URL).href);
+        const { setRoute, previewRoute, onTransitView, ROUTE } = await import(
+          new URL('journey-map.ts?t6', APP_URL).href
+        );
+        onTransitView((now: boolean) => shownWhole.push(now));
         setRoute(steps);
         deepEq([sent.route, sent.words], [[legs], [{ platform: 'Gleis' }]]);
         // (houses make way for the whole line until the engine says where it is in a tunnel, and then for the open rest)
@@ -1412,14 +1413,6 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
   type Item = { label: string; pin: string; run(): void };
   let addons: ((ll: LngLat) => Item[] | null)[] = [];
   const journey = { dest: null as { title: string; lngLat: LngLat } | null, steps: [] };
-  class Popup {
-    remove = () => this;
-    setLngLat = () => this;
-    setDOMContent = () => this;
-    addTo = () => this;
-    on = () => this;
-    isOpen = () => false;
-  }
   let adding = false;
   const put: boolean[] = [],
     went: [number, LngLat][] = [],
@@ -1429,7 +1422,6 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
     () =>
       withMocks(
         [
-          ['maplibre-gl', { Popup }, 'pkg'],
           ['map.ts', { map: { on: nothing } }],
           ['walk-pace.ts', { WALK_PACE: { drawing: () => false } }, SRC_URL],
           ['overlays.ts', { setMenu: nothing }],
@@ -1453,7 +1445,7 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
             },
           ],
           ['search-pins.ts', { pins: null }],
-          ['platforms.ts', { platformPopup: new Popup() }],
+          ['platforms.ts', { platformPopup: { remove: nothing } }],
           ['journey-map.ts', { journeyEl: fakeEl() }],
           [
             'trip-ends.ts',
@@ -1547,16 +1539,9 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
 
 await testAsync('location outside Switzerland & swisstopo search labels', async () => {
   const toasts: string[] = [];
-  class Marker {
-    _map: unknown = null;
-    setLngLat = () => this;
-    addTo = (m: unknown) => ((this._map = m), this);
-    getLngLat = () => ({ toArray: () => [0, 0] });
-  }
   await withGlobals({ document: { createElement: () => fakeEl(), getElementById: () => fakeEl() } }, async () => {
     await withMocks(
       [
-        ['maplibre-gl', { Marker }, 'pkg'],
         [
           'map.ts',
           {
@@ -1646,12 +1631,6 @@ async function withLocation(
     pass: (s: number) => void;
   }) => Promise<void>,
 ) {
-  class Marker {
-    _map: unknown = null;
-    setLngLat = () => this;
-    addTo = (m: unknown) => ((this._map = m), this);
-    getLngLat = () => ({ toArray: () => [0, 0] });
-  }
   let restarts = 0,
     now = Date.now();
   const asked: { ok: (p: object) => void; no: (e: object) => void; precise: boolean }[] = [],
@@ -1682,7 +1661,6 @@ async function withLocation(
       () =>
         withMocks(
           [
-            ['maplibre-gl', { Marker }, 'pkg'],
             [
               'map.ts',
               {
@@ -1989,11 +1967,6 @@ await testAsync('unavailable sensors and failed watch initialization release loc
 );
 
 await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
-  class Marker {
-    _map = null;
-    setLngLat = () => this;
-    addTo = () => this;
-  }
   await withGlobals(
     {
       window: {},
@@ -2003,7 +1976,6 @@ await testAsync('a fix the GPS filter leaves out does not turn the course', asyn
     async () => {
       await withMocks(
         [
-          ['maplibre-gl', { Marker }, 'pkg'],
           [
             'map.ts',
             {
@@ -2061,11 +2033,14 @@ function stubsFor(file: string, given: Record<string, Record<string, unknown>>, 
     if (!m[1] && !real.some((r) => href.endsWith(r)))
       names.set(href, new Set([...(names.get(href) ?? []), ...list.map((n) => n.split(/\s+as\s+/)[0])]));
   }
-  return [...names].map(([href, list]) => [
-    href,
-    stub([...list], Object.entries(given).find(([f]) => href.endsWith(f))?.[1]),
-    SRC_URL,
-  ]);
+  const own = (href: string) => Object.entries(given).find(([f]) => href.endsWith('/' + f))?.[1];
+  return [...names]
+    .filter(([href]) => !/\/(marks|overlay)\.ts$/.test(href)) // (come with map.ts)
+    .map(([href, list]) => [
+      href,
+      href === new URL('map.ts', APP_URL).href ? (own(href) ?? {}) : stub([...list], own(href)),
+      SRC_URL,
+    ]);
 }
 const flushAll = async () => {
   for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r));
@@ -2154,15 +2129,6 @@ await testAsync(
       () =>
         withMocks(
           [
-            [
-              'maplibre-gl',
-              {
-                Popup: class {
-                  on = nothing;
-                },
-              },
-              'pkg',
-            ],
             ...stubsFor(
               'platforms.ts',
               {
@@ -2440,160 +2406,83 @@ await testAsync(
   },
 );
 
-let mapLoads = 0;
-/** overlays.ts as the page starts, with the base map's style answers in the test's hands. */
-async function withMapStart(early: Promise<unknown>, fn: (r: ReturnType<typeof rigOf>) => Promise<void>) {
-  const rig = rigOf(),
-    any = anyProxy(),
-    style = (name: string) => ({ version: 8, name, sources: {}, layers: [] });
-  early.catch(nothing);
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    await withGlobals(
-      {
-        window: { EARLY_STYLE: early },
-        document: Object.assign(fakeEl(), {
-          getElementById: () => any,
-          querySelectorAll: () => [],
-          body: { classList: fakeClassList() },
-        }),
-        getComputedStyle: () => ({ getPropertyValue: () => '' }),
-        addEventListener: rig.win.add,
-        removeEventListener: (t: string, f: () => void) => {
-          rig.win.drop(t, f);
-        },
-      },
-      () =>
-        withMocks(
-          stubsFor('overlays.ts', {
-            'map.ts': {
-              engine: { setStyle: nothing },
-              map: {
-                setStyle: (s: { name: string; state: object }, o: { diff: boolean }) =>
-                  rig.drawn.push([s.name, 'transit' in s.state, o.diff]),
-                once: (_e: string, f: () => void) => rig.idle.push(f),
-                triggerRepaint: nothing,
-                getContainer: () => ({ classList: fakeClassList() }),
-              },
-            },
-            'map-style.ts': {
-              STYLES: { light: null, dark: null },
-              STYLE_URL: 'map',
-              SATELLITE_STYLE_URL: 'satellite',
-            },
-            'tilejson.ts': {
-              fetchStyleWithTiles: (url: string) => {
-                const d = defer<unknown>();
-                rig.asked.push({ url, ok: () => d.res(style(url)), fail: () => d.rej(new Error('offline')) });
-                return d.p;
-              },
-            },
-            'theme.ts': {
-              currentTheme: () => rig.theme,
-              onThemeChange: nothing,
-              root: { dataset: {} },
-              themeChoice: nothing,
-              themeMeta: fakeEl(),
-            },
-            'store.ts': {
-              defineKey: () => ({ get: () => 'map', set: nothing }),
-              flagKey: () => ({ get: () => false, set: nothing }),
-            },
-            'toast.ts': { showToast: (m: string) => rig.toasts.push(m) },
-            'slots.ts': {
-              SLOTS: {
-                list: () => [],
-                render: (_s: string, f: (o: { update(): void }) => void) => (f({ update: () => rig.restored++ }), []),
-              },
-            },
-            'platforms.ts': { startPlatforms: nothing, startPlatformsIfKept: nothing },
-            'journey-map.ts': { transitView: false },
-            'terrain.ts': { terrainStyle: nothing },
-            'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } },
-            'layers.ts': { LAYERS: { kind: () => any } },
-            'look.ts': { lookIs13: () => false },
-          }),
-          async () => {
-            rig.O = await import(new URL(`overlays.ts?start${++mapLoads}`, APP_URL).href);
-            rig.O.startMapView();
-            await flushAll();
-            await fn(rig);
-          },
-        ),
-    );
-  } finally {
-    mock.timers.reset();
-  }
-}
-const rigOf = () => {
-  const on: Record<string, Set<() => void>> = {};
-  return {
-    O: {} as Record<string, any>,
-    theme: 'light',
-    restored: 0,
-    toasts: [] as string[],
-    drawn: [] as [string, boolean, boolean][],
-    idle: [] as (() => void)[],
-    asked: [] as { url: string; ok(): void; fail(): void }[],
-    win: {
-      add: (t: string, f: () => void) => void (on[t] ??= new Set()).add(f),
-      drop: (t: string, f: () => void) => void on[t]?.delete(f),
-      emit: (t: string) => [...(on[t] ?? [])].forEach((f) => f()),
-    },
-    async answer(ok: boolean) {
-      ((a) => (ok ? a.ok() : a.fail()))(this.asked.at(-1)!), await flushAll();
-    },
-    async wait(ms: number) {
-      mock.timers.tick(ms), await flushAll();
-    },
-  };
-};
+let mapStarts = 0;
 await testAsync(
-  'map start: a failed first style is fetched again, then with a backoff and back online, and drawn with the overlays',
+  'map start: the map is told how it looks, its overlays come once it is whole or takes its time, and a map that cannot be drawn is said',
   async () => {
-    const lost = () => Promise.reject(new Error('early'));
-    await withMapStart(lost(), async (r) => {
-      eq(r.asked.length, 1, 'the early request failed: a fresh one');
-      await r.answer(true);
-      eq([r.drawn, r.toasts], [[['map', true, false]], []]);
+    const start = async (
+      fn: (r: { map: ReturnType<typeof fakeMap>; toasts: string[]; restored: () => number; O: any }) => Promise<void>,
+    ) => {
+      const any = anyProxy(),
+        toasts: string[] = [],
+        whole: (() => void)[] = [];
+      let restored = 0;
+      const map = fakeMap({ whenWhole: (f: () => void) => void whole.push(f), ground: null, top: null });
+      mock.timers.enable({ apis: ['setTimeout'] });
+      try {
+        await withGlobals(
+          {
+            window: {},
+            document: Object.assign(fakeEl(), {
+              getElementById: () => any,
+              querySelectorAll: () => [],
+              body: { classList: fakeClassList() },
+            }),
+            getComputedStyle: () => ({ getPropertyValue: () => '' }),
+          },
+          () =>
+            withMocks(
+              stubsFor('overlays.ts', {
+                'map.ts': { map, mapBox: { classList: fakeClassList() } },
+                'theme.ts': {
+                  currentTheme: () => 'dark',
+                  onThemeChange: nothing,
+                  root: { dataset: {} },
+                  themeChoice: nothing,
+                  themeMeta: fakeEl(),
+                },
+                'store.ts': {
+                  defineKey: () => ({ get: () => 'map', set: nothing }),
+                  flagKey: () => ({ get: () => false, set: nothing }),
+                },
+                'toast.ts': { showToast: (m: string) => toasts.push(m) },
+                'slots.ts': { SLOTS: { list: () => [], render: () => (restored++, []) } },
+                'platforms.ts': { startPlatforms: nothing, startPlatformsIfKept: nothing },
+                'map-layers.ts': { MAP_LAYERS: { GROUPS: [] } },
+                'layers.ts': { LAYERS: { kind: () => any } },
+                'look.ts': { lookIs13: () => false },
+              }),
+              async () => {
+                const O = await import(new URL(`overlays.ts?start${++mapStarts}`, APP_URL).href);
+                O.startMapView();
+                await flushAll();
+                await fn({ map, toasts, restored: () => restored, O: Object.assign({ whole }, O) });
+              },
+            ),
+        );
+      } finally {
+        mock.timers.reset();
+      }
+    };
+    await start(async ({ map, restored, O }) => {
+      deepEq(map.told, [['setStyle', 'dark']]);
+      eq(restored(), 0);
+      O.whole[0]();
+      await O.firstView;
+      eq(restored(), 1);
+      map.tell('drawn');
+      mock.timers.tick(5000);
+      eq(restored(), 1, 'once');
     });
-    await withMapStart(lost(), async (r) => {
-      await r.answer(false);
-      await r.O.firstView;
-      eq([r.drawn, r.toasts, r.asked.length], [[], ['Map could not be loaded'], 1]);
-      await r.wait(1999);
-      eq(r.asked.length, 1);
-      await r.wait(1);
-      eq(r.asked.length, 2, 'after 2 s');
-      await r.answer(false);
-      await r.wait(3999);
-      eq(r.asked.length, 2);
-      r.theme = 'dark';
-      r.win.emit('online');
-      eq(r.asked.length, 3, 'back online: at once');
-      await r.answer(true);
-      eq([r.drawn, r.toasts.length, r.restored], [[['dark', true, false]], 1, 0], 'in the theme of now');
-      r.idle.splice(0).forEach((f) => f());
-      eq(r.restored, 1, 'overlays restored');
-      r.win.emit('online');
-      await r.wait(120000);
-      eq([r.asked.length, r.drawn.length], [3, 1], 'then left alone');
-    });
-    await withMapStart(lost(), async (r) => {
-      await r.answer(false);
-      const picked = r.O.setMapView('satellite'),
-        satellite = r.asked.at(-1)!;
-      eq(satellite.url, 'satellite');
-      await r.wait(2000);
-      await r.answer(true);
-      eq(r.drawn, [], 'the map does not come before the view picked meanwhile');
-      satellite.ok();
-      await picked;
-      eq(
-        r.drawn.map(([name]) => name),
-        ['satellite'],
-      );
-      assert(r.idle.length === 1, 'its overlays restored too');
+    await start(async ({ map, toasts, restored, O }) => {
+      map.tell('failed');
+      deepEq(toasts, ['Map could not be loaded']);
+      map.tell('drawn');
+      mock.timers.tick(2999);
+      eq(restored(), 0);
+      mock.timers.tick(1);
+      await O.firstView;
+      eq(restored(), 1, 'a tile that takes its time holds nothing up');
     });
   },
 );

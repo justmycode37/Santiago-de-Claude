@@ -1,6 +1,9 @@
 // Tilted 3D terrain, lean drapes, warm-up and shader precompilation (docs/map-terrain.md)
 import type * as maplibregl from 'maplibre-gl';
-import { engine, map } from './map.ts';
+import { map as engine } from './map.ts';
+import { overlay as map, overlayStyle } from './overlay.ts';
+import { onTransitView, transitView } from './journey-map.ts';
+import { currentTheme, onThemeChange } from '../theme.ts';
 import { load } from '../lazy.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { is3dWanted, when3dWanted } from './map13-pace.ts';
@@ -61,8 +64,8 @@ export function terrainStyle(style: maplibregl.StyleSpecification) {
   ];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
-/** The new look's landmarks and what is dug into the ground, and the levels of a station (model-layer.ts, map13-dug.ts, levels/pit.ts): they find their own place among the others, which go by an order without them. */
-export const MODEL_LAYERS = ['landmarks', 'levels', 'levels-land', 'levels-front', 'levels-signs'],
+/** What the new look has dug into the ground, and the levels of a station (map13-dug.ts, levels/pit.ts): they find their own place among the others, which go by an order without them. */
+export const MODEL_LAYERS = ['levels', 'levels-land', 'levels-front', 'levels-signs'],
   orderButModels = (own = '') =>
     map.getLayersOrder().filter((id) => id === own || (id !== 'dug' && !MODEL_LAYERS.includes(id)));
 export const overDraped = (...skip: string[]): string | undefined =>
@@ -381,7 +384,17 @@ function warmArea() {
   urls.forEach((u) => !done.has(u) && done.add(u) && queue.push(u));
   pump();
 }
+const dress = () => {
+  const style = overlayStyle();
+  terrainStyle(style);
+  style.name = currentTheme(); // (another one: what is drawn by hand is added again in its colours)
+  style.state = { transit: { default: transitView } };
+  map.setStyle(style, { diff: false });
+};
 export function start() {
+  dress();
+  onThemeChange(dress);
+  onTransitView((on) => map.setGlobalStateProperty('transit', on));
   for (const [ev, fn] of [
     ['pitch', syncTerrain],
     ['terrain', drapeLean],

@@ -134,7 +134,7 @@ pub(super) fn read(encoded: &str) -> Option<Vec<Station>> {
 pub(super) fn show<'a>(
     v: &View<'_>,
     stations: &'a [Station],
-    filter: &Stops,
+    (filter, of_others): (&Stops, &[String]),
     words: &Words,
     route: bool,
     scene: &mut Scene<'a>,
@@ -156,7 +156,7 @@ pub(super) fn show<'a>(
         }
         let open = station.id == filter.open;
         let highlight = open && !filter.platform.is_empty();
-        if filter.hidden.contains(&station.id) {
+        if filter.hidden.contains(&station.id) || of_others.contains(&station.id) {
             continue;
         }
         let named = station.rail || zoom >= 15.5;

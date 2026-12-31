@@ -1,7 +1,6 @@
 //! The cut through the ground round the place one looks into: an even wall from the ground of a floor up to the land,
 //! and on it a smooth rounded edge that lies a hand's breadth over the land. A host asks for it anew when finer land has
 //! come. SC1/132 takes the floor and the land along it as numbers and answers a packet with the corners of `mesh`.
-use super::field::Ring;
 use super::mesh::{Corners, Tone};
 use super::*;
 
@@ -21,9 +20,20 @@ const OFF: f64 = 0.12;
 fn at(p: Point, inwards: Point, out: f64) -> Point {
     add(p, inwards, -out)
 }
-/// Where the land along a ring is asked for.
-pub(super) fn asked(r: &Ring) -> impl Iterator<Item = Point> + '_ {
-    r.points.iter().zip(&r.inwards).flat_map(|(&p, &i)| ASKED.map(|out| at(p, i, out)))
+/// Where the land at a point of a ring is asked for.
+pub(super) fn asked([x, y, nx, ny]: &[f64; 4]) -> [Point; 3] {
+    ASKED.map(|out| at([*x, *y], [*nx, *ny], out))
+}
+
+/// The cut round a floor and the edge on it: corners as those of `mesh`, and triangles.
+/// - `land`: metres over the station's level 0 at a place; `None`: nobody knows, it is taken for the street
+pub fn of(f: &Storey, land: impl Fn(Point) -> Option<f64>) -> (Vec<u8>, Vec<u32>) {
+    let mut rim = Rim { id: f.id, top: f.top, corners: Corners::default(), indices: vec![] };
+    for r in &f.rings {
+        let land: Vec<_> = r.iter().map(|p| asked(p).map(|p| land(p).unwrap_or(0.))).collect();
+        rim.ring(r, &land);
+    }
+    (rim.corners.0, rim.indices)
 }
 
 pub fn prepare(input: &[u8]) -> Option<Vec<u8>> {

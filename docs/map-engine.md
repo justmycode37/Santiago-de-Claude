@@ -159,6 +159,21 @@ A layer asks for what ships with an app as `app:<path>`, e.g. `app:stations/stop
 
 They come from `app:stations/stations.bin` and `app:stations/stops.bin`, first the table of each and then a few kB for each station that is near. A stop has no heights of its own and is laid on the land, again when finer land is there. Each piece of a station has three levels of detail, and all of them together keep to 120,000 triangles. `World::replace` takes away the houses a station has itself. Over pictures from the air what lies flat has the picture on it. `hit("stations.state", …)` counts, for measuring.
 
+### Levels of a station
+
+[`levels.rs`](../engine/rust/crates/map/src/levels.rs) opens one level of a station: the land is cut round it, and down there are its floors, tracks, stairs, lifts and signs. On the flat map the same is seen from above, with 2% of its height. What it looks like is told in [world-levels.md](../apps/ios/docs/world-levels.md). [`crates/station`](../engine/rust/crates/station/src/architecture/levels/mod.rs) makes a level from its model, on the threads for jobs, and decides which one is open and which vehicles are seen there.
+
+| Channel | |
+| --- | --- |
+| `levels` | `{on}`: whether stations have levels here |
+| `levels.choice` | `{choice}`: `{station, level}` as somebody picks it, `level: null` for the closed land; `null` leaves it to the journey. A choice waits until its station is there |
+| `levels.play` | `{play}`: where on the journey one is: `step`, whether it is `followed`, the `walk` as `[{line, levels?, of?}]` with the `metres` along it, and the `ride` it leads to (`mode`, `platform`, `at`); `null` without a journey |
+| `levels.indoor` | `{indoor}`: `{level, matched}` as the phone's sensors know it |
+
+`hit("levels.state", …)` is what a picker shows: the `station` with its `floors`, uppermost first, the open `level`, the one the traveller is on (`here`), whether it was picked `byHand`, and the stations that could not be loaded (`none`) or are `coming`. A floor's `name` has a `kind`: `platform`, `platforms` and `level` go with a word in the app's language, `place` is a name. `hit("levels.places", …)` is the list of all such stations, `hit("levels", x, y)` the platform whose sign is there.
+
+The files are `app:stations3d/places.json`, and of a station near the middle, from zoom 16, `<key>.js`, `<key>.solid.js` and `layouts/<number>.json`. Land, photos, houses, trees and stations stay out of the open box (`light.open`, `isOut` and `isOver` in `world.slang`; `World::open`); the map's names and stops do too. The layer of the vehicles asks it where each coach is (`Vehicles::look`).
+
 ### Two surfaces
 
 Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:
@@ -252,6 +267,7 @@ A new platform needs a `VehicleSource` of its own (the shared rules say where ea
 They stand on the tilted map with the houses, whenever `scenery` says `houses`. No host has anything of its own for them.
 
 - **Trees** ([`trees.rs`](../engine/rust/crates/map/src/trees.rs), read by [`tree.rs`](../engine/rust/crates/scenery/src/tree.rs)) are swisstopo's laser-scanned ones, in squares of zoom 14. A tree in a house, on a street or on tracks is moved aside or left out. Each is one of eight clay forms at three finenesses; 150,000 triangles at most (less with `much`), first by being coarser, then by being seen from less far. Over the satellite map a crown has the photo's colour there. With `lean` there are none. `hit('scenery.trees')` counts them.
+- **Landmarks** ([`landmarks.rs`](../engine/rust/crates/map/src/landmarks.rs), read by [`landmark.rs`](../engine/rust/crates/scenery/src/landmark.rs)) are the models made by hand ([how](../apps/ios/docs/landmarks.md)), asked for as `app:landmarks/landmarks.json` and `app:landmarks/<id>.slm`. One is there while it is at least 12 points high, at the coarsest of three levels that is off by no more than 0.6 points. In the drawn map it has the houses' own tones, over the satellite map its true colours. It takes the place of the buildings and pieces of bridges it names (`World::replace`), and of any building whose middle it covers (`World::cover`), because swisstopo gives buildings new numbers. A landmark that is a bridge covers none. `hit('scenery.landmarks')` names those that are drawn.
 
 ## Hosts
 
@@ -331,9 +347,9 @@ MapLibre is still in two of the apps for its custom layers. What it is asked for
 
 | | |
 | --- | --- |
-| Web | Bridges, what is dug into the ground, landmarks, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
+| Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | iOS | The world in 3D, which is one custom layer with its own ground and names |
 
-1. By [this plan](map-3d-plan.md): bridges, landmarks and the levels of stations in Rust, and on the web and the iPhone the engine's houses and vehicles, in place of the renderers that draw them today. With the last of them MapLibre goes.
+1. By [this plan](map-3d-plan.md): bridges and the viewer of stations in Rust, and on the web and the iPhone the engine's houses, stations and vehicles, in place of the renderers that draw them today. With the last of them MapLibre goes.
 2. iOS: the world's ground gives way to the engine's land. Until then the world lays pages of the ground on its own mesh, and while it is up the engine's ground and names are hidden (`hides`). Either the engine draws those pages (a picture of a tile, off the screen), or the world keeps its land for depth alone over the engine's.
 3. All on real phones, Android with Vulkan and with OpenGL ES.

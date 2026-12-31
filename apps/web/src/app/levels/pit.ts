@@ -3,7 +3,7 @@
 // them, and the cut through the land. `levels-front`, after the vehicles, draws the land before it, through which the floor shines; `levels-land` comes before all that stands on the land, and keeps the land's
 // picture for that.
 import * as maplibregl from 'maplibre-gl';
-import { map } from '../map.ts';
+import { overlay as map } from '../overlay.ts';
 import { mercX, mercY, mercatorLngLat, type LngLat } from '../../geo.ts';
 import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
@@ -570,7 +570,7 @@ function addLayers() {
     if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       has = (id?: string) => (id && order.includes(id) ? id : undefined),
-      first = ['landmarks', 'bridges', 'buildings'].flatMap((id) => {
+      first = ['bridges', 'buildings'].flatMap((id) => {
         const n = order.indexOf(id);
         return n < 0 ? [] : [n];
       });
@@ -581,7 +581,7 @@ function addLayers() {
     if (!has(LEVELS)) map.addLayer(layers[1], next);
     else {
       const now = order.indexOf(LEVELS),
-        last = Math.max(...['landmarks', 'bridges', 'buildings'].map((id) => order.indexOf(id)));
+        last = Math.max(...['bridges', 'buildings'].map((id) => order.indexOf(id)));
       if (now < last || (next && now > order.indexOf(next))) map.moveLayer(LEVELS, next);
     }
     const all = map.getLayersOrder(),
