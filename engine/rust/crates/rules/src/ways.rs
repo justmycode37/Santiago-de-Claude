@@ -1,5 +1,6 @@
 //! Only public models survive a query. Coordinates, journey times and
 //! preferences live just for the call. A handle stays valid until the app ends.
+mod doors;
 mod library;
 mod transfer;
 use kante_ways::{Change, Prefs, Quay, Station};
@@ -65,6 +66,7 @@ pub fn answer(q: Question) -> Result<Value, String> {
                     Ok(r) => json!({"route":r}),
                     Err(reason) => json!({"fail":reason}),
                 },
+                "doors" => doors::answer(station, &from, &to, &prefs),
                 "boarding" => json!({"stop":station.boarding(&from)}),
                 "entrance" => {
                     let (entrance, node) = station.entrance_at(&from, &prefs.day).unzip();
@@ -234,6 +236,84 @@ mod tests {
         let (plain, laid) = (go("route"), go("walk"));
         assert!(plain["shape"].is_null() && laid["shape"]["pts"].as_array().unwrap().len() > 2);
         assert_eq!((&plain["seconds"], &plain["nodes"]), (&laid["seconds"], &laid["nodes"]));
+    }
+
+    #[test]
+    fn the_best_door_of_each_coach_is_the_one_with_the_shortest_walk() {
+        let id = ask(json!({"load":{"model":text("bern.js")}}))["id"].clone();
+        let go = |what: &str, from: &Value, to: &Value, prefs: &Value| {
+            ask(json!({"ask":{"id":id,"what":what,"from":from,"to":to,"prefs":prefs}}))
+        };
+        let day = json!({"day":"2026-12-28"});
+        let train = |r: &str| {
+            let coaches: Vec<_> = ["A", "B", "C"].iter().map(|s| json!({"kind":"coach","sectors":[s]})).collect();
+            let layout =
+                go("train", &json!({"ref":r,"coaches":coaches,"sectors":[]}), &Value::Null, &day)["layout"].clone();
+            let doors: Vec<_> = layout["cars"].as_array().unwrap().iter().map(|c| c["doors"].clone()).collect();
+            assert!(doors.len() == 3 && doors.iter().all(|d| !d.as_array().unwrap().is_empty()), "{layout}");
+            json!({"stop":{"uic":"8507000","ref":r},"doors":doors})
+        };
+        let at = |t: &Value, c: usize, d: usize| {
+            let door = &t["doors"][c][d];
+            json!({"stop":{"uic":"8507000","ref":t["stop"]["ref"],"at":door["xy"],"sector":door["sector"]}})
+        };
+        let count = |t: &Value, c: usize| t["doors"][c].as_array().unwrap().len();
+        let (three, ten) = (train("3"), train("10"));
+        let found = go("doors", &three, &ten, &day);
+        let mut least = (f64::INFINITY, json!(null));
+        for a in 0..3 {
+            for b in 0..3 {
+                let pairs = (0..count(&three, a)).flat_map(|i| (0..count(&ten, b)).map(move |j| (i, j)));
+                let each = pairs.map(|(i, j)| {
+                    go("route", &at(&three, a, i), &at(&ten, b, j), &day)["route"]["seconds"].as_f64().unwrap()
+                });
+                let shortest = each.fold(f64::INFINITY, f64::min);
+                let walk = &found["walks"][a][b];
+                assert_eq!((walk["seconds"].as_f64(), walk["rank"].as_f64()), (Some(shortest), Some(shortest)));
+                let [i, j] = ["from", "to"].map(|k| walk[k].as_u64().unwrap() as usize);
+                let taken = go("route", &at(&three, a, i), &at(&ten, b, j), &day);
+                assert_eq!(taken["route"]["seconds"].as_f64(), Some(shortest));
+                if shortest < least.0 {
+                    least = (shortest, json!([a, b]));
+                }
+            }
+        }
+        assert_eq!(found["best"], least.1);
+
+        // From any other place there is one row. A train without doors, or that is not there, has no walk.
+        let from = json!({"entrance":"Bahnhofplatz (main hall)"});
+        let mut far = ten.clone();
+        far["exact"] = json!(true);
+        far["doors"][1] = json!([]);
+        far["doors"][2] = json!([{"xy":[5000,5000],"sector":"C"}]);
+        let found = go("doors", &from, &far, &day);
+        assert_eq!(found["best"], json!([0, 0]));
+        assert!(found["walks"][0][1].is_null() && found["walks"][0][2].is_null());
+        far["stop"] = json!({"uic":"8507000","ref":"no such platform"});
+        let found = go("doors", &from, &far, &day);
+        assert_eq!(found, json!({"walks":[[null,null,null]],"best":null}));
+    }
+
+    #[test]
+    fn a_door_reached_against_a_preference_comes_last() {
+        // Straight on by stairs to one coach. The long way round to the other has none.
+        let stop = |r: &str, node: usize| json!({"uic":"8500001","ref":r,"level":0,"node":node});
+        let sector = |r: &str, node: usize| json!({"ref":r,"name":"A","node":node});
+        let model = json!({"name":"D","levels":[{"id":0,"z":0}],
+            "graph":{"nodes":[[0,0,0],[20,0,0],[300,0,0]],
+                "edges":[{"a":0,"b":1,"kind":"stairs"},{"a":0,"b":2,"kind":"walk"}]},
+            "stops":[stop("1", 1), stop("2", 2)],"sectors":[sector("1", 1), sector("2", 2)]});
+        let id = ask(json!({"load":{"model":model}}))["id"].clone();
+        let seconds = |r: &str, step_free: bool| {
+            let end = json!({"stop":{"uic":"8500001","ref":r},"doors":[[{"xy":[0,900],"sector":"A"}]]});
+            let q = json!({"id":id,"what":"doors","from":{"node":0},"to":end,"prefs":{"stepFree":step_free}});
+            ask(json!({"ask":q}))["walks"][0][0].clone()
+        };
+        let (near, far) = (seconds("1", true), seconds("2", true));
+        assert!(near["seconds"].as_f64() < far["seconds"].as_f64(), "{near} {far}");
+        assert_eq!(near["rank"].as_f64().unwrap(), near["seconds"].as_f64().unwrap() + 100_000.);
+        assert_eq!(far["rank"], far["seconds"].as_f64().unwrap());
+        assert_eq!(seconds("1", false)["rank"], near["seconds"].as_f64().unwrap());
     }
 
     #[test]

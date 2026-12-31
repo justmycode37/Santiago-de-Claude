@@ -1,10 +1,23 @@
 package app.omniroute.santiago.journeys
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import app.omniroute.santiago.board.BoardDataSource
+import app.omniroute.santiago.board.FORMATION_RETRY_DELAYS_MS
+import app.omniroute.santiago.board.FormationCache
+import app.omniroute.santiago.board.FormationLoadState
 import app.omniroute.santiago.board.KanteBoardDataSource
+import app.omniroute.santiago.board.SharedFormationCache
+import app.omniroute.santiago.board.atPlatform
 import app.omniroute.santiago.board.hasOccupancyData
 import app.omniroute.santiago.board.isRailLine
+import app.omniroute.santiago.board.loadFormationWithRetries
 import app.omniroute.santiago.board.sectorList
+import app.omniroute.santiago.board.stopFormationFor
 import app.omniroute.santiago.board.uicOf
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.StationWire
@@ -12,9 +25,13 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationTrain
+import app.omniroute.santiago.stations.toTrainCoach
 import kante.v1.Mode
 import kante.v1.Occupancy
 import kante.v1.Quay
+import kante.v1.RideLeg
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Where the journey sheet's coach orders come from, with the traveller's class and wheelchair need for the coach it
@@ -114,6 +131,12 @@ internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
             rail = kind == "train",
             straight = hop in leg.straightHopsList,
         )
+    val service =
+        when {
+            !arriving -> boardingTrain()?.let { leg.service(arriving = false, it.toUic, split?.destination) }
+            kind == "train" && isRailLine(leg.line) && !leg.cancelled && !leg.to.skipped -> leg.service(arriving = true)
+            else -> null
+        }
     return StationTrain.Ride(
         kind,
         quayUic(quay).orEmpty(),
@@ -121,5 +144,68 @@ internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
         sectorList(quay.sectors),
         at = if (quay.hasPos()) StationPoint.Coordinate(quay.pos.lat, quay.pos.lon) else null,
         heading = StationWire.heading(way),
+        service = service,
     )
+}
+
+private fun RideLeg.service(arriving: Boolean, toUic: String? = null, section: String? = null) =
+    StationTrain.Service(
+        line.operator.ifBlank { null },
+        serviceDate,
+        if (hasNumber()) number.ifBlank { null } else null,
+        arriving,
+        toUic,
+        section,
+    )
+
+/** This train with its published coaches, if it is known where they stand. Else as it was, with typical ones. */
+private fun StationTrain.Ride.formed(state: FormationLoadState): StationTrain.Ride {
+    val asked = service ?: return this
+    val at = stopFormationFor(state, uic, null, asked.toUic, asked.arriving, asked.section)
+    val coaches = at.coaches ?: return this
+    return copy(coaches = coaches.map { it.atPlatform(recommended = false).toTrainCoach() }, sectors = at.sectors)
+}
+
+/** Looks up the coaches of the trains among [rides] and tells [onRides] of each that is found, late ones too. */
+internal suspend fun formRides(
+    rides: List<StationTrain.Ride>,
+    source: BoardDataSource,
+    cache: FormationCache = SharedFormationCache.instance,
+    retryDelaysMs: LongArray = FORMATION_RETRY_DELAYS_MS,
+    onRides: (List<StationTrain.Ride>) -> Unit,
+) = coroutineScope {
+    val known = rides.toMutableList()
+    rides.forEachIndexed { i, ride ->
+        val asked = ride.service ?: return@forEachIndexed
+        launch {
+            val state =
+                loadFormationWithRetries(
+                    source,
+                    asked.operator,
+                    asked.serviceDate,
+                    asked.number,
+                    cache = cache,
+                    retryDelaysMs = retryDelaysMs,
+                ) {}
+            val formed = ride.formed(state)
+            if (formed != ride) {
+                known[i] = formed
+                onRides(known.toList())
+            }
+        }
+    }
+}
+
+/** [rides] for the station's 3D view. Those of a private trip ([localOnly]) are never asked for over the network. */
+@Composable
+internal fun rememberFormedRides(
+    rides: List<StationTrain.Ride>,
+    client: KanteClient,
+    localOnly: Boolean,
+): List<StationTrain.Ride> {
+    var formed by remember(rides, client, localOnly) { mutableStateOf(rides) }
+    LaunchedEffect(rides, client, localOnly) {
+        formRides(rides, KanteBoardDataSource(client, localOnly)) { formed = it }
+    }
+    return formed
 }

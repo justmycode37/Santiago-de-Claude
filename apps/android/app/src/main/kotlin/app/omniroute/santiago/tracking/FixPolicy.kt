@@ -40,7 +40,8 @@ internal object FixPolicy {
                 it < 360f &&
                 (bearingError == null || bearingError in 0f..60f)
         }
-        return Fix(ll, maxOf(1.0, accuracy.toDouble()), time, course, measured)
+        val off = speedError?.takeIf { measured != null && it > 0f && it.isFinite() }
+        return Fix(ll, maxOf(1.0, accuracy.toDouble()), time, course, measured, off)
     }
 
     /** Do not count a cached fix twice after a handoff, or let a network fix displace recent GPS. */

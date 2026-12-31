@@ -114,6 +114,8 @@ pub enum Op {
     Know,
     Fix,
     Step,
+    // What the phone feels (`felt`), where its system counts no steps: they are counted here.
+    Motion,
     Walks,
     Status,
     Show,
@@ -176,6 +178,7 @@ pub struct Track {
     stands: Option<Vec<Stand>>,
     probe: Option<bool>,
     steps: Option<u32>,
+    felt: Option<Vec<Felt>>,
     up: Option<f64>,
     t: Option<f64>,
     is_proven: Option<bool>,
@@ -302,6 +305,10 @@ impl Session {
             Op::Step => {
                 let t = q.t.map_or(now, |t| (t + ahead).min(now));
                 tracker.step(q.steps.ok_or("missing steps")?, q.up, t)
+            }
+            Op::Motion => {
+                let felt = q.felt.ok_or("missing motion")?;
+                self.walk.take(&felt, |n, t| tracker.step(n, q.up, (t + ahead).min(now)));
             }
             Op::Walks => reply.left = tracker.walks(now, q.steps, q.is_proven.unwrap_or_default()),
             Op::Show => on = tracker.show(now),
