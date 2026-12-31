@@ -222,3 +222,24 @@ export function twistStarts(t: Twist, now: FingerVector): boolean {
   else if (!t.turned && Math.abs(Math.log2(is / was)) >= ZOOM_LOCK) t.zoomed = true;
   return false;
 }
+/** Metres from a place to a box round it; in it 0. */
+export const boxDistance = (b: { west: number; south: number; east: number; north: number }, at: LngLat) =>
+  Math.hypot(
+    Math.max(b.west - at[0], 0, at[0] - b.east) * (EQUATOR_M / 360) * Math.cos(at[1] * RAD),
+    Math.max(b.south - at[1], 0, at[1] - b.north) * (EQUATOR_M / 360),
+  );
+/** Metres east and north of a place in the measure of the map there, and back. */
+export const mercatorMetres = (
+  origin: LngLat,
+  p: LngLat,
+  m = EQUATOR_M * Math.cos(origin[1] * RAD),
+): [number, number] => [(mercX(p[0]) - mercX(origin[0])) * m, -(mercY(p[1]) - mercY(origin[1])) * m];
+export const mercatorLngLat = (
+  origin: LngLat,
+  x: number,
+  y: number,
+  m = EQUATOR_M * Math.cos(origin[1] * RAD),
+): LngLat => [
+  (mercX(origin[0]) + x / m) * 360 - 180,
+  Math.atan(Math.sinh(Math.PI * (1 - 2 * (mercY(origin[1]) - y / m)))) / RAD,
+];

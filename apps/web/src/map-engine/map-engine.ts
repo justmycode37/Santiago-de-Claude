@@ -59,6 +59,11 @@ export class MapEngine {
   private frame = 0;
   private readonly seen: ResizeObserver;
   private ended = false;
+  /**
+   * Before a frame is drawn: who has to know how far away what stands on the map is, because it draws behind and before it too. It is called if that has
+   * changed since the frame before, with whether there is anything; then `ground` shows it, as `WebMap.frame` says, until it returns.
+   */
+  distances?: () => ((any: boolean) => void) | undefined;
 
   constructor(box: HTMLElement, how: EngineOptions) {
     this.box = box;
@@ -251,7 +256,7 @@ export class MapEngine {
     clearTimeout(this.alarm);
     let goesOn: boolean;
     try {
-      goesOn = map.frame(at / 1000);
+      goesOn = map.frame(at / 1000, this.distances?.());
     } catch (e) {
       return this.lost(e);
     }
@@ -407,6 +412,10 @@ export class MapEngine {
   }
   get isWhole(): boolean {
     return this.covered && !this.frame;
+  }
+  /** The canvas the ground is on. */
+  get ground(): HTMLCanvasElement {
+    return this.canvas;
   }
   /** The uppermost canvas of the map. */
   get top(): HTMLElement {

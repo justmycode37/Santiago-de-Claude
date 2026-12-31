@@ -4,7 +4,6 @@ import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import {
-  LAYER as HOUSES,
   LOOKS,
   boxOnScreen,
   ensureLayer,
@@ -17,9 +16,9 @@ import {
   setUniforms,
   setVisible,
   type Program,
-} from './buildings.ts';
-import { boxDistance, mercatorLngLat } from '../building-tiles.ts';
-import { clamp, type LngLat } from '../geo.ts';
+} from './gl-layer.ts';
+import { LAYER as HOUSES } from './scenery.ts';
+import { boxDistance, clamp, mercatorLngLat, type LngLat } from '../geo.ts';
 import { currentTheme, root } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { level, onLevel } from './map13-pace.ts';

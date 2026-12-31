@@ -9,7 +9,8 @@ use crate::{Camera, TileId, What};
 use glam::{DVec2, DVec3};
 use rustc_hash::FxHashMap;
 
-pub trait Layer: Send {
+/// (it may go to another thread, but in the browser, where the graphics chip cannot)
+pub trait Layer: wgpu::WasmNotSend {
     fn update(&mut self, json: &str) -> bool;
     /// Returns true while another frame is needed.
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
@@ -28,6 +29,8 @@ pub trait Layer: Send {
     }
     /// Draws that.
     fn solid(&self, _pass: &mut Pass<'_, '_>) {}
+    /// Draws what of it is mixed with all that is solid (`When::Over`), once that is there.
+    fn over(&self, _pass: &mut Pass<'_, '_>) {}
     /// What was asked for with `World::make`, ready to be kept; nothing: there is none.
     fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage) {}
     /// What of it the line of sight `ray` meets first (`Eye::ray`): how much of the line is before it, and what it is.
@@ -51,9 +54,8 @@ pub fn standard() -> Layers {
 }
 
 /// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.
-pub(crate) fn find<'a>(layers: &'a mut Layers, channel: &str) -> Option<&'a mut Box<dyn Layer>> {
-    let name = channel.split('.').next()?;
-    layers.iter_mut().find(|(key, _)| *key == name).map(|(_, layer)| layer)
+pub(crate) fn is_of(name: &str, channel: &str) -> bool {
+    channel.split('.').next() == Some(name)
 }
 
 #[derive(Default)]
