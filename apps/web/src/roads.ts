@@ -52,7 +52,7 @@ export class RoadDesk {
   }
 }
 
-export type RoadView = { zoom: number; tilted: boolean; box: KanteBbox; at: LngLat; public: boolean };
+export type RoadView = { zoom: number; tilted: boolean; box: KanteBbox; at: LngLat; public: boolean; dear: boolean };
 type Host = {
   rules(): Rules | null | undefined;
   rulesUrl(): string;
@@ -86,7 +86,15 @@ export class RoadsAhead {
       v = ask && this.host.view();
     if (!v) return;
     const { box, at, ...rest } = v,
-      view = { ...rest, view: [box[1], box[0], box[3], box[2]], at: [at[1], at[0]], clock: this.host.now() },
+      // (the map loads them itself, and trains need all of them for their tunnels)
+      view = {
+        ...rest,
+        loads: true,
+        all: true,
+        view: [box[1], box[0], box[3], box[2]],
+        at: [at[1], at[0]],
+        clock: this.host.now(),
+      },
       tiles = wire.tiles(ask, view);
     if (tiles.drop.length) this.host.dropped?.(tiles.drop);
     if (tiles.ask.length || tiles.drop.length) this.send({ type: 'roadTiles', rules: this.host.rulesUrl(), tiles });

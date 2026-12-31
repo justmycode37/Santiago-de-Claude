@@ -6,6 +6,8 @@ import android.location.Location
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.Effect
+import app.omniroute.santiago.Planner
+import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
@@ -17,10 +19,15 @@ import java.util.concurrent.TimeUnit
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Place
+import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.RideLeg
 import kante.v1.Vehicle
 import kante.v1.VehiclesResponse
+import kante.v1.Via
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -54,7 +61,8 @@ class FollowRideTest {
     private val dep = now / 1000 - 85
     private val planned = FastBus.ride("trip-10", dep + 300)
     private val ridden = FastBus.ride("trip-10b", dep)
-    private val engine = CachedPlanSession(LocalEngine.Answer.None)
+    private var plan: LocalEngine.Answer = LocalEngine.Answer.None
+    private val engine = CachedPlanSession { plan }
     private val said = mutableListOf<String>()
 
     private fun journey(ride: RideLeg): Journey =
@@ -110,7 +118,7 @@ class FollowRideTest {
     }
 
     /** The fixes of someone on the bus, so many seconds after it left, as the phone gives them. */
-    private fun ride(seconds: IntProgression) = seconds.forEach { k ->
+    private fun ride(seconds: IntProgression, dep: Long = this.dep) = seconds.forEach { k ->
         val at = FastBus.at(dep, dep + k)
         Follow.onLocation(
             Location("gps").apply {
@@ -165,6 +173,91 @@ class FollowRideTest {
         assertEquals(4, again.nextSeq)
         assertTrue(engine.remoteCalls.isEmpty())
         assertTrue("nothing to plan after it", engine.queries.isEmpty())
+    }
+
+    private fun Journey.through(station: String) =
+        toBuilder().addVia(Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station).setName("Beta"))).build()
+
+    /** Nothing is planned before they have answered, and all of it on this phone. */
+    @Test
+    fun aNewPlanAsksAboutTheStopTheyRodeThrough() {
+        val left = now / 1000 - 250
+        val model = Planner(app, Follow.client!!)
+        model.ready = true
+        Follow.start(app, journey(FastBus.ride("trip-10", left)).through("st:Beta"), "Alpha", "Gamma")
+        ride(205..245 step 5, left)
+        pumpUntil("they are past Beta") { Follow.state.value!!.run { gps && legProgress > .55f } }
+        fun planned(what: String, act: () -> Unit): List<String> {
+            val before = engine.queries.size
+            act()
+            pumpUntil(what) { engine.queries.size > before && !model.loading }
+            assertNull(model.viaQuestion)
+            return engine.queries.last().viaList.map { it.place.id }
+        }
+
+        model.resumeDirections()
+        assertEquals("Beta", model.viaQuestion!!.via.place.name)
+        model.dismissViaQuestion()
+        pump(20)
+        assertNull(model.viaQuestion)
+        assertTrue("put away, nothing is planned", engine.queries.isEmpty())
+
+        model.resumeDirections()
+        assertEquals(listOf("st:Beta"), planned("they have not been there") { model.viaQuestion!!.answer(false) })
+        model.resumeDirections()
+        assertEquals(emptyList<String>(), planned("they have") { model.viaQuestion!!.answer(true) })
+        // Without an offer (it has lapsed) another way is planned from where they are.
+        model.takeRideOffer()
+        assertEquals(emptyList<String>(), planned("the offer is gone") { model.viaQuestion!!.answer(true) })
+        assertEquals("trip-10", engine.queries.last().onboard.tripId)
+        assertTrue(engine.remoteCalls.isEmpty())
+    }
+
+    /** The offer goes through Beta: having been there, they are taken on without it. */
+    @Test
+    fun anOfferIsPlannedAgainWithoutThePlacesTheyHaveBeenAt() {
+        val other = FastBus.ride("trip-22", dep, name = "22")
+        val around =
+            Vehicle.newBuilder()
+                .setTripId(other.tripId)
+                .setServiceDate(other.serviceDate)
+                .setFrom(TestTrips.stopA.coord())
+                .setTo(TestTrips.stopB.coord())
+        engine.vehicles = {
+            LocalEngine.Answer.Done(VehiclesResponse.newBuilder().addVehicles(around).build().toByteArray(), true)
+        }
+        engine.trips = { LocalEngine.Answer.Done(FastBus.trip(other).toByteArray(), true) }
+        val onward = other.toBuilder().setFrom(other.getIntermediate(0)).clearIntermediate().build()
+        val way = LocalEngine.Answer.Done(offer(journey(onward)).toByteArray(), true)
+        plan = way
+        Follow.start(app, journey(planned).through("st:Beta"), "Alpha", "Gamma", startsElsewhere = false)
+        ride(5..60 step 5)
+        var next = 61
+        var round = 0
+        pumpUntil("the other bus is offered", rounds = 4_000) {
+            if (round++ % 5 == 0 && next <= since) {
+                ride(next..next)
+                next++
+            }
+            Follow.rideOffer != null
+        }
+        assertEquals(listOf("st:Beta"), Follow.rideOffer!!.journey.viaList.map { it.place.id })
+        fun accepted(been: Int): Boolean {
+            val taken = CoroutineScope(Dispatchers.Main).async { Follow.acceptRideOffer(app, been) }
+            pumpUntil("an answer") { taken.isCompleted }
+            return runBlocking { taken.await() }
+        }
+        plan = LocalEngine.Answer.None
+        assertFalse("no way on without it", accepted(been = 1))
+        assertEquals("the offer is still there", "trip-22", Follow.rideOffer?.tripId)
+        assertEquals("trip-10", rideNow.tripId)
+        plan = way
+        assertTrue(accepted(been = 1))
+        assertEquals("trip-22", rideNow.tripId)
+        assertEquals(0, Follow.state.value!!.journey.viaCount)
+        assertEquals("trip-22" to 0, engine.queries.last().run { onboard.tripId to viaCount })
+        assertNull(Follow.rideOffer)
+        assertTrue(engine.remoteCalls.isEmpty())
     }
 
     /** Picked elsewhere, the trip has nothing to say to someone who is not on its way yet. */

@@ -37,6 +37,7 @@ import {
 import { DrawnLines, railTunnels, RAIL_CLASSES, tileLines } from '../live-lines.ts';
 import { VehicleFleet, coverBox, lengthOf, makeOf, repaintDue, type Make, type Placed } from '../live.ts';
 import { RoadsAhead } from '../roads.ts';
+import { isDear } from './map-keep.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { RAIL_MODES, RailLay } from './rail-lay.ts';
 import { RAIL_TILE_Z } from '../rail-tracks.ts';
@@ -143,6 +144,7 @@ const roads = new RoadsAhead(
         box: boundsBox(),
         at: map.getCenter().toArray() as LngLat,
         public: publicMap(),
+        dear: isDear(),
       },
     laid: () => paintLoop(),
     dropped: (tiles) => (rails = rails.without(tiles.map((t) => t.join('/')))),
@@ -467,7 +469,8 @@ function moved(at: number, v3: View3D | null) {
     vehList = vehList.filter((v) => !got.gone.includes(vehKey(v)));
     vehPopup.remove();
   }
-  if (got.lay) roads.lay();
+  // (first their tiles are asked for)
+  if (got.lay) roads.look(), roads.lay();
   fastest = got.fastest;
   return got.placed;
 }
@@ -597,29 +600,18 @@ function drive() {
   tunnels.begin(now, new Set(placed.map((P) => P.k)));
   railChanging = false;
   const halls = hallsInSight(map, transportSource()),
-    place = layer.round(zero),
+    stood = fleet.coaches(placed, { zero, zoom, scale: pxPerM }, v3 ? heights : null),
     away = new Map<string, boolean[]>(),
     coaches = placed.flatMap((P, i) => {
       const { v, row, make, k } = P,
         lc = lineColor(v.j),
         aside = !!focusKey && k !== focusKey;
       if (row.change != null) railChanging = true;
-      const parts = layer.coachesOf(
-        {
-          key: k,
-          make,
-          cars: P.cars,
-          at: P.at,
-          tunnel: P.tunnel,
-          heights: heights[i],
-          colour: dark ? lc.dline : lc.bg,
-          there: (aside ? 0.25 : row.stale ? 0.5 : 1) * row.strength,
-          aside,
-          tram: v.line.mode === Mode.TRAM,
-        },
-        place,
-        layer.drawnWidth(make, zoom, pxPerM),
-        tunnels.of(
+      const parts = layer.coachesOf(stood[i], {
+        colour: dark ? lc.dline : lc.bg,
+        there: (aside ? 0.25 : row.stale ? 0.5 : 1) * row.strength,
+        aside,
+        shut: tunnels.of(
           k,
           P.cars
             ? make.road || v.line.mode === Mode.TRAM
@@ -627,7 +619,7 @@ function drive() {
               : P.tunnel.map((t, j) => t || isUnder(P.cars![j], halls))
             : [false],
         ),
-      );
+      });
       const gone = lookInto?.(parts, zero!);
       if (gone) {
         away.set(k, gone);

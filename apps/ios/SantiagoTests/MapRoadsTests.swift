@@ -11,13 +11,13 @@ import Testing
         struct Way: Decodable { var name: String, way: [[Double]], laid: [[Double]]? }
         var file: Data, ways: [Way]
     }
-    /// What was asked for, and whether only on the phone.
+    /// What was looked for.
     private final class Asked: @unchecked Sendable {
         private let lock = NSLock()
-        private var list: [(url: URL, isLocal: Bool)] = []
-        var all: [(url: URL, isLocal: Bool)] { lock.withLock { list } }
-        func add(_ url: URL, _ isLocal: Bool) {
-            lock.withLock { list.append((url, isLocal)) }
+        private var list: [URL] = []
+        var all: [URL] { lock.withLock { list } }
+        func add(_ url: URL) {
+            lock.withLock { list.append(url) }
         }
     }
 
@@ -35,14 +35,10 @@ import Testing
     }
 
     private func roads(_ file: Data?) -> MapRoads {
-        MapRoads { [asked] url, isLocal in
-            asked.add(url, isLocal)
+        MapRoads { [asked] url in
+            asked.add(url)
             return file
         }
-    }
-    private func look(_ roads: MapRoads, isPublic: Bool = true) {
-        roads.look(LiveBox(round: sent[2], metres: 10), at: sent[2], zoom: 17, isTilted: false, isPublic: isPublic,
-                   clock: 0)
     }
     private func bus(_ id: String) -> MapVehicle {
         let path = EncodedPath(Polyline.encode(sent, precision: Polyline.hopPrecision))
@@ -55,8 +51,11 @@ import Testing
             headsign: ""
         )
     }
-    private func see(_ layout: VehicleLayout, _ v: MapVehicle, _ clock: Double) -> VehicleLayout.Placed? {
+    private func see(_ layout: VehicleLayout, _ v: MapVehicle, _ clock: Double, _ roads: MapRoads? = nil)
+        -> VehicleLayout.Placed?
+    {
         layout.step([v], at: 30, clock: clock)
+        roads?.look(LiveBox(round: sent[2], metres: 10), at: sent[2], zoom: 17, isTilted: false, clock: clock)
         return layout.place([v], clock: clock) { _, _ in .yes }.first
     }
     /// Metres from a place to a line.
@@ -80,27 +79,31 @@ import Testing
 
         let layout = VehicleLayout(), roads = roads(tile), v = bus("a")
         layout.waysWait = { roads.lay() }
-        look(roads)
-        #expect(see(layout, v, 0) == nil, "it is not shown where it will not stay")
+        #expect(see(layout, v, 0, roads) == nil, "it is not shown where it will not stay")
         // (the clock stands: however long the threads take, it does not wait in vain)
-        try await until { see(layout, v, 0) != nil }
-        let placed = try #require(see(layout, v, 0.1))
+        try await until { see(layout, v, 0, roads) != nil }
+        let placed = try #require(see(layout, v, 0.1, roads))
         #expect(off(placed.middle, laid) < 1, "on the right of its road")
         #expect(placed.cars?.isEmpty == false && placed.ride != nil)
-        #expect(asked.all.contains { $0.url.path.contains("/14/8530/5766") } && asked.all.allSatisfy { !$0.isLocal })
+        #expect(asked.all.count == 1 && asked.all[0].path.contains("/14/8530/5766"), "each once")
     }
 
-    @Test func withoutTheFilesItGoesAsItWasSent() async throws {
+    @Test func withoutTheFilesItGoesAsItWasSentAndNothingLooksForThemForEver() async throws {
         let layout = VehicleLayout(), roads = roads(nil), v = bus("b")
         layout.waysWait = { roads.lay() }
-        look(roads)
-        try await until { see(layout, v, 0) != nil }
-        #expect(off(try #require(see(layout, v, 0.1)).middle, sent) < 1)
-    }
-
-    @Test func aViewThatTellsWhereSomebodyIsLoadsNothing() async throws {
-        look(roads(nil), isPublic: false)
-        try await until { !asked.all.isEmpty }
-        #expect(asked.all.allSatisfy(\.isLocal))
+        var clock = 0.0, shownAt: Double?
+        while clock < 30 {
+            let placed = see(layout, v, clock, roads)
+            try await Task.sleep(for: .milliseconds(5))
+            if let placed {
+                shownAt = shownAt ?? clock
+                #expect(off(placed.middle, sent) < 1)
+            } else {
+                #expect(shownAt == nil, "it does not go again")
+            }
+            clock += 0.25
+        }
+        #expect((shownAt ?? 99) < 3)
+        #expect(asked.all.count <= 4)
     }
 }

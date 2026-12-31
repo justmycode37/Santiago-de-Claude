@@ -1208,7 +1208,7 @@ final class TrackingStore {
     func takeOffer() {
         guard let o = ride.take(now: now), follower != nil else { return }
         showOffer()
-        askVias(onBoard: true) { [weak self] been in self?.take(o, been: been) }
+        askVias(.init(onBoard: true)) { [weak self] been in self?.take(o, been: been) }
     }
     private func take(_ o: RideWatch.Offer, been: Int) {
         guard follower != nil, let own, let refresh = ride.refresh(o, now: now) else { return }
@@ -1253,7 +1253,7 @@ final class TrackingStore {
     /// "Replan": from the vehicle they are on, else from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
         guard follower != nil, !isReplanning else { return }
-        askVias(isHere: true) { [weak self] been in self?.replan(been: been) }
+        askVias(.init(fromHere: true)) { [weak self] been in self?.replan(been: been) }
     }
     private func replan(been: Int) {
         guard follower != nil, let own, !isReplanning else { return }
@@ -1346,9 +1346,10 @@ final class TrackingStore {
         )
         let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
         // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
-        askVias(isHere: !isAboard && vias.contains { $0.place == here }, amongOthers: vias.count > 1,
-                been: been)
-        { [weak self] n in
+        askVias(
+            .init(among: vias.count > 1, fromHere: !isAboard && vias.contains { $0.place == here }),
+            been: been
+        ) { [weak self] n in
             self?.goOn(by: vias.without(Array(old.prefix(n).dropFirst(behind))), without: gone)
         }
     }
@@ -1416,31 +1417,17 @@ final class TrackingStore {
     static let askS = 10.0
     /// Asks whether they have been at each via where that may be so, from the first up to one they have not been to; `then` gets how many they
     /// have. No answer is no.
-    /// - Parameters:
-    ///   - isHere: also about one they are at (`TripFollower.isAtVia`), `amongOthers`: beside others from now on
-    private func askVias(
-        onBoard: Bool = false,
-        isHere: Bool = false,
-        amongOthers: Bool = false,
-        been: Int = 0,
-        then: @escaping (Int) -> Void
-    ) {
+    private func askVias(_ asking: TimelineWire.Asking, been: Int = 0, then: @escaping (Int) -> Void) {
         // (an earlier question is of a choice they have changed)
         asked += 1
         question = nil
         guard let f = follower, let vias = f.trip.via?.all, been < vias.count, f.isViaDone(
             been,
-            onBoard: onBoard,
+            asking: asking,
             now: now
-        ) || (isHere && f.isAtVia(been, amongOthers: amongOthers, now: now)) else { return then(been) }
+        ) else { return then(been) }
         let via = vias[been], next: (Bool) -> Void = { [weak self] yes in
-            if yes { self?.askVias(
-                onBoard: onBoard,
-                isHere: isHere,
-                amongOthers: amongOthers,
-                been: been + 1,
-                then: then
-            ) } else { then(been) }
+            if yes { self?.askVias(asking, been: been + 1, then: then) } else { then(been) }
         }
         let id = asked, answer: (Bool) -> Void = { [weak self] yes in
             guard let self, question?.id == id else { return }

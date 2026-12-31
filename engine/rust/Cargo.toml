@@ -9,6 +9,7 @@ version = "0.1.0"
 [workspace.dependencies]
 kante-client = { path = "crates/client" }
 kante-answer = { path = "crates/answer" }
+kante-coach = { path = "crates/coach" }
 kante-core = { path = "crates/core" }
 kante-fares = { path = "crates/fares" }
 kante-gtfs = { path = "crates/gtfs" }

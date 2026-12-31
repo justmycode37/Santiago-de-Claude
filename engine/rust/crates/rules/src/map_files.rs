@@ -43,7 +43,7 @@ const BASE: &str = "base";
 const GROUND: [&str; 2] = [BASE, "relief"];
 /// The deepest zoom they have tiles for, and where they have any: west, south, east, north.
 const DEEPEST: u8 = 14;
-const BOUNDS: [f64; 4] = [3.57, 44.18, 13.66, 48.88];
+pub(crate) const BOUNDS: [f64; 4] = [3.57, 44.18, 13.66, 48.88];
 
 /// Metres round a place, and round a stop of a journey.
 const ROUND: f64 = 2500.0;

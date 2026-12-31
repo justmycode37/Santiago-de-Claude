@@ -18,7 +18,10 @@ import app.omniroute.santiago.indoor.RecentStationSigns
 import app.omniroute.santiago.journeys.FlexiblePlanningUnavailable
 import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.journeys.JourneyQuery
+import app.omniroute.santiago.journeys.MAX_VIAS
 import app.omniroute.santiago.journeys.PlanFlow
+import app.omniroute.santiago.journeys.VIA_ROLE
+import app.omniroute.santiago.journeys.ViaRefused
 import app.omniroute.santiago.journeys.closeJoinPreview
 import app.omniroute.santiago.journeys.lists
 import app.omniroute.santiago.journeys.needsMap
@@ -51,6 +54,7 @@ import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.asks
 import app.omniroute.santiago.transfers.refineTransfers
 import java.io.IOException
 import kante.v1.*
@@ -1596,6 +1600,11 @@ constructor(
     }
 
     fun choose(place: Place, start: Boolean = false, role: String? = null, localOnly: Boolean = localSelection) {
+        if (role == VIA_ROLE) {
+            if (panel is Panel.Search) back()
+            addVia(place)
+            return
+        }
         if (role != null) {
             if (!library.savePlace(place, role)) tell("Could not save this place.")
             if (panel is Panel.Search) back()
@@ -1616,6 +1625,28 @@ constructor(
         if (destination != null) route() else if (place.hasPos()) move(place.pos, maxOf(zoom, 15.0))
         trails = trail
         hikePins = keepHike?.copy(cursor = null)
+    }
+
+    /** There is a trip with room for one more place on the way. */
+    val takesVia: Boolean
+        get() = destination != null && askedVias.size < MAX_VIAS
+
+    /** The list of the places on the way is open. */
+    var editingVias by mutableStateOf(false)
+
+    /** One more place on the way, after the last. */
+    fun addVia(place: Place) {
+        if (!takesVia) return
+        setVias(askedVias + Via.newBuilder().setPlace(place.asRef().toBuilder().setName(place.name)).build())
+    }
+
+    /** The trip goes through [vias] from now on, and all else about it stays. */
+    fun setVias(vias: List<Via>) {
+        val goal = destination ?: return
+        sharedVias = goal to vias
+        // (where someone goes on the way is nobody else's to know)
+        tripEnds = TripEnds(origin, goal, false)
+        route()
     }
 
     fun toggleFavorite(place: Place) {
@@ -1740,9 +1771,14 @@ constructor(
             search(false)
             return
         }
+        val vias = askedVias.reversed()
         origin = to
         destination = from
         onboard = null
+        if (vias.isNotEmpty()) {
+            sharedVias = from to vias
+            tripEnds = TripEnds(to, from, false)
+        }
         route()
     }
 
@@ -1817,16 +1853,12 @@ constructor(
                 choose(place)
             }
             is TripPin.Via -> {
-                val goal = destination ?: return
                 val moved = PlaceRef.newBuilder().setName(place.name).setPos(point)
-                sharedVias =
-                    goal to
-                        vias.mapIndexed { i, via ->
-                            if (i == pin.index) via.toBuilder().setPlace(moved).build() else via
-                        }
-                // (where someone put a pin is nobody else's to know)
-                tripEnds = TripEnds(origin, goal, false)
-                route()
+                setVias(
+                    vias.mapIndexed { i, via ->
+                        if (i == pin.index) via.toBuilder().setPlace(moved).build() else via
+                    },
+                )
             }
         }
     }
@@ -1878,9 +1910,57 @@ constructor(
         push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build(), quayId, localOnly))
     }
 
-    fun resumeDirections(state: FollowState) {
+    /** "Have you been to …?", until they answer or put it away. */
+    class ViaQuestion(val via: Via, val answer: (Boolean) -> Unit)
+
+    var viaQuestion by mutableStateOf<ViaQuestion?>(null)
+        private set
+
+    fun dismissViaQuestion() {
+        viaQuestion = null
+    }
+
+    /**
+     * Asks whether they have been at each place on the way where only they can know, from the first up to one they have
+     * not been to. [then] gets how many they have been at, and is not called when they put the question away.
+     */
+    private fun askVias(asking: TimelineWire.Asking, been: Int = 0, then: (Int) -> Unit) {
+        viaQuestion = null
+        val trip = Follow.state.value ?: return
+        if (!trip.asks(been, asking, EngineClock.nowMs())) return then(been)
+        viaQuestion =
+            ViaQuestion(trip.journey.getVia(been)) { yes ->
+                viaQuestion = null
+                val same = Follow.state.value?.startedAtMs == trip.startedAtMs
+                if (same) if (yes) askVias(asking, been + 1, then) else then(been)
+            }
+    }
+
+    /** Another way from where they are. */
+    fun resumeDirections() =
+        askVias(TimelineWire.Asking(fromHere = true)) { been -> Follow.state.value?.let { resume(it, been) } }
+
+    private var takingOffer: Job? = null
+
+    /** "Update route". The offer is used up only once they have answered; with none left another way is planned. */
+    fun takeRideOffer() =
+        askVias(TimelineWire.Asking(onBoard = true)) { been ->
+            if (takingOffer?.isActive != true)
+                takingOffer = viewModelScope.launch {
+                    if (Follow.acceptRideOffer(getApplication<Application>(), been)) {
+                        joinPreview = null
+                        lockPosition = true
+                        faceForward = true
+                    } else {
+                        tell("That connection is no longer available. Here are the alternatives.")
+                        Follow.state.value?.let { resume(it, been) }
+                    }
+                }
+        }
+
+    private fun resume(state: FollowState, been: Int) {
         val request =
-            Follow.replanRequest()
+            Follow.replanRequest(been)
                 ?: run {
                     tell("Waiting for your location")
                     return
@@ -2641,6 +2721,10 @@ internal fun LocalEngine.ClosedReason.readable(): String? =
 
 internal fun IOException.readable(): String {
     if (this is FlexiblePlanningUnavailable) return "This engine does not support flexible journeys yet."
+    if (this is ViaRefused)
+        return if (adjacent)
+            "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both."
+        else "A via stop is too close to the start or destination. Remove it, or choose one further away."
     val kante = this as? KanteException
     kante?.closedReason?.readable()?.let {
         return it

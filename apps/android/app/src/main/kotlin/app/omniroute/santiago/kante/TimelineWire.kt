@@ -34,6 +34,16 @@ internal object TimelineWire {
             walk = data.get("walk").takeUnless { it === JSONObject.NULL }?.let { Side.read(it as String) }
         ) }
     }
+    data class Asking(
+        val among: Boolean = false,
+        val fromHere: Boolean = false,
+        val onBoard: Boolean = false
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("among", among)
+            .put("fromHere", fromHere)
+            .put("onBoard", onBoard)
+    }
     data class Assessment(
         val level: Int = 0,
         val missedOverS: Double? = null,
@@ -252,6 +262,7 @@ internal object TimelineWire {
         ) }
     }
     data class Itinerary(
+        val asking: Asking = Asking(),
         val beThere: Double? = null,
         val changes: List<Assessment> = emptyList(),
         val destination: String? = null,
@@ -266,6 +277,7 @@ internal object TimelineWire {
         val vias: List<Wish> = emptyList()
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("asking", asking.write())
             .put("beThere", beThere?.let { it })
             .put("changes", JSONArray(changes.map { it.write() }))
             .put("destination", destination?.let { it })
@@ -529,6 +541,7 @@ internal object TimelineWire {
     }
     data class Visit(
         val about: End? = null,
+        val asking: Asking = Asking(),
         val destination: String? = null,
         val here: Point? = null,
         val kmIn: Double = 0.0,
@@ -544,6 +557,7 @@ internal object TimelineWire {
     ) {
         fun write(): JSONObject = JSONObject()
             .put("about", about?.let { it.write() })
+            .put("asking", asking.write())
             .put("destination", destination?.let { it })
             .put("here", here?.let { it.write() })
             .put("kmIn", kmIn)
@@ -711,6 +725,7 @@ internal object TimelineWire {
         ) }
     }
     data class Visited(
+        val ask: Boolean,
         val before: Boolean,
         val behind: Boolean,
         val remaining: Double,
@@ -719,6 +734,7 @@ internal object TimelineWire {
         val stop: Int? = null
     ) {
         companion object { fun read(data: JSONObject) = Visited(
+            ask = data.get("ask") as Boolean,
             before = data.get("before") as Boolean,
             behind = data.get("behind") as Boolean,
             remaining = (data.get("remaining") as Number).toDouble(),
@@ -808,6 +824,7 @@ internal object TimelineWire {
     data class Spot(
         val after: Boolean,
         val arrival: Double? = null,
+        val ask: Boolean,
         val behind: Boolean,
         val by: Int? = null,
         val ends: Boolean,
@@ -824,6 +841,7 @@ internal object TimelineWire {
         companion object { fun read(data: JSONObject) = Spot(
             after = data.get("after") as Boolean,
             arrival = data.get("arrival").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            ask = data.get("ask") as Boolean,
             behind = data.get("behind") as Boolean,
             by = data.get("by").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
             ends = data.get("ends") as Boolean,

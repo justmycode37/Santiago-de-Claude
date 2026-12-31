@@ -308,13 +308,9 @@ final class LiveVehiclesStore {
         clear()
     }
 
-    /// What is looked at tells nothing of where they are, nor of where they go.
-    private func isPublic(_ local: Bool) -> Bool {
-        !local && line == nil && watched == nil && followedKey == nil && app.publicPlaceMap
-    }
-
     private func feed(for local: Bool) -> FeedWire.Selection {
-        FeedWire.select(publicView: isPublic(local), current: transport)
+        let publicView = !local && line == nil && watched == nil && followedKey == nil && app.publicPlaceMap
+        return FeedWire.select(publicView: publicView, current: transport)
     }
 
     private func beginFeed(_ next: FeedWire.Mode, _ box: LiveBox, _ id: Int) {
@@ -759,8 +755,7 @@ extension LiveVehiclesStore: VehicleSource {
     }
 
     func isSeen(_ view: LiveBox, _ camera: MapCameraFrame, clock: Double) {
-        roads.look(view, at: camera.center, zoom: camera.zoom, isTilted: camera.pitch > 3, isPublic: isPublic(localBox),
-                   clock: clock)
+        roads.look(view, at: camera.center, zoom: camera.zoom, isTilted: camera.pitch > 3, clock: clock)
     }
 
     func vehicleTapped(_ id: String) {

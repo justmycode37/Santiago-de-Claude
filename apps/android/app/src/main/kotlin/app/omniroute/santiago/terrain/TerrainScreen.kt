@@ -282,7 +282,13 @@ internal fun TerrainScreen(
         if (window == null) return@LaunchedEffect
         val app = context.applicationContext
         val vehicles =
-            TerrainVehicles(Follow.own, TerrainFleetRules.maxVehicles(scene.lowMemory), MapRoads.of(app)) { latestUser }
+            TerrainVehicles(
+                Follow.own,
+                TerrainFleetRules.maxVehicles(scene.lowMemory),
+                MapRoads.of(app, loads = false),
+            ) {
+                latestUser
+            }
         val beat = if (scene.lowMemory) 65L else 32L
         vehicles.start()
         try {

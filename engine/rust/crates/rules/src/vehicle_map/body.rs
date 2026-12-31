@@ -99,6 +99,9 @@ pub struct Way {
     laid: Option<[f64; 2]>,
     /// What beside the line it is driven on, at its two ends.
     sides: Option<[Option<Place>; 2]>,
+    /// It lies on a road of the map.
+    #[serde(skip)]
+    pub on_road: bool,
     #[serde(skip)]
     pins: [Option<Geometry>; 3],
 }
@@ -117,10 +120,15 @@ impl Way {
     pub fn number(&self) -> usize {
         self.id
     }
-    /// The same way on another line, by its number.
+    /// The same way on a road, by the number of that line.
     pub fn put_on(&mut self, id: usize, line: Geometry) {
-        self.id = id;
+        (self.id, self.on_road) = (id, true);
         self.pins[0] = Some(line)
+    }
+    /// As the same way lies there.
+    pub fn lie_as(&mut self, o: &Self) {
+        (self.id, self.on_road) = (o.id, o.on_road);
+        self.pins[0] = o.geometry()
     }
     pub fn geometry(&self) -> Option<Geometry> {
         self.pins[0].clone().or_else(|| lookup(self.id))

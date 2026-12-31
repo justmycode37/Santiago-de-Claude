@@ -451,6 +451,7 @@ function street() {
       box: [centre[0] - 0.002, centre[1] - 0.002, centre[0] + 0.002, centre[1] + 0.002],
       at: centre,
       public: true,
+      dear: false,
     };
   return { tile, file, bus, view, south: (p: LngLat) => (centre[1] - p[1]) * 111195 };
 }
@@ -486,7 +487,7 @@ function roadPage(view: RoadView, file: (address: string) => Uint8Array | null, 
     see(list: LayoutVehicle[], at: number) {
       clock = at;
       const got = fleet.frame(list, 50, at, { zoom: 17, roads: true });
-      if (got.lay) roads.lay();
+      if (got.lay) roads.look(), roads.lay();
       return got.placed;
     },
   };
@@ -530,22 +531,29 @@ await testAsync(
     eq([...new Set(page.timers.map((t) => t.ms))], [20000]);
   },
 );
-await testAsync('while the map may tell where somebody is, only the tiles it has itself are read', async () => {
-  const { tile, file, bus, view, south } = street(),
-    third = { ...bus, tripId: 'third', way: { ...bus.way!, path: `${bus.way!.path}????` } } as LayoutVehicle,
-    page = roadPage({ ...view, public: false }, () => file, await loadRules());
-  const has = { match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined) };
-  page.drop();
-  await withGlobals({ caches: has }, async () => {
-    page.look();
-    page.see([third], 3000);
-    for (let i = 0; i < 20; i++) await tick();
-    page.see([third], 3000.1);
-    for (let i = 0; i < 5; i++) await tick();
+for (const [n, why, limits] of [
+  [1, 'while the map may tell where somebody is', { public: false }],
+  [2, 'offline, or when data is to be saved', { dear: true }],
+] as const)
+  await testAsync(`${why}, only the tiles the map has itself are read`, async () => {
+    const { tile, file, bus, view, south } = street(),
+      path = bus.way!.path + '????'.repeat(n),
+      third = { ...bus, tripId: `third ${n}`, way: { ...bus.way!, path } } as LayoutVehicle,
+      page = roadPage({ ...view, ...limits }, () => file, await loadRules());
+    const has = {
+      match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
+    };
+    page.drop();
+    await withGlobals({ caches: has }, async () => {
+      page.look();
+      page.see([third], 3000);
+      for (let i = 0; i < 20; i++) await tick();
+      page.see([third], 3000.1);
+      for (let i = 0; i < 5; i++) await tick();
+    });
+    near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
+    eq(page.asked, [], 'nothing from the network');
   });
-  near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
-  eq(page.asked, [], 'nothing from the network');
-});
 
 test('how often the vehicles are drawn: every frame while it shows, less often when it does not', () => {
   const fps = (hz: number, view: Partial<Parameters<typeof repaintDue>[1]>) => {

@@ -69,14 +69,15 @@ export function roadFile([x, y]: readonly number[], file: Uint8Array): boolean {
   return !!sceneDoor && new Uint8Array(packed(sceneDoor, [heading([0, 82, 68, 49], x, y), file]))[0] === 1;
 }
 
-const encoder = new TextEncoder(),
-  decoder = new TextDecoder();
 /** A scene whose answer is a packet: JSON, and from byte `from` of `data` on packed numbers. What a question lacks is thrown.
  *  @param question JSON, or numbers as the batch takes them */
 export function scenePacket<T>(operation: number, question: object | ArrayBufferView[]) {
-  const data = sceneBatch(operation, Array.isArray(question) ? question : [encoder.encode(JSON.stringify(question))]),
+  const data = sceneBatch(
+      operation,
+      Array.isArray(question) ? question : [new TextEncoder().encode(JSON.stringify(question))],
+    ),
     n = new DataView(data).getUint32(0, true),
-    result = JSON.parse(decoder.decode(new Uint8Array(data, 4, n))) as T & { wrong?: string };
+    result = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n))) as T & { wrong?: string };
   if (result?.wrong !== undefined) throw new Error(`the rules draw nothing: ${result.wrong}`);
   return { result: result as T, data, from: 4 + Math.ceil(n / 4) * 4 };
 }

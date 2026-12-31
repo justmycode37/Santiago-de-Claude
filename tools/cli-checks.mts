@@ -122,7 +122,7 @@ async function vehicleReplay(args: string[]) {
         now: () => perf / 1000,
         later: () => {},
         post: (m) => (coming.push(desk.take(m, rulesNow() ?? null)), true),
-        view: () => see && { zoom: 17, tilted: false, box: see, at: [CX, CY], public: true },
+        view: () => see && { zoom: 17, tilted: false, box: see, at: [CX, CY], public: true, dear: false },
         laid: () => {},
       });
     return {

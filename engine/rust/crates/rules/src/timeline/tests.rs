@@ -222,6 +222,52 @@ fn each_via_of_an_itinerary_is_beside_its_ride_and_goes_by() {
     assert_eq!(vias(&q)[1]["behind"], true);
 }
 
+#[test]
+fn they_are_asked_of_a_via_only_they_can_know_they_have_been_at() {
+    // A stay of ten minutes at a place, begun at 160 s, and another place after it.
+    let at = |m: f64| json!({"lat":47.3779,"lon":8.5392 + m / 75300.});
+    let asked = |id: &str, m: f64, now: u32, vias: usize, asking: Value| {
+        let walk = |kind: i32, dep: f64| {
+            let mut w = foot(kind, dep, 60.);
+            w["leg"]["walk"]["to"] = at(0.);
+            w
+        };
+        let mut wishes = vec![json!({"place":{"id":id,"point":at(0.)},"stayS":600})];
+        wishes.resize(vias, json!({"place":{"id":"","point":at(900.)},"stayS":600}));
+        let mut legs = vec![walk(5, 100.), walk(4, 760.)];
+        if vias > 1 {
+            legs = vec![walk(5, 100.), walk(5, 760.), walk(4, 1420.)];
+        }
+        let q = json!({"now":now,"setOut":true,"legs":legs,"vias":wishes,
+            "place":{"leg":i32::from(now > 160),"here":at(m)},"asking":asking});
+        ask(json!({"itinerary":q}))["vias"][0].clone()
+    };
+    let none = json!({});
+    let v = asked("", 0., 400, 1, none.clone());
+    assert_eq!((&v["behind"], &v["ask"], &v["remaining"]), (&json!(false), &json!(false), &json!(360.)));
+    assert_eq!(asked("", 0., 900, 1, none.clone())["ask"], true, "the stay is over");
+    let on_board = json!({"onBoard":true});
+    assert_eq!(asked("", 0., 400, 1, on_board.clone())["ask"], true, "they got on there");
+    assert_eq!(asked("st:a", 0., 400, 1, on_board.clone())["ask"], false, "a vehicle waits at a stop");
+    assert_eq!(asked("", 0., 130, 1, on_board)["ask"], false, "not there yet");
+    let here = json!({"fromHere":true});
+    assert_eq!(asked("", 0., 400, 1, here.clone())["ask"], false, "a single one is planned through from there");
+    assert_eq!(asked("", 0., 400, 1, json!({"fromHere":true,"among":true}))["ask"], true);
+    assert_eq!(asked("", 20., 130, 2, here.clone())["ask"], true, "near is enough");
+    assert_eq!(asked("", 40., 130, 2, here.clone())["ask"], false);
+    assert_eq!(asked("", 0., 130, 2, none)["ask"], false);
+    assert_eq!(asked("st:a", 0., 130, 2, here)["ask"], false);
+    // The journey has changed and leads to neither of them any more.
+    let left = |m: f64| {
+        let wish = |m: f64| json!({"place":{"id":"","point":at(m)},"stayS":600});
+        let q = json!({"now":130,"setOut":true,"legs":[foot(4, 100., 60.)],"vias":[wish(0.),wish(900.)],
+            "place":{"leg":0,"here":at(m)},"asking":{"fromHere":true}});
+        ask(json!({"itinerary":q}))["vias"][0]["ask"].clone()
+    };
+    assert_eq!(left(20.), true);
+    assert_eq!(left(40.), Value::Null);
+}
+
 fn end(title: &str, m: f64, id: &str) -> Value {
     json!({"title":title,"id":id,"point":{"lat":47.3779,"lon":8.5392 + m / 75300.}})
 }

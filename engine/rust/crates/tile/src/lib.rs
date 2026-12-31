@@ -35,7 +35,7 @@ impl<'a> Wire<'a> {
         Some(data)
     }
     /// The next field, `Ok(None)` at the end.
-    pub fn next(&mut self) -> Result<Option<(u32, Field<'a>)>, Damaged> {
+    pub fn field(&mut self) -> Result<Option<(u32, Field<'a>)>, Damaged> {
         if self.0.is_empty() {
             return Ok(None);
         }
@@ -139,7 +139,7 @@ pub fn read(bytes: &[u8], wanted: impl Fn(&str) -> bool) -> Result<Vec<Layer>, D
     let bytes = plain(bytes);
     let mut out = vec![];
     let mut wire = Wire(&bytes);
-    while let Some((key, field)) = wire.next()? {
+    while let Some((key, field)) = wire.field()? {
         if let (3, Field::Bytes(b)) = (key, field) {
             out.extend(layer(b, &wanted)?);
         }
@@ -171,7 +171,7 @@ fn layer(bytes: &[u8], wanted: &impl Fn(&str) -> bool) -> Result<Option<Layer>, 
     let mut l = Layer { name: String::new(), extent: 4096., keys: vec![], values: vec![], features: vec![] };
     // (the name may stand anywhere, so it is looked for first: most layers are not read at all)
     let mut wire = Wire(bytes);
-    while let Some((key, field)) = wire.next()? {
+    while let Some((key, field)) = wire.field()? {
         if let (1, Field::Bytes(b)) = (key, field) {
             l.name = String::from_utf8_lossy(b).into_owned();
         }
@@ -180,12 +180,12 @@ fn layer(bytes: &[u8], wanted: &impl Fn(&str) -> bool) -> Result<Option<Layer>, 
         return Ok(None);
     }
     let mut wire = Wire(bytes);
-    while let Some((key, field)) = wire.next()? {
+    while let Some((key, field)) = wire.field()? {
         match (key, field) {
             (2, Field::Bytes(b)) => {
                 let (mut kind, mut tags, mut shape) = (None, vec![], vec![]);
                 let mut wire = Wire(b);
-                while let Some(field) = wire.next()? {
+                while let Some(field) = wire.field()? {
                     match field {
                         (2, Field::Bytes(b)) => tags = numbers(b)?,
                         (4, Field::Bytes(b)) => shape = numbers(b)?,
@@ -209,7 +209,7 @@ fn layer(bytes: &[u8], wanted: &impl Fn(&str) -> bool) -> Result<Option<Layer>, 
 fn value(bytes: &[u8]) -> Result<Value, Damaged> {
     let mut out = Value::None;
     let mut wire = Wire(bytes);
-    while let Some(field) = wire.next()? {
+    while let Some(field) = wire.field()? {
         out = match field {
             (1, Field::Bytes(b)) => Value::Text(Arc::from(&*String::from_utf8_lossy(b))),
             (2, Field::Four(b)) => Value::number(f32::from_le_bytes(b).into()),

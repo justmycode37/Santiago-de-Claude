@@ -19,6 +19,7 @@ import app.omniroute.santiago.map.onRails
 import app.omniroute.santiago.map.vehicleGlyph
 import app.omniroute.santiago.map.vehicleWindow
 import java.util.Locale
+import kante.v1.Coord
 import kante.v1.Mode
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -28,6 +29,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.sqrt
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** When and how many live bodies the tilted terrain view stands up. Pure, so the limits are tested. */
@@ -91,7 +93,6 @@ internal object TerrainFleetRules {
 
 /** Cab profile of a body. Symbolic designs from VehicleBodies; boats, cabins and others get a plain box. */
 internal class FleetProfile(
-    val height: Double,
     val nose: Double,
     val tipWidth: Double,
     val tipTop: Double,
@@ -101,11 +102,11 @@ internal class FleetProfile(
         private val train = from(VehicleDesign.TRAIN)
         private val tram = from(VehicleDesign.TRAM)
         private val bus = from(VehicleDesign.BUS)
-        private val boat = FleetProfile(3.2, 9.0, 0.25, 1.0, false)
-        private val cabin = FleetProfile(2.6, 0.3, 0.9, 0.9, true)
-        private val other = FleetProfile(3.0, 0.4, 0.9, 0.9, true)
+        private val boat = FleetProfile(9.0, 0.25, 1.0, false)
+        private val cabin = FleetProfile(0.3, 0.9, 0.9, true)
+        private val other = FleetProfile(0.4, 0.9, 0.9, true)
 
-        private fun from(d: VehicleDesign) = FleetProfile(d.height, d.nose, d.tipWidth, d.tipTop, true)
+        private fun from(d: VehicleDesign) = FleetProfile(d.nose, d.tipWidth, d.tipTop, true)
 
         fun of(body: Body, mode: Mode): FleetProfile =
             when (body.design) {
@@ -123,8 +124,10 @@ internal class FleetProfile(
     }
 }
 
-/** What stays the same of a vehicle from picture to picture: its colours, badges and shape. */
-internal class FleetEntry(val motion: VehicleMotion) {
+/**
+ * What stays the same of a vehicle from picture to picture: its colours, badges and shape. [id]: its name in [fleet].
+ */
+internal class FleetEntry(val fleet: Fleet, val id: String, val motion: VehicleMotion) {
     val rgb: Int = parseRgb(motion.colors.bg)
     val fgRgb: Int = parseRgb(motion.colors.fg, 0xffffff)
     val bgArgb: Int = (0xff shl 24) or rgb
@@ -239,6 +242,48 @@ internal class FleetBody(
     }
 }
 
+/** How the parts of one stand in the world, from its front to its rear, as the shared fleet has them. */
+private class FleetCoach(data: JSONObject, frame: WorldFrame, zero: Coord) {
+    private val stretch = Mercator.stretch(zero.lat)
+    /** Its number from the rear. */
+    val part = data.getInt("part")
+    val rear = shift(data.getJSONArray("rear"))
+    val front = shift(data.getJSONArray("front"))
+    val width = data.getDouble("width") * stretch
+    val tall = data.getDouble("height") * stretch
+    private val flags = data.getInt("flags")
+    val cabFront = flags and 1 != 0
+    val cabRear = flags and 2 != 0
+    /** What joins it to the one before it: from its front, and to the rear of that. */
+    val joint = data.optJSONObject("joint")
+    val jointRear = joint?.let { shift(it.getJSONArray("rear")) }
+    val jointFront = joint?.let { shift(it.getJSONArray("front")) }
+    val jointWidth = (joint?.getDouble("width") ?: 0.0) * stretch
+    val jointTall = (joint?.getDouble("height") ?: 0.0) * stretch
+
+    init {
+        for (p in arrayOf(rear, front)) {
+            p[0] += frame.x(zero.lon)
+            p[1] += frame.y(zero.lat)
+            p[2] = frame.z(p[2] / stretch, p[1])
+        }
+    }
+
+    private fun shift(a: JSONArray) = DoubleArray(3) { a.getDouble(it) * stretch }
+}
+
+/** How one stood when it was last asked for, and by what. */
+private class FleetStood(val body: FleetBody, val seas: DoubleArray, val scale: Double, val zoom: Double) {
+    var coaches: List<FleetCoach> = emptyList()
+
+    /** (as wide as before, give or take a hundredth) */
+    fun holds(o: FleetStood) =
+        body === o.body &&
+            abs(scale - o.scale) < 0.01 * scale &&
+            abs(zoom - o.zoom) < 0.01 &&
+            seas.contentEquals(o.seas)
+}
+
 private const val MAX_RINGS = 4
 private const val MAX_SECTION = 13
 private const val MAX_CAR_VERTICES = MAX_RINGS * MAX_SECTION
@@ -269,9 +314,12 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
     var vehicles = 0
         private set
 
-    private val wx = DoubleArray(128)
-    private val wy = DoubleArray(128)
-    private val wz = DoubleArray(128)
+    /**
+     * What the shared fleet measures from: somewhere near the camera's target, the same for as long as that is near it.
+     */
+    private var zero: Coord? = null
+    private var world: WorldFrame? = null
+    private var stood = emptyMap<FleetEntry, FleetStood>()
     private val local = DoubleArray(MAX_CAR_VERTICES * 3)
     private val coupler = DoubleArray(8 * 3)
 
@@ -329,25 +377,15 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
         vehicles = 0
         val limit = min(carLimit, maxCars)
         val targetW = clipW(matrix, cam.targetX, cam.targetY, cam.targetZ).takeIf { it > 1e-6 } ?: return
+        stand(bodies, frame, cam, matrix, targetW, height, decks)
         for (index in bodies.indices) {
             val drawn = bodies[index]
             val entry = drawn.entry
-            val body = entry.motion.body
             if (cars + drawn.seen.count() > limit) continue
+            val coaches = stood[entry]?.coaches?.takeIf { it.isNotEmpty() } ?: continue
             val alpha = (if (drawn.stale) 135f / 255f else 1f) * drawn.strength
-            if (!stand(drawn, frame, height, decks)) continue
-            val midCar = (drawn.seen.first + drawn.seen.last + 1) / 2
-            val stretch = Mercator.stretch(drawn.ends[4 * midCar])
-            val centerW = clipW(matrix, wx[2 * midCar], wy[2 * midCar], wz[2 * midCar])
-            val persp = if (centerW > 1e-6) (centerW / targetW).coerceIn(1.0, 1.75) else 1.0
-            val width = run {
-                val minimum = 4.2 * cam.unitsPerDp / stretch * persp
-                max(body.width, minimum)
-            }
-            val profile = entry.profile
-            val tall = profile.height * min(2.0, width / body.width)
-            val worldWidth = width * stretch
-            val worldTall = tall * stretch
+            val mid = coaches.size / 2
+            val stretch = Mercator.stretch(drawn.ends[0])
 
             var drew = false
             var bestCarDist = Int.MAX_VALUE
@@ -361,38 +399,34 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
             var midHidden = false
             var maxSpanDp = 0f
 
-            var prevCar = -2
-            var prevRearX = 0.0
-            var prevRearY = 0.0
-            var prevRearZ = 0.0
-            var prevUx = 0.0
-            var prevUy = 0.0
-            var prevHidden = false
+            var ahead: FleetCoach? = null
+            var aheadHidden = false
 
-            for (i in drawn.seen) {
-                val fx = wx[2 * i]
-                val fy = wy[2 * i]
-                val fz = wz[2 * i]
-                val rx = wx[2 * i + 1]
-                val ry = wy[2 * i + 1]
-                val rz = wz[2 * i + 1]
+            for ((i, c) in coaches.withIndex()) {
+                val (rx, ry, rz) = c.rear
+                val (fx, fy, fz) = c.front
                 val mx = (fx + rx) / 2
                 val my = (fy + ry) / 2
                 val mz = (fz + rz) / 2
-                val half = hypot(fx - rx, fy - ry) / 2 + worldWidth
-                if (!inView(matrix, mx, my, mz, half)) continue
+                val half = hypot(fx - rx, fy - ry) / 2 + c.width
+                if (!inView(matrix, mx, my, mz, half)) {
+                    ahead = null
+                    continue
+                }
                 val w = clipW(matrix, mx, my, mz)
                 val lengthDp = 2 * half / cam.unitsPerDp * targetW / max(w, 1e-6)
                 // As the main map: a rail car in a tunnel is drawn at half opacity, its glass dark.
-                val hidden = drawn.tunnel[i]
+                val hidden = drawn.tunnel[drawn.cars - 1 - c.part]
+                val drawnAhead = ahead
+                ahead = null
                 if (
                     car(
-                        profile,
-                        i == 0,
-                        i == drawn.cars - 1 && body.twoCabs,
+                        entry.profile,
+                        c.cabFront,
+                        c.cabRear,
                         lengthDp,
-                        worldWidth,
-                        worldTall,
+                        c.width,
+                        c.tall,
                         entry.rgb,
                         if (hidden) alpha / 2 else alpha,
                         hidden,
@@ -405,74 +439,49 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
                         stretch,
                     )
                 ) {
-                    val dx = fx - rx
-                    val dy = fy - ry
-                    val segLen = hypot(dx, dy)
-                    val ux = dx / segLen
-                    val uy = dy / segLen
-                    if (prevCar == i - 1 && body.gap > 0.04) {
-                        val jointAlpha = if (hidden || prevHidden) alpha / 2 else alpha
-                        bellows(
-                            fx,
-                            fy,
-                            fz,
-                            ux,
-                            uy,
-                            prevRearX,
-                            prevRearY,
-                            prevRearZ,
-                            prevUx,
-                            prevUy,
-                            worldWidth * 0.36,
-                            worldTall * 0.08,
-                            worldTall * 0.84,
-                            jointAlpha,
-                        )
-                    }
-                    prevCar = i
-                    prevRearX = rx
-                    prevRearY = ry
-                    prevRearZ = rz
-                    prevUx = ux
-                    prevUy = uy
-                    prevHidden = hidden
+                    if (drawnAhead != null && c.joint != null)
+                        bellows(c, drawnAhead, if (hidden || aheadHidden) alpha / 2 else alpha)
+                    ahead = c
+                    aheadHidden = hidden
 
                     cars++
                     drew = true
                     if (lengthDp.toFloat() > maxSpanDp) maxSpanDp = lengthDp.toFloat()
-                    if (i == midCar - 1) {
+                    if (i == mid - 1) {
                         midPrevDrawn = true
                         midPrevHidden = hidden
                     }
-                    if (i == midCar) {
+                    if (i == mid) {
                         midDrawn = true
                         midHidden = hidden
                     }
 
-                    val distToMid = abs(i - midCar)
+                    val distToMid = abs(i - mid)
                     val prefer = (!hidden && bestHidden) || (hidden == bestHidden && distToMid < bestCarDist)
                     if (prefer) {
                         bestCarDist = distToMid
                         bestHidden = hidden
                         bestAx = mx
                         bestAy = my
-                        bestAz = mz + worldTall
+                        bestAz = mz + c.tall
                     }
                 }
             }
             if (drew) {
                 // Even carriage count with both middle halves in the same surface state: anchor at the shared joint, as
                 // 2D map.
+                val c = coaches[mid]
                 if (
-                    drawn.seen.count() % 2 == 0 &&
+                    coaches.size % 2 == 0 &&
                         midPrevDrawn &&
                         midDrawn &&
                         midPrevHidden == midHidden &&
                         midHidden == bestHidden
                 ) {
-                    bestAx = (wx[2 * midCar] + wx[2 * midCar - 1]) / 2
-                    bestAy = (wy[2 * midCar] + wy[2 * midCar - 1]) / 2
-                    bestAz = (wz[2 * midCar] + wz[2 * midCar - 1]) / 2 + worldTall
+                    val before = coaches[mid - 1]
+                    bestAx = (c.front[0] + before.rear[0]) / 2
+                    bestAy = (c.front[1] + before.rear[1]) / 2
+                    bestAz = (c.front[2] + before.rear[2]) / 2 + c.tall
                 }
                 if (vehicles < maxCars) {
                     val slot = vehicles
@@ -480,7 +489,7 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
                     anchorX[slot] = bestAx
                     anchorY[slot] = bestAy
                     anchorZ[slot] = bestAz
-                    drawnWidthsM[slot] = width
+                    drawnWidthsM[slot] = c.width / stretch
                     drawnStretches[slot] = stretch
                     drawnSpansDp[slot] = maxSpanDp
                     drawnUnder[slot] = bestHidden
@@ -493,27 +502,95 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
         }
     }
 
-    /** World positions of the ends of its cars; one over unloaded land borrows its neighbours' height. */
+    /**
+     * Has the shared fleet say how the parts of those in view stand (engine/rust/crates/coach), for which it is told
+     * how high the land is under them: again only once one has moved, that is another height or it is drawn in another
+     * size.
+     */
     private fun stand(
-        drawn: FleetBody,
+        bodies: List<FleetBody>,
         frame: WorldFrame,
+        cam: TerrainCamera,
+        matrix: FloatArray,
+        targetW: Double,
         height: (Double, Double, Boolean) -> Double?,
         decks: DeckIndex?,
-    ): Boolean {
-        val n = drawn.cars * 2
-        if (n > wx.size) return false
+    ) {
+        val stretch = Mercator.stretch(frame.lat(cam.targetY))
+        val at =
+            zero?.takeIf {
+                world === frame &&
+                    hypot(frame.x(it.lon) - cam.targetX, frame.y(it.lat) - cam.targetY) < 2000.0 * stretch
+            }
+                ?: coord(frame.lat(cam.targetY), frame.lon(cam.targetX)).also {
+                    zero = it
+                    world = frame
+                    stood = emptyMap()
+                }
+        val now = HashMap<FleetEntry, FleetStood>(bodies.size * 2)
+        val asked = ArrayList<FleetStood>()
+        for (drawn in bodies) {
+            val seas = heights(drawn, height, decks)
+            val known = seas.filter { !it.isNaN() }
+            if (known.isEmpty()) continue
+            val ends = drawn.ends
+            val last = ends.size - 2
+            val x = (frame.x(ends[1]) + frame.x(ends[last + 1])) / 2
+            val y = (frame.y(ends[0]) + frame.y(ends[last])) / 2
+            val z = frame.z(known.average(), y)
+            if (!inView(matrix, x, y, z, (drawn.entry.motion.body.length / 2 + REACH_M) * stretch)) continue
+            // (what is nearer to the eye than the camera's target is no wider than that)
+            val centerW = clipW(matrix, x, y, z)
+            val persp = if (centerW > 1e-6) (centerW / targetW).coerceIn(1.0, 1.75) else 1.0
+            val new = FleetStood(drawn, seas, stretch / (cam.unitsPerDp * persp), cam.zoom)
+            val had = stood[drawn.entry]?.takeIf { it.holds(new) }
+            if (had == null) asked.add(new)
+            now[drawn.entry] = had ?: new
+        }
+        stood = now
+        for ((fleet, some) in asked.groupBy { it.body.entry.fleet }) {
+            val got = fleet.coaches(at, cam.zoom, 1.0, JSONArray(some.map(::question))) ?: continue
+            for ((i, one) in some.withIndex()) {
+                val coaches = got.optJSONObject(i)?.getJSONArray("coaches") ?: continue
+                one.coaches = List(coaches.length()) { FleetCoach(coaches.getJSONObject(it), frame, at) }.reversed()
+            }
+        }
+    }
+
+    /** (the shared fleet begins with the rear one, and each with its rear) */
+    private fun question(s: FleetStood): JSONObject {
+        val (body, seas) = s.body to s.seas
+        val cars = JSONArray()
+        val high = JSONArray()
+        for (i in body.cars - 1 downTo 0) {
+            val (rear, front) = 4 * i + 2 to 4 * i
+            fun place(k: Int) = JSONArray().put(body.ends[k]).put(body.ends[k + 1])
+            fun sea(k: Int) = seas[k / 2].takeUnless { it.isNaN() } ?: JSONObject.NULL
+            cars.put(JSONArray().put(place(rear)).put(place(front)))
+            high.put(JSONArray().put(sea(rear)).put(sea(front)))
+        }
+        return JSONObject()
+            .put("id", body.entry.id)
+            .put("cars", cars)
+            .put("seas", high)
+            .put("seen", JSONArray().put(body.cars - 1 - body.seen.last).put(body.cars - body.seen.first))
+            .put("scale", s.scale)
+    }
+
+    /** Metres above the sea of the ends of its cars, in their order; NaN over unloaded land. */
+    private fun heights(
+        drawn: FleetBody,
+        height: (Double, Double, Boolean) -> Double?,
+        decks: DeckIndex?,
+    ): DoubleArray {
         val at = drawn.ends
         val rail = drawn.entry.rail
         val mode = drawn.entry.motion.vehicle.line.mode
         // A boat passing under a road bridge must never climb onto its deck.
         val onDeck = decks != null && (rail || mode == Mode.MODE_BUS || mode == Mode.MODE_ON_DEMAND)
-        var known = 0
-        var sum = 0.0
-        for (i in 0 until n) {
+        return DoubleArray(drawn.cars * 2) { i ->
             val lat = at[2 * i]
             val lon = at[2 * i + 1]
-            wx[i] = frame.x(lon)
-            wy[i] = frame.y(lat)
             val deck =
                 if (onDeck) {
                     val a = 4 * (i / 2)
@@ -521,25 +598,8 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
                     val dy = at[a] - at[a + 2]
                     if (dx == 0.0 && dy == 0.0) null else decks.metres(lon, lat, rail, Math.toDegrees(atan2(dx, dy)))
                 } else null
-            val h = deck ?: height(lon, lat, rail)?.takeIf { it.isFinite() }
-            if (h != null) {
-                wz[i] = frame.z(h, wy[i])
-                sum += wz[i]
-                known++
-            } else wz[i] = Double.NaN
+            deck ?: height(lon, lat, rail)?.takeIf { it.isFinite() } ?: Double.NaN
         }
-        if (known == 0) return false
-        val mean = sum / known
-        for (i in 0 until n) if (wz[i].isNaN()) wz[i] = nearestKnown(i, n) ?: mean
-        return true
-    }
-
-    private fun nearestKnown(i: Int, n: Int): Double? {
-        for (d in 1 until n) {
-            if (i - d >= 0 && !wz[i - d].isNaN()) return wz[i - d]
-            if (i + d < n && !wz[i + d].isNaN()) return wz[i + d]
-        }
-        return null
     }
 
     /** One carriage from its rear (r) to its front (f), as ProjectedCar.project but standing in the world. */
@@ -730,43 +790,25 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
         return true
     }
 
-    /** Dark-grey articulated accordion bellows joining two consecutive carriages across their coupling gap. */
-    private fun bellows(
-        bx: Double,
-        by: Double,
-        bz: Double,
-        bux: Double,
-        buy: Double,
-        fx: Double,
-        fy: Double,
-        fz: Double,
-        fux: Double,
-        fuy: Double,
-        halfW: Double,
-        zLow: Double,
-        zHigh: Double,
-        alpha: Float,
-    ) {
+    /** Dark-grey articulated accordion bellows from the front of [c] to the rear of the one [ahead]. */
+    private fun bellows(c: FleetCoach, ahead: FleetCoach, alpha: Float) {
         if (triangleVertices + FLEET_BELLOWS_TRIANGLE_VERTICES > triangles.size / STRIDE) return
-        fun setCorner(slot: Int, x: Double, y: Double, z: Double) {
-            val o = slot * 3
-            coupler[o] = x
-            coupler[o + 1] = y
-            coupler[o + 2] = z
+        /** Across [along], as wide and as high as the joint of [c]. */
+        fun ring(slot: Int, at: DoubleArray, shift: DoubleArray, along: FleetCoach) {
+            val dx = along.front[0] - along.rear[0]
+            val dy = along.front[1] - along.rear[1]
+            val half = c.jointWidth / 2 / hypot(dx, dy)
+            for (k in 0 until 4) {
+                val side = if (k < 2) -half else half
+                val o = (slot + k) * 3
+                coupler[o] = at[0] + shift[0] - dy * side
+                coupler[o + 1] = at[1] + shift[1] + dx * side
+                coupler[o + 2] = at[2] + shift[2] + if (k == 1 || k == 2) c.jointTall else 0.0
+            }
         }
         // 0..3 rear ring (right-low, right-high, left-high, left-low), 4..7 front ring.
-        val bLx = -buy * halfW
-        val bLy = bux * halfW
-        val fLx = -fuy * halfW
-        val fLy = fux * halfW
-        setCorner(0, bx - bLx, by - bLy, bz + zLow)
-        setCorner(1, bx - bLx, by - bLy, bz + zHigh)
-        setCorner(2, bx + bLx, by + bLy, bz + zHigh)
-        setCorner(3, bx + bLx, by + bLy, bz + zLow)
-        setCorner(4, fx - fLx, fy - fLy, fz + zLow)
-        setCorner(5, fx - fLx, fy - fLy, fz + zHigh)
-        setCorner(6, fx + fLx, fy + fLy, fz + zHigh)
-        setCorner(7, fx + fLx, fy + fLy, fz + zLow)
+        ring(0, c.front, c.jointRear!!, c)
+        ring(4, ahead.rear, c.jointFront!!, ahead)
 
         // Right wall, top roof, left wall (matching #59606B articulated bellows on 2D/web map).
         quad(coupler, 0, 4, 5, 1, BELLOWS_R * 0.80f, BELLOWS_G * 0.80f, BELLOWS_B * 0.80f, alpha)
@@ -821,6 +863,8 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
 
     companion object {
         const val STRIDE = 7
+        /** Metres beyond half its length to which one may be seen: its width, its height and a bend of its way. */
+        private const val REACH_M = 20.0
         private const val GLASS_R = 0x1c / 255f
         private const val GLASS_G = 0x2a / 255f
         private const val GLASS_B = 0x3d / 255f

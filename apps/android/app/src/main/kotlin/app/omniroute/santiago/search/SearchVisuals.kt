@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.community.PlaceCatalog
 import app.omniroute.santiago.community.communityPinStyle
 import app.omniroute.santiago.isStation
+import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.places.KindAndAddress
 import app.omniroute.santiago.places.OpenState
 import app.omniroute.santiago.places.kindAndAddress
@@ -451,6 +452,7 @@ internal fun savedRoleBadge(role: String, palette: SearchPalette): SearchBadgeSp
     when (role) {
         "home" -> SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.HOME)
         "work" -> SearchBadgeSpec(palette.navy, 0xFFFFFFFFL, SearchGlyphs.WORK)
+        VIA_ROLE -> SearchBadgeSpec(palette.sun, palette.onSun, SearchGlyphs.PIN)
         else -> SearchBadgeSpec(palette.sun, palette.onSun, SearchGlyphs.STAR)
     }
 

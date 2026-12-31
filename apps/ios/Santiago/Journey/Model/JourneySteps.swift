@@ -482,7 +482,8 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     /// `origin`: what the start is called, where it may be the via itself.
-    func visit(_ n: Int, place: StepPlace? = nil, here: CLLocationCoordinate2D? = nil, origin: String? = nil,
+    func visit(_ n: Int, place: StepPlace? = nil, here: CLLocationCoordinate2D? = nil,
+               asking: TimelineWire.Asking = .init(), origin: String? = nil,
                now: Double = AppClock.now.timeIntervalSince1970) -> TimelineWire.Spot?
     {
         guard let v = via?.numbered(n) else { return nil }
@@ -505,7 +506,7 @@ nonisolated struct JourneyTimeline: Sendable {
             }
         }
         return TimelineWire.locate(.init(
-            about: v.place.timelineEnd, destination: destination, here: here.map { .init(
+            about: v.place.timelineEnd, asking: asking, destination: destination, here: here.map { .init(
                 lat: $0.latitude,
                 lon: $0.longitude
             ) },

@@ -7,8 +7,8 @@ import { Reach, mixture } from '../src/app/model-levels.ts';
 import { landmarkShape, openLandmark, type LandmarkIndex, type Shape } from '../src/app/model-format.ts';
 import { deckOf } from '../src/app/models-worker.ts';
 import { hallsOf, isUnder } from '../src/app/halls.ts';
-import { Tunnels, coachesOf, drawnWidth, round } from '../src/app/traffic.ts';
-import { CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
+import { Tunnels, coachesOf } from '../src/app/traffic.ts';
+import { ASIDE, CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
 import { Track } from '../src/app/vehicle-track.ts';
 import { distKm } from '../src/geo.ts';
 import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
@@ -144,47 +144,51 @@ test('finer shapes that are too many as soon as they come back stay away, until 
 });
 
 group('Where its parts are');
-test('a tram: its parts from the rear to the front, joined, the cab at its head', () => {
-  const m = fleet().make({ mode: Mode.TRAM, operator: BERNMOBIL, name: '6' }, BERN, 'x'),
-    place = round(BERN),
-    back = (y: number): LngLat => [BERN[0], BERN[1] + y / 111320];
-  let at = 0;
-  const list = m.parts.map((l): [LngLat, LngLat] => {
-    const p: [LngLat, LngLat] = [back(at), back(at + l)];
-    at += l + m.gap;
-    return p;
-  });
-  const all = coachesOf(
-    {
-      key: 'k',
-      make: m,
-      cars: list,
-      at: BERN,
-      tunnel: [],
-      heights: list.map(() => [500, 500]),
-      colour: '#ff0000',
-      there: 1,
-      aside: false,
-      tram: true,
+/** Sizes, slopes, cabs and joints are tested in engine/rust/crates/coach. */
+const tram = (heights: [number, number][] | null, scale: number) => {
+  const line = { mode: Mode.TRAM, operator: BERNMOBIL, name: '6' },
+    m = fleet().make(line, BERN, 'x'),
+    to: LngLat = [BERN[0], BERN[1] + 0.01],
+    ways = way(encodePath([BERN, to], HOP_PRECISION)),
+    v = {
+      tripId: 'x',
+      serviceDate: 'd',
+      t: 0,
+      line,
+      from: C(BERN),
+      to: C(to),
+      dep: 0,
+      arr: 100,
+      nextSeq: 2,
+      way: ways,
     },
-    place,
-    m.width,
-    [],
-  );
+    all = new VehicleFleet<LayoutVehicle>();
+  all.makes = () => m;
+  const { placed } = all.frame([v as unknown as LayoutVehicle], 50, 1, { zoom: 18 }),
+    stood = all.coaches(
+      placed,
+      { zero: BERN, zoom: 18, scale },
+      heights && placed.map((P) => P.cars!.map(() => heights[0])),
+    );
+  return { m, parts: stood[0] };
+};
+test('a tram: its parts from the rear to the front, joined, the cab at its head', () => {
+  const { m, parts } = tram([[500, 500]], 40),
+    all = coachesOf(parts, { colour: '#ff0000', there: 0.5, aside: true, shut: [1] });
   eq(all.length, m.parts.length);
   all.forEach((c, i) => {
     near(Math.hypot(c.bx - c.ax, c.by - c.ay), m.parts[i], 0.15);
-    assert(c.flags & MODEL && c.colour === 0xff0000);
+    assert(c.flags & MODEL && c.flags & ASIDE && c.colour === 0xff0000 && c.az === 500);
+    deepEq([c.car, c.width, c.there, c.shut], [m.looks![i].car, m.looks![i].width, 0.5, i ? 0 : 1]);
     eq(!!(c.flags & CAB_FRONT), i === all.length - 1);
     eq(!!(c.flags & TAIL), i === 0);
   });
   eq(!!(all[0].flags & CAB_REAR), m.cabs === 2);
-  assert(all.slice(0, -1).every((c) => c.link > 0 || !m.gap) && all.at(-1)!.link === 0);
+  assert(all.slice(0, -1).every((c) => c.link > 0 && c.joint!.height > 1.5) && !all.at(-1)!.joint);
 });
-test('from far away it is drawn wider, but not into the next lane', () => {
-  const m = makeOf({ mode: Mode.BUS });
-  near(drawnWidth(m, 19, 8), m.width, 1e-9);
-  assert(drawnWidth(m, 16.5, 1.4) > m.width && drawnWidth(m, 16.5, 1.4) <= 3.3);
+test('on a map that lies flat it stands on it, from far away wider', () => {
+  const { m, parts } = tram(null, 1);
+  assert(parts.every((c) => c.rear[2] === 0 && c.width > m.width));
 });
 test('it goes into a tunnel softly', () => {
   const t = new Tunnels(),

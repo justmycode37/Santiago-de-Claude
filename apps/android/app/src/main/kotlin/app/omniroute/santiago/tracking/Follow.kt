@@ -502,13 +502,13 @@ object Follow {
     /**
      * A plan from where you are to the trip's destination: from on board the ride you are on, else from your position,
      * the last stop you can have been at ([startOnward]) or where the timetable places you. The app plans it and starts
-     * the journey it picks.
+     * the journey it picks. [been]: at how many of the places on the way they say they have been; null: as it looks.
      */
-    fun replanRequest(): PlanRequest? {
+    fun replanRequest(been: Int? = null): PlanRequest? {
         val s = session ?: return null
         val st = mutable.value ?: return null
         s.supersedeProposal()
-        return s.routing.replan(st, s.planStart(st), EngineClock.nowMs())
+        return s.routing.replan(st, s.planStart(st), EngineClock.nowMs(), been)
     }
 
     // ---------------------------------------------------------------- another vehicle than planned
@@ -517,14 +517,19 @@ object Follow {
     val rideOffer: RideOffer?
         get() = mutable.value?.rideOffer
 
-    /** "Update route": follows the journey from on board the vehicle you are on. false: no offer (it went stale). */
-    fun acceptRideOffer(context: Context): Boolean {
+    /**
+     * "Update route": follows the journey from on board the vehicle you are on. [been]: at how many of the places on
+     * the way you have been; the offer is planned again on this phone where it was made for others. false: no offer (it
+     * went stale), or no way on through them.
+     */
+    suspend fun acceptRideOffer(context: Context, been: Int = 0): Boolean {
         val s = session ?: return false
-        val o = s.takeOffer() ?: return false
+        val journey = s.offered(been) ?: return false
+        if (session !== s || s.takeOffer() == null) return false
         val from =
-            o.journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.quay?.stationName?.takeIf { it.isNotEmpty() }
+            journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.quay?.stationName?.takeIf { it.isNotEmpty() }
                 ?: s.from
-        start(context, o.journey, from, s.to, s.routing.options, startsElsewhere = false)
+        start(context, journey, from, s.to, s.routing.options, startsElsewhere = false)
         return true
     }
 
@@ -714,6 +719,9 @@ object Follow {
         var offer: RideOffer? = null
             private set
 
+        /** The vehicle of the [offer], and where they are on it. */
+        private var offeredRide: Pair<Trip, RideDetect.Match>? = null
+
         // what was last said, so each event is said once
         private var prev: FollowState? = null
         private var buzzedTurn = -1 to -1
@@ -741,7 +749,7 @@ object Follow {
         private var ownPlanFor: List<Any?> = emptyList()
         private var ownJob: Job? = null
         private var ownAskedAt = Long.MIN_VALUE / 2
-        private val steps = OwnSteps(app) { n, up, at -> own.step(n, up, at) }
+        private val steps = OwnSteps(app, own::motion)
 
         fun begin() {
             onWays(model)
@@ -958,6 +966,24 @@ object Follow {
 
         fun takeOffer() = offer?.takeIf { detector.take(timetableNow()) }
 
+        /** The journey of the offer, through the places on the way after the first [been]. */
+        suspend fun offered(been: Int): Journey? {
+            val o = offer ?: return null
+            if (o.journey.viaCount == journey.viaCount - been) return o.journey
+            val (trip, match) = offeredRide ?: return null
+            val snapshot = routing
+            return try {
+                snapshot
+                    .alternative(kante(), journey, trip, match, timetableNow(), mutable.value, been)
+                    ?.let { OnboardJourney.pick(refineTransfers(app, it, snapshot.options), trip, match.lastSeq) }
+                    ?.takeIf { !closed && routing === snapshot }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         fun dismissOffer() {
             val o = offer ?: return
             detector.dismiss(o.key)
@@ -1031,6 +1057,7 @@ object Follow {
                 if (detector.planned(p.id, j, model.end, at, tracker.watches, down) && j != null && trip != null) {
                     val nextName =
                         p.match.nextSeq?.let { sq -> trip.callsList.firstOrNull { it.seq == sq }?.quay?.stationName }
+                    offeredRide = trip to p.match
                     offer =
                         RideOffer(
                             key = key,

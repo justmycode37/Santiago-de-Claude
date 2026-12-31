@@ -64,6 +64,7 @@ import app.omniroute.santiago.explore.ExploreScreen
 import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
+import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.journeys.rememberFormedRides
 import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.shownArr
@@ -416,6 +417,8 @@ internal fun Santiago(
             dismissButton = { TextButton({ model.offeredAddon = null }) { Text(tr("Cancel")) } },
         )
     }
+    model.viaQuestion?.let { ViaQuestionDialog(it.via, it.answer, model::dismissViaQuestion) }
+    if (model.editingVias && model.askedVias.isNotEmpty()) ViaStopsSheet(model) { model.editingVias = false }
     val controls = remember { MapControls() }
     // Pin mode and the line explorer take the bar away, but neither has to change [panel].
     val pinning = model.pinTarget != null
@@ -1574,7 +1577,13 @@ private fun MapWorkspace(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ActionIcon(Icons.Rounded.Close, "Cancel") { model.back() }
                         Text(
-                            tr(if (model.pinTarget == true) "Choose a starting point" else "Choose a destination"),
+                            tr(
+                                when {
+                                    model.pinRole == VIA_ROLE -> "Tap the map to set the via stop"
+                                    model.pinTarget == true -> "Choose a starting point"
+                                    else -> "Choose a destination"
+                                },
+                            ),
                             modifier = Modifier.padding(end = 16.dp),
                         )
                     }

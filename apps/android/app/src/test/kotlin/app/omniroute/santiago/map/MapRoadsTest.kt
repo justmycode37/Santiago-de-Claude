@@ -58,8 +58,8 @@ class MapRoadsTest {
 
     private fun JSONArray.places() = List(length()) { i -> getJSONArray(i).let { it.getDouble(0) to it.getDouble(1) } }
 
-    private fun roads(file: ByteArray?) =
-        MapRoads(work::add) { address, isLocal ->
+    private fun roads(file: ByteArray?, loads: Boolean = true, isDear: Boolean = false) =
+        MapRoads(work::add, loads, { isDear }) { address, isLocal ->
             asked += address to isLocal
             file
         }
@@ -87,11 +87,22 @@ class MapRoadsTest {
             .build()
     }
 
-    private fun Fleet.see(nowMs: Long, isPublic: Boolean = true): List<JSONObject> {
+    private fun Fleet.see(nowMs: Long, isPublic: Boolean = true, tilted: Boolean = false): List<JSONObject> {
         val (lat, lon) = sent[2]
         val bounds =
             BBox.newBuilder().setSouthWest(coord(lat - 1e-4, lon - 1e-4)).setNorthEast(coord(lat + 1e-4, lon + 1e-4))
-        step(FleetView(bounds.build(), 17.0, nowMs, 30.0, 2f, edgeMarginM = 2_000.0, isPublic = isPublic))
+        step(
+            FleetView(
+                bounds.build(),
+                17.0,
+                nowMs,
+                30.0,
+                2f,
+                edgeMarginM = 2_000.0,
+                tilted = tilted,
+                isPublic = isPublic,
+            ),
+        )
         return VehiclePicture(this).rows
     }
 
@@ -118,7 +129,7 @@ class MapRoadsTest {
         val fleet = Fleet(roads(tile)).told(listOf(bus("a")), 30)
         assertEquals("it is not shown where it will not stay", 0, fleet.see(1_000L).size)
         work()
-        assertTrue("$asked", asked.any { "/14/8530/5766" in it.first } && asked.none { it.second })
+        assertTrue("$asked", asked.any { "/14/8530/5766" in it.first } && asked.all { it.second })
         fleet.see(1_100L)
         work()
         val placed = fleet.see(1_200L).single()
@@ -126,20 +137,62 @@ class MapRoadsTest {
     }
 
     @Test
-    fun withoutTheFilesItGoesAsItWasSent() {
+    fun withoutTheFilesItGoesAsItWasSentAndNothingLooksForThemForEver() {
         val fleet = Fleet(roads(null)).told(listOf(bus("b")), 30)
-        fleet.see(1_000L)
-        work()
-        fleet.see(1_100L)
-        work()
-        val placed = fleet.see(1_200L).single()
-        assertTrue("${placed.off(sent)}", placed.off(sent) < 1.0)
+        var shownAt = 0L
+        for (at in 1_000L..60_000L step 250) {
+            val placed = fleet.see(at).singleOrNull()
+            work()
+            if (placed == null) assertEquals("it does not go again", 0L, shownAt)
+            else {
+                if (shownAt == 0L) shownAt = at
+                assertTrue("${placed.off(sent)}", placed.off(sent) < 1.0)
+            }
+        }
+        assertTrue("$shownAt", shownAt in 1_500L..3_500L)
+        assertEquals("$asked", 4, asked.size)
+    }
+
+    /** The 3D view has another ground: what is loaded for the buses there. */
+    private fun loaded(isPublic: Boolean = true, isDear: Boolean = false): List<String> {
+        asked.clear()
+        RoadsWire.forget()
+        val fleet = Fleet(roads(tile, loads = false, isDear)).told(listOf(bus("c")), 30)
+        for (at in 1_000L..30_000L step 500) {
+            fleet.see(at, isPublic, tilted = true)
+            work()
+        }
+        assertTrue("it is looked for in any case", asked.isNotEmpty())
+        return asked.filterNot { it.second }.map { it.first }
+    }
+
+    @Test
+    fun the3DViewLoadsTheTileOfABusInViewOnce() {
+        assertEquals(
+            listOf("https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8530/5766.pbf"),
+            loaded(),
+        )
     }
 
     @Test
     fun aViewThatTellsWhereSomebodyIsLoadsNothing() {
-        Fleet(roads(null)).told(listOf(bus("c")), 30).see(1_000L, isPublic = false)
-        work()
-        assertTrue("$asked", asked.isNotEmpty() && asked.all { it.second })
+        assertEquals(emptyList<String>(), loaded(isPublic = false))
+    }
+
+    @Test
+    fun offlineOrWithDataSaverNothingIsLoaded() {
+        assertEquals(emptyList<String>(), loaded(isDear = true))
+    }
+
+    @Test
+    fun withoutABusInViewNothingIsLoaded() {
+        val roads = roads(tile, loads = false)
+        val fleet = Fleet(roads).told(listOf(bus("d")), 30)
+        val far = BBox.newBuilder().setSouthWest(coord(46.0, 7.0)).setNorthEast(coord(46.01, 7.01)).build()
+        for (at in 1_000L..5_000L step 500) {
+            fleet.step(FleetView(far, 17.0, at, 30.0, 2f, tilted = true, isPublic = true))
+            work()
+        }
+        assertEquals(emptyList<Pair<String, Boolean>>(), asked)
     }
 }
