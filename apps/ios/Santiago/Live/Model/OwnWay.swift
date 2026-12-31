@@ -38,7 +38,8 @@ nonisolated extension OwnWire {
             }
             let isOwn = !zip(own, line.cum).contains { abs($0 - $1) > 1e-6 }
             return Survey(after: b?.after, before: b?.before, cum: isOwn ? nil : line.cum,
-                          lead: b.map { Polyline.encode($0.end.line.points) }, limits: p.survey?.known, passes: p.side?.passes ?? false,
+                          lead: b.map { Polyline.encode($0.end.line.points) },
+                          limits: p.survey?.known?.map { Int($0) }, passes: p.side?.passes ?? false,
                           points: Polyline.encode(line.points),
                           rope: line.loop.map { [$0.from, $0.to, $0.middle, $0.length] }, side: side,
                           tail: b.map { Polyline.encode($0.start.line.points) })
