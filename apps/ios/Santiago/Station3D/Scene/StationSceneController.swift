@@ -74,7 +74,7 @@ final class StationSceneController {
     var bodies: [SCNMaterial] = [], holograms: [SCNMaterial] = [], zones: [SCNMaterial] = []
     var cutaway = StationCutaway(), cutY = StationCutaway.never * 10
     var skins: [VehicleMesh.Skin: CGImage] = [:]
-    var trains: [StationVehicle] = [], ambient: [StationVehicle] = [], given = Set<StationTrain.Role>()
+    var trains: [StationVehicle] = [], ambient: [StationVehicle] = []
     let you = SCNNode(), accuracyDisc = SCNNode(), youArrow = SCNNode(), walker = SCNNode()
     lazy var car = StationLiftCar(look: look)
 
@@ -102,6 +102,8 @@ final class StationSceneController {
 
     // labels
     var fixedLabels: [StationLabel] = [], labels: [StationLabel] = [], labelsStale = true, labelsMoved = true
+    /// The labels for Rust, and the same encoded: they stay while the camera moves.
+    var labelItems: [StationLabels.Item] = [], labelRows: Data?
     var pictures: [StationLabel: LabelPicture] = [:], labelNodes: [StationLabel: LabelNode] = [:]
     var lastTick = 0.0, quiet = false
 
@@ -189,7 +191,7 @@ final class StationSceneController {
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
         install(b)
-        ambient = StationVehicle.ambient(plan, given: given, shown: trains)
+        ambient = StationVehicle.ambient(plan, shown: trains)
         drawTraffic()
         drawWay()
         fixedLabels = StationLabels.fixed(plan, platform: platform)

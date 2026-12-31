@@ -25,11 +25,13 @@ nonisolated struct StationRide: Identifiable, Sendable {
     /// The rides of a walk: the one you come from first. Where both use the same track or stop, only the one you take is drawn.
     static func rides(of r: Station3DRequest) -> [StationRide] {
         var out = [r.alight?.with(role: .alight), r.board?.with(role: .board)].compactMap { $0 }.map(StationRide.init)
-        if let a = r.alight, let b = r.board, a.mode == b.mode {
-            let pk = StationRouter.platformKey, sameRef = pk(a.alight.ref) == pk(b.board.ref)
-            let same = a.isTrain ? a.alight.key != nil && a.alight.key == b.board.key && !a.alight.ref
-                .isEmpty && sameRef : a.alight.uic == b.board.uic && sameRef
-            if same { out[0].hidden = true }
+        if let a = r.alight, let b = r.board {
+            func berth(_ t: StationTrain, _ e: StationTrain.End) -> StationWire.Berth {
+                .init(key: e.key, mode: t.mode.rawValue, ref: e.ref, uic: e.uic)
+            }
+            if StationWire.shared(.init(alight: berth(a, a.alight), board: berth(b, b.board))) == true {
+                out[0].hidden = true
+            }
         }
         return out
     }

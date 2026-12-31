@@ -16,7 +16,12 @@ nonisolated enum StationViewer {
     static func request<Output: Decodable>(_ name: String, _ input: some Encodable,
                                            as _: Output.Type) throws -> (Output, SceneBatch)
     {
-        let data = try JSONEncoder().encode([name: input])
+        try request(name, json: JSONEncoder().encode(input), as: Output.self)
+    }
+    private static func request<Output: Decodable>(_ name: String, json: Data,
+                                                   as _: Output.Type) throws -> (Output, SceneBatch)
+    {
+        let data = Data(#"{"\#(name)":"#.utf8) + json + Data("}".utf8)
         var batch = SceneBatch(130)
         batch.append(data)
         guard batch.prepare() else { throw Failure(command: name, reason: "no answer") }
@@ -31,10 +36,17 @@ nonisolated enum StationViewer {
     static func answer<Output: Decodable>(_ name: String, _ input: some Encodable,
                                           as _: Output.Type) -> (Output, SceneBatch)?
     {
-        do { return try request(name, input, as: Output.self) } catch {
+        logged { try request(name, input, as: Output.self) }
+    }
+    private static func logged<T>(_ body: () throws -> T) -> T? {
+        do { return try body() } catch {
             log.error("\(String(describing: error), privacy: .public)")
             return nil
         }
+    }
+    /// A question that is encoded already.
+    static func ask<Output: Decodable>(_ name: String, json: Data) -> Output? {
+        logged { try request(name, json: json, as: Output.self).0 }
     }
     static func ask<Output: Decodable>(_ name: String, _ input: some Encodable) -> Output? {
         answer(name, input, as: Output.self)?.0

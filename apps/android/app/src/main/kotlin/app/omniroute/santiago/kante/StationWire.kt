@@ -15,6 +15,26 @@ internal object StationWire {
             .put("kind", kind.wire)
             .put("text", text)
     }
+    data class Berth(
+        val key: String? = null,
+        val mode: String,
+        val ref: String,
+        val uic: String
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("key", key?.let { it })
+            .put("mode", mode)
+            .put("ref", ref)
+            .put("uic", uic)
+    }
+    data class Change(
+        val alight: Berth,
+        val board: Berth
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("alight", alight.write())
+            .put("board", board.write())
+    }
     data class Evidence(
         val edge: Boolean = false,
         val key: String? = null,
@@ -83,6 +103,22 @@ internal object StationWire {
             .put("layout", layout?.let { it })
             .put("model", model?.let { it })
             .put("solid", solid?.let { it })
+    }
+    data class Ride(
+        val arriving: Boolean,
+        val bearing: Double? = null,
+        val geometry: String,
+        val path: String,
+        val rail: Boolean,
+        val straight: Boolean
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("arriving", arriving)
+            .put("bearing", bearing?.let { it })
+            .put("geometry", geometry)
+            .put("path", path)
+            .put("rail", rail)
+            .put("straight", straight)
     }
     data class Spot(
         val station: Long,
@@ -161,8 +197,10 @@ internal object StationWire {
     }
     fun endpoint(input: Evidence): Endpoint? = Rules.ask(RuleName.STATION, JSONObject().put("endpoint", input.write()))?.let { Endpoint.read(it as JSONObject) }
     fun file(input: Asset): JSONObject? = Rules.ask(RuleName.STATION, JSONObject().put("file", input.write())) as JSONObject?
+    fun heading(input: Ride): Double? = Rules.ask(RuleName.STATION, JSONObject().put("heading", input.write()))?.let { (it as Number).toDouble() }
     fun link(input: Link): Street? = Rules.ask(RuleName.STATION, JSONObject().put("link", input.write()))?.let { Street.read(it as JSONObject) }
     fun open(input: Published): Long? = Rules.ask(RuleName.STATION, JSONObject().put("open", input.write()))?.let { (it as Number).toLong() }
     fun outside(input: Spot): Double? = Rules.ask(RuleName.STATION, JSONObject().put("outside", input.write()))?.let { (it as Number).toDouble() }
+    fun shared(input: Change): Boolean? = Rules.ask(RuleName.STATION, JSONObject().put("shared", input.write()))?.let { it as Boolean }
     fun transfer(input: Transfer): Selected? = Rules.ask(RuleName.STATION, JSONObject().put("transfer", input.write()))?.let { Selected.read(it as JSONObject) }
 }

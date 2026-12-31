@@ -17,6 +17,10 @@ nonisolated struct StationPlan: Sendable {
     let stretch: Double
     let centre: XY
     private(set) var world = StationWorld()
+    /// The way as the viewer takes it.
+    let way: StationViewer.Route
+    /// The open station; nil without its scene.
+    private(set) var station: UInt64?
 
     /// `wayLift`: how far the way floats above its floor in the scene.
     static let stretched = 2.2, slabT = 0.4, wayLift: Float = 0.55
@@ -30,6 +34,7 @@ nonisolated struct StationPlan: Sendable {
         stretch = firstPerson ? 1 : Self.stretched
         levels = solid.levels.sorted { $0.id < $1.id }
         centre = XY((model.bbox.x + model.bbox.z) / 2, (model.bbox.y + model.bbox.w) / 2)
+        way = .init(route, height: model.z)
     }
 
     private struct Request: Encodable {
@@ -48,19 +53,17 @@ nonisolated struct StationPlan: Sendable {
         look: StationLook
     ) throws -> (plan: StationPlan, meshes: [String: MeshData]) {
         var plan = StationPlan(model: model, solid: solid, route: route, firstPerson: firstPerson)
+        let station = try model.drawn(with: solid)
         let request = Request(
-            station: try model.drawn(with: solid), route: plan.way,
+            station: station, route: plan.way,
             focused: !showAll && route.map { !$0.same } ?? false, buildings: buildings && !firstPerson,
             pov: firstPerson,
             centre: plan.centre, stretch: plan.stretch, colors: look.station
         )
         let (world, bytes) = try StationViewer.request("world", request, as: StationWorld.self)
-        plan.world = world
+        (plan.world, plan.station) = (world, station)
         return (plan, StationViewer.meshes(world.groups, bytes))
     }
-
-    /// The way as the viewer takes it.
-    var way: StationViewer.Route { .init(route, height: z) }
 
     // MARK: - Heights and floors
 
@@ -90,16 +93,6 @@ nonisolated struct StationPlan: Sendable {
     /// And back.
     func place(_ v: SIMD3<Float>) -> XY {
         XY(Double(v.x) + centre.x, Double(-v.z) + centre.y)
-    }
-
-    /// Which places on a floor a wall hides, at eye height. A closed room's own walls don't hide what is in it.
-    func hidden(from eye: XY, level: Double, _ places: [(at: XY, room: Int?)]) -> [Bool] {
-        struct Sight: Encodable { let from: XY, to: [[Double]], walls: [[Double]] }
-        guard !places.isEmpty, let walls = world.walls.first(where: { $0.level == level })?.lines else {
-            return places.map { _ in false }
-        }
-        let to = places.map { [$0.at.x, $0.at.y, Double($0.room ?? -1)] }
-        return StationViewer.ask("sight", Sight(from: eye, to: to, walls: walls)) ?? places.map { _ in false }
     }
 
     // MARK: - The way

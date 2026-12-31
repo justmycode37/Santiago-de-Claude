@@ -2,6 +2,7 @@
 //! file, supplies catalog hits and current ride observations, and renders
 //! localised instructions. Only opened stations are kept (`ways/library.rs`),
 //! no journey data.
+use crate::formation::berth::{Change, Ride};
 use crate::geo::{dist_km, Place};
 use crate::ways::{get, Load, Record};
 use kante_ways::{file, platform_key};
@@ -20,6 +21,10 @@ pub enum Question {
     Endpoint(Evidence),
     Transfer(Box<Transfer>),
     Link(Link),
+    /// Whether both vehicles of a change stand at the same track or stop.
+    Shared(Change),
+    /// Degrees from north, the way a vehicle leaves its stop or arrives there.
+    Heading(Ride),
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -249,6 +254,8 @@ impl Question {
             Self::Endpoint(e) => crate::json(e.inside()),
             Self::Transfer(t) => crate::json(t.select()),
             Self::Link(l) => crate::json(l.assemble()),
+            Self::Shared(c) => c.shared().into(),
+            Self::Heading(r) => r.heading().into(),
         })
     }
 }
@@ -259,7 +266,8 @@ pub fn schema() -> Value {
     use serde_json::json;
     json!({"intent":schema_for!(Question),"actions":{
         "file":schema_for!(Value),"open":schema_for!(u64),"outside":schema_for!(Option<f64>),
-        "endpoint":schema_for!(Option<Endpoint>),"transfer":schema_for!(Option<Selected>),"link":schema_for!(Street)
+        "endpoint":schema_for!(Option<Endpoint>),"transfer":schema_for!(Option<Selected>),"link":schema_for!(Street),
+        "shared":schema_for!(bool),"heading":schema_for!(Option<f64>)
     }})
 }
 

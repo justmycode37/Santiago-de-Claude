@@ -653,8 +653,7 @@ internal fun TransferLadder(
                 uncheckedStairs ||
                 walkWarnings.isNotEmpty() ||
                 change.walks.any { it.walk.stepsCount > 0 || it.walk.distanceM > 0 } ||
-                actions.onStationWalk != null ||
-                actions.onStationWalkBoarding != null
+                actions.onStationWalk != null
         if (hasExtras) {
             LadderRow(
                 time = "",

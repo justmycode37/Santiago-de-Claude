@@ -175,6 +175,9 @@ private fun sceneLabels(rows: JSONArray): List<SceneLabel> =
             -l.getDouble("y"),
             Station3D.normZero(l.getDouble("level")),
             l.optInt("room", -1),
+            l.getInt("priority"),
+            l.getDouble("near"),
+            l.optBoolean("aside"),
         )
     }
 

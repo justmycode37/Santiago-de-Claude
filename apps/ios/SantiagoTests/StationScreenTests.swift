@@ -124,11 +124,11 @@ final class StationScreenTests: XCTestCase {
         // along the underpass at −5, its ceiling (the platforms) at 0; then up a lift
         let cut = StationCutaway(along: [V3(0, -4, 0), V3(40, -4, 0), V3(40, 1, 0)], ceilings: [0, 6], way: 1)
         XCTAssertEqual(cut.pieces.count, 2)
-        XCTAssertTrue(cut.takes(V3(20, 0.5, 10))); XCTAssertFalse(cut.takes(V3(20, -4.9, 0)), "its own floor stays")
-        XCTAssertFalse(cut.takes(V3(20, 6, 20)), "beside the strip"); XCTAssertEqual(
-            cut.pieces[1].r,
-            StationCutaway.shaftRadius
-        )
+        XCTAssertEqual(cut.pieces[1].r, StationCutaway.shaftRadius)
+        // what the labels are told of it: the strip in plan, its radius, and the height above which it is open
+        let strip = cut.rows[0]
+        XCTAssertEqual(strip[0 ..< 5], [0, 0, 40, 0, StationCutaway.radius])
+        XCTAssertGreaterThan(strip[5], -4.9, "its own floor stays"); XCTAssertLessThan(strip[5], 0.5)
         let map = cut.map(), i = Int((20 - map.origin.x) / map.metres), j = Int((0 - map.origin.y) / map.metres),
             t = map.texels[j * map.width + i]
         XCTAssertEqual(t.x, cut.pieces[0].y); XCTAssertLessThan(t.y, -10)
@@ -146,29 +146,30 @@ final class StationScreenTests: XCTestCase {
 
     // MARK: - Labels
 
-    func testLabelsMakeRoomForWhatMatters() {
-        func l(_ p: Int) -> StationLabel {
-            StationLabel(style: .place, text: "x", at: .zero, priority: p, z: 0)
+    /// How many there are and which come first is Rust's (viewer/labels.rs); here: that it is asked with all it needs.
+    func testLabelsMakeRoomForWhatMatters() throws {
+        func l(_ style: StationLabel.Style, _ x: Float, _ priority: Int = 0) -> StationLabel {
+            StationLabel(style: style, text: "x", at: SIMD3(x, 0, 0), z: 0, priority: priority)
         }
-        let seen = StationLabels.Seen(x: 100, y: 100, width: 60, height: 20)
-        let out = StationLabels.place([l(50), l(99), l(100), l(20), l(70)], most: 3, least: 41) { i in i == 4 ? .init(
-            x: 300,
-            y: 100,
-            width: 60,
-            height: 20
-        ) : seen }
-        XCTAssertNil(out[0], "over another"); XCTAssertNil(out[3], "not important enough"); XCTAssertNotNil(out[4])
-        XCTAssertEqual(out[2]?.y, 100)
-        XCTAssertLessThan(out[1]!.y + 3, 100 - 20 - 3 + 0.001, "what is said now moves up over the other")
-        XCTAssertEqual(
-            StationLabels.place([l(60), l(61), l(62)], most: 2, least: 0) { .init(
-                x: Float($0) * 200,
-                y: 0,
-                width: 50,
-                height: 20
-            ) }.count,
-            2
-        )
+        // (from above, 1 m is 10 points)
+        var view = StationLabels.View(matrix: [0.02, 0, 0, 0, 0, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 0, 1],
+                                      size: SIMD2(1000, 1000))
+        view.route = true
+        func ask(_ labels: [StationLabel], size: SIMD2<Float>?) throws -> StationLabels.Answer {
+            let items = labels.map { StationLabels.Item($0, stretch: 1, size: size) }
+            return try StationLabels.place(JSONEncoder().encode(items), in: view)
+        }
+        let all = [l(.place, 0, 50), l(.next, 0), l(.start, 0), l(.shop, 0, 20), l(.platform(chosen: true), 20, 45),
+                   l(.end, -49)]
+        XCTAssertEqual(try ask(all, size: nil).measure, [0, 1, 2, 4, 5], "a shop does not matter enough")
+        let placed = try ask(all, size: SIMD2(60, 20)).placed
+        XCTAssertEqual(placed.map(\.index), [2, 5, 1, 4], "nothing over another")
+        XCTAssertEqual(placed.map(\.rank), [100, 100, 99, 95])
+        XCTAssertEqual(placed[0].y, 500)
+        XCTAssertEqual(placed[1].aside, 28, accuracy: 0.01, "it moves in from the edge")
+        XCTAssertEqual(placed[2].down, -26.5, accuracy: 0.01, "what is said now moves up over the other")
+        view.rider = SIMD3(0, 0, 20)
+        XCTAssertEqual(try ask([l(.next, 0)], size: SIMD2(60, 20)).placed.first?.y, 700, "it goes with who rides")
     }
 
     func testTheNextChangeOfFloorIsAnnounced() throws {

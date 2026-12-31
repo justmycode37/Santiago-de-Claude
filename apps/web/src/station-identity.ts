@@ -35,6 +35,10 @@ export const platformGroups = (keys: string[]) =>
 export const platformChanged = (was?: string | null, now?: string | null) =>
   read(Identity.changed, [was ?? '', now ?? '']) ?? false;
 
+/** What the signs call a level of a station, or a place on the stairs between two. */
+export const floorNumber = (levels: { id: number; number?: number }[], id: number) =>
+  read(Identity.floorNumbers, { floors: levels.map(({ id, number = id }) => ({ id, number })), at: [id] })?.[0] ?? id;
+
 export const uicOf = (...ids: (string | null | undefined)[]) =>
   read(
     Identity.uic,
