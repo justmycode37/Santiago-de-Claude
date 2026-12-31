@@ -1,9 +1,8 @@
 /// <reference types="geojson" />
-import type * as Three from 'three';
+
+export {};
 
 declare global {
-  export import THREE = Three;
-
   function clearInterval(id: number | null | undefined): void;
   function clearTimeout(id: number | null | undefined): void;
 

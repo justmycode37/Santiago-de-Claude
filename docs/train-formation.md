@@ -110,7 +110,7 @@ at a platform, so it cannot be the nearest coach of your class.
 
 A coach chosen after you started the steps, first person or the play-through (the formation arrives late) does not
 throw you back to the start: the way is aimed anew and you stay at the step nearest where you were
-(`reaim` in `apps/web/src/station3d-solid.ts`).
+(`stays` of `station.way`; `reaim` in `apps/web/src/station-scene.ts`).
 
 ## Who may get on
 
@@ -230,13 +230,10 @@ querying that service, so it can no longer show that estimate.
 | `apps/web/src/train-layout.ts`, `CoachPlan.swift`, `RidePlan.kt` | gather the trains, their formations and stations, and ask for the plan |
 | `apps/web/src/station-route.ts` | `{ stop: { at } }`: the router's endpoint at a point of a platform (a coach door) |
 | `apps/web/src/train-layout.ts` | lays the coaches along the platform's track of the station model; a tram or bus at its stop |
-| `apps/web/src/station3d-solid.ts` | draws the hologram, the boarding zone and the labels (`setTrain`) |
+| `apps/web/src/station-scene.ts` | tells the engine which trains stand there (`setTrain`); [`viewer`](../engine/rust/crates/map/src/viewer.rs) in the engine draws the hologram, the boarding zone and the labels |
 | `apps/web/src/station-view.ts` | the card, your class, aims the walk at the sector |
 | `apps/web/src/app/sheet-content.ts` | `s3Plan()` hands the vehicles of the rides before and after the walk to the view, with both ends of each ride |
 | `tools/cli-checks.mts formation-parity` | the engine against transport.opendata.ch's `/v1/formation`, train by train (historical comparison above) |
 | `apps/web/tests/test_page_formation.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `apps/web/tests/test_page_formation.mts` as `liveapi.rs` reads them; real station models) |
 | `shared/fixtures/coach-plans.json` | rides with the coach and door of each train, which the tests of all three apps read |
 
-`station3d-solid.html?key=bern&from=entrance:Bahnhofplatz%20(main%20hall)&to=stop:8507000:7&train=demo` shows a
-made-up IC 2000 at Bern platform 7 (`&train=sectors&sectors=A-C`: the timetable's sectors alone; `&step=last`: the
-last step, close up).

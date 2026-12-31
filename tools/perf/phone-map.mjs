@@ -54,7 +54,7 @@ const KINDS = [
   [/\/(styles|tiles)\//, 'style'],
   [/stations3d/, 'station models'],
   [/\/map-places\/|\/ski\/|\/mtb\//, 'add-ons'],
-  [/\/three-|station-view|station3d-solid/, '3D view'],
+  [/station-view/, '3D view'],
   [/platforms/, 'platforms'],
 ];
 const kindOf = (u) => (/\/fonts\//.test(u) ? 'fonts' : (KINDS.find(([re]) => re.test(u))?.[1] ?? 'app'));

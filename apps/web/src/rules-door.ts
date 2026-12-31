@@ -37,7 +37,6 @@ export async function openRules(url: string | URL): Promise<Rules> {
 // The same WASM memory as JSON questions. Copy once before the next ask or
 // memory growth can invalidate the result. No numbers are formatted as text.
 let sceneDoor: Door | undefined;
-class InvalidScene extends Error {}
 /** A question that is no text, as these parts one after the other, and the bytes of its answer. */
 function packed(door: Door, parts: ArrayBufferView[]) {
   const size = parts.reduce((n, a) => n + a.byteLength, 0),
@@ -58,26 +57,7 @@ function heading(name: number[], ...numbers: number[]) {
   numbers.forEach((n, i) => head.setUint32(4 + 4 * i, n, true));
   return head;
 }
-function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBuffer {
-  if (!sceneDoor) throw new Error('Scene rules have not loaded');
-  const said = packed(sceneDoor, [heading([0, 83, 67, 49], operation), ...parts]);
-  if (!said.byteLength) throw new InvalidScene('Invalid scene batch');
-  return said;
-}
 /** A file of the map's tiles as it came, for the roads (vehicle_map/roads.rs). Whether it can be read and is still wanted. */
 export function roadFile([x, y]: readonly number[], file: Uint8Array): boolean {
   return !!sceneDoor && new Uint8Array(packed(sceneDoor, [heading([0, 82, 68, 49], x, y), file]))[0] === 1;
-}
-
-/** A scene whose answer is a packet: JSON, and from byte `from` of `data` on packed numbers. What a question lacks is thrown.
- *  @param question JSON, or numbers as the batch takes them */
-export function scenePacket<T>(operation: number, question: object | ArrayBufferView[]) {
-  const data = sceneBatch(
-      operation,
-      Array.isArray(question) ? question : [new TextEncoder().encode(JSON.stringify(question))],
-    ),
-    n = new DataView(data).getUint32(0, true),
-    result = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n))) as T & { wrong?: string };
-  if (result?.wrong !== undefined) throw new Error(`the rules draw nothing: ${result.wrong}`);
-  return { result: result as T, data, from: 4 + Math.ceil(n / 4) * 4 };
 }

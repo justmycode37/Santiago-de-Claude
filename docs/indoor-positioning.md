@@ -5,10 +5,9 @@ The 3D station view (`station-view.ts`, see [station3d-solid.md](station3d-solid
 follow it there: it is 20–50 m off indoors, gone underground, and knows no floor. This part works out **which floor
 you are on and where**, from everything the phone has, and hands that to the view.
 
-What the view shows of it: the station view writes the floor and its probability in its header and on the floor
-buttons when its renderer reports a position (`SolidView.user`). The renderer, `station3d-solid.ts`, does not take a
-position yet (it has no `setUser`), so for now the estimate runs but is not drawn. The first viewer (`station3d.js`),
-which drew it as a dot, was removed in November 2026, and with it its development page `indoorloc-dev.html`.
+What the view shows of it: the engine draws the place as a puck with its accuracy (`station.you`,
+[map-engine.md](map-engine.md#one-station-by-itself)) and says whether one is on the way; the station view writes the floor
+and its probability in its header and on the floor buttons (`StationScene.user`).
 
 | File | What |
 | --- | --- |
