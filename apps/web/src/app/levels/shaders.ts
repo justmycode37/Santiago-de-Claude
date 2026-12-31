@@ -1,36 +1,8 @@
 // How the levels of a station are drawn, after the iPhone's LevelShader.swift: one even tone a face, as all of the drawn world, the light from where it comes for the houses.
 import { BAYER, CUT_EDGE } from './cut.ts';
 import { REACH } from './field.ts';
-import { STEP, TONES } from './mesh.ts';
+import { STEP, TONES } from './tones.ts';
 
-/** `TONES`' order: light, dark. */
-const COLOURS: Record<(typeof TONES)[number], [number, number]> = {
-  floor: [0xffffff, 0x55585a],
-  platform: [0xfbfbfb, 0x505355],
-  side: [0xc9ccce, 0x303234],
-  wall: [0xe3e5e7, 0x494c4e],
-  top: [0xb3b7ba, 0x7a7e80],
-  room: [0xcfd0d1, 0x3c3f41],
-  roof: [0xdcddde, 0x45484a],
-  step: [0xf6f7f7, 0x5e6163],
-  riser: [0xc1c3c4, 0x383b3d],
-  belt: [0xb0b3b4, 0x2a2d2f],
-  arrow: [0xffffff, 0xb9bdbf],
-  rail: [0x8d9295, 0x8c9093],
-  track: [0xbabcbc, 0x1d1e1e],
-  line: [0xffffff, 0xb4b6b8],
-  post: [0x9a9ea1, 0x8a8d90],
-  pane: [0xd5dde1, 0x8a9ba3],
-  pillar: [0xbcc0c3, 0x65686a],
-  rim: [0xdadcdd, 0x2c2e2f],
-  soil: [0xc8c9ca, 0x1c1d1e],
-  earth: [0xd0d1d2, 0x2a2c2d],
-  lip: [0xfafafa, 0x56595b],
-};
-export const toneColours = (dark: boolean) =>
-  new Float32Array(
-    TONES.flatMap((t) => ((c) => [(c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255])(COLOURS[t][+dark])),
-  );
 const T = TONES.map((t, n) => `const int ${t.toUpperCase()} = ${n};`).join(' ');
 
 const HEAD = `#version 300 es

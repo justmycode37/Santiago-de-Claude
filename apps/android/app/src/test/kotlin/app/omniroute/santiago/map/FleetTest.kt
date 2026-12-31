@@ -364,6 +364,8 @@ class FleetTest {
             val make = Fleet().told(listOf(polybahn), 100).at(1_000L, 100.0).of("p").getJSONObject("make")
             return make.optJSONArray("looks")?.optJSONObject(0)
         }
+        // (another test's map may have looked for them already)
+        VehicleBodies.forgetForTests()
         assertNull(look())
         try {
             VehicleBodies.learn { File(root, "data/vehicles3d/" + it.removePrefix("vehicles/")).inputStream() }

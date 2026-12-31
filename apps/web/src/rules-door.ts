@@ -56,3 +56,15 @@ export function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBu
   if (!length) throw new InvalidScene('Invalid scene batch');
   return door.memory.buffer.slice(from, from + length);
 }
+
+const encoder = new TextEncoder(),
+  decoder = new TextDecoder();
+/** A scene whose answer is a packet: JSON, and from byte `from` of `data` on packed numbers. What a question lacks is thrown.
+ *  @param question JSON, or numbers as the batch takes them */
+export function scenePacket<T>(operation: number, question: object | ArrayBufferView[]) {
+  const data = sceneBatch(operation, Array.isArray(question) ? question : [encoder.encode(JSON.stringify(question))]),
+    n = new DataView(data).getUint32(0, true),
+    result = JSON.parse(decoder.decode(new Uint8Array(data, 4, n))) as T & { wrong?: string };
+  if (result?.wrong !== undefined) throw new Error(`the rules draw nothing: ${result.wrong}`);
+  return { result: result as T, data, from: 4 + Math.ceil(n / 4) * 4 };
+}
