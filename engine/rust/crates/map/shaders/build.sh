@@ -61,6 +61,10 @@ wgsl bridges \
   -entry bridgeVertex -stage vertex -entry bridgeFragment -stage fragment -entry bridgeDistance -stage fragment \
   -entry photoFragment -stage fragment -entry photoDistance -stage fragment \
   -entry laidFragment -stage fragment -entry veilFragment -stage fragment
+wgsl viewer \
+  -entry viewerVertex -stage vertex -entry viewerFragment -stage fragment -entry viewerDistance -stage fragment \
+  -entry paneFragment -stage fragment -entry trainFragment -stage fragment \
+  -entry lineVertex -stage vertex -entry lineFragment -stage fragment
 for file in "$out"/*.wgsl; do
   name="$(basename "$file")"
   if [ "${1:-}" != --check ]; then

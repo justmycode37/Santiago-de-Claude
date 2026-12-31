@@ -72,6 +72,8 @@ pub enum What {
     Cableways,
     /// The land and the streets at the start of a walk (src/hill.rs).
     Hill,
+    /// A station by itself (src/viewer.rs).
+    Viewer,
     /// Where the country's bridges are, and the floors of its tunnels (src/ways.rs).
     Ways,
     /// What is dug into the ground of a square (src/dug.rs).
@@ -81,11 +83,11 @@ pub enum What {
 }
 impl What {
     /// By their numbers, by which a browser's workers are told of them.
-    const ALL: [Self; 15] = {
+    const ALL: [Self; 16] = {
         use What::*;
         [
-            Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Ways,
-            Dug, Bridges,
+            Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Viewer,
+            Ways, Dug, Bridges,
         ]
     };
     /// It is for a layer or an overlay, and the same in every style.
@@ -201,6 +203,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Dug => file.and_then(crate::dug::read),
         What::Bridges => file.and_then(crate::bridges::read),
         What::Hill => crate::hill::read(style, files),
+        What::Viewer => crate::viewer::read(files),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }

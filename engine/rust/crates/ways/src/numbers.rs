@@ -14,6 +14,20 @@ pub fn numbering() -> Value {
     })
 }
 
+/// A floor of a station as its file has it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Level {
+    pub id: f64,
+    #[serde(default)]
+    pub name: String,
+    pub number: Option<f64>,
+}
+/// - `levels`: the lowest first
+pub fn level_number(levels: &[Level], at: f64) -> f64 {
+    let floors: Vec<_> = levels.iter().map(|l| (l.id, l.number.unwrap_or(l.id))).collect();
+    floor_number(&floors, at)
+}
+
 /// The number on the signs for a level, or for a place on the stairs between
 /// two. `floors` are the surveyed levels with their numbers, the lowest first.
 pub fn floor_number(floors: &[(f64, f64)], at: f64) -> f64 {

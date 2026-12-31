@@ -297,7 +297,7 @@ fn moved_along(p: Point, by: f64, along: Point, tracks: &[&Line], slabs: &[&Slab
 // What a level is called
 
 /// "1", "−1", "0".
-pub(super) fn signed(level: f64) -> String {
+pub fn signed(level: f64) -> String {
     let r = (level * 10.).round() / 10.;
     format!("{}{}", if r < 0. { "−" } else { "" }, r.abs())
 }

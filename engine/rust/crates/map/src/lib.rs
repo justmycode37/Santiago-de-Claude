@@ -37,6 +37,7 @@ pub mod transit;
 mod trees;
 mod tunnels;
 pub mod vehicles;
+mod viewer;
 mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
