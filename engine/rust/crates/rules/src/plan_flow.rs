@@ -28,7 +28,6 @@ enum Phase {
 struct State {
     id: u32,
     phase: Phase,
-    public_trip: bool,
     earlier: bool,
     later: bool,
 }
@@ -50,7 +49,6 @@ enum Event {
     Success,
     Failure,
     Cancel,
-    Revoke,
     Refresh,
 }
 
@@ -64,14 +62,12 @@ pub struct Question {
     event: Event,
     #[serde(default)]
     retry: bool,
-    /// An explicit restart can discard the list while retaining a retry's file restrictions.
+    /// An explicit restart can discard the list.
     #[serde(default)]
     reset_list: bool,
     results: Option<Box<Results>>,
-    /// Only a matching outstanding operation can settle or revoke a grant.
+    /// Only a matching outstanding operation can settle.
     id: Option<u32>,
-    #[serde(default)]
-    allowed: bool,
     #[serde(default)]
     earlier: bool,
     #[serde(default)]
@@ -94,7 +90,6 @@ enum Effect {
     Retain,
     Fail,
     Clear,
-    Restrict,
     RefreshLocal,
     Current,
     Coverage,
@@ -106,7 +101,6 @@ enum Effect {
 struct Reply {
     state: State,
     accepted: bool,
-    remote: bool,
     effect: Effect,
     cancel: Option<u32>,
     rows: Option<Reconciled>,
@@ -134,7 +128,6 @@ impl Question {
                 return Some(Reply {
                     state: s,
                     accepted: false,
-                    remote: false,
                     effect: Effect::Ignore,
                     cancel: None,
                     rows: None,
@@ -152,7 +145,6 @@ impl Question {
                 return Some(Reply {
                     state: s,
                     accepted: true,
-                    remote: false,
                     effect: Effect::Coverage,
                     cancel: None,
                     rows: None,
@@ -169,19 +161,6 @@ impl Question {
             rows = Some(reconciled);
         }
         let accepted = self.reduce(&mut s);
-        let remote = accepted
-            && s.public_trip
-            && self.allowed
-            && matches!(
-                self.event,
-                Event::Begin
-                    | Event::Start
-                    | Event::Restore
-                    | Event::Retry
-                    | Event::Earlier
-                    | Event::Later
-                    | Event::Refresh
-            );
         let effect = match self.event {
             _ if !accepted => Effect::Ignore,
             Event::Begin | Event::Start | Event::Retry | Event::Earlier | Event::Later => Effect::PlanLocal,
@@ -189,13 +168,12 @@ impl Question {
             Event::Failure if s.phase == Phase::Ready => Effect::Retain,
             Event::Failure => Effect::Fail,
             Event::Cancel => Effect::Clear,
-            Event::Revoke => Effect::Restrict,
             Event::Refresh => Effect::RefreshLocal,
             _ => Effect::Current,
         };
         let cancel = (accepted && before.pending() && s.id != before.id).then_some(before.id);
         let release = cancel.is_some() || matches!(effect, Effect::Publish | Effect::Fail | Effect::Retain);
-        Some(Reply { state: if accepted { s } else { before }, accepted, remote, effect, cancel, rows, release })
+        Some(Reply { state: if accepted { s } else { before }, accepted, effect, cancel, rows, release })
     }
 
     fn reduce(&self, s: &mut State) -> bool {
@@ -212,8 +190,6 @@ impl Question {
                 let Some(id) = s.id.checked_add(1) else { return false };
                 *s = State { id, ..State::default() };
                 if !matches!(self.event, Event::Cancel) {
-                    // A retry without a previous grant can only start locally.
-                    s.public_trip = self.allowed && !(matches!(self.event, Event::Begin) && self.retry);
                     s.phase = Planning;
                     if matches!(self.event, Event::Restore) {
                         s.phase = Ready;
@@ -237,7 +213,6 @@ impl Question {
                 };
                 let Some(id) = s.id.checked_add(1) else { return false };
                 s.id = id;
-                s.public_trip &= self.allowed;
             }
             Event::Success | Event::Failure => {
                 if self.id != Some(s.id) || !s.pending() {
@@ -255,13 +230,6 @@ impl Question {
                     s.phase = if s.phase == Planning { Failed } else { Ready };
                 }
             }
-            Event::Revoke => {
-                if self.id != Some(s.id) || s.phase == Idle {
-                    return false;
-                }
-                s.public_trip = false;
-            }
-            // A temporary selection (onboard, joined or privately restored) can only narrow a grant.
             Event::Refresh => return matches!(s.phase, Ready | Earlier | Later),
         }
         true
@@ -566,13 +534,12 @@ mod tests {
     struct Trace(Value);
 
     impl Trace {
-        fn step(&mut self, mut q: Value, accepted: bool, remote: bool) -> u32 {
+        fn step(&mut self, mut q: Value, accepted: bool) -> u32 {
             q["state"] = self.0.clone();
             let response = crate::answer(&json!({"plan-flow":q}).to_string());
             let answer: Value = serde_json::from_str(&response).unwrap();
             let out = &answer["is"];
             assert_eq!(out["accepted"], accepted, "{q} -> {response}");
-            assert_eq!(out["remote"], remote, "{q} -> {response}");
             if !accepted && !self.0.is_null() {
                 assert_eq!(self.0, out["state"]);
             }
@@ -582,66 +549,48 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_and_new_trip_discard_late_success_failure_and_revocation() {
+    fn cancellation_and_new_trip_discard_late_success_and_failure() {
         let mut t = Trace(Value::Null);
-        let first = t.step(json!({"event":"start","allowed":true}), true, true);
-        t.step(json!({"event":"cancel"}), true, false);
-        t.step(json!({"event":"retry","allowed":true}), false, false);
-        t.step(json!({"event":"success","id":first}), false, false);
-        let next = t.step(json!({"event":"start","allowed":true}), true, true);
-        for event in ["failure", "success", "revoke"] {
-            t.step(json!({"event":event,"id":first}), false, false);
+        let first = t.step(json!({"event":"start"}), true);
+        t.step(json!({"event":"cancel"}), true);
+        t.step(json!({"event":"retry"}), false);
+        t.step(json!({"event":"success","id":first}), false);
+        let next = t.step(json!({"event":"start"}), true);
+        for event in ["failure", "success"] {
+            t.step(json!({"event":event,"id":first}), false);
         }
-        t.step(json!({"event":"success","id":next}), true, false);
-        t.step(json!({"event":"success","id":next}), false, false);
-        t.step(json!({"event":"refresh","allowed":false}), true, false);
-        t.step(json!({"event":"refresh","allowed":true}), true, true);
+        t.step(json!({"event":"success","id":next}), true);
+        t.step(json!({"event":"success","id":next}), false);
+        t.step(json!({"event":"refresh"}), true);
+        t.step(json!({"event":"refresh"}), true);
     }
 
     #[test]
-    fn page_failure_keeps_both_cursors_but_cannot_restore_permission() {
+    fn page_failure_keeps_both_cursors() {
         let mut t = Trace(Value::Null);
-        t.step(json!({"event":"restore","allowed":true,"earlier":true,"later":true}), true, true);
-        let page = t.step(json!({"event":"earlier"}), true, false);
-        t.step(json!({"event":"later","allowed":true}), false, false);
-        t.step(json!({"event":"failure","id":page}), true, false);
-        let next = t.step(json!({"event":"earlier","allowed":true}), true, false);
-        t.step(json!({"event":"success","id":next}), true, false);
-        t.step(json!({"event":"earlier","allowed":true}), false, false);
-        let later = t.step(json!({"event":"later","allowed":true}), true, false);
-        let retry = t.step(json!({"event":"retry","allowed":true}), true, false);
-        t.step(json!({"event":"success","id":later}), false, false);
-        t.step(json!({"event":"failure","id":retry}), true, false);
-        t.step(json!({"event":"refresh","allowed":true}), true, false);
-        t.step(json!({"event":"later","allowed":true}), true, false);
+        t.step(json!({"event":"restore","earlier":true,"later":true}), true);
+        let page = t.step(json!({"event":"earlier"}), true);
+        t.step(json!({"event":"later"}), false);
+        t.step(json!({"event":"failure","id":page}), true);
+        let next = t.step(json!({"event":"earlier"}), true);
+        t.step(json!({"event":"success","id":next}), true);
+        t.step(json!({"event":"earlier"}), false);
+        let later = t.step(json!({"event":"later"}), true);
+        let retry = t.step(json!({"event":"retry"}), true);
+        t.step(json!({"event":"success","id":later}), false);
+        t.step(json!({"event":"failure","id":retry}), true);
+        t.step(json!({"event":"refresh"}), true);
+        t.step(json!({"event":"later"}), true);
     }
 
     #[test]
-    fn denied_via_or_saved_query_stays_local_after_retry_and_selection_change() {
-        for initial in [false, true] {
-            let mut t = Trace(Value::Null);
-            let id = t.step(json!({"event":"start","allowed":initial}), true, initial);
-            if initial {
-                t.step(json!({"event":"revoke","id":id}), true, false);
-            }
-            t.step(json!({"event":"failure","id":id}), true, false);
-            t.step(json!({"event":"refresh","allowed":true}), false, false);
-            let retry = t.step(json!({"event":"retry","allowed":true}), true, false);
-            t.step(json!({"event":"success","id":retry,"later":true}), true, false);
-            t.step(json!({"event":"refresh","allowed":true}), true, false);
-            t.step(json!({"event":"later","allowed":true}), true, false);
-            t.step(json!({"event":"start","allowed":true}), true, true);
-        }
-    }
-
-    #[test]
-    fn absent_capability_or_ticket_never_authorizes_dispatch() {
+    fn without_a_ticket_or_a_list_nothing_is_dispatched() {
         let mut t = Trace(Value::Null);
-        t.step(json!({"event":"start"}), true, false);
-        t.step(json!({"event":"success"}), false, false);
-        t.step(json!({"event":"later","allowed":true}), false, false);
+        t.step(json!({"event":"start"}), true);
+        t.step(json!({"event":"success"}), false);
+        t.step(json!({"event":"later"}), false);
         t.0["id"] = json!(u32::MAX);
-        t.step(json!({"event":"start","allowed":true}), false, false);
+        t.step(json!({"event":"start"}), false);
     }
 
     fn rows(q: Value) -> Value {
@@ -652,18 +601,18 @@ mod tests {
     }
 
     #[test]
-    fn a_late_page_cannot_settle_a_retry_or_reopen_a_private_trip() {
+    fn a_late_page_cannot_settle_a_retry() {
         let mut t = Trace(Value::Null);
-        let id = t.step(json!({"event":"begin","retry":true,"allowed":true}), true, false);
-        t.step(json!({"event":"success","id":id,"later":true}), true, false);
-        let page = t.step(json!({"event":"later","allowed":true}), true, false);
-        t.step(json!({"event":"current","id":page}), true, false);
-        let retry = t.step(json!({"event":"begin","retry":true,"allowed":true}), true, false);
-        t.step(json!({"event":"current","id":page}), false, false);
-        t.step(json!({"event":"success","id":page}), false, false);
-        t.step(json!({"event":"failure","id":retry}), true, false);
-        t.step(json!({"event":"current","id":retry}), false, false);
-        t.step(json!({"event":"later","allowed":true}), true, false);
+        let id = t.step(json!({"event":"begin","retry":true}), true);
+        t.step(json!({"event":"success","id":id,"later":true}), true);
+        let page = t.step(json!({"event":"later"}), true);
+        t.step(json!({"event":"current","id":page}), true);
+        let retry = t.step(json!({"event":"begin","retry":true}), true);
+        t.step(json!({"event":"current","id":page}), false);
+        t.step(json!({"event":"success","id":page}), false);
+        t.step(json!({"event":"failure","id":retry}), true);
+        t.step(json!({"event":"current","id":retry}), false);
+        t.step(json!({"event":"later"}), true);
     }
 
     #[test]
@@ -789,34 +738,31 @@ mod planner_tests {
     }
 
     #[test]
-    fn private_via_keeps_the_boarding_position_and_link_never_needs_coordinates() {
+    fn a_trip_starts_at_the_position_and_ends_at_the_station() {
         let mut trip = json!({
-            "from":{"id":"st:A","positioned":true,"public":true},
-            "to":{"id":"st:B","positioned":true,"public":true},
-            "via":[{"id":"st:V","positioned":true,"stayS":-5}],
-            "arriveBy":true
+            "from":{"id":"st:A","positioned":true}, "to":{"id":"st:B","positioned":true},
+            "via":[{"id":"st:V","positioned":true,"stayS":-5}], "arriveBy":true
         });
-        let private = decide(json!({"prepare":trip}));
-        assert!(private["from"]["id"].is_null());
-        assert_eq!(private["from"]["positioned"], true);
-        assert_eq!(private["to"]["id"], "st:B");
-        assert_eq!(private["via"][0]["stayS"], 0);
-        assert_eq!(private["arriveBy"], false);
-        trip["linked"] = json!(true);
+        let placed = decide(json!({"prepare":trip}));
+        assert!(placed["from"]["id"].is_null());
+        assert_eq!(placed["from"]["positioned"], true);
+        assert_eq!((&placed["to"]["id"], &placed["via"][0]["id"]), (&json!("st:B"), &json!("st:V")));
+        assert_eq!(placed["via"][0]["stayS"], 0);
+        assert_eq!(placed["arriveBy"], false);
+        // A link can name a station without saying where it is: the trip starts at its point on the map.
+        trip["from"]["positioned"] = json!(false);
         trip["time"] = json!(42);
         let link = decide(json!({"prepare":trip}));
+        assert_eq!(link["from"], json!({"id":"st:A","positioned":false,"exact":true,"stayS":0}));
         assert_eq!(link["arriveBy"], true);
-        assert_eq!(link["from"]["id"], "st:A");
-        assert_eq!(link["from"]["exact"], true);
-        for point in [&link["from"], &link["to"], &link["via"][0]] {
-            assert_eq!(point["positioned"], false);
-        }
+        // Only a station's id is an end of its own.
         trip["to"]["id"] = json!("address:home");
-        assert_eq!(decide(json!({"prepare":trip}))["from"]["positioned"], true);
-        trip["from"]["positioned"] = json!(false);
-        assert!(decide(json!({"prepare":trip})).is_null());
-        trip["linked"] = json!(false);
         assert!(decide(json!({"prepare":trip}))["to"]["id"].is_null());
+        for place in ["from", "to"] {
+            let mut nowhere = trip.clone();
+            nowhere[place] = json!({"id":"address:home"});
+            assert!(decide(json!({"prepare":nowhere})).is_null());
+        }
     }
 
     #[test]
@@ -849,7 +795,7 @@ mod planner_tests {
 
     #[test]
     fn settle_claims_the_page_direction_and_coverage_never_owns_a_second_ticket() {
-        let start = run(json!({"event":"begin","allowed":true}));
+        let start = run(json!({"event":"begin"}));
         assert_eq!(start["effect"], "planLocal");
         assert_eq!(start["release"], false);
         let first = run(json!({"event":"complete","state":start["state"],"id":1,"results":{
@@ -872,10 +818,9 @@ mod planner_tests {
         let done = run(finish.clone());
         assert_eq!(done["rows"]["cursors"], json!({"earlier":null,"later":"b"}));
         assert_eq!(done["state"]["earlier"], false);
-        let retry = run(json!({"event":"begin","state":deferred["state"],"allowed":true,"retry":true}));
+        let retry = run(json!({"event":"begin","state":deferred["state"],"retry":true}));
         assert_eq!(retry["cancel"], 2);
         assert_eq!(retry["release"], true);
-        assert_eq!(retry["remote"], false);
         finish["state"] = retry["state"].clone();
         let ignored = run(finish);
         assert_eq!(ignored["effect"], "ignore");
@@ -890,8 +835,8 @@ mod planner_tests {
     }
 
     #[test]
-    fn restore_requires_a_real_selection_and_a_fresh_grant() {
-        let mut snapshot = json!({"list":["a"],"index":-1,"walk":"foot","recorded":true,"allowed":true});
+    fn restore_requires_a_real_selection() {
+        let mut snapshot = json!({"list":["a"],"index":-1,"walk":"foot"});
         let mut record = json!({"list":[{"id":"a","dep":1,"rides":"service"}],
             "walk":{"id":"foot","dep":1},"selected":{"id":"changed","dep":3,"rides":"service"}});
         assert_eq!(decide(json!({"record":record})), 0);
@@ -899,12 +844,11 @@ mod planner_tests {
         assert_eq!(decide(json!({"record":record})), -1);
         record["selected"] = json!({"id":"unrelated","dep":1});
         assert!(decide(json!({"record":record})).is_null());
-        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"foot","allowed":true}));
+        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"foot"}));
         snapshot["index"] = json!(1);
-        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":null,"allowed":false}));
+        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":null}));
         snapshot["index"] = json!(0);
-        snapshot["allowed"] = json!(false);
-        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"a","allowed":false}));
+        assert_eq!(decide(json!({"restore":snapshot})), json!({"selected":"a"}));
         assert!(decide(json!({"open":{"linked":true,"best":"a"}}))["selected"].is_null());
         assert_eq!(decide(json!({"open":{"restoring":true,"best":"a"}}))["selected"], "a");
     }
@@ -923,7 +867,11 @@ mod planner_tests {
         assert_eq!(decide(json!({"replan":{"old":true,"visible":true}})), "refresh");
         assert_eq!(decide(json!({"replan":{"old":true,"visible":true,"paged":true}})), "keep");
         for (at, seq) in [(39, Value::Null), (40, json!(3))] {
-            assert_eq!(decide(json!({"prepare":{"onboard":true,"nextSeq":3,"nextAt":at,"now":100}}))["nextSeq"], seq);
+            assert_eq!(
+                decide(json!({"prepare":{"onboard":true,"to":{"positioned":true},"nextSeq":3,"nextAt":at,"now":100}}))
+                    ["nextSeq"],
+                seq
+            );
         }
     }
     #[test]
@@ -985,10 +933,9 @@ mod planner_tests {
     }
 
     #[test]
-    fn explicit_restart_drops_old_pages_but_never_widens_a_retry_grant() {
-        let old = run(json!({"event":"restore","allowed":false,"later":true}));
-        let next = run(json!({"event":"begin","state":old["state"],"retry":true,"resetList":true,"allowed":true}));
-        assert_eq!(next["remote"], false);
+    fn explicit_restart_drops_old_pages() {
+        let old = run(json!({"event":"restore","later":true}));
+        let next = run(json!({"event":"begin","state":old["state"],"retry":true,"resetList":true}));
         assert_eq!(next["state"]["later"], false);
         let empty = run(json!({"event":"complete","state":next["state"],"id":2,"results":{}}));
         assert_eq!(empty["effect"], "fail");

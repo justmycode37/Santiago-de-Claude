@@ -100,7 +100,7 @@ internal fun SkiDayScreen(
         ) content@{
             if (editing || draft.from == null) {
                 DayStart(nearby) {
-                    c.skiDay = draft.startAtStation(it, c.privateArea)
+                    c.skiDay = draft.startAt(it)
                     editing = false
                 }
                 return@content
@@ -146,7 +146,6 @@ internal fun SkiDayScreen(
             }
             HorizontalDivider(color = palette.hair)
             when {
-                c.privateArea -> Unit
                 draft.day != skiNow().toLocalDate() -> Text(tr("Which lifts will be open is not known yet"))
                 !c.liftStatusOn && !draft.checkLifts -> {
                     TextButton(onClick = { c.skiDay = draft.copy(checkLifts = true) }) {
@@ -278,9 +277,9 @@ private fun HomeRow(host: SkiDayHost, day: LocalDate, choice: DayChoice) {
     val context = LocalContext.current.applicationContext
     var retry by remember { mutableIntStateOf(0) }
     val trip = choice.trip
-    var home by remember(trip.journey, trip.request, trip.publicTrip, retry) { mutableStateOf<SkiHome?>(null) }
-    var failed by remember(trip.journey, trip.request, trip.publicTrip, retry) { mutableStateOf(false) }
-    LaunchedEffect(trip.journey, trip.request, trip.publicTrip, retry) {
+    var home by remember(trip.journey, trip.request, retry) { mutableStateOf<SkiHome?>(null) }
+    var failed by remember(trip.journey, trip.request, retry) { mutableStateOf(false) }
+    LaunchedEffect(trip.journey, trip.request, retry) {
         try {
             home = withContext(Dispatchers.Default) { skiHome(context, host, day, choice) }
         } catch (_: IOException) {

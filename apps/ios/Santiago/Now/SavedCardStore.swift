@@ -173,7 +173,7 @@ final class SavedCardStore {
     ) async throws -> Update {
         var q = timeline.wholeQuestion
         do {
-            let answer = try await engine.cachedRefresh([q.journey])
+            let answer = try await engine.refresh([q.journey])
             guard answer.realtime, answer.said.count == 1, answer.said[0].leave > 0,
                   answer.said[0].rides.count == timeline.rides.count
             else {
@@ -192,12 +192,13 @@ final class SavedCardStore {
             // A first partial answer and a renewed timetable both have no whole-journey timestamp.
             guard !renewed(bookmark, timeline) else { return .missing }
             let saved = bookmark.j
-            // The timetable may have renumbered a train. With the position this can only go to CachedPlan.
+            // The timetable may have renumbered a train.
             try Task.checkCancellation()
             var request = JourneyPlanning.request(
                 from: saved.from.coordinate, to: saved.to.coordinate, toKanteID: saved.to.kanteID,
                 at: saved.query.date, arriveBy: saved.arriveBy, options: options, via: saved.via
             )
+            // (from the stop itself, without a way to it)
             request.from = saved.from.ref
             request.choose = JourneyPlanning.choose(lessOutside: false, wanted: saved.rides)
             let answer: Kante_V1_PlanResponse

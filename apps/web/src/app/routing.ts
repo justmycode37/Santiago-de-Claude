@@ -47,7 +47,6 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-actions.ts';
-import { hasWorkedOut } from '../said.ts';
 
 export interface RoutedWalk {
   /** Out of the station's own model. */
@@ -109,7 +108,6 @@ export async function routeWalk(
   ends?: [WalkEnd, WalkEnd],
   limitS?: number | null,
   time?: number,
-  transfer = false,
 ): Promise<RoutedWalk> {
   const [from, to] = ends || [{}, {}],
     place = (p: LngLat, e: WalkEnd) => ({
@@ -125,15 +123,7 @@ export async function routeWalk(
     ...(time != null && { time }),
   };
   try {
-    const platforms =
-      transfer &&
-      !!journey.options?.request?.publicTrip &&
-      !hasWorkedOut(journey.conn) &&
-      !!from.quay &&
-      !!to.quay &&
-      !from.gps &&
-      !to.gps;
-    const r = KanteJourney.routed(await KANTE.walk(req, platforms));
+    const r = KanteJourney.routed(await KANTE.walk(req));
     if (r) return r;
   } catch {
     /* straight fallback */
@@ -143,14 +133,7 @@ export async function routeWalk(
 const walkLines = (st: FootStep, lines: LngLat[][], limit?: number | null, time?: number) =>
   Promise.all(
     lines.map((l, k) =>
-      routeWalk(
-        l[0],
-        k === lines.length - 1 ? walkGoal(st, l.at(-1)!) : l.at(-1)!,
-        st.ends?.[k],
-        limit,
-        time,
-        st.type === 'change' && !st.walked,
-      ),
+      routeWalk(l[0], k === lines.length - 1 ? walkGoal(st, l.at(-1)!) : l.at(-1)!, st.ends?.[k], limit, time),
     ),
   );
 export function stationWalk(
@@ -160,7 +143,6 @@ export function stationWalk(
 ): Promise<StationWalkParts | null> {
   const key = JSON.stringify([
     plan.key,
-    !!journey.options?.request?.publicTrip,
     plan.from,
     plan.to,
     s3Prefs(st),
@@ -190,15 +172,13 @@ async function routeStationWalk(
   const options = journey.options,
     lines = st.lines.map((l) => l.slice()),
     ends = st.ends || [],
-    model = options?.request?.publicTrip
-      ? await Station3D.loadData(plan.key).catch(() => null)
-      : window.STATION3D?.[plan.key];
+    model = await Station3D.loadData(plan.key).catch(() => null);
   if (model) await painted();
   if (model)
     await new Promise((done) =>
       document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0)),
     );
-  // A late model must never route the old transfer under a new journey's permissions.
+  // A late model must never route the old transfer under a new journey.
   if (journey.options !== options) return null;
   let route = null;
   if (model)
@@ -301,7 +281,7 @@ async function layWalk(
   try {
     const model = window.STATION3D?.[plan.key];
     if (!model) return null;
-    if (!window.STATION3D_SOLID?.[plan.key] && (!journey.options?.request?.publicTrip || sparesData())) return null;
+    if (!window.STATION3D_SOLID?.[plan.key] && sparesData()) return null;
     const solid = await Station3D.loadSolid(plan.key);
     await stationRouter()!.shape(model, solid, plan.from, plan.to, prefs);
     const route = st.lines === lines && stationRouter()!.route(model, plan.from, plan.to, prefs);

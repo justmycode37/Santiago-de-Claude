@@ -234,20 +234,15 @@ class LocalEngineTest {
     }
 
     @Test
-    fun privateLookupsUseFilesFromAnEarlierSessionAndReportMissesWithoutDownloads() = runBlocking {
+    fun filesOfAnEarlierSessionAreNotLoadedAgain() = runBlocking {
         val w = world()
         w.wants = listOf("ground/1")
         assertEquals("Plan ground/1 live", w.opened().said("Plan"))
         w.loaded.clear()
-        w.got.clear()
 
         val restarted = w.opened()
-        assertEquals("CachedPlan ground/1 live", restarted.said("CachedPlan", alone = true))
-        w.wants = listOf("ground/2", "live/now")
-        assertEquals("none", restarted.said("CachedReverse", alone = true))
-        assertEquals(listOf("ground/1 200 file", "ground/2 0 ", "live/now 0 "), w.got.sorted())
+        assertEquals("Plan ground/1 live", restarted.said("Plan", alone = true))
         assertTrue(w.loaded.isEmpty())
-
         w.wants = listOf("ground/2")
         assertEquals("Plan ground/1,ground/2 live", restarted.said("Plan"))
         assertEquals(listOf("client/$RELEASE/ground/2.bin"), w.loaded.toList())
@@ -255,9 +250,9 @@ class LocalEngineTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun privatePlanWaitsForTheOpeningAndThenAMinute() = runTest {
+    fun aPlanWaitsForTheOpeningAndThenAMinute() = runTest {
         val w = world()
-        w.replies = mapOf("CachedPlan" to Answer.Done(NONE, false))
+        w.replies = mapOf("Plan" to Answer.Done(NONE, false))
         val engine =
             LocalEngine(
                 LocalEngine.Parts(
@@ -277,31 +272,24 @@ class LocalEngineTest {
         val via = Via.getDefaultInstance()
         val several = direct.toBuilder().addVia(via).addVia(via).build()
         w.queueMs = 14_000
-        client.cachedPlan(direct)
+        client.plan(direct)
         assertEquals(34_000L, testScheduler.currentTime)
         w.queueMs = 29_000
-        client.cachedPlan(several)
+        client.plan(several)
         assertEquals(63_000L, testScheduler.currentTime)
 
         w.queueMs = 70_000
-        assertEquals(14, refusal { client.cachedPlan(direct) }.code)
+        assertEquals(14, refusal { client.plan(direct) }.code)
         assertEquals(123_000L, testScheduler.currentTime)
-        assertEquals(14, refusal { client.cachedPlan(several) }.code)
+        assertEquals(14, refusal { client.plan(several) }.code)
         assertEquals(183_000L, testScheduler.currentTime)
         assertTrue(w.loaded.isEmpty())
 
         w.queueMs = 0
-        w.replies = mapOf("CachedPlan" to Answer.Later)
-        val later = refusal { client.cachedPlan(direct) }
+        w.replies = mapOf("Plan" to Answer.Later)
+        val later = refusal { client.plan(direct) }
         assertEquals(NOT_READY, later.code)
         assertEquals("The timetable is still loading on this device. Try again in a moment.", later.readable())
-        // Only the footpaths without stairs are missing.
-        for ((answer, said) in
-            listOf(Answer.PathsLater to "are still loading", Answer.PathsHeld to "could not be loaded")) {
-            w.replies = mapOf("CachedPlan" to answer)
-            val e = refusal { client.cachedPlan(direct) }
-            assertTrue(!e.refused && e.readable().startsWith("The paths with few or no stairs $said"))
-        }
     }
 
     @Test
@@ -310,10 +298,9 @@ class LocalEngineTest {
         val e = w.opened()
         // (a file is where its folder should be)
         File(w.own, RELEASE).apply { parentFile!!.mkdirs() }.writeText("")
-        w.says += EngineTask.Paths(LocalEngine.Paths.Loading)
-        w.wants = listOf("footpaths/few")
+        w.wants = listOf("ground/1")
         e.said("Plan")
-        assertEquals(listOf("footpaths/few 507 file"), w.got.toList())
+        assertEquals(listOf("ground/1 507 file"), w.got.toList())
         assertTrue(e.isReady)
     }
 
@@ -487,8 +474,6 @@ class LocalEngineTest {
                 Answer.Refused(5, "no place") to 5,
                 Answer.None to 14,
                 Answer.Later to NOT_READY,
-                Answer.PathsLater to PATHS_NOT_READY,
-                Answer.PathsHeld to NO_PATHS,
                 Answer.Done(byteArrayOf(-1), false) to 15,
             )) {
             w.replies = mapOf("Search" to reply)
@@ -497,12 +482,12 @@ class LocalEngineTest {
         Rules.forTests = { null }
         w.replies = mapOf("Search" to Answer.Done(NONE, false))
         assertEquals(0, client.search(search).resultsCount)
-        assertEquals(List(7) { "Search" }, w.asked.toList())
+        assertEquals(List(5) { "Search" }, w.asked.toList())
         assertEquals(0, calls.get())
     }
 
     @Test
-    fun cancellingAPublicRequestCancelsItsLocalTask() = runBlocking {
+    fun cancellingARequestCancelsItsTask() = runBlocking {
         val w = world()
         val client = KanteClient(local = w.opened())
         w.wants = listOf("stations")
@@ -526,9 +511,9 @@ class LocalEngineTest {
         until { engine.isReady }
         engine.isInFront(false)
         until { !engine.isReady }
-        w.replies = mapOf("CachedRefresh" to Answer.Done(NONE, true))
+        w.replies = mapOf("Refresh" to Answer.Done(NONE, true))
         assertEquals(0, client.refresh(emptyList()).tripsCount)
-        assertEquals(listOf("CachedRefresh"), w.asked.toList())
+        assertEquals(listOf("Refresh"), w.asked.toList())
         assertTrue(w.loaded.isEmpty())
     }
 
@@ -619,11 +604,11 @@ class LocalEngineTest {
         val closed = AtomicInteger()
         w.replies =
             mapOf(
-                "CachedPlan" to
+                "Plan" to
                     Answer.Done(ByteBuffer.allocateDirect(0), isLive = false, onClose = { closed.incrementAndGet() }),
             )
         val client = KanteClient(local = e)
-        client.cachedPlan(PlanRequest.getDefaultInstance())
+        client.plan(PlanRequest.getDefaultInstance())
         assertEquals(1, closed.get())
 
         val droppedClosed = AtomicInteger()
@@ -685,22 +670,22 @@ class LocalEngineTest {
 
         e.hears(w, EngineTask.Log("Not open: too little storage is free"))
         until { e.closedReason.value == ClosedReason.NoStorage }
-        w.replies = mapOf("CachedPlan" to Answer.None)
-        val storageErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
+        w.replies = mapOf("Plan" to Answer.None)
+        val storageErr = refusal { client.plan(PlanRequest.getDefaultInstance()) }
         assertFalse(storageErr.notReady)
         assertEquals(NO_STORAGE, storageErr.readable())
 
         e.hears(w, EngineTask.Log("Not open: the server has files of format 3 (0: none)"))
         until { e.closedReason.value == ClosedReason.UpdateNeeded }
-        val updateErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
+        val updateErr = refusal { client.plan(PlanRequest.getDefaultInstance()) }
         assertEquals(UPDATE_NEEDED, updateErr.readable())
 
         e.hears(w, EngineTask.Is(State.Open))
         until { e.closedReason.value == ClosedReason.None }
         assertNull(LocalEngine.parseClosedReason("Not open: the server has files of format 0 (0: none)"))
 
-        w.replies = mapOf("CachedPlan" to Answer.Later)
-        val waitErr = refusal { client.cachedPlan(PlanRequest.getDefaultInstance()) }
+        w.replies = mapOf("Plan" to Answer.Later)
+        val waitErr = refusal { client.plan(PlanRequest.getDefaultInstance()) }
         assertTrue(waitErr.notReady)
         assertEquals(TIMETABLE_LATER, waitErr.readable())
     }
@@ -733,8 +718,8 @@ class LocalEngineTest {
         e.again(atOnce = true)
         until { w.agains.get() == 1 }
         assertEquals(ClosedReason.LowMemory, e.closedReason.value)
-        w.replies = mapOf("CachedPlan" to Answer.None)
-        assertEquals(NO_MEMORY, refusal { KanteClient(local = e).cachedPlan(NO_PLAN) }.readable())
+        w.replies = mapOf("Plan" to Answer.None)
+        assertEquals(NO_MEMORY, refusal { KanteClient(local = e).plan(NO_PLAN) }.readable())
 
         var t = 0L
         val room = RoomAgain { t }
@@ -757,7 +742,7 @@ class LocalEngineTest {
         e.leaveAlone()
         until { e.closedReason.value == ClosedReason.LeftAlone }
         e.again(atOnce = true)
-        val said = refusal { KanteClient(local = e).cachedPlan(NO_PLAN) }
+        val said = refusal { KanteClient(local = e).plan(NO_PLAN) }
         assertFalse(said.notReady)
         assertEquals(LEFT_ALONE, said.readable())
         e.isInFront(true)
@@ -777,9 +762,9 @@ class LocalEngineTest {
         w.savesData = true
         e.hears(w, unloaded)
         until { e.closedReason.value == ClosedReason.DataSaver }
-        w.replies = mapOf("CachedPlan" to Answer.Later)
+        w.replies = mapOf("Plan" to Answer.Later)
         val client = KanteClient(local = e)
-        val said = refusal { e.whenReady({ error("it waits") }) { client.cachedPlan(NO_PLAN) } }
+        val said = refusal { e.whenReady({ error("it waits") }) { client.plan(NO_PLAN) } }
         assertEquals(SAVES_DATA, said.readable())
         // It is off again: that is worth another try.
         w.savesData = false
@@ -814,10 +799,10 @@ class LocalEngineTest {
         assertEquals(2, wait(answersAt = 2, NOT_READY))
         assertEquals(20_000L, testScheduler.currentTime)
         assertEquals(1, waits)
-        // Open, and the footpaths are on their way: now and then, for a minute.
+        // Open, and the timetable is on its way: now and then, for a minute.
         asked = 0
         val from = testScheduler.currentTime
-        assertEquals(PATHS_NOT_READY, refusal { wait(answersAt = 1_000, PATHS_NOT_READY) }.code)
+        assertEquals(NOT_READY, refusal { wait(answersAt = 1_000, NOT_READY) }.code)
         assertEquals(LocalEngine.READY_MS, testScheduler.currentTime - from)
         assertEquals(24, asked)
         // Closed for good, as far as anybody knows: a minute too.
@@ -851,8 +836,6 @@ class LocalEngineTest {
                 is Answer.Refused -> "refused ${answer.code} ${answer.said}"
                 Answer.None -> "none"
                 Answer.Later -> "later"
-                Answer.PathsLater -> "paths later"
-                Answer.PathsHeld -> "no paths"
             }
     }
 }

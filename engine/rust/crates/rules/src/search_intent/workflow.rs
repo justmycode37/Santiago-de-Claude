@@ -104,7 +104,6 @@ pub struct Selection {
 #[serde(rename_all = "camelCase")]
 pub struct Places {
     text: String,
-    public_map: bool,
     radius_km: f64,
     area: bool,
     named: Option<usize>,
@@ -398,8 +397,7 @@ impl Places {
         };
         let mut request = Value::Null;
         if let Some(c) = cat {
-            // A user's private origin may rank rows but must never choose a geographic download.
-            if self.public_map && self.named.is_none_or(|n| n < 6 && !self.area && self.radius_km < 25.) {
+            if self.named.is_none_or(|n| n < 6 && !self.area && self.radius_km < 25.) {
                 let radius = if self.named.is_some() { (self.radius_km * 4.).max(5.) } else { self.radius_km };
                 request = json!({"q":"","tags":c.tags,"named":40,"limit":40,
                                  "radius":(!self.area).then_some((radius.clamp(0.,25.)*1000.).round() as u32)});
@@ -751,23 +749,22 @@ mod tests {
     }
 
     #[test]
-    fn requests_do_not_disclose_a_private_center_or_widen_an_area() {
-        let places = |text: &str, public, area, named: Option<usize>| {
+    fn a_category_is_asked_for_within_its_area() {
+        let places = |text: &str, area, named: Option<usize>| {
             ask(json!({"places":{
-            "text":text,"publicMap":public,"radiusKm":1.5,"area":area,"named":named}}))
+            "text":text,"radiusKm":1.5,"area":area,"named":named}}))
         };
-        let private = places("pharmacy open now", false, false, None);
-        assert!(private["request"].is_null());
-        assert_eq!(private["label"], "Pharmacies");
-        assert_eq!(private["displayLimit"], 24);
-        assert_eq!(places("apotheke", true, true, None)["displayLimit"], 35);
-        assert_eq!(private["open"], true);
-        assert_eq!(places("Kramgasse", false, true, None)["request"], json!({"q":"Kramgasse","limit":30}));
-        assert_eq!(places("apotheke", true, false, None)["request"]["radius"], 1500);
-        assert_eq!(places("apotheke", true, false, Some(5))["request"]["radius"], 6000);
-        assert!(places("apotheke", true, false, Some(6))["request"].is_null());
-        assert!(places("apotheke", true, true, Some(0))["request"].is_null());
-        assert!(places("apotheke", true, true, None)["request"]["radius"].is_null());
+        let open = places("pharmacy open now", false, None);
+        assert_eq!(open["label"], "Pharmacies");
+        assert_eq!(open["displayLimit"], 24);
+        assert_eq!(places("apotheke", true, None)["displayLimit"], 35);
+        assert_eq!(open["open"], true);
+        assert_eq!(places("Kramgasse", true, None)["request"], json!({"q":"Kramgasse","limit":30}));
+        assert_eq!(places("apotheke", false, None)["request"]["radius"], 1500);
+        assert_eq!(places("apotheke", false, Some(5))["request"]["radius"], 6000);
+        assert!(places("apotheke", false, Some(6))["request"].is_null());
+        assert!(places("apotheke", true, Some(0))["request"].is_null());
+        assert!(places("apotheke", true, None)["request"]["radius"].is_null());
         let origin = ask(json!({"origin":{"center":[7.,46.],"view":[6.,45.,8.,47.],
             "start":[7.1,46.1],"gps":[7.2,46.2],"destination":true}}));
         assert_eq!(origin["point"], json!([7.1, 46.1]));

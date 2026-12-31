@@ -106,12 +106,12 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 
 | Host | When | What goes there |
 |---|---|---|
-| our own, the address in `shared/server.json` | startup, live updates, train details, public data downloads | service metadata, operator, train number and date for a public plan’s formation, timetable and live data files, search index and map file names that may identify a prefix or area ([engine.md](engine.md)) |
+| our own, the address in `shared/server.json` | startup, live updates, train details, public data downloads | service metadata, operator, train number and date for a train’s formation, timetable and live data files, search index and map file names that may identify a prefix or area ([engine.md](engine.md)) |
 | justmycode37.github.io | always | which files: the whole set of the map's places ([addons.md](addons.md)), station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
 | vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
 | 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |
 | api3.geo.admin.ch | Hiking | hike search, map view and a hike’s path for its height profile |
-| transport.opendata.ch | ticket price for a journey in the current public plan | first and last station, day, time, then the matching connection |
+| transport.opendata.ch | ticket price for a journey that is opened | first and last station, day, time, then the matching connection |
 | commons.wikimedia.org, upload.wikimedia.org, thumb.wikimedia.org, a place's own website | a place's photo; the camera's; Explore's that are not in the app, as they are shown (not in Low Data Mode) | which picture; Explore's tell what is suggested near you, and the app's name and version |
 | liftradar.eu | Lift busyness on; or "Check which lifts are open" tapped in Ski day, for that area | which ski areas |
 | a lift company's website | its piste map is opened | which picture |

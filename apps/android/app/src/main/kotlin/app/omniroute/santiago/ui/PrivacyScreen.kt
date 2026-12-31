@@ -214,7 +214,7 @@ internal fun PrivacyScreen(model: Planner, modifier: Modifier = Modifier) {
                         SettingsRowDivider()
                         PrivacyParagraph(
                             tr(
-                                "For some public lookups, the app downloads additional files for an area. The server can infer the area from the files requested. Personal requests use only data already on your device.",
+                                "The app downloads more files for the area of a search, a trip or the map. The server can infer the area from the files requested.",
                             ),
                         )
                         SettingsRowDivider()

@@ -3,8 +3,6 @@ import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
-import { publicMap } from '../../app/search-map.ts';
-import { publicPoint } from '../../public-points.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
 import { mapSpace } from '../../app/map-space.ts';
 import { overDraped } from '../../app/terrain.ts';
@@ -526,10 +524,6 @@ export function activate(ctx: ExtensionContext): void {
     if (!isOpen() || shownCard) return;
     const text = search.value.trim();
     drawMine();
-    if (!text && !publicMap()) {
-      listAsk.drop();
-      return drawFound('On the map', [], 'Search hiking routes');
-    }
     if (!text && map.getZoom() < 9) {
       listAsk.drop();
       return drawFound('On the map', [], 'Zoom in to see the hiking routes here, or search for one.');
@@ -561,7 +555,6 @@ export function activate(ctx: ExtensionContext): void {
     search.blur();
   });
   const onMove = () => {
-    if (isOpen() && !shownCard) showNetwork(publicMap());
     if (!loading && !search.value.trim() && !document.body.classList.contains('places-open')) loadRoutes();
   };
   ctx.listen(importBtn, 'click', () => file.click());
@@ -849,11 +842,10 @@ export function activate(ctx: ExtensionContext): void {
     const hk = shownCard;
     if (!hk) return;
     closeAll(true);
-    const start: LngLat = [hk.points[0][0], hk.points[0][1]];
     if (
       !showDestinationJourney({
         title: isGpx(hk.id) ? 'Start of hike' : `Start of ${hk.name}`,
-        lngLat: isGpx(hk.id) ? start : publicPoint(start),
+        lngLat: [hk.points[0][0], hk.points[0][1]],
       })
     )
       openHikes();
@@ -867,7 +859,7 @@ export function activate(ctx: ExtensionContext): void {
     listHeader();
     body.replaceChildren(listView);
     drawMine();
-    showNetwork(publicMap());
+    showNetwork(true);
     drawTrail(null);
     loadRoutes();
   }
@@ -1018,7 +1010,6 @@ export function activate(ctx: ExtensionContext): void {
   });
   ensureLayers();
   mapOn(ctx, map, [
-    ['movestart', () => netShown && showNetwork(false)],
     ['moveend', onMove],
     ['styledata', ensureLayers],
   ]);

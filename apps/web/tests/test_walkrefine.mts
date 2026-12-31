@@ -132,7 +132,7 @@ type FakeModel = {
   laid?: XYL[];
 };
 type AppPage = {
-  asked: { body: WalkReq; d: Deferred<FakeEngineWalk>; publicWalk: boolean }[];
+  asked: { body: WalkReq; d: Deferred<FakeEngineWalk> }[];
   station: Deferred<FakeModel>[];
   solids: { key: string; d: Deferred<object> }[];
   plan: { key: string } | null;
@@ -260,8 +260,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         plan: async () => chosen(page.planned),
         liveTrip: async (id: string) => page.trips[id] || null,
         refresh: (journeys: Held[]) => (page.held.push(journeys), page.refresh()),
-        walk: (body: WalkReq, publicWalk = false) =>
-          pushD<FakeEngineWalk>((d) => page.asked.push({ body, d, publicWalk })).then((w) => pbWalk(w)),
+        walk: (body: WalkReq) => pushD<FakeEngineWalk>((d) => page.asked.push({ body, d })).then((w) => pbWalk(w)),
       },
     },
   ],
@@ -281,7 +280,7 @@ const KJ = (await loadMod('../engine-journey.ts')).KanteJourney;
 const J = { ...KJ, routed: (leg: FakeEngineWalk): FakeRouted | null => KJ.routed(pbWalk(leg)) };
 
 function app(planKey?: string): AppPage {
-  foregroundPlan.restore({}, true);
+  foregroundPlan.restore({});
   page = {
     asked: [],
     solids: [],
@@ -299,7 +298,7 @@ function app(planKey?: string): AppPage {
     routeKey: '',
     conn: null,
     dest: null,
-    options: { request: { publicTrip: true } },
+    options: { request: {} },
   });
   S.tracking.geoVersion = 0;
   R.forgetStationWalks();
@@ -676,7 +675,7 @@ test('4, 7 & 30: KanteJourney.routed() details, requay() cleanup & officialMinS'
   assert(J.routed({ ...w30, officialMinS: 180 })!.dist === null && J.routed(w30)!.dist === 600, 'officialMinS metres');
 });
 
-await testAsync('Station preloads require a public journey both at planning and when the timer fires', async () => {
+await testAsync('Station models of a journey are loaded ahead while it is the one shown', async () => {
   app('bern');
   const { activate } = await loadMod('../extensions/station-3d/index.ts'),
     { Station3D } = await loadMod('../station3d.ts'),
@@ -693,51 +692,41 @@ await testAsync('Station preloads require a public journey both at planning and 
   const event = { req: 1, steps: [chStep([[A, B]])] };
   Station3D.preload = (key: string) => loaded.push(key);
   withGlobals({ setTimeout: (fn: () => void) => timers.push(fn) }, () => {
-    S.journey.options = null;
-    planned(event);
+    planned({ ...event, req: 0 });
     eq(timers.length, 0);
-    S.journey.options = { request: { publicTrip: true } };
     planned(event);
-    S.journey.options = { request: { publicTrip: false } };
+    S.journey.req = 2;
     timers.shift()!();
     eq(loaded, []);
-    S.journey.options = { request: { publicTrip: true } };
+    S.journey.req = 1;
     planned(event);
     timers.shift()!();
     eq(loaded, ['bern']);
   });
 });
 
-await testAsync('Private platform transfers stay local, including a late station fallback', async () => {
-  app();
-  const st = chStep([[A, B]], { ends: [[{ quay: 'q1' }, { quay: 'q2' }]] }),
-    plan = { key: 'bern' };
-  await withGlobals({ window: {} }, async () => {
-    S.journey.options = { request: { publicTrip: false } };
-    const local = R.stationWalk(st, plan);
-    eq([nSt(), nAsk(), page.asked[0]?.publicWalk], [0, 1, false]);
-    await answer(0, 90);
-    await local;
-    S.journey.options = { request: { publicTrip: true } };
-    const remote = R.stationWalk(st, plan);
-    eq(nSt(), 1);
-    await ansS(0, null);
-    eq(page.asked[1].publicWalk, true);
-    await answer(1, 90);
-    await remote;
-  });
-  app();
-  await withGlobals({ window: { STATION3D: { bern: model([A, B]) } } }, async () => {
-    S.journey.options = null;
-    const local = await R.stationWalk(st, plan);
-    eq([nSt(), nAsk(), local.walks[0].walkS], [0, 0, 80]);
-    R.forgetStationWalks();
-    const late = R.stationWalk(st, plan);
-    S.journey.options = { request: { publicTrip: true } };
-    eq(await late, null);
-    eq([nSt(), nAsk()], [0, 0]);
-  });
-});
+await testAsync(
+  'A platform change is walked in the station model, on the street without one, and dropped with its trip',
+  async () => {
+    app();
+    const st = chStep([[A, B]], { ends: [[{ quay: 'q1' }, { quay: 'q2' }]] }),
+      plan = { key: 'bern' };
+    await withGlobals({ window: {} }, async () => {
+      const none = R.stationWalk(st, plan);
+      eq(nSt(), 1, 'its model is asked for');
+      await ansS(0, null);
+      eq(nAsk(), 1);
+      await answer(0, 90);
+      await none;
+      R.forgetStationWalks();
+      const late = R.stationWalk(st, plan);
+      S.journey.options = { request: {} };
+      await ansS(1, [A, B]);
+      eq(await late, null, 'another trip is open by now');
+      eq(nAsk(), 1);
+    });
+  },
+);
 
 await testAsync('Station links use the current ride and retain the engine walk for an unreported barrier', async () => {
   app();
@@ -746,7 +735,7 @@ await testAsync('Station links use the current ride and retain the engine walk f
   const transfer = R.stationWalk(st, plan);
   await ansS(0, [A, P9], false);
   eq(nAsk(), 1);
-  eq([at(body().to), body().to.exact, body().to.quay, page.asked[0].publicWalk], [B, true, undefined, false]);
+  eq([at(body().to), body().to.exact, body().to.quay], [B, true, undefined]);
   await answer(0, 60);
   eq((await transfer).walks.length, 2);
 
@@ -762,10 +751,10 @@ await testAsync('Station links use the current ride and retain the engine walk f
 await testAsync('the way over the floors: what it is fetched for, and what is still open when it comes', async () => {
   const D: LngLat = [7.44, 46.955];
   type Asked = FakeStep & { _askFor?: object; _netFor?: object };
-  const begin = async (options: object, more: object = {}, net?: object) => {
+  const begin = async (more: object = {}, net?: object) => {
     const st = initStep([chStep([[A, B]])], 'bern') as Asked,
       m = Object.assign(model([A, C], false), { laid: [A, D, C].map(([x, y]): XYL => [x, y, 0]) });
-    S.journey.options = { request: options };
+    S.journey.options = { request: {} };
     R.forgetStationWalks();
     Object.defineProperty(navigator, 'connection', { configurable: true, value: net });
     const went = async (street: () => Promise<unknown>) => {
@@ -777,24 +766,23 @@ await testAsync('the way over the floors: what it is fetched for, and what is st
     };
     return { st, went, globals: { window: { STATION3D: { bern: m }, ...more } } };
   };
-  const fetched = async (options: object, more?: object, net?: object) => {
-    const { went, globals } = await begin(options, more, net);
+  const fetched = async (more?: object, net?: object) => {
+    const { went, globals } = await begin(more, net);
     await withGlobals(globals, () => went(() => answer(0, 90)));
     return page.solids.length;
   };
   deepEq(
     [
-      await fetched({ publicTrip: true }),
-      await fetched({ publicTrip: false }),
-      await fetched({ publicTrip: false }, { STATION3D_SOLID: { bern: {} } }),
-      await fetched({ publicTrip: true }, {}, { saveData: true }),
-      await fetched({ publicTrip: true }, {}, { effectiveType: '3g' }),
-      await fetched({ publicTrip: true }, {}, { effectiveType: '4g' }),
+      await fetched(),
+      await fetched({ STATION3D_SOLID: { bern: {} } }, { saveData: true }),
+      await fetched({}, { saveData: true }),
+      await fetched({}, { effectiveType: '3g' }),
+      await fetched({}, { effectiveType: '4g' }),
     ],
-    [1, 0, 1, 0, 0, 1],
+    [1, 1, 0, 0, 1],
   );
   for (const isAnswered of [true, false]) {
-    const { st, went, globals } = await begin({ publicTrip: true });
+    const { st, went, globals } = await begin();
     await withGlobals(globals, async () => {
       await went(() => (isAnswered ? answer(0, 90) : rejA(0)));
       eq(st.lines![0].length, 2);
@@ -805,7 +793,7 @@ await testAsync('the way over the floors: what it is fetched for, and what is st
     eq(st._netFor === st.lines, isAnswered);
     eq(st._askFor === undefined, !isAnswered, 'the street part is asked for again');
   }
-  const { st, went, globals } = await begin({ publicTrip: true });
+  const { st, went, globals } = await begin();
   await withGlobals(globals, async () => {
     await went(() => answer(0, 90));
     R.newWalkRev(st);
@@ -823,10 +811,6 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
   await answer(0, 300);
   await expectAsk(() => live('t1', inT1(30, quayAt('q4', east(C, 50), '4'))), 2);
   assert(same(at(body(1).to), PLACE), 'rerouted to place again');
-  assert(
-    page.asked.every((q) => !q.publicWalk),
-    'door reroutes stay local',
-  );
   app(); // 6
   const e6: [FakeEnd, FakeEnd] = [
     { platform: true, level: -1, ref: '7', quay: 'ch:1:sloid:7000:4:7' },
@@ -858,19 +842,6 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
     'plain & approx',
   );
   assert(w4.r.approx && w4.r.coords[1] === B && w4.r.dist === null && w4.r.walkS === undefined, 'down');
-  const quays: [FakeEnd, FakeEnd] = [{ quay: 'q1' }, { quay: 'q2' }];
-  for (const [transfer, gps, expected] of [
-    [false, false, false],
-    [true, true, false],
-    [true, false, true],
-  ]) {
-    const p = R.routeWalk(A, B, [{ ...quays[0], gps }, quays[1]], null, undefined, transfer);
-    await settle();
-    const q = page.asked.at(-1)!;
-    eq(q.publicWalk, expected);
-    q.d.res(walk([A, B]));
-    await p;
-  }
   const st8 = initStep([chStep([[A, B]], { walkMin: 1, walkS: 45 })]); // 8
   refExpect(st8, { lines: [[A, C]], next: { from: stop('3') } });
   refExpect(null, {}, 1);
@@ -1261,7 +1232,7 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   );
   const c33 = Object.assign(app('zh'), { planned: mkPlan(access(qSt('q1', east(A, 100), '1'))) }),
     S1 = east(A, 100); // 33: list row timed with station model
-  const o33 = await J.plans(A, { lngLat: B }, null, undefined, undefined, true),
+  const o33 = await J.plans(A, { lngLat: B }),
     conn33 = o33!.best;
   Object.assign(S.journey, { conn: null, steps: [], options: o33, dest: { lngLat: B, title: 'Kunsthaus' } });
   const row = R.rowSteps(conn33, 'Kunsthaus');
@@ -1358,7 +1329,7 @@ await testAsync(
 await testAsync('36: a journey opened from its row takes the time of its walk, not the older start', async () => {
   const S1 = east(A, 100);
   Object.assign(app('zh'), { planned: mkPlan(access(qSt('q1', S1, '1'))) });
-  const o = await J.plans(A, { lngLat: B }, null, undefined, undefined, true),
+  const o = await J.plans(A, { lngLat: B }),
     conn = o!.best,
     say = await sayer(),
     later = (min: number) => say(conn, { leave: conn.t0 / 1000 + min * 60 });

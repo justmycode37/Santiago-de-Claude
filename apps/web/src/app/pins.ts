@@ -13,14 +13,20 @@ import {
   moveVia,
   pointOf,
   putVia,
+  setField,
   setPlanOpen,
   setStart,
   showDestinationJourney,
+  showVias,
 } from './trip-ends.ts';
+import { pins } from './search-pins.ts';
 import { platformPopup } from './platforms.ts';
 import { journeyEl } from './journey-map.ts';
 import { setDetent, sheetDetent } from './sheet.ts';
-import { journey, type JourneyVia } from './state.ts';
+import { renderSheet } from './sheet-content.ts';
+import { viasAt } from './journey-steps.ts';
+import { journey, searchState, type JourneyDest, type JourneyVia } from './state.ts';
+import { PlaceSearch } from '../places.ts';
 import { MAX_VIAS, viasOf } from '../shared-journey.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -94,7 +100,32 @@ export function dropPin(f: SearchField, lngLat: LngLat, name?: string, more = fa
   if (f === 'via') putVia(target as JourneyVia, more);
   else if (!(f === 'from' ? setStart(target as SearchResult) : showDestinationJourney(target as SearchResult, true)))
     return false;
-  return true;
+  return (!name && void namePin(target), true);
+}
+function nameVia(via: JourneyVia, title: string) {
+  journey.steps.forEach((st) => st.via === 'to' && viasAt(st).includes(via) && (st.toName = title));
+  via.title = title;
+  const row = journey.via?.next && document.getElementById(`viaName${viasOf(journey.via).indexOf(via)}`);
+  if (row)
+    row.textContent = title; // (its stay's picker may be open)
+  else if (document.activeElement !== inputs.via && pins?.field !== 'via') showVias();
+  if (inJourney()) renderSheet();
+}
+async function namePin(r: Pick<JourneyDest, 'title' | 'lngLat'>) {
+  const hit = await PlaceSearch.reverse(r.lngLat).catch(() => null);
+  const via = viasOf(journey.via).find((v) => v.lngLat === r.lngLat),
+    f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : via ? 'via' : null;
+  if (!hit || !f) return;
+  if (via && f === 'via') return nameVia(via, hit.title);
+  const was = r.title;
+  r.title = hit.title;
+  if (inputs[f].value === was || (document.activeElement !== inputs[f] && pins?.field !== f)) setField(f, r.title);
+  if (f === 'from') journey.from = r.title;
+  else
+    journey.steps.forEach(
+      (st) => (st.final && (st.toName = r.title), st.type === 'arrive' && (st.destTitle = r.title)),
+    );
+  if (inJourney()) renderSheet();
 }
 function pinDropPoint(d: PinDrag): [x: number, y: number] | null {
   const x = d.x,
@@ -283,6 +314,9 @@ export function start() {
   for (let i = 0; i < MAX_VIAS; i++)
     onEndMoved(`via${i}`, (lngLat) => {
       if (!inSwitzerland(lngLat)) showToast('Pins can only be placed in Switzerland.');
-      else moveVia(i, { title: 'Dropped pin', subtitle: '', origin: 'pin', lngLat });
+      else {
+        const pin = { title: 'Dropped pin', subtitle: '', origin: 'pin' as const, lngLat };
+        if (moveVia(i, pin)) void namePin(pin);
+      }
     });
 }

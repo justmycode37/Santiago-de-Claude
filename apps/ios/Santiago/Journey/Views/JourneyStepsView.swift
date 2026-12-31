@@ -58,7 +58,6 @@ struct JourneyStepsView: View {
     }
 
     var body: some View {
-        let allowsFormation = app.journeys.publicAccess(timeline.journey).allowsFormation
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(
             context,
             open: ladders
@@ -104,7 +103,7 @@ struct JourneyStepsView: View {
                     case .ride(let r): RideStep(
                             item: r,
                             vehicle: timeline.vehicle(ofRide: r.ride, now: context.now),
-                            coaches: CoachQuery(timeline, ride: r.ride, allowsFormation: allowsFormation),
+                            coaches: CoachQuery(timeline, ride: r.ride),
                             above: above,
                             below: below,
                             focus: $focus,

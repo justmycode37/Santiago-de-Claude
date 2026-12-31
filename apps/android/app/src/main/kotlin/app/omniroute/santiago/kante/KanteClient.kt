@@ -95,12 +95,10 @@ internal constructor(
 
     suspend fun search(request: SearchRequest): SearchResponse = query("Search", request, SearchResponse.parser())
 
-    suspend fun reverse(request: ReverseRequest): Place =
-        query(if (request.canLoadStationData()) "Reverse" else EnginePolicy.cachedReverse, request, Place.parser())
+    suspend fun reverse(request: ReverseRequest): Place = query("Reverse", request, Place.parser())
 
     /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
-    internal suspend fun plan(approved: PublicPlan): PlanResponse =
-        query("Plan", approved.request, PlanResponse.parser()).held()
+    internal suspend fun plan(request: PlanRequest): PlanResponse = query("Plan", request, PlanResponse.parser()).held()
 
     /** Ask immediately so the engine can wake or decline. Opening has its own limit. */
     private suspend fun LocalEngine.planLocally(method: String, request: ByteArray): LocalEngine.Answer {
@@ -146,7 +144,7 @@ internal constructor(
         if (answer.isLive || answer.isLate) withoutLive = !answer.isLive
     }
 
-    /** All transit queries stay in Rust. Cached methods additionally forbid requesting missing geographic files. */
+    /** All transit queries stay in Rust, which fetches the files a question needs. */
     private suspend fun <T : MessageLite> query(
         method: String,
         request: MessageLite,
@@ -162,9 +160,6 @@ internal constructor(
         val reason = local.closedReason.value
         when (answer) {
             is LocalEngine.Answer.Refused -> throw KanteException(answer.code, answer.said)
-            LocalEngine.Answer.PathsLater ->
-                throw KanteException(PATHS_NOT_READY, "The paths without stairs are still loading.")
-            LocalEngine.Answer.PathsHeld -> throw KanteException(NO_PATHS, "The paths without stairs are missing.")
             LocalEngine.Answer.Later ->
                 throw KanteException(NOT_READY, "The timetable is still loading.", closedReason = reason)
             else -> {}
@@ -184,28 +179,6 @@ internal constructor(
             answer.close()
         }
     }
-
-    internal suspend fun cachedPlan(request: PlanRequest): PlanResponse =
-        query(EnginePolicy.cachedPlan, request, PlanResponse.parser()).held()
-
-    internal suspend fun cachedWalk(request: WalkRequest): Walk = query(EnginePolicy.cachedWalk, request, Walk.parser())
-
-    internal suspend fun cachedVehicles(request: VehiclesRequest, liveOnly: Boolean = true): VehiclesResponse =
-        query(EnginePolicy.cachedVehicles, request, VehiclesResponse.parser(), liveOnly = liveOnly)
-
-    internal suspend fun cachedRefresh(journeys: List<HeldJourney>): RefreshResponse =
-        query(
-            EnginePolicy.cachedRefresh,
-            RefreshRequest.newBuilder().addAllJourneys(journeys).build(),
-            RefreshResponse.parser(),
-            liveOnly = true,
-        )
-
-    internal suspend fun cachedDepartures(request: DeparturesRequest): DeparturesResponse =
-        query(EnginePolicy.cachedDepartures, request, DeparturesResponse.parser())
-
-    internal suspend fun cachedTrip(request: TripRequest, liveOnly: Boolean = false): Trip =
-        query(EnginePolicy.cachedGetTrip, request, Trip.parser(), liveOnly)
 
     suspend fun planWalk(request: WalkRequest): Walk = query("PlanWalk", request, Walk.parser())
 
@@ -236,10 +209,10 @@ internal constructor(
     suspend fun vehicles(request: VehiclesRequest): VehiclesResponse =
         query("Vehicles", request, VehiclesResponse.parser(), liveOnly = true)
 
-    suspend fun due(request: DueRequest): DueResponse = query(EnginePolicy.cachedDue, request, DueResponse.parser())
+    suspend fun due(request: DueRequest): DueResponse = query("Due", request, DueResponse.parser())
 
     suspend fun identify(request: IdentifyRequest): IdentifyResponse =
-        query(EnginePolicy.cachedIdentify, request, IdentifyResponse.parser())
+        query("Identify", request, IdentifyResponse.parser())
 
     /** The only remote RPCs. A local request has no route into this transport, even on a cold start. */
     private suspend fun <T : MessageLite> remote(message: MessageLite, parser: Parser<T>, timeoutMs: Long): T {

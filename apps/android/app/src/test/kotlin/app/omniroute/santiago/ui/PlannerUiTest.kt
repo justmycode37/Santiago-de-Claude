@@ -17,8 +17,6 @@ import app.omniroute.santiago.community.CommunityEngine
 import app.omniroute.santiago.incoming.PanelLink
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.journeys.chosen
-import app.omniroute.santiago.kante.CachedPlanSession
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
@@ -40,8 +38,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Exercises the actual Compose launcher offline. Inspection mode omits the native MapLibre GL surface only. Kante
- * replies use protobuf frames at OkHttp's boundary for public requests and a local engine session for private plans.
+ * Exercises the actual Compose launcher offline. Inspection mode omits the native MapLibre GL surface only. Plans come
+ * from a local engine session.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -52,7 +50,6 @@ class PlannerUiTest {
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
     private val sent = java.util.concurrent.CopyOnWriteArrayList<PlanRequest>()
-    private val cache = CachedPlanSession { LocalEngine.Answer.Done(offer().toByteArray(), false) }
     private val bern = station("Bern", "7000", 46.9487, 7.4392)
     private val zurich = station("Zürich HB", "3000", 47.3782, 8.5402)
 
@@ -144,25 +141,24 @@ class PlannerUiTest {
             .build()
     }
 
-    private fun api() =
-        localClient(cache) { method, bytes ->
-            when (val name = method) {
-                "Search" -> {
-                    val text = SearchRequest.parseFrom(bytes).q
-                    SearchResponse.newBuilder().addResults(if (text.startsWith("Ber")) bern else zurich).build()
-                }
-                "Plan" -> {
-                    sent += PlanRequest.parseFrom(bytes)
-                    offer()
-                }
-                "Departures" -> board()
-                "GetTrip" -> {
-                    if (TripRequest.parseFrom(bytes).id == "tram-A") tram()
-                    else throw java.io.IOException("Trip unavailable")
-                }
-                else -> throw java.io.IOException("Offline test has no fixture for $name")
+    private fun api() = localClient { method, bytes ->
+        when (val name = method) {
+            "Search" -> {
+                val text = SearchRequest.parseFrom(bytes).q
+                SearchResponse.newBuilder().addResults(if (text.startsWith("Ber")) bern else zurich).build()
             }
+            "Plan" -> {
+                sent += PlanRequest.parseFrom(bytes)
+                offer()
+            }
+            "Departures" -> board()
+            "GetTrip" -> {
+                if (TripRequest.parseFrom(bytes).id == "tram-A") tram()
+                else throw java.io.IOException("Trip unavailable")
+            }
+            else -> throw java.io.IOException("Offline test has no fixture for $name")
         }
+    }
 
     @Before
     fun setup() {
@@ -196,28 +192,20 @@ class PlannerUiTest {
 
     private fun assertNoPlan() {
         assertTrue(sent.isEmpty())
-        assertTrue(cache.queries.isEmpty())
     }
 
-    private fun awaitPlan(cachedOnly: Boolean = false) {
+    private fun awaitPlan() {
         ui.waitUntil(12_000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             model.plan != null || model.planError != null
         }
         ui.runOnIdle {
             assertNull(model.planError)
-            assertEquals(!cachedOnly, model.snapshot().publicRequest)
-            if (cachedOnly) {
-                assertTrue("Private plans must stay on the device", sent.isEmpty())
-                assertEquals(1, cache.queries.size)
-            } else {
-                assertTrue(cache.queries.isEmpty())
-                assertTrue(sent.isNotEmpty())
-                for (request in sent) {
-                    assertTrue(request.from.id.startsWith("st:") && request.to.id.startsWith("st:"))
-                    assertFalse(request.from.hasPos() || request.to.hasPos())
-                    assertFalse(request.from.hasName() || request.to.hasName())
-                }
+            assertTrue(sent.isNotEmpty())
+            for (request in sent) {
+                assertTrue(request.from.hasPos() && !request.from.hasId())
+                assertTrue(request.to.id.startsWith("st:") && request.to.hasPos())
+                assertFalse(request.from.hasName() || request.to.hasName())
             }
         }
     }
@@ -572,8 +560,8 @@ class PlannerUiTest {
             model.locationDenied(timedOut = true)
             assertEquals("Map centre", model.origin?.name)
         }
-        awaitPlan(cachedOnly = true)
-        val request = cache.queries.single()
+        awaitPlan()
+        val request = sent.single()
         assertEquals(chosen, request.from.pos)
         assertFalse(request.from.hasName())
         assertEquals(zurich.id, request.to.id)
@@ -766,8 +754,8 @@ class PlannerUiTest {
             assertFalse(model.arriveBy)
             assertTrue(model.library.places.none { it.role == "home" })
         }
-        awaitPlan(cachedOnly = true)
-        val request = cache.queries.single()
+        awaitPlan()
+        val request = sent.single()
         assertFalse(request.from.hasId())
         assertEquals(bern.pos, request.from.pos)
         assertEquals(bern.id, model.plannedFrom?.id)
@@ -871,14 +859,14 @@ class PlannerUiTest {
     }
 
     @Test
-    fun localDeparturesDoNotOfferTheOnlineWidget() {
+    fun departuresNearbyOfferTheWidget() {
         ui.runOnIdle {
             model.push(Panel.Nearby)
             model.show(bern)
         }
         ui.waitForIdle()
         ui.onNodeWithContentDescription("Refresh").assertExists()
-        ui.onNodeWithContentDescription("Add to home screen").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Add to home screen").assertExists()
     }
 
     @Test

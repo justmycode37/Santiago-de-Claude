@@ -320,7 +320,6 @@ class FaresUiTest {
                     from = null,
                     to = null,
                     historyEnabled = true,
-                    publicPlan = false,
                     current = true,
                     held = false,
                     onSuggestions = { suggestionsTapped++ },

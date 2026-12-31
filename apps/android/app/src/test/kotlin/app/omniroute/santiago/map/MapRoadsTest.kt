@@ -94,7 +94,7 @@ class MapRoadsTest {
             .build()
     }
 
-    private fun Fleet.see(nowMs: Long, isPublic: Boolean = true, tilted: Boolean = false): List<JSONObject> {
+    private fun Fleet.see(nowMs: Long, tilted: Boolean = false): List<JSONObject> {
         val (lat, lon) = sent[2]
         val bounds =
             BBox.newBuilder().setSouthWest(coord(lat - 1e-4, lon - 1e-4)).setNorthEast(coord(lat + 1e-4, lon + 1e-4))
@@ -107,7 +107,6 @@ class MapRoadsTest {
                 2f,
                 edgeMarginM = 2_000.0,
                 tilted = tilted,
-                isPublic = isPublic,
             ),
         )
         return VehiclePicture(this).rows
@@ -161,11 +160,11 @@ class MapRoadsTest {
     }
 
     /** The 3D view has another ground: what is loaded for the buses there. */
-    private fun loaded(isPublic: Boolean = true, isDear: Boolean = false): List<String> {
+    private fun loaded(isDear: Boolean = false): List<String> {
         asked.clear()
         val fleet = Fleet(roads(tile, loads = false, isDear)).told(listOf(bus("c")), 30)
         for (at in 1_000L..30_000L step 500) {
-            fleet.see(at, isPublic, tilted = true)
+            fleet.see(at, tilted = true)
             work()
         }
         assertTrue("it is looked for in any case", asked.isNotEmpty())
@@ -181,9 +180,7 @@ class MapRoadsTest {
     }
 
     @Test
-    fun nothingIsLoadedOfAPrivateViewNorWithDataSaver() {
-        assertEquals(emptyList<String>(), loaded(isPublic = false))
-        forgotten()
+    fun nothingIsLoadedWithDataSaver() {
         assertEquals(emptyList<String>(), loaded(isDear = true))
     }
 }

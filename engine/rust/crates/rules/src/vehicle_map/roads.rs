@@ -3,7 +3,7 @@
 //! is seen (`fleet.rs`): nobody sees one change its track.
 //!
 //! The tiles are the map's own. Where the map on screen loads them, they are only looked for on the device; where it does
-//! not, a few are loaded for the buses in view, unless that would tell where somebody is or is not to cost anything.
+//! not, a few are loaded for the buses in view, unless that is not to cost anything.
 //!
 //! `Shelf` is the part with the map's tiles: which are held, and what road lies where. `Book` is the part with the ways
 //! of the buses, which the fleets look in. A host that has both in one place asks `Tiles`, brings the files (`File`,
@@ -418,8 +418,6 @@ pub struct View {
     view: [f64; 4],
     at: Place,
     clock: f64,
-    /// The view tells nothing of whoever looks at it. Else only what the device has is looked at.
-    public: bool,
     /// Offline, or data is to be saved: nothing is loaded for the buses.
     #[serde(default)]
     dear: bool,
@@ -432,7 +430,7 @@ pub struct View {
 }
 impl View {
     fn is_local(&self) -> bool {
-        !self.public || self.dear || self.loads && !self.all
+        self.dear || self.loads && !self.all
     }
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -574,9 +572,8 @@ struct Road {
     whole: bool,
     /// The host was asked for its tiles, as far as they are in view.
     looked: bool,
-    /// The last picture that a bus in view needed it for, and whether only the one a phone is in did.
+    /// The last picture that a bus in view needed it for.
     wanted: Option<u64>,
-    own: bool,
     used: u64,
 }
 
@@ -646,33 +643,21 @@ impl Book {
             let from = used[used.len() / 2].saturating_add(1).min(turn);
             self.roads.retain(|_, r| r.used >= from)
         }
-        let road = Road {
-            raw,
-            tiles,
-            laid: None,
-            seen: None,
-            whole: false,
-            looked: false,
-            wanted: None,
-            own: false,
-            used: turn,
-        };
+        let road = Road { raw, tiles, laid: None, seen: None, whole: false, looked: false, wanted: None, used: turn };
         self.roads.insert(key, road);
         self.due = true
     }
-    /// A bus in view is to go there. `own`: a phone is in it.
-    fn want(&mut self, way: &Way, own: bool) {
+    /// A bus in view is to go there.
+    fn want(&mut self, way: &Way) {
         let now = self.picture;
         let Some(r) = way.key.and_then(|key| self.roads.get_mut(&key)).filter(|r| !r.whole) else { return };
         let is_new = r.wanted.is_none_or(|w| w + 1 < now);
-        r.own = own && (r.wanted != Some(now) || r.own);
         r.wanted = Some(now);
         self.due |= is_new
     }
-    /// The tiles that the buses in view need. `local`: they are not loaded.
-    fn wanted(&self, local: bool) -> HashSet<Tile> {
-        // (which ones are loaded tells nothing of the one a phone is in)
-        let is_wanted = |r: &&Road| r.wanted == Some(self.picture) && !r.whole && (local || !r.own);
+    /// The tiles that the buses in view need.
+    fn wanted(&self) -> HashSet<Tile> {
+        let is_wanted = |r: &&Road| r.wanted == Some(self.picture) && !r.whole;
         self.roads.values().filter(is_wanted).flat_map(|r| r.tiles.iter().copied()).collect()
     }
     /// These are on their way: who drives there waits for them. `all`: also ways that no bus in view needs.
@@ -824,8 +809,8 @@ impl State {
     pub fn picture(&mut self) {
         self.book.picture += 1
     }
-    pub fn want(&mut self, way: &Way, own: bool) {
-        self.book.want(way, own)
+    pub fn want(&mut self, way: &Way) {
+        self.book.want(way)
     }
     /// It is not known yet whether there is a road for it.
     pub fn waits(&self, way: &Way) -> bool {
@@ -836,7 +821,7 @@ impl State {
         self.book.road(way).is_some_and(|r| r.whole && r.laid.is_none())
     }
     fn tiles(&mut self, q: &View) -> Change {
-        let wanted = (!q.all).then(|| self.book.wanted(q.is_local()));
+        let wanted = (!q.all).then(|| self.book.wanted());
         let change = self.shelf.tiles(q, wanted.as_ref());
         let ask: Vec<Tile> = change.ask.iter().map(|w| w.tile).collect();
         self.book.asked(&ask, q.all);
@@ -1031,20 +1016,10 @@ mod tests {
         let id: Value = serde_json::from_str(id).unwrap();
         serde_json::from_value(json!({"id":id["is"][0],"start":0,"end":1,"key":key})).unwrap()
     }
-    fn view(at: [f64; 2], wide: f64, high: f64, clock: f64, public: bool) -> View {
+    fn view(at: [f64; 2], wide: f64, high: f64, clock: f64) -> View {
         let [n, w] = <[f64; 2]>::from(off([at[0] - wide / 2., at[1] - high / 2.]));
         let [s, e] = <[f64; 2]>::from(off([at[0] + wide / 2., at[1] + high / 2.]));
-        View {
-            zoom: 17.,
-            tilted: false,
-            view: [s, w, n, e],
-            at: off(at),
-            clock,
-            public,
-            dear: false,
-            loads: true,
-            all: true,
-        }
+        View { zoom: 17., tilted: false, view: [s, w, n, e], at: off(at), clock, dear: false, loads: true, all: true }
     }
     fn asked(c: &Change) -> Vec<Tile> {
         c.ask.iter().map(|w| w.tile).collect()
@@ -1081,7 +1056,7 @@ mod tests {
     fn what_is_in_view_is_held_and_no_more_than_so_many() {
         let mut shelf = Shelf::default();
         let mut see = |at: [f64; 2], wide, high| {
-            let c = shelf.tiles(&view(at, wide, high, 0., true), None);
+            let c = shelf.tiles(&view(at, wide, high, 0.), None);
             for t in asked(&c) {
                 assert!(shelf.came(t, None))
             }
@@ -1098,7 +1073,7 @@ mod tests {
         // Too many: the nearest first.
         let mut shelf = Shelf::default();
         let mut see = |at: [f64; 2]| {
-            let c = shelf.tiles(&view(at, 4.5, 5.5, 0., true), None);
+            let c = shelf.tiles(&view(at, 4.5, 5.5, 0.), None);
             for t in asked(&c) {
                 shelf.came(t, None);
             }
@@ -1117,14 +1092,14 @@ mod tests {
         let (moved, held) = see([8531.5, 5766.5]);
         assert!(moved.ask.len() < 9 && moved.ask.len() == moved.drop.len() && held == MOST);
         let none = |v: View| Shelf::default().tiles(&v, None).ask.is_empty();
-        assert!(none(View { zoom: 14.1, ..view([8530.5, 5766.5], 1., 1., 0., true) }));
-        assert!(none(view([9000.5, 5766.5], 1., 1., 0., true)), "the map ends before")
+        assert!(none(View { zoom: 14.1, ..view([8530.5, 5766.5], 1., 1., 0.) }));
+        assert!(none(view([9000.5, 5766.5], 1., 1., 0.)), "the map ends before")
     }
 
     #[test]
     fn one_that_failed_is_asked_for_ever_more_rarely() {
         let (at, t) = ([8530.5, 5766.5], [8530, 5766]);
-        let ask = |shelf: &mut Shelf, clock, public| shelf.tiles(&view(at, 0.5, 0.5, clock, public), None).ask;
+        let ask = |shelf: &mut Shelf, clock, all| shelf.tiles(&View { all, ..view(at, 0.5, 0.5, clock) }, None).ask;
         let mut shelf = Shelf::default();
         let mut clock = 0.;
         for wait in [20., 40., 80., 160., 320., 640., 640.] {
@@ -1145,18 +1120,18 @@ mod tests {
         }
         assert!(clock - 15. < PATIENCE);
         assert!(!ask(&mut shelf, clock - 1., true)[0].local, "now it may be loaded");
-        // Nothing round the view is looked for when that says where somebody is.
+        // What is only looked for is in the view, and nothing round it.
         let near_edge =
-            |public| Shelf::default().tiles(&view([8530.45, 5766.5], 0.88, 0.5, 0., public), None).ask.len();
+            |all| Shelf::default().tiles(&View { all, ..view([8530.45, 5766.5], 0.88, 0.5, 0.) }, None).ask.len();
         assert_eq!((near_edge(true), near_edge(false)), (2, 1));
     }
 
     /// A bus in view goes through a tile.
-    fn wanted(s: &mut State, t: Tile, own: bool) {
+    fn wanted(s: &mut State, t: Tile) {
         let place = |d: f64| off([f64::from(t[0]) + d, f64::from(t[1]) + d]);
         let w = way(&[place(0.4), place(0.6)], u64::from(t[0]) << 32 | u64::from(t[1]));
         s.note(&w);
-        s.want(&w, own)
+        s.want(&w)
     }
     fn alone(q: View) -> View {
         View { loads: false, all: false, tilted: true, ..q }
@@ -1166,11 +1141,11 @@ mod tests {
     fn only_a_few_are_loaded_and_only_for_buses_in_view() {
         let middle = [8530.5, 5766.5];
         let mut s = State::default();
-        let look = |s: &mut State, at, clock| s.tiles(&alone(view(at, 6., 6., clock, true)));
+        let look = |s: &mut State, at, clock| s.tiles(&alone(view(at, 6., 6., clock)));
         assert!(look(&mut s, middle, 0.).ask.is_empty(), "no bus, no tile");
         s.picture();
-        wanted(&mut s, [8532, 5767], false);
-        wanted(&mut s, [8540, 5767], false);
+        wanted(&mut s, [8532, 5767]);
+        wanted(&mut s, [8540, 5767]);
         let c = look(&mut s, middle, 0.);
         assert_eq!(asked(&c), [[8532, 5767]], "not for one that is out of view");
         assert!(!c.ask[0].local && look(&mut s, middle, 0.1).ask.is_empty(), "once");
@@ -1185,7 +1160,7 @@ mod tests {
             let at = [middle[0] + f64::from(n) * 0.5, middle[1]];
             s.picture();
             for [x, y] in (0..7).flat_map(|x| (0..7).map(move |y| [x, y])) {
-                wanted(&mut s, [at[0] as u32 + x - 3, at[1] as u32 + y - 3], false)
+                wanted(&mut s, [at[0] as u32 + x - 3, at[1] as u32 + y - 3])
             }
             let c = look(&mut s, at, f64::from(n));
             assert!(c.ask.len() <= EXTRA && (n > 0 || c.ask.len() == EXTRA), "{n}: {}", c.ask.len());
@@ -1199,20 +1174,17 @@ mod tests {
     #[test]
     fn nothing_is_loaded_where_the_map_does_that_or_where_it_may_not_be() {
         let t = [8530, 5766];
-        let ask = |q: View, own: bool| {
+        let ask = |q: View| {
             let mut s = State::default();
             s.picture();
-            wanted(&mut s, t, own);
+            wanted(&mut s, t);
             s.tiles(&q).ask.iter().map(|w| w.local).collect::<Vec<_>>()
         };
-        let seen = |public| view([8530.5, 5766.5], 0.5, 0.5, 0., public);
-        assert_eq!(ask(alone(seen(true)), false), [false]);
-        assert_eq!(ask(alone(seen(false)), false), [true], "a private view");
-        assert_eq!(ask(View { dear: true, ..alone(seen(true)) }, false), [true], "offline, or to save data");
-        assert_eq!(ask(View { all: false, ..seen(true) }, false), [true], "the map loads it");
-        assert_eq!(ask(View { dear: true, ..seen(true) }, false), [true], "the website, to save data");
-        assert!(ask(alone(seen(true)), true).is_empty(), "nothing tells of the one a phone is in");
-        assert_eq!(ask(alone(seen(false)), true), [true]);
+        let seen = || view([8530.5, 5766.5], 0.5, 0.5, 0.);
+        assert_eq!(ask(alone(seen())), [false]);
+        assert_eq!(ask(View { dear: true, ..alone(seen()) }), [true], "offline, or to save data");
+        assert_eq!(ask(View { all: false, ..seen() }), [true], "the map loads it");
+        assert_eq!(ask(View { dear: true, ..seen() }), [true], "the website, to save data");
     }
 
     #[test]
@@ -1226,7 +1198,7 @@ mod tests {
         s.note(&w);
         assert!(s.is_due() && s.waits(&w));
         let at = [f64::from(x) + 1., f64::from(y) + 0.75];
-        assert_eq!(s.tiles(&view(at, 0.4, 0.1, 0., true)).ask.len(), 2);
+        assert_eq!(s.tiles(&view(at, 0.4, 0.1, 0.)).ask.len(), 2);
         assert!(s.open().is_empty() && s.waits(&w), "its tiles are on their way");
         let lay = |s: &mut State| {
             let (open, version, drawn) = (s.open(), s.shelf.version, s.shelf.drawn());
@@ -1244,7 +1216,7 @@ mod tests {
         assert_ne!(first, raw);
         assert_eq!(w.geometry().unwrap().levels.as_ref().map(|l| l[0]), Some(1), "in a tunnel");
         // The other tile comes after all.
-        s.tiles(&view(at, 0.4, 0.1, 20., true));
+        s.tiles(&view(at, 0.4, 0.1, 20.));
         assert!(s.came([x + 1, y], Some(Arc::default())));
         assert_eq!(lay(&mut s), 1);
         s.dress(&mut w);
@@ -1265,7 +1237,7 @@ mod tests {
         let mut w = way(&told.ways[0].way, 1);
         page.note(&w);
         let [x, y] = told.tile.map(f64::from);
-        let c = page.tiles(&view([x + 0.5, y + 0.5], 0.5, 0.5, 0., true));
+        let c = page.tiles(&view([x + 0.5, y + 0.5], 0.5, 0.5, 0.));
         worker.shelf.want(&asked(&c), &c.drop, Try::default());
         assert!(worker.came(told.tile, Some(told.roads())) && page.came(told.tile, None));
         // (as text, as it goes from the one to the other)

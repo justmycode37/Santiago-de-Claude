@@ -334,7 +334,6 @@ final class TrainFormationTests: XCTestCase {
             role: .board,
             board: .init(uic: bern, ref: "7", sectors: "A-D"),
             alight: .init(uic: to ?? olten, ref: "7"),
-            fromPublicPlan: true,
             number: number,
             operatorName: op,
             line: "IC8",
@@ -355,26 +354,6 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertNil(b.crowd)
         XCTAssertFalse(b.retry)
         XCTAssertEqual(engine.asked, 0)
-    }
-
-    func testPrivateJourneysCannotStartOrReuseFormationLookups() async throws {
-        let s = store()
-        engine.answer = .success(answer())
-        var t = train("1")
-        t.fromPublicPlan = false
-        t.occupancy = TrainCrowd(first: nil, second: 3)
-        let a = await s.load(t)
-        XCTAssertEqual(a.missing, .nokey)
-        XCTAssertNil(a.coaches)
-        XCTAssertEqual(a.crowd, t.occupancy)
-        XCTAssertFalse(a.retry)
-        XCTAssertEqual(engine.asked, 0)
-        _ = await s.load(train("1"))
-        let b = await s.load(t)
-        let c = await s.load(t, fresh: true)
-        XCTAssertNil(b.coaches)
-        XCTAssertNil(c.coaches)
-        XCTAssertEqual(engine.asked, 1)
     }
 
     // MARK: - How long and how many answers are kept
@@ -512,9 +491,9 @@ final class TrainFormationTests: XCTestCase {
             Station3D.Model.self, from: RepoFiles.data("data/stations3d/bern.js")
         )
         /// The numbers of its coaches as they are drawn, from sector A on.
-        func drawn(_ number: String, isPublic: Bool = true) async throws -> [Int?] {
+        func drawn(_ number: String) async throws -> [Int?] {
             var t = train(number, to: bern).with(role: .alight)
-            t.board.uic = zurich; t.alight.sectors = "A-C"; t.fromPublicPlan = isPublic
+            t.board.uic = zurich; t.alight.sectors = "A-C"
             var ride = StationRide(t)
             ride.shown = await store().load(t)
             ride.place(in: model)
@@ -529,14 +508,12 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertEqual(known, [13, 12, 11])
         XCTAssertEqual(F.coaches(turning, at: bern, toUic: basel)?.map(\.number), [13, 12])
 
-        // The typical train stays for a private trip, which is not asked for, and where no order is known.
-        let asked = engine.asked, hidden = try await drawn("20", isPublic: false)
-        XCTAssertEqual(engine.asked, asked)
+        // The typical train stays where no order is known.
         engine.answer = .success(Kante_V1_Formation())
         let none = try await drawn("21")
         engine.answer = .failure(URLError(.timedOut))
         let failed = try await drawn("22")
-        for cars in [hidden, none, failed] {
+        for cars in [none, failed] {
             XCTAssertGreaterThanOrEqual(cars.count, 2)
             XCTAssertTrue(cars.allSatisfy { $0 == nil })
         }

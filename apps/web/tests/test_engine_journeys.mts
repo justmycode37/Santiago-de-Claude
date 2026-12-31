@@ -50,12 +50,10 @@ let prefs: Record<string, unknown> = {
   lessOutside: false,
 };
 let planHandler: (req: PlanRequest) => Promise<PlanResponse | null> = async () => null;
-const publicPlans: boolean[] = [];
 let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) => Promise<unknown> = async () => ({
   departures: [],
   quays: [],
 });
-let nearbyHandler: typeof depHandler = async () => null;
 let tripHandler: () => Promise<unknown> = async () => null;
 let refreshHandler: (held: unknown[]) => Promise<unknown> = async () => null;
 let walkHandler: () => Promise<Walk> = async () => {
@@ -72,12 +70,8 @@ fakeModule(
       trip: () => tripHandler(),
       refresh: (held: unknown[]) => refreshHandler(held),
       walk: () => walkHandler(),
-      plan: async (req: PlanRequest, publicTrip = false) => {
-        publicPlans.push(publicTrip);
-        return chosen(await planHandler(req), req);
-      },
+      plan: async (req: PlanRequest) => chosen(await planHandler(req), req),
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
-      cached: { departures: (req: Parameters<typeof depHandler>[0]) => nearbyHandler(req) },
     },
   },
   SRC_URL,
@@ -540,10 +534,6 @@ await testAsync(
           [true, 'st:x|1|st:y|1', ['c', 'a'], 'c'],
         );
       }
-      deepEq(publicPlans.slice(-2), [false, false]);
-      const open = await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, undefined, undefined, true);
-      await KanteJourney.more(open, 'later');
-      deepEq(publicPlans.slice(-2), [true, true]);
       pages[''] = { journeys: [], choice: { offers: [] } };
       eq(await plan(), null);
       pages[''] = { journeys: [], walkOnly: W, choice: { offers: [], best: 'walk-1' } };
@@ -682,7 +672,6 @@ await testAsync('A map refresh keeps the shared trip’s window and preferences 
     { rides: `st1|${T + 120}|st2|IC1` },
   );
   eq(await KanteJourney.again(options, options.shared), null);
-  deepEq(publicPlans.slice(-2), [false, false]);
   deepEq(requests[1], {
     ...requests[0],
     choose: { ...requests[0].choose, wanted: { rides: `st1|${T + 60}|st2|IC1` } },
@@ -800,28 +789,12 @@ await testAsync(
     );
   },
 );
-await testAsync('nearby board retries stay local and a miss leaves public boards available', async () => {
-  const st = { name: 'Bern', edges: [] },
-    asked: string[] = [];
-  nearbyHandler = async ({ at }) => {
-    asked.push('local ' + at.value);
-    throw Object.assign(new Error('unknown station'), { reason: 'refused', code: 5 });
-  };
-  depHandler = async ({ at }) => {
-    asked.push('public ' + at.value);
-    return { departures: [], quays: [] };
-  };
-  await KANTE_BOARD.nearby('Parentch:1:sloid:7009', st);
-  deepEq(asked, ['local st:Parentch:1:sloid:7009', 'local st:ch:1:sloid:7009']);
-  await KANTE_BOARD.load('Parentch:1:sloid:7009', st);
-  eq(asked.at(-1), 'public st:Parentch:1:sloid:7009');
-});
-await testAsync('a nearby board without live data is shown, and says that it is by the timetable', async () => {
+await testAsync('a board without live data is shown, and says that it is by the timetable', async () => {
   const st = { name: 'Bern', edges: [] },
     dep = { tripId: 't', dep: 2e9, quayId: 'q', headsign: 'There', line: { mode: Mode.BUS, name: '1' } };
   for (const realtime of [true, false]) {
-    nearbyHandler = async () => ({ departures: [dep], quays: [], realtime });
-    const board = await KANTE_BOARD.nearby(realtime ? 'a' : 'b', st);
+    depHandler = async () => ({ departures: [dep], quays: [], realtime });
+    const board = await KANTE_BOARD.load(realtime ? 'a' : 'b', st);
     deepEq(
       board.map((d: { isPlanOnly?: boolean }) => !!d.isPlanOnly),
       [!realtime],
@@ -839,7 +812,7 @@ await testAsync('a late departure cannot become a cached board after leaving the
     };
   };
   eq(
-    await KANTE_BOARD.load(8507012, st, null, false, controller.signal).then(
+    await KANTE_BOARD.load(8507012, st, null, controller.signal).then(
       () => 'answered',
       (e: Error) => e.name,
     ),
@@ -949,7 +922,6 @@ await testAsync('keep the strongest warning and ignore a stop that the train ski
 group('Joining a friend\u2019s trip');
 await testAsync('joinPlans: engine failures, requests at a time, other ways, journeys already gone', async () => {
   const { joinPlans, meetingOf } = await loadMod('join-trip.ts', SRC_URL);
-  publicPlans.length = 0;
   const realNow = Date.now,
     oldWalk = walkHandler,
     T = 1796025600,
@@ -1231,7 +1203,6 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     );
   } finally {
     walkHandler = oldWalk;
-    assert(publicPlans.length > 0 && !publicPlans.includes(true), 'Every join and fallback plan stays local');
     Date.now = realNow;
   }
 });

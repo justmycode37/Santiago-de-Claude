@@ -1,6 +1,5 @@
 package app.omniroute.santiago.live
 
-import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import java.io.IOException
 import kante.v1.VehiclesResponse
@@ -23,41 +22,16 @@ class VehicleFeedLoopTest {
     private val snap2 = VehiclesResponse.newBuilder().setT(115).build()
 
     @Test
-    fun aMissingBridgeServesOnlyCachedSnapshotsAndRecoversWithoutANetworkChange() = runTest {
-        val real = Rules.forTests
-        val snapshots = mutableListOf<VehiclesResponse>()
-        Rules.forTests = { null }
-        val job = launch {
-            runLocalVehicleLoop(
-                online = MutableStateFlow(true),
-                publicView = true,
-                cached = { snap1 },
-                poll = { snap2 },
-                onSnapshot = { snapshots += it },
-                onError = {},
-            )
-        }
-        runCurrent()
-        assertEquals(listOf(snap1), snapshots)
-        Rules.forTests = real
-        advanceTimeBy(15_001)
-        assertEquals(listOf(snap1, snap2), snapshots)
-        job.cancel()
-    }
-
-    @Test
-    fun privateViewsNeverLoadFilesAndDoNotRepublishIdenticalAnswers() = runTest {
+    fun anAnswerThatSaysTheSameIsNotPublishedAgain() = runTest {
         val snapshots = mutableListOf<VehiclesResponse>()
         var reads = 0
         val job = launch {
             runLocalVehicleLoop(
                 online = MutableStateFlow(true),
-                publicView = false,
-                cached = {
+                poll = {
                     reads++
                     snap1
                 },
-                poll = { error("private viewport") },
                 onSnapshot = { snapshots += it },
                 onError = {},
             )
@@ -77,8 +51,6 @@ class VehicleFeedLoopTest {
         val job = launch {
             runLocalVehicleLoop(
                 online = online,
-                publicView = true,
-                cached = { error("expected public local snapshot") },
                 poll = {
                     if (++reads == 1) {
                         try {
@@ -119,8 +91,6 @@ class VehicleFeedLoopTest {
         val job = launch {
             runLocalVehicleLoop(
                 online = online,
-                publicView = true,
-                cached = { error("expected public local snapshot") },
                 poll = {
                     polls++
                     if (fail) throw IOException("no live data")

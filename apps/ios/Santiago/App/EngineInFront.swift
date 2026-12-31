@@ -37,8 +37,6 @@ struct EngineInFront: ViewModifier {
                     app.journeys.engineOpened()
                     search.engineOpened()
                 }
-                .task { for await ways in engine.waysNews { app.engine.waysAre(ways) } }
-                .onChange(of: app.engine.plansAgain) { app.journeys.engineOpened() }
                 .onChange(of: app.engine.asksAgain) { startAgain(engine) }
                 .task {
                     var isAsleep = false

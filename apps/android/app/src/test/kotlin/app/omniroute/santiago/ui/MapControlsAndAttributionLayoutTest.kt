@@ -35,9 +35,9 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.RELOCATED_ATTRIBUTION_TAG
 import app.omniroute.santiago.Santiago
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
@@ -164,11 +164,10 @@ class MapControlsAndAttributionLayoutTest {
             )
             .build()
 
-    // Only the test controls the warning. Neither viewport mode can publish
-    // an asynchronous success or error between layout assertions.
+    // Only the test controls the warning: no success or error is published between layout assertions.
     private val session =
-        CachedPlanSession(LocalEngine.Answer.None).apply {
-            pending = setOf("Vehicles", "CachedVehicles")
+        PlanSession(LocalEngine.Answer.None).apply {
+            pending = setOf("Vehicles")
         }
 
     private fun offlineApi(): KanteClient =

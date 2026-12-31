@@ -184,7 +184,6 @@ const REAL = new Set(
     'station-identity.ts',
     'startup-policy.ts',
     'engine-journey.ts',
-    'public-points.ts',
     'ride-name.ts',
     'shared-journey.ts',
     'kante-api.ts',
@@ -221,7 +220,6 @@ let reverseFails = 'refused';
 let refuseVia: boolean | ((b: { options?: { walkSpeed?: number; maxWalkMin?: number } }) => boolean) = false;
 const STATIONS = new Map<string, [number, number]>(),
   bodies: PlanBody[] = [];
-let publicPlan = false;
 type End = { id?: string; pos?: { latE7: number; lonE7: number } };
 type PlanBody = {
   start?: { case: string; value: End };
@@ -271,7 +269,7 @@ let joined: object | null = null,
   cardsEnded = 0,
   trip: object | null = null,
   gone = false; // (`gone`: every ride was measured leaving)
-const refreshPublic: boolean[] = [];
+let refreshes = 0;
 let clockOff = 0;
 const clockSaid: (() => void)[] = [],
   settingsSaid: (() => void)[] = [],
@@ -283,8 +281,7 @@ const given: Record<string, Record<string, unknown>> = {
       base: 'https://engine.test',
       ok: () => metaKnown,
       ready: async () => null,
-      plan: async (b: PlanBody, publicTrip = false) => {
-        publicPlan = publicTrip;
+      plan: async (b: PlanBody) => {
         bodies.push(structuredClone(b));
         if (
           (b.via?.length && (typeof refuseVia === 'function' ? refuseVia(b as never) : refuseVia)) ||
@@ -297,13 +294,12 @@ const given: Record<string, Record<string, unknown>> = {
         return chosen(await (typeof answer === 'function' ? answer(b as never) : answer), b as never);
       },
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
+      isSoon: (e: { isSoon?: boolean } | null) => !!e?.isSoon,
       available: () => true,
       vehicles: async () => (vehiclesAsked++, around),
-      cached: {
-        trip: async () => (tripsAsked++, trip),
-        liveTrip: async () => (tripsAsked++, trip),
-      },
-      refresh: async (_held: unknown, publicTrip = false) => (refreshPublic.push(publicTrip), null),
+      trip: async () => (tripsAsked++, trip),
+      liveTrip: async () => (tripsAsked++, trip),
+      refresh: async () => (refreshes++, null),
       reverse: async (id: string) => {
         const stop = [qQ, qR, quay('v', V, 'Via')].find((q) => q.stationId === id);
         if (stop) return { name: stop.stationName, pos: stop.pos };
@@ -477,7 +473,7 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
     req: number;
     query: { mode: string; date: string; time: string; at?: number };
     origin: { ll: LngLat; label: string } | null;
-    options: { earlier: boolean; list?: object[]; request: { publicTrip?: boolean } } | null;
+    options: { earlier: boolean; list?: object[] } | null;
     shared: object | null;
     join: object | null;
     from: string;
@@ -737,17 +733,16 @@ const showDest = async (to: object, n = 2, earlier?: string) => {
 };
 const NOW0 = nowSec() + 3600;
 
-group('A delayed plan, overlapping pages and a local-only retry');
+group('A delayed plan, overlapping pages and a retry');
 {
   const { PlanFlow } = await loadMod('plan-flow.ts', SRC_URL);
   const { rulesNow } = await loadMod('rules.ts', SRC_URL);
   {
     const flow = new PlanFlow();
-    const old = flow.begin(true, false);
-    const current = flow.begin(false, true);
+    const old = flow.begin(false);
+    const current = flow.begin(true);
     check(old.signal.aborted && !current.signal.aborted, 'superseding a local plan aborts only its own work');
     check(!flow.complete(old, {}), 'late results cannot complete the replacement');
-    check(!current.remote, 'a retry cannot regain file permission');
     flow.cancel();
     check(current.signal.aborted && !flow.current(current), 'closing the trip stops the active request');
   }
@@ -760,24 +755,23 @@ group('A delayed plan, overlapping pages and a local-only retry');
           }
         : rulesNow(),
     );
-    const first = flow.begin(true, false);
+    const first = flow.begin(false);
     interrupted = true;
     flow.cancel();
-    check(!flow.publicTrip, 'an interrupted call clears the file grant');
     interrupted = false;
-    const next = flow.begin(false, false);
+    const next = flow.begin(false);
     check(first.id === next.id && !flow.finish(first, {}), 'a late answer cannot settle a reused Rust ID');
-    check(flow.finish(next, {}) && !flow.refresh(true), 'the new private request still completes');
+    check(flow.finish(next, {}), 'the new request still completes');
   }
   {
     let down = false;
     const flow = new PlanFlow(() => (down ? undefined : rulesNow()));
-    const ticket = flow.begin(true, false);
+    const ticket = flow.begin(false);
     down = true;
     check(!flow.finish(ticket, { later: 'l' }), 'a lost bridge cannot publish results');
-    check(!flow.page('later', true) && !flow.publicTrip, 'loss of state revokes paging permission');
+    check(!flow.page('later'), 'there is no page of what was lost');
     down = false;
-    check(!flow.begin(true, true).remote, 'retry after losing state stays local');
+    check(!!flow.begin(true), 'a retry starts over');
   }
   {
     const flow = new PlanFlow();
@@ -786,17 +780,17 @@ group('A delayed plan, overlapping pages and a local-only retry');
     check(!loading(), 'a closed trip cannot dispatch after loading the rules');
     const plan = { earlier: 'earlier', later: 'later' };
     const tickets = new Map<string, ReturnType<typeof flow.begin>>();
-    for (const [i, { event, allowed = false, ticket, expect }] of planSteps.entries()) {
+    for (const [i, { event, ticket, expect }] of planSteps.entries()) {
+      if (event === 'refresh') continue; // (the page asks for one without its flow)
       let outcome: string;
       switch (event) {
         case 'start':
         case 'retry':
         case 'earlier':
         case 'later': {
-          const next =
-            event === 'start' || event === 'retry' ? flow.begin(allowed, event === 'retry') : flow.page(event, allowed);
+          const next = event === 'start' || event === 'retry' ? flow.begin(event === 'retry') : flow.page(event);
           if (next && ticket) tickets.set(ticket, next);
-          outcome = !next ? 'rejected' : next.remote ? 'public' : 'local';
+          outcome = next ? 'accepted' : 'rejected';
           break;
         }
         case 'success':
@@ -807,11 +801,8 @@ group('A delayed plan, overlapping pages and a local-only retry');
           if (outcome === 'accepted') check(!flow.finish(prior, plan), 'duplicate completion rejected');
           break;
         }
-        case 'refresh':
-          outcome = flow.refresh(allowed) ? 'public' : 'local';
-          break;
         case 'restore':
-          flow.restore(plan, allowed);
+          flow.restore(plan);
           outcome = 'accepted';
           break;
         case 'cancel':
@@ -1433,7 +1424,6 @@ group('20-23: links & shared trips');
   answer = fromHere(O, [dep]);
   for (const h of [hash, hash.replaceAll('~', '%7E')]) {
     await openLink(h);
-    check(!publicPlan, '21. an old link with coordinates stays local');
     check(
       !said.includes(UNREAD) &&
         endsNow() === `Shared start > ${DEST.title}` &&
@@ -1454,30 +1444,20 @@ group('20-23: links & shared trips');
   const withVia = (v: object) => `#${rules('share', { write: { trip: { ...trip, via: [{ ...v, stay: 180 }] } } })}`;
   for (const h of [stations, withVia({ id: 'st:v' })]) {
     await openLink(h);
-    const b = bodies[0];
+    const b = bodies[0],
+      end = (e?: End) => [e?.id, !!e?.pos];
     deepEq(
-      [publicPlan, b.start, b.to, b.via],
-      [
-        true,
-        { case: 'from', value: { id: 'st:q', exact: true } },
-        { id: 'st:r' },
-        [{ place: { id: 'st:v' }, stayS: 180 }],
-      ],
-      '21. a station link asks by ID alone, including the walk to the first platform',
+      [b.start!.case, end(b.start!.value), end(b.to), b.via!.map((v) => [end(v.place), v.stayS])],
+      ['from', [undefined, true], ['st:r', true], [[['st:v', true], 180]]],
+      '21. a station link asks from where its first station is, for the stations of the others',
     );
   }
   const saved = S.journey.shared as { from: object; to: object };
   await choose({ ...saved.from, lngLat: O }, saved.to, saved);
-  check(bodies.length === 1 && !publicPlan, '21. replacing a link’s start with a private point keeps it local');
-  await choose(saved.from, saved.to, saved, true);
-  check(bodies.length === 1 && !publicPlan, '21. restoring the same station trip stays local');
-  const local = structuredClone(saved);
-  await choose(local.from, local.to, local);
-  check(bodies.length === 1 && !publicPlan, '21. station IDs read back from history stay local');
-  for (const h of [stations.replace('st:r', ''), stations.replace('st:q', ''), withVia({ lon: V[0], lat: V[1] })]) {
-    await openLink(h);
-    check(bodies.length === 1 && !publicPlan, '21. a coordinate end or via keeps the entire link local');
-  }
+  check(
+    bodies.length === 1 && !!bodies[0].start?.value.pos,
+    '21. another start in place of a link’s is asked by its position',
+  );
   const text = `${new Date(dep * 1000).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`,
     then = `${new Date(dep * 1000 + 120000).toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' })}`;
   for (const [what, choice, says] of [
@@ -1501,7 +1481,6 @@ group('20-23: links & shared trips');
     answer = { ...theirs, choice: { offers, ...choice } } as never;
     await openLink(link);
     const ask = bodies[0];
-    check(publicPlan, '21a. a station link may load public files');
     check(
       bodies.length === 1 &&
         /^st:q\|\d+\|st:r\|~\d+$/.test(ask.choose!.wanted!.rides) &&
@@ -2822,7 +2801,6 @@ group('33: a trip told without the map is asked for again until the full route i
   S.journey.overview = false;
   await LIVE.livePoll();
   await settle(3);
-  check(!publicPlan, '33c. retrying a saved trip keeps its locations on the device');
   eq(bodies.at(-1)!.choose!.wanted!.rides, RIDES(old), '33c. asked for by its rides');
   deepEq(
     [isGuessed(), RIDES(S.journey.conn), S.journey.options!.list!.length, S.journey.step, S.journey.overview, said],
@@ -2954,15 +2932,11 @@ group(
     let answered = (_: object) => {};
     trip = new Promise<object>((r) => (answered = r));
     st.s.legs[0].tripId = '12-plan';
-    S.journey.options!.request.publicTrip = true;
-    const { foregroundPlan } = await loadMod('plan-flow.ts', SRC_URL);
-    check(!foregroundPlan.refresh(true), 'a UI flag alone cannot undo a GPS denial');
-    foregroundPlan.restore({}, true);
-    refreshPublic.length = 0;
+    refreshes = 0;
     const polled = LIVE.livePoll();
     st.s.legs[0].tripId = '12-plan-2';
     LIVE.rideOn(st.s, own, clock);
-    deepEq(refreshPublic, [true, false], 'a GPS replacement stays local even on an originally public route');
+    eq(refreshes, 2, '32h. the ride they are on is asked about at once');
     const late = tripOf('12-plan', t + 3000);
     answered(late);
     await polled;

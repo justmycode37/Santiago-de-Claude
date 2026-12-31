@@ -63,7 +63,6 @@ internal object TerrainFleetRules {
         nowMs: Long,
         reducedMotion: Boolean,
         engineNowS: Double = EngineClock.engineNow(),
-        isPublic: Boolean = false,
     ): FleetView {
         val at = coord(frame.lat(cam.targetY), frame.lon(cam.targetX))
         val scale = density * Mercator.stretch(at.lat) / cam.unitsPerDp
@@ -77,7 +76,6 @@ internal object TerrainFleetRules {
             reducedMotion,
             at = at,
             tilted = true,
-            isPublic = isPublic,
         )
     }
 

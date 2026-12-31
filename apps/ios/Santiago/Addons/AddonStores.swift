@@ -19,7 +19,6 @@ struct AddonStores: ViewModifier {
         var tags: [String]
         var newcomer: Bool
         var placesOn: Bool
-        var publicPlaceMap: Bool
         var eventsOn: Bool
         var topic: EventTopic?
         /// The listings are there (they are read beside the main thread).
@@ -66,7 +65,6 @@ struct AddonStores: ViewModifier {
             tags: s.eventTags,
             newcomer: s.newcomer,
             placesOn: placesOn,
-            publicPlaceMap: app.publicPlaceMap,
             eventsOn: eventsOn,
             topic: topic,
             events: events.all.count,
@@ -145,13 +143,7 @@ struct AddonStores: ViewModifier {
 
     private func refreshMap() {
         let s = app.settings.settings
-        places.update(
-            region: view,
-            zoom: app.map.zoom,
-            hidden: s.mapHidden,
-            enabled: placesOn,
-            publicMap: app.publicPlaceMap
-        )
+        places.update(region: view, zoom: app.map.zoom, hidden: s.mapHidden, enabled: placesOn)
         // (the listings are read beside the main thread first: `mapState` changes when they are there)
         events.update(region: view, zoom: app.map.zoom, settings: s, enabled: eventsOn && !events.all.isEmpty,
                       topic: topic)

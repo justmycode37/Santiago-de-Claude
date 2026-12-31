@@ -13,7 +13,7 @@ import {
   type Cursors,
 } from './plan-wire.ts';
 
-type Ticket = { id: number; remote: boolean; epoch: object; signal: AbortSignal };
+type Ticket = { id: number; epoch: object; signal: AbortSignal };
 export function journeyRules() {
   const rules = rulesNow();
   if (!rules) throw new Error('Journey rules unavailable');
@@ -33,24 +33,13 @@ export class PlanFlow {
     this.rules = rules;
   }
 
-  get publicTrip() {
-    return this.state?.publicTrip === true;
-  }
-
   /** A request waiting for the rules to load can be superseded before it has a Rust ticket. */
   reserve() {
     const claim = (this.opening = {});
     return () => this.opening === claim;
   }
 
-  private step(
-    event: Event,
-    allowed = false,
-    id?: number,
-    result?: Partial<Cursors>,
-    retry = false,
-    results?: Results,
-  ) {
+  private step(event: Event, id?: number, result?: Partial<Cursors>, retry = false, results?: Results) {
     try {
       const ask = this.rules();
       if (!ask) throw new Error('Journey rules unavailable');
@@ -60,7 +49,6 @@ export class PlanFlow {
         retry,
         results,
         id,
-        allowed,
         earlier: !!result?.earlier,
         later: !!result?.later,
       });
@@ -79,7 +67,7 @@ export class PlanFlow {
 
   complete(ticket: Ticket, results: Results): Reconciled | 'coverage' | undefined {
     if (ticket.epoch !== this.epoch) return;
-    const reply = this.step('complete', false, ticket.id, undefined, false, results);
+    const reply = this.step('complete', ticket.id, undefined, false, results);
     if (reply?.effect === 'coverage') return 'coverage';
     if (reply?.effect === 'publish') return reply.rows!;
   }
@@ -87,38 +75,30 @@ export class PlanFlow {
   private issue(reply?: Reply): Ticket | undefined {
     if (!reply) return;
     this.work = new AbortController();
-    return { id: reply.state.id, remote: reply.remote, epoch: this.epoch, signal: this.work.signal };
+    return { id: reply.state.id, epoch: this.epoch, signal: this.work.signal };
   }
 
-  begin(allowed: boolean, retry: boolean) {
-    const ticket = this.issue(this.step('begin', allowed, undefined, undefined, retry));
+  begin(retry: boolean) {
+    const ticket = this.issue(this.step('begin', undefined, undefined, retry));
     if (!ticket) throw new Error('Journey rules unavailable');
     return ticket;
   }
 
-  page(dir: 'earlier' | 'later', allowed: boolean) {
-    return this.issue(this.step(dir, allowed));
+  page(dir: 'earlier' | 'later') {
+    return this.issue(this.step(dir));
   }
 
   current(ticket: Ticket) {
-    return ticket.epoch === this.epoch && !!this.step('current', false, ticket.id);
+    return ticket.epoch === this.epoch && !!this.step('current', ticket.id);
   }
 
   finish(ticket: Ticket, result?: Partial<Cursors>) {
-    return ticket.epoch === this.epoch && !!this.step(result ? 'success' : 'failure', false, ticket.id, result);
+    return ticket.epoch === this.epoch && !!this.step(result ? 'success' : 'failure', ticket.id, result);
   }
 
-  revoke(ticket?: Ticket) {
-    if (this.state && (!ticket || ticket.epoch === this.epoch)) this.step('revoke', false, ticket?.id ?? this.state.id);
-  }
-
-  refresh(allowed: boolean) {
-    return this.step('refresh', allowed)?.remote === true;
-  }
-
-  restore(result: Partial<Cursors>, allowed: boolean) {
+  restore(result: Partial<Cursors>) {
     this.opening = undefined;
-    this.step('restore', allowed, undefined, result);
+    this.step('restore', undefined, result);
   }
 
   cancel() {

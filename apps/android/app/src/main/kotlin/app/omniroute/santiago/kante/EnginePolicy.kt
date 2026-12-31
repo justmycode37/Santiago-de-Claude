@@ -11,14 +11,4 @@ internal object EnginePolicy {
     const val LOCAL_RETRY_MS = 3_000L
     const val WAIT_FILES_MS = 8_000L
     const val WAIT_TRIP_FILES_MS = 55_000L
-    const val cachedPlan = "CachedPlan"
-    const val cachedWalk = "CachedWalk"
-    const val cachedVehicles = "CachedVehicles"
-    const val cachedRefresh = "CachedRefresh"
-    const val cachedDue = "CachedDue"
-    const val cachedMatch = "CachedMatch"
-    const val cachedGetTrip = "CachedGetTrip"
-    const val cachedDepartures = "CachedDepartures"
-    const val cachedIdentify = "CachedIdentify"
-    const val cachedReverse = "CachedReverse"
 }

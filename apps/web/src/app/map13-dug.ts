@@ -6,7 +6,6 @@ import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { digsWays } from './vehicle-3d.ts';
 import { ROUTE, transitView } from './journey-map.ts';
-import { publicMap } from './search-map.ts';
 import {
   LAYER as HOUSES,
   LIT,
@@ -99,13 +98,12 @@ const seen = () =>
   !transitView &&
   !!map.terrain &&
   map.getZoom() >= FROM_ZOOM - 0.5;
-/** The squares in view, the nearest first, and the files they are in. Loaded only on the public map (search-map.ts), also when it is asked for again; what is there already is drawn. */
+/** The squares in view, the nearest first, and the files they are in. What is there already is drawn. */
 function pick() {
   const now = Date.now();
   if (!seen()) return void (wanted = []);
-  const mayLoad = publicMap();
   if (!index) {
-    if (now < indexAt || !mayLoad) return;
+    if (now < indexAt) return;
     indexAt = now + RETRY_MS;
     return void get<string[]>('index').then(
       (list) => ((index = new Set(list)), pick()),
@@ -130,7 +128,7 @@ function pick() {
   for (const name of new Set(near.map((t) => t.file))) {
     const f = files.get(name) ?? files.set(name, { cells: null, retryAt: 0, used: now }).get(name)!;
     f.used = now;
-    if (f.cells || now < f.retryAt || !mayLoad) continue;
+    if (f.cells || now < f.retryAt) continue;
     f.retryAt = now + RETRY_MS;
     get<Record<string, DugCell>>(name).then(
       (cells) => ((f.cells = new Map(Object.entries(cells).map(([k, d]) => [k, squareOf(k, d)]))), pick()),

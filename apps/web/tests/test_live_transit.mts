@@ -122,21 +122,17 @@ await testAsync('one local batch keeps fix and trip indices', async () => {
 });
 
 group('Local vehicle feed');
-await testAsync(
-  'public views use snapshots, private views read cached files and hidden or offline views stop',
-  async () => {
-    const rules = await loadRules();
-    const select = (publicView: boolean, connected = true, active = true) =>
-      Feed.select(rules, { publicView, connected, active, current: 'poll' });
-    deepEq(select(true), { mode: 'poll', cancel: false });
-    deepEq(select(false), { mode: 'cached', cancel: true });
-    deepEq(select(true, false), { mode: 'stop', cancel: true });
-    deepEq(select(true, true, false), { mode: 'stop', cancel: true });
-    const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
-    eq(poll(true).waitMs, 15000);
-    assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
-  },
-);
+await testAsync('views use snapshots, and hidden or offline ones stop', async () => {
+  const rules = await loadRules();
+  const select = (connected = true, active = true) =>
+    Feed.select(rules, { connected, active, current: 'poll' });
+  deepEq(select(), { mode: 'poll', cancel: false });
+  deepEq(select(false), { mode: 'stop', cancel: true });
+  deepEq(select(true, false), { mode: 'stop', cancel: true });
+  const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
+  eq(poll(true).waitMs, 15000);
+  assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
+});
 
 group('Live vehicles: glide, layout, roads & vector tiles');
 /** One vehicle alone on a map, `now` s in, and the line it would cover, its middle at the share `f` of its way. */
@@ -398,7 +394,6 @@ function street() {
       tilted: false,
       box: [centre[0] - 0.002, centre[1] - 0.002, centre[0] + 0.002, centre[1] + 0.002],
       at: centre,
-      public: true,
       dear: false,
     };
   return { tile, file, bus, view, south: (p: LngLat) => (centre[1] - p[1]) * 111195 };

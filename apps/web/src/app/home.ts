@@ -11,7 +11,6 @@ import { distM } from '../geo.ts';
 import { fmtDist, type Detent } from '../util.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
 import { map } from './map.ts';
-import { publicMap } from './search-map.ts';
 import { homeView } from './state.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from './platforms.ts';
@@ -187,11 +186,6 @@ export function start() {
     const request = flow.start({ force, distance, timetable: timetable() });
     if (!request) return (draw(), schedule());
     clearTimeout(alarm);
-    const loadBoard =
-      !target && publicMap()
-        ? (id: string, st: Parameters<typeof KANTE_BOARD.load>[1]) =>
-            KANTE_BOARD.load(id, st, null, false, request.signal)
-        : (id: string, st: Parameters<typeof KANTE_BOARD.load>[1]) => KANTE_BOARD.nearby(id, st, request.signal);
     Object.assign(S, { busy: true, anchor: ll });
     if (!S.stops.length || request.moved)
       Object.assign(S, { last: '', stops: [] }),
@@ -214,7 +208,7 @@ export function start() {
     draw();
     await Promise.all(
       S.stops.map(async (stop) => {
-        const board = await loadBoard(stop.id, PLATFORMS.get(stop.id)!).catch(() => null);
+        const board = await KANTE_BOARD.load(stop.id, PLATFORMS.get(stop.id)!, null, request.signal).catch(() => null);
         if (request.signal.aborted || !active()) return;
         if (board) keep(stop.id, board);
         if (!board && kept.has(stop.id)) kept.get(stop.id)!.failed = true;

@@ -64,7 +64,7 @@ for (const line of lines) {
   if (questions[answered++]?.split(' ')[0] !== method) throw Error('Unexpected answer order');
   if (![ms, base, peak].every((v) => /^\d+$/.test(v))) throw Error('Invalid measurement');
   peaks.push(+peak);
-  if (['none', 'not_ready', 'paths_later', 'paths_held'].includes(reply)) {
+  if (['none', 'not_ready'].includes(reply)) {
     failed++;
     console.log(`${method}: ${reply}`);
     continue;

@@ -8,8 +8,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.offer
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -65,7 +65,7 @@ class FollowRideTest {
     private val planned = FastBus.ride("trip-10", dep + 300)
     private val ridden = FastBus.ride("trip-10b", dep)
     private var plan: LocalEngine.Answer = LocalEngine.Answer.None
-    private val engine = CachedPlanSession { plan }
+    private val engine = PlanSession { plan }
     private val said = mutableListOf<String>()
 
     private fun journey(ride: RideLeg): Journey =
@@ -142,14 +142,14 @@ class FollowRideTest {
 
     @Test
     fun theRideGoesByTheVehicleTheyAreOn() {
-        Follow.start(app, journey(planned), "Alpha", "Gamma", publicRequest = true, startsElsewhere = false)
+        Follow.start(app, journey(planned), "Alpha", "Gamma", startsElsewhere = false)
         val alarm = Follow.timetableAlerts().single().atMs
         // They look around by a fix no older than twenty seconds, and are sure by two fixes fifteen seconds apart, the
         // first of them five seconds after that look at the earliest: the last one comes while the test runs.
         ride(5..60 step 5)
         val looked = since - 18
         ride(looked..looked)
-        pumpUntil("the vehicles around are looked at") { "CachedGetTrip" in engine.localMethods }
+        pumpUntil("the vehicles around are looked at") { "GetTrip" in engine.localMethods }
         var next = looked + 1
         var round = 0
         // (one after the other, as the answer with their trip comes in between)
@@ -170,7 +170,6 @@ class FollowRideTest {
         )
         val kept = Journey.parseFrom(android.util.Base64.decode(saved.getString("journey", null), 2))
         assertEquals(ridden.tripId, kept.getLegs(0).ride.tripId)
-        assertFalse("found by a position: asked for on this phone only", saved.getBoolean("publicRequest", true))
         val again = Follow.replanRequest()!!.onboard
         assertEquals("another way goes on from the bus they are on", ridden.tripId, again.tripId)
         assertEquals(4, again.nextSeq)
@@ -181,7 +180,7 @@ class FollowRideTest {
     private fun Journey.through(station: String) =
         toBuilder().addVia(Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station).setName("Beta"))).build()
 
-    /** Nothing is planned before they have answered, and all of it on this phone. */
+    /** Nothing is planned before they have answered. */
     @Test
     fun aNewPlanAsksAboutTheStopTheyRodeThrough() {
         val left = now / 1000 - 250
@@ -364,15 +363,15 @@ class FollowRideTest {
         assertTrue(saved.getBoolean("startsElsewhere", false))
         drive()
         pump(50)
-        // (which vehicle they sit in is looked for all the same, on this phone: that is no matter of the trip)
-        assertTrue("no trip is looked at", engine.localMethods.none { it == "CachedGetTrip" })
+        // (which vehicle they sit in is looked for all the same: that is no matter of the trip)
+        assertTrue("no trip is looked at", engine.localMethods.none { it == "GetTrip" })
         assertNull(Follow.state.value!!.rideOffer)
         assertFalse(FollowNotice.OTHER_VEHICLE in Follow.state.value!!.notices)
         assertEquals(emptyList<String>(), said)
         // One from where they are does look at the vehicle beside them.
         Follow.start(app, journey(planned), "Alpha", "Gamma", startsElsewhere = false)
         drive()
-        pumpUntil("the vehicle beside them is looked at") { "CachedGetTrip" in engine.localMethods }
+        pumpUntil("the vehicle beside them is looked at") { "GetTrip" in engine.localMethods }
     }
 
     @Test

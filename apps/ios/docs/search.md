@@ -16,7 +16,7 @@ the answer is in memory), asks the engine ahead while the letters come in (at on
 
 A miss or timeout leaves the available local rows in place. The app never forwards the query or a dropped pin
 to a geocoder. Place cards use the hours and contact details in the local record. A missing field stays empty.
-The app only requests a photo when the record includes an image URL. A public map moved by hand can request more tiles. The app uses downloaded tiles for a personal view.
+The app only requests a photo when the record includes an image URL.
 `SearchRank` combines the rows. `AnswerMemory` caches answers in memory for ten minutes. Reconnecting retries
 a search that lacked data. When the local timetable opens, a still-active field that missed the deadline retries
 its current text. Enter takes the first row once the remaining sources can no longer change it.

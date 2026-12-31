@@ -153,7 +153,6 @@ internal sealed interface NowLoad {
     data class Unavailable(val reason: LocalEngine.ClosedReason = LocalEngine.ClosedReason.None) : NowLoad
 }
 
-/** Both the automatic home card and explicit time picker may contain private places on every page. */
 internal suspend fun NowQuery.loadCached(local: LocalEngine?, now: Int): NowAnswer? =
     (loadCachedOutcome(local, now) as? NowLoad.Ready)?.answer
 
@@ -188,12 +187,11 @@ internal suspend fun NowQuery.loadOutcome(
     while (true) {
         val request = prior?.let { base.toBuilder().setPage(it.earlier).build() } ?: base
         val chosen = choosing(request, lessOutside, saved?.rides, prior?.choice) ?: return NowLoad.Unavailable()
-        // Even a normal local Plan can download map pieces specific to a private address.
-        val result = askWithin(9_000) { ask("CachedPlan", chosen.toByteArray(), true) }
+        val result = askWithin(9_000) { ask("Plan", chosen.toByteArray(), true) }
         if (result is LocalEngine.Answer.Refused && result.code == 5) {
             return NowLoad.Ready(NowAnswer(this, prior ?: PlanResponse.getDefaultInstance(), live, page))
         }
-        if (result == LocalEngine.Answer.Later || result == LocalEngine.Answer.PathsLater) return NowLoad.NotReady
+        if (result == LocalEngine.Answer.Later) return NowLoad.NotReady
         if (result !is LocalEngine.Answer.Done) return NowLoad.Unavailable()
         val response =
             try {

@@ -960,7 +960,6 @@ internal class MapMarkers(
                     levels = levelFilter,
                     at = map?.cameraPosition?.target?.let { coord(it.latitude, it.longitude) },
                     tilted = lastTilt > 0.0,
-                    isPublic = frame.publicView,
                 ),
             )
         if (published != fleet.picture) {

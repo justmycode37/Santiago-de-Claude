@@ -46,12 +46,11 @@ internal constructor(
 
 fun boardingFormationSource(
     client: KanteClient,
-    localOnly: Boolean,
     travelClass: Int = 2,
     wheelchair: Boolean = false,
 ): BoardingFormationSource =
     BoardingFormationSource(
-        data = KanteBoardDataSource(client, localOnly),
+        data = KanteBoardDataSource(client),
         travelClass = if (travelClass == 1) 1 else 2,
         wheelchair = wheelchair,
     )
@@ -198,16 +197,15 @@ internal suspend fun formRides(
     }
 }
 
-/** [rides] for the station's 3D view. Those of a private trip ([localOnly]) are never asked for over the network. */
+/** [rides] for the station's 3D view. */
 @Composable
 internal fun rememberFormedRides(
     rides: List<StationTrain.Ride>,
     client: KanteClient,
-    localOnly: Boolean,
 ): List<StationTrain.Ride> {
-    var formed by remember(rides, client, localOnly) { mutableStateOf(rides) }
-    LaunchedEffect(rides, client, localOnly) {
-        formRides(rides, KanteBoardDataSource(client, localOnly)) { formed = it }
+    var formed by remember(rides, client) { mutableStateOf(rides) }
+    LaunchedEffect(rides, client) {
+        formRides(rides, KanteBoardDataSource(client)) { formed = it }
     }
     return formed
 }

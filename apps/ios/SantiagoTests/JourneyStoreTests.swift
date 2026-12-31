@@ -62,8 +62,8 @@ final class JourneyStoreTests: XCTestCase {
                                            let name = try self.place()
                                            return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
                                        })
-            let onPhone = engine.cachedRefresh
-            engine.cachedRefresh = { journeys in
+            let onPhone = engine.refresh
+            engine.refresh = { journeys in
                 self.lock.withLock { self._refreshBatches.append(journeys.count) }
                 if let failure = self.phoneFailure { throw failure }
                 return try await onPhone(journeys)
@@ -151,17 +151,15 @@ final class JourneyStoreTests: XCTestCase {
         var s = p
         s.kind = .stop
         s.kanteID = "st:" + s.id
-        s.isPublicStation = true
         return s
     }
 
-    func testOnboardAndPrivateRidesUseTheSameLocalRefreshAsAStationSearch() async throws {
+    func testARideOnBoardIsRefreshedLikeAnyOther() async throws {
         let j = Fx.direct("same", dep: 10)
         answer(j)
         app.from = station(bern)
         app.to = station(zurich)
         await plan()
-        XCTAssertTrue(try XCTUnwrap(engine.plans.last).stationsOnly)
         await store.poll()
         XCTAssertEqual(engine.refreshCount, 1)
         store.showOnboard(.init(journey: Journey(j), via: nil))
@@ -177,60 +175,57 @@ final class JourneyStoreTests: XCTestCase {
     #if !canImport(KanteEngine)
         func testAReusedRustIDCannotSettleAnotherOperation() throws {
             var flow = PlanFlow()
-            let first = try XCTUnwrap(flow.begin(retry: false, allowed: true))
+            let first = try XCTUnwrap(flow.begin(retry: false))
             Rules.$isShut.withValue(true) {
                 flow.cancel()
-                XCTAssertNil(flow.begin(retry: false, allowed: true))
-                XCTAssertNil(flow.page(earlier: true, allowed: true))
+                XCTAssertNil(flow.begin(retry: false))
+                XCTAssertNil(flow.page(earlier: true))
             }
-            let next = try XCTUnwrap(flow.begin(retry: false, allowed: false))
+            let next = try XCTUnwrap(flow.begin(retry: false))
             XCTAssertEqual(first.id, next.id)
             let journey = Journey(Fx.direct("a", dep: 10))
             let result = PlanResult(list: [journey], best: journey)
             XCTAssertFalse(flow.finish(first, result: result))
             XCTAssertTrue(flow.finish(next, result: result))
-            XCTAssertFalse(flow.refresh(allowed: true))
         }
     #endif
 
-    func testARejectedPageCannotGiveASubsequentRetryOrRefreshPermission() throws {
+    func testAPlanFollowsTheSharedSteps() throws {
         let journey = Journey(Fx.direct("a", dep: 10))
         let result = PlanResult(list: [journey], best: journey, earlier: "earlier", later: "later")
         struct Step: Decodable {
             let event: String
-            let allowed: Bool?
             let ticket: String?
             let expect: String
         }
         let steps = try RepoFiles.json("shared/plan-flow.json", as: [Step].self)
         var flow = PlanFlow()
         var tickets = [String: PlanFlow.Ticket]()
-        for (index, step) in steps.enumerated() {
+        // (the app refreshes the times of a journey, not its plan)
+        for (index, step) in steps.enumerated() where step.event != "refresh" {
             func run() throws -> String {
-                let allowed = step.allowed == true
                 let outcome: String
                 switch step.event {
                 case "start", "retry", "earlier", "later":
                     let ticket: PlanFlow.Ticket?
                     if step.event == "start" || step.event == "retry" {
-                        ticket = flow.begin(retry: step.event == "retry", allowed: allowed)
+                        ticket = flow.begin(retry: step.event == "retry")
                     } else {
-                        ticket = flow.page(earlier: step.event == "earlier", allowed: allowed)
+                        ticket = flow.page(earlier: step.event == "earlier")
                     }
                     if let ticket {
                         tickets[try XCTUnwrap(step.ticket)] = ticket
-                        outcome = ticket.remote ? "public" : "local"
+                        outcome = "accepted"
                     } else { outcome = "rejected" }
                 case "success", "failure":
                     let ticket = try XCTUnwrap(tickets[step.ticket ?? ""])
                     outcome = flow.finish(ticket, result: step.event == "success" ? result : nil) ? "accepted" : "rejected"
                     if outcome == "accepted" { XCTAssertFalse(flow.finish(ticket, result: result)) }
-                case "refresh": outcome = flow.refresh(allowed: allowed) ? "public" : "local"
                 case "cancel":
                     flow.cancel()
                     outcome = "accepted"
                 case "restore":
-                    flow.restore(result, allowed: allowed)
+                    flow.restore(result)
                     outcome = "accepted"
                 default:
                     XCTFail(step.event)
@@ -435,57 +430,30 @@ final class JourneyStoreTests: XCTestCase {
         $0.cancelled
     ) = (r.id, r.date, true) } } }
 
-    func testRemindersWaitForLocalDataAndKeepThePrivateTripSeparate() async throws {
-        let j = Fx.direct("same", dep: 10)
-        answer(j)
-        app.from = station(bern)
-        app.to = station(zurich)
+    func testAReminderWaitsForTheEngineOnThePhone() async throws {
+        answer(Fx.direct("same", dep: 10))
         await plan()
         let t = try XCTUnwrap(store.timeline)
         var rules = TripReminders()
         _ = rules.toggleLeave(t, journey: store.keepable(t), now: engine.now.timeIntervalSince1970)
         let leave = try XCTUnwrap(rules.leave)
         store.clear()
-        await store.startAwaiting(leave)
-        store.showOnboard(.init(journey: Journey(j), via: nil))
         app.path = [.events]
         engine.trip = cancelled
         // (its engine is not open yet)
         engine.phoneFailure = KanteError(reason: .notYet)
         await ask(for: leave)
-        XCTAssertEqual(engine.refreshBatches, [1], "one local attempt without the private trip on the same train")
+        XCTAssertEqual(engine.refreshBatches, [1])
         XCTAssertTrue(engine.trips.isEmpty)
         XCTAssertNil(store.awaited?.timeline.rides.first?.trouble())
 
-        // The persisted reminder has no public grant. It must wait as well.
-        store.forgetAwaited()
-        let restored = try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(leave))
-        await ask(for: restored)
-        XCTAssertTrue(engine.trips.isEmpty)
-        XCTAssertEqual(engine.refreshCount, 2)
+        // After another start of the app, by what was kept.
         engine.phoneFailure = nil
         store.forgetAwaited()
-        await ask(for: restored)
+        await ask(for: try JSONDecoder().decode(TripReminders.Leave.self, from: JSONEncoder().encode(leave)))
         XCTAssertEqual(engine.trips, ["trip-same"])
         XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
-        XCTAssertEqual(engine.refreshCount, 3)
-    }
-
-    /// Nobody looks at it: the phone works it out by itself while it can.
-    func testAPublicLeaveReminderIsWorkedOutOnThePhoneFirst() async throws {
-        answer(Fx.direct("same", dep: 10))
-        app.from = station(bern)
-        app.to = station(zurich)
-        await plan()
-        let t = try XCTUnwrap(store.timeline)
-        var rules = TripReminders()
-        _ = rules.toggleLeave(t, journey: store.keepable(t), now: engine.now.timeIntervalSince1970)
-        let leave = try XCTUnwrap(rules.leave)
-        app.path = [.events]
-        engine.trip = cancelled
-        await ask(for: leave)
-        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
-        XCTAssertEqual(engine.refreshCount, 1)
+        XCTAssertEqual(engine.refreshCount, 2)
     }
 
     /// A reminder is set for a journey that is not the chosen one, and other pages are on show.
@@ -1127,10 +1095,6 @@ final class JourneyStoreTests: XCTestCase {
             await plan()
             let t = try XCTUnwrap(store.timelines["b"]), own = try XCTUnwrap(store.followed("b"))
             XCTAssertEqual(store.asked(for: own), asked)
-            var publicTrip = own
-            publicTrip.to.isPublicStation = true
-            app.to = publicTrip.to.place
-            XCTAssertEqual(store.asked(for: publicTrip), asked)
             let deadline = store.deadline
             let k = KeptTrip(
                 journey: store.keepable(t, of: own),
@@ -1305,11 +1269,11 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         XCTAssertEqual(store.phase, .failed("Journeys unavailable right now."))
         XCTAssertFalse(store.canRetry)
-        engine.plan = { _ in throw KanteError(reason: .private) }
+        engine.plan = { _ in throw KanteError(reason: .missing) }
         await plan()
-        XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.privateData))
+        XCTAssertEqual(store.phase, .failed(JourneyTrip.Message.missingData))
         XCTAssertTrue(store.canRetry)
-        engine.plan = { _ in throw KanteError(reason: .private, stand: .outdated) }
+        engine.plan = { _ in throw KanteError(reason: .missing, stand: .outdated) }
         await plan()
         XCTAssertEqual(store.phase, .failed(EngineStand.outdated.text ?? ""))
         XCTAssertFalse(store.canRetry, "only another version of the app can")
@@ -1497,33 +1461,7 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNotNil(store.timeline)
     }
 
-    func testReusingThePublicJourneyIDDoesNotGrantFormationAccess() async throws {
-        let api = Fx.direct("same", dep: 10)
-        answer(api)
-        app.from = station(bern)
-        app.to = station(zurich)
-        await plan()
-        let first = try XCTUnwrap(store.selected)
-        XCTAssertTrue(store.publicAccess(first).allowsFormation)
-        XCTAssertFalse(store.publicAccess(Journey(api)).allowsFormation)
-        app.from = bern
-        app.to = zurich
-        await plan()
-        XCTAssertFalse(store.publicAccess(first).allowsFormation)
-        XCTAssertFalse(store.publicAccess(try XCTUnwrap(store.selected)).allowsFormation)
-    }
-
-    func testAPrivatePlanNeverStartsAFareLookup() async {
-        answer(Fx.direct("private", dep: 10))
-        await plan()
-        engine.fetched = 0
-        await store.loadFare(store.selected!)
-        XCTAssertEqual(engine.fetched, 0)
-    }
-
     func testAFareIsAskedForOnceAPlan() async {
-        app.from = station(bern)
-        app.to = station(zurich)
         answer(Fx.direct("a", dep: 10))
         await plan()
         engine.fetched = 0
@@ -1562,8 +1500,6 @@ final class JourneyStoreTests: XCTestCase {
     /// The page is closed before the price has come: it is there when the page is opened again.
     func testAFareComesAlsoAfterAQuickLook() async throws {
         try XCTSkipUnless(Rules.isThere)
-        app.from = station(bern)
-        app.to = station(zurich)
         let gate = Gate()
         store = pricedStore {
             await gate.wait()
@@ -1583,8 +1519,6 @@ final class JourneyStoreTests: XCTestCase {
     /// A journey opened in a tunnel: the price comes once the network is back, also where the first call only fails by then.
     func testAFareComesOnceTheNetworkIsBack() async throws {
         try XCTSkipUnless(Rules.isThere)
-        app.from = station(bern)
-        app.to = station(zurich)
         let gate = Gate(), answers = engine!
         store = pricedStore {
             if answers.isOnline { return }
@@ -1891,26 +1825,22 @@ final class JourneyStoreTests: XCTestCase {
         return try XCTUnwrap(link(j).link)
     }
 
-    func testOnlyAnIncomingStationLinkCanAskForItsRidesByID() async throws {
+    func testALinkAndASavedTripAskForTheirRidesAlike() async throws {
         try RulesDoor.open()
         let j = Fx.direct("b", dep: 40)
         answer(j)
         var s = link(j)
         s.from.kanteID = "st:Parentch:1:sloid:7000"
         s.to.kanteID = "st:Parentch:1:sloid:3000"
-        s.from.isPublicStation = true
-        s.to.isPublicStation = true
         let restored = try JSONDecoder().decode(SharedJourney.self, from: JSONEncoder().encode(s))
-        XCTAssertNil(restored.from.publicStart(to: restored.to))
         _ = await store.reopen(restored)
         await store.open(link: try XCTUnwrap(s.link))
         await store.settled()
         XCTAssertEqual(engine.plans.count, 2)
-        let saved = try XCTUnwrap(engine.plans.first), incoming = try XCTUnwrap(engine.plans.last)
-        XCTAssertTrue(saved.from.hasPos && !saved.from.exact && saved.choose.hasWanted)
-        XCTAssertTrue(incoming.stationsOnly && incoming.choose.hasWanted)
-        XCTAssertEqual(incoming.from.id, s.from.kanteID)
-        XCTAssertEqual(incoming.to.id, s.to.kanteID)
+        for asked in engine.plans {
+            XCTAssertTrue(asked.from.hasPos && asked.to.hasPos && asked.choose.hasWanted)
+            XCTAssertEqual(asked.to.id, s.to.kanteID)
+        }
     }
 
     func testALinkOpensItsJourneyUntilAnotherTripIsChosen() async throws {

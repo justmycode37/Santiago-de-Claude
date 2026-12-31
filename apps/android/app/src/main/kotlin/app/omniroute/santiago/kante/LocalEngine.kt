@@ -85,12 +85,6 @@ internal class LocalEngine(private val parts: Parts) {
          * Not ready yet: what it needs is still on its way, so ask again in a moment. Only for what is asked `alone`.
          */
         data object Later : Answer
-
-        /** The same, and all that is missing are the footpaths for few stairs and none. */
-        data object PathsLater : Answer
-
-        /** They are missing, and are not being loaded now: that failed, or there is no room for them. */
-        data object PathsHeld : Answer
     }
 
     /** Why the local engine could not open for now, when known from the session. */
@@ -165,13 +159,6 @@ internal class LocalEngine(private val parts: Parts) {
         Open,
         /** Nobody asked for a while: it has given its memory back, and opens with the next question. */
         Asleep,
-    }
-
-    /** The footpaths for few stairs and none: without them there is no trip for who asks for that. */
-    enum class Paths {
-        Held,
-        Loading,
-        There,
     }
 
     /** The app has yet to say whether it opens it (`isInFront`): an early request waits for that. */
@@ -283,11 +270,7 @@ internal class LocalEngine(private val parts: Parts) {
         val id = ids.incrementAndGet()
         val answer = CompletableDeferred<Answer>()
         waiting[id] = answer
-        tell {
-            // Only a held-ride refresh can wake an already activated background session.
-            val operation = if (!isFront && method == "Refresh") EnginePolicy.cachedRefresh else method
-            ask(id, operation, request, alone, it)
-        }
+        tell { ask(id, method, request, alone, it) }
         try {
             return answer.await()
         } catch (t: Throwable) {
@@ -394,7 +377,6 @@ internal class LocalEngine(private val parts: Parts) {
                     now.value = task.state
                 }
                 // (who asks again hears it with the answer)
-                is EngineTask.Paths -> {}
                 is EngineTask.Tidy -> {
                     // (looked up now: a newer release may be on its way)
                     val there = parts.folder.listFiles()?.toList().orEmpty()

@@ -69,8 +69,7 @@ final class PlacesStore {
     ///   - zoom: the map's zoom
     ///   - hidden: the groups switched off (`Settings.mapHidden`)
     ///   - enabled: whether the Places add-on is on
-    ///   - publicMap: only a view chosen by hand may request new tiles; else those of the whole set are read (`loadSet`)
-    func update(region: MKCoordinateRegion?, zoom: Double, hidden: [String], enabled: Bool, publicMap: Bool) {
+    func update(region: MKCoordinateRegion?, zoom: Double, hidden: [String], enabled: Bool) {
         viewTask?.cancel()
         let groups = Set(MapGroup.placeGroups.filter { !hidden.contains($0.rawValue) })
         guard enabled, let region, !groups.isEmpty,
@@ -88,7 +87,7 @@ final class PlacesStore {
                             longitudeDelta: region.span.longitudeDelta, margin: 0.25)
         viewTask = Task { [weak self] in
             guard let self else { return }
-            let keys = await self.loadBox(around, onlyKept: !publicMap)
+            let keys = await self.loadBox(around)
             guard !Task.isCancelled else { return }
             let loaded = keys.compactMap { self.tiles[$0] }.flatMap { $0 }
             self.shown = PlaceLayout.select(loaded, in: view, groups: groups)
@@ -98,18 +97,16 @@ final class PlacesStore {
     // MARK: Loading
 
     /// Loads the tiles that touch the box, those nearest to its middle first; → their keys (also those that could not be loaded).
-    /// - Parameter onlyKept: only what is on this device already is read
     @discardableResult
-    func loadBox(_ box: GeoBox, onlyKept: Bool = false) async -> [String] {
-        guard let index = await loadIndex(onlyKept: onlyKept) else { return [] }
-        let (keys, outcomes) = await loadTiles(box, index: index, onlyKept: onlyKept)
-        if onlyKept { return keys }
+    func loadBox(_ box: GeoBox) async -> [String] {
+        guard let index = await loadIndex() else { return [] }
+        let (keys, outcomes) = await loadTiles(box, index: index)
         // Tiles of a newer build than the index this process read (the site was deployed while the app lived on): read the
         // index again, at most once a minute, and start over with its tiles. The web asks to reload the page here.
         if outcomes.contains(.updated), Date().timeIntervalSince(indexReadAt) > Self.indexRecheckSeconds {
             if index.version == self.index?.version { (self.index, tiles, recent) = (nil, [:], []) }
-            guard let fresh = await loadIndex(onlyKept: false) else { return [] }
-            return await loadTiles(box, index: fresh, onlyKept: false).keys
+            guard let fresh = await loadIndex() else { return [] }
+            return await loadTiles(box, index: fresh).keys
         }
         if outcomes.contains(.failed), Date().timeIntervalSince(saidSomeFailedAt) > 30 {
             saidSomeFailedAt = Date()
@@ -118,12 +115,11 @@ final class PlacesStore {
         return keys
     }
 
-    private func loadTiles(_ box: GeoBox, index: PlaceIndex,
-                           onlyKept: Bool) async -> (keys: [String], outcomes: Set<PlaceSet.Outcome>)
+    private func loadTiles(_ box: GeoBox, index: PlaceIndex) async -> (keys: [String], outcomes: Set<PlaceSet.Outcome>)
     {
         let keys = index.tiles(touching: box).map(\.key)
         let outcomes = await withTaskGroup(of: PlaceSet.Outcome.self) { group in
-            for key in keys { group.addTask { await self.loadTile(key, index: index, onlyKept: onlyKept) } }
+            for key in keys { group.addTask { await self.loadTile(key, index: index) } }
             var all: Set<PlaceSet.Outcome> = []
             for await o in group { all.insert(o) }
             return all
@@ -207,14 +203,8 @@ final class PlacesStore {
         return index.tiles(touching: box).allSatisfy { tiles[$0.key] != nil }
     }
 
-    private func loadIndex(onlyKept: Bool) async -> PlaceIndex? {
+    private func loadIndex() async -> PlaceIndex? {
         if let index { return index }
-        if onlyKept {
-            guard let saved = await files.saved() else { return nil }
-            // (a newer one may have come meanwhile)
-            if index == nil { adopt(saved) }
-            return index
-        }
         if let indexTask { return await indexTask.value }
         let task = Task { [files] () -> PlaceIndex? in
             // (a whole set stays in use until a newer one is whole: `loadSet`; without a network the last one)
@@ -234,14 +224,11 @@ final class PlacesStore {
         return result
     }
 
-    private func loadTile(_ key: String, index: PlaceIndex, onlyKept: Bool) async -> PlaceSet.Outcome {
+    private func loadTile(_ key: String, index: PlaceIndex) async -> PlaceSet.Outcome {
         if tiles[key] != nil { return .whole }
-        if let task = tileTasks[key] {
-            let outcome = await task.value
-            if outcome == .whole || onlyKept { return outcome }
-        }
+        if let task = tileTasks[key], await task.value == .whole { return .whole }
         let task = Task { [files] () -> PlaceSet.Outcome in
-            let (places, outcome) = await files.tile(key, of: index, onlyKept: onlyKept)
+            let (places, outcome) = await files.tile(key, of: index)
             // (the index may have been read again meanwhile: these rows are the old one's)
             if let places, index.version == self.index?.version { self.tiles[key] = places }
             return outcome

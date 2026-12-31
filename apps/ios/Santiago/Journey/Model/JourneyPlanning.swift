@@ -9,24 +9,22 @@ import Foundation
 nonisolated struct PlanFlow {
     final class Epoch: Sendable {}
     struct Ticket: Sendable {
-        let id: UInt32, remote: Bool, epoch: Epoch
+        let id: UInt32, epoch: Epoch
     }
     private var epoch = Epoch()
     private var state: PlanWire.State?
     var cancelWork: (() -> Void)?
     init() {}
-    var publicTrip: Bool { state?.publicTrip == true }
     var loadingMore: Bool { state?.phase == .earlier || state?.phase == .later }
     var isLoadingEarlier: Bool { state?.phase == .earlier }
 
     @discardableResult private mutating func step(
-        _ event: PlanWire.Event, ticket: Ticket? = nil, allowed: Bool = false, result: PlanResult? = nil,
+        _ event: PlanWire.Event, ticket: Ticket? = nil, result: PlanResult? = nil,
         retry: Bool = false,
         results: PlanRows? = nil
     ) -> PlanWire.Reply? {
         if let ticket, ticket.epoch !== epoch { return nil }
         let input = PlanWire.Question(
-            allowed: allowed,
             earlier: result?.earlier?.isEmpty == false,
             event: event,
             id: ticket?.id,
@@ -48,14 +46,14 @@ nonisolated struct PlanFlow {
         return out.accepted ? out : nil
     }
 
-    mutating func begin(retry: Bool, allowed: Bool) -> Ticket? {
-        guard let out = step(.begin, allowed: allowed, retry: retry) else { return nil }
-        return Ticket(id: out.state.id, remote: out.remote, epoch: epoch)
+    mutating func begin(retry: Bool) -> Ticket? {
+        guard let out = step(.begin, retry: retry) else { return nil }
+        return Ticket(id: out.state.id, epoch: epoch)
     }
 
-    mutating func page(earlier: Bool, allowed: Bool) -> Ticket? {
-        guard let out = step(earlier ? .earlier : .later, allowed: allowed) else { return nil }
-        return Ticket(id: out.state.id, remote: out.remote, epoch: epoch)
+    mutating func page(earlier: Bool) -> Ticket? {
+        guard let out = step(earlier ? .earlier : .later) else { return nil }
+        return Ticket(id: out.state.id, epoch: epoch)
     }
 
     mutating func current(_ ticket: Ticket) -> Bool {
@@ -73,11 +71,8 @@ nonisolated struct PlanFlow {
     mutating func cancel() {
         step(.cancel)
     }
-    mutating func restore(_ result: PlanResult, allowed: Bool) {
-        step(.restore, allowed: allowed, result: result)
-    }
-    mutating func refresh(allowed: Bool) -> Bool {
-        step(.refresh, allowed: allowed)?.remote == true
+    mutating func restore(_ result: PlanResult) {
+        step(.restore, result: result)
     }
 }
 
@@ -166,14 +161,6 @@ nonisolated struct PlanResult: Sendable {
     /// The engine's choice this is, for the pages before and after; nil: put together here (onto a friend's trains).
     var choice: Kante_V1_Choice?
 
-    /// Also clear the copies used by tracking and reminders if the planner lost its grant mid-request.
-    mutating func keepPrivate() {
-        for index in list.indices { list[index].fromPublicPlan = false }
-        best.fromPublicPlan = false
-        walk?.fromPublicPlan = false
-        shared?.fromPublicPlan = false
-    }
-
     func pageRequest(earlier: Bool, lessOutside: Bool) -> Kante_V1_PlanRequest? {
         let target = PlanWire.Page(direction: earlier ? .earlier : .later, earlier: self.earlier, later: later)
         guard let next = PlanWire.page(target) else { return nil }
@@ -213,23 +200,20 @@ nonisolated extension PlanWire.Preferences {
 }
 
 nonisolated extension JourneyPlanning {
-    static func request(from: CLLocationCoordinate2D, fromStation: String? = nil,
+    static func request(from: CLLocationCoordinate2D,
                         to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?,
                         arriveBy: Bool,
-                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil,
-                        linked: Bool = false) -> Kante_V1_PlanRequest
+                        options: Kante_V1_PlanOptions, via: JourneyVia? = nil) -> Kante_V1_PlanRequest
     {
         let stops = via?.all ?? []
         let intent = PlanWire.Trip(
             arriveBy: arriveBy,
-            from: PlanWire.Point(id: fromStation, positioned: true, public: fromStation != nil),
-            linked: linked,
+            from: PlanWire.Point(positioned: true),
             time: time?.kanteSeconds,
-            to: PlanWire.Point(id: toKanteID, positioned: true, public: fromStation != nil),
+            to: PlanWire.Point(id: toKanteID, positioned: true),
             via: stops.map { PlanWire.Point(
                 id: $0.place.kanteID,
                 positioned: true,
-                public: $0.place.isPublicStation,
                 stayS: $0.stayS
             ) }
         )
@@ -274,11 +258,10 @@ nonisolated extension JourneyPlanning {
     }
 
     /// The journeys of an answer, and its walk.
-    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool, publicSearch: Bool) -> [Journey] {
-        return (res.journeys + (res.hasWalkOnly ? [res.walkOnly] : [])).filter(isWhole).map { api in
+    private static func journeys(_ res: Kante_V1_PlanResponse, leftOut: Bool) -> [Journey] {
+        (res.journeys + (res.hasWalkOnly ? [res.walkOnly] : [])).filter(isWhole).map { api in
             var j = Journey(api)
             j.viaLeftOut = leftOut
-            j.fromPublicPlan = publicSearch && !api.legs.contains(where: \.ride.onboard)
             return j
         }
     }
@@ -288,10 +271,9 @@ nonisolated extension JourneyPlanning {
         _ res: Kante_V1_PlanResponse,
         request: Kante_V1_PlanRequest,
         wanted: String? = nil,
-        leftOut: Bool = false,
-        publicSearch: Bool = true
+        leftOut: Bool = false
     ) -> PlanResult? {
-        let all = journeys(res, leftOut: leftOut, publicSearch: publicSearch && request.stationsOnly && wanted == nil)
+        let all = journeys(res, leftOut: leftOut)
         let choice = res.choice
         let query = PlanRows(
             arriveBy: request.arriveBy,
@@ -317,12 +299,9 @@ nonisolated extension JourneyPlanning {
     }
 
     static func pageRows(
-        _ answer: (answer: Kante_V1_PlanResponse, leftOut: Bool)?, for old: PlanResult, publicSearch: Bool
+        _ answer: (answer: Kante_V1_PlanResponse, leftOut: Bool)?
     ) -> [Journey] {
-        answer.map {
-            journeys($0.answer, leftOut: $0.leftOut,
-                     publicSearch: publicSearch && old.request.stationsOnly && old.wanted == nil)
-        } ?? []
+        answer.map { journeys($0.answer, leftOut: $0.leftOut) } ?? []
     }
 
     struct Page: Sendable {
@@ -371,7 +350,6 @@ nonisolated extension JourneyPlanning {
 /// tests answer them.
 nonisolated struct JourneyPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
-    var publicSearch = true
 
     private static func review(_ e: KanteError, viaCount: Int = 0) -> PlanWire.ReviewDecision? {
         PlanWire.review(PlanWire.Review(
@@ -425,7 +403,7 @@ nonisolated struct JourneyPlanner: Sendable {
     {
         guard let request = old.pageRequest(earlier: earlier, lessOutside: lessOutside) else { return nil }
         let answer = try await ask(request)
-        let fresh = JourneyPlanning.pageRows(answer, for: old, publicSearch: publicSearch)
+        let fresh = JourneyPlanning.pageRows(answer)
         return JourneyPlanning.adding(answer?.answer, fresh: fresh, earlier: earlier, to: old, chosen: chosen)
     }
 
@@ -447,8 +425,7 @@ nonisolated struct JourneyPlanner: Sendable {
             a.answer,
             request: request,
             wanted: wanted,
-            leftOut: a.leftOut,
-            publicSearch: publicSearch
+            leftOut: a.leftOut
         )
     }
 }

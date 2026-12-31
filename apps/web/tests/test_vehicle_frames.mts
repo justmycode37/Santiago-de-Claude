@@ -95,7 +95,6 @@ fakeModule('map.ts', {
   map,
   transportSource: () => null,
 });
-fakeModule('search-map.ts', { publicMap: () => true });
 fakeModule('platforms.ts', {
   PLATFORMS: new Map(),
   addMapTap: nothing,

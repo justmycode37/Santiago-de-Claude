@@ -140,8 +140,8 @@ final class NearbyDepartures {
             // (as a stop's own board: one the engine does not know has no departures, and is not asked for again; kept with those of the
             // stops that are opened, so that one of these is there at once then)
             var other: DepartureBoardLoader.Ask?
-            // (only the engine on this device is asked: these stops say where one is)
-            if boards == nil { other = { r in try await KanteClient.shared.nearbyDepartures(r) } }
+            // (this asks again by itself, and does not wait for the timetable to come)
+            if boards == nil { other = { r in try await KanteClient.shared.departuresNow(r) } }
             let asks = other, loader = boards ?? DeparturesModel.shared
             self.ask = { stop in
                 let station = stop.place.kanteID ?? stop.id, departures = try await loader.load(station, by: asks)

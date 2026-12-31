@@ -98,7 +98,7 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
-    /// Private plans must reach this session, even when a followed trip is restored.
+    /// The engine on the phone: every plan reaches it, also when a followed trip is restored.
     private nonisolated final class Device: EngineSession {
         private var tasks: [EngineTask] = []
         func front(_ on: Bool, _ now: Int64) {
@@ -110,7 +110,7 @@ final class LiveSessionTests: XCTestCase {
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
             let answer: Data?
             switch method {
-            case "Plan", "CachedPlan":
+            case "Plan":
                 guard let r = try? Kante_V1_PlanRequest(serializedBytes: request) else {
                     return tasks.append(.said(id, .none))
                 }
@@ -120,15 +120,15 @@ final class LiveSessionTests: XCTestCase {
                 answer = try? Fx.chosen(
                     .with { $0.journeys = Wire.knowsNoWay ? [] : [Wire.journey] }, for: r
                 ).serializedData()
-            case "GetTrip", "CachedGetTrip":
+            case "GetTrip":
                 answer = try? Wire.trip?.serializedData()
-            case "CachedRefresh":
+            case "Refresh":
                 answer = Wire.trip.flatMap { t in
                     (try? Kante_V1_RefreshRequest(serializedBytes: request)).flatMap {
                         try? SaidStandIn.refresh($0.journeys, [t]).serializedData()
                     }
                 }
-            case "Vehicles", "CachedVehicles":
+            case "Vehicles":
                 guard let b = (try? Kante_V1_VehiclesRequest(serializedBytes: request))?.bbox else {
                     return tasks.append(.said(id, .none))
                 }
@@ -150,7 +150,7 @@ final class LiveSessionTests: XCTestCase {
         func got(_ id: UInt64, _ file: EngineFile, _ now: Int64) {}
     }
 
-    /// Even public journeys use only the device session.
+    /// The server, which has nothing for a trip: the phone answers.
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
@@ -342,7 +342,7 @@ final class LiveSessionTests: XCTestCase {
         XCTFail("never: \(what())") // (as it is by then)
     }
 
-    func testJoiningKeepsTheStartOnDeviceThroughTheSoloFallback() async throws {
+    func testJoiningAsksFromTheStartAlsoWhereNobodyIsMet() async throws {
         (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay, Wire.trip) = ([], false, true, nil)
         defer { Wire.knowsNoWay = false }
         let trip = JourneyTrip(
@@ -363,12 +363,12 @@ final class LiveSessionTests: XCTestCase {
         await until("engine closed") { self.device.state == .closed }
         Wire.trip = .with { $0.tripID = "trip-a"; $0.cancelled = true }
         defer { Wire.trip = nil }
-        let answer = try await engine.cachedRefresh([held])
+        let answer = try await engine.refresh([held])
         XCTAssertTrue(answer.realtime)
         XCTAssertEqual(answer.trips.first?.cancelled, true)
     }
 
-    private func publicPlan() async throws {
+    private func plan() async throws {
         Wire.journey = journey("a", in: 10)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired,
                        stations: StationWalks { _ in throw KanteError(reason: .off) })
@@ -377,7 +377,6 @@ final class LiveSessionTests: XCTestCase {
         func station(_ name: String, _ east: Double) -> AppPlace {
             var s = AppPlace(id: name, name: name, coordinate: Town.at(east, 0), kind: .stop)
             s.kanteID = "st:" + name
-            s.isPublicStation = true
             return s
         }
         app.from = station("Bern", 0)
@@ -387,8 +386,8 @@ final class LiveSessionTests: XCTestCase {
         _ = try XCTUnwrap(app.journeys.timelines["a"])
     }
 
-    func testTrackingLostAPublicDelayWhenLockingClosedTheLocalEngine() async throws {
-        try await publicPlan()
+    func testTrackingLostADelayWhenLockingClosedTheEngine() async throws {
+        try await plan()
         let leg = Wire.journey.legs[0].ride, dep = leg.from.dep + 300
         Wire.trip = .with { r in
             (r.tripID, r.serviceDate, r.line, r.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
@@ -408,26 +407,17 @@ final class LiveSessionTests: XCTestCase {
         await until("the delay reaches the followed ride") { tracking.trip?.rides[0].from.expectedDep == dep }
     }
 
-    func testPrivateTrackingCannotInheritThePublicSearchWithTheSameID() async throws {
-        try await publicPlan()
-        list("a", in: 10, walk: 100)
-        restart()
-        await rides.open()
-        tracking.start(journeyID: "a")
-        await until("the private ride is asked for locally") { await rides.asked.contains("trip-a") }
-    }
-
-    func testAnOpenEngineMissNeverRetriesPrivatePointsOnTheServer() async {
+    func testAMissIsNeverRetriedOnTheServer() async {
         let client = wired, p = Kante_V1_Coord(Town.at(0, 0))
         Wire.hasNoPlan = true
         defer { Wire.hasNoPlan = false }
         _ = try? await client.plan(.with { $0.from.pos = p; $0.page = "later" })
         _ = try? await client.planWalk(.with { $0.from.pos = p })
         let engine = JourneyEngine(client)
-        _ = try? await engine.cachedRefresh([Journey(journey("private", in: 10, walk: 100)).asked()])
-        _ = try? await engine.cachedTrip(.with { $0.id = "nearby" })
-        _ = try? await engine.cachedLiveTrip(.with { $0.id = "nearby" })
-        _ = try? await client.cachedVehicles(.with { $0.bbox.southWest = p })
+        _ = try? await engine.refresh([Journey(journey("held", in: 10, walk: 100)).asked()])
+        _ = try? await engine.trip(.with { $0.id = "nearby" })
+        _ = try? await engine.liveTrip(.with { $0.id = "nearby" })
+        _ = try? await client.vehicles(.with { $0.bbox.southWest = p })
         _ = try? await client.due(.with { $0.near = p })
         _ = try? await client.identify(.with { $0.pos = p })
         _ = try? await client.reverse(.with { $0.pos = p })

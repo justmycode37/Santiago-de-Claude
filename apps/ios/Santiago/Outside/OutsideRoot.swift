@@ -153,7 +153,7 @@ private struct OutsideTeller: View {
                 let now = Date.now.timeIntervalSince1970 + store.clockError
                 let heard = store.heard
                 let updated = await OutsideTrip.ask(store, now: now) { key in
-                    do { return try await client.cachedTrip(.with { $0.id = key }) }
+                    do { return try await client.trip(.with { $0.id = key }) }
                     catch let e as KanteError where e.code == KanteError.notFound { return nil }
                 }
                 if heard != updated { WidgetCenter.shared.reloadTimelines(ofKind: OutsideKind.nextTrip) }

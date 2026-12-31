@@ -53,7 +53,7 @@ export function savedTimes(s: SavedJourney) {
       state.tried = now;
       const { conn } = plan;
       try {
-        const answer = await KANTE.refresh([held(conn)], false, signal),
+        const answer = await KANTE.refresh([held(conn)], signal),
           said = answer?.said[0],
           parts = rides(conn);
         if (!current()) return;
@@ -75,7 +75,6 @@ export function savedTimes(s: SavedJourney) {
             sharedQuery(j),
             { rides: j.rides },
             j.via,
-            false,
             cardPlan(signal),
           );
         if (!current()) return;

@@ -87,15 +87,13 @@ together from them ([`plan/restore.rs`](../engine/rust/crates/answer/src/plan/re
 
 ### Without the map
 
-The timetable is on the device, the map of the ways on foot comes in pieces, as a question needs them. Where the server is away and a piece is missing, an ordinary search has no answer (a personal one is
-[estimated](../engine/client/README.md#without-the-map)). A trip that is known by its rides has one: the engine leaves the whole map aside and puts together that trip alone (`Engine::ask_roughly`, `Plan::known`), without others to choose from. Its rides and
-the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A trip on foot
+The timetable is on the device, the map of the ways on foot comes in pieces, as a question needs them. Where the server is away and a piece is missing, the trip is
+[estimated](../engine/client/README.md#without-the-map): its rides and
+the time for a change are the timetable's. Every walk is estimated from the distance and marked `approximate`, so the apps draw it as a guess and do not call it step-free. A walk alone
 is not told like this.
 
 Such an answer has no live data (`PlanResponse.realtime`). While the trip is open and the traveller is not following it, the apps can ask again
-for the same rides. The first live answer replaces the estimated walks and adds other connections. The original privacy restrictions apply on every retry.
-The local engine reads existing geographic files for saved trips and private locations.
-A public station link may allow it to download missing files. The station lookup itself runs locally.
+for the same rides. The first live answer replaces the estimated walks and adds other connections. The station lookup runs on the device.
 
 The names of the ends come from `Reverse`: with `station` for a station, with a position for a point.
 

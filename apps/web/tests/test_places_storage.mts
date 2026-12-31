@@ -7,7 +7,6 @@ import { Hills, Mode, Stairs, StopCover } from '../src/kante-api.ts';
 import { openState, parseOpeningHours, publicHoliday, todayLine, weekLines } from '../src/opening-hours.ts';
 import { swissWallDate, fromSwiss } from '../src/swiss-time.ts';
 import { fmtDist } from '../src/util.ts';
-import { publicPoint, publicRoute } from '../src/public-points.ts';
 import { incomingLink, sharedIn, sharedPlace, withoutShare } from '../src/shared-journey.ts';
 import { outside } from '../src/outside.ts';
 import {
@@ -446,7 +445,7 @@ await testAsync('PlaceSearch: local search, legacy cards, open-now and distance'
       const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
       const run = (fn: () => Promise<any>) => ((calls = []), (searches.length = 0), fn());
       const srch = (q: string, o: Record<string, unknown> = {}) =>
-        run(() => PlaceSearch.search(q, { center, origin: center, publicMap: true, ...o }));
+        run(() => PlaceSearch.search(q, { center, origin: center, ...o }));
       const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
         rev = (ll: LngLat) => PlaceSearch.reverse(ll);
       // A miss must not disclose the category, search text or viewport to another service.
@@ -466,10 +465,6 @@ await testAsync('PlaceSearch: local search, legacy cards, open-now and distance'
         );
         deepEq(calls, []);
       }
-      const a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
-      assert(
-        a3.openNow && a3.category === 'Pharmacies' && PlaceSearch.attribution === 'Places © OpenStreetMap contributors',
-      );
       const osm = await run(() =>
         det({
           title: 'Apotheke Zytglogge',
@@ -571,6 +566,10 @@ await testAsync('PlaceSearch: local search, legacy cards, open-now and distance'
         !!searches[0].within &&
         searches[0].radiusM == null &&
         Math.abs(searches[0].within!.southWest!.lonE7 - 74400000) < 2;
+      const a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
+      assert(
+        a3.openNow && a3.category === 'Pharmacies' && PlaceSearch.attribution === 'Places © OpenStreetMap contributors',
+      );
       const byName = await srch('Zytglogge'),
         qn = searches[0];
       assert(!qn.near && !qn.within);
@@ -648,8 +647,6 @@ await testAsync('PlaceSearch: local search, legacy cards, open-now and distance'
       );
       deepEq([cards, calls], [[''], []]);
       KANTE.search = original;
-      const local = await srch('apotheke', { publicMap: false });
-      deepEq([local.category, local.results, calls], ['Pharmacies', [], []]);
       deepEq(
         [
           splitOpenNow('Apotheke jetzt geöffnet'),
@@ -699,7 +696,6 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
     'index.json': { generated: '', version: 'v', sources: ['OSM'], cats, tiles: [['t', 7, 46, 8, 47, 3]] },
     't.c.json': tileFile('v', rows),
   };
-  let manual = false;
   const destinations: LngLat[] = [];
   const fetched: string[] = [];
   const taps = {} as { place(hit: { id: string }): void };
@@ -707,7 +703,6 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
     [
       ['map.ts', { map: {} }],
       ['transit.ts', { transitTaps: taps }],
-      ['search-map.ts', { publicMap: () => manual }],
       ['trip-ends.ts', { showDestinationJourney: (p: { lngLat: LngLat }) => destinations.push(p.lngLat) }],
       ['platforms.ts', { platformPopup: popupFake }],
       ['toast.ts', { showToast: nothing, reloadAction: nothing }, SRC_URL],
@@ -724,17 +719,12 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
         async () => {
           const mod = await loadMod('app/map-places.ts', SRC_URL);
           const request = () => mod.loadBox([7.4, 46.9, 7.5, 47]);
-          eq(await request(), []);
-          eq(fetched, []);
-          manual = true;
           eq(await request(), ['t']);
-          manual = false;
           eq(await request(), ['t']);
           eq(fetched, ['map-places/index.json', 'map-places/t.c.json']);
           hours.forEach((_, i) => taps.place({ id: String(i) }));
           shown[0].querySelector('.pl-go')!.click();
-          assert(publicRoute(publicPoint([8, 47]), destinations[0]), 'the directory POI is public');
-          assert(!publicRoute([8, 47], destinations[0]), 'the same destination cannot make a GPS origin public');
+          deepEq(destinations, [[7.44, 46.948]]);
         },
       ),
   );
@@ -750,7 +740,7 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
   );
 });
 
-await testAsync('late rules redraw the current search only, without requesting private tiles', async () => {
+await testAsync('late rules redraw the current search only, without a request before them', async () => {
   const { loadRules } = await import('../src/rules.ts');
   const ask = await loadRules();
   let ready = defer<typeof ask>(),
@@ -763,7 +753,6 @@ await testAsync('late rules redraw the current search only, without requesting p
   const ll = [7.44, 46.95],
     center = { toArray: () => ll },
     input = { value: 'caf' };
-  const events: Record<string, (e: object) => void> = {};
   const map = {
     getCenter: () => center,
     getBounds: () => ({
@@ -774,16 +763,7 @@ await testAsync('late rules redraw the current search only, without requesting p
       getSouth: () => 46.8,
       getNorth: () => 47,
     }),
-    on: (name: string, handler: (e: object) => void) => {
-      events[name] = handler;
-    },
-  };
-  const pan = (trusted: boolean) => {
-    const e = { originalEvent: { isTrusted: trusted } };
-    events.movestart(e);
-    events.dragstart(e);
-    ll[0] += 0.01;
-    events.moveend(e);
+    on: nothing,
   };
   const journey = { via: null as object | null };
   const state = {
@@ -792,9 +772,8 @@ await testAsync('late rules redraw the current search only, without requesting p
     tripStart: { lngLat: ll } as object | null,
     results: [] as { origin: string }[],
   };
-  const frames: string[][] = [],
-    downloads: unknown[] = [];
-  const load = async (...args: unknown[]) => !!downloads.push(args);
+  const frames: string[][] = [];
+  const load = async () => true;
   const PLACES = {
     cats: [
       ['food', 'food', 0, 'Café'],
@@ -807,8 +786,7 @@ await testAsync('late rules redraw the current search only, without requesting p
   };
   const row = { title: 'Cafeteria', lngLat: ll, origin: 'online', kind: 'cafe', distance: 10 };
   const keep = { id: 's', p: { title: 'Cafeteria West', kind: 'cafe', ll: [7.45, 46.96] }, role: 'fav' };
-  const personal: string[] = [],
-    publicMaps: boolean[] = [];
+  const personal: string[] = [];
   const cold = defer<{ results: PB.Place[] }>();
   let typed = () => false;
   const render = () => {
@@ -871,10 +849,7 @@ await testAsync('late rules redraw the current search only, without requesting p
         'places.ts',
         {
           PlaceSearch: {
-            search: async (_: string, opts: { publicMap: boolean }) => {
-              publicMaps.push(opts.publicMap);
-              return { results: [row] };
-            },
+            search: async () => ({ results: [row] }),
           },
           onStreet: nothing,
           withPlace: nothing,
@@ -891,8 +866,7 @@ await testAsync('late rules redraw the current search only, without requesting p
           document: { hasFocus: () => true },
         },
         async () => {
-          const { search, searchKept, loadPlaces, searchPlaces, combineResults, searchPlacesOnline } =
-            await loadMod('search-places.ts');
+          const { search, searchKept, searchPlaces, combineResults } = await loadMod('search-places.ts');
           typed = (await loadMod('search-history-ui.ts')).renderTypedHistory;
           eq(searchKept(input.value), false);
           deepEq(searchPlaces(input.value), { kinds: [], names: [], toilets: false });
@@ -900,11 +874,8 @@ await testAsync('late rules redraw the current search only, without requesting p
           await search(input.value);
           input.value = 'cafet';
           await search(input.value);
-          await loadPlaces([7, 46, 8, 47]);
-          eq(downloads, []);
           eq(personal, []);
           eq(frames, []);
-          eq(publicMaps, []);
           await release();
           eq(frames, [['place']]);
           eq(personal, ['cafet']);
@@ -919,23 +890,14 @@ await testAsync('late rules redraw the current search only, without requesting p
           eq(personal, ['cafet']);
           await release();
           eq(personal, ['cafet', 'c']);
-          state.tripStart = null;
-          const area = () => Promise.all([loadPlaces([7, 46, 8, 47]), searchPlacesOnline('toilets')]);
-          await area(); // Last location restored by the app.
-          pan(false);
-          await area();
-          eq(downloads, []);
-          pan(true);
-          await area();
-          journey.via = {};
-          await area();
-          journey.via = null;
-          events.movestart({}); // easeTo a saved place.
-          events.moveend({});
-          await area();
-          eq(downloads, [[[7, 46, 8, 47]]]);
-          eq(publicMaps, [false, false, false, true, false, false]);
-          const hit = { ...row, origin: 'kante', title: 'WC', kind: 'toilet', kanteId: 'poi:1' };
+          const hit = {
+            ...row,
+            lngLat: PLACES.items[1].slice(0, 2),
+            origin: 'kante',
+            title: 'WC',
+            kind: 'toilet',
+            kanteId: 'poi:1',
+          };
           const local = searchPlaces('toilet');
           eq(local.kinds.length, 1);
           eq(

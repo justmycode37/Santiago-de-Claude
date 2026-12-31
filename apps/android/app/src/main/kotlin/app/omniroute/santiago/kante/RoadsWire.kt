@@ -77,7 +77,6 @@ internal object RoadsWire {
         val clock: Double,
         val dear: Boolean = false,
         val loads: Boolean = false,
-        val public: Boolean,
         val tilted: Boolean = false,
         val view: List<Double>,
         val zoom: Double
@@ -88,7 +87,6 @@ internal object RoadsWire {
             .put("clock", clock)
             .put("dear", dear)
             .put("loads", loads)
-            .put("public", public)
             .put("tilted", tilted)
             .put("view", JSONArray(view.map { it }))
             .put("zoom", zoom)

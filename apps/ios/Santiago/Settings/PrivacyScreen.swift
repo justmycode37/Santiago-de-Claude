@@ -61,10 +61,10 @@ struct PrivacyScreen: View {
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
                 paragraph(
-                    "Our server, \(PrivacyNotice.server), gets requests for service information, timetable files and live updates. For journeys planned between public stops, the app can also ask for the coach order using the operator, train number and date."
+                    "Our server, \(PrivacyNotice.server), gets requests for service information, timetable files and live updates. For the trains of a journey, the app can also ask for the coach order using the operator, train number and date."
                 )
                 paragraph(
-                    "The app also downloads parts of the search index and footpath map. The files requested can reveal a search prefix or an area of interest."
+                    "The app also downloads parts of the search index and footpath map. The files requested can reveal a search prefix or the areas where you are or travel."
                 )
                 paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: {

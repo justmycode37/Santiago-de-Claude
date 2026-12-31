@@ -84,14 +84,13 @@ nonisolated struct PlaceSearch: Sendable {
         center: LatLon,
         origin: LatLon?,
         radiusKm: Double = 1.5,
-        area: SearchArea? = nil,
-        publicMap: Bool = false
+        area: SearchArea? = nil
     ) async throws -> PlaceAnswer {
-        let query = Lookup(text: text, publicMap: publicMap, radiusKm: radiusKm, area: area != nil)
-        guard let plan: Plan = SearchFlow.ask("places", query) else { throw KanteError(reason: .private) }
+        let query = Lookup(text: text, radiusKm: radiusKm, area: area != nil)
+        guard let plan: Plan = SearchFlow.ask("places", query) else { throw KanteError(reason: .missing) }
         var answer = PlaceAnswer(category: plan.label, openNow: plan.open, results: [])
         guard let request = plan.request else { return answer }
-        guard engine.isAvailable else { throw KanteError(reason: .private) }
+        guard engine.isAvailable else { throw KanteError(reason: .missing) }
         let list = await Within.seconds(plan.timeout / 1000) {
             try? await self.lookup(
                 query,
@@ -103,13 +102,13 @@ nonisolated struct PlaceSearch: Sendable {
             )
         }
         try Task.checkCancellation()
-        guard let list else { throw KanteError(reason: .private) }
+        guard let list else { throw KanteError(reason: .missing) }
         answer.results = list
         return answer
     }
 
     private struct Lookup: Encodable {
-        var text: String, publicMap: Bool, radiusKm: Double, area: Bool
+        var text: String, radiusKm: Double, area: Bool
         var named: Int?
     }
     private struct Request: Decodable {

@@ -1,4 +1,4 @@
-// A public train can request its formation. Occupancy is always the local forecast.
+// The coaches of a train and where they stop. Occupancy is always the local forecast.
 import type { Code } from '@connectrpc/connect';
 import { loadRules, rulesNow } from './rules.ts';
 import { CODE } from './kante-api.ts';
@@ -20,7 +20,6 @@ export interface RideEnd {
 }
 export interface Station3DTrain {
   id: string;
-  publicTrip: boolean;
   mode: 'train' | 'tram' | 'bus' | 'other';
   role: 'board' | 'alight';
   board: RideEnd;
@@ -142,12 +141,10 @@ function memo<T>(
 }
 const engineFormations = new Map<string, Promise<FormationGot>>();
 export async function formationFor(
-  t: Pick<Station3DTrain, 'publicTrip' | 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic' | 'dep'>,
+  t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic' | 'dep'>,
   engine: TrainEngine,
   fresh = false,
 ): Promise<FormationGot> {
-  // Door-to-door coach planning can ask for a formation without going through loadTrain.
-  if (!t.publicTrip) return { formation: null, missing: 'nokey' };
   if (!rulesNow() && !(await loadRules().catch(() => null))) return { formation: null, missing: 'failed' };
   const evu = evuOf(t.operator),
     num = String(Number(t.number) || t.number || ''),
@@ -181,7 +178,7 @@ export function sectionSectors(coaches: TrainCoach[]) {
 }
 export async function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false): Promise<TrainShown> {
   const crowd = t.occupancy ?? null;
-  if (!t.publicTrip || t.mode !== 'train') return { train: t, coaches: null, sectors: sectorList(t.sectors), crowd };
+  if (t.mode !== 'train') return { train: t, coaches: null, sectors: sectorList(t.sectors), crowd };
   const details = coachesAt(await formationFor(t, engine, fresh), t);
   return {
     train: t,

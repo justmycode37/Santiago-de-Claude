@@ -197,7 +197,6 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
                 undefined,
                 undefined,
                 undefined,
-                false,
                 cardPlan(signal),
               ),
             () => SEARCH_HISTORY.isOn(),

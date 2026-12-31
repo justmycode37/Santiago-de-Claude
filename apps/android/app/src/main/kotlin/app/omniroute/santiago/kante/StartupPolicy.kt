@@ -64,18 +64,18 @@ internal object StartupPolicy {
     const val rideFixM = 15
     const val rideFixS = 10
     const val roughPositionM = 500
-    data class Session(val name: String, val live: Boolean, val ms: Long)
+    data class Session(val live: Boolean, val ms: Long)
     val sessions = mapOf(
-        "Departures" to Session("CachedDepartures", false, 10000L),
-        "Due" to Session("CachedDue", false, 10000L),
-        "GetTrip" to Session("CachedGetTrip", false, 10000L),
-        "Identify" to Session("CachedIdentify", false, 10000L),
-        "Match" to Session("CachedMatch", false, 10000L),
-        "Plan" to Session("CachedPlan", false, 60000L),
-        "PlanWalk" to Session("CachedWalk", false, 10000L),
-        "Refresh" to Session("CachedRefresh", true, 10000L),
-        "Reverse" to Session("CachedReverse", false, 10000L),
-        "Vehicles" to Session("CachedVehicles", true, 10000L),
+        "Departures" to Session(false, 10000L),
+        "Due" to Session(false, 10000L),
+        "GetTrip" to Session(false, 10000L),
+        "Identify" to Session(false, 10000L),
+        "Match" to Session(false, 10000L),
+        "Plan" to Session(false, 60000L),
+        "PlanWalk" to Session(false, 10000L),
+        "Refresh" to Session(true, 10000L),
+        "Reverse" to Session(false, 10000L),
+        "Vehicles" to Session(true, 10000L),
     )
     const val settleM = 30
     const val settleMs = 30000

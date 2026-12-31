@@ -1,6 +1,7 @@
 package app.omniroute.santiago.ui
 
 import androidx.compose.ui.unit.dp
+import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Journey
 import kante.v1.Leg
@@ -13,10 +14,13 @@ import kante.v1.Walk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** Pure logic behind the journey progress pill and the corner menu's Saved/glass handling. */
 class MapChromePillTest {
+    @get:Rule val rules = SharedRules.use()
+
     private val journey: Journey =
         Journey.newBuilder()
             .setId("j1")

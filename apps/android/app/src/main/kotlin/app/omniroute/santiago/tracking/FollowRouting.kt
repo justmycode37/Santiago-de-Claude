@@ -28,11 +28,9 @@ import kante.v1.WalkRequest
 internal class FollowRouting(val options: PlanOptions) {
     fun updated(next: PlanOptions) = if (next == options) this else FollowRouting(next)
 
-    // Automatic requests carry a fix, a search area derived from it or the person's destination.
-    // A cache miss must propagate to the caller's existing retry policy without a server attempt.
     suspend fun nearby(client: KanteClient, here: LL, half: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
         val box = NearbyTrips.boxAround(here, half)
-        val vehicles = client.cachedVehicles(VehiclesRequest.newBuilder().setBbox(box).build())
+        val vehicles = client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build())
         return NearbyTrips.picks(here, heading, vehicles.vehiclesList, limit)
     }
 
@@ -47,10 +45,10 @@ internal class FollowRouting(val options: PlanOptions) {
     ): PlanResponse? {
         val vias = state?.viasAhead(now, been) ?: journey.viaList
         val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq, vias) ?: return null
-        return client.cachedPlan(request.withoutLabels()).asked(vias)
+        return client.plan(request.withoutLabels()).asked(vias)
     }
 
-    suspend fun detour(client: KanteClient, ask: WalkRerouter.Ask, now: Long) = client.cachedWalk(walk(ask, now))
+    suspend fun detour(client: KanteClient, ask: WalkRerouter.Ask, now: Long) = client.planWalk(walk(ask, now))
 
     // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
     fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())

@@ -1144,11 +1144,11 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
             NEAR_PHRASE: /$^/,
             fold: (s: string) => s.toLowerCase(),
             searchOrigin: () => [7.44, 46.95],
-            loadPlaces: () => Promise.resolve(),
             searchPlaces: () => ({ kinds: [] }),
             searchPlacesOnline: () => online.p,
           },
         ],
+        ['map-places.ts', { loadPlaces: () => Promise.resolve() }],
         [
           'search-pins.ts',
           {
@@ -1411,7 +1411,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
 await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', async () => {
   type Item = { label: string; pin: string; run(): void };
   let addons: ((ll: LngLat) => Item[] | null)[] = [];
-  const journey = { dest: null as object | null };
+  const journey = { dest: null as { title: string; lngLat: LngLat } | null, steps: [] };
   class Popup {
     remove = () => this;
     setLngLat = () => this;
@@ -1440,7 +1440,7 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
             {
               PIN_ART: () => '',
               form: fakeEl(),
-              inputs: {},
+              inputs: { from: {}, via: {}, to: {} },
               toks: { from: fakeEl(), via: fakeEl(), to: fakeEl() },
             },
           ],
@@ -1452,34 +1452,25 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
               start: nothing,
             },
           ],
+          ['search-pins.ts', { pins: null }],
           ['platforms.ts', { platformPopup: new Popup() }],
           ['journey-map.ts', { journeyEl: fakeEl() }],
           [
             'trip-ends.ts',
-            stub(
-              [
-                'blurSearch',
-                'closeSearch',
-                'setField',
-                'setPlanOpen',
-                'setStart',
-                'showDestinationJourney',
-                'showVias',
-              ],
-              {
-                closeEmptyVia: () => void (adding = false),
-                pointOf: () => (adding ? null : (journey as { via?: object }).via),
-                putVia: (_v: unknown, more: boolean) => put.push(more),
-                moveVia: (i: number, v: { lngLat: LngLat }) => void went.push([i, v.lngLat]),
-              },
-            ),
+            stub(['blurSearch', 'closeSearch', 'setField', 'setPlanOpen', 'setStart', 'showVias'], {
+              closeEmptyVia: () => void (adding = false),
+              pointOf: () => (adding ? null : (journey as { via?: object }).via),
+              putVia: (_v: unknown, more: boolean) => put.push(more),
+              showDestinationJourney: (r: NonNullable<typeof journey.dest>) => ((journey.dest = r), true),
+              moveVia: (i: number, v: { lngLat: LngLat }) => void went.push([i, v.lngLat]),
+            }),
           ],
           ['sheet.ts', { setDetent: nothing, sheetDetent: 'mid' }],
           ['sheet-content.ts', { renderSheet: nothing }],
           ['state.ts', { journey, searchState: {} }],
           ['journey-steps.ts', { viasAt: () => [] }],
           ['engine.ts', { KANTE: { has: (f: string) => f === 'via_place' } }, SRC_URL],
-          ['places.ts', { PlaceSearch: null }, SRC_URL],
+          ['places.ts', { PlaceSearch: { reverse: async () => ({ title: 'Near Hut' }) } }, SRC_URL],
           ['dom.ts', { mk: fakeEl }, SRC_URL],
           ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }) }, popupLayer: nothing }, SRC_URL],
           [
@@ -1496,7 +1487,7 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
           ['announce.ts', { tick: nothing }, SRC_URL],
         ],
         async () => {
-          const { pinMenuItems, armPin, pinTap, start } = await import(new URL('pins.ts?pin', APP_URL).href);
+          const { pinMenuItems, armPin, pinTap, dropPin, start } = await import(new URL('pins.ts?pin', APP_URL).href);
           const labels = () => (pinMenuItems([8.0, 46.01]) as Item[]).map((x) => x.label).join(' · ');
           const ski = () => [
             { label: 'Start here', pin: 'from', run: nothing },
@@ -1538,6 +1529,14 @@ await testAsync('pins: long-press menu keeps From/Via/To ahead of add-ons', asyn
           }
           eq(put.join(), 'true,false', 'a tap on the map sets one more via, or moves the only one');
           Object.assign(journey, { via: null });
+          for (const [name, title] of [
+            [undefined, 'Near Hut'],
+            ['My hut', 'My hut'],
+          ]) {
+            dropPin('to', [8.02, 46.0], name);
+            await tick();
+            eq(journey.dest?.title, title, 'a pin is called after what is there');
+          }
           journey.dest = null;
           addons = [ski];
           eq(labels(), 'From here · To here · Start here · Ski here');
@@ -2282,12 +2281,11 @@ await testAsync(
       up = true,
       isPlanOnly = false,
       loaded = false,
+      boards = 0,
       list!: HomeEl;
-    const auto: boolean[] = [],
-      boards: string[] = [];
-    let panned = false;
-    const board = async (source: string) => {
-      boards.push(source);
+    const auto: boolean[] = [];
+    const board = async () => {
+      boards++;
       if (!up) throw new Error('down');
       return [dep(T + 5 * min, 'Wankdorf'), dep(T + 20 * min, 'Zoo')];
     };
@@ -2343,11 +2341,9 @@ await testAsync(
                 nearbyServices,
                 KANTE_BOARD: {
                   recent: () => null,
-                  load: () => board('public'),
-                  nearby: () => board('local'),
+                  load: board,
                 },
               },
-              'search-map.ts': { publicMap: () => panned },
               'now.ts': { nowMs: () => now },
               'geo.ts': { distM: () => 0 },
               'util.ts': { fmtDist: () => '0 m' },
@@ -2412,7 +2408,7 @@ await testAsync(
             now = T + 2 * min;
             const stale = await online();
             assert(
-              boards.length === 2 &&
+              boards === 2 &&
                 /3 min/.test(stale) &&
                 !/Live|unavailable/.test(stale) &&
                 /Departures as of 09:00.*Try again/.test(stale),
@@ -2434,15 +2430,9 @@ await testAsync(
               `by the timetable: ${list.textContent}`,
             );
             isPlanOnly = false;
-            panned = true;
             assert(
               /Live 5 min/.test(await online()) && !/as of|Try again|Timetable/.test(list.textContent),
               `fresh again: ${list.textContent}`,
-            );
-            eq(
-              boards,
-              ['local', 'local', 'local', 'local', 'local', 'public'],
-              'only a manual pan permits loading public files',
             );
           },
         ),

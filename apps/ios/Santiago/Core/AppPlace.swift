@@ -21,8 +21,6 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     var kind: Kind
     /// The engine's id for a station ("st:Parentch:1:sloid:7000") or place, when it has one.
     var kanteID: String?
-    /// Deliberately absent from CodingKeys. A restored station is private.
-    var isPublicStation = false
     /// An SF Symbol for the place.
     var symbol: String?
     /// Category words, e.g. "restaurant".
@@ -65,7 +63,7 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
         self.info = info
     }
 
-    /// It is listed as near, or was picked as the nearest, nobody looked for it by its name: only the engine on this device is asked about it.
+    /// It is listed as near, or was picked as the nearest, nobody looked for it by its name: no widget keeps its board.
     var isNearest: Bool { info?["nearest"] != nil }
     func asNearest() -> AppPlace {
         var p = self

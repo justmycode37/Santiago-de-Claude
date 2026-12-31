@@ -6,7 +6,6 @@ import { Station3D, stationRouter } from '../station3d.ts';
 import { clamp, cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
 import { engine, map, transportSource } from './map.ts';
-import { publicMap } from './search-map.ts';
 import { PLATFORMS, addMapTap, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { lineColor, lineLabel, lineVars, isRide, type LineLike } from './journey-steps.ts';
 import { cap, compassWord, levelShort, nounOf, platformOf, platformWord, splitPlatform } from './line-ui.ts';
@@ -144,7 +143,6 @@ const roads = new RoadsAhead(
         tilted: map.getPitch() > TILTED,
         box: boundsBox(),
         at: map.getCenter().toArray() as LngLat,
-        public: publicMap(),
         dear: isDear(),
       },
     laid: () => paintLoop(),
@@ -166,7 +164,6 @@ const railLay = new RailLay<LiveVehicle>({
     !!vehBox &&
     map.getPitch() > TILTED &&
     map.getZoom() >= BRIDGE_ZOOM,
-  mayLoad: publicMap,
   tiles: () => {
     const [w, s, e, n] = boundsBox(),
       of = (key: string) => key.split('/').map(Number),
@@ -314,16 +311,13 @@ export function vehUpdate() {
   if (!vehWanted()) return void ((vehBox || vehList.length) && vehStop());
   const { trips, line, one } = activeFilter(),
     shown = boundsBox();
-  const publicView = !trips && !line && !focusKey && !OWN.status?.isGoing && publicMap();
   const mode = trips
     ? `${showsAll() ? 'all:' : ''}${[...trips].sort().join(',')}`
     : line
       ? `line:${line.key}`
       : one
         ? `trip:${focusKey}`
-        : publicView
-          ? 'map'
-          : 'local';
+        : 'map';
   const view: KanteBbox = trips
     ? journeyView(shown)
     : line && [0, 1].every((i) => line.box[i] <= shown[i] && line.box[i + 2] >= shown[i + 2])
@@ -341,15 +335,14 @@ export function vehUpdate() {
   if (!box) return;
   roads.look();
   railLook();
-  openFeed(KANTE_LIVE.bboxOf(box.box), publicView);
+  openFeed(KANTE_LIVE.bboxOf(box.box));
   paintLoop();
 }
 
-function selectFeed(ask: Rules, publicView: boolean, current: Feed.Mode = 'stop') {
+function selectFeed(ask: Rules, current: Feed.Mode = 'stop') {
   const active = !document.hidden,
-    connected = navigator.onLine !== false,
-    permitted = publicView && publicMap() && !focusKey && !lineFilter && !journeyRides() && !OWN.status?.isGoing;
-  return Feed.select(ask, { publicView: permitted, active, connected, current });
+    connected = navigator.onLine !== false;
+  return Feed.select(ask, { active, connected, current });
 }
 
 // One snapshot at a time. Moving the map or leaving the page invalidates pending replies.
@@ -357,7 +350,7 @@ const vehFetchOne = oneAtATime(
   (run: () => Promise<void>) => run(),
   (stamp) => stamp === vehReq,
 );
-function openFeed(bbox: BBox, publicView: boolean) {
+function openFeed(bbox: BBox) {
   const id = vehReq;
   let failures = 0;
   const tick = () =>
@@ -369,11 +362,11 @@ function openFeed(bbox: BBox, publicView: boolean) {
         vehPollTimer = setTimeout(tick, STARTUP.vehiclePollMs);
         return;
       }
-      const { mode } = selectFeed(ask, publicView);
+      const { mode } = selectFeed(ask);
       if (mode === 'stop') return;
-      const data = await KANTE.vehicles(bbox, undefined, mode === 'poll').catch(() => null);
+      const data = await KANTE.vehicles(bbox).catch(() => null);
       if (id !== vehReq) return;
-      if (selectFeed(ask, publicView, mode).cancel) {
+      if (selectFeed(ask, mode).cancel) {
         vehPollTimer = setTimeout(tick, 0);
         return;
       }
@@ -806,7 +799,7 @@ function stationAt(uic: string) {
     router = stationRouter();
   if (!key || !router) return null;
   const m = window.STATION3D?.[key];
-  if (!m && !askedModels.has(key) && publicMap()) {
+  if (!m && !askedModels.has(key)) {
     askedModels.add(key);
     void Station3D.loadData(key);
   }

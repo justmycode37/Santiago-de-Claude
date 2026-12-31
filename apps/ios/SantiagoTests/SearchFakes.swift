@@ -125,10 +125,13 @@ final class FakeTiles: SearchTiles {
     var places: [MapPlace] = []
     var loads = 0
     var setState = PlaceSet.State.whole
-    /// Those that may not ask the net.
-    var keptLoads = 0
-    func load(_ box: GeoBox, onlyKept: Bool) async {
-        if onlyKept { keptLoads += 1 } else { loads += 1 }
+    func load(_ box: GeoBox) async {
+        loads += 1
+    }
+    /// Those asked for have come.
+    var isLoaded = true
+    func has(_ box: GeoBox) -> Bool {
+        isLoaded
     }
     func searchIndex() async -> BundledPlaces.Index {
         .init(kinds: kinds, tiles: [.init(places)])

@@ -13,9 +13,7 @@ import {
   VehiclesResponseSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
-import { NO_PATHS, coord } from '../src/kante-api.ts';
-import planGrants from '../../../shared/plan-privacy.json' with { type: 'json' };
-import { linkStart, publicPlan, publicPoint, publicRoute, routeCoord } from '../src/public-points.ts';
+import { coord } from '../src/kante-api.ts';
 import {
   SRC_URL,
   assert,
@@ -266,8 +264,8 @@ await testAsync('what only the server knows fails without it', async () => {
   eq(await code(client.getFormation({})), 'Unknown');
 });
 
-group('Private requests');
-await testAsync('kept reads only disk, even on error, while live data can still use get', () =>
+group('Files and deadlines');
+await testAsync('kept reads only disk, even on error; get asks the server, and a full disk changes nothing', () =>
   stillTime(async (pass) => {
     const tasks = [
       ['kept', 'client/r/ground/hit'],
@@ -353,7 +351,7 @@ await testAsync('kept reads only disk, even on error, while live data can still 
             disk,
             tasks.filter(([, path]) => path.startsWith('client/')).map(([, path]) => server + '/' + path),
           );
-          deepEq(got, [[200, 7], [0], [0], [0], [200, 9], [507, 9], [200, 9]]);
+          deepEq(got, [[200, 7], [0], [0], [0], [200, 9], [200, 9], [200, 9]]);
         },
       );
     } finally {
@@ -365,7 +363,7 @@ await testAsync('local plans have a minute after opening, ordinary queries ten s
   stillTime(async (pass) => {
     const { client, rpc, st, took } = rig(() => null);
     const plan = code(client.plan({})),
-      via = code(rpc.cached.plan({ via: [{}, {}] })),
+      via = code(rpc.client.plan({ via: [{}, {}] })),
       query = code(client.search({ q: 'Bern' }));
     await pass(9999);
     eq(st.stopped, 0);
@@ -374,58 +372,55 @@ await testAsync('local plans have a minute after opening, ordinary queries ten s
     await pass(49999);
     eq(st.stopped, 1);
     await pass(1);
-    deepEq(
-      [await plan, await via, st.stopped, took()],
-      ['Unavailable', 'Unavailable', 3, ['', 'Plan,CachedPlan,Search']],
-    );
+    deepEq([await plan, await via, st.stopped, took()], ['Unavailable', 'Unavailable', 3, ['', 'Plan,Plan,Search']]);
   }),
 );
-await testAsync('private requests share one opening, then each gets its full answer time', () =>
+await testAsync('requests share one opening, then each gets its full answer time', () =>
   stillTime(async (pass) => {
     const { st, rpc, took, say } = rig(() => null, false),
       stop = new AbortController(),
-      plan = code(rpc.cached.plan({}, { timeoutMs: 15000 })),
-      via = code(rpc.cached.plan({ via: [{}, {}] }, { timeoutMs: 30000 })),
-      walk = code(rpc.cached.planWalk({}, { signal: stop.signal }));
+      plan = code(rpc.client.plan({}, { timeoutMs: 15000 })),
+      via = code(rpc.client.plan({ via: [{}, {}] }, { timeoutMs: 30000 })),
+      walk = code(rpc.client.planWalk({}, { signal: stop.signal }));
     await pass(12000);
     deepEq([st.workers, st.told, took()], [1, ['start'], ['', '']]);
     stop.abort();
     eq(await walk, 'Canceled');
     say({ type: 'ready' });
     await pass(14999);
-    deepEq([took(), st.stopped], [['', 'CachedPlan,CachedPlan'], 0]);
+    deepEq([took(), st.stopped], [['', 'Plan,Plan'], 0]);
     await pass(1);
     deepEq([await plan, st.stopped], ['Unavailable', 1]);
     await pass(15000);
     deepEq([await via, st.stopped, took()], ['Unavailable', 2, ['', '']]);
   }),
 );
-await testAsync('timeout or shutdown during opening releases private requests without sending them later', () =>
+await testAsync('timeout or shutdown during opening releases requests without sending them later', () =>
   stillTime(async (pass) => {
     const { rpc, took, say, st } = rig(() => ({ done: new Uint8Array() }), false);
-    const first = code(rpc.cached.plan({}));
+    const first = code(rpc.client.plan({}));
     await pass(60000);
     eq(await first, 'Aborted');
     say({ type: 'ready' });
     deepEq(took(), ['', '']);
     say({ type: 'broke' });
-    const second = code(rpc.cached.plan({}));
+    const second = code(rpc.client.plan({}));
     await pass(1);
     say({ type: 'off', why: 'offline', isSoon: true });
     deepEq([await second, took()], ['Aborted', ['', '']]);
     await pass(61000);
-    const retry = code(rpc.cached.plan({}));
+    const retry = code(rpc.client.plan({}));
     await pass(1);
     deepEq([st.workers, took()], [3, ['', '']]);
     say({ type: 'ready' });
-    deepEq([await retry, took()], ['answered', ['', 'CachedPlan']]);
+    deepEq([await retry, took()], ['answered', ['', 'Plan']]);
   }),
 );
 await testAsync('what is not ready yet is told apart from what cannot be had, and tried again soon', () =>
   stillTime(async (pass) => {
     const { rpc, took, say, st } = rig(() => ({ later: true }), false);
-    const trip = code(rpc.cached.plan({})),
-      board = code(rpc.cached.departures(AT));
+    const trip = code(rpc.client.plan({})),
+      board = code(rpc.client.departures(AT));
     await pass(15000);
     eq(await board, 'Aborted');
     await pass(44999);
@@ -433,39 +428,21 @@ await testAsync('what is not ready yet is told apart from what cannot be had, an
     await pass(1);
     eq(await trip, 'Aborted');
     say({ type: 'ready' });
-    eq(await code(rpc.cached.plan({})), 'Aborted');
+    eq(await code(rpc.client.plan({})), 'Aborted');
     // The server did not answer: only that is tried again after some seconds.
     say({ type: 'off', why: 'offline', isSoon: true });
-    deepEq([await code(rpc.cached.plan({})), st.workers], ['Aborted', 1]);
+    deepEq([await code(rpc.client.plan({})), st.workers], ['Aborted', 1]);
     await pass(5001);
-    const again = code(rpc.cached.plan({}));
+    const again = code(rpc.client.plan({}));
     await pass(1);
     eq(st.workers, 2);
     say({ type: 'off', why: 'no files', isSoon: false });
     eq(await again, 'Unavailable');
     await pass(5001);
-    deepEq([await code(rpc.cached.plan({})), st.workers], ['Unavailable', 2]);
+    deepEq([await code(rpc.client.plan({})), st.workers], ['Unavailable', 2]);
   }),
 );
-await testAsync(
-  'where only the footpaths without stairs are missing it is said, and whether they are on their way',
-  async () => {
-    const said = async (a: Partial<EngineSaid & { type: 'answer' }>) => {
-      const { rpc } = rig(() => a);
-      const e = rpc.errorOf(await rpc.cached.plan({}).catch((e: unknown) => e));
-      return [e.codeName, e.rawMessage === NO_PATHS];
-    };
-    deepEq(
-      [await said({ later: true }), await said({ later: true, noPaths: true }), await said({ noPaths: true })],
-      [
-        ['Aborted', false],
-        ['Aborted', true],
-        ['Unavailable', true],
-      ],
-    );
-  },
-);
-await testAsync('a private question never leaves the session, even after a miss or a worker restart', async () => {
+await testAsync('a question never leaves the device, even after a miss or a worker restart', async () => {
   const pos = coord([7.4123456, 46.9654321]),
     req = { start: { case: 'from', value: { pos } } } as const;
   let sent = 0;
@@ -473,184 +450,145 @@ await testAsync('a private question never leaves the session, even after a miss 
     sent++;
     throw new Error('unexpected request');
   });
-  eq(await code(onlyServer.cached.plan(req)), 'Unavailable');
+  eq(await code(onlyServer.client.plan(req)), 'Unavailable');
   eq(sent, 0);
   const broken = rig(() => {
     throw new Error('worker closed');
   });
-  eq(await code(broken.rpc.cached.plan(req)), 'Unavailable');
+  eq(await code(broken.rpc.client.plan(req)), 'Unavailable');
   assert(!broken.local.on());
-  deepEq(broken.took(), ['', 'CachedPlan']);
+  deepEq(broken.took(), ['', 'Plan']);
   const { rpc, took, say } = rig(() => ({}));
-  eq(await code(rpc.cached.plan(req)), 'Unavailable');
-  deepEq(took(), ['', 'CachedPlan']);
-  eq(await code(rpc.cached.identify({})), 'Unavailable');
-  deepEq(took(), ['', 'CachedIdentify']);
+  eq(await code(rpc.client.plan(req)), 'Unavailable');
+  deepEq(took(), ['', 'Plan']);
+  eq(await code(rpc.client.identify({})), 'Unavailable');
+  deepEq(took(), ['', 'Identify']);
   say({ type: 'broke' });
-  const retry = code(rpc.cached.plan(req));
+  const retry = code(rpc.client.plan(req));
   deepEq(took(), ['', '']);
   say({ type: 'ready' });
   eq(await retry, 'Unavailable');
-  deepEq(took(), ['', 'CachedPlan']);
+  deepEq(took(), ['', 'Plan']);
   for (const reply of [{}, { done: new Uint8Array([255]) }, { code: 'InvalidArgument' }]) {
     const { rpc, took } = rig(() => reply);
-    assert((await code(rpc.cached.plan(req))) !== 'answered');
-    deepEq(took(), ['', 'CachedPlan']);
+    assert((await code(rpc.client.plan(req))) !== 'answered');
+    deepEq(took(), ['', 'Plan']);
   }
   const slow = rig(() => null);
-  eq(await code(slow.rpc.cached.plan(req, { timeoutMs: 5 })), 'Unavailable');
-  deepEq(slow.took(), ['', 'CachedPlan']);
+  eq(await code(slow.rpc.client.plan(req, { timeoutMs: 5 })), 'Unavailable');
+  deepEq(slow.took(), ['', 'Plan']);
   const stale = rig(() => ({ done: new Uint8Array(), live: false }));
-  eq(await code(stale.rpc.cached.refresh({})), 'Unavailable');
-  eq(await code(stale.rpc.cached.vehicles({})), 'Unavailable');
-  deepEq(stale.took(), ['', 'CachedRefresh,CachedVehicles']);
+  eq(await code(stale.rpc.client.refresh({})), 'Unavailable');
+  eq(await code(stale.rpc.client.vehicles({})), 'Unavailable');
+  deepEq(stale.took(), ['', 'Refresh,Vehicles']);
 });
-await testAsync('nearby trips and boards can use a timetable, but a live update needs fresh data', async () => {
+await testAsync('trips and boards can use a timetable, but a live update needs fresh data', async () => {
   const { rpc, took } = rig(() => ({ done: new Uint8Array(), live: false }));
-  eq(await code(rpc.cached.getTrip({ id: 'near' })), 'answered');
-  eq(await code(rpc.cached.departures(AT)), 'answered');
-  eq(await code(rpc.cached.liveTrip({ id: 'near' })), 'Unavailable');
-  deepEq(took(), ['', 'CachedGetTrip,CachedDepartures,CachedGetTrip']);
+  eq(await code(rpc.client.getTrip({ id: 'near' })), 'answered');
+  eq(await code(rpc.client.departures(AT)), 'answered');
+  eq(await code(rpc.liveTrip({ id: 'near' })), 'Unavailable');
+  deepEq(took(), ['', 'GetTrip,Departures,GetTrip']);
 });
-await testAsync('record the browser worker and every network method for personal and public requests', () =>
-  stillTime(async (pass) => {
-    const sent: string[] = [],
-      local: (EngineAsk & { type: 'ask' })[] = [];
-    let worker: WorkerLike;
-    class RecordingWorker implements WorkerLike {
-      onmessage: WorkerLike['onmessage'] = null;
-      onerror = null;
-      constructor() {
-        worker = this;
+await testAsync(
+  'a plan from the traveller’s own position, and every other question, is asked of the worker alone',
+  () =>
+    stillTime(async (pass) => {
+      const sent: string[] = [],
+        local: (EngineAsk & { type: 'ask' })[] = [];
+      let worker: WorkerLike;
+      class RecordingWorker implements WorkerLike {
+        onmessage: WorkerLike['onmessage'] = null;
+        onerror = null;
+        constructor() {
+          worker = this;
+        }
+        postMessage(m: EngineAsk) {
+          if (m.type !== 'ask') return;
+          local.push(m);
+          queueMicrotask(() =>
+            this.onmessage!({ data: { type: 'answer', id: m.id, done: new Uint8Array(), live: true } }),
+          );
+        }
       }
-      postMessage(m: EngineAsk) {
-        if (m.type !== 'ask') return;
-        local.push(m);
-        queueMicrotask(() =>
-          this.onmessage!({ data: { type: 'answer', id: m.id, done: new Uint8Array(), live: true } }),
-        );
-      }
-    }
-    const globals = {
-      location: { search: '?engine=browser' },
-      APP_CONFIG: { kanteUrl: 'http://localhost:1' },
-      document: { baseURI: 'http://page/', getElementById: () => null, querySelectorAll: () => [] },
-      Worker: RecordingWorker,
-      caches: {},
-      __ENGINE_WORKER__: 'engine-worker.js',
-      __KANTE_WASM__: 'kante.wasm',
-      fetch: async (url: string) => {
-        sent.push(String(url).split('/').at(-1)!);
-        return new Response(
-          new Uint8Array([
-            ...frame(0, new Uint8Array()),
-            ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n')),
-          ]),
-          { headers: { 'content-type': 'application/grpc-web+proto' } },
-        );
-      },
-    };
-    await withGlobals(globals, async () => {
-      const { KANTE: k } = await import(new URL('engine.ts?private', SRC_URL).href);
-      k.load();
-      await pass(100);
-      const a = publicPoint([7.44, 46.95]),
-        b = publicPoint([8.54, 47.37]),
-        gps: LngLat = [7.4123456, 46.9654321],
-        saved: LngLat = [...b],
-        pos = coord(gps),
-        body = { start: { case: 'from', value: { pos } }, to: { id: 'st:1', pos: coord(saved) } };
-      assert(!publicRoute(gps, b) && !publicRoute(a, saved) && !publicRoute(a, b, [{ lngLat: saved }]));
-      assert(publicRoute(a, b, [{ lngLat: publicPoint([8, 47]) }]));
-      const failure = (p: Promise<unknown>) => p.then(() => 'answered', k.failure);
-      const first = failure(k.plan(body));
-      await pass(100);
-      assert(!!worker, 'the first trip starts the worker without waiting five seconds');
-      deepEq(sent, ['GetMeta']);
-      eq(local.length, 0);
-      worker!.onmessage!({ data: { type: 'ready' } });
-      eq(await first, 'answered');
-      await k.walk({ from: { pos, heading: 52 }, to: body.to });
-      const box = { southWest: pos, northEast: coord(saved) };
-      await k.vehicles(box);
-      await k.due({ at: { case: 'near', value: pos } });
-      await k.due(AT);
-      await k.reverse(pos);
-      await k.refresh([]);
-      await k.cached.trip('near', '2026-12-13');
-      await k.cached.liveTrip('near', '2026-12-13');
-      await k.cached.departures(AT);
-      deepEq(
-        local.map((m) => m.method),
-        [
-          'CachedPlan',
-          'CachedWalk',
-          'CachedVehicles',
-          'CachedDue',
-          'CachedDue',
-          'CachedReverse',
-          'CachedRefresh',
-          'CachedGetTrip',
-          'CachedGetTrip',
-          'CachedDepartures',
-        ],
-      );
-      const start = fromBinary(PlanRequestSchema, local[0].request).start;
-      assert(start.case === 'from' && start.value.pos?.lonE7 === pos.lonE7);
-      deepEq(sent, ['GetMeta']);
-      const link = {
-        start: { case: 'from', value: linkStart('st:Bern') },
-        to: { id: 'st:Thun' },
-        choose: { wanted: { rides: 'r' } },
+      const globals = {
+        location: { search: '?engine=browser' },
+        APP_CONFIG: { kanteUrl: 'http://localhost:1' },
+        document: { baseURI: 'http://page/', getElementById: () => null, querySelectorAll: () => [] },
+        Worker: RecordingWorker,
+        caches: {},
+        __ENGINE_WORKER__: 'engine-worker.js',
+        __KANTE_WASM__: 'kante.wasm',
+        fetch: async (url: string) => {
+          sent.push(String(url).split('/').at(-1)!);
+          return new Response(
+            new Uint8Array([
+              ...frame(0, new Uint8Array()),
+              ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n')),
+            ]),
+            { headers: { 'content-type': 'application/grpc-web+proto' } },
+          );
+        },
       };
-      const changed = { ...link, to: { id: 'st:Thun' } };
-      const pending = k.plan(changed, true);
-      Object.assign(changed.to, { pos, name: 'Home' });
-      await pending;
-      const sentPlan = fromBinary(PlanRequestSchema, local.at(-1)!.request);
-      assert(sentPlan.to?.id === 'st:Thun' && !sentPlan.to.pos && !sentPlan.to.name);
-      await k.plan(structuredClone(link), true);
-      await k.plan(
-        { ...link, via: [{ place: { id: 'st:Zug' } }, { place: { id: 'st:Olten', pos } }], page: 'later' },
-        true,
-      );
-      await k.plan({ ...link, to: { id: 'st:Thun', name: 'Home' } }, true);
-      await k.plan(body, true);
-      await k.reverse('st:');
-      deepEq(
-        local.slice(-6).map((m) => m.method),
-        ['Plan', 'CachedPlan', 'CachedPlan', 'CachedPlan', 'CachedPlan', 'CachedReverse'],
-      );
-      const directory = { start: { case: 'from', value: { pos: routeCoord(a) } }, to: { pos: routeCoord(b) } };
-      let restricted = false;
-      await k.plan(structuredClone(directory), true, () => {
-        restricted = true;
+      await withGlobals(globals, async () => {
+        const { KANTE: k } = await import(new URL('engine.ts?asked', SRC_URL).href);
+        k.load();
+        await pass(100);
+        const pos = coord([7.4123456, 46.9654321]),
+          to = coord([8.54, 47.37]),
+          body = { start: { case: 'from', value: { pos } }, to: { id: 'st:1', pos: to } };
+        const failure = (p: Promise<unknown>) => p.then(() => 'answered', k.failure);
+        const first = failure(k.plan(body));
+        await pass(100);
+        assert(!!worker, 'the first trip starts the worker without waiting five seconds');
+        deepEq(sent, ['GetMeta']);
+        eq(local.length, 0);
+        worker!.onmessage!({ data: { type: 'ready' } });
+        eq(await first, 'answered');
+        await k.walk({ from: { pos, heading: 52 }, to: body.to });
+        const box = { southWest: pos, northEast: to };
+        await k.vehicles(box);
+        await k.due({ at: { case: 'near', value: pos } });
+        await k.due(AT);
+        await k.reverse(pos);
+        await k.refresh([]);
+        await k.reverse('st:1');
+        await k.trip('near', '2026-12-13');
+        await k.liveTrip('near', '2026-12-13');
+        await k.departures(AT);
+        deepEq(
+          local.map((m) => m.method),
+          [
+            'Plan',
+            'PlanWalk',
+            'Vehicles',
+            'Due',
+            'Due',
+            'Reverse',
+            'Refresh',
+            'Reverse',
+            'GetTrip',
+            'GetTrip',
+            'Departures',
+          ],
+        );
+        const start = fromBinary(PlanRequestSchema, local[0].request).start;
+        assert(start.case === 'from' && start.value.pos?.lonE7 === pos.lonE7);
+        deepEq(sent, ['GetMeta']);
+        worker!.onmessage!({ data: { type: 'off', isSoon: false, why: 'no memory' } });
+        for (const lost of [
+          k.plan(body),
+          k.trip('near', '2026-12-13'),
+          k.liveTrip('near', '2026-12-13'),
+          k.departures(AT),
+          k.search({ q: 'Bern' }),
+          k.vehicles(box),
+        ])
+          eq(await failure(lost), 'down');
+        deepEq(sent, ['GetMeta']);
+        await k.formation('SBBP', '2026-12-13', '123');
+        deepEq(sent, ['GetMeta', 'GetFormation']);
       });
-      assert(restricted, 'a denied attempt revokes public permission before local dispatch');
-      eq(local.at(-1)!.method, 'CachedPlan');
-      await k.plan(directory, publicRoute(a, b));
-      await k.vehicles({ southWest: coord(a), northEast: coord(b) }, undefined, true);
-      await k.trip('public');
-      await k.departures(AT);
-      deepEq(
-        local.slice(-4).map((m) => m.method),
-        ['Plan', 'Vehicles', 'GetTrip', 'Departures'],
-      );
-      deepEq(sent, ['GetMeta']);
-      worker!.onmessage!({ data: { type: 'off', isSoon: false, why: 'no memory' } });
-      eq(await failure(k.plan(body)), 'private');
-      eq(await failure(k.cached.trip('near', '2026-12-13')), 'private');
-      eq(await failure(k.cached.liveTrip('near', '2026-12-13')), 'private');
-      eq(await failure(k.cached.departures(AT)), 'private');
-      deepEq(sent, ['GetMeta']);
-      eq(await failure(k.search({ q: 'Bern' })), 'down');
-      eq(await failure(k.vehicles(box, undefined, true)), 'down');
-      eq(await failure(k.plan(directory, true)), 'down');
-      deepEq(sent, ['GetMeta']);
-      await k.formation('SBBP', '2026-12-13', '123');
-      deepEq(sent, ['GetMeta', 'GetFormation']);
-    });
-  }),
+    }),
 );
 
 group('On by default');
@@ -716,31 +654,5 @@ await testAsync('the worker opens on every supported device, ignoring retired se
   eq(await start('', {}, { connection: { saveData: true } }), 1, 'data saving');
   eq(await start('', {}, { connection: { effectiveType: '2g' } }), 1, 'slow connection');
   eq(await start('?kante=off', {}), 0, 'explicitly disabled');
-});
-await testAsync('identical public grants have the same eligibility on every platform', async () => {
-  type Point = { id?: string; exact?: boolean; name?: string; positioned?: boolean };
-  for (const item of planGrants) {
-    function point(p: Point) {
-      const { positioned, ...ref } = p;
-      if (!positioned) return ref;
-      const ll: LngLat = [8, 47];
-      return { ...ref, pos: routeCoord(item.source === 'stations' ? ll : publicPoint(ll)) };
-    }
-    const grant = await publicPlan({
-      page: 'next',
-      start: { case: 'from', value: item.source === 'link' ? linkStart(item.from.id!) : point(item.from) },
-      to: point(item.to),
-      via: item.via?.map((p) => ({ place: point(p) })),
-      choose: item.wanted ? { wanted: { rides: 'r' } } : undefined,
-    });
-    eq(grant != null, item.allow, item.name);
-  }
-  const ll: LngLat = [8, 47];
-  const start = { case: 'from' as const, value: { pos: routeCoord(publicPoint(ll)) } };
-  const to = { pos: routeCoord(publicPoint(ll)) };
-  const via = [{ place: { pos: routeCoord([...ll]) } }];
-  eq(await publicPlan({ start, to, via }), null, 'a copied directory coordinate cannot inherit permission');
-  const unknown = { $unknown: [{ no: 15, wireType: 0, data: new Uint8Array([1]) }], id: 'r' };
-  eq(await publicPlan({ start, to, choose: { shown: { offers: [unknown] } } }), null, 'unknown fields in a page');
 });
 finish();

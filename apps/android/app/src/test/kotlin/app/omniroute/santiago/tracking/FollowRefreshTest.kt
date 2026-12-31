@@ -7,11 +7,6 @@ import android.content.Context
 import android.os.Looper
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
-import app.omniroute.santiago.Effect
-import app.omniroute.santiago.Panel
-import app.omniroute.santiago.Planner
-import app.omniroute.santiago.journeys.JoinOption
-import app.omniroute.santiago.journeys.JoinPreview
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -22,9 +17,7 @@ import kante.v1.Floor
 import kante.v1.Journey
 import kante.v1.JourneySaid
 import kante.v1.Leg
-import kante.v1.Place
 import kante.v1.PlanOptions
-import kante.v1.PlanResponse
 import kante.v1.Range
 import kante.v1.RefreshRequest
 import kante.v1.RefreshResponse
@@ -37,7 +30,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -49,7 +41,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
-import santiago.android.v1.SessionSnapshot
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -77,46 +68,11 @@ class FollowRefreshTest {
             .setRealtime(true)
             .build()
 
-    @Test
-    fun aJoinOrChangedAccessWalkCannotBorrowThePlansPublicStatus() {
-        val sent = CopyOnWriteArrayList<String>()
-        val model = Planner(ApplicationProvider.getApplicationContext(), KanteClient(http = rejectHttp(sent)))
-        val from = Place.newBuilder().setId("pl:start").setName("Start").build()
-        val to = Place.newBuilder().setId("st:gamma").setName("Gamma").build()
-        val journey = TestTrips.journey()
-        val plan =
-            SessionSnapshot.newBuilder()
-                .setOrigin(from)
-                .setDestination(to)
-                .setPlan(PlanResponse.newBuilder().setFrom(from).setTo(to).addJourneys(journey))
-                .setSelection(0)
-                .setPublicRequest(true)
-                .build()
-        model.restoreTask(plan)
-        val follow = Effect.Follow(journey, from, to)
-        assertTrue(model.publicFollow(follow))
-        model.joinPreview = JoinPreview(journey, JoinOption(journey, checked = true), from, to)
-        assertFalse(model.publicFollow(follow))
-        model.joinPreview = null
-        val changed =
-            TestTrips.access().toBuilder().setFrom(TestTrips.access().from.toBuilder().setPos(TestTrips.dest.coord()))
-        val updated = journey.toBuilder().setLegs(0, Leg.newBuilder().setWalk(changed)).build()
-        model.active = updated
-        assertFalse(model.publicFollow(follow))
-        assertFalse(model.publicFollow(follow.copy(journey = updated)))
-        model.stack.add(Panel.Details)
-        runBlocking { model.refreshTimes(now = TestTrips.T * 1000) }
-        assertTrue(sent.isEmpty())
-        assertFalse(model.snapshot().publicRequest)
-        model.restoreTask(plan.toBuilder().setPublicRequest(false).build())
-        assertFalse(model.publicFollow(follow))
-    }
-
     private fun rejectHttp(sent: MutableList<String>) =
         OkHttpClient.Builder()
             .addInterceptor { chain ->
                 sent.add(chain.request().url.pathSegments.last())
-                throw java.io.IOException("A private journey reached HTTP")
+                throw java.io.IOException("A journey reached HTTP")
             }
             .build()
 
@@ -159,19 +115,13 @@ class FollowRefreshTest {
         try {
             Follow.client = local
             Follow.setAppVisible(true)
-            Follow.start(app, start, "Start", "Gamma", publicRequest = true)
+            Follow.start(app, start, "Start", "Gamma")
             val store = app.getSharedPreferences("santiago.follow", Context.MODE_PRIVATE)
-            val publicRequest = store.getBoolean("publicRequest", false)
-            assertTrue(publicRequest)
             pumpUntil { Follow.state.value!!.journey.getLegs(1).ride.from.dep == ride.from.dep + 420 }
             assertEquals(walk.dep + 420, Follow.state.value!!.journey.getLegs(0).walk.dep)
             assertEquals(walk.dep + 420, Follow.state.value!!.journey.dep)
             Follow.stop(app)
-            store
-                .edit()
-                .putString("journey", Base64.encodeToString(start.toByteArray(), Base64.NO_WRAP))
-                .putBoolean("publicRequest", publicRequest)
-                .apply()
+            store.edit().putString("journey", Base64.encodeToString(start.toByteArray(), Base64.NO_WRAP)).apply()
             Follow.restore(app, startService = false)
             pumpUntil { Follow.state.value!!.journey.dep == walk.dep + 420 }
         } finally {
@@ -182,7 +132,7 @@ class FollowRefreshTest {
         }
     }
 
-    /** Both the live refresh and the replacement private walk must stay on the phone. */
+    /** Both the live refresh and the replacement walk are worked out on the phone. */
     @Test
     fun platformMoveWaitsForTheLatestAccessibleRouteAndReschedulesItsAlarm() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -260,9 +210,7 @@ class FollowRefreshTest {
             Follow.client = KanteClient("https://example.invalid/", http, local)
             Follow.preferences(false, true, false, app, initial)
             Follow.setAppVisible(false)
-            Follow.start(app, start, "Start", "Gamma", publicRequest = true)
             Follow.start(app, start, "Start", "Gamma")
-            assertFalse(store.getBoolean("publicRequest", true))
             val old = alarms.soon.single().triggerAtMs
             Follow.setAppVisible(true)
             pumpUntil { requests.isNotEmpty() }
@@ -282,7 +230,6 @@ class FollowRefreshTest {
             assertEquals(2, saved().legsCount)
             assertEquals(changed, saved().getLegs(0).walk.to.quay)
             assertEquals(old + 120_000L, alarms.soon.single().triggerAtMs)
-            // A legacy trip has no public provenance, even when both ends of the change are quays.
             // Only the onward trip is still in the feed. Keep the first ride's delay without renewing it.
             Follow.stop(app)
             val first = TestTrips.ride(now - TestTrips.T - 980, live = true)
@@ -333,12 +280,12 @@ class FollowRefreshTest {
         }
 
         override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
-            if (method == "CachedRefresh" && alone) {
+            if (method == "Refresh" && alone) {
                 val result = refresh(RefreshRequest.parseFrom(request))
                 tasks += EngineTask.Said(id, LocalEngine.Answer.Done(result.toByteArray(), true))
                 return
             }
-            if (method != "CachedWalk" || !alone) {
+            if (method != "PlanWalk" || !alone) {
                 tasks += EngineTask.Said(id, LocalEngine.Answer.None)
                 return
             }

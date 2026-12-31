@@ -21,7 +21,7 @@ final class MapRoads {
 
     /// The buses of this view are drawn next: which tiles they need, twice a second at most. One that was not there is due again some time.
     func look(_ view: LiveBox, at: CLLocationCoordinate2D, zoom: Double, isTilted: Bool, clock: Double) {
-        let view = RoadsWire.View(at: VehicleBodies.point(at), clock: clock, loads: true, public: false,
+        let view = RoadsWire.View(at: VehicleBodies.point(at), clock: clock, loads: true,
                                   tilted: isTilted, view: view.corners, zoom: zoom)
         last = view
         if !(0 ..< Self.pause).contains(clock - lookedAt) { ask(view) }

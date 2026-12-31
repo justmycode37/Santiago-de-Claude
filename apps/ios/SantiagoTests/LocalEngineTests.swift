@@ -22,6 +22,7 @@ struct LocalEngineTests {
         private let world: World
         private var says: [EngineTask] = [], line: [Question] = [], at: Question?
         private var has: Set<String> = [], coming: [UInt64: String] = [:], ids: UInt64 = 0
+        private var isAsleep = false
         init(_ world: World) {
             self.world = world
         }
@@ -35,7 +36,8 @@ struct LocalEngineTests {
         }
         func memoryIsShort(_ now: Int64) {}
         func ask(_ id: UInt64, _ method: String, _ request: Data, alone: Bool, _ now: Int64) {
-            if method == "CachedPlan" { says.append(.state(.open)) }
+            if isAsleep { says.append(.state(.open)) }
+            isAsleep = false
             line.append(Question(id: id, method: method, alone: alone))
         }
         func prepare(_ request: Data, wakes: Bool, _ now: Int64) {
@@ -60,7 +62,10 @@ struct LocalEngineTests {
                 s.looks += 1
                 return s.says.isEmpty ? nil : s.says.removeFirst()
             }
-            if let told { return told }
+            if let told {
+                if case .state(.asleep) = told { isAsleep = true }
+                return told
+            }
             if !says.isEmpty { return says.removeFirst() }
             if at == nil, !line.isEmpty { at = line.removeFirst() }
             guard let q = at else { return .wait(till: -1) }
@@ -73,14 +78,11 @@ struct LocalEngineTests {
                     ids += 1
                     coming[ids] = name
                     let path = name.hasPrefix("live/") ? name : "client/\(World.release)/\(name).bin"
-                    says.append(.get(ids, path: path, etag: w.etag, pauseS: 20, diskOnly: q.method == "CachedPlan"))
+                    says.append(.get(ids, path: path, etag: w.etag, pauseS: 20, diskOnly: w.isLocked))
                 }
                 return .more
             }
             at = nil
-            if q.method == "CachedPlan", missing.isEmpty, w.replies[q.method] == nil {
-                return .said(q.id, .done(Data(), isLive: false))
-            }
             return .said(
                 q.id,
                 w.replies[q.method] ?? (!isLive && !q.alone || !missing.isEmpty ? .none : LocalEngineTests
@@ -92,6 +94,8 @@ struct LocalEngineTests {
     nonisolated final class World: Sendable {
         static let release = "00000000000000aa"
         struct State {
+            /// The phone is locked: only what is kept.
+            var isLocked = false
             var isOff = false, etag = "", slowMs = 0, t = 1000.0, restS = 0.0
             var wants: [String] = [], replies: [String: LocalEngine.Answer] = [:]
             var prepared: [Bool] = []
@@ -206,28 +210,36 @@ struct LocalEngineTests {
         #expect(w.now.got["ground/1"]?.code == 200 && w.now.got["ground/3"]?.code == 0)
     }
 
-    @Test func aPrivatePlanWakesFromDiskAndDoesNotDownloadMissingFiles() async throws {
+    /// From where the traveller stands it is the same plan as from a station: it wakes the timetable and loads what it needs.
+    @Test func aPlanFromTheTravellersPositionLoadsWhatItNeeds() async throws {
+        let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
+        await Self.hears(e, w, .state(.asleep))
+        w.change { $0.wants = ["ground/1", "live/profiles"] }
+        // (what the made-up session says is no plan)
+        await #expect(throws: KanteError.self) { try await c.plan(.with { $0.from.pos.latE7 = 469_500_000 }) }
+        #expect(Set(w.now.asked) == ["Plan"])
+        #expect(w.now.loaded.sorted() == ["/client/\(World.release)/ground/1.bin", "/live/profiles"])
+        #expect(e.state == .open)
+    }
+
+    /// While the phone is locked a held ride has what is kept, and nothing is loaded.
+    @Test func lockedItHasOnlyWhatIsKept() async {
         let w = World(), e = await w.opened()
         w.change { $0.wants = ["ground/1"] }
         _ = await e.ask("Plan", Data(), alone: true)
         #expect(w.has("\(World.release)/ground/1.bin"))
-        let reopened = await w.opened(), phone = KanteClient(baseURL: nil, local: reopened)
-        await Self.hears(reopened, w, .state(.asleep))
-        w.change { $0.loaded = []; $0.got = [:] }
-        let r = Kante_V1_PlanRequest.with { $0.from.pos.latE7 = 469_500_000 }
-        _ = try await phone.plan(r)
-        #expect(w.now.got["ground/1"]?.code == 200)
-        w.change { $0.wants = ["ground/2", "live/unavailable"] }
-        do {
-            _ = try await phone.plan(r)
-            Issue.record("A missing file should end a private request")
-        } catch let error as KanteError { #expect(error.reason == .private) }
-        #expect(w.now.got["ground/2"]?.code == 0)
-        #expect(w.now.got["live/unavailable"]?.code == 0)
+        let locked = await w.opened()
+        w.change { ($0.loaded, $0.got, $0.isLocked) = ([], [:], true) }
+        #expect(await locked.ask("Refresh", Data(), alone: true) == Self.done("Refresh ground/1 live"))
+        w.change { $0.wants = ["ground/2", "live/profiles"] }
+        #expect(await locked.ask("Refresh", Data(), alone: true) == .none)
+        #expect(w.now.got["ground/2"]?.code == 0 && w.now.got["live/profiles"]?.code == 0)
         #expect(w.now.loaded.isEmpty)
-        w.change { $0.t += 60; $0.wants = ["live/profiles"] }
-        _ = await reopened.ask("Refresh", Data(), alone: true)
-        #expect(w.now.loaded == ["/live/profiles"])
+        // Unlocked again it loads them.
+        w.change { $0.isLocked = false }
+        #expect(await locked.ask("Refresh", Data(), alone: true) == Self
+            .done("Refresh ground/1,ground/2,live/profiles live"))
+        #expect(w.now.loaded.count == 2)
     }
 
     @Test func whatIsOnItsWayIsNotLoadedTwice() async {
@@ -267,12 +279,6 @@ struct LocalEngineTests {
                 )
             }
         }.value
-        // (the lines are loaded all or not at all)
-        w.write("\(own)/shapes/0.bin")
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date(timeIntervalSinceNow: -9000 * 86400)],
-            ofItemAtPath: w.file("\(own)/shapes/0.bin").path
-        )
         // (the oldest is used now)
         w.change { $0.wants = ["ground/4000"] }
         _ = await e.ask("Plan", Data(), alone: false)
@@ -280,7 +286,6 @@ struct LocalEngineTests {
         await Self.until { !w.has("\(own)/ground/3499.bin") }
         #expect(try FileManager.default.contentsOfDirectory(atPath: w.file("\(own)/ground").path).count == 3500)
         #expect(w.has("\(own)/ground/4000.bin") && w.has("\(own)/ground/3498.bin"))
-        #expect(w.has("\(own)/shapes/0.bin"))
     }
 
     @Test(arguments: [true, false]) func aQueryAtLaunchWaitsForTheForegroundEvent(opens: Bool) async {
@@ -292,18 +297,18 @@ struct LocalEngineTests {
         if case .done(_, let isLive) = answer { #expect(opens && !isLive) } else { #expect(!opens && answer == .none) }
     }
 
-    @Test func aPrivateLinkPointAtLaunchWaitsForTheLocalEngine() async throws {
+    @Test func thePlaceOfALinkAtLaunchWaitsForTheEngine() async throws {
         let w = World(), e = w.engine(), client = KanteClient(baseURL: nil, local: e)
         let place = Kante_V1_Place.with { $0.name = "Kramgasse" }
         let data = try place.serializedData()
-        w.change { $0.replies["CachedReverse"] = .done(data, isLive: false) }
+        w.change { $0.replies["Reverse"] = .done(data, isLive: false) }
         let app = Task {
             await e.isInFront(true)
         }
         defer { app.cancel() }
         let found = try await client.reverse(.with { $0.pos.latE7 = 469_500_000 })
         #expect(found.name == place.name)
-        #expect(w.now.asked == ["CachedReverse"])
+        #expect(w.now.asked == ["Reverse"])
         #expect(w.now.loaded.isEmpty)
     }
 
@@ -352,28 +357,12 @@ struct LocalEngineTests {
         #expect(w.now.loaded.isEmpty)
     }
 
-    #if !canImport(KanteEngine)
-        @Test func missingRulesRestrictStationQueriesAndNeverDisableLocalSearch() async throws {
-            let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
-            w.change {
-                $0.replies["CachedReverse"] = .done(Data(), isLive: false)
-                $0.replies["Search"] = .done(Data(), isLive: false)
-            }
-            try await Rules.$isShut.withValue(true) {
-                _ = try await c.plan(.with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" })
-                _ = try await c.reverse(.with { $0.station = "st:Bern" })
-                _ = try await c.search(.with { $0.q = "Bern" })
-            }
-            #expect(w.now.asked == ["CachedPlan", "CachedReverse", "Search"])
-        }
-    #endif
-
-    @Test func personalRequestsUseOnlyTheOpenSession() async throws {
+    @Test func everyQuestionIsAskedOnceAndOnlyOfTheSession() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         w.change {
-            $0.replies = ["CachedPlan": .done(Data(), isLive: false), "CachedWalk": .done(Data(), isLive: false),
-                          "CachedRefresh": .none, "CachedVehicles": .none, "CachedDue": .none, "CachedMatch": .none,
-                          "CachedIdentify": .none, "CachedReverse": .none]
+            $0.replies = ["Plan": .done(Data(), isLive: false), "PlanWalk": .done(Data(), isLive: false),
+                          "Refresh": .none, "Vehicles": .none, "Due": .none, "Match": .none,
+                          "Identify": .none, "Reverse": .none]
         }
         c.prepare(.with { $0.from.pos.latE7 = 469_500_000 })
         await Self.until { !w.now.prepared.isEmpty }
@@ -381,60 +370,60 @@ struct LocalEngineTests {
         _ = try await c.plan(.with { $0.from.pos.latE7 = 469_500_000; $0.page = "later" })
         _ = try await c.planWalk(.with { $0.from.pos.lonE7 = 74_000_000 })
         await #expect(throws: KanteError.self) { try await c.refresh([.init()]) }
-        await #expect(throws: KanteError.self) { try await c.cachedVehicles(.init()) }
+        await #expect(throws: KanteError.self) { try await c.vehicles(.init()) }
         await #expect(throws: KanteError.self) { try await c.due(.with { $0.near = .init() }) }
         await #expect(throws: KanteError.self) { try await c.match(.init()) }
         await #expect(throws: KanteError.self) { try await c.identify(.init()) }
         await #expect(throws: KanteError.self) { try await c.reverse(.init()) }
-        #expect(w.now.asked == ["CachedPlan", "CachedWalk", "CachedRefresh", "CachedVehicles",
-                                "CachedDue", "CachedMatch", "CachedIdentify", "CachedReverse"])
+        #expect(w.now.asked == ["Plan", "PlanWalk", "Refresh", "Vehicles",
+                                "Due", "Match", "Identify", "Reverse"])
         #expect(w.now.loaded.isEmpty)
     }
 
-    @Test func aNearbyRideLostItsLiveTimesToTheTimetable() async throws {
+    @Test func aLiveRideIsNotTheTimetables() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         let request = Kante_V1_TripRequest.with { $0.id = "near"; $0.date = "2026-12-08" }
         let data = try Kante_V1_Trip.with { $0.tripID = request.id }.serializedData()
-        w.change { $0.replies["CachedGetTrip"] = .done(data, isLive: false) }
-        #expect(try await c.cachedTrip(request).tripID == "near")
-        await #expect(throws: KanteError.self) { try await c.cachedTrip(request, liveOnly: true) }
-        w.change { $0.replies["CachedGetTrip"] = .done(data, isLive: true) }
-        #expect(try await c.cachedTrip(request, liveOnly: true).tripID == "near")
-        #expect(w.now.asked == ["CachedGetTrip", "CachedGetTrip", "CachedGetTrip"])
+        w.change { $0.replies["GetTrip"] = .done(data, isLive: false) }
+        #expect(try await c.trip(request).tripID == "near")
+        await #expect(throws: KanteError.self) { try await c.liveTrip(request) }
+        w.change { $0.replies["GetTrip"] = .done(data, isLive: true) }
+        #expect(try await c.liveTrip(request).tripID == "near")
+        #expect(w.now.asked == ["GetTrip", "GetTrip", "GetTrip"])
         #expect(w.now.loaded.isEmpty)
     }
 
-    /// The stops beside the phone: with live data from here; by the timetable alone it is no answer, and a stop it does not know stays unknown.
-    @Test func departuresNearbyComeFromHere() async throws {
+    /// With live data or by the timetable alone, and a stop it does not know stays unknown.
+    @Test func departuresNowSayWhetherTheyAreLive() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         let data = try Kante_V1_DeparturesResponse.with { $0.realtime = true; $0.station.name = "Teststadt" }
             .serializedData()
-        w.change { $0.replies["CachedDepartures"] = .done(data, isLive: true) }
-        #expect(try await c.nearbyDepartures(.with { $0.station = "st:1" }).station.name == "Teststadt")
+        w.change { $0.replies["Departures"] = .done(data, isLive: true) }
+        #expect(try await c.departuresNow(.with { $0.station = "st:1" }).station.name == "Teststadt")
         // without live data they are the timetable's
         let planned = try Kante_V1_DeparturesResponse.with { $0.station.name = "Teststadt" }.serializedData()
-        w.change { $0.replies["CachedDepartures"] = .done(planned, isLive: false) }
-        let byTimetable = try await c.nearbyDepartures(.with { $0.station = "st:1" })
+        w.change { $0.replies["Departures"] = .done(planned, isLive: false) }
+        let byTimetable = try await c.departuresNow(.with { $0.station = "st:1" })
         #expect(byTimetable.station.name == "Teststadt" && !byTimetable.realtime)
         #expect(w.now.loaded.isEmpty)
-        w.change { $0.replies["CachedDepartures"] = .refused(KanteError.notFound, "unknown station") }
+        w.change { $0.replies["Departures"] = .refused(KanteError.notFound, "unknown station") }
         let refusal = await #expect(throws: KanteError.self) {
-            try await c.nearbyDepartures(.with { $0.station = "st:2" })
+            try await c.departuresNow(.with { $0.station = "st:2" })
         }
         #expect(refusal?.code == KanteError.notFound)
-        #expect(w.now.asked == ["CachedDepartures", "CachedDepartures", "CachedDepartures"])
+        #expect(w.now.asked == ["Departures", "Departures", "Departures"])
     }
 
-    @Test func aSavedRideWentOnlineAndLostTheLocalNotFound() async throws {
+    @Test func aHeldRideKeepsItsNotFoundAndIsNeverTheTimetablesAlone() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
         let held = Journey(Fx.direct("saved", dep: 10)).asked()
-        w.change { $0.replies["CachedRefresh"] = .refused(KanteError.notFound, "reissued") }
+        w.change { $0.replies["Refresh"] = .refused(KanteError.notFound, "reissued") }
         let refusal = await #expect(throws: KanteError.self) { try await c.refresh([held]) }
         #expect(refusal?.code == KanteError.notFound)
         let data = try Kante_V1_RefreshResponse.with { $0.realtime = true; $0.said = [held.said] }.serializedData()
-        w.change { $0.replies["CachedRefresh"] = .done(data, isLive: false) }
+        w.change { $0.replies["Refresh"] = .done(data, isLive: false) }
         await #expect(throws: KanteError.self) { try await c.refresh([held]) }
-        #expect(w.now.asked == ["CachedRefresh", "CachedRefresh"])
+        #expect(w.now.asked == ["Refresh", "Refresh"])
         #expect(w.now.loaded.isEmpty)
     }
 

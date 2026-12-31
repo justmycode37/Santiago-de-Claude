@@ -142,32 +142,6 @@ await testAsync('while a batch is on its way there is no other; then comes the n
   await wait();
   eq(lays().join(), '12,28', 'then all that came meanwhile, once');
 });
-await testAsync('it loads on the public map only, also the second time and after a wait', async () => {
-  const { s, page, wait, laid } = setup();
-  s.mayLoad = false;
-  page.look();
-  await wait(1e6);
-  eq(s.fetched.length, 0);
-  s.mayLoad = true;
-  s.broken.add(`${HERE}.bin`);
-  page.look();
-  await wait();
-  const n = s.fetched.length;
-  check(s.fetched.includes(`${HERE}.bin`), 'asked for, and it failed');
-  s.mayLoad = false;
-  s.broken.clear();
-  await wait(1e6);
-  eq(s.fetched.length, n, 'no second time');
-  s.mayLoad = true;
-  page.look();
-  await wait();
-  eq(laid(), 12);
-  const other = setup();
-  other.page.look();
-  other.s.mayLoad = false;
-  await other.wait();
-  eq(other.s.fetched.sort().join(), 'index.json,platforms.bin', 'the list came late: no tiles any more');
-});
 await testAsync('the platforms fail and come later: asked for with growing gaps, and laid anew', async () => {
   const { s, page, wait } = setup(trains);
   s.broken.add('platforms.bin');

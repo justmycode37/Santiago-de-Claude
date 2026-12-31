@@ -74,12 +74,12 @@ class JourneyPlanningTest {
         toBuilder().setChoice(choice(best, *ids)).build()
 
     @Test
-    fun cancelledWorkCannotPublishAndRestoredRowsKeepTheirOriginalFileGrant() = runBlocking {
+    fun cancelledWorkCannotPublishAndASelectionIsRestored() = runBlocking {
         val flow = PlanFlow()
-        val first = checkNotNull(flow.begin(retry = false, allowed = true))
+        val first = checkNotNull(flow.begin(retry = false))
         val stale = Job()
         flow.work = stale
-        val next = checkNotNull(flow.begin(retry = false, allowed = false))
+        val next = checkNotNull(flow.begin(retry = false))
         assertTrue(stale.isCancelled)
         val answer = offer(direct, direct = shortWalk).choosing("direct", "direct")
         assertNull(flow.complete(first, answer))
@@ -88,12 +88,9 @@ class JourneyPlanningTest {
         assertEquals(0, rows.plan.recordSelection(direct))
         assertEquals(-1, rows.plan.recordSelection(shortWalk))
         assertNull(rows.plan.recordSelection(cancelled))
-        assertEquals(shortWalk, flow.restoreSelection(rows.plan, -1, recorded = false, allowed = true))
-        assertFalse(flow.publicTrip)
-        assertNull(flow.restoreSelection(rows.plan, 4, recorded = true, allowed = true))
-        assertFalse(flow.publicTrip)
-        assertEquals(direct, flow.restoreSelection(rows.plan, 0, recorded = true, allowed = true))
-        assertTrue(flow.publicTrip)
+        assertEquals(shortWalk, flow.restoreSelection(rows.plan, -1))
+        assertNull(flow.restoreSelection(rows.plan, 4))
+        assertEquals(direct, flow.restoreSelection(rows.plan, 0))
     }
 
     @Test
@@ -140,8 +137,7 @@ class JourneyPlanningTest {
         val bridge = Rules.forTests
         try {
             Rules.forTests = { null }
-            assertNull(choosing(request, lessOutside = true, wanted = "private rides"))
-            assertFalse(JourneyQuery(request, cacheOnly = false).publicTrip)
+            assertNull(choosing(request, lessOutside = true, wanted = "rides"))
         } finally {
             Rules.forTests = bridge
         }

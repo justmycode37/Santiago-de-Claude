@@ -69,8 +69,8 @@ import org.json.JSONObject
  * Beyond the first pass (docs/android-tracking.md has the detail):
  * - Coarse fixes are steadied by a GpsFilter before they reach the tracker (the web's gps-filter.ts).
  * - Another vehicle than planned: the fixes are matched against the planned rides and the vehicles around you
- *   (CachedVehicles + GetTrip). Two answers in a row naming one trip make a [RideOffer] in the state, with the journey
- *   from on board it already planned: acceptRideOffer() follows it, dismissRideOffer() leaves that vehicle alone.
+ *   (Vehicles + GetTrip). Two answers in a row naming one trip make a [RideOffer] in the state, with the journey from
+ *   on board it already planned: acceptRideOffer() follows it, dismissRideOffer() leaves that vehicle alone.
  * - "Adjust to how I walk" (preferences(autoSpeed = true)): the walking pace is measured from the fixes and reported
  *   with [onSpeed]; nothing but each stretch's day, seconds and metres is kept.
  * - preferences() supplies alert settings and the routing options for all replans, including walks.
@@ -322,7 +322,6 @@ object Follow {
         from: String,
         to: String,
         options: PlanOptions? = null,
-        publicRequest: Boolean = false,
         startsElsewhere: Boolean = true,
     ) {
         val app = context.applicationContext
@@ -339,7 +338,6 @@ object Follow {
                 to,
                 System.currentTimeMillis(),
                 options = options,
-                publicRequest = publicRequest,
                 startsElsewhere = startsElsewhere,
             )
         if (before?.leadsWhere(s) == true) s.goesOnFrom(before)
@@ -416,7 +414,6 @@ object Follow {
                             it.copy(arrived = it.arrived || p.getBoolean("arrived", false))
                         },
                     options = FollowRouting.decode(p.getString("options", null)),
-                    publicRequest = p.getBoolean("publicRequest", false),
                     startsElsewhere = p.getBoolean("startsElsewhere", true),
                     alarmKey = p.getString("alarmKey", null) ?: UUID.randomUUID().toString(),
                 )
@@ -637,7 +634,6 @@ object Follow {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString("journey", Base64.encodeToString(s.journey.toByteArray(), Base64.NO_WRAP))
-            .putBoolean("publicRequest", s.publicRequest)
             .putBoolean("startsElsewhere", s.startsElsewhere)
             .putString("from", s.from)
             .putString("to", s.to)
@@ -668,7 +664,6 @@ object Follow {
         val to: String,
         val startedAt: Long,
         options: PlanOptions?,
-        var publicRequest: Boolean,
         val startsElsewhere: Boolean = true,
         val alarmKey: String = UUID.randomUUID().toString(),
         known: Tracker.Known = Tracker.Known(),
@@ -935,12 +930,11 @@ object Follow {
 
         /**
          * They are on [found] in place of the vehicle planned for the ride at [leg]. It goes by that one's times,
-         * platforms and way, and that one is asked for from here on, only on this phone: it was found by a position.
+         * platforms and way, and that one is asked for from here on.
          */
         private fun ride(leg: Int, found: LiveTrip): Boolean {
             val next = journey.on(leg, found.trip) ?: return false
             val was = model.steps[leg] as RideStep
-            publicRequest = false
             trips[next.getLegs(leg).ride.key] = found
             journey = next
             rebuild(geometry = true)
@@ -1043,7 +1037,7 @@ object Follow {
                 return it.first
             }
             return try {
-                val t = kante().cachedTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
+                val t = kante().getTrip(TripRequest.newBuilder().setId(id).setDate(date).build())
                 tripCache[key] = t to EngineClock.elapsedMs()
                 while (tripCache.size > 30) tripCache.remove(tripCache.keys.first())
                 t
@@ -1126,7 +1120,7 @@ object Follow {
             ownJob = scope.launch {
                 try {
                     val box = NearbyTrips.boxAround(raw.ll, NearbyTrips.halfFor(raw.speed?.toDouble() ?: 0.0))
-                    own.know(kante().cachedVehicles(VehiclesRequest.newBuilder().setBbox(box).build()).vehiclesList)
+                    own.know(kante().vehicles(VehiclesRequest.newBuilder().setBbox(box).build()).vehiclesList)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -1270,13 +1264,7 @@ object Follow {
         private suspend fun refresh(now: Long): Boolean {
             val answer =
                 try {
-                    val client = kante()
-                    askRefresh(
-                        listOf(journey),
-                        seen,
-                        now,
-                        if (publicRequest) client::refresh else client::cachedRefresh,
-                    )
+                    askRefresh(listOf(journey), seen, now, kante()::refresh)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -1348,7 +1336,6 @@ object Follow {
                             kante(),
                             allowInsert = false,
                             firstLeg = first,
-                            localOnly = !publicRequest,
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -1407,8 +1394,6 @@ object Follow {
         private fun applyReroute(i: Int, w: kante.v1.Walk, r: Reroute) {
             val old = journey.legsList[i].walk
             val leg = Leg.newBuilder().setWalk(w.toBuilder().setKind(old.kind).setDep(old.dep)).build()
-            // The replacement walk starts at a GPS fix, even on a previously public trip.
-            publicRequest = false
             // Refresh must keep the scheduled walk metrics even on a journey assembled on this phone.
             journey = journey.held().toBuilder().setLegs(i, leg).build()
             walked += i

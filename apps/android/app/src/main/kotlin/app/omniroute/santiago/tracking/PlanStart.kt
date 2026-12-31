@@ -48,6 +48,7 @@ internal fun onboardRef(tripId: String, date: String, calls: List<StopCall>, nex
         PlanWire.prepare(
                 PlanWire.Trip(
                     onboard = true,
+                    to = PlanWire.Point(positioned = true),
                     nextSeq = next?.seq?.toLong(),
                     nextAt = (next?.arrMs() ?: next?.depMs())?.div(1000.0),
                     now = now / 1000.0,

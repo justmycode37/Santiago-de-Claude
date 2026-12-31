@@ -72,10 +72,10 @@ The model, by what it answers:
 - `app.journeys.selected` / `journey(id:)` for the tracking screen (`SheetRoute.tracking(id)` carries the journey's id; ids
   that change when live times move still resolve, see `aliases` in the store).
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
-  `CachedRefresh` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
+  `Refresh` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
   and the app is active (`isOpen`; a trip that is followed goes on asking, and so does one with a reminder to leave, `keepAwaited`, [live.md](live.md)),
   at once where a journey's screen or the list is made anew, and routes a walk again
-  (`CachedWalk`) when its platform or its time to change moves.
+  (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a [shared journey](../../../docs/shared-trips.md): the rules read it (`LinkTrip`), `Reverse` names its places, and one plan with the names of its rides
   (`Kante_V1_RideLeg.key`, `Journey.ridesKey`) shows it again, whatever the time. `open(saved:)` for a saved one and `reopen` for one that was followed do the same. What has changed (`choice.changes`) is said.
   `share(_:)` needs no network. `joinTrip()` / `leaveJoin()`.
@@ -172,10 +172,10 @@ Beside its two times a length is the difference of the minutes they show (`short
   code is "no connection". Only `.down` and `.off` are failures with "Try again".
 - Past the timetable's edge a page comes back empty and without a token: the list then ends, with "No later journeys: the timetable ends
   on …" where that is why. A page that fails or is refused is said in `notice`, and can be asked for again.
-- For a journey in the current public plan, `GetFormation` receives an operator, train number and date.
+- `GetFormation` receives an operator, train number and date.
   The journey strip and 3D station view share the answer. If the service has no coaches for this stop,
   the app can still show timetable sectors and the local occupancy forecast. Missing forecasts stay unknown.
-- `transport.opendata.ch` provides ticket quotes for public plans. Personal trips do not request fares or coach orders.
+- `transport.opendata.ch` provides the ticket quote for a journey of the current plan as it is opened.
 
 ## Words
 

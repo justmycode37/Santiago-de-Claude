@@ -311,7 +311,7 @@ if (isEntry(import.meta.url)) {
         failure: () => null,
         ok: () => true,
         ready: async () => meta,
-        cached: { liveTrip: async (id: string) => (localTrips.push(id), null) },
+        liveTrip: async (id: string) => (localTrips.push(id), null),
         plan: async (body: (typeof plansAsked)[number]) => {
           plansAsked.push(body);
           if (downNext) {

@@ -61,8 +61,6 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
     var distance: Double?
     /// The engine's id ("st:…" a station, "poi:…", "addr:…"): a station is planned to as the station.
     var kanteID: String?
-    /// Only a station returned by a fresh directory search. History and saved places start private.
-    var isPublicStation = false
     /// A place found online: OpenStreetMap's "osm:N123".
     var osmID: String?
     /// A photo (or, with `photoIsLogo`, the brand's logo) shown beside the row.

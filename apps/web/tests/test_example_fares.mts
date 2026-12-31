@@ -226,11 +226,10 @@ await testAsync('the connection that is this journey, and its fare', async () =>
   };
   const ride: FareRide = { from: '8507000', to: '8503000', dep: 1798455720, arr: 1798459080, category: 'IC' };
   const list = JSON.stringify({ connections: [connection] });
-  let publicPlan = false,
-    held = false,
+  let held = true,
     current = true,
     requests = 0;
-  const access = () => ({ publicPlan, current, held });
+  const access = () => ({ current, held });
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async () => {
@@ -238,9 +237,6 @@ await testAsync('the connection that is this journey, and its fare', async () =>
       current = false;
       return new Response(list);
     };
-    eq(await automaticQuote([ride], access), null);
-    publicPlan = true;
-    held = true;
     eq(await automaticQuote([ride], access), null);
     eq(requests, 0);
     held = false;

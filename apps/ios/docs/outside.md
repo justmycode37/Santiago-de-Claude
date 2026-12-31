@@ -72,7 +72,7 @@ age, until its connections have left or three hours have passed; then the place 
 `OutsideWaysSource` is the only place that says where the answers come from. A way that is five minutes old says as of when, in every size, and that comes first.
 A walk that is only estimated, or was not checked for stairs, says so, or has a "≈" before its time where there is one line (`PlaceShown.foot`, `.line`).
 
-**Departures.** A widget registers its stop in the App Group. The app converts `CachedDepartures` into the same
+**Departures.** A widget registers its stop in the App Group. The app converts `Departures` into the same
 board shown in the app and shares a timestamped snapshot. The widget removes departures as they pass. On a failed
 update it keeps the last snapshot with its age. Siri uses the local engine when available and otherwise reads the snapshot.
 Where the phone's clock is off, the app says by how much in the app group (`PhoneClock`), and the widget goes by the right time. That holds until

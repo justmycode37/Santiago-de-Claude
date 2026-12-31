@@ -7,7 +7,6 @@ import org.json.JSONArray
 internal object FeedWire {
     enum class Mode(val wire: String) {
         STOP("stop"),
-        CACHED("cached"),
         POLL("poll");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
@@ -24,14 +23,12 @@ internal object FeedWire {
     data class Select(
         val active: Boolean,
         val connected: Boolean,
-        val current: Mode,
-        val publicView: Boolean
+        val current: Mode
     ) {
         fun write(): JSONObject = JSONObject()
             .put("active", active)
             .put("connected", connected)
             .put("current", current.wire)
-            .put("publicView", publicView)
     }
     data class Delay(
         val failures: Long,

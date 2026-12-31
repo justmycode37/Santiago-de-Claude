@@ -30,11 +30,11 @@ final class NowStoreTests: XCTestCase {
                 await self.gate?.wait()
                 if let failure { throw failure }
                 return Fx.chosen(.with { $0.journeys = journeys }, for: r)
-            }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { r in
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { r in
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
             },
-            reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
+            reverse: { _ in throw KanteError(reason: .down) }, refresh: { q in
                 self.lock.withLock { self._trips += q.flatMap(\.trips) }
                 return SaidStandIn.refresh(q, self.liveTrips)
             })

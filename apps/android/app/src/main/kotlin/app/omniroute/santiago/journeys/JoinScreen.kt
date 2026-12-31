@@ -53,7 +53,7 @@ internal class JoinPreview(val friend: Journey, val option: JoinOption, val from
     val journey
         get() = option.journey
 
-    // Two routes can have the same boarding calls and different private walks.
+    // Two routes can have the same boarding calls and different walks.
     var startedAtMs by mutableStateOf<Long?>(null)
 
     fun guiding(follow: FollowState?) = follow != null && startedAtMs == follow.startedAtMs

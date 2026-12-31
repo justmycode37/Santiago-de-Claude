@@ -63,7 +63,6 @@ fakeModule('geo-core.ts', {
   ...{ onForgotten: nothing, onAccess: nothing, wantFixes: nothing, syncWatch: nothing, fixAge: () => 0 },
   ...{ onFix: (fn: typeof hears) => void (hears = fn), takenFix: () => null },
 });
-fakeModule('search-map.ts', { publicMap: () => true });
 fakeModule('platforms.ts', {
   ...{ PLATFORMS: new Map(), addMapTap: nothing, platformDetail: {}, platformPopup: { remove: nothing } },
   ...{ platformsReady: Promise.resolve(), startPlatforms: nothing },

@@ -295,17 +295,16 @@ final class Station3DParityTests: XCTestCase {
         let all = try XCTUnwrap(try JSONSerialization.jsonObject(with: file) as? JSON)
         let trains = all["trains"] as! [String: JSON]
         for c in all["cases"] as! [JSON] {
-            let name = c["name"] as! String, rides = c["rides"] as! [JSON], isPublic = c["public"] as! Bool
+            let name = c["name"] as! String, rides = c["rides"] as! [JSON]
             let forms = rides.map { ($0["train"] as? String).map { sharedFormation(trains[$0]!) } }
-            // (as the store: nothing is asked for a private trip)
             let planner = CoachPlanner(
-                formation: { t in .init(formation: t.fromPublicPlan ? forms[Int(t.number)! - 1] : nil) },
+                formation: { t in .init(formation: forms[Int(t.number)! - 1]) },
                 loadModel: { try? Self.model($0) }
             )
             var row = rides.enumerated().map { i, r in
                 StationTrain(
                     id: "\(name) \(i)", mode: .train, role: .board, board: sharedEnd(r["board"] as! JSON),
-                    alight: sharedEnd(r["alight"] as! JSON), fromPublicPlan: isPublic, number: "\(i + 1)",
+                    alight: sharedEnd(r["alight"] as! JSON), number: "\(i + 1)",
                     operatorName: "SBB", day: all["day"] as! String
                 )
             }

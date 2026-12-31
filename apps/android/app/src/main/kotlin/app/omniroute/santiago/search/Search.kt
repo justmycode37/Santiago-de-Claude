@@ -165,8 +165,7 @@ private fun Place.measuredFrom(origin: Coord): Place =
 private suspend fun ofKind(
     client: KanteClient,
     category: Category,
-    around: Coord?,
-    origin: Coord,
+    around: Coord,
     text: String,
     area: BBox?,
     radius: Int = 5000,
@@ -178,7 +177,6 @@ private suspend fun ofKind(
             .put("text", text.ifBlank { if (byName) category.words.firstOrNull().orEmpty() else category.label })
             .put("label", category.label.takeUnless { byName })
             .put("byName", byName)
-            .put("publicMap", around != null)
             .put("radiusKm", radius / 1000.0)
             .put("area", area != null)
     fun plan() = searchFlow("places", input) as? JSONObject
@@ -189,7 +187,7 @@ private suspend fun ofKind(
         val req = SearchRequest.newBuilder().setQ(step.getString("q")).setLimit(step.getInt("limit"))
         if (step.has("tags")) {
             req.addAllTags(step.getJSONArray("tags").texts()).setNamed(step.getInt("named"))
-            req.near = requireNotNull(around)
+            req.near = around
             if (area != null) req.within = area else req.radiusM = step.getInt("radius")
         }
         val rows = client.search(req.build()).resultsList
@@ -203,7 +201,7 @@ private suspend fun ofKind(
                         f.getBoolean("searchable") &&
                         (!byName || f.getBoolean("place"))
                 }
-                .map { it.measuredFrom(origin) }
+                .map { it.measuredFrom(around) }
         if (byName || input.has("named")) break
         input.put("named", describePlaces(found).count { !it.getBoolean("unnamed") })
         step = plan()?.optJSONObject("request")
@@ -216,7 +214,7 @@ private suspend fun ofKind(
 private data class NameMatches(val primary: List<Place>, val stations: List<Place>?)
 
 private suspend fun KanteClient.searchNames(intent: QueryIntent, asked: String): NameMatches = coroutineScope {
-    // Both queries are text-only. Map bounds and distance from a private origin are applied on the device.
+    // Both queries are text-only. Map bounds and distance from the origin are applied on the device.
     suspend fun ask(q: String, limit: Int) =
         search(SearchRequest.newBuilder().setQ(q).setLimit(limit).build()).resultsList
 
@@ -280,7 +278,6 @@ internal suspend fun lookup(
     area: BBox? = null,
     here: Coord? = null,
     categories: List<Category> = emptyList(),
-    publicMap: Coord? = null, // A map centre independent of GPS and picked places.
     fill: Pair<String, String>? = null,
 ): SearchResults =
     withContext(Dispatchers.Default) {
@@ -293,18 +290,15 @@ internal suspend fun lookup(
 
         if (category != null) {
             val cap = 40
-            val mapCenter = publicMap.takeIf { here == null }
-            val localOnly = category.tags.isNotEmpty() && mapCenter == null
-            if (!localOnly)
-                try {
-                    val found = ofKind(client, category, mapCenter, center, text, area, openNow = openNow)
-                    prewarmPlaceFacts(found, swissNow())
-                    return@withContext SearchResults(found, category = category, openNow = openNow)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: java.io.IOException) {
-                    // Fall through to the same local lookup as a private origin.
-                }
+            try {
+                val found = ofKind(client, category, center, text, area, openNow = openNow)
+                prewarmPlaceFacts(found, swissNow())
+                return@withContext SearchResults(found, category = category, openNow = openNow)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: java.io.IOException) {
+                // Fall through to the map places on the device.
+            }
             return@withContext run {
                 // only the bundled map places that are this kind of place: none (not a guess) when the bundle has no
                 // such kind
@@ -314,7 +308,7 @@ internal suspend fun lookup(
                 val now = swissNow()
                 val items = (if (openNow) filterOpenFirst(matched, now) else matched).take(cap)
                 prewarmPlaceFacts(items, now)
-                SearchResults(items, offline = !localOnly, category = category, openNow = openNow)
+                SearchResults(items, offline = true, category = category, openNow = openNow)
             }
         }
 
@@ -336,8 +330,7 @@ internal suspend fun lookup(
                             as? Number
                     val around = at?.let { places[it.toInt()] }
                     if (around != null) {
-                        val items =
-                            ofKind(client, kind, around.pos, around.pos, "", null, radius = 2500, openNow = openNow)
+                        val items = ofKind(client, kind, around.pos, "", null, radius = 2500, openNow = openNow)
                         if (items.isNotEmpty()) {
                             prewarmPlaceFacts(items, swissNow())
                             return@withContext SearchResults(items, category = kind, around = around, openNow = openNow)

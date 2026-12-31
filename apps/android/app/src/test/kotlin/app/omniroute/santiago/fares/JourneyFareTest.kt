@@ -66,14 +66,13 @@ class JourneyFareTest {
     fun quoteOnlyWithATicketLinkAndCompleteSections() {
         val trip = extracted()
         assertNotNull(trip.sbbUrl)
-        assertTrue(fareQuoteEligible(trip, publicPlan = true, current = true, held = false))
-        assertFalse(fareQuoteEligible(trip, publicPlan = false, current = true, held = false))
-        assertFalse(fareQuoteEligible(trip, publicPlan = true, current = false, held = false))
-        assertFalse(fareQuoteEligible(trip, publicPlan = true, current = true, held = true))
+        assertTrue(fareQuoteEligible(trip, current = true, held = false))
+        assertFalse(fareQuoteEligible(trip, current = false, held = false))
+        assertFalse(fareQuoteEligible(trip, current = true, held = true))
         // a first stop without a public id: no ticket link, so no lookup (the web's fareRow(!!ticket))
         val noId = extractJourneyTrip(journey(fromStation = "custom:somewhere"))!!
         assertNull(noId.sbbUrl)
-        assertFalse(fareQuoteEligible(noId, publicPlan = true, current = true, held = false))
+        assertFalse(fareQuoteEligible(noId, current = true, held = false))
     }
 
     @Test

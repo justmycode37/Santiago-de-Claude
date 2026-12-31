@@ -36,7 +36,6 @@ internal object PlanWire {
         SUCCESS("success"),
         FAILURE("failure"),
         CANCEL("cancel"),
-        REVOKE("revoke"),
         REFRESH("refresh");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
@@ -122,25 +121,21 @@ internal object PlanWire {
         val earlier: Boolean,
         val id: Long,
         val later: Boolean,
-        val phase: Phase,
-        val publicTrip: Boolean
+        val phase: Phase
     ) {
         fun write(): JSONObject = JSONObject()
             .put("earlier", earlier)
             .put("id", id)
             .put("later", later)
             .put("phase", phase.wire)
-            .put("publicTrip", publicTrip)
         companion object { fun read(data: JSONObject) = State(
             earlier = data.get("earlier") as Boolean,
             id = (data.get("id") as Number).toLong(),
             later = data.get("later") as Boolean,
-            phase = Phase.read(data.get("phase") as String),
-            publicTrip = data.get("publicTrip") as Boolean
+            phase = Phase.read(data.get("phase") as String)
         ) }
     }
     data class Question(
-        val allowed: Boolean = false,
         val earlier: Boolean = false,
         val event: Event,
         val id: Long? = null,
@@ -151,7 +146,6 @@ internal object PlanWire {
         val state: State? = null
     ) {
         fun write(): JSONObject = JSONObject()
-            .put("allowed", allowed)
             .put("earlier", earlier)
             .put("event", event.wire)
             .put("id", id?.let { it })
@@ -327,14 +321,12 @@ internal object PlanWire {
         val exact: Boolean? = null,
         val id: String? = null,
         val positioned: Boolean = false,
-        val public: Boolean = false,
         val stayS: Long = 0
     ) {
         fun write(): JSONObject = JSONObject()
             .put("exact", exact?.let { it })
             .put("id", id?.let { it })
             .put("positioned", positioned)
-            .put("public", public)
             .put("stayS", stayS)
     }
     data class Preferences(
@@ -449,26 +441,20 @@ internal object PlanWire {
             .put("viaCount", viaCount)
     }
     data class Snapshot(
-        val allowed: Boolean = false,
         val index: Int? = null,
         val list: List<String> = emptyList(),
-        val recorded: Boolean = false,
         val selected: String? = null,
         val walk: String? = null
     ) {
         fun write(): JSONObject = JSONObject()
-            .put("allowed", allowed)
             .put("index", index?.let { it })
             .put("list", JSONArray(list))
-            .put("recorded", recorded)
             .put("selected", selected?.let { it })
             .put("walk", walk?.let { it })
     }
     data class Trip(
         val arriveBy: Boolean = false,
-        val directory: Boolean = false,
         val from: Point? = null,
-        val linked: Boolean = false,
         val nextAt: Double? = null,
         val nextSeq: Long? = null,
         val now: Double? = null,
@@ -479,9 +465,7 @@ internal object PlanWire {
     ) {
         fun write(): JSONObject = JSONObject()
             .put("arriveBy", arriveBy)
-            .put("directory", directory)
             .put("from", from?.let { it.write() })
-            .put("linked", linked)
             .put("nextAt", nextAt?.let { it })
             .put("nextSeq", nextSeq?.let { it })
             .put("now", now?.let { it })
@@ -497,7 +481,6 @@ internal object PlanWire {
         RETAIN("retain"),
         FAIL("fail"),
         CLEAR("clear"),
-        RESTRICT("restrict"),
         REFRESH_LOCAL("refreshLocal"),
         CURRENT("current"),
         COVERAGE("coverage");
@@ -552,7 +535,6 @@ internal object PlanWire {
         val cancel: Long? = null,
         val effect: Effect,
         val release: Boolean,
-        val remote: Boolean,
         val rows: Reconciled? = null,
         val state: State
     ) {
@@ -561,7 +543,6 @@ internal object PlanWire {
             cancel = data.get("cancel").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
             effect = Effect.read(data.get("effect") as String),
             release = data.get("release") as Boolean,
-            remote = data.get("remote") as Boolean,
             rows = data.get("rows").takeUnless { it === JSONObject.NULL }?.let { Reconciled.read(it as JSONObject) },
             state = State.read(data.get("state") as JSONObject)
         ) }
@@ -710,11 +691,9 @@ internal object PlanWire {
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
     data class Restored(
-        val allowed: Boolean,
         val selected: String? = null
     ) {
         companion object { fun read(data: JSONObject) = Restored(
-            allowed = data.get("allowed") as Boolean,
             selected = data.get("selected").takeUnless { it === JSONObject.NULL }?.let { it as String }
         ) }
     }

@@ -135,7 +135,7 @@ internal fun NowScreen(
                 card.refresh,
                 kind = "saved",
                 load = {
-                    query.refreshSaved(current, now, model.client::cachedRefresh, restored) {
+                    query.refreshSaved(current, now, model.client::refresh, restored) {
                         query.loadCached(local, now)?.also { restored = true }
                     }
                 },

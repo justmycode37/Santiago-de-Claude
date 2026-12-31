@@ -7,19 +7,6 @@ final class CoachOrderTests: XCTestCase {
         return try XCTUnwrap(CoachQuery(t, ride: 0))
     }
 
-    func testBothViewsTakeFormationPermissionFromThisTimeline() throws {
-        var j = Journey(Fx.direct("ic", dep: 10))
-        j.fromPublicPlan = true
-        var t = JourneyTimeline(j, destination: "Zürich HB")
-        XCTAssertFalse(try XCTUnwrap(CoachQuery(t, ride: 0)).fromPublicPlan)
-        XCTAssertFalse(try XCTUnwrap(JourneyStations(t).ride(0, .board)).fromPublicPlan)
-        XCTAssertTrue(try XCTUnwrap(CoachQuery(t, ride: 0, allowsFormation: true)).fromPublicPlan)
-        XCTAssertTrue(try XCTUnwrap(JourneyStations(t, allowsFormation: true).ride(0, .board)).fromPublicPlan)
-        t.keepPrivate()
-        XCTAssertFalse(try XCTUnwrap(CoachQuery(t, ride: 0, allowsFormation: true)).fromPublicPlan)
-        XCTAssertFalse(try XCTUnwrap(JourneyStations(t, allowsFormation: true).ride(0, .alight)).fromPublicPlan)
-    }
-
     func testOnlyTransientErrorsRetry() throws {
         let q = try query()
         let failed = CoachOrder(.init(missing: .failed), for: q)

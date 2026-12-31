@@ -46,7 +46,7 @@ class SheetMemoryTest {
     private fun readsOfArea() = synchronized(reads) { reads.count { it == "ski/testhorn.json" } }
 
     @Test
-    fun anInferredResortStaysOffLiftRadarOnSelectionAndReturn() {
+    fun theLiftsOfATripsResortAreLookedUpWhereThatIsOn() {
         val store = SportsStore(null).apply { setLiftStatus(true) }
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val radar =
@@ -61,16 +61,15 @@ class SheetMemoryTest {
         until("index") { c.indexState == Load.READY }
         val trip = SportsTripRequest(1, false, "testhorn", top.at, "Top", bottom.at, "Base", true)
         assertTrue(c.openTrip(trip))
+        assertTrue(c.liftStatusOn)
+        until("the lifts") { reads.get() > 0 }
         until("route") { c.options.isNotEmpty() }
         val back = sheet()
         back.restore(c.snapshot())
         until("area") { back.indexState == Load.READY && back.area != null }
-        assertFalse(back.liftStatusOn)
-        runBlocking { back.checkDayLifts(back.open!!, back.area!!) }
-        assertEquals(0, reads.get())
-        assertTrue(back.openTrip(trip.copy(publicTrip = true)))
-        until("public resort") { reads.get() > 0 }
         assertTrue(back.liftStatusOn)
+        back.setLiftStatus(false)
+        assertFalse(back.liftStatusOn)
     }
 
     @Test

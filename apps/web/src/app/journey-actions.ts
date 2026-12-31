@@ -42,7 +42,6 @@ import {
   type SharedJourney,
 } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
-import { foregroundPlan } from '../plan-flow.ts';
 import type { TicketFare } from '../pricing-history.ts';
 import { automaticQuote, fareShown, type FareRide } from '../fare-rules.ts';
 import { fareWords } from './fare-words.ts';
@@ -321,7 +320,6 @@ const ticketQuotes = new WeakMap<Journey, Promise<TicketFare | null>>();
 function quoteTicket(conn: Journey) {
   const options = journey.options;
   const access = () => ({
-    publicPlan: options?.request?.publicTrip === true && foregroundPlan.publicTrip,
     current: journey.conn === conn && journey.options === options && options?.list.includes(conn) === true,
     held: !!options?.request?.choose?.wanted || !!journey.join || isOnboard(conn),
   });

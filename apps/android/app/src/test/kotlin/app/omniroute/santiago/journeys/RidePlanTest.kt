@@ -9,7 +9,6 @@ import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScript
 import app.omniroute.santiago.stations.StationTrain
 import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.DeparturesRequest
 import kante.v1.Formation
 import kante.v1.FormationRequest
@@ -109,15 +108,12 @@ class RidePlanTest {
         return Formation.newBuilder().addAllVehicles(vehicles).build()
     }
 
-    private class Trains(override val localOnly: Boolean, val formations: List<Formation?>) : BoardDataSource {
-        val asked = AtomicInteger()
-
+    private class Trains(val formations: List<Formation?>) : BoardDataSource {
         override suspend fun departures(request: DeparturesRequest) = error("not a board")
 
         override suspend fun getTrip(request: TripRequest) = error("not a trip")
 
         override suspend fun getFormation(request: FormationRequest): Formation {
-            asked.incrementAndGet()
             return formations[request.train.toInt() - 1] ?: throw KanteException(5, "no such train")
         }
     }
@@ -141,7 +137,7 @@ class RidePlanTest {
                 val formations = rides.map {
                     if (it.isNull("train")) null else formation(trains.getJSONObject(it.getString("train")))
                 }
-                val source = Trains(!case.getBoolean("public"), formations)
+                val source = Trains(formations)
                 val route = StationRouter.Prefs(wheelchair = case.getBoolean("wheelchair"), day = all.getString("day"))
                 val journey = journey(rides)
                 val legs = journey.parts().filterIsInstance<Part.Ride>().map { it.index }
@@ -166,7 +162,6 @@ class RidePlanTest {
                     assertSays(want.getJSONObject("board"), plan?.board, "$name, train ${i + 1} boarded")
                     assertSays(want.optJSONObject("alight"), plan?.alight, "$name, train ${i + 1} left")
                 }
-                if (source.localOnly) assertEquals("$name: nothing is asked for", 0, source.asked.get())
             }
         }
 

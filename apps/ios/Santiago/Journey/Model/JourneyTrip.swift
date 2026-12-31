@@ -11,7 +11,6 @@ nonisolated extension JourneyEnd {
             at: p.coordinate,
             kanteID: p.kind == .currentLocation ? nil : p.kanteID
         )
-        isPublicStation = p.kind == .stop && p.isPublicStation
     }
     /// It as a place to travel from or to. One that was where they stood is that again, not a place they chose: a new way starts where they are by then.
     var place: AppPlace {
@@ -37,23 +36,16 @@ nonisolated struct JourneyEngine: Sendable {
     var known: @Sendable () -> Kante_V1_Meta?
     var ready: @Sendable () async -> Kante_V1_Meta?
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
-    var planLink: (@Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse)? = nil
-    var localPlan: (@Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse)? = nil
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
-    var cachedTrip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
+    var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
     /// What a place is called: a station, or what stands at a point.
     var reverse: @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
     /// For a trip whose times are known already. The timetable alone is no news.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
-    var cachedRefresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
+    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
 
-    func planner(linked: Bool, localOnly: Bool = false) -> JourneyPlanner {
-        let ask = localOnly ? (localPlan ?? plan) : (linked ? planLink ?? plan : plan)
-        return JourneyPlanner(plan: ask, publicSearch: !localOnly)
-    }
-
-    func cachedLiveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
-        try await (newsOfTrip ?? cachedTrip)(r)
+    func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
+        try await (newsOfTrip ?? trip)(r)
     }
 }
 
@@ -67,8 +59,6 @@ nonisolated struct JourneyTrip: Sendable {
     var preferences = Kante_V1_Choose()
     /// The rides of a link or a saved journey: the engine shows it again, whatever the time.
     var wanted: String?
-    /// Only an incoming station link may request extra files when recovering specific rides.
-    var linkedStart: String?
     /// The friend's journey to get onto.
     var friend: Journey?
 
@@ -82,13 +72,12 @@ nonisolated struct JourneyTrip: Sendable {
     private func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
         var request = JourneyPlanning.request(
             from: from.coordinate,
-            fromStation: linkedStart ?? (friend == nil && wanted == nil ? from.publicStart(to: to) : nil),
             to: to.coordinate,
             toKanteID: to.kanteID,
             at: q.date,
             arriveBy: q.arriveBy,
             options: options,
-            via: friend == nil ? via : nil, linked: linkedStart != nil
+            via: friend == nil ? via : nil
         )
         var choice = preferences
         choice.windowS = q.windowS ?? 0
@@ -97,20 +86,12 @@ nonisolated struct JourneyTrip: Sendable {
         return request
     }
 
-    var canFetchPlanFiles: Bool {
-        guard friend == nil else { return false }
-        return request(query).canFetchPlanFiles(linked: linkedStart != nil)
-    }
-
     /// (beside the main thread; a friend's trains are not joined by a via)
-    @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now,
-                          localOnly: Bool = false) async throws -> Outcome
-    {
-        let planner = engine.planner(linked: linkedStart != nil, localOnly: localOnly)
+    @concurrent func plan(_ engine: JourneyEngine, now: Date = AppClock.now) async throws -> Outcome {
+        let planner = JourneyPlanner(plan: engine.plan)
         if let friend {
-            // Keep the start as a position through the solo fallback. The transport routes it only to CachedPlan.
-            let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.cachedTrip,
-                                   refresh: engine.cachedRefresh)
+            let join = JoinPlanner(plan: engine.plan, walk: engine.walk, trip: engine.trip,
+                                   refresh: engine.refresh)
             if let a = try await join.ways(
                 from: from.coordinate,
                 to: to,
@@ -151,7 +132,7 @@ nonisolated struct JourneyTrip: Sendable {
         static var noWay: String { String(localized: "No public transport connection found for this trip.") }
         static var wrong: String { String(localized: "Something went wrong while looking for connections.") }
         static var unavailable: String { String(localized: "Journeys unavailable right now.") }
-        static var privateData: String {
+        static var missingData: String {
             String(
                 localized: "This trip needs data that’s missing on this iPhone. Try again after the timetable updates."
             )

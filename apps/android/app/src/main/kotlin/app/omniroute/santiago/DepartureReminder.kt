@@ -102,7 +102,6 @@ internal data class DepartureBell(
     val token: String,
     val delivered: Boolean = false,
     val heldBytes: String = "",
-    val publicTrip: Boolean = false,
 ) {
     val heading
         get() = if (walk || board == 0) "Time to leave" else "Your ride leaves soon"
@@ -211,7 +210,7 @@ private fun Journey.forBellBytes(): String {
     return Base64.encodeToString(copy.build().toByteArray(), Base64.NO_WRAP)
 }
 
-internal fun departureFor(trip: SharedTrip, journey: Journey, publicTrip: Boolean = false): DepartureBell {
+internal fun departureFor(trip: SharedTrip, journey: Journey): DepartureBell {
     val legs = journey.legsList
     val ride = legs.firstOrNull { it.hasRide() }?.ride
     val walk = journey.startsOnFoot
@@ -230,7 +229,6 @@ internal fun departureFor(trip: SharedTrip, journey: Journey, publicTrip: Boolea
         walk,
         UUID.randomUUID().toString(),
         heldBytes = journey.forBellBytes(),
-        publicTrip = publicTrip,
     )
 }
 
@@ -261,7 +259,6 @@ internal fun Context.keptDeparture(now: Long = System.currentTimeMillis()): Depa
         token,
         prefs.getBoolean("delivered", false),
         prefs.getString("held", "").orEmpty(),
-        prefs.getBoolean("public", false),
     )
 }
 
@@ -278,7 +275,6 @@ private fun Context.keep(item: DepartureBell) {
         .putBoolean("walk", item.walk)
         .putBoolean("delivered", item.delivered)
         .putString("held", item.heldBytes)
-        .putBoolean("public", item.publicTrip)
         .putString("journey", item.trip.json().toString())
         .apply()
 }
@@ -406,7 +402,7 @@ internal fun Context.toggleReminder(action: Effect.Reminder): String =
     synchronized(bellLock) {
         val now = System.currentTimeMillis()
         val previous = keptDeparture(now)
-        val item = departureFor(action.trip, action.journey, action.publicTrip)
+        val item = departureFor(action.trip, action.journey)
         val decision =
             item.decision(ReminderEvent.TOGGLE, previous, action.journey, now)
                 ?: return@synchronized "This connection is no longer available"
@@ -455,7 +451,7 @@ internal fun Context.syncDeparture(
 ): Boolean =
     synchronized(bellLock) {
         val previous = keptDeparture() ?: return@synchronized false
-        val item = departureFor(trip, journey, previous.publicTrip)
+        val item = departureFor(trip, journey)
         val decision =
             item.decision(ReminderEvent.SYNC, previous, journey, System.currentTimeMillis())
                 ?: return@synchronized false
@@ -500,12 +496,7 @@ internal suspend fun Context.refreshKeptDeparture(
         }
     val refreshed =
         try {
-            askRefresh(
-                listOf(journey),
-                mutableMapOf(),
-                nowMs,
-                if (kept.publicTrip) client::refresh else client::cachedRefresh,
-            )
+            askRefresh(listOf(journey), mutableMapOf(), nowMs, client::refresh)
         } catch (e: CancellationException) {
             throw e
         } catch (_: IOException) {

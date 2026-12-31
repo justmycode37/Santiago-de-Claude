@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 /// Local session calls wait separately for the timetable and the answer. A failed
-/// query never changes transport. Cached methods also restrict file downloads.
+/// query never changes transport.
 nonisolated final class LocalQueries: Sendable {
     let local: LocalEngine
     private let timetableOnly = Mutex(false)
@@ -33,16 +33,16 @@ nonisolated final class LocalQueries: Sendable {
                            read: @Sendable (Data) throws -> T) async throws -> T
     {
         try Task.checkCancellation()
-        let isPlan = method == EnginePolicy.cachedPlan || method == "Plan"
+        let isPlan = method == "Plan"
         // (a held ride may ask while the phone is locked: the session knows about that)
-        if !local.isReady, method != EnginePolicy.cachedRefresh {
+        if !local.isReady, method != "Refresh" {
             let stand = !waits ? local.stand : await local.comes(
                 within: isPlan ? comesS : seconds,
                 tries: isPlan ? Self.tries : 1
             )
             try Task.checkCancellation()
             guard stand == .ready else {
-                throw KanteError(reason: stand.mayCome ? .notYet : .private, stand: stand)
+                throw KanteError(reason: stand.mayCome ? .notYet : .missing, stand: stand)
             }
         }
         // A plan can wake the kept timetable. Give opening its own limit before timing the plan.
@@ -66,14 +66,12 @@ nonisolated final class LocalQueries: Sendable {
         if answer == nil { work.cancel() }
         try Task.checkCancellation()
         switch answer {
-        case nil, .some(.none): throw KanteError(reason: .private)
+        case nil, .some(.none): throw KanteError(reason: .missing)
         case .notYet: throw KanteError(reason: .notYet, stand: local.isReady ? .loading(nil) : local.stand)
-        case .noWays(let ways):
-            throw KanteError(reason: .notYet, stand: local.ways ?? (ways == .held ? .waysFailed : .waysComing))
         case .refused(let code, let said): throw KanteError.status(code, message: said)
         case .done(let data, let isLive):
-            guard !liveOnly || isLive, let value = try? read(data) else { throw KanteError(reason: .private) }
-            if isPlan || method == "Departures" { note(isAlone: !isLive) }
+            guard !liveOnly || isLive, let value = try? read(data) else { throw KanteError(reason: .missing) }
+            if isPlan || method == "Departures" && waits { note(isAlone: !isLive) }
             return value
         }
     }

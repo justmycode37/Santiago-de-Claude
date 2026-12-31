@@ -76,8 +76,6 @@ class EngineAnswersTest {
                         is LocalEngine.Answer.Refused -> "!${here.code}"
                         LocalEngine.Answer.None -> "none"
                         LocalEngine.Answer.Later -> "not_ready"
-                        LocalEngine.Answer.PathsLater -> "paths_later"
-                        LocalEngine.Answer.PathsHeld -> "paths_held"
                     }
                 to.write("result $method $said $tookMs $base $peak\n")
             }

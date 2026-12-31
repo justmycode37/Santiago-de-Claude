@@ -7,8 +7,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.kante.CachedPlanSession
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
@@ -56,9 +54,7 @@ class JourneyRecoveryTest {
     @get:Rule val ui = createEmptyComposeRule()
     private lateinit var host: ActivityController<ComponentActivity>
 
-    private data class PlanCall(val request: PlanRequest, val cached: Boolean)
-
-    private val requests = CopyOnWriteArrayList<PlanCall>()
+    private val requests = CopyOnWriteArrayList<PlanRequest>()
 
     private val bern = station("Bern", "st:Parentch:1:sloid:7000", 46.9487, 7.4392)
     private val zurich = station("Zürich HB", "st:Parentch:1:sloid:3000", 47.3782, 8.5402)
@@ -81,20 +77,15 @@ class JourneyRecoveryTest {
 
     private fun planner(): Planner {
         val reply = offer(trip("fresh", ride("f1", 900, 4500))).toBuilder().setFrom(bern).setTo(zurich).build()
-        val cache = CachedPlanSession { query ->
-            requests += PlanCall(query, cached = true)
-            LocalEngine.Answer.Done(reply.toByteArray(), false)
-        }
-        val client =
-            localClient(cache) { method, bytes ->
-                when (method) {
-                    "Plan" -> {
-                        requests += PlanCall(PlanRequest.parseFrom(bytes), cached = false)
-                        reply
-                    }
-                    else -> throw java.io.IOException("Unexpected RPC")
+        val client = localClient { method, bytes ->
+            when (method) {
+                "Plan" -> {
+                    requests += PlanRequest.parseFrom(bytes)
+                    reply
                 }
+                else -> throw java.io.IOException("Unexpected RPC")
             }
+        }
         return Planner(host.get().application, client).also { it.ready = true }
     }
 
@@ -119,25 +110,22 @@ class JourneyRecoveryTest {
         return before
     }
 
-    private fun awaitPlan(model: Planner, before: Int, cached: Boolean): PlanRequest {
+    private fun awaitPlan(model: Planner, before: Int): PlanRequest {
         ui.waitUntil(12_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             (requests.size > before || model.planError != null) && !model.loading
         }
         assertNull(model.planError)
         assertEquals("One plan, with no fallback", before + 1, requests.size)
-        val call = requests[before]
-        assertEquals("CachedPlan must handle private journeys", cached, call.cached)
-        assertEquals(!cached, model.snapshot().publicRequest)
-        return call.request
+        return requests[before]
     }
 
-    private fun awaitPublicPlan(model: Planner, before: Int, from: Place): PlanRequest {
-        val request = awaitPlan(model, before, cached = false)
+    private fun awaitPlanFrom(model: Planner, before: Int, from: Place): PlanRequest {
+        val request = awaitPlan(model, before)
         assertEquals(from.pos, model.plannedFrom?.pos)
         assertEquals(zurich.pos, model.plannedTo?.pos)
-        assertEquals(PlaceRef.newBuilder().setId(from.id).setExact(true).build(), request.from)
-        assertEquals(PlaceRef.newBuilder().setId(zurich.id).build(), request.to)
+        assertEquals(PlaceRef.newBuilder().setPos(from.pos).build(), request.from)
+        assertEquals(PlaceRef.newBuilder().setId(zurich.id).setPos(zurich.pos).build(), request.to)
         return request
     }
 
@@ -171,7 +159,7 @@ class JourneyRecoveryTest {
         model.waitingFor = null
         model.fix = fixAt(46.0, 8.95)
         val before = replan(model, journey, oldSpot, zurich)
-        val from = awaitPlan(model, before, cached = true).from.pos
+        val from = awaitPlan(model, before).from.pos
         assertEquals(46.0, from.lat, 1e-6)
         assertEquals(8.95, from.lon, 1e-6)
         assertNull(model.origin)
@@ -196,7 +184,7 @@ class JourneyRecoveryTest {
             showDetails(model, journey, start, zurich)
             model.fix = fixAt(46.2102, 6.1424, ageMs = 10 * 60_000L)
             val before = replan(model, journey, start, zurich)
-            val request = awaitPlan(model, before, cached = true)
+            val request = awaitPlan(model, before)
             assertEquals(start.pos, request.from.pos)
             assertEquals(start, model.origin)
         }
@@ -224,7 +212,7 @@ class JourneyRecoveryTest {
         model.stack.add(Panel.Details)
 
         val before = replan(model, tripA, bern, zurich)
-        val req = awaitPublicPlan(model, before, bern)
+        val req = awaitPlanFrom(model, before, bern)
         assertFalse("B's ride must not be planned from", req.hasOnboard())
         assertFalse("A has no known depart/arrive query, so it leaves now", req.hasTime())
         assertFalse(req.arriveBy)
@@ -272,7 +260,7 @@ class JourneyRecoveryTest {
         model.plan = offer(refreshed)
 
         val before = replan(model, listed, bern, zurich)
-        val request = awaitPublicPlan(model, before, basel)
+        val request = awaitPlanFrom(model, before, basel)
         assertEquals("The original query is kept, not reset like a foreign one", asked, request.time)
     }
 
@@ -297,7 +285,7 @@ class JourneyRecoveryTest {
         showDetails(model, missed, bern, zurich)
 
         val before = replan(model, missed, bern, zurich)
-        val request = awaitPublicPlan(model, before, bern)
+        val request = awaitPlanFrom(model, before, bern)
 
         assertEquals(asked, request.time)
         assertFalse(request.arriveBy)
@@ -317,7 +305,7 @@ class JourneyRecoveryTest {
         showDetails(model, cancelled, bern, zurich)
 
         val before = replan(model, cancelled, bern, zurich)
-        val request = awaitPublicPlan(model, before, bern)
+        val request = awaitPlanFrom(model, before, bern)
 
         assertFalse("Nothing is asked for a time that has passed", request.hasTime())
         assertNull(model.time)
@@ -340,7 +328,7 @@ class JourneyRecoveryTest {
         model.stack.add(Panel.Details)
 
         val before = replan(model, cancelled, bern, zurich)
-        val request = awaitPublicPlan(model, before, bern)
+        val request = awaitPlanFrom(model, before, bern)
 
         assertTrue(request.arriveBy)
         assertEquals(target, request.time)
@@ -374,7 +362,7 @@ class JourneyRecoveryTest {
         model.fix = fixAt(47.05, 8.3)
 
         val before = replan(model, boarded, vehicle, zurich)
-        val request = awaitPlan(model, before, cached = true)
+        val request = awaitPlan(model, before)
 
         assertNull(model.onboard)
         assertEquals("", model.onLine)
@@ -416,7 +404,7 @@ class JourneyRecoveryTest {
         model.fix = fixAt(47.05, 8.3)
 
         val before = replan(model, ended, null, zurich)
-        val request = awaitPlan(model, before, cached = true)
+        val request = awaitPlan(model, before)
 
         assertNull(model.onboard)
         assertFalse(request.hasOnboard())
@@ -445,7 +433,7 @@ class JourneyRecoveryTest {
         showDetails(model, later, null, zurich)
 
         val before = replan(model, later, null, zurich)
-        val request = awaitPlan(model, before, cached = true)
+        val request = awaitPlan(model, before)
 
         assertTrue(request.hasOnboard())
         assertEquals("o1", request.onboard.tripId)
@@ -457,22 +445,7 @@ class JourneyRecoveryTest {
     // ---- 5. More -> Date and time, Travel options, and shareRecord stay bound to the displayed journey
 
     @Test
-    fun aNearbyBoardKeepsItsTripStopsAndDirectionsLocal() {
-        val model = planner()
-        model.push(Panel.Nearby)
-        model.show(bern)
-        assertTrue((model.panel as Panel.Board).localOnly)
-        model.ride("train", "20270115")
-        assertTrue((model.panel as Panel.TripInfo).localOnly)
-        model.show(zurich)
-        assertTrue((model.panel as Panel.Board).localOnly)
-        model.origin = basel
-        model.choose(zurich)
-        awaitPlan(model, 0, cached = true)
-    }
-
-    @Test
-    fun guidanceTimeDraftUsesJoinedEndpointsOnlyOnSubmitAndKeepsStationPairsPrivate() {
+    fun guidanceTimeDraftUsesJoinedEndpointsOnlyOnSubmit() {
         val model = planner()
         val friend = trip("friend", ride("IC", 900, 3900))
         val mine = trip("own", ride("S3", 300, 700), friend.getLegs(0))
@@ -503,15 +476,14 @@ class JourneyRecoveryTest {
         model.editJourneyTime(mine.arr, true, follow)
         model.updateTime(T + 4200, true)
         val request = requireNotNull(model.request)
-        val cached = awaitPlan(model, 0, cached = true)
-        assertEquals(request.from, cached.from)
-        assertEquals(request.to, cached.to)
+        val sent = awaitPlan(model, 0)
+        assertEquals(request.from, sent.from)
+        assertEquals(request.to, sent.to)
         assertEquals(bern.pos, request.from.pos)
         assertEquals(zurich.id, request.to.id)
         assertEquals(T + 4200, request.time)
         assertTrue(request.arriveBy)
         assertFalse(request.hasOnboard())
-        assertFalse(model.snapshot().publicRequest)
     }
 
     @Test
@@ -520,21 +492,20 @@ class JourneyRecoveryTest {
         model.origin = bern
         model.destination = zurich
         model.route()
-        awaitPublicPlan(model, 0, bern)
-        val publicRide = requireNotNull(model.active)
-        val follow = FollowState(publicRide, 0, null, null, startedAtMs = 42)
-        assertTrue(requireNotNull(model.guidanceQuery(follow)).publicTrip)
+        awaitPlanFrom(model, 0, bern)
+        val ride = requireNotNull(model.active)
+        val follow = FollowState(ride, 0, null, null, startedAtMs = 42)
+        assertEquals(bern, requireNotNull(model.guidanceQuery(follow)).from)
         val oldSpot = coordinatePlace(basel.pos, "Your location")
         model.showJoinPreview(
-            JoinPreview(publicRide, JoinOption(publicRide, checked = true), oldSpot, zurich).apply { startedAtMs = 42 },
+            JoinPreview(ride, JoinOption(ride, checked = true), oldSpot, zurich).apply { startedAtMs = 42 },
         )
         model.fix = fixAt(46.0, 8.95)
-        model.editJourneyTime(publicRide.dep, false, follow)
+        model.editJourneyTime(ride.dep, false, follow)
         assertNull(requireNotNull(model.tappedTime?.guidance).from)
         model.updateTime(null, false)
         assertEquals(model.fix?.point, requireNotNull(model.request).from.pos)
-        assertEquals(model.fix?.point, awaitPlan(model, 1, cached = true).from.pos)
-        assertFalse(model.snapshot().publicRequest)
+        assertEquals(model.fix?.point, awaitPlan(model, 1).from.pos)
     }
 
     @Test
@@ -556,13 +527,12 @@ class JourneyRecoveryTest {
         model.editJourneyTime(replacement.dep, false, FollowState(replacement, 0, null, null))
         model.updateTime(null, false)
         val request = requireNotNull(model.request)
-        val cached = awaitPlan(model, 0, cached = true)
-        assertEquals(request.from, cached.from)
-        assertEquals(request.to, cached.to)
+        val sent = awaitPlan(model, 0)
+        assertEquals(request.from, sent.from)
+        assertEquals(request.to, sent.to)
         assertEquals(bern.pos, request.from.pos)
         assertEquals(zurich.id, request.to.id)
         assertFalse(request.hasTime())
-        assertFalse(model.snapshot().publicRequest)
     }
 
     @Test
@@ -594,7 +564,7 @@ class JourneyRecoveryTest {
         val before = requests.size
         val chosenTime = T + 1800
         model.updateTime(chosenTime, false)
-        val req = awaitPublicPlan(model, before, bern)
+        val req = awaitPlanFrom(model, before, bern)
         assertFalse(req.hasOnboard())
         assertEquals(chosenTime, req.time)
         assertFalse(req.arriveBy)
@@ -645,7 +615,7 @@ class JourneyRecoveryTest {
         assertFalse(model.editingGuidance)
         val before = requests.size
         model.applyTravelPreferences(model.settings.prefs.copy(extraChangeMin = 5))
-        val req = awaitPublicPlan(model, before, bern)
+        val req = awaitPlanFrom(model, before, bern)
         assertFalse(req.hasOnboard())
         assertFalse(req.hasTime())
         assertFalse(req.arriveBy)
@@ -687,7 +657,7 @@ class JourneyRecoveryTest {
         openJourneyOptions(model, tripA, oldSpot, zurich)
         val before = requests.size
         model.applyTravelPreferences(model.settings.prefs.copy(wheelchair = true))
-        val req = awaitPlan(model, before, cached = true)
+        val req = awaitPlan(model, before)
         assertEquals(zurich.id, req.to.id)
         assertEquals(46.0, req.from.pos.lat, 1e-6)
         assertEquals(8.95, req.from.pos.lon, 1e-6)

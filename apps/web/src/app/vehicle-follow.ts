@@ -451,8 +451,7 @@ function ask(now: number) {
     busy: true,
     fail: null as string | null,
   });
-  const client = f.ride && !journey.options?.request?.publicTrip ? KANTE.cached : KANTE;
-  (req.trip ? client.liveTrip : client.trip)(f.tripId, f.serviceDate).then(
+  (req.trip ? KANTE.liveTrip : KANTE.trip)(f.tripId, f.serviceDate).then(
     (tr) => own === req && Object.assign(req, { trip: tr, at: nowMs(), busy: false, fail: null }),
     (e) => own === req && Object.assign(req, { busy: false, fail: KANTE.failure(e) || 'down' }),
   );

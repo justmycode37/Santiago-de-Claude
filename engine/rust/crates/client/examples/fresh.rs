@@ -1,4 +1,4 @@
-//! Trips on a fresh install: the session as a phone has it, an empty shelf and a release's files, against the same trips with every file allowed.
+//! Trips on a fresh install: the session as a phone has it, an empty shelf and a release's files; and trips without the map against the same ones with it.
 //!   cargo run --release -p kante-client --example fresh -- 127.0.0.1:8080 WORK [UNIX TIME]
 //! The first is a server (HTTP, without TLS) with the files of `client/`; `WORK`: a folder for what is unpacked. It says what was asked of the server, how
 //! many journeys there are, and the rides and the first walk of the first one.
@@ -89,7 +89,6 @@ impl Phone {
                 8 if Some(of) == id => {
                     return Some(Said::No(if code > 0 { "not ready yet" } else { "nothing" }.into()))
                 }
-                9 if Some(of) == id => return Some(Said::No("only the server".into())),
                 12 => eprintln!("  log: {}", String::from_utf8_lossy(&data)),
                 13 => panic!("it broke"),
                 _ => {}
@@ -190,28 +189,29 @@ fn main() {
     let mut fresh = Phone::new(server, &folder("fresh"), 0, HashMap::new());
     fresh.front();
     let q = |from, to| request(from, to, time, pb::Stairs::Unspecified);
-    timed(&mut fresh, "first minute: Langnau - Bern", "CachedPlan", &q(towns[0].1, towns[0].2));
+    timed(&mut fresh, "first minute: Langnau - Bern", "Plan", &q(towns[0].1, towns[0].2));
     fresh.go(None);
-    let set: Vec<_> = fresh.asked.iter().map(|p| p.split('/').skip(2).collect::<Vec<_>>().join("/")).collect();
-    println!("asked in all: {} files, first {:?}", set.len(), &set[..5.min(set.len())]);
-    let shelf = fresh.shelf.clone();
-    let mut whole = Phone::new(server, &folder("whole"), 0, shelf.clone());
+    let map = fresh.asked.iter().filter(|p| p.contains("/ground/") || p.contains("/near/")).count();
+    println!("asked in all: {} files, {map} of them pieces of the map", fresh.asked.len());
+    let mut whole = Phone::new(server, &folder("whole"), 0, fresh.shelf.clone());
     whole.front();
-    whole.go(None);
-    let compare = |fresh: &mut Phone, whole: &mut Phone, name: &str, q: &[u8]| {
-        let guessed = timed(fresh, &format!("{name}, estimated"), "CachedPlan", q);
+    let mut without = Phone::new(server, &folder("without"), 0, HashMap::new());
+    without.lacks = "/ground/";
+    without.front();
+    let compare = |without: &mut Phone, whole: &mut Phone, name: &str, q: &[u8]| {
+        let guessed = timed(without, &format!("{name}, estimated"), "Plan", q);
         let real = timed(whole, &format!("{name}, all files"), "Plan", q);
         println!("{:<34} {} of {} the same rides", "", real.iter().filter(|r| guessed.contains(r)).count(), real.len());
     };
     if only.is_empty() || only == "towns" {
         for (name, from, to) in towns {
-            compare(&mut fresh, &mut whole, name, &q(from, to));
+            compare(&mut without, &mut whole, name, &q(from, to));
         }
     }
     if only.is_empty() || only == "stairs" {
         for (name, stairs) in [("step-free", pb::Stairs::Never), ("few stairs", pb::Stairs::Avoid)] {
             compare(
-                &mut fresh,
+                &mut without,
                 &mut whole,
                 &format!("Olten - Zürich {name}"),
                 &request(towns[1].1, zurich, time, stairs),
@@ -219,18 +219,11 @@ fn main() {
         }
     }
     if only.is_empty() || only == "missing" {
-        // Without the footpath files there is no such answer, and it says so when its time is up (55 s).
-        let mut files = shelf.clone();
-        files.retain(|p, _| !p.contains("footpaths/"));
-        let mut p = Phone::new(server, &folder("missing"), 0, files);
+        // Without the footpath files there is no such answer, and it says so.
+        let mut p = Phone::new(server, &folder("missing"), 0, HashMap::new());
         p.lacks = "footpaths/";
         p.front();
-        timed(
-            &mut p,
-            "step-free without its file",
-            "CachedPlan",
-            &request(towns[1].1, zurich, time, pb::Stairs::Never),
-        );
+        timed(&mut p, "step-free without its file", "Plan", &request(towns[1].1, zurich, time, pb::Stairs::Never));
     }
     if only.is_empty() || only == "cities" {
         let cities = [
@@ -245,10 +238,8 @@ fn main() {
             let mut small = Phone::new(server, &folder("small"), 150_000, whole.shelf.clone());
             small.front();
             small.go(None);
-            let few = timed(&mut small, &format!("{name}, 150,000 ways"), "CachedPlan", &q(from, to));
+            let few = timed(&mut small, &format!("{name}, 150,000 ways"), "Plan", &q(from, to));
             println!("{:<34} {} of {} the same rides", "", real.iter().filter(|r| few.contains(r)).count(), real.len());
         }
     }
-    let map = fresh.asked.iter().filter(|p| p.contains("/ground/") || p.contains("/near/")).count();
-    println!("the fresh one asked for {map} pieces of the map, {} files in all", fresh.asked.len());
 }
