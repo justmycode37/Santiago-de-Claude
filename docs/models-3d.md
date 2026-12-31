@@ -67,7 +67,7 @@ Unpacked it lies in the columns of the app's file, which makes it half as large;
 | `fleet.ts` | Which vehicle runs on which line: the app's table (`data/vehicles3d/fleet.json`), the same trip always the same one |
 | `models-worker.ts` | Fetches and unpacks; for bridges also how high their way is (`deckOf`) |
 | `traffic.ts` | Each car's place, height and colour this moment; soft into tunnels (`Tunnels`), room for badges (`Rooms`) |
-| `vehicle-track.ts`, `vehicle-meet.ts` | Who waits for whom, who keeps to which side (`VehicleTrack.swift`, `VehicleLayout.swift`) |
+| `vehicle-track.ts` | Which stretches of two ways are close to each other (`VehicleTrack.swift`). Who waits for whom is [the shared fleet's](shared-logic.md#the-vehicles-of-a-map) |
 | `model-levels.ts`, `model-shaders.ts` | Which of a car's three shapes, how it is lit |
 
 - **Shapes by size.** Under 4.5 pixels a metre a car is a box with its pictures on it, from there the simpler shape, from 17 the whole one; each goes over into the next. At most 100,000 triangles and 120 draws; with more the finer shapes begin nearer. `map13-pace.ts` takes that down to 70, 45 and 25 % where the pictures come too slowly.
