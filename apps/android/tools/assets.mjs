@@ -36,7 +36,6 @@ function copy(source, name) {
 
 // StopReferences parses the JSON in the stop-image scripts. Explore reads only the bundled 480px JPEGs.
 const patterns = [
-  'bridges/*.json',
   'ski/*.json',
   'mtb/*.json',
   'explore/*.json',
@@ -57,12 +56,17 @@ for (const pattern of patterns) {
 }
 
 // What the map's engine asks for as `app:<path>` (docs/map-engine.md): the operators' own vehicles and which run where, and the
-// iPhone's stations and stops. build.gradle leaves uncompressed what it reads in parts.
+// iPhone's stations, stops, bridges and tunnels. build.gradle leaves uncompressed what it reads in parts.
 fs.cpSync(path.join(data, 'vehicles3d'), path.join(assets, 'vehicles3d'), {
   recursive: true,
   filter: (name) => path.basename(name) !== 'index.json',
 });
 fs.cpSync(path.join(root, 'apps/ios/Santiago/Resources/Stations'), path.join(assets, 'stations'), { recursive: true });
+const ways = path.join(assets, 'map');
+fs.mkdirSync(ways);
+for (const name of ['bridges.bin', 'tunnels.bin']) {
+  fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(ways, name));
+}
 
 // The survey of the railway tracks, how fast trains may go on them, and which each platform has (map/RailWays.kt): the iPhone's files.
 const rails = path.join(assets, 'rails');

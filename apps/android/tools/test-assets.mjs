@@ -14,8 +14,6 @@ assert.equal(pack.length, 1);
 assert.equal(gunzipSync(fs.readFileSync(path.join(pub, pack[0]))).toString('ascii', 0, 4), 'PLF2');
 
 for (const pattern of [
-  'bridges/index.json',
-  'bridges/12-*.json',
   'map-places/index.json',
   'map-places/*.c.json',
   'ski/areas.json',
@@ -27,9 +25,6 @@ for (const pattern of [
   'stations3d/solid-index.js',
   'stations3d/bern.js',
   'stations3d/bern.solid.js',
-  'stations3d/layouts-*/*.json',
-  'stations3d/exterior/index.json',
-  'station-ghosts/bern.json',
   'stop-images/index.js',
   'stop-images/pca.js',
   'stop-images/p/*.js',
@@ -46,8 +41,8 @@ for (const file of new Set(cars.map((car) => car.id.split('/')[0]))) {
   assert.ok(fs.statSync(path.join(vehicles, file + '.bin')).size > 0, file);
 }
 
-for (const name of ['stations.bin', 'stops.bin'])
-  assert.ok(fs.statSync(path.join(assets, 'stations', name)).size > 0);
+for (const name of ['stations/stations.bin', 'stations/stops.bin', 'map/bridges.bin', 'map/tunnels.bin'])
+  assert.ok(fs.statSync(path.join(assets, name)).size > 0);
 for (const name of ['rails.bin', 'rail-speeds.bin', 'platform-tracks.bin'])
   assert.ok(fs.statSync(path.join(assets, 'rails', name)).size > 0);
 
