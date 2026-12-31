@@ -39,6 +39,10 @@ const GROWS: f64 = 0.5;
 /// Metres the land under a square may be below or above what its trees say, and the highest tree.
 const ROUND: [f64; 2] = [40., 100.];
 
+const CORNER: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Uint16x2];
+const EACH: [wgpu::VertexAttribute; 5] =
+    wgpu::vertex_attr_array![1 => Sint16x2, 2 => Uint16x2, 3 => Uint8x4, 4 => Unorm8x4, 5 => Snorm8x4];
+
 struct Grove {
     trees: Vec<Tree>,
     /// The middle of its square, metres from there to its edges, and between which heights its trees are.
@@ -187,7 +191,7 @@ impl Forms {
         let corner = || wgpu::VertexBufferLayout {
             array_stride: 4,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Uint16x2],
+            attributes: &CORNER,
         };
         let program = |vertex, colour, distance, when| {
             let kind = Kind {
@@ -201,9 +205,7 @@ impl Forms {
             let each = wgpu::VertexBufferLayout {
                 array_stride: size_of::<Stand>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![
-                    1 => Sint16x2, 2 => Uint16x2, 3 => Uint8x4, 4 => Unorm8x4, 5 => Snorm8x4
-                ],
+                attributes: &EACH,
             };
             stage.program_of_many(kind, each)
         };
@@ -323,7 +325,7 @@ impl Layer for Trees {
         None
     }
 
-    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, _: &Stage) {
+    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, _: &Stage, _: f64) {
         if what == What::Trees {
             let square = Square { x: id.x, y: id.y };
             self.groves.insert((id.z > 0, square), file.and_then(|f| Grove::new(square, f)));
@@ -489,7 +491,7 @@ mod tests {
         // From far away each is a lid, and nothing of it is left once the last is out of reach.
         town.told(ON);
         let near = state(&mut town)["triangles"].as_u64();
-        town.map.camera.zoom = 15.6;
+        town.map.camera.zoom = 14.8;
         let far = state(&mut town)["triangles"].as_u64();
         assert!(far < near && far > Some(0), "{far:?} {near:?}");
     }

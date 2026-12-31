@@ -263,7 +263,7 @@ impl Layer for Houses {
         None
     }
 
-    fn file(&mut self, address: &str, file: Option<&[u8]>, _: &mut crate::art::Art, _: f64) {
+    fn file(&mut self, address: &str, file: Option<&[u8]>, _: f64) {
         if address == root() {
             let sets = file.and_then(cells::tilesets).unwrap_or_default();
             self.sets = Some(sets.into_iter().map(|a| (a, None)).collect());
@@ -272,7 +272,7 @@ impl Layer for Houses {
         }
     }
 
-    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage) {
+    fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>, stage: &Stage, _: f64) {
         if what != What::Houses {
             return;
         }

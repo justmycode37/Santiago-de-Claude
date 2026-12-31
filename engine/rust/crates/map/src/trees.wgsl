@@ -12,6 +12,8 @@ struct Place_std140_0
     @align(8) reach_0 : f32,
     @align(4) nearest_0 : f32,
     @align(16) own_0 : vec4<f32>,
+    @align(16) cut_0 : vec4<f32>,
+    @align(16) cell_0 : vec4<f32>,
 };
 
 @binding(1) @group(0) var<uniform> place_0 : Place_std140_0;
@@ -28,9 +30,15 @@ struct Light_std140_0
     @align(16) roof_0 : vec4<f32>,
     @align(16) ground_0 : vec4<f32>,
     @align(16) kind_0 : vec4<f32>,
+    @align(16) open_0 : vec4<f32>,
+    @align(16) tops_0 : vec4<f32>,
 };
 
 @binding(0) @group(0) var<uniform> light_0 : Light_std140_0;
+@binding(2) @group(0) var masks_0 : texture_2d_array<f32>;
+
+@binding(3) @group(0) var soft_0 : sampler;
+
 struct Standing_0
 {
      foot_0 : vec3<f32>,
@@ -317,9 +325,139 @@ fn treeFarVertex( _S13 : vertexInput_1) -> Leaf_0
     return leaf_0(middle_1 + q_0 * size_0, up_6, tone_0(_S14, z_1), ((s_2.grown_0) > 0.0f));
 }
 
-fn hazed_0( p_2 : Pixel_0,  colour_6 : vec3<f32>) -> vec4<f32>
+fn pixel_0( l_1 : Leaf_0) -> Pixel_0
 {
-    return vec4<f32>(mix(colour_6, light_0.ground_0.xyz, vec3<f32>((light_0.ground_0.w * smoothstep(0.5f, 1.0f, length(p_2.at_1.xy - place_0.middle_0) / place_0.reach_0)))), 1.0f) * vec4<f32>(light_0.roof_0.w);
+    var p_2 : Pixel_0;
+    p_2.position_0 = l_1.position_1;
+    p_2.at_1 = l_1.at_3;
+    p_2.height_1 = 0.0f;
+    p_2.far_1 = l_1.far_2;
+    return p_2;
+}
+
+@id(0) override ASKS_0 : bool = false;
+
+fn dithered_0( position_2 : vec4<f32>,  shown_0 : f32) -> bool
+{
+    var p_3 : vec2<u32> = (vec2<u32>(position_2.xy) & (vec2<u32>(u32(3))));
+    var _S21 : u32 = p_3.y;
+    var x_0 : u32 = ((p_3.x) ^ (_S21));
+    return (((f32((((((((((x_0 & (u32(1)))) << (u32(3)))) | (((((_S21 & (u32(1)))) << (u32(2))))))) | (((x_0 & (u32(2))))))) | (((((_S21 & (u32(2)))) >> (u32(1))))))) + 0.5f) / 16.0f) >= shown_0);
+}
+
+fn maskOf_0( pixel_1 : vec2<f32>) -> i32
+{
+    var _S22 : i32;
+    if(((place_0.cut_0.z) <= 0.0f))
+    {
+        _S22 = i32(0);
+    }
+    else
+    {
+        var _S23 : f32;
+        if(dithered_0(vec4<f32>(pixel_1, 0.0f, 1.0f), 1.0f - light_0.open_0.x))
+        {
+            _S23 = light_0.open_0.z;
+        }
+        else
+        {
+            _S23 = light_0.open_0.y;
+        }
+        _S22 = i32(_S23);
+    }
+    return _S22;
+}
+
+fn holds_0( p_4 : vec2<f32>,  mask_0 : i32) -> bool
+{
+    var q_1 : vec2<f32> = (p_4 - place_0.cut_0.xy) * place_0.cut_0.zw;
+    var _S24 : bool;
+    if((all(((q_1 > vec2<f32>(0.0f))))))
+    {
+        _S24 = (all(((q_1 < vec2<f32>(1.0f)))));
+    }
+    else
+    {
+        _S24 = false;
+    }
+    if(_S24)
+    {
+        var _S25 : vec3<f32> = vec3<f32>(q_1, f32(mask_0));
+        _S24 = ((textureSampleLevel((masks_0), (soft_0), ((_S25)).xy, i32(((_S25)).z), (0.0f)).x) > 0.50196081399917603f);
+    }
+    else
+    {
+        _S24 = false;
+    }
+    return _S24;
+}
+
+fn leaves_0( mask_1 : i32,  at_8 : vec3<f32>) -> bool
+{
+    if(mask_1 == i32(0))
+    {
+        return false;
+    }
+    if(holds_0(at_8.xy, mask_1))
+    {
+        return true;
+    }
+    var _S26 : f32;
+    if(mask_1 == i32(light_0.open_0.z))
+    {
+        _S26 = light_0.tops_0.y;
+    }
+    else
+    {
+        _S26 = light_0.tops_0.x;
+    }
+    var top_1 : f32 = _S26 - place_0.eye_0.z;
+    var p_5 : vec3<f32> = at_8 - place_0.eye_0;
+    var _S27 : bool;
+    if((top_1 < -0.5f))
+    {
+        _S27 = ((p_5.z) > (top_1 + 0.10000000149011612f));
+    }
+    else
+    {
+        _S27 = false;
+    }
+    if(_S27)
+    {
+        _S27 = ((p_5.z) < -0.10000000149011612f);
+    }
+    else
+    {
+        _S27 = false;
+    }
+    if(_S27)
+    {
+        _S27 = holds_0(place_0.eye_0.xy + p_5.xy * vec2<f32>((top_1 / p_5.z)), mask_1);
+    }
+    else
+    {
+        _S27 = false;
+    }
+    return _S27;
+}
+
+fn isOut_0( p_6 : Pixel_0) -> bool
+{
+    var _S28 : bool;
+    if(ASKS_0)
+    {
+        _S28 = leaves_0(maskOf_0(p_6.position_0.xy), p_6.at_1);
+    }
+    else
+    {
+        _S28 = false;
+    }
+    return _S28;
+}
+
+fn hazed_0( p_7 : Pixel_0,  colour_6 : vec3<f32>) -> vec4<f32>
+{
+    return vec4<f32>(mix(mix(colour_6, light_0.ground_0.xyz, vec3<f32>((light_0.ground_0.w * smoothstep(0.5f, 1.0f, length(p_7.at_1.xy - place_0.middle_0) / place_0.reach_0)))), light_0.ground_0.xyz, vec3<f32>(light_0.open_0.w)), 1.0f) * vec4<f32>(light_0.roof_0.w);
 }
 
 struct pixelOutput_0
@@ -329,28 +467,31 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) at_8 : vec3<f32>,
+    @location(0) at_9 : vec3<f32>,
     @location(1) up_7 : vec3<f32>,
     @location(2) colour_7 : vec3<f32>,
     @location(3) far_3 : f32,
 };
 
 @fragment
-fn treeFragment( _S21 : pixelInput_0, @builtin(position) position_2 : vec4<f32>) -> pixelOutput_0
+fn treeFragment( _S29 : pixelInput_0, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_0
 {
-    var up_8 : vec3<f32> = normalize(_S21.up_7);
+    var _S30 : Leaf_0 = Leaf_0( position_3, _S29.at_9, _S29.up_7, _S29.colour_7, _S29.far_3 );
+    var p_8 : Pixel_0 = pixel_0(_S30);
+    if(isOut_0(p_8))
+    {
+        discard;
+    }
+    var up_8 : vec3<f32> = normalize(_S29.up_7);
     var sun_1 : f32 = dot(up_8, light_0.sun_0.xyz) * 0.5f + 0.5f;
     var isDark_0 : f32 = light_0.kind_0.x * (1.0f - light_0.kind_0.y);
-    var much_0 : f32 = mix(0.79000002145767212f, 0.72000002861022949f, isDark_0) + mix(0.17000000178813934f, 0.23999999463558197f, isDark_0) * (up_8.z * 0.5f + 0.5f) + 0.079999998211860657f * sun_1 * sun_1;
-    var p_3 : Pixel_0;
-    p_3.at_1 = _S21.at_8;
-    var _S22 : pixelOutput_0 = pixelOutput_0( hazed_0(p_3, _S21.colour_7 * vec3<f32>(much_0)) );
-    return _S22;
+    var _S31 : pixelOutput_0 = pixelOutput_0( hazed_0(p_8, _S29.colour_7 * vec3<f32>((mix(0.79000002145767212f, 0.72000002861022949f, isDark_0) + mix(0.17000000178813934f, 0.23999999463558197f, isDark_0) * (up_8.z * 0.5f + 0.5f) + 0.079999998211860657f * sun_1 * sun_1))) );
+    return _S31;
 }
 
-fn distance_0( p_4 : Pixel_0) -> vec4<f32>
+fn distance_0( p_9 : Pixel_0) -> vec4<f32>
 {
-    var n_0 : u32 = u32(saturate(place_0.nearest_0 / p_4.far_1) * 1.6777215e+07f);
+    var n_0 : u32 = u32(saturate(place_0.nearest_0 / p_9.far_1) * 1.6777215e+07f);
     return vec4<f32>(vec3<f32>((vec3<u32>((n_0 >> (u32(16))), (n_0 >> (u32(8))), n_0) & (vec3<u32>(u32(255))))) / vec3<f32>(255.0f), 1.0f);
 }
 
@@ -361,32 +502,37 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) at_9 : vec3<f32>,
+    @location(0) at_10 : vec3<f32>,
     @location(1) up_9 : vec3<f32>,
     @location(2) colour_8 : vec3<f32>,
     @location(3) far_4 : f32,
 };
 
 @fragment
-fn treeDistance( _S23 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
+fn treeDistance( _S32 : pixelInput_1, @builtin(position) position_4 : vec4<f32>) -> pixelOutput_1
 {
-    var p_5 : Pixel_0;
-    p_5.far_1 = _S23.far_4;
-    var _S24 : pixelOutput_1 = pixelOutput_1( distance_0(p_5) );
-    return _S24;
+    var _S33 : Leaf_0 = Leaf_0( position_4, _S32.at_10, _S32.up_9, _S32.colour_8, _S32.far_4 );
+    var p_10 : Pixel_0 = pixel_0(_S33);
+    if(isOut_0(p_10))
+    {
+        discard;
+    }
+    var _S34 : pixelOutput_1 = pixelOutput_1( distance_0(p_10) );
+    return _S34;
 }
 
 struct Shade_0
 {
-    @builtin(position) position_4 : vec4<f32>,
-    @location(0) at_10 : vec2<f32>,
-    @location(1) much_1 : f32,
+    @builtin(position) position_5 : vec4<f32>,
+    @location(0) at_11 : vec2<f32>,
+    @location(1) much_0 : f32,
+    @location(2) ground_1 : vec3<f32>,
 };
 
 struct vertexInput_2
 {
     @interpolate(flat) @location(0) corner_2 : vec2<u32>,
-    @interpolate(flat) @location(1) at_11 : vec2<i32>,
+    @interpolate(flat) @location(1) at_12 : vec2<i32>,
     @interpolate(flat) @location(2) up_10 : vec2<u32>,
     @interpolate(flat) @location(3) shape_3 : vec4<u32>,
     @location(4) colour_9 : vec4<f32>,
@@ -394,24 +540,24 @@ struct vertexInput_2
 };
 
 @vertex
-fn treeShadeVertex( _S25 : vertexInput_2) -> Shade_0
+fn treeShadeVertex( _S35 : vertexInput_2) -> Shade_0
 {
-    var _S26 : Tree_0 = Tree_0( _S25.at_11, _S25.up_10, _S25.shape_3, _S25.colour_9, _S25.lean_3 );
-    var s_3 : Standing_0 = standing_0(_S26);
-    var _S27 : u32 = _S25.corner_2.x;
-    var a_2 : f32 = f32(_S27) / 8.0f * 6.2831802368164062f;
+    var _S36 : Tree_0 = Tree_0( _S35.at_12, _S35.up_10, _S35.shape_3, _S35.colour_9, _S35.lean_3 );
+    var s_3 : Standing_0 = standing_0(_S36);
+    var _S37 : u32 = _S35.corner_2.x;
+    var a_2 : f32 = f32(_S37) / 8.0f * 6.2831802368164062f;
     var o_0 : Shade_0;
-    var _S28 : bool = _S27 == u32(0);
-    var _S29 : vec2<f32>;
-    if(_S28)
+    var _S38 : bool = _S37 == u32(0);
+    var _S39 : vec2<f32>;
+    if(_S38)
     {
-        _S29 = vec2<f32>(0.0f, 0.0f);
+        _S39 = vec2<f32>(0.0f, 0.0f);
     }
     else
     {
-        _S29 = vec2<f32>(cos(a_2), sin(a_2)) * vec2<f32>(1.0800000429153442f);
+        _S39 = vec2<f32>(cos(a_2), sin(a_2)) * vec2<f32>(1.0800000429153442f);
     }
-    o_0.at_10 = _S29;
+    o_0.at_11 = _S39;
     var most_0 : f32;
     if(((light_0.kind_0.y) > 0.0f))
     {
@@ -428,13 +574,13 @@ fn treeShadeVertex( _S25 : vertexInput_2) -> Shade_0
             most_0 = 0.23999999463558197f;
         }
     }
-    o_0.much_1 = s_3.grown_0 * most_0 * place_0.lift_0 * (1.0f - smoothstep(0.60000002384185791f, 1.0f, s_3.away_0 * place_0.own_0.z));
-    var lean_4 : vec2<f32> = _S25.lean_3.xy;
-    var q_1 : vec2<f32> = o_0.at_10 * vec2<f32>(s_3.broad_0) * vec2<f32>(1.2999999523162842f);
-    var _S30 : f32 = min(3.0f, s_3.away_0 * 0.0024999999441206455f);
-    var at_12 : vec3<f32> = s_3.foot_0 + vec3<f32>(q_1, _S25.lean_3.z * 127.0f / 8.0f + _S30 - dot(lean_4, q_1) * inverseSqrt(max(0.15000000596046448f, 1.0f - dot(lean_4, lean_4))));
-    var _S31 : f32 = 0.20000000298023224f + 1.5f * _S30;
-    if(_S28)
+    o_0.much_0 = s_3.grown_0 * most_0 * place_0.lift_0 * (1.0f - smoothstep(0.60000002384185791f, 1.0f, s_3.away_0 * place_0.own_0.z));
+    var lean_4 : vec2<f32> = _S35.lean_3.xy;
+    var q_2 : vec2<f32> = o_0.at_11 * vec2<f32>(s_3.broad_0) * vec2<f32>(1.2999999523162842f);
+    var _S40 : f32 = min(3.0f, s_3.away_0 * 0.0024999999441206455f);
+    var at_13 : vec3<f32> = s_3.foot_0 + vec3<f32>(q_2, _S35.lean_3.z * 127.0f / 8.0f + _S40 - dot(lean_4, q_2) * inverseSqrt(max(0.15000000596046448f, 1.0f - dot(lean_4, lean_4))));
+    var _S41 : f32 = 0.20000000298023224f + 1.5f * _S40;
+    if(_S38)
     {
         most_0 = 0.0f;
     }
@@ -442,17 +588,18 @@ fn treeShadeVertex( _S25 : vertexInput_2) -> Shade_0
     {
         most_0 = 0.5f * s_3.away_0 / max(1.0f, max(place_0.eye_0.z - s_3.foot_0.z, s_3.away_0 / 4.0f));
     }
-    var at_13 : vec3<f32> = mix(at_12, place_0.eye_0, vec3<f32>(min(0.079999998211860657f, (_S31 + most_0) / max(1.0f, s_3.away_0))));
-    var _S32 : vec4<f32>;
-    if(((o_0.much_1) > 0.0f))
+    var at_14 : vec3<f32> = mix(at_13, place_0.eye_0, vec3<f32>(min(0.079999998211860657f, (_S41 + most_0) / max(1.0f, s_3.away_0))));
+    o_0.ground_1 = at_14;
+    var _S42 : vec4<f32>;
+    if(((o_0.much_0) > 0.0f))
     {
-        _S32 = stand_0(at_13, 0.0f).position_0;
+        _S42 = stand_0(at_14, 0.0f).position_0;
     }
     else
     {
-        _S32 = vec4<f32>(2.0f, 2.0f, 2.0f, 1.0f);
+        _S42 = vec4<f32>(2.0f, 2.0f, 2.0f, 1.0f);
     }
-    o_0.position_4 = _S32;
+    o_0.position_5 = _S42;
     return o_0;
 }
 
@@ -463,16 +610,25 @@ struct pixelOutput_2
 
 struct pixelInput_2
 {
-    @location(0) at_14 : vec2<f32>,
-    @location(1) much_2 : f32,
+    @location(0) at_15 : vec2<f32>,
+    @location(1) much_1 : f32,
+    @location(2) ground_2 : vec3<f32>,
 };
 
 @fragment
-fn treeShadeFragment( _S33 : pixelInput_2, @builtin(position) position_5 : vec4<f32>) -> pixelOutput_2
+fn treeShadeFragment( _S43 : pixelInput_2, @builtin(position) position_6 : vec4<f32>) -> pixelOutput_2
 {
-    var _S34 : vec2<f32> = _S33.at_14;
-    var r_0 : f32 = saturate(1.0f - dot(_S34, _S34));
-    var _S35 : pixelOutput_2 = pixelOutput_2( vec4<f32>(0.0f, 0.0f, 0.0f, _S33.much_2 * r_0 * r_0) );
-    return _S35;
+    var p_11 : Pixel_0;
+    p_11.position_0 = position_6;
+    p_11.at_1 = _S43.ground_2;
+    p_11.far_1 = 0.0f;
+    p_11.height_1 = 0.0f;
+    if(isOut_0(p_11))
+    {
+        discard;
+    }
+    var r_0 : f32 = saturate(1.0f - dot(_S43.at_15, _S43.at_15));
+    var _S44 : pixelOutput_2 = pixelOutput_2( vec4<f32>(0.0f, 0.0f, 0.0f, _S43.much_1 * r_0 * r_0) );
+    return _S44;
 }
 

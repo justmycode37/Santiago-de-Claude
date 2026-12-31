@@ -82,6 +82,9 @@ fn main() {
         map.draw(&view, pixels);
     }
     eprintln!("{:.2} ms of the processor a frame", t.elapsed().as_secs_f64() * 1e3 / 200.);
+    if let Some(state) = map.hit("vehicles.state", glam::DVec2::ZERO) {
+        eprintln!("vehicles: {state}");
+    }
     map.camera = camera;
     map.step(now + 3.);
     map.draw(&view, pixels);
@@ -94,7 +97,8 @@ fn of_the_app(path: &str) -> Option<Vec<u8>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../apps/ios/Santiago/Resources");
     let name = Path::new(path).file_name()?;
     let folders = ["Data/Map", "Landmarks", "Models", "Data"].map(|f| root.join(f).join(name));
-    let file = std::fs::read([root.join(path)].iter().chain(&folders).find(|f| f.exists())?).ok()?;
+    let data = root.join("../../../../data").join(path);
+    let file = std::fs::read([root.join(path), data].iter().chain(&folders).find(|f| f.exists())?).ok()?;
     let Some((from, to)) = part else { return Some(file) };
     file.get(from.parse().ok()?..to.parse().ok()?).map(<[u8]>::to_vec)
 }

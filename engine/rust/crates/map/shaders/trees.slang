@@ -121,23 +121,33 @@ Leaf treeFarVertex([[vk::location(0)]] uint2 corner : CORNER, Tree t)
     return leaf(middle + q * size, up, tone(t, z), s.grown > 0);
 }
 
+Pixel pixel(Leaf l)
+{
+    Pixel p;
+    p.position = l.position;
+    p.at = l.at;
+    p.height = 0;
+    p.far = l.far;
+    return p;
+}
+
 /// Light from above, a little from the sun's side, a gentle darker underside.
 [shader("fragment")]
 float4 treeFragment(Leaf l) : SV_Target
 {
+    Pixel p = pixel(l);
+    if (isOut(p)) discard;
     float3 up = normalize(l.up);
     float sun = dot(up, light.sun.xyz) * 0.5 + 0.5, isDark = light.kind.x * (1 - light.kind.y);
     float much = lerp(0.79, 0.72, isDark) + lerp(0.17, 0.24, isDark) * (up.z * 0.5 + 0.5) + 0.08 * sun * sun;
-    Pixel p;
-    p.at = l.at;
     return hazed(p, l.colour * much);
 }
 
 [shader("fragment")]
 float4 treeDistance(Leaf l) : SV_Target
 {
-    Pixel p;
-    p.far = l.far;
+    Pixel p = pixel(l);
+    if (isOut(p)) discard;
     return distance(p);
 }
 
@@ -146,6 +156,7 @@ struct Shade
     float4 position : SV_Position;
     [[vk::location(0)]] float2 at;
     [[vk::location(1)]] float much;
+    [[vk::location(2)]] float3 ground;
 };
 
 /// The soft shade on the ground under a tree: it is what makes it stand.
@@ -167,6 +178,7 @@ Shade treeShadeVertex([[vk::location(0)]] uint2 corner : CORNER, Tree t)
     // (away from the trunk it is a little nearer to the eye, or the land it lies on would hide it; at the trunk it would climb it)
     float nearer = 0.2 + 1.5 * sunk + (corner.x == 0 ? 0.0 : 0.5 * s.away / max(1.0, max(place.eye.z - s.foot.z, s.away / 4)));
     at = lerp(at, place.eye, min(0.08, nearer / max(1.0, s.away)));
+    o.ground = at;
     o.position = o.much > 0 ? stand(at, 0).position : float4(2, 2, 2, 1);
     return o;
 }
@@ -174,6 +186,11 @@ Shade treeShadeVertex([[vk::location(0)]] uint2 corner : CORNER, Tree t)
 [shader("fragment")]
 float4 treeShadeFragment(Shade s) : SV_Target
 {
+    Pixel p;
+    p.position = s.position;
+    p.at = s.ground;
+    p.height = p.far = 0;
+    if (isOut(p)) discard;
     float r = saturate(1 - dot(s.at, s.at));
     return float4(0, 0, 0, s.much * r * r);
 }

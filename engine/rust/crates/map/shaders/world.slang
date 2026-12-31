@@ -1,5 +1,5 @@
-// What all shaders of things that stand on the land share: the light, where a thing stands, and how it goes over into the
-// ground far away (src/world.rs).
+// What all shaders of things that stand on the land share: the light, where a thing stands, what is left out of it, and how
+// it goes over into the ground far away (src/world.rs, src/cut.rs).
 module world;
 
 public struct Light
@@ -15,6 +15,10 @@ public struct Light
     /// Whether the map is dark, and whether it has pictures from the air: 0 or 1; and how much of the picture's half a point is,
     /// across and down.
     public float4 kind;
+    /// A place one looks into: how far it has gone over, 0…1, from which mask to which, and how far all round it steps back.
+    public float4 open;
+    /// How high the ground of both is, metres above the sea.
+    public float4 tops;
 };
 
 /// Metres east and north of a place, and above the sea.
@@ -31,10 +35,24 @@ public struct Place
     public float nearest;
     /// What the layer itself says (`World::own`).
     public float4 own;
+    /// Where the masks lie: their corner in the south-west, and 1 through their size.
+    public float4 cut;
+    /// A piece of the ground whose picture is seen there: its corner in the north-west, and 1 through its size (south: < 0).
+    public float4 cell;
 };
 
 [[vk::binding(0, 0)]] public ConstantBuffer<Light> light;
 [[vk::binding(1, 0)]] public ConstantBuffer<Place> place;
+[[vk::binding(2, 0)]] public Texture2DArray<float> masks;
+[[vk::binding(3, 0)]] public SamplerState soft;
+/// The picture of a piece of the ground; where the land has a hole nothing of it covers what is behind.
+[[vk::binding(0, 2)]] public Texture2D<float4> laid;
+[[vk::binding(1, 2)]] public SamplerState slanted;
+
+/// Whether anything may be left out where this is drawn: only then is each pixel asked, which costs a chip that hides what
+/// lies behind before it colours anything.
+[[vk::constant_id(0)]] public const bool ASKS = false;
+
 
 public struct Pixel
 {
@@ -76,6 +94,36 @@ public bool dithered(float4 position, float shown)
     return (float(m) + 0.5) / 16 >= shown;
 }
 
+// ---------- What is left out ----------
+
+/// The mask a pixel is of; 0: none, one sees all of what stands there.
+public int maskOf(float2 pixel)
+{
+    return place.cut.z <= 0 ? 0 : int(dithered(float4(pixel, 0, 1), 1 - light.open.x) ? light.open.z : light.open.y);
+}
+static const float EDGE = 128.0 / 255;
+bool holds(float2 p, int mask)
+{
+    float2 q = (p - place.cut.xy) * place.cut.zw;
+    return all(q > 0) && all(q < 1) && masks.SampleLevel(soft, float3(q, float(mask)), 0) > EDGE;
+}
+/// Whether a mask leaves out what is at a place: what is within the outline, and what stands between that and the eye.
+public bool leaves(int mask, float3 at)
+{
+    if (mask == 0) return false;
+    if (holds(at.xy, mask)) return true;
+    float top = (mask == int(light.open.z) ? light.tops.y : light.tops.x) - place.eye.z;
+    float3 p = at - place.eye;
+    return top < -0.5 && p.z > top + 0.1 && p.z < -0.1 && holds(place.eye.xy + p.xy * (top / p.z), mask);
+}
+/// Every shader of a solid thing's pixels begins with `if (isOut(p)) discard;`.
+public bool isOut(Pixel p)
+{
+    return ASKS && leaves(maskOf(p.position.xy), p.at);
+}
+
+// ---------- Its colours ----------
+
 /// The way a face looks, on the side it is seen from.
 public float3 facing(Pixel p)
 {
@@ -98,11 +146,17 @@ public float3 clay(Pixel p)
     return lerp(light.wall.rgb, light.roof.rgb, roof) * (1 - light.sun.w * (1 - lit)) * (1 - foot);
 }
 
-/// The last of what stands goes over into the ground.
+/// The last of what stands goes over into the ground, and all of it a little beside a place one looks into.
 public float4 hazed(Pixel p, float3 colour)
 {
     float haze = light.ground.w * smoothstep(0.5, 1.0, length(p.at.xy - place.middle) / place.reach);
-    return float4(lerp(colour, light.ground.rgb, haze), 1) * light.roof.w;
+    return float4(lerp(lerp(colour, light.ground.rgb, haze), light.ground.rgb, light.open.w), 1) * light.roof.w;
+}
+
+/// The picture of the ground at a place, as the land has it there.
+public float4 groundAt(float2 at)
+{
+    return laid.Sample(slanted, (at - place.cell.xy) * place.cell.zw);
 }
 
 /// How far away it is, in three colours: what the nearest is of it, 0…1.

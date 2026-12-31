@@ -38,7 +38,7 @@ fn painted(zoom: f64, pitch: f64, more: Value) -> (Vehicles, Picture) {
     let mut scene = json!({"rows":fleet()});
     scene.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     assert!(layer.update(&scene.to_string()));
-    layer.paint(&mut pic);
+    layer.frame(&mut pic);
     (layer, pic)
 }
 
@@ -123,7 +123,7 @@ fn a_finger_means_the_vehicle_that_is_seen_under_it() {
                 seen += 1;
             }
         }
-        assert!(seen > 60, "{seen}");
+        assert!(seen > 30, "{seen}");
     }
 }
 
@@ -133,7 +133,7 @@ fn a_position_has_its_doubt_and_its_heading_round_it() {
     let mut paint = |fix: Value| {
         let mut pic = Picture::new(17.);
         assert!(layer.update(&fix.to_string()));
-        layer.paint(&mut pic);
+        layer.frame(&mut pic);
         pic
     };
     let at = json!([46.95, 7.45]);

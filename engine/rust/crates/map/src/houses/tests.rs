@@ -5,13 +5,14 @@ use crate::Camera;
 use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
-const SIZE: [u32; 2] = [256, 256];
+pub(crate) const SIZE: [u32; 2] = [256, 256];
 const FILE: &[u8] = include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
+const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/");
 const HERE: &str = "sb3_0/11/1320/1630.b3dm";
 const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
 
-/// A map on land that is 500 metres above the sea everywhere.
+/// A map on land that is 500 metres above the sea everywhere; and with what an app brings along (`app:`).
 pub(crate) struct Town {
     pub map: Map,
     files: fn(&str) -> Option<Vec<u8>>,
@@ -23,7 +24,7 @@ pub(crate) struct Town {
 }
 impl Town {
     /// Over the three houses of the file.
-    fn new() -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let [lon, lat] = File::read(FILE).unwrap().middle();
         Self::over(mercator(lon, lat), |a| match a {
             a if a.ends_with(HERE) => Some(FILE.into()),
@@ -35,7 +36,7 @@ impl Town {
             _ => None,
         })
     }
-    /// - `files`: what there is of an address
+    /// - `files`: what there is of an address besides
     pub fn over(middle: DVec2, files: fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let _alone = alone();
         let gpu = gpu().or_else(|| {
@@ -67,7 +68,8 @@ impl Town {
         if address.contains("mapterhorn") {
             return Answer::File(self.land.clone());
         }
-        (self.files)(address).map_or(Answer::Nothing, Answer::File)
+        let own = || std::fs::read(format!("{DATA}{}", address.strip_prefix("app:")?)).ok();
+        (self.files)(address).or_else(own).map_or(Answer::Nothing, Answer::File)
     }
     pub fn frame(&mut self) -> bool {
         self.now += 0.1;
