@@ -1,5 +1,5 @@
-import * as maplibregl from 'maplibre-gl';
-import { dropPadding, follow as goAlong, letGo, map } from './map.ts';
+import { Mark } from '../map-engine/marks.ts';
+import { LIES, SETTLES, dropRoom, map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
@@ -70,7 +70,7 @@ let raf = 0,
   touchedAt = 0,
   placedAt = 0;
 let cardEl: HTMLDivElement | null = null,
-  placed: maplibregl.Marker | null = null;
+  placed: Mark | null = null;
 const keyOf = (f: { tripId: string; serviceDate: string }) => `${f.tripId}|${f.serviceDate}`,
   llOf = (c: StopCall | undefined) => (c?.quay?.pos ? apiLL(c.quay.pos) : null);
 const trackLayer = LAYERS.kind('track', { close: () => stopFollowing() }),
@@ -99,12 +99,11 @@ const cardPadding = (p = mapPadding()) =>
   cardEl && !cardEl.hidden && cardEl.offsetHeight
     ? { ...p, top: Math.max(p.top, cardEl.offsetTop + cardEl.offsetHeight + 24) }
     : p;
-const fitPts = (pts: LngLat[], maxZoom: number) =>
-  map.fitBounds(
-    pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0])),
-    { padding: cardPadding(), absolutePadding: true, maxZoom, duration: 800 },
-    OURS,
-  );
+const fitPts = (pts: LngLat[], nearest: number) => {
+  const free = cardPadding(),
+    to = map.fitting(pts, { free, room: free, nearest });
+  if (to) map.fly({ ...to, pitch: LIES }, 800, OURS);
+};
 function setFollow(next: Followed | null, full = true) {
   if (full) cancelAnimationFrame(raf);
   [cur, own, focusSent, shownText] = [next, null, '', []];
@@ -136,7 +135,7 @@ export function stopFollowing() {
   if (!cur) return;
   const had = !!cardEl?.contains(document.activeElement),
     step = cur.step;
-  letGo();
+  map.letGo();
   setFollow(null);
   if (!had || lineSess) return void (had && focusCard(cardEl));
   if (step >= 0 && journey.conn) {
@@ -238,8 +237,8 @@ function renderCard() {
     );
   } else if (lineSess) {
     const vs = vehAnswered() ? [...vehShown()] : lineSess.group.vehicles,
-      you = gpsOn() && !!userLngLat && map.getBounds().contains(userLngLat);
-    const at = you ? userLngLat! : map.getCenter().toArray(),
+      you = gpsOn() && !!userLngLat && map.sees(userLngLat);
+    const at = you ? userLngLat! : map.center,
       pick = nearestVehicle(vs, at, you);
     cardEl.replaceChildren(
       h(
@@ -348,16 +347,16 @@ function frame() {
 }
 function showPlaced(p: LngLat | null, t: number) {
   if (!p || !cur || (cur.ride && vehMarkerShows(cur.ride))) return void placed?.remove();
-  const el = (placed ??= new maplibregl.Marker({
-    element: Object.assign(document.createElement('div'), { className: 'route-veh dim follow-placed' }),
-  })).getElement();
+  const el = (placed ??= new Mark(
+    Object.assign(document.createElement('div'), { className: 'route-veh dim follow-placed' }),
+  )).element;
   const j = cur.line,
     key = [lineLabel(j), j.category, j.operator, j.to].join('|');
   if (el.dataset.key !== key && (el.dataset.key = key)) {
     el.setAttribute('aria-hidden', 'true');
     lineVars(Object.assign(el, { innerHTML: icon(modeOf(j.category)) }), j).append(lineLabel(j));
   }
-  if (!placed._map || t - placedAt >= 100) ((placedAt = t) || true) && !placed.setLngLat(p)._map && placed.addTo(map);
+  if (!placed.isOn || t - placedAt >= 100) ((placedAt = t) || true) && placed.show(map, p);
 }
 function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngLat | null; text: Said } {
   const f = cur!,
@@ -470,42 +469,28 @@ function follow(p: LngLat, t: number) {
   const first = cam.first,
     ahead: LngLat = [p[0] + cam.vel[0] * AHEAD, p[1] + cam.vel[1] * AHEAD];
   [cam.first, cam.nextAt] = [false, t + (first ? ARRIVES : 100)];
-  goAlong(
+  map.follow(
     first
-      ? { center: p, zoom: Math.max(map.getZoom(), 16), padding: cardPadding(), seconds: ARRIVES / 1000 }
-      : { center: ahead, padding: cardPadding(), seconds: 0.5 },
+      ? { center: p, zoom: Math.max(map.zoom, 16), room: cardPadding(), seconds: ARRIVES / 1000 }
+      : { center: ahead, room: cardPadding(), seconds: 0.5 },
     OURS,
   );
 }
 export function start() {
   onFollowVehicle(followVehicle);
   let resizedAt = -1;
-  const wait = (e: { originalEvent?: Event }) => cur && e.originalEvent && (cam.gesture = true),
-    multi = (e: Event) => 'touches' in e && (e as TouchEvent).touches.length > 1;
-  for (const [ev, fn] of [
-    [
-      'dragstart',
-      (e: { originalEvent?: Event }) =>
-        cur && e.originalEvent && (multi(e.originalEvent) ? (cam.gesture = true) : stopFollowing()),
-    ],
-    ['zoomstart', wait],
-    ['pitchstart', wait],
-    [
-      'rotatestart',
-      (e: { originalEvent?: Event }) => cur && e.originalEvent && (lookIs13() ? wait(e) : stopFollowing()),
-    ],
-    ['moveend', () => cam.gesture && ([cam.gesture, cam.nextAt] = [false, 0])],
-    ['resize', () => (resizedAt = performance.now())],
-    [
-      'movestart',
-      (e: { originalEvent?: Event; vehicleFollow?: boolean }) =>
-        cur &&
-        !e.originalEvent &&
-        !e.vehicleFollow &&
-        ((at) => setTimeout(() => resizedAt < at && stopFollowing(), 0))(performance.now()),
-    ],
-  ] as const)
-    map.on(ev as never, fn as never);
+  map.hear('hand', ({ does }) => {
+    if (!cur) return;
+    if (does === 'drags' || (does === 'turns' && !lookIs13())) stopFollowing();
+    else cam.gesture = true;
+  });
+  map.hear('rests', () => cam.gesture && ([cam.gesture, cam.nextAt] = [false, 0]));
+  map.hear('resized', () => (resizedAt = performance.now()));
+  map.hear('starts', ({ hand, who }) => {
+    if (!cur || hand || who === OURS || who === SETTLES) return;
+    const at = performance.now();
+    setTimeout(() => resizedAt < at && stopFollowing(), 0);
+  });
   document.addEventListener(
     'visibilitychange',
     () => !document.hidden && cur && ([cam.nextAt, cam.last, startedAt] = [0, null, performance.now()]),

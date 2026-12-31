@@ -1,31 +1,72 @@
 // The map's engine on a canvas (docs/map-engine.md). All that is decided about the map is decided in Rust; here it gets what only the page has:
-// the canvas, fingers, files from the network, a worker, and the time of the next frame.
+// the canvas, fingers, files from the network, a worker, and the time of the next frame. The app moves it, asks it and hears of it here.
+import { flatFit, flatPlace, flatSpot } from './flat.ts';
 import { HELD, HOW, MOVES, NOW, WHOLE } from './program.ts';
-import type { Edges, Fingers, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
+import type { Edges, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+/** What lies over the map at its edges, px: a place in its middle is seen in the middle of what that leaves free. */
+export interface Room {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+/** Where the map goes; what is left out stays as it is. */
+export interface To {
+  center?: LngLat;
+  zoom?: number;
+  bearing?: number;
+  /** `LIES`: as it was chosen to lie at that zoom. */
+  pitch?: number;
+  room?: Partial<Room>;
+  /** The place is seen so many px from the middle. */
+  aside?: readonly [x: number, y: number];
+}
+export const LIES = NaN;
+/** Who moves the map: a hand, or a part of the app that knows its own movements by a word. */
+export interface Said {
+  hand?: Event;
+  who?: string;
+}
+export type Does = 'drags' | 'zooms' | 'turns' | 'tilts';
+interface Heard {
+  /** One movement from the first finger to the last glide: it is heard of once at its start, in every frame, and once at its end. */
+  starts: Said;
+  moves: Said;
+  rests: Said;
+  /** A hand begins to do that with the map. */
+  hand: { hand: Event; does: Does };
+  tap: { at: Point; place: LngLat };
+  /** The hand laid it flat, or tilted it. */
+  tilted: boolean;
+  resized: undefined;
+  /** A frame is drawn: before what the app draws in the same one, and after. */
+  draws: undefined;
+  drawn: undefined;
+  /** All in sight is drawn as it stays, and nothing moves. Also said when the map cannot be drawn: nothing more comes then. */
+  whole: undefined;
+  /** It cannot be drawn. What can be tried again is, and frames come when it is there after all. */
+  failed: unknown;
+}
 
 export interface EngineOptions {
   /** The program's script and its WebAssembly (engine/client/build-map.sh), and the worker's script. */
   script: string;
   wasm: string;
   worker: string;
-  /** A style as MapLibre has them, as text. */
+  /** `light`, `dark` or `satellite`. */
   style: string;
   view: View;
-  /** What fingers, the mouse and the wheel are listened to on; false: nothing. Without it, the map's own canvas. */
-  input?: HTMLElement | false;
-  /** What the page draws on the ground: the signs get a canvas of their own over it. */
-  between?: HTMLElement;
-  /** Whether a pointer or the wheel is the map's. */
-  takes?(event: Event): boolean;
-  /** What the map is about to do is for this. */
-  onInput?(event: Event): void;
-  onFingers?(event: Fingers): void;
-  /** A frame is drawn. - `goesOn`: another one follows by itself */
-  onFrame?(goesOn: boolean): void;
-  /** The map cannot be drawn. What can be tried again is, and `onFrame` comes when it is there after all. */
-  onFail?(reason: unknown): void;
+  /** Whether fingers, the mouse and the wheel move it. */
+  input?: boolean;
 }
 
+declare const __MAP_SCRIPT__: string, __MAP_WASM__: string, __TILES_WORKER__: string;
+declare const __MAP_FILES__: Record<string, string> | undefined;
 const WORKERS = 2;
 /** The sharpest picture a frame is drawn for: more pixels are not seen, and warm the phone. */
 const SHARPEST = 3;
@@ -33,9 +74,19 @@ const SHARPEST = 3;
 const LOSSES = 3;
 const CALM = '(prefers-reduced-motion: reduce)';
 const NONE = new Float64Array();
+export const MOST_ZOOM = 20,
+  LEAST_ZOOM = 6;
+export const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
+const ownFile = (name: string): string | undefined => {
+  const path = typeof __MAP_FILES__ === 'object' ? __MAP_FILES__[name] : undefined;
+  return path && new URL(path, document.baseURI).href;
+};
+const room = ([left, top, right, bottom]: Edges): Room => ({ left, top, right, bottom }),
+  edgesOf = ({ left, top, right, bottom }: Room): Edges => [left, top, right, bottom];
 
 export class MapEngine {
-  private readonly box: HTMLElement;
+  /** Holds the canvases, and what the app sets on the map. */
+  readonly face: HTMLElement;
   private readonly how: EngineOptions;
   private canvas!: HTMLCanvasElement;
   private upper: HTMLCanvasElement | undefined;
@@ -64,9 +115,18 @@ export class MapEngine {
    * changed since the frame before, with whether there is anything; then `ground` shows it, as `WebMap.frame` says, until it returns.
    */
   distances?: () => ((any: boolean) => void) | undefined;
+  private readonly ears = new Map<string, Set<(e: never) => void>>();
+  /** (from the start of a movement to its end) */
+  private leads = false;
+  private said: Said = {};
+  private input: Event | undefined;
+  private hasTap = false;
+  /** What covered the edges before the camera went along with something. */
+  private kept: Edges | undefined;
+  private told: number[] = [];
 
-  constructor(box: HTMLElement, how: EngineOptions) {
-    this.box = box;
+  constructor(face: HTMLElement, how: EngineOptions) {
+    this.face = face;
     this.how = how;
     this.style = how.style;
     this.view = how.view;
@@ -75,6 +135,11 @@ export class MapEngine {
     matchMedia(CALM).addEventListener?.('change', () => this.beCalm(), { signal: this.ends.signal });
   }
 
+  /** Where the build has put its program. */
+  static files(): Pick<EngineOptions, 'script' | 'wasm' | 'worker'> {
+    const at = (path: string) => new URL(path, document.baseURI).href;
+    return { script: at(__MAP_SCRIPT__), wasm: at(__MAP_WASM__), worker: at(__TILES_WORKER__) };
+  }
   /** The program is a file like others: it may not come now. */
   private async open(wait = 2000): Promise<void> {
     try {
@@ -95,7 +160,11 @@ export class MapEngine {
   private fail(e: unknown): void {
     const isNew = !this.hasFailed;
     this.hasFailed = true;
-    if (isNew) this.how.onFail?.(e);
+    if (!isNew) return;
+    console.error('The map engine cannot draw', e);
+    this.end();
+    this.tell('failed', e);
+    this.tell('whole', undefined);
   }
   private beCalm(): void {
     this.map?.calm(matchMedia(CALM).matches);
@@ -114,20 +183,19 @@ export class MapEngine {
     for (let i = 0; i < WORKERS; i++) {
       const w = { it: new Worker(worker, { type: 'module' }), busy: false };
       w.it.onmessage = ({ data }: { data: WorkerAnswer }) => this.built(w, data);
-      this.tell(w.it, { script: new URL(script, location.href).href, module });
-      this.tell(w.it, { style: this.style, stamp: 0 });
+      this.ask(w.it, { script: new URL(script, location.href).href, module });
+      this.ask(w.it, { style: this.style, stamp: 0 });
       this.workers.push(w);
     }
     await this.start();
   }
 
-  private tell(w: Worker, ask: WorkerAsk, move: Transferable[] = []): void {
+  private ask(w: Worker, ask: WorkerAsk, move: Transferable[] = []): void {
     w.postMessage(ask, move);
   }
 
-  /** (of the canvas, not of the box: MapLibre's has no height, its canvases lie on the element around it) */
   private get size(): [number, number, number] {
-    const { clientWidth, clientHeight } = this.canvas;
+    const { clientWidth, clientHeight } = this.face;
     return [clientWidth || 1, clientHeight || 1, Math.min(devicePixelRatio || 1, SHARPEST)];
   }
 
@@ -140,7 +208,7 @@ export class MapEngine {
     [this.canvas, this.upper] = [canvas, upper];
     for (const c of [canvas, upper])
       if (c) c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
-    this.box.prepend(canvas);
+    this.face.prepend(canvas);
     if (upper) {
       upper.style.pointerEvents = 'none';
       this.how.between?.after(upper);
@@ -159,8 +227,7 @@ export class MapEngine {
     }
     map.travel(new Float64Array(this.view), new Float64Array(this.edges), HOW.atOnce, 0, 0, 0);
     this.see();
-    if (this.how.input !== false) this.listen(this.how.input ?? canvas);
-    if (this.how.input !== undefined) canvas.style.pointerEvents = 'none';
+    if (this.how.input) this.listen(this.face);
     for (const c of [canvas, upper])
       c?.addEventListener('webglcontextlost', (event) => {
         event.preventDefault();
@@ -168,7 +235,7 @@ export class MapEngine {
       });
     this.beCalm();
     this.seen.disconnect();
-    this.seen.observe(canvas);
+    this.seen.observe(this.face);
     this.wake();
   }
 
@@ -190,10 +257,14 @@ export class MapEngine {
       };
     on.style.touchAction = 'none';
     const point = (kind: 0 | 1 | 2 | 3) => (e: PointerEvent) => {
-      if (kind === 0 ? !this.takes(e) : !this.down.has(e.pointerId)) return;
-      if (kind === 0) this.down.set(e.pointerId, on);
+      // (a box drawn with Shift is not the engine's: hands.ts)
+      if (kind === 0 ? e.shiftKey : !this.down.has(e.pointerId)) return;
+      if (kind === 0) {
+        this.down.set(e.pointerId, on);
+        this.hasTap = !(e.target as Element).closest('button, a, input');
+      }
       if (kind > 1) this.down.delete(e.pointerId);
-      if (e.pointerType !== 'touch') this.how.onInput?.(e); // (a finger's TouchEvent has them all)
+      this.input = e;
       const turns = e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.ctrlKey));
       this.map?.pointer(kind, e.pointerId, ...at(e), e.timeStamp / 1000, turns);
       this.wake();
@@ -206,9 +277,9 @@ export class MapEngine {
     on.addEventListener(
       'wheel',
       (e) => {
-        if (e.defaultPrevented || !this.takes(e)) return;
+        if (e.defaultPrevented) return;
         e.preventDefault();
-        this.how.onInput?.(e);
+        this.input = e;
         // (two fingers on a trackpad that go apart come as a wheel with Ctrl, in much smaller steps)
         const unit = (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 5 : 1),
           swipes = e.deltaMode === 0 && !e.ctrlKey && !e.metaKey;
@@ -217,9 +288,6 @@ export class MapEngine {
       },
       { passive: false, signal },
     );
-  }
-  private takes(e: Event): boolean {
-    return this.how.takes?.(e) ?? true;
   }
   /** Fingers or a mouse's button are on the map. */
   get held(): boolean {
@@ -240,6 +308,7 @@ export class MapEngine {
     this.map.resize(w, h, ratio);
     // (now, not in the next frame: a canvas of another size is empty)
     this.draw();
+    this.tell('resized', undefined);
   }
 
   /** Something has changed: a frame has to be drawn. */
@@ -248,7 +317,7 @@ export class MapEngine {
   }
 
   /** Now, not in the next frame. */
-  draw(at = performance.now()): void {
+  draw(now = performance.now()): void {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     const map = this.map;
@@ -256,22 +325,92 @@ export class MapEngine {
     clearTimeout(this.alarm);
     let goesOn: boolean;
     try {
-      goesOn = map.frame(at / 1000, this.distances?.());
+      goesOn = map.frame(now / 1000, this.distances?.());
     } catch (e) {
       return this.lost(e);
     }
     this.hasFailed = false;
-    const due = this.see()[NOW.due];
+    const at = this.see(),
+      due = at[NOW.due];
     for (const a of map.asks()) this.load(a.id, a.address);
     this.build();
-    for (const e of map.events()) {
-      if (e[0] === 'taken') this.capture();
-      this.how.onFingers?.(e);
-    }
+    for (const [event, a, b] of map.events())
+      if (event === 'taken') this.taken(a);
+      else if (event === 'tilted') this.tell('tilted', a);
+      else if (event === 'tap' && this.hasTap) this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
+    if (this.map !== map) return; // (whoever heard of it has taken it away)
+    this.follows(at, goesOn);
+    this.tell('draws', undefined);
     if (goesOn) this.wake();
     // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
-    else if (due > 0) this.alarm = window.setTimeout(() => this.wake(), Math.max(0, due * 1000 - at) + 1);
-    this.how.onFrame?.(goesOn);
+    else if (due > 0) this.alarm = window.setTimeout(() => this.wake(), Math.max(0, due * 1000 - now) + 1);
+    this.tell('drawn', undefined);
+    if (this.covered && !this.frame && !this.leads) this.tell('whole', undefined);
+  }
+  private taken(does: Does): void {
+    const hand = this.input ?? new Event('pointerdown');
+    this.capture();
+    if (!this.said.hand || !this.leads) {
+      this.end();
+      this.begins({ hand });
+    }
+    this.tell('hand', { hand, does });
+  }
+  /** Says what the engine has moved since the last frame. */
+  private follows(at: Float64Array, goesOn: boolean): void {
+    const now = [...at.subarray(0, NOW.state)],
+      was = this.told,
+      moved = !was.length || now.some((v, i) => Math.abs(v - was[i]) > (i === NOW.elevation ? 0.05 : 1e-7)),
+      rises = moved && Math.abs(now[NOW.elevation] - was[NOW.elevation]) > 0.05;
+    if (moved) {
+      this.told = now;
+      this.begins(this.said);
+      this.tell('moves', this.said);
+    }
+    // (at rest it may still settle on the land: that is one movement, too)
+    if (!this.moves && !(rises && goesOn)) this.end();
+  }
+  private begins(said: Said): void {
+    if (this.leads) return;
+    this.leads = true;
+    this.said = said;
+    this.tell('starts', said);
+  }
+  private end(): void {
+    if (!this.leads) return;
+    this.leads = false;
+    const said = this.said;
+    if (!this.kept) this.said = {}; // (what comes next by itself is not that movement)
+    this.tell('rests', said);
+  }
+
+  /** - Returns: how to hear no more */
+  hear<E extends keyof Heard>(event: E, fn: (e: Heard[E]) => void): () => void {
+    const ears = this.ears.get(event) ?? new Set();
+    this.ears.set(event, ears.add(fn));
+    return () => void ears.delete(fn);
+  }
+  once<E extends keyof Heard>(event: E, fn: (e: Heard[E]) => void): () => void {
+    const off = this.hear(event, (e) => (off(), fn(e)));
+    return off;
+  }
+  /** Once all in sight is drawn, or it is known that it cannot be. */
+  whenWhole(fn: () => void): void {
+    if (this.isWhole || this.hasFailed) fn();
+    else this.once('whole', fn);
+  }
+  /** What a hand does that the engine does not see: keys, a box drawn round what is wanted (hands.ts). */
+  byHand(hand: Event, does: Does, run: (who: Said) => void): void {
+    run({ hand });
+    this.tell('hand', { hand, does });
+  }
+  private tell<E extends keyof Heard>(event: E, e: Heard[E]): void {
+    for (const fn of [...(this.ears.get(event) ?? [])])
+      try {
+        (fn as (e: Heard[E]) => void)(e);
+      } catch (error) {
+        reportError(error); // (the next one hears of it all the same)
+      }
   }
   private see(): Float64Array {
     const at = (this.at = this.map!.now());
@@ -296,7 +435,10 @@ export class MapEngine {
       this.build();
       this.wake();
     };
-    fetch(address, { signal: stop.signal })
+    // (a file of our own, by its name: the build knows where it lies)
+    const own = address.startsWith('app:') ? ownFile(address.slice(4)) : address;
+    if (!own) return answer(undefined, false);
+    fetch(own, { signal: stop.signal })
       .then(async (r) => {
         if (r.ok && r.status !== 204) answer(new Uint8Array(await r.arrayBuffer()), false);
         else answer(undefined, r.status >= 500 || r.status === 429);
@@ -311,7 +453,7 @@ export class MapEngine {
       if (!job) return;
       w.busy = true;
       w.target = this.map;
-      this.tell(
+      this.ask(
         w.it,
         { job },
         job.files.flatMap((f) => (f ? [f.buffer] : [])),
@@ -329,6 +471,7 @@ export class MapEngine {
   }
 
   update(channel: string, json: string): void {
+    if (this.streams.get(channel) === json) return;
     // Replay on context restoration, including data received during startup.
     this.streams.set(channel, json);
     if (this.map?.update(channel, json)) this.wake();
@@ -342,53 +485,162 @@ export class MapEngine {
     if (style === this.style) return;
     this.style = style;
     this.stamp++;
-    for (const w of this.workers) this.tell(w.it, { style, stamp: this.stamp });
+    for (const w of this.workers) this.ask(w.it, { style, stamp: this.stamp });
     this.map?.style(style);
     this.wake();
   }
 
-  /**
-   * Goes there (`HOW`), and ends what it did before. NaN: as it is; as a pitch: as it was chosen to lie at that zoom.
-   * Before the program is there it begins there: then all of it has to be numbers.
-   * @param aside the place is seen so many px from the middle
-   * @returns seconds it takes
-   */
-  travel(view: View, covered?: Edges, how: number = HOW.atOnce, seconds = 0, aside: [number, number] = [0, 0]): number {
+  /** @param ms 0: at once. */
+  go(to: To, ms = 0, who?: Said | string): void {
+    this.travel(to, ms ? HOW.glides : HOW.atOnce, ms, who);
+  }
+  /** @param most ms; without it as long as suits the way. */
+  fly(to: To, most?: number, who?: Said | string): void {
+    this.travel(to, most === undefined ? HOW.suits : most ? HOW.flies : HOW.atOnce, most ?? 0, who);
+  }
+  private travel(to: To, how: number, ms: number, who: Said | string = {}): void {
+    const { center = [NaN, NaN], zoom = NaN, bearing = NaN, pitch = this.pitch, aside = [0, 0] } = to,
+      covered = { ...room(this.kept ?? this.edges), ...to.room };
+    this.end();
+    this.kept = undefined;
+    const view: View = [center[0], center[1], zoom, bearing, pitch],
+      takes = this.lead(view, edgesOf(covered), how, ms / 1000, to.center ? aside : [0, 0]);
+    this.said = {};
+    this.begins(typeof who === 'string' ? { who } : who);
+    if (takes) return;
+    // (at once: whoever asked reads where it is now)
+    this.told = this.at ? [...this.at.subarray(0, NOW.state)] : [];
+    this.tell('moves', this.said);
+    this.end();
+  }
+  private lead(view: View, covered: Edges, how: number, seconds: number, aside: readonly [number, number]): number {
     if (!this.map) {
-      this.view = view;
-      this.edges = covered ?? this.edges;
+      this.view = view.map((v, i) => (Number.isNaN(v) ? (i === 4 ? 0 : this.view[i]) : v)) as View;
+      this.edges = covered;
+      if (aside[0] || aside[1]) {
+        const { x, y } = this.spot(this.center);
+        this.view.splice(0, 2, ...this.place({ x: x - aside[0], y: y - aside[1] }));
+      }
       return 0;
     }
-    const edges = covered ? new Float64Array(covered) : NONE,
-      takes = this.map.travel(new Float64Array(view), edges, how, seconds, ...aside);
+    const takes = this.map.travel(new Float64Array(view), new Float64Array(covered), how, seconds, ...aside);
     this.see();
     this.wake();
     return takes;
   }
-  /** Goes along with a place, to be told again as that moves on; none: no more. - `seconds`: until it is there, about */
-  follow(to: { at: [number, number]; zoom?: number; bearing?: number; covered: Edges; seconds: number } | null): void {
-    const { at = [NaN, NaN], zoom = NaN, bearing = NaN, covered = [], seconds = 0 } = to ?? {};
-    this.map?.follow(...(at as [number, number]), zoom, bearing, new Float64Array(covered), seconds);
+  /** What is there is seen so many px further left and up. */
+  pan([x, y]: readonly [number, number], ms = 500, who: Said = {}): void {
+    this.end();
+    this.map?.pan(-x, -y, ms / 1000);
+    this.begins(who);
     this.wake();
   }
-  /** Something else covers the edges, and the picture stays where it is. */
-  recentre(covered: Edges): void {
-    this.map?.recentre(new Float64Array(covered));
+  /** Where it is now it stays. */
+  halt(): void {
+    if (this.leads && this.map) this.go({ pitch: this.pitch });
+  }
+  /**
+   * The camera goes along with a place, to be told again as that moves on.
+   * @param seconds until it is there, about
+   */
+  follow(to: To & { center: LngLat; seconds: number }, who: string): void {
+    const { center, zoom = NaN, bearing = NaN, seconds } = to;
+    if (!this.map) return this.go(to, 0, who);
+    if (!(this.leads && this.said.hand) && this.said.who !== who) {
+      this.end();
+      this.said = { who };
+    }
+    this.kept ??= this.edges;
+    const covered = edgesOf({ ...room(this.kept), ...to.room });
+    this.map.follow(...center, zoom, bearing, new Float64Array(covered), seconds);
     this.wake();
   }
-  /** The view that shows all places between the edges, no nearer than `nearest`. */
-  fit(places: number[], free: Edges, covered: Edges, nearest: number, bearing: number): View | undefined {
-    const [p, f, c] = [places, free, covered].map((n) => new Float64Array(n)),
-      to = this.map?.fit(p, f, c, nearest, bearing);
-    return to && ([...to] as View);
+  /** It goes along no more. The picture stays where it is. */
+  letGo(): void {
+    if (!this.kept) return;
+    this.map?.follow(NaN, NaN, NaN, NaN, NONE, 0);
+    this.cover(room(this.kept));
+    this.kept = undefined;
   }
-  /** The view and what covers it, after the last frame or as it was put since; none while it is not there. */
-  get look(): { view: View; covered: Edges } | undefined {
-    return this.map && { view: this.view, covered: this.edges };
+  /** Something else lies over the edges, and the picture stays where it is. */
+  cover(by: Room): void {
+    if (this.map) this.map.recentre(new Float64Array(edgesOf(by)));
+    else {
+      const { left, top, right, bottom } = by,
+        [w, h] = this.size;
+      this.view.splice(0, 2, ...this.place({ x: (w + left - right) / 2, y: (h + top - bottom) / 2 }));
+      this.edges = edgesOf(by);
+    }
+    if (this.map) this.see();
+    this.wake();
   }
-  /** The camera goes on by itself, or a hand has it. */
+  /**
+   * From where all places are seen.
+   * @param free what they keep from the edges, with what lies over those
+   * @param room what lies over the edges there; without it, as now
+   */
+  fitting(places: readonly LngLat[], how: { free: Partial<Room>; room?: Room; nearest?: number; bearing?: number }): To | undefined {
+    if (!places.length) return undefined;
+    const { nearest = MOST_ZOOM, bearing = 0 } = how,
+      covered = how.room ? edgesOf(how.room) : this.edges,
+      free = edgesOf({ ...NO_ROOM, ...how.free }),
+      flat = places.flatMap(([x, y]) => [x, y]),
+      to = this.map
+        ? this.map.fit(new Float64Array(flat), new Float64Array(free), new Float64Array(covered), nearest, bearing)
+        : flatFit(places, free, covered, this.size, nearest, bearing);
+    return to && { center: [to[0], to[1]], zoom: to[2], bearing: to[3], ...(how.room && { room: how.room }) };
+  }
+
+  get center(): LngLat {
+    return [this.view[0], this.view[1]];
+  }
+  get zoom(): number {
+    return this.view[2];
+  }
+  get bearing(): number {
+    return this.view[3];
+  }
+  get pitch(): number {
+    return this.view[4];
+  }
+  get room(): Room {
+    return room(this.edges);
+  }
+  get width(): number {
+    return this.size[0];
+  }
+  get height(): number {
+    return this.size[1];
+  }
+  /** What is in sight. */
+  get bounds(): [west: number, south: number, east: number, north: number] {
+    if (this.map) return [...this.map.bounds()] as [number, number, number, number];
+    const [w, h] = this.size,
+      at = [0, w].flatMap((x) => [0, h].map((y) => this.place({ x, y }))),
+      [xs, ys] = [0, 1].map((i) => at.map((p) => p[i]));
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  sees([x, y]: LngLat): boolean {
+    const [w, s, e, n] = this.bounds;
+    return x >= w && x <= e && y >= s && y <= n;
+  }
+  /** Where a place is on the screen, on the land; not a number behind the eye. */
+  spot(place: LngLat): Point {
+    if (!this.map) return flatSpot(place, this.view, this.edges, this.size);
+    const [x, y] = this.map.spot(place[0], place[1]) ?? [NaN, NaN];
+    return { x, y };
+  }
+  place(at: Point): LngLat {
+    if (!this.map) return flatPlace(at, this.view, this.edges, this.size);
+    const [x, y] = this.map.place(at.x, at.y) ?? this.center;
+    return [x, y];
+  }
+  /** It is on its way, or a hand has it. */
   get moves(): boolean {
     return !!this.map && ((this.at?.[NOW.flags] ?? 0) & (MOVES | HELD)) !== 0;
+  }
+  get isThere(): boolean {
+    return !!this.map;
   }
   /** It cannot be drawn, for now or on this device. */
   get failed(): boolean {
@@ -413,7 +665,7 @@ export class MapEngine {
   get isWhole(): boolean {
     return this.covered && !this.frame;
   }
-  /** The canvas the ground is on. */
+  /** The map's own canvas, which the ground is on. */
   get ground(): HTMLCanvasElement {
     return this.canvas;
   }

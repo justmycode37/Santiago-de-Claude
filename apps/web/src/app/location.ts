@@ -1,7 +1,7 @@
 // MapLibre geolocation markers, accuracy halo, heading beam, and walk-pace attachment.
 // Pure GPS state & permission recovery live in geo-core.ts so Now/shell don't pull in MapLibre.
-import * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { Mark } from '../map-engine/marks.ts';
+import { LIES, map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { destMarker, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
@@ -86,8 +86,8 @@ const accEl = mk('div', 'user-accuracy'),
   dotEl = mk('div', 'user-dot'),
   beam = mk('div', 'user-beam');
 dotEl.setAttribute('aria-hidden', 'true');
-const accMarker = new maplibregl.Marker({ element: accEl });
-export const userMarker = new maplibregl.Marker({ element: dotEl });
+const accMarker = new Mark(accEl);
+export const userMarker = new Mark(dotEl);
 
 const COURSE_FRESH = 20000,
   DENIED = flagKey('compassDenied');
@@ -119,12 +119,12 @@ export function headingFor(onRide: boolean): { deg: number; spread: number } | n
 }
 
 function screenAngle(deg: number) {
-  const flat = deg - map.getBearing(),
+  const flat = deg - map.bearing,
     at = S.where?.();
-  if (!at || map.getPitch() < 1) return flat;
+  if (!at || map.pitch < 1) return flat;
   const r = (deg * Math.PI) / 180,
-    a = map.project(at),
-    b = map.project(offset(at, 20 * Math.sin(r), 20 * Math.cos(r)));
+    a = map.spot(at),
+    b = map.spot(offset(at, 20 * Math.sin(r), 20 * Math.cos(r)));
   return Math.hypot(b.x - a.x, b.y - a.y) < 1 ? flat : (Math.atan2(b.x - a.x, a.y - b.y) * 180) / Math.PI;
 }
 
@@ -183,7 +183,11 @@ export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
   S.where = at;
   onFix(noteFix);
   dot.append(beam);
-  (['rotate', 'pitch'] as const).forEach((ev) => map.on(ev, redrawBeam));
+  let lay = '';
+  map.hear('moves', () => {
+    const now = [map.bearing, map.pitch].join();
+    if (now !== lay) (lay = now), redrawBeam();
+  });
   if (!window.DeviceOrientationEvent) return;
   onCompass((e, read) => (!e || read) && redrawBeam());
   if (!sensorNeedsAsking('orientation')) return;
@@ -199,12 +203,15 @@ export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
   );
 }
 
+let shownZoom = NaN;
 function updateAccuracy() {
-  const fix = takenFix();
+  const fix = takenFix(),
+    zooms = map.moves && map.zoom !== shownZoom;
+  shownZoom = map.zoom;
   if (!fix) return;
-  const d = Math.min((2 * fix.acc) / metresPerPixel(fix.ll[1], map.getZoom()), 4000);
+  const d = Math.min((2 * fix.acc) / metresPerPixel(fix.ll[1], map.zoom), 4000);
   Object.assign(accEl.style, {
-    transition: map.isZooming() ? 'none' : '',
+    transition: zooms ? 'none' : '',
     width: `${d}px`,
     height: `${d}px`,
     display: d < 40 ? 'none' : '',
@@ -213,21 +220,20 @@ function updateAccuracy() {
 
 registerGeoMapHooks({
   onTaken(ll, alreadyCentered) {
-    accMarker.setLngLat(takenFix()!.ll);
-    userMarker.setLngLat(ownDot() || ll);
-    if (!userMarker._map) accMarker.addTo(map), userMarker.addTo(map);
+    accMarker.show(map, takenFix()!.ll);
+    userMarker.show(map, ownDot() || ll);
     updateAccuracy();
     if (!alreadyCentered && !destMarker.at && !startMarker.at) {
-      map.jumpTo({ center: ll, zoom: 15 });
+      map.go({ center: ll, zoom: 15, pitch: LIES });
       return true;
     }
     return false;
   },
   onProgress: () => scheduleProgress(),
-  offscreen: (ll) => !map.getBounds().contains(ll),
+  offscreen: (ll) => !map.sees(ll),
   onClear() {
-    accMarker.remove?.();
-    userMarker.remove?.();
+    accMarker.remove();
+    userMarker.remove();
     S.anchor = S.course = null;
     clearTimeout(S.staleTimer);
     beam.classList.remove('on');
@@ -235,10 +241,10 @@ registerGeoMapHooks({
 });
 
 export function start() {
-  map.on('zoom', updateAccuracy);
-  map.on('moveend', syncWatch);
-  map.on('movestart', (e) => (e as { originalEvent?: Event }).originalEvent && viewChosen());
-  startHeading(dotEl, () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null));
+  map.hear('moves', () => map.zoom !== shownZoom && updateAccuracy());
+  map.hear('rests', syncWatch);
+  map.hear('starts', ({ hand }) => hand && viewChosen());
+  startHeading(dotEl, () => (userMarker.isOn ? userMarker.at : null));
   startGeoCore();
   WALK_PACE.attach({
     map,

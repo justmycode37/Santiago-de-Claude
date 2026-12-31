@@ -91,27 +91,20 @@ onPlatformsLoaded((file) => {
   transit('pack', base64(file));
   prefetchPlaces();
 });
-export const platformPopup = new maplibregl.Popup({
-  closeButton: false,
-  closeOnClick: false,
-  className: 'pf-pop',
-  maxWidth: 'none',
-  offset: 16,
-});
+export const platformPopup = new Card('pf-pop', 16);
 popupLayer(platformPopup, 'popup');
 const topUiPx = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
 const panDelta = (lo: number, hi: number, min: number, max: number) =>
   lo < min ? lo - min : hi > max ? Math.min(hi - max, lo - min) : 0;
-platformPopup.on('open', () =>
-  requestAnimationFrame(function fit() {
-    if (!platformPopup.isOpen() || document.body.matches('.following, .vehicle-following')) return;
-    if (map.isMoving()) return void map.once('moveend', fit);
-    const r = platformPopup.getElement()?.getBoundingClientRect();
-    if (r)
-      ((dx, dy) => (dx || dy) && map.panBy([dx, dy]))(
-        panDelta(r.left, r.right, mapSpace.side - 40, innerWidth - 8),
-        panDelta(r.top, r.bottom, topUiPx(), innerHeight - 8 - mapSpace.foot),
-      );
+platformPopup.hear('open', () =>
+  requestAnimationFrame(function fit(): void {
+    if (!platformPopup.isOn || document.body.matches('.following, .vehicle-following')) return;
+    if (map.moves) return void map.once('rests', fit);
+    const r = platformPopup.element.getBoundingClientRect();
+    ((dx, dy) => (dx || dy) && map.pan([dx, dy]))(
+      panDelta(r.left, r.right, mapSpace.side - 40, innerWidth - 8),
+      panDelta(r.top, r.bottom, topUiPx(), innerHeight - 8 - mapSpace.foot),
+    );
   }),
 );
 let under: { req: number; show: (stay: boolean) => void } | null = null;
@@ -119,7 +112,7 @@ export const closeBoard = () => (
   ([popup.req, popup.place, under] = [popup.req + 1, null, null]), platformPopup.remove()
 );
 const showUnder = (stay = false) =>
-  ((u) => ((under = null), u && u.req === popup.req && platformPopup.isOpen() && u.show(stay)))(under);
+  ((u) => ((under = null), u && u.req === popup.req && platformPopup.isOn && u.show(stay)))(under);
 LAYERS.onChange(() => under && LAYERS.top() === 'popup' && showUnder());
 const directionsButton = (id: string, st: { name: string; mode: PlatformMode; edges: { ll: LngLat }[] }) =>
   mkBtn(
@@ -157,7 +150,7 @@ export async function openPlatform(f: PlatformTap) {
     drawn = '',
     askedAt = nowMs(),
     handMoved = false,
-    wide = map.getContainer().clientWidth,
+    wide = map.width,
     turnT = 0;
   const head = el(
     'div',
@@ -186,32 +179,32 @@ export async function openPlatform(f: PlatformTap) {
     ),
   );
   const box = el('div', 'pf-box', head, note, list, stale, acts);
-  platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
+  platformPopup.show(map, edge.ll, box);
   showStops({ open: uic, platform: edge.ref });
   const noun = nounOf(st.mode),
     selected = whole ? undefined : { key: platformKey(edge.ref), points: [f.properties.i!] };
   let shown = new Map<string, { li: HTMLElement; sig: string }>();
-  const alive = () => req === popup.req && platformPopup.isOpen(),
-    anchor = () => platformPopup.setLngLat(edge.ll);
+  const alive = () => req === popup.req && platformPopup.isOn,
+    anchor = () => platformPopup.move(edge.ll);
   const resetList = () => ((drawn = ''), list.replaceChildren(), shown.clear()),
     placeCard = (asked = false) => (anchor(), keepOnScreen(asked));
   const keepUnder = (row: HTMLElement) => {
     const cam = {
-      center: map.getCenter(),
-      zoom: map.getZoom(),
-      bearing: map.getBearing(),
-      pitch: map.getPitch(),
-      padding: map.getPadding(),
+      center: map.center,
+      zoom: map.zoom,
+      bearing: map.bearing,
+      pitch: map.pitch,
+      room: map.room,
     };
     suspended();
-    platformPopup.getElement()?.classList.add('pf-under');
+    platformPopup.element.classList.add('pf-under');
     under = {
       req,
       show: (stay) => (
-        platformPopup.getElement()?.classList.remove('pf-under'),
+        platformPopup.element.classList.remove('pf-under'),
         stay && void refresh(),
         !stay &&
-          (map.easeTo({ ...cam, duration: 600 }),
+          (map.go(cam, 600),
           anchor(),
           (row.isConnected ? row : list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true }),
           void refresh())
@@ -242,14 +235,14 @@ export async function openPlatform(f: PlatformTap) {
   };
   const keepOnScreen = (asked: boolean, done?: () => void, again = false) => {
     if (!alive()) return;
-    if (map.isMoving()) return void map.once('moveend', () => keepOnScreen(asked, done, again));
-    const card = platformPopup.getElement()?.getBoundingClientRect();
-    if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) return done?.();
+    if (map.moves) return void map.once('rests', () => keepOnScreen(asked, done, again));
+    const card = platformPopup.element.getBoundingClientRect();
+    if ((!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) return done?.();
     const below = card.bottom + BOTTOM_ROOM + mapSpace.foot - window.innerHeight,
       above = topUiPx() - card.top;
     const want = below > 0 ? below : above > 0 ? above : 0,
       by = want > 0 ? Math.max(0, Math.min(want, below > 0 ? -above : -below)) : 0;
-    if (by > 0) map.panBy([0, below > 0 ? by : -by], { duration: 250 });
+    if (by > 0) map.pan([0, below > 0 ? by : -by], 250);
     if (want - by > 0) {
       const floor = window.innerHeight < 480 || document.documentElement.hasAttribute('data-big-text') ? 64 : 120;
       list.style.maxHeight = `${Math.max(Math.min(floor, list.clientHeight), list.clientHeight - (want - by))}px`;
@@ -348,10 +341,9 @@ export async function openPlatform(f: PlatformTap) {
         ? `No connection · departures as of ${fmtTime(askedAt)}`
         : `Departures as of ${fmtTime(askedAt)}`;
   };
-  const byHand = (e: { originalEvent?: unknown }) => e.originalEvent && (handMoved = true);
   const onTurn = () => {
-    if (!alive()) return void map.off('resize', onTurn);
-    const w = map.getContainer().clientWidth;
+    if (!alive()) return;
+    const w = map.width;
     if (w !== wide)
       (wide = w),
         clearTimeout(turnT),
@@ -410,9 +402,6 @@ export async function openPlatform(f: PlatformTap) {
     if (wait != null) timer = window.setTimeout(() => void refresh(), wait * 1000);
   };
   const onShow = () => (hidden() ? suspended() : void refresh());
-  const onMap = (ev: 'movestart' | 'resize', fn: (e: never) => void) => (
-    map.on(ev as never, fn), () => map.off(ev as never, fn)
-  );
   const onDom = (t: EventTarget, ev: string, fn: () => void) => (
     t.addEventListener(ev, fn), () => t.removeEventListener(ev, fn)
   );
@@ -423,40 +412,38 @@ export async function openPlatform(f: PlatformTap) {
   const offs = [
     () => clearInterval(tick),
     suspended,
-    onMap('movestart', byHand),
-    onMap('resize', onTurn),
+    map.hear('starts', ({ hand }) => hand && (handMoved = true)),
+    map.hear('resized', onTurn),
     onDom(document, 'visibilitychange', onShow),
     onDom(globalThis, 'online', onShow),
   ];
   const stop = () => {
     offs.forEach((fn) => fn());
-    if (req === popup.req || !platformPopup.isOpen()) showStops({ open: '', platform: '' });
+    if (req === popup.req || !platformPopup.isOn) showStops({ open: '', platform: '' });
   };
-  platformPopup.once('close', stop);
+  const unhear = platformPopup.hear('close', () => (unhear(), stop()));
   void refresh();
 }
 async function openStopBoard(id: string, near: string[]) {
   const st = PLATFORMS.get(id);
   if (!st) return;
   viewChosen();
-  const c = map.getContainer(),
-    side = c.clientWidth >= 700 && (document.body.classList.contains('journey-mode') || placeView.side) ? 222 : 0;
-  map.flyTo({
+  const side = map.width >= 700 && (document.body.classList.contains('journey-mode') || placeView.side) ? 222 : 0;
+  map.fly({
     center: edgeCentre(st.edges),
-    zoom: Math.max(map.getZoom(), 17),
+    zoom: Math.max(map.zoom, 17),
     bearing: 0,
-    pitch: 0,
-    offset: [side, -Math.round(c.clientHeight * 0.22)],
-    padding: { top: 0, bottom: 0, left: 0, right: 0 },
-    maxDuration: 2500,
+    pitch: LIES,
+    aside: [side, -Math.round(map.height * 0.22)],
+    room: NO_ROOM,
   });
   const opening = openPlatform({ properties: { id, i: null } }),
     req = popup.req;
   await opening;
   if (req !== popup.req) return;
-  const card = platformPopup.getElement(),
-    head = card?.querySelector('.pf-head'),
-    name = card?.querySelector<HTMLElement>('.pf-name b');
+  const card = platformPopup.element,
+    head = card.querySelector('.pf-head'),
+    name = card.querySelector<HTMLElement>('.pf-name b');
   const others = near
     .filter((o) => o !== id)
     .flatMap((o) => ((ost) => (ost ? [[o, ost] as const] : []))(PLATFORMS.get(o)));
@@ -498,26 +485,31 @@ export const openNearestBoard = (ll: LngLat, reachM = NEAREST_M) =>
 export const openBoardById = (id: string) =>
   openBoardWith(() => ((st) => (st ? { id, ll: edgeCentre(st.edges) } : null))(PLATFORMS.get(id)));
 export type MapTap = { d: number; open: () => void };
-const mapTaps: ((p: maplibregl.Point) => MapTap | null)[] = [];
-export const addMapTap = (fn: (p: maplibregl.Point) => MapTap | null) => (
+const mapTaps: ((p: Point) => MapTap | null)[] = [];
+export const addMapTap = (fn: (p: Point) => MapTap | null) => (
   mapTaps.push(fn), () => ((i) => i >= 0 && mapTaps.splice(i, 1))(mapTaps.indexOf(fn))
 );
 export function start() {
-  map.once('idle', () => void startPlatforms(true));
+  map.whenWhole(() => void startPlatforms(true));
   setTimeout(() => startPlatforms(true), 8000);
   addEventListener('online', () => getPlatformFailures() && void startPlatforms());
-  map.on('click', (e) => {
-    if (WALK_PACE.drawing() || pinTap(e.lngLat.toArray())) return;
-    const hit = transitHit(e.point),
+  map.hear('tap', ({ at, place }) => {
+    if (WALK_PACE.drawing() || pinTap(place)) return;
+    const hit = transitHit(at),
       other = mapTaps
-        .map((fn) => fn(e.point))
+        .map((fn) => fn(at))
         .filter((t): t is MapTap => !!t)
         .sort((a, b) => a.d - b.d)[0];
     if (other && (!hit || other.d < hit.distance)) other.open();
     else if (hit && hit.kind !== 'zoom') transitTaps[hit.kind]?.(hit);
     else {
       if (!under) closeBoard();
-      if (hit) map.easeTo({ zoom: map.getZoom() + 1, around: e.lngLat, duration: 350 });
+      const middle = map.spot(map.center);
+      if (hit)
+        map.go(
+          { center: place, zoom: map.zoom + 1, aside: [at.x - middle.x, at.y - middle.y] },
+          350,
+        );
     }
   });
   transitTaps.stop = ({ id, edge }) =>
@@ -530,6 +522,6 @@ export function start() {
   };
   SLOTS.onChange(
     'platform.views',
-    () => !popup.place && platformPopup.isOpen() && (popup.req++, platformPopup.remove()),
+    () => !popup.place && platformPopup.isOn && (popup.req++, platformPopup.remove()),
   );
 }
