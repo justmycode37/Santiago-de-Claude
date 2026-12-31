@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { DIST, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';
+import { DIST, at, ROOT, SRC, STATIC_DIRS, WEB, build, buildScripts, copyStatic } from './build.mts';
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -47,13 +47,17 @@ export const serve =
       return void res.writeHead(400).end();
     }
     if (!stat?.isFile()) return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
-    res.writeHead(200, {
+    // (a part of a file, as the map's engine asks for)
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '') ?? [],
+      part = to && Number(to) < stat.size ? { start: Number(from), end: Number(to) } : undefined;
+    res.writeHead(part ? 206 : 200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Content-Length': stat.size,
+      'Content-Length': part ? part.end - part.start + 1 : stat.size,
+      ...(part && { 'Content-Range': `bytes ${from}-${to}/${stat.size}` }),
       'Cache-Control': 'no-cache',
     });
     if (req.method === 'HEAD') res.end();
-    else pipeline(fs.createReadStream(file), res, () => {});
+    else pipeline(fs.createReadStream(file, part), res, () => {});
   };
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.argv[2] ?? process.env.PORT ?? 8000),
@@ -81,7 +85,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
     fs.watch(dir, (_e, n) => n && /\.(html|css|js|webmanifest)$/.test(n) && changed(true));
   fs.watch(path.join(ROOT, 'shared/i18n'), () => changed(false));
   for (const dir of [...Object.values(STATIC_DIRS), 'demo'])
-    fs.watch(path.join(dir.startsWith('data/') ? ROOT : WEB, dir), { recursive: true }, () => changed(true));
+    fs.watch(at(dir), { recursive: true }, () => changed(true));
   const label = host === '127.0.0.1' || host === '0.0.0.0' ? 'localhost' : host;
   http
     .createServer(serve(DIST))
