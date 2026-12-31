@@ -21,7 +21,7 @@ import androidx.core.view.WindowCompat
 @Composable
 internal fun BoxScope.MapSystemBars() {
     val barColor = santiagoColors.pageBg
-    // The full-screen terrain and station dialogs have their own window. Their
+    // The full-screen station dialog has its own window. Their
     // system icons otherwise follow Android's theme even when the app overrides it.
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     val dark = santiagoColors.isDark

@@ -64,8 +64,7 @@ class MapEngineHostTest {
     private val readiness = MapReadiness(said::add)
 
     @Test
-    fun theMapIsReadyOnlyWithItsGroundAndItsOverlay() {
-        readiness.overlay(true)
+    fun theMapIsReadyOnceAllOfItIsThere() {
         readiness.engine(MapState.DRAWS)
         assertTrue(said.isEmpty())
         readiness.engine(MapState.WHOLE)
@@ -75,8 +74,7 @@ class MapEngineHostTest {
     }
 
     @Test
-    fun anEngineThatFailsIsSaidThoughTheOverlayIsThere() {
-        readiness.overlay(true)
+    fun anEngineThatFailsIsSaid() {
         readiness.engine(MapState.FAILED)
         readiness.engine(MapState.WHOLE)
         assertEquals(listOf(MapReadiness.Says.NO_MAP, MapReadiness.Says.READY), said)
@@ -84,7 +82,6 @@ class MapEngineHostTest {
 
     @Test
     fun missingFilesAreSaidAfterAWhileButNotOnceTheMapWasReady() {
-        readiness.overlay(true)
         readiness.engine(MapState.HELD_UP)
         readiness.late()
         readiness.late()
@@ -97,7 +94,6 @@ class MapEngineHostTest {
 
     @Test
     fun aLostChipIsNoFailureAsTheEngineBeginsAgain() {
-        readiness.overlay(true)
         readiness.engine(MapState.WHOLE)
         readiness.engine(MapState.LOST)
         readiness.engine(MapState.DRAWS)

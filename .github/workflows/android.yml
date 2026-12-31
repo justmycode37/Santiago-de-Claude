@@ -9,6 +9,9 @@ on:
       - "engine/proto/**"
       - "engine/rust/**"
       - "apps/ios/KanteEngine/include/**"
+      - "apps/ios/Santiago/Resources/Data/Map/**"
+      - "apps/ios/Santiago/Resources/Landmarks/**"
+      - "apps/ios/Santiago/Resources/Stations/**"
       - "package.json"
       - "package-lock.json"
       - "shared/**"
@@ -26,7 +29,6 @@ on:
       - "apps/web/src/sw/names.ts"
       - "apps/web/src/translate.ts"
       - "apps/web/src/util.ts"
-      - "data/bridges/**"
       - "data/events/**"
       - "data/event-images/**"
       - "data/explore/**"
@@ -37,11 +39,12 @@ on:
       - "data/stations3d/**"
       - "data/stop-images/**"
       - "data/stops/platforms.js"
+      - "data/vehicles3d/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
     inputs:
       steps:
-        description: 'Only pictures of the app in an emulator, by these steps (apps/android/tools/pictures.py): "tap Skip demo; wait 20; shot start"'
+        description: 'Only pictures of the app in an emulator, by these steps (apps/android/tools/pictures.py): "open geo:46.949,7.439?z=17; wait 20; tap Close; shot start"'
         default: ""
 
 permissions:
@@ -231,6 +234,8 @@ jobs:
           # shellcheck disable=SC2016 # getprop runs in the emulator.
           timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb install -r apps/android/app/build/outputs/apk/debug/*.apk
+          # (the same layout with fewer pixels: the runner's four cores are the phone and its graphics chip)
+          adb shell wm size 720x1600 && adb shell wm density 280
           python3 apps/android/tools/pictures.py shots "$STEPS"
       - uses: actions/upload-artifact@v4
         if: always()

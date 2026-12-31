@@ -10,20 +10,10 @@ import kante.v1.Place
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import org.maplibre.android.camera.CameraPosition
-import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 
 /** As near and as far as the engine lets the camera go (its `LEAST_ZOOM` and `MOST_ZOOM`). */
 internal const val MIN_CAMERA_ZOOM = 6.0
 internal const val MAX_CAMERA_ZOOM = 20.0
-
-internal fun Coord.latLng() = LatLng(lat, lon)
-
-internal fun LatLng.coord() = coord(latitude, longitude)
-
-internal fun LatLngBounds.asBBox(): BBox =
-    BBox.newBuilder().setSouthWest(southWest.coord()).setNorthEast(northEast.coord()).build()
 
 /** A cache margin means street-level boarding points don't flash during a short pan. */
 internal fun BBox.buffered(): BBox {
@@ -256,14 +246,19 @@ internal fun resolveHomeTopInset(
 }
 
 internal class CameraState(private val saved: Bundle) {
-    fun initial(width: Int, height: Int): CameraPosition =
-        CameraPosition.Builder()
-            .target(LatLng(saved.getDouble("lat", 46.9480), saved.getDouble("lon", 7.4474)))
-            .zoom(saved.getDouble("zoom", 13.0))
-            .tilt(saved.getDouble("pitch", 0.0))
-            .bearing(saved.getDouble("bearing", 0.0))
-            .padding(restoredInsets(saved.getDoubleArray("insets"), width, height))
-            .build()
+    /** Where the map begins: as it was left, or over Bern. */
+    val look
+        get() =
+            MapEngineLook(
+                saved.getDouble("lon", 7.4474),
+                saved.getDouble("lat", 46.9480),
+                saved.getDouble("zoom", 13.0),
+                saved.getDouble("bearing", 0.0),
+                saved.getDouble("pitch", 0.0),
+            )
+
+    /** What covered its edges then, for a map of this size. */
+    fun edges(width: Int, height: Int) = restoredInsets(saved.getDoubleArray("insets"), width, height) ?: DoubleArray(4)
 
     /** [insets]: what covers the edges, pixels. */
     fun save(look: MapEngineLook, insets: DoubleArray) {

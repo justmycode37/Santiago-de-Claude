@@ -1,7 +1,7 @@
 # Santiago for Android
 
-The launcher opens a Kotlin and Jetpack Compose journey planner. The map uses MapLibre
-Native with OpenGL ES. The station and terrain viewers render their own geometry.
+The launcher opens a Kotlin and Jetpack Compose journey planner. The map is drawn by the
+[shared Rust engine](../../docs/map-engine.md): the app hands it one surface, the time, fingers and files.
 See the [feature and upgrade guide](../../docs/android-parity.md).
 
 ## Install an update
@@ -59,9 +59,7 @@ The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds i
 - `app/src/main/kotlin/app/omniroute/santiago/` contains the native screens, map,
   location service and journey logic. `MainActivity` receives links and handles
   permissions. `Planner` owns the navigation stack and planning requests.
-- `app/src/main/cpp/` is the small C++ host that lets Kotlin draw inside MapLibre's
-  frame (`rendering/MapLayerBridge.kt`). The tilted map's buildings and stations use it,
-  and so do the live vehicles and the position marker.
+- `app/src/main/cpp/` is the way from Kotlin into the engine's library (`map/MapEngineLibrary.kt`).
 - `protocol/` generates lite Java messages from the existing Kante schema.
 - [tools/assets.mjs](tools/assets.mjs) packages offline data directly from the repository and model cache.
 - Pictures of the app in an emulator, without a phone or Java on your computer:
@@ -69,7 +67,7 @@ The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds i
   (steps: `tools/pictures.py`), then `gh run download <id> -n android-pictures`.
 - `app/src/test/` contains JVM and Robolectric tests. Adding `-PsantiagoScreens`
   to the test command writes Compose captures under `app/build/reports/screens/`.
-  The GL surfaces, camera and platform location providers still need device checks.
+  The map, camera and platform location providers still need device checks.
 - [Performance and battery](../../docs/android-performance.md) explains what may draw when, and how to
   measure a change.
 - After preparing assets, run `node apps/android/tools/test-assets.mjs` from the repository root.

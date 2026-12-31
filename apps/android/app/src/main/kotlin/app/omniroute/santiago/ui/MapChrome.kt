@@ -76,7 +76,7 @@ import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
-import app.omniroute.santiago.map.levels.LevelPickerState
+import app.omniroute.santiago.map.LevelPickerState
 import app.omniroute.santiago.tracking.FollowState
 import kotlin.math.abs
 import kotlin.math.max
@@ -532,7 +532,7 @@ internal fun MapCornerMenu(
                                             enabled = expanded && viewsOpen,
                                         ) {
                                             onExpandedChange(false)
-                                            model.openTerrain()
+                                            model.tiltMap()
                                         }
                                         Stations3dViewAction(
                                             palette,
@@ -680,7 +680,7 @@ internal fun MapCornerMenu(
                                     minHeight = 48.dp,
                                 ) {
                                     onExpandedChange(false)
-                                    model.openTerrain()
+                                    model.tiltMap()
                                 }
                                 ViewPickOption(
                                     tr("Stations in 3D"),
@@ -925,7 +925,7 @@ private fun ViewPickOption(
     }
 }
 
-/** Open measured terrain from either view picker without adding a permanent map control. */
+/** Tilts the map, or lays it flat again, from either view picker without a permanent control on the map. */
 @Composable
 internal fun TerrainViewAction(
     palette: ChromePalette,

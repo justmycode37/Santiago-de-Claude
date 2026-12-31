@@ -105,7 +105,6 @@ class FollowMarkerAndroidTest {
             buildings = false,
             hiking = false,
             stations3d = false,
-            relief = false,
             accuracy = follow?.accuracyM,
             error = "",
             onTap = {},

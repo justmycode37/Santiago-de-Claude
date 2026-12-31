@@ -1611,7 +1611,7 @@ internal fun MapTopicsPopover(
                 )
                 val openTerrain = {
                     onClose()
-                    model.openTerrain()
+                    model.tiltMap()
                 }
                 TopicsHeaderActionButton(
                     description = tr("3D terrain"),

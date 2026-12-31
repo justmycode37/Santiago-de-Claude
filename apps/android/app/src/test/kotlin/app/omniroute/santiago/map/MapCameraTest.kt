@@ -169,7 +169,6 @@ class MapCameraTest {
             buildings = true,
             hiking = hiking,
             stations3d = true,
-            relief = true,
             accuracy = null,
             error = "",
             onTap = {},

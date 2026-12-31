@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.MapFilesWire.Outcome
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.network.SharedHttp
 import app.omniroute.santiago.system.hasLocation
-import app.omniroute.santiago.terrain.TerrainNet
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -64,15 +63,13 @@ internal class MapFiles(
     @Volatile private var forgotten = 0
     private val loading = HashMap<String, CountDownLatch>()
     private val askedAgain = ConcurrentHashMap.newKeySet<String>()
-    /** When a file could not be loaded, by its name. */
-    private val failures = ConcurrentHashMap<String, Long>()
     /** (much at first: with the first file it is looked whether there is too much) */
     private val written = AtomicLong(Long.MAX_VALUE / 2)
 
     val client: OkHttpClient =
         network
             .newBuilder()
-            // (as many as MapLibre has by itself; those who wait for the same file count too)
+            // (those who wait for the same file count too)
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = 20 })
             .apply { interceptors().add(0, Interceptor(::answer)) }
             .build()
@@ -110,12 +107,7 @@ internal class MapFiles(
             (if (isAgain) null else there(request, kept))?.let {
                 return it
             }
-            var isLoaded = false
-            try {
-                return load(chain, kept, isAgain, since).also { isLoaded = it.isSuccessful || it.code == NOT_MODIFIED }
-            } finally {
-                if (isLoaded || chain.call().isCanceled()) failures.remove(kept.name) else failures[kept.name] = now()
-            }
+            return load(chain, kept, isAgain, since)
         } finally {
             synchronized(loading) { loading.remove(kept.name) }?.countDown()
         }
@@ -132,13 +124,6 @@ internal class MapFiles(
         } catch (_: IOException) {
             null // (it went just now)
         }
-    }
-
-    /** Somebody just tried to load it in vain: who can do without it does not try again. */
-    fun hasJustFailed(address: String): Boolean {
-        val kept = MapFilesWire.file(MapFilesWire.File(address, isLocated())) ?: return false
-        val at = failures[kept.name] ?: return false
-        return now() - at in 0 until FAILED_MS
     }
 
     private fun there(request: Request, kept: MapFilesWire.Kept): Response? {
@@ -321,7 +306,6 @@ internal class MapFiles(
         private const val NEW = "new-"
         private const val GONE = "gone-"
         private const val WAIT_MS = 100L
-        private const val FAILED_MS = 20_000L
         private const val OK = 200
         private const val NO_CONTENT = 204
         private const val NOT_MODIFIED = 304
@@ -337,7 +321,8 @@ internal class MapFiles(
                             MapFiles(
                                     root = File(app.noBackupFilesDir, "map-files"),
                                     isLocated = app::hasLocation,
-                                    others = { TerrainNet.forget(app.cacheDir) },
+                                    // (what the 3D terrain of earlier versions kept)
+                                    others = { File(app.cacheDir, "terrain-tiles").deleteRecursively() },
                                 )
                                 .also { instance = it }
                         }

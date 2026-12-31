@@ -5,7 +5,7 @@ import java.nio.ByteOrder
 import java.util.Base64
 import org.json.JSONObject
 
-/** One packed request per tile or mesh, shared by the map and terrain viewer. */
+/** One packed request per tile or mesh, shared by the map and the station viewer. */
 internal object Scene {
     fun batch(operation: Int, bytes: Int = 0, write: ByteBuffer.() -> Unit): ByteBuffer? {
         val buffer = ByteBuffer.allocate(bytes + 8).order(ByteOrder.LITTLE_ENDIAN)

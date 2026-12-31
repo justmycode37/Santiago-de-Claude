@@ -6,58 +6,7 @@ vehicles stand on the land as bodies, go under it in tunnels, as a journey's rid
 in 3D. Road tunnels have an icon at
 each end, flat or tilted.
 
-## Native Android viewer
-
-Tilt the main Android map to see nearby swissBUILDINGS3D roofs and translucent stations.
-The [MapLibre Android renderer](https://maplibre.org/maplibre-style-spec/terrain/) uses
-flat ground. The app falls back to vector extrusions where detailed geometry is
-unavailable. Measured station footprints clear overlapping roofs so platforms
-remain visible through the glass.
-
-The roofs, the stations and the indoor walk are drawn inside MapLibre's own frame by a
-custom layer (`map/CityLayer.kt` on `rendering/MapLayerBridge.kt`), with that frame's
-camera, so they cannot lag behind the map. The layer sits over the route's lines and
-under the names. Extrusions give way only where surveyed cells stand on every side, and
-only after those cells are drawn. Flat, the layer draws nothing. Without OpenGL ES 3 the
-map keeps the extrusions.
-
-The live vehicles and the position marker are drawn by [the map's engine](map-engine.md#vehicles), flat and
-tilted. `map/MapMarkers.kt` tells it where they are when one of them moved.
-
-For elevation and bridges, open **More → Views → 3D terrain**, or choose **3D terrain**
-under **Maps** on the optional bar. The viewer starts at the current map camera, journey
-or outdoor trail. Back carries the centre, zoom and bearing back to the map. Tap a station
-label to open its departure board.
-
-The viewer drapes swisstopo tiles over Mapterhorn heights at real scale. At zoom 13 and
-closer with buildings enabled, the swissTLM3D base leaves roofs to the meshes. The National
-Map preserves footpaths and place names on trails, at wider scales and with buildings off.
-It is also available from **More**. Satellite uses SWISSIMAGE. Tile services receive the
-viewed tile indices. Routes and the position marker stay on the device.
-
-At a close zoom, the viewer reads the same swissBUILDINGS3D cells as the web renderer
-when **Buildings in 3D** is enabled. On the default relief map the buildings stay standing
-at any tilt, because that map draws none itself. On Map and Satellite they fade out below
-a tilt of 16° and are gone at 3°, where the base map shows them. It decodes the positions and
-triangles locally, groups connected pieces and sets them on the downloaded terrain.
-The viewer prioritizes cells that cover the visible ground and keeps buildings on screen
-while replacements load during a pan. It skips unsupported cells and limits how much it
-uploads each frame. Up to 64 cells can be active at once, subject to memory and triangle
-limits. Slow connections, Android Data Saver and a followed ride reduce the radius and
-cap the selection at 12 cells. Low-memory devices use smaller tile and geometry budgets.
-
-Bridges use the shared `public/bridges` tiles included in the APK. Decks keep the source
-heights where they clear the ground. Ends within 3 m of the ground are treated as landings.
-Piers, arches, trusses and cables are schematic. The viewer keeps parallel decks separate.
-At close zoom it draws live vehicles from [the shared fleet](shared-logic.md#the-vehicles-of-a-map), as the main map does.
-Road and rail vehicles use a matching deck within 8 m and 45° of their heading. Ambiguous
-crossings and partially loaded decks fall back to terrain height. The indoor station
-viewer is a separate screen. [Android parity](android-parity.md#differences-between-apps) lists
-the differences between the native map and the web renderer.
-
-## What is drawn where
-
-Off Android, [the map's engine](map-engine.md) draws all of the tilted map: [its land](map-engine.md#land), [the houses](map-engine.md#houses),
+[The map's engine](map-engine.md) draws all of the tilted map: [its land](map-engine.md#land), [the houses](map-engine.md#houses),
 [stations](map-engine.md#stations), [trees, landmarks and cableways](map-engine.md#trees-landmarks-and-cableways),
 [bridges and what is dug](map-engine.md#bridges-and-what-is-dug-into-the-ground) and [vehicles](map-engine.md#vehicles); on the iPhone
 its world still does ([what is left](map-engine.md#what-is-left)).
@@ -143,8 +92,8 @@ Without them, or where a way fits no track, a train goes as before.
   once they are there, what was laid without them is laid again.
 - **Memory:** ways nobody asked for in 40 batches are forgotten, and there are never more than 1500.
 
-On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted, on the map and in the 3D
-terrain. The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
+On Android the shared rules do all of this ([shared-logic.md](shared-logic.md#trains-on-their-tracks)), at every zoom, flat or tilted.
+The app has the whole `rails.bin` (1.3 MB) with `rail-speeds.bin` and lets go of them 90 s after the last question, or when the system is short of memory.
 
 ## Road tunnel icons ([`tunnels.rs`](../engine/rust/crates/map/src/tunnels.rs))
 

@@ -64,11 +64,11 @@ substantial changes to start-up, map handling or the journey screens.
 2. Install it, open the map and let the app reach idle. Save a profile after each stage
    on the same APK. Start with launch, then move around Bern, open a toilet pin and
    toggle the toilet layer. Open Settings and scroll through it. Search for toilets and open a result. Plan a journey,
-   inspect its directions and open the station viewer. Finally pan the 3D terrain map.
+   inspect its directions and open the station viewer. Finally tilt the map and move it.
    The following PowerShell fragment saves one stage, using the selected test emulator.
 
 ```powershell
-$stage = 'startup' # then 'map', 'settings', 'search', 'journey', 'relief'
+$stage = 'startup' # then 'map', 'settings', 'search', 'journey', 'tilted'
 $package = 'app.omniroute.santiago'
 $apk = 'app/build/outputs/apk/release/app-release.apk'
 adb -e shell cmd package dump-profiles --dump-classes-and-methods $package
@@ -78,7 +78,7 @@ adb -e pull "/data/misc/profman/$package.prof" "build/$stage.prof"
   -p "build/$stage.prof" -o "build/$stage.txt"
 ```
 
-3. Run `node tools/baseline-profile.mjs --write build/startup.txt build/map.txt build/settings.txt build/search.txt build/journey.txt build/relief.txt`.
+3. Run `node tools/baseline-profile.mjs --write build/startup.txt build/map.txt build/settings.txt build/search.txt build/journey.txt build/tilted.txt`.
    The script selects measured classes and methods of Santiago and of the map, network and
    protobuf libraries, merges flags and discards
    unstable generated names. Keep the raw profile dumps in the ignored build directory.

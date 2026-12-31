@@ -1,6 +1,6 @@
 # Android feature parity
 
-The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explore and map data from its own assets. It does not launch a bundled website. See [building Android](../apps/android/tools/BUILD.md).
+The APK uses Kotlin and Compose, and the [shared engine](map-engine.md) for the map. The app reads station, sports, Explore and map data from its own assets. It does not launch a bundled website. See [building Android](../apps/android/tools/BUILD.md).
 
 ## Differences between apps
 
@@ -12,9 +12,9 @@ The APK uses Kotlin, Compose and MapLibre. The app reads station, sports, Explor
 | Next step and "Find another way" on the trip notification | yes | no | Only "Stop guidance" |
 | Widgets for the next trip and saved places | yes | no | Departure boards opened from public stations. Camera and nearby results stay local, so those boards cannot pin a widget that refreshes online. |
 | Trip in the calendar | yes | yes | no |
-| "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | Needs full-resolution heights from a previous 3D terrain view and loaded streets |
+| "Walk uphill" or "Walk downhill" at the start of a walk | yes | yes | The map's engine fetches the heights and streets round the start |
 | A station's level open in a pit on the map, with a picker | yes | yes | Only in the 3D stations add-on (#874) |
-| Hills, trees, landmarks and real vehicle models on the main map | yes | yes | Hillshade, buildings and stations. Raised ground and bridge decks are in 3D terrain. Individual trees, landmarks and fleet models remain open (#783). |
+| Hills, trees, landmarks and real vehicle models on the main map | yes | yes | yes, by the same engine |
 | "Open now" as a button on a list of places | yes | no | Only by typing it |
 | Order and symbols for saved places | yes | no | no |
 | Open a GPX file from another app | yes | no | Only inside Hiking |
@@ -32,8 +32,8 @@ The [shared examples](../shared/example-trips/README.md) compare all three apps 
 | Follow a trip, get-off alert, lock screen notice | Yes, `FollowService` and `FollowAlarm` | See background policy. |
 | Departure reminder (bell) | Yes. The bell follows changes to the first boarding call and survives a later missed transfer. | JourneyAlarm opens the saved journey on a notification tap. |
 | Map, satellite, live vehicles, tilt | **More** opens map controls. Enabling **Experimental alternative settings** replaces it with the **Satellite**, **Maps** and **Settings** bar. Pull up on Maps for layers. | Live vehicle positions are animated between updates. Trains and trams run on their surveyed tracks, as on the other two. |
-| 3D buildings and bridges | The tilted map shows surveyed swissBUILDINGS3D roofs nearby and vector extrusions farther out. The [3D terrain viewer](map-terrain.md#native-android-viewer) also shows the bridge decks and carries live vehicles across them. | The website draws bridges on the main map and can combine parallel carriageways. |
-| 3D terrain | **More → Views → 3D terrain** or **Maps → 3D terrain**. Tap a station name to return to its departures. | The website drapes the main map itself over the terrain. |
+| 3D buildings and bridges | The shared engine draws them on the tilted map. | The website draws bridges on the main map and can combine parallel carriageways. |
+| 3D terrain | The tilted map lies on the land. Two taps tilt it, as do **More → Views → 3D terrain** and **Maps → 3D terrain**. | The same land, by the same engine. |
 | 3D stations, indoor walk, platform view | When floor geometry is available, Rust draws the walk through halls and passages using the same clearance rules as web and iOS. The graph supplies the line when a floor is missing. The 3D stations add-on includes translucent station models on the tilted map, indoor routes, sign matching, first-person walks and coach selection. | Both use measured station data. Coach shapes, windows and fittings are schematic. Sector signs guide boarding because precise door positions are unavailable. |
 | Scan stop signs, AR camera | Yes, with the AR camera add-on. | The gallery can identify a stop but cannot establish your indoor position. |
 | Saved places, saved trips, history | Local preferences | See settings and history below |
@@ -91,8 +91,8 @@ Release APKs require Android 8.0 (API 26) or later on arm64-v8a, armeabi-v7a (32
 | --- | --- |
 | Kante engine, on the server in [`shared/server.json`](../shared/server.json) | Trips, walks, live, departures, search, formation |
 | swisstopo vector tiles | Streets, place names and the main map’s fallback buildings |
-| swisstopo 3D Tiles | Surveyed buildings in close tilted views on the main map and in 3D terrain, when Buildings in 3D is enabled |
-| swisstopo WMTS and Mapterhorn | The 3D terrain screen and the hiking route layer |
+| swisstopo 3D Tiles | Surveyed buildings on the tilted map, when Buildings in 3D is enabled |
+| swisstopo WMTS and Mapterhorn | The signposted trails of the hiking layer; the heights of the tilted map |
 | swisstopo `api3.geo.admin.ch` | Hiking routes, search, profiles and geometry. Optional search for addresses and natural features after an engine failure |
 | transport.opendata.ch | Ticket prices and coach order or crowding where the engine has none |
 | LiftRadar | Lift status in the ski add-on |
@@ -107,7 +107,7 @@ Before release, check the new native routes on a device.
 
 - [ ] Open a ski-day link with the add-on disabled. Accept the offer, check the resort and date, change the draft and return from a transport lookup.
 - [ ] Open Settings from a language link with Back. Try Departures with a station model unavailable.
-- [ ] Load terrain, return to the map and check walking guidance with complete and incomplete street coverage.
+- [ ] Check walking guidance with complete and incomplete street coverage.
 - [ ] Verify the departure bell after a reboot and the notification tap after stopping the app.
 
 ### Earlier emulator checks
@@ -123,7 +123,7 @@ performance, sensor accuracy or alarm delivery in Doze.
 - [x] Check the whole Bern–Zürich line and both endpoints between the planner and credits at 360 × 640 dp with enlarged text. Open journey details and reach the walking steps above the Start bar.
 - [x] Close full-height Bern–Zürich details on the smaller phone. Check that the single search field returns and the route area fills the available map. Repeat after panning and check that closing keeps the manually chosen view.
 - [x] Open the walk from the Bern main underpass to platform 2. Check that the 3D route changes level, the platform label stays clear of nearby shops and Step-free takes a ramp in first person.
-- [x] Tap Bern in 3D terrain and check that its departure board opens. Check the dark relief map and station and vehicle labels at two zoom levels.
+- [ ] Tap Bern on the tilted map and check that its departure board opens. Check the dark map and station and vehicle labels at two zoom levels.
 - [x] Plan and save Bern to Zürich HB, see delay and platform change, open the coach order and view the train in Bern’s 3D model
 - [x] Open a `geo:` link, plan a walk and compare the instructions with the French notification
 - [x] Scrub the ViaBerna profile and keep its trail visible while routing to the end
@@ -143,6 +143,6 @@ performance, sensor accuracy or alarm delivery in Doze.
 - [x] Change the font scale, enable dark mode and replay the introduction
 - [x] Rotate the Bern–Zürich results with IC 81 selected. Both pins and the whole route are visible below the landscape search fields. Rotate back and check that the 19:00 selection remains.
 - [x] Enable the AR camera after updating, allow access once and check that the on-device vehicle detector processes emulator camera frames. Verify that the saved Lausanne station displays “Treno” in Italian.
-- [ ] Check 3D terrain, 3D stations and the AR camera on a physical device without Vulkan
+- [ ] Check the tilted map, 3D stations and the AR camera on a physical device without Vulkan
 - [x] Change bundled languages. Search for Spanish, check that the app asks for consent to Google Translate and cancel. English stays selected.
 - [ ] Verify live machine translation with an opted-in non-bundled language

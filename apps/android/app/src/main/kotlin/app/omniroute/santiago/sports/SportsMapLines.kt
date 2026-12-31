@@ -1,7 +1,15 @@
 package app.omniroute.santiago.sports
 
-/** A line for the map before it is a MapTrail: `#rrggbb`, dashed or not. */
-internal data class LineSpec(val points: List<LngLat>, val color: String, val dashed: Boolean = false)
+/**
+ * A line for the map before it is a MapTrail: `#rrggbb`, dashed or not, and of a lift whether that is "open" or
+ * "closed".
+ */
+internal data class LineSpec(
+    val points: List<LngLat>,
+    val color: String,
+    val dashed: Boolean = false,
+    val lift: String? = null,
+)
 
 /**
  * The area on the map: its graded runs or trails in their colours, lifts as dark dashed lines (closed ones grey). Bike
@@ -22,7 +30,8 @@ internal fun areaLines(area: Area, dark: Boolean, status: LiftStatus?, roads: Bo
     }
     for ((i, l) in area.lifts.withIndex()) {
         val closed = status?.open?.getOrNull(i) == false
-        out.add(LineSpec(l.line.points(), if (closed) SportsColors.ROUTE_OTHER else SportsColors.lift(dark), true))
+        val color = if (closed) SportsColors.ROUTE_OTHER else SportsColors.lift(dark)
+        out.add(LineSpec(l.line.points(), color, true, if (closed) "closed" else "open"))
     }
     return out
 }
