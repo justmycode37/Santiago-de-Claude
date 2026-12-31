@@ -4,6 +4,7 @@ mod cableways;
 mod camera;
 mod cut;
 mod drawn;
+mod dug;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 mod flight;

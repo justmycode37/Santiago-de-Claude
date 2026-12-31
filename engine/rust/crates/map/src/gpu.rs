@@ -36,7 +36,7 @@ pub struct Gpu {
     slanted: wgpu::Sampler,
     /// How the land is drawn, once there is any.
     ground: Option<Program>,
-    triangles: Option<(wgpu::Buffer, u32)>,
+    triangles: Option<[(wgpu::Buffer, u32); 2]>,
     canvas: Option<Canvas>,
     still: Option<Still>,
     /// The samples of a cell's picture while it is drawn.
@@ -137,8 +137,8 @@ pub struct Picture<'a> {
     /// Cells whose pictures are drawn anew first.
     pub anew: Vec<(&'a Cell, Ground<'a>)>,
     pub ground: Ground<'a>,
-    /// The land in sight, in place of `ground`, and whether each cell has holes. (Where they lie: `Stage::light`.)
-    pub land: Vec<(&'a Cell, bool)>,
+    /// The land in sight, in place of `ground`, whether each cell has holes, and whether its mesh is the finer one. (Where they lie: `Stage::light`.)
+    pub land: Vec<(&'a Cell, bool, bool)>,
     /// What lies on the ground, and what stands over all.
     pub below: &'a [Quad],
     pub quads: Vec<&'a [Quad]>,
@@ -631,13 +631,15 @@ impl Gpu {
             }
         }
         if deep && self.triangles.is_none() {
-            let all = Land::triangles();
-            let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("land"),
-                contents: bytemuck::cast_slice(&all),
-                usage: wgpu::BufferUsages::INDEX,
-            });
-            self.triangles = Some((buffer, all.len() as u32));
+            self.triangles = Some([false, true].map(|is_fine| {
+                let all = Land::triangles(is_fine);
+                let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("land"),
+                    contents: bytemuck::cast_slice(&all),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                (buffer, all.len() as u32)
+            }));
             self.ground = Some(self.stage.program(Kind {
                 name: "land",
                 shader: wgpu::include_wgsl!("land.wgsl"),
@@ -687,11 +689,11 @@ impl Gpu {
             let mut pass = start(&mut commands, &canvas.colour, Some(to), depth, picture.colour);
             pass.set_bind_group(0, &self.bound, &[]);
             self.ground(&mut pass, &picture.ground, deep, &mut tile, &mut photo);
-            let laid: Vec<&wgpu::BindGroup> = picture.land.iter().map(|(c, _)| &c.bound).collect();
+            let laid: Vec<&wgpu::BindGroup> = picture.land.iter().map(|(c, ..)| &c.bound).collect();
             if let (true, Some(triangles), Some(program)) = (deep, &self.triangles, &self.ground) {
                 let mut pass = self.stage.pass(&mut pass, &laid, How::Colour);
                 pass.with(program);
-                pass.land(picture.land.iter().map(|(c, holed)| (&c.mesh, *holed)), triangles);
+                pass.land(picture.land.iter().map(|(c, holed, fine)| (&c.mesh, *holed, *fine)), triangles);
             }
             let signs = |pass: &mut wgpu::RenderPass, which: Range<usize>| {
                 if !which.is_empty() {

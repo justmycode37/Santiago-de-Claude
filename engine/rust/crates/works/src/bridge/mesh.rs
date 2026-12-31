@@ -10,7 +10,7 @@ use super::model_ends::ModelEnd;
 use super::mouths::Mouth;
 use super::{margins, painted, thick, Base, Kind};
 use crate::line::Line;
-use crate::{Frame, Land};
+use crate::{packed, Frame, Land};
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
@@ -99,24 +99,11 @@ impl Mesh {
     }
     /// To hand it from one thread to another; and back.
     pub fn pack(&self) -> Vec<u8> {
-        let head = bincode::serialize(self).unwrap_or_default();
-        let mut out = (head.len() as u32).to_le_bytes().to_vec();
-        out.extend_from_slice(&(self.vertices.len() as u32).to_le_bytes());
-        out.extend_from_slice(&head);
-        out.extend_from_slice(bytemuck::cast_slice(&self.vertices));
-        out.extend_from_slice(bytemuck::cast_slice(&self.indices));
-        out
+        packed::pack(self, &self.vertices, &self.indices)
     }
     pub fn unpack(file: &[u8]) -> Option<Self> {
-        let word = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?) as usize);
-        let (head, rest) = file.get(8..)?.split_at_checked(word(0)?)?;
-        let (vertices, indices) = rest.split_at_checked(word(4)? * size_of::<Vertex>())?;
-        let mut out: Self = bincode::deserialize(head).ok()?;
-        // (copied: bytes from elsewhere need not lie on a whole number)
-        out.vertices = vec![Vertex::default(); word(4)?];
-        bytemuck::cast_slice_mut(&mut out.vertices).copy_from_slice(vertices);
-        out.indices = indices.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
-        Some(out)
+        let (it, vertices, indices) = packed::unpack::<Self, _>(file)?;
+        Some(Self { vertices, indices, ..it })
     }
 }
 

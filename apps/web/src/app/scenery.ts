@@ -30,7 +30,12 @@ export function start() {
     tell();
   });
   if (CHECK_STYLES)
-    for (const [name, part] of Object.entries({ scenery: 'state', trees3d: 'trees', landmarks3d: 'landmarks' }))
+    for (const [name, part] of Object.entries({
+      scenery: 'state',
+      trees3d: 'trees',
+      landmarks3d: 'landmarks',
+      ropes3d: 'cableways',
+    }))
       (window as unknown as Record<string, () => unknown>)[name] = () =>
         JSON.parse(map.hit(`scenery.${part}`, 0, 0) ?? 'null') as unknown;
 }

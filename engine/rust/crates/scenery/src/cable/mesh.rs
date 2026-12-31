@@ -48,6 +48,8 @@ impl Beam {
     pub const TALL: u8 = 64;
     /// Of a drag lift or a ropeway for goods: from nearer still.
     pub const SLIM: u8 = 32;
+    /// There is as much of it as of its ropes, which make room for the line another map has for them.
+    pub const OWN: u8 = 16;
 
     /// The corners all of it lies between.
     pub(super) fn ends(&self) -> [Vec3; 2] {
@@ -72,6 +74,9 @@ impl Piece {
     pub const SLIM: u32 = 1 << 30;
     /// Not a rope but the line a map has for one: what a cableway is from afar.
     pub const MARK: u32 = 1 << 29;
+    /// Another map has a line for it; and the lift is closed.
+    pub const OWN: u32 = 1 << 31;
+    pub const SHUT: u32 = 1 << 28;
 }
 
 /// One support, or what stands at an end: which beams it is made of.
@@ -99,6 +104,8 @@ pub struct Group {
 /// One cableway: all of it lies between two corners, and what of the lists is its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Set {
+    /// `Cable::id`; 0: a hall.
+    pub id: u32,
     pub low: Vec3,
     pub high: Vec3,
     pub masts: Range<usize>,
@@ -219,6 +226,7 @@ impl Mesh {
             (low, high) = (low.min(m.low), high.max(m.high));
         }
         self.sets.push(Set {
+            id: c.id,
             low,
             high,
             masts: masts..self.masts.len(),
@@ -317,7 +325,7 @@ impl Mesh {
         mast.plain = mast.boxes.clone();
         let (low, high) = (mast.low, mast.high);
         let none = self.groups.len()..self.groups.len();
-        let set = Set { low, high, masts: masts..masts + 1, ropes: none.clone(), mark: none, is_slim: false };
+        let set = Set { id: 0, low, high, masts: masts..masts + 1, ropes: none.clone(), mark: none, is_slim: false };
         self.sets.push(set);
     }
 }

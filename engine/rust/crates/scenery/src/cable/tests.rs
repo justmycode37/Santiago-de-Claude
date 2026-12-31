@@ -179,6 +179,15 @@ fn a_cabin_finds_its_rope() {
     assert!(hung(350., 10., DVec2::Y).is_some_and(|h| (h.sea - 700.).abs() < 0.1));
     assert!(hung(350., 60., DVec2::X).is_none() && hung(5000., 0., DVec2::ZERO).is_none());
 
+    // Another map's line of a lift is the one most of it is beside, whatever hangs on that; one that only crosses it is none.
+    let kind = |line: [[f64; 2]; 3]| all.lift(&line.map(|[x, y]| at(x, y))).map(|c| c.kind);
+    assert_eq!(kind([[0., 12.], [300., 12.], [690., 14.]]), Some(Kind::Gondola));
+    assert_eq!(kind([[330., -290.], [340., 0.], [350., 280.]]), Some(Kind::Chair));
+    assert!(
+        kind([[0., 60.], [300., 60.], [690., 60.]]).is_none()
+            && kind([[0., -300.], [300., 0.], [700., 300.]]).is_none()
+    );
+
     // Under it no tree is higher than the air below its floor; beside it, or under what pulls hay, each is as it is.
     let part = kante_works::Rect { low: at(0., 100.), high: at(700., -100.) };
     let lanes = all.lanes(&part);

@@ -7,6 +7,7 @@ use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Bits, Ease, Rule, Value};
 use crate::style::{Corners, Ends};
 use crate::tile::{Spot, EXTENT};
+use crate::ways::Ways;
 use glam::DVec2;
 use rustc_hash::FxHasher;
 use serde::Deserialize;
@@ -77,6 +78,14 @@ struct Told {
     #[serde(default)]
     order: f64,
     tap: Option<Json>,
+    lift: Option<Lift>,
+}
+/// The line is that of a lift: where its ropes stand they take its place from near.
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Lift {
+    Open,
+    Closed,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -100,6 +109,9 @@ struct Shape {
     zooms: [f64; 2],
     order: f64,
     tap: Option<Json>,
+    lift: Option<Lift>,
+    /// The cableway it is, once that is known.
+    rope: Option<u32>,
 }
 
 impl Shape {
@@ -177,7 +189,20 @@ impl Shape {
             looks.extend(t.stroke.map(|c| look(c, line(width.rule(|w| w), dash))));
         }
         let ends = if t.butt { Ends::Butt } else { Ends::Round };
-        Some(Self { kind, parts, low, high, ends, looks, half, zooms, order: t.order, tap: t.tap })
+        Some(Self {
+            kind,
+            parts,
+            low,
+            high,
+            ends,
+            looks,
+            half,
+            zooms,
+            order: t.order,
+            tap: t.tap,
+            lift: t.lift,
+            rope: None,
+        })
     }
 
     fn draw(&self, mesh: &mut Mesh, tile: TileId, numbers: &mut impl FnMut(&Look) -> u16) {
@@ -341,6 +366,8 @@ pub struct Shapes {
     sets: BTreeMap<String, Vec<Shape>>,
     /// Another one with each change.
     pub version: u32,
+    /// For which of these, and how many regions of ways, it was asked which cableways the lifts are.
+    hung: (u32, u32),
 }
 
 impl Shapes {
@@ -363,6 +390,27 @@ impl Shapes {
         }
         self.version += 1;
         true
+    }
+    /// Finds the cableways that are the lifts among them, and tells them of it.
+    pub fn hang(&mut self, ways: &mut Ways) {
+        if self.hung == (self.version, ways.came) {
+            return;
+        }
+        ways.lifts.clear();
+        let mut has_found = false;
+        for s in self.sets.values_mut().flatten() {
+            let (Some(lift), Some(line)) = (s.lift.filter(|_| s.kind == Kind::Line), s.parts.first()) else { continue };
+            if s.rope.is_none() {
+                let Some((rope, is_slim)) = ways.lift(line) else { continue };
+                s.looks.iter_mut().for_each(|l| l.solid = Solid::Lift { is_slim });
+                (s.rope, has_found) = (Some(rope), true);
+            }
+            // (of two on one rope an open one is enough)
+            let is_closed = lift == Lift::Closed;
+            s.rope.map(|rope| ways.lifts.entry(rope).and_modify(|c| *c &= is_closed).or_insert(is_closed));
+        }
+        self.version += u32::from(has_found);
+        self.hung = (self.version, ways.came);
     }
     pub fn is_empty(&self) -> bool {
         self.sets.is_empty()

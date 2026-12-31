@@ -90,7 +90,6 @@ fakeModule('terrain.ts', {
   drawnLand: () => null,
   drawnLandVersion: () => 0,
   overDraped: () => undefined,
-  orderButModels: () => [],
   ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))),
 });
 const ROUTE = { paths: [] as LngLat[][] };
