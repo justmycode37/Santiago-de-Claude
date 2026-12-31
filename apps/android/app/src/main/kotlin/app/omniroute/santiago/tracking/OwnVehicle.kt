@@ -147,7 +147,7 @@ private fun nearOf(v: Vehicle): OwnWire.Near {
         hop,
         tripKey(v.tripId, v.serviceDate),
         isLive(if (v.hasLiveInfo()) v.liveInfo else null, v.live),
-        lengthOf(v.line),
+        VehicleBodies.of(v).length,
     )
 }
 

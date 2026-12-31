@@ -167,7 +167,7 @@ internal class Fleet {
                         it.details === marks &&
                         it.sourceTrip == from?.trip
                 }
-            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks)
+            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v))
             next[id] = motion
             if (old == null || id in unknown) new.put(motion.record(id))
         }
@@ -267,6 +267,7 @@ internal class Fleet {
                 .put("aside", placesInFocus || focus != null)
                 .put("reduced", view.reducedMotion)
                 .put("strong", view.highContrast)
+                .put("art", VehicleBodies.ART)
                 .toString()
         return got.optLong("wait", -1L)
     }
