@@ -11,8 +11,16 @@ import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A GPX track, a ski route or another path in travel order; colors are six-digit CSS hex. */
-data class MapTrail(val points: List<Coord>, val color: String, val dashed: Boolean = false)
+/**
+ * A GPX track, a ski route or another path in travel order; colors are six-digit CSS hex. [lift]: it is one, "open" or
+ * "closed", and from near the engine shows its ropes instead.
+ */
+data class MapTrail(
+    val points: List<Coord>,
+    val color: String,
+    val dashed: Boolean = false,
+    val lift: String? = null,
+)
 
 internal data class SignText(
     val platform: String = "Platform",
@@ -99,7 +107,7 @@ internal fun trailShapes(trails: List<MapTrail>, dark: Boolean): Shapes {
                 .put("width", width)
                 .put("order", order)
         val color = trail.color.takeIf(hexColor::matches) ?: "#097568"
-        if (trail.dashed) shapes.put(stroke(color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true))
+        if (trail.dashed) shapes.put(stroke(color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true).putOpt("lift", trail.lift))
         else shapes.put(stroke(if (dark) "#0b0d10" else "#ffffff", 0.93, 7, 0)).put(stroke(color, 1.0, 4, 1))
     }
     return Shapes(shapes.toString(), bounds)

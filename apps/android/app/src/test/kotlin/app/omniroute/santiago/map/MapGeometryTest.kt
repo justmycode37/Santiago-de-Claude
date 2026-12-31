@@ -138,13 +138,14 @@ class MapGeometryTest {
                 listOf(
                     MapTrail(listOf(start, invalid), "#123456"),
                     MapTrail(listOf(start, start), "#123456"),
-                    MapTrail(listOf(start, finish), "no color", dashed = true),
+                    MapTrail(listOf(start, finish), "no color", dashed = true, lift = "closed"),
                     MapTrail(listOf(start, finish), "#ff0000"),
                 ),
                 dark = false,
             )
         val shapes = JSONArray(trails.json).let { all -> List(all.length(), all::getJSONObject) }
         assertEquals(listOf(true, false, false), shapes.map { it.has("dash") })
+        assertEquals(listOf("closed", "", ""), shapes.map { it.optString("lift") })
         assertEquals("[1,0,0,1]", shapes[2].getJSONArray("stroke").toString())
         assertTrue(shapes[1].getInt("order") < shapes[2].getInt("order"))
         assertEquals(start.lonE7 / 1e7, trails.bounds.west, 1e-7)
