@@ -417,6 +417,8 @@ pub struct Plan {
     pub start_mark: Option<Place>,
     pub end_mark: Option<Place>,
     pub f: f64,
+    /// `f` was measured: its middle is there, also near a stop.
+    pub measured: bool,
     pub len: f64,
     pub way_len: f64,
     pub parts: Vec<f64>,
@@ -439,6 +441,7 @@ impl Default for Plan {
             start_mark: None,
             end_mark: None,
             f: 0.,
+            measured: false,
             len: 0.,
             way_len: 0.,
             parts: vec![],
@@ -618,6 +621,9 @@ impl Plan {
         if self.standing() {
             return if end.is_some() { half } else { 0. };
         }
+        if self.measured {
+            return 0.;
+        }
         let weight = |d: f64, hit: bool| if hit && d < 100. { (1. + (PI * d / 100.).cos()) / 2. } else { 0. };
         half * (weight(self.f * self.way_len, start.is_some()) + weight((1. - self.f) * self.way_len, end.is_some()))
             .min(1.)
@@ -668,11 +674,11 @@ impl Plan {
         c -= self.inset() + back;
         if !self.rail() {
             if behind.is_none() && on.tail.is_none() && !arrived {
-                c = half + ease(c.max(0.) - half, half) + c.min(0.)
+                c = if self.measured { c.max(half) } else { half + ease(c.max(0.) - half, half) + c.min(0.) }
             }
             if next.is_none() && on.lead.is_none() && !self.goes_on {
                 let last = half.max(total - half);
-                c = last - ease(last - c, half)
+                c = if self.measured { c.min(last) } else { last - ease(last - c, half) }
             }
         }
         if self.mode == 1 {
@@ -687,7 +693,12 @@ impl Plan {
                 };
                 track.map(|m| half - m).filter(|&d| d > 0.1).unwrap_or(0.)
             };
-            c = within(c, total, missing(on.before, came, &behind, true), missing(on.after, ahead, &next, false))
+            let (before, after) = (missing(on.before, came, &behind, true), missing(on.after, ahead, &next, false));
+            c = if self.measured && before + after < total {
+                c.clamp(before, total - after)
+            } else {
+                within(c, total, before, after)
+            }
         }
         Some(Placement {
             h,
@@ -701,21 +712,6 @@ impl Plan {
     /// say. A tram's front halts at its mark, a train's end stands before the buffer.
     pub fn middle(&self) -> Option<f64> {
         Some(self.place(0.)?.middle)
-    }
-    /// How far along it has to be for its middle to be drawn at the share `f` of its way.
-    pub fn centred(mut self) -> f64 {
-        let want = self.f;
-        let Some((w, g)) = self.way.as_ref().and_then(|w| Some((w, w.geometry()?))) else { return want };
-        let (total, part) = (g.line.km() * 1000., w.end - w.start);
-        if total <= 1. || part <= 0. {
-            return want;
-        }
-        let at = w.span(want, &g) * total;
-        for _ in 0..5 {
-            let Some(off) = self.middle().map(|m| at - m).filter(|off| off.abs() > 0.05) else { break };
-            self.f = (self.f + off / total * part).clamp(0., 1.)
-        }
-        self.f
     }
     pub fn axis(&self) -> Option<[Place; 3]> {
         let p = self.place(0.)?;

@@ -107,13 +107,14 @@ What is not the same, and why:
 - It begins as soon as the page has fixes faster than a walk, or a journey is open. Without the rules' file, a fix or a vehicle near, all is as without it.
 - A vehicle that an answer has only half of (no stop it comes from or goes to, no number of that) is left out, and the others are told of all the same.
 - With `?own=0` none of it begins (`ownOn` in `app/own-vehicle.ts`, `test_own_off.mts`).
+- For whom the tracks are loaded, and for whom not, is tested on the page's own parts (`test_own_rails.mts`).
 - Vehicles are known where the map asks for them: from zoom 14 on, and at any zoom those of an open journey. While one is followed the others stay on the map.
 - Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, where the timetable is open in the browser.
 - The followed ride goes by the place of its vehicle. What the engine answered is kept beside it (`answered` in `said.ts`): the engine is asked with that, and it holds again once the place makes no times any more.
 - **Where they were counts no more** once the permission is denied or has to be asked for again, abroad, and as a simulated ride begins or ends (`onForgotten` in `app/geo-core.ts`, `test_own_forgotten.mts`). No other fix is waited for.
   The last place and the map kept round it go too. What has come of a ride (been on, missed, got off) has no place in it and stays with the open journey, so that nobody is told to get off a ride they have left. That of a simulated one goes.
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.
-- **The tracks** come once they go in a train, tram or funicular, for the whole country in one file of 1.3 MB with how fast trains may go there (`rails-…/all.bin`, kept by the service worker): the tiles that the map loads for a place somebody looks at would tell the server where they are. With data saver on, or without a network, it goes without.
+- **The tracks** come once they are found to be in a train, tram or funicular (nobody else loads them), for the whole country in one file of 1.3 MB with how fast trains may go there (`rails-…/all.bin`, kept by the service worker): the tiles that the map loads for a place somebody looks at would tell the server where they are. With data saver on, or without a network, it goes without.
   The lines worker lays the hops on them (`app/own-rails.ts`, `app/rail-desk.ts`), and from then on the map loads no tile of them.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - **Steps** are counted near their stop only, in what the browser tells of the phone's motion while the page is open (`src/motion.ts`, on and off in `app/own-ride.ts`). It is never asked for: Safari hands it out only where they

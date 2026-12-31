@@ -161,7 +161,7 @@ function quietly<T>(ask: () => T): T | null {
     return null;
   }
 }
-const ridesOf = (plan: wire.Plan | null): [string, wire.Hop][] => plan?.hops.map((h) => [plan.id, h]) ?? [];
+const ridesOf = (plan: wire.Plan | null): wire.Trip[] => plan?.hops.map((hop) => ({ id: plan.id, hop })) ?? [];
 let trackers = 0;
 export class OwnVehicle {
   status: wire.Reply | null = null;
@@ -173,9 +173,8 @@ export class OwnVehicle {
   /** Which question for tracks is the last one: an answer to one before it counts no more. */
   private readonly turns = { know: 0, plan: 0 };
   private ver = 0;
-  /** Where the tracks lie, once the page has any (app/own-rails.ts). No promise, or null in it: a way is as it was sent. */
-  tracks: (rides: [string, wire.Hop][], linked: boolean, isGoing: boolean) => Promise<wire.Hop[] | null> | null = () =>
-    null;
+  /** Where the tracks lie, once the page has any (app/own-rails.ts); `mine`: the vehicle they are in, once that is known. No promise, or null in it: a way is as it was sent. */
+  tracks: (rides: wire.Trip[], linked: boolean, mine: string | null) => Promise<wire.Hop[] | null> | null = () => null;
   private readonly rules: () => Rules | undefined;
   private readonly clocks: () => { engine: number; device: number };
   constructor(rules: () => Rules | undefined, clocks: () => { engine: number; device: number }) {
@@ -199,8 +198,8 @@ export class OwnVehicle {
       })
     )
       this.fixed = true;
-    // (off with a ride that is told of already: that asks for its tracks)
-    if (!this.ver && this.plan && this.status?.isGoing) this.tracks(ridesOf(this.plan), true, true);
+    // (they are found to be in the ride that is told of already: that asks for its tracks)
+    if (!this.ver && this.plan && this.status?.id === this.plan.id) this.tracks(ridesOf(this.plan), true, this.plan.id);
   }
   /** What the phone feels near their stop: the rules count the steps in it, and know by them who has got off where no fix says so. */
   felt(felt: wire.Felt[]) {
@@ -214,11 +213,7 @@ export class OwnVehicle {
       near = quietly(() => wire.nearby(ask, { tracker: this.tracker, vehicles }));
     if (!near) return;
     const told = near.map((i) => nearOf(whole[i], lengthOf(whole[i]), isLive(whole[i])));
-    this.onTracks(
-      'know',
-      told.map((n) => [n.id, n.hop]),
-      (hops) => this.ask('know', { near: told.map((n, i) => ({ ...n, hop: hops[i] })) }),
-    );
+    this.onTracks('know', told, (hops) => this.ask('know', { near: told.map((n, i) => ({ ...n, hop: hops[i] })) }));
   }
   follow(plan: wire.Plan | null) {
     const said = JSON.stringify(plan);
@@ -240,10 +235,10 @@ export class OwnVehicle {
     if (this.plan) this.tell(this.plan, this.said);
   }
   /** The rules measure along the tracks that the map draws the vehicle on. Those are looked for in the worker; without any they are told at once of the ways as they were sent. */
-  private onTracks(what: 'know' | 'plan', rides: [string, wire.Hop][], tell: (hops: wire.Hop[]) => void) {
+  private onTracks(what: 'know' | 'plan', rides: wire.Trip[], tell: (hops: wire.Hop[]) => void) {
     const turn = ++this.turns[what],
-      sent = rides.map(([, h]) => h),
-      asked = rides.length ? this.tracks(rides, what === 'plan', !!this.status?.isGoing) : null;
+      sent = rides.map(({ hop }) => hop),
+      asked = rides.length ? this.tracks(rides, what === 'plan', this.status?.id ?? null) : null;
     if (!asked) return tell(sent);
     void asked.then((hops) => {
       if (turn === this.turns[what]) tell(hops ?? sent);

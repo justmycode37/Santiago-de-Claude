@@ -4,8 +4,8 @@ import { openRules } from '../rules-door.ts';
 import { rulesNow } from '../rules.ts';
 import type { LaidWay } from '../live.ts';
 import { Mode } from '../kante-api.ts';
-import type { Hop } from '../own-wire.ts';
-import { railFile, railway, PlatformTracks, RailTracks, useRailRules } from '../rail-tracks.ts';
+import { lay, type Hop, type Trip } from '../own-wire.ts';
+import { railFile, railRules, PlatformTracks, RailTracks, useRailRules } from '../rail-tracks.ts';
 import {
   BerthTracker,
   shapeOf,
@@ -58,7 +58,7 @@ export type RailAsk =
   /** All tracks there are, for the vehicle they sit in: the server learns nothing of where that is. No tile is loaded any more. */
   | { type: 'railAll'; dirUrl: string; rules: string }
   /** `rides`: hops with the vehicle of each (`key`); `linked`: they are one ride, one after another. */
-  | { type: 'ownRail'; n: number; rides: [string, Hop][]; linked: boolean };
+  | { type: 'ownRail'; n: number; rides: Trip[]; linked: boolean };
 /** `ver`: which tracks it was laid on, one more each time there are others; 0: none yet. */
 export type RailAnswer =
   | { type: 'railMeta'; index: boolean; platforms: boolean; ver: number }
@@ -174,11 +174,9 @@ export class RailDesk {
     let hops: Hop[] | null = null;
     try {
       if (this.hasAll && net && matched && berths)
-        hops = railway<Hop[] | null>({
-          own: {
-            ...{ id: net.tracks.id, platforms: net.platforms?.id, session: matched.id, berths: berths.session },
-            ...{ rides, linked },
-          },
+        hops = lay(railRules(), {
+          ...{ id: net.tracks.id, platforms: net.platforms?.id, session: matched.id, berths: berths.session },
+          ...{ rides, linked },
         });
     } catch {} // (never logged: the question says where they go)
     this.host.post({ type: 'ownRail', n, hops });

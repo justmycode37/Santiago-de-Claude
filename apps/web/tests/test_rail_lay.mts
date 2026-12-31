@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodePath, ll, Mode, type Coord } from '../src/kante-api.ts';
-import type { Hop } from '../src/own-wire.ts';
-import { OwnRails, type OwnRide } from '../src/app/own-rails.ts';
+import { geometry, type Hop, type Trip } from '../src/own-wire.ts';
+import { OwnRails } from '../src/app/own-rails.ts';
 import { VehicleFleet, type LayoutVehicle, type Placed } from '../src/live.ts';
 import { distM } from '../src/geo.ts';
 import { decodeRailData, decodeRailSpeeds, partitionRailLines, railTile } from '../scripts/rail-tiles.mts';
@@ -12,7 +12,8 @@ import { RailDesk, type RailAnswer, type RailAsk } from '../src/app/rail-desk.ts
 import { RailLay, type RailVehicle } from '../src/app/rail-lay.ts';
 import { ROOT, check, eq, finish, group, testAsync, withRules } from './test-util.mts';
 
-import { loadRules } from '../src/rules.ts';
+import { loadRules, rulesNow } from '../src/rules.ts';
+import { RailTracks } from '../src/rail-tracks.ts';
 
 withRules();
 await loadRules();
@@ -289,16 +290,16 @@ await testAsync('new tracks that change nothing for a train send nothing back', 
 
 group('The vehicle they sit in');
 /** As own.ts tells of one. */
-const ownHop = (v: V, mode: Hop['mode'] = 'rail'): OwnRide => {
+const ownHop = (v: V, mode: Hop['mode'] = 'rail'): Trip => {
   const of = (w: V['way']) => ({
       ...{ path: w?.path ?? null, start: w?.span?.start ?? 0, end: w?.span?.end ?? 1 },
       ...{ motion: null, run: null, survey: null },
     }),
     at = (c: Coord) => [c.latE7 / 1e7, c.lonE7 / 1e7],
     { dep, arr, nextSeq } = v;
-  return [
-    v.id,
-    {
+  return {
+    id: v.id,
+    hop: {
       ...{ from: at(v.from!), to: at(v.to!), dep, arr, seq: nextSeq, mode, name: null, onRequest: false },
       marks: { from: null, to: null, onward: null },
       ...{ way: of(v.way), behind: v.behind ? of(v.behind) : null },
@@ -306,29 +307,33 @@ const ownHop = (v: V, mode: Hop['mode'] = 'rail'): OwnRide => {
         ? { seq: nextSeq + 1, to: at(v.to!), dep: v.onward.dep, arr: v.onward.dep + 60, way: of(v.onward.way) }
         : null,
     },
-  ];
+  };
 };
-const goes = trains.filter((v) => v.way).slice(0, 12);
+const goes = trains.filter((v) => v.way).slice(0, 12),
+  /** The one they are found to be in. */
+  ME = goes[0].id;
 await testAsync('all tracks at once while they go in a train, and no file says where that is', async () => {
   const { s, rails, wait } = setup(goes),
     rides = goes.map((v) => ownHop(v));
   // (flat: the map itself needs none)
   s.on = false;
-  eq(rails.lay(rides, false, false), null, 'they go in none');
-  eq(rails.lay([ownHop(goes[0], 'bus')], false, true), null, 'a bus has no rails');
+  eq(rails.lay(rides, false, null), null, 'they are in none');
+  eq(rails.lay(rides, false, 'car'), null, 'in another vehicle, with trains beside it');
+  eq(rails.lay([ownHop(goes[0], 'bus')], false, ME), null, 'a bus has no rails');
+  eq(rails.lay([ownHop(goes[0], 'bus'), ownHop(goes[1])], false, ME), null, 'nor with a train beside it');
   s.mayLoad = false;
-  eq(rails.lay(rides, false, true), null, 'data are dear, or there is no network');
+  eq(rails.lay(rides, false, ME), null, 'data are dear, or there is no network');
   await wait();
   eq([s.fetched.length, s.asks.length], [0, 0]);
   s.mayLoad = true;
-  for (let i = 0; i < 3; i++) eq(rails.lay(rides, false, true), null, 'as they were sent until the tracks are there');
+  for (let i = 0; i < 3; i++) eq(rails.lay(rides, false, ME), null, 'as they were sent until the tracks are there');
   await wait();
   eq([s.fetched.sort().join(), s.came], ['all.bin,platforms.bin', [1]]);
-  const asked = rails.lay(rides, false, true)!;
+  const asked = rails.lay(rides, false, ME)!;
   await wait();
   const hops = (await asked)!;
   eq(hops.length, rides.length);
-  for (const [i, h] of hops.entries()) eq([h.way.path, h.dep], [rides[i][1].way.path, rides[i][1].dep]);
+  for (const [i, h] of hops.entries()) eq([h.way.path, h.dep], [rides[i].hop.way.path, rides[i].hop.dep]);
   check(
     hops.every((h) => h.way.survey && decodePath(h.way.survey.points, 7).length > 1),
     'each on its tracks',
@@ -337,7 +342,7 @@ await testAsync('all tracks at once while they go in a train, and no file says w
 });
 await testAsync('on the same tracks as the map has it, for which no tile is loaded any more', async () => {
   const { s, page, rails, wait, laid } = setup(goes);
-  rails.lay([ownHop(goes[0])], false, true);
+  rails.lay([ownHop(goes[0])], false, ME);
   await wait();
   page.look();
   await wait();
@@ -346,7 +351,7 @@ await testAsync('on the same tracks as the map has it, for which no tile is load
   const asked = rails.lay(
     goes.map((v) => ownHop(v)),
     false,
-    true,
+    ME,
   )!;
   await wait();
   const off = (await asked)!.map((h, i) => {
@@ -355,6 +360,38 @@ await testAsync('on the same tracks as the map has it, for which no tile is load
     return mine.length === map.length ? Math.max(...mine.map((p, k) => distM(p, map[k]))) : Infinity;
   });
   check(Math.max(...off) < 0.05, `${off.map((m) => m.toFixed(2))} m`);
+});
+await testAsync('it goes on the track that was measured, and no more some metres beside it', async () => {
+  const all = trains.filter((v) => v.way && distM(ll(v.from), ll(v.to)) > 300),
+    { rails, wait } = setup(all),
+    rides = all.map((v) => ownHop(v)),
+    survey = RailTracks.decode(new Uint8Array(data('rails.bin')))!;
+  rails.lay(rides, false, all[0].id);
+  await wait();
+  const asked = rails.lay(rides, false, all[0].id)!;
+  await wait();
+  const laid = (await asked)!;
+  /** How far the places that the rules have the vehicle at are from the next track (m), all along its way. */
+  let tracker = 70_000;
+  const away = (hops: Hop[]) =>
+    hops
+      .flatMap((h) => {
+        const ask = { tracker: ++tracker, mode: h.mode },
+          { end } = geometry(rulesNow()!, { ...ask, hops: [h] })!;
+        return Array.from({ length: 21 }, (_, k) => {
+          const [lat, lon] = geometry(rulesNow()!, { ...ask, metres: (end * k) / 20 })!.point!;
+          return Math.min(60, ...survey.places([lon, lat], 60).map((p) => p.away));
+        });
+      })
+      .sort((a, b) => a - b);
+  const [before, after] = [rides.map((r) => r.hop), laid].map(away),
+    at = (of: number[], share: number) => of[Math.floor(share * (of.length - 1))],
+    say = (of: number[]) => [0.5, 0.9, 1].map((q) => at(of, q).toFixed(2)).join(' / ');
+  console.log(
+    `  ${all.length} trains, median / 90 % / most: ${say(before)} m as sent, ${say(after)} m on their tracks`,
+  );
+  check(at(after, 0.9) < 0.1 && at(after, 0.5) < at(before, 0.5), `${say(before)}, then ${say(after)}`);
+  survey.close();
 });
 await testAsync(
   'tiles that the map has loaded before make room for all, and those under way are too late',
@@ -365,17 +402,17 @@ await testAsync(
     eq(laid(), goes.length);
     s.tiles = [HERE, BESIDE];
     page.look();
-    rails.lay([ownHop(goes[0])], false, true);
+    rails.lay([ownHop(goes[0])], false, ME);
     await wait();
     eq(laid(), goes.length);
-    const asked = rails.lay([ownHop(goes[0])], true, true)!;
+    const asked = rails.lay([ownHop(goes[0])], true, ME)!;
     await wait();
     check((await asked)![0].way.survey, 'they are all there');
   },
 );
 await testAsync('it fails: asked for again with growing gaps, and only when somebody needs it', async () => {
   const { s, rails, wait } = setup(goes),
-    ask = () => rails.lay([ownHop(goes[0])], false, true),
+    ask = () => rails.lay([ownHop(goes[0])], false, ME),
     times = () => s.fetched.filter((f) => f === 'all.bin').length;
   s.broken.add('all.bin');
   ask();
@@ -397,7 +434,7 @@ await testAsync('it fails: asked for again with growing gaps, and only when some
 });
 await testAsync('a worker that says nothing, or is gone, holds nothing up', async () => {
   const { s, rails, wait } = setup(goes),
-    ask = () => rails.lay([ownHop(goes[0])], false, true);
+    ask = () => rails.lay([ownHop(goes[0])], false, ME);
   ask();
   await wait();
   s.hold = true;
