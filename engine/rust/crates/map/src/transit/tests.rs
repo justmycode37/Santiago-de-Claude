@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    art::Art,
     layers::{Frame, Layer},
     letters::Letters,
 };
@@ -35,8 +34,6 @@ fn touched(layer: &mut Transit, camera: &Camera, now: f64, finger: Option<DVec2>
         ratio: 2.,
         letters: &mut Letters::new(),
         scene: &mut scene,
-        art: &Art::default(),
-        files: &mut vec![],
         tiles: &Default::default(),
     });
     assert!(scene.taken.iter().flatten().all(|p| p.is_finite()));

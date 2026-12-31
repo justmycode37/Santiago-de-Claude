@@ -68,7 +68,6 @@ export interface EngineOptions {
 }
 
 declare const __MAP_SCRIPT__: string, __MAP_WASM__: string, __TILES_WORKER__: string;
-declare const __MAP_FILES__: Record<string, string> | undefined;
 const WORKERS = 2;
 /** The sharpest picture a frame is drawn for: more pixels are not seen, and warm the phone. */
 export const SHARPEST = 3;
@@ -79,10 +78,6 @@ const NONE = new Float64Array();
 export const MOST_ZOOM = 20,
   LEAST_ZOOM = 6;
 export const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
-const ownFile = (name: string): string | undefined => {
-  const path = typeof __MAP_FILES__ === 'object' ? __MAP_FILES__[name] : undefined;
-  return path && new URL(path, document.baseURI).href;
-};
 const room = ([left, top, right, bottom]: Edges): Room => ({ left, top, right, bottom }),
   edgesOf = ({ left, top, right, bottom }: Room): Edges => [left, top, right, bottom];
 
@@ -449,13 +444,16 @@ export class MapEngine {
       this.build();
       this.wake();
     };
-    // (a file of our own, by its name: the build knows where it lies)
-    const own = address.startsWith('app:') ? ownFile(address.slice(4)) : address;
-    if (!own) return answer(undefined, false);
-    fetch(own, { signal: stop.signal })
+    // (`app:` is what comes with this site; of `#<from>-<to>` only those bytes)
+    const [, own, from, to] = /^app:([^#]*)(?:#(\d+)-(\d+))?$/.exec(address) ?? [];
+    const headers: HeadersInit = to ? { Range: `bytes=${from}-${Number(to) - 1}` } : {};
+    fetch(own ? new URL(own, document.baseURI) : address, { signal: stop.signal, headers })
       .then(async (r) => {
-        if (r.ok && r.status !== 204) answer(new Uint8Array(await r.arrayBuffer()), false);
-        else answer(undefined, r.status >= 500 || r.status === 429);
+        if (r.ok && r.status !== 204) {
+          const file = new Uint8Array(await r.arrayBuffer());
+          // (a server may send all of it)
+          answer(to && r.status === 200 ? file.slice(Number(from), Number(to)) : file, false);
+        } else answer(undefined, r.status >= 500 || r.status === 429);
       })
       .catch(() => answer(undefined, true));
   }
