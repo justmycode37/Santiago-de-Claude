@@ -68,7 +68,8 @@
             guard let tracking = LiveScenes.tracking, let live = await vehicles(), let t = tracking.trip,
                   let st = t.steps.first(where: { $0.kind == .ride }), let t0 = st.t0, let t1 = st.t1 else { return }
             EngineClock.ahead += t0 + (t1 - t0) * share - tracking.now
-            guard let p = OwnPlan(t.rides[st.ride!], trip: nil, now: tracking.now) else { return }
+            let on = t.rides[st.ride!]
+            guard let p = OwnPlan(on, leg: TripVehicle.leg(of: on, now: tracking.now), trip: nil) else { return }
             let way = OwnWay(mode: p.line.mode)
             way.take(OwnPlan.alone(await TrackWays.app.lay(OwnPlan.linked(p.hops))))
             say("on \(p.id)")

@@ -39,7 +39,15 @@ internal fun TripModel.chainOf(r: RideStep): List<RideStep> {
  */
 internal fun TripModel.ownRide(key: String?, from: Int, off: Int, now: Long): RideStep? {
     if (!OwnSwitch.works) return null
-    val legs = rides.map { OwnWire.Leg(it.t1?.div(1000.0), journey.exitIndex(it.index), it.leg.key, it.index) }
+    val legs = rides.map {
+        OwnWire.Leg(
+            cancelled = it.live?.trip?.cancelled ?: it.leg.cancelled,
+            end = it.t1?.div(1000.0),
+            group = journey.exitIndex(it.index),
+            id = it.leg.key,
+            step = it.index,
+        )
+    }
     val k = OwnWire.select(OwnWire.Select(from, key, legs, now / 1000.0, off)) ?: return null
     return rides[k]
 }

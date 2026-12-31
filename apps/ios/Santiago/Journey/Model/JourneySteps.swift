@@ -326,8 +326,8 @@ nonisolated struct JourneyTimeline: Sendable {
     }
     /// The rides whose vehicle they are in go by its place: that knows better when it is where than what the engine heard last. Its own answers stay beside it
     /// (`RideLive.engine`). `applyLiveTimes` follows.
-    /// - Parameter times: those of the trip `tripID|serviceDate`; none: what is known of it stays as it is
-    /// - Returns: whether there were any
+    /// - Parameter times: those of the trip `tripID|serviceDate`; none: the engine's own hold, again where the place of a vehicle made others before
+    /// - Returns: whether anything is by a place now, or is not any more
     @discardableResult
     mutating func correct(isSeen: Bool, by times: (String) -> [OwnRide.Times]) -> Bool {
         var own: [Kante_V1_Trip] = [], isCorrected = false
@@ -340,10 +340,16 @@ nonisolated struct JourneyTimeline: Sendable {
                     apply(OwnPlan.corrected(told, by: times, isSeen: isSeen), ride: i, leg: n, at: l.at)
                     (rides[i].live[n].engine, rides[i].live[n].fails) = (told, l.fails)
                     sync(i)
+                } else if l.engine != nil {
+                    isCorrected = true
+                    apply(told, ride: i, leg: n, at: l.at)
+                    rides[i].live[n].fails = l.fails
+                    sync(i)
                 }
                 if rides[i].live[n].engine != nil, let trip = rides[i].live[n].trip { own.append(trip) }
             }
         }
+        if own.isEmpty, let said = journey.engineSaid { hear(said) }
         guard !own.isEmpty, let said = Rules.said(journey.asked(), by: own) else { return isCorrected }
         journey.hearOwn(said)
         for (n, r) in journey.rides.enumerated() { rides[n].said = r.said }
