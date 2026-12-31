@@ -4,7 +4,10 @@ import simd
 /// What the flat map shows of the ground, kept as a picture: it lies on the land wherever the ground's own pictures are not there yet, so the world need not
 /// wait for them, and looks at first as the map just did.
 ///
-/// It is taken in the map's own pass, above the ground and under the lines and names (`SightLayer`): the chip can read there what it has drawn so far. As long as
+/// The app takes none now: its flat map is the engine's, in a layer of its own, and nobody can read it in a pass of MapLibre's. So the world waits for its own pictures
+/// (docs/map-3d.md). It is here for the day the engine hands its ground over; until then only the tests build it.
+///
+/// It is taken in the map's own pass, above the ground and under the lines and names: the chip can read there what it has drawn so far. As long as
 /// the flat map is drawn under the world it is taken anew in every frame, and goes along with the camera. Whether all tiles were there in a frame is known only
 /// when it is done: so it is taken into a second picture, and that becomes the one in use when it is whole.
 final class FlatSight {
@@ -40,7 +43,7 @@ final class FlatSight {
             isSilent: true
         )
     }
-    var isPossible: Bool { program != nil || isStoodIn }
+    var isPossible: Bool { program != nil }
 
     /// There is one, of this camera.
     var view: FlatView? { used?.view }
@@ -112,19 +115,6 @@ final class FlatSight {
         (spare, used, isWhole, share) = (used?.picture, taken, whole, 1)
         return true
     }
-
-    #if DEBUG && targetEnvironment(simulator)
-        /// Another map takes it, where the chip cannot (`SightStandIn`).
-        var isStoodIn = false
-        func stand(in p: any MTLTexture, _ camera: MapCamera, isWhole: Bool, ground: Int) {
-            _ = comes(
-                Taken(picture: p, view: FlatView(camera), ground: ground),
-                whole: isWhole
-            )
-        }
-    #else
-        private let isStoodIn = false
-    #endif
 
     /// Its smaller pictures, for what is seen from the side.
     func before(_ commands: any MTLCommandBuffer) {
