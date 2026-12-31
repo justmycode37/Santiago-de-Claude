@@ -16,8 +16,6 @@ import Testing
         private var cum: [Double] = [0]
         /// Metres along it where the pit begins and ends.
         var from = 0.0, to = 0.0
-        /// …and where the station's own track does; what is beyond is only led straight on.
-        var plan: ClosedRange<Double> { cum[1] ... cum[cum.count - 2] }
 
         /// - Parameters:
         ///   - track: the level whose tracks it goes on
@@ -74,62 +72,53 @@ import Testing
         }
     }
 
-    /// Which train, on which level's tracks, as it is seen on which level: over a pit, under one, on the level itself.
-    nonisolated struct Case: Sendable { var station: String, track: Double, shown: Double, isHere: Bool }
-    nonisolated static let cases = [
-        Case(station: "baden", track: 0, shown: -1, isHere: false),
-        Case(station: "hardbruecke", track: 0, shown: -1, isHere: false),
-        Case(station: "zurich", track: 0, shown: -4, isHere: false),
-        Case(station: "zurich", track: -5, shown: -3, isHere: false),
-        Case(station: "zurich", track: -3, shown: -5, isHere: false),
-        Case(station: "zurich", track: -5, shown: -5, isHere: true),
-        Case(station: "zurich", track: -4, shown: -4, isHere: true)
-    ]
-
-    /// However it goes, no coach comes or goes at once: from one frame to the next (half a metre, a train of 110 km/h at 60 a second) only as much less of it is seen as has gone under the rim. All of
-    /// its coaches are handed to the world in each frame, and which level it is on changes only where nothing of it is at the rim.
-    @MainActor @Test(arguments: cases) func noCoachComesOrGoesAtOnce(_ c: Case) async throws {
-        let s = try await LevelWordsTests.scene(c.station), fleet = try #require(VehicleRosterTests.fleet),
-            shown = s.floor(of: c.shown), sight = LevelSight(scene: s, floor: shown),
-            way = try #require(Way(s, track: s.floor(of: c.track), pit: shown))
-        for name in ["rabe511-6", "dpz"] {
-            let make = try #require(fleet.make(name)), long = make.length, n = make.parts.count
-            var last: [Float]?, was: (isHere: Bool, whole: Float)?, most: Float = 0, least: Float = 1
-            // (led straight on beyond its plan, a track may come over another level's: no train goes there)
-            let alien = stride(from: way.from - 30, through: way.to + 30, by: 5).filter { d in
-                !way.plan.contains(d) && s.rails.rail(at: way.at(d), sea: way.sea)
-                    .map { $0.floor != s.floor(of: c.track) } ?? false
-            }
-            let begin = alien.last { $0 < way.plan.lowerBound }.map { $0 + long + 10 } ?? way.from - 30,
-                end = alien.first { $0 > way.plan.upperBound }.map { $0 - 10 } ?? way.to + long + 30
-            for head in stride(from: begin, through: end, by: 0.5) {
-                let train = way.train(make, head: head), isHere = sight.has(train, round: s.frame),
-                    seen = sight.seen(train, round: s.frame, on: isHere ? 1 : 0)
-                #expect(seen.count == n, "\(name), \(head)")
-                let each = seen.map { sight.out([$0], round: s.frame) }, whole = sight.out(train, round: s.frame)
-                if let was, was.isHere != isHere { #expect(min(was.whole, whole) > 0.999, "\(name), \(head)") }
-                if let last { most = max(most, zip(last, each).map { abs($0 - $1) }.max()!) }
-                (last, was, least) = (each, (isHere, whole), min(least, each.min()!))
-            }
-            // (one step of five along a coach goes over 2.5 m: 0.2 of it, a third of that at most in half a metre)
-            #expect(most < 0.08, "\(name): \(most) of a coach at once")
-            #expect(c.isHere ? least == 1 : least == 0, "\(name): \(least)")
+    /// The rules say which level it is on and how it goes over (their own tests look at each metre of its way); here their answer is what the world is given: all coaches of it, in their order.
+    @MainActor @Test func aTrainIsHandedOverAsAWhole() async throws {
+        let s = try await LevelWordsTests.scene("zurich"), fleet = try #require(VehicleRosterTests.fleet),
+            make = try #require(fleet.make("rabe511-6")), pit = s.floor(of: -5)
+        for (track, isHere) in [(-5.0, true), (-3, false)] {
+            let way = try #require(Way(s, track: s.floor(of: track), pit: pit)),
+                train = way.train(make, head: (way.from + way.to) / 2 + make.length / 2),
+                sight = LevelSight(scene: s, floor: pit, eye: (s.frame.place(.zero), s.sea + 5000)),
+                seen = try #require(sight.look(at: train, round: s.frame)), all = seen.coaches(train)
+            #expect(all.count == train.count && all.map(\.flags) == train.map(\.flags) && !seen.isComing)
+            #expect(seen.on == (isHere ? 1 : 0) && all.allSatisfy { $0.cut == (isHere ? 0 : 1) })
+            #expect(zip(all, train).allSatisfy { ($0.rear.x, $0.rear.y) == ($1.rear.x, $1.rear.y) })
+            #expect(isHere ? seen.badge == 1 : seen.badge < 1)
+            // its coaches meet at the same height
+            #expect(zip(all, all.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.1 })
         }
     }
 
     /// The level it is found on goes over in a moment, not at once; who comes new is there as it is.
-    @Test nonisolated func itGoesOverFromLevelToLevel() {
-        var l = LevelStay(), last: Float = 0
-        #expect(!l.go(false, isNew: false, now: 10) && l.on == 0)
+    @MainActor @Test func itGoesOverFromLevelToLevel() async throws {
+        let s = try await LevelWordsTests.scene("zurich"), pit = s.floor(of: -4),
+            make = try #require(VehicleRosterTests.fleet?.make("rabe511-6")),
+            way = try #require(Way(s, track: pit, pit: pit)),
+            train = way.train(make, head: (way.from + way.to) / 2 + make.length / 2),
+            sight = LevelSight(scene: s, floor: pit, eye: (s.frame.place(.zero), s.sea + 5000))
+        func look(_ l: LevelStay, _ now: Double, isNew: Bool = false, isLeaving: Bool = false) -> LevelSight.Seen? {
+            LevelSight.look(
+                [(sight, 1)],
+                isLeaving: isLeaving,
+                at: train.map(LevelSight.Part.init),
+                round: s.frame,
+                on: l.on,
+                since: l.since(now, isNew: isNew)
+            )
+        }
+        var l = LevelStay()
+        l.leave(10)
         for k in 1 ... 60 {
-            let isGoing = l.go(true, isNew: false, now: 10 + Double(k) / 60)
-            #expect(l.on >= last && l.on - last < 0.05 && isGoing == (l.on < 1))
-            last = l.on
+            let now = 10 + Double(k) / 60, seen = try #require(look(l, now))
+            #expect(seen.on >= l.on && seen.on - l.on < 0.05 && seen.isComing == (seen.on < 1))
+            #expect(seen.coaches(train).allSatisfy { $0.cut == 1 - seen.on })
+            l.goes(seen.on, at: now)
         }
         #expect(l.on == 1)
-        var new = LevelStay(), opened = LevelStay()
-        #expect(!new.go(true, isNew: false, now: 5) && new.on == 1)
-        #expect(opened.go(true, isNew: true, now: 5) && opened.on == 0)
+        #expect(look(LevelStay(), 5)?.on == 1 && look(LevelStay(), 5, isNew: true)?.on == 0)
+        let left = try #require(look(l, 11.1, isLeaving: true))
+        #expect(left.isComing && left.on < 1)
     }
 
     /// Whether the file that was missing can be read.
@@ -254,7 +243,7 @@ import Testing
                 traffic.begin(round: here)
                 let train = way.train(makes[0], head: head)
                 let all = p.renderer.context.levelSight.map { l in
-                    l.seen(train, round: s.frame, on: l.has(train, round: s.frame) ? 1 : 0)
+                    l.look(at: train, round: s.frame)?.coaches(train) ?? train
                 } ?? []
                 traffic.add(all.map { c in
                     var c = c

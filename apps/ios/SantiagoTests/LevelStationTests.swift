@@ -54,41 +54,36 @@ struct LevelStationTests {
                     s.frame.metres($1),
                     at
                 ) }), up = s.height(ofLevel: stop.level)
-            // (the survey of a tunnel is a metre or two off)
-            for off in [-1.5, 0, 1.5] { #expect(
-                s.rails.rail(at: s.frame.metres(track), sea: up - 0.9 + off)?.floor == n,
-                "track \(ref), \(off) m"
-            ) }
-            let isSeen = LevelSight(scene: s, floor: n).sees(track, sea: up - 0.9), isSeenOver = LevelSight(
-                scene: s,
-                floor: n
-            ).sees(track, sea: up + 12)
-            #expect(isSeen && !isSeenOver, "track \(ref)")
-            // (and as clear as the level, which all round it is not)
-            let t = SIMD2<Float>(s.frame.metres(track)), car = Traffic.Coach(
-                rear: SIMD3(t, Float(up - 0.9)),
-                width: 3,
-                front: SIMD3(t.x + 1, t.y, Float(up - 0.9)),
-                height: 4
-            )
-            let sight = LevelSight(scene: s, floor: n), own = sight.seen([car], round: s.frame, on: 1)
-            #expect(
-                sight.has([car], round: s.frame) && own.map(\.cut) == [0] && own.allSatisfy { $0.clear == (1, 1) },
-                "track \(ref)"
-            )
-            let far = Traffic.Coach(rear: SIMD3(5000, 5000, 400), width: 3, front: SIMD3(5010, 5000, 400), height: 4)
-            #expect(!sight.has([far], round: s.frame) && sight.out([far], round: s.frame) == 1)
+            let t = s.frame.metres(track), sight = LevelSight(scene: s, floor: n)
+            // (the survey of a tunnel is a metre or two off; and as clear as the level, which all round it is not)
+            for off in [-1.5, 0, 1.5] {
+                let car = Self.car(t, sea: up - 0.9 + off), seen = try #require(s.look(car, floor: n))
+                let own = seen.coaches([car])
+                #expect(seen.on == 1 && seen.badge == 1, "track \(ref), \(off) m")
+                #expect(own.map(\.cut) == [0] && own.allSatisfy { $0.clear == (1, 1) }, "track \(ref), \(off) m")
+            }
+            #expect(s.look(Self.car(t, sea: up + 13), floor: n)?.on == 0, "track \(ref)")
+            let far = try #require(s.look(Self.car(SIMD2(5000, 5000), sea: 400), floor: n))
+            #expect(far.on == 0 && far.badge == 1)
+            #expect(sight.hides([(track, s.sea), (s.frame.place(SIMD2(5000, 5000)), s.sea)]) == [true, false])
             // on the flat map, where nobody knows how high it is: there on its own level, on no other one that is open there
             for other in s.levels.indices {
-                let on = LevelSight(scene: s, floor: other)
-                #expect(
-                    on
-                        .sees(track, isUnder: stop.level < 0) ==
-                        (other == n || !s.mesh.floors[other].field.contains(s.frame.metres(track))),
-                    "track \(ref) on \(s.levels[other].id)"
-                )
+                let on = try #require(LevelSight(scene: s, floor: other)
+                    .look(flat: [(track, track)], isUnder: stop.level < 0))
+                #expect(on.on == (other == n ? 1 : 0), "track \(ref) on \(s.levels[other].id)")
+                if other != n, s.mesh.floors[other].field.at(t) > 1 { #expect(on.badge == 0 && on.parts[0].there == 0) }
             }
         }
+    }
+    /// A metre of a vehicle.
+    nonisolated static func car(_ at: SIMD2<Double>, sea: Double) -> Traffic.Coach {
+        let p = SIMD2<Float>(at)
+        return Traffic.Coach(
+            rear: SIMD3(p, Float(sea)),
+            width: 3,
+            front: SIMD3(p.x + 1, p.y, Float(sea)),
+            height: 4
+        )
     }
 
     /// A tram has a "1" as well, and does not stop where the trains do.
@@ -210,7 +205,7 @@ struct LevelStationTests {
             ]
         }
         let end = try #require(ends.first { e in
-            field.contains(e.at) && s.rails.rail(at: e.at, sea: up)?.floor == n && stride(
+            field.contains(e.at) && s.look(Self.car(e.at, sea: up), floor: n)?.on == 1 && stride(
                 from: 60.0,
                 to: 200,
                 by: 5
@@ -231,8 +226,8 @@ struct LevelStationTests {
             height: 4,
             colour: 0xff20_4060
         ) }
-        let sight = LevelSight(scene: s, floor: n), seen = sight.seen(train, round: s.frame, on: 1)
-        #expect(sight.has(train, round: s.frame) && seen.count == 8 && seen.allSatisfy { $0.cut == 0 })
+        let seen = try #require(s.look(train, floor: n)).coaches(train)
+        #expect(seen.count == 8 && seen.allSatisfy { $0.cut == 0 })
         // (as clear as the level in there, and as pale as its tunnel further on, without a step from one coach to the next)
         #expect(seen[0].clear == (1, 1) && seen[7].clear == (0, 0))
         #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($0.clear.front - $1.clear.rear) < 0.01 })
@@ -241,67 +236,7 @@ struct LevelStationTests {
             "\(seen.map { [$0.rear.z, $0.front.z] })"
         )
         // on another level none of its coaches goes: the shaders end it at the rim
-        let other = LevelSight(scene: s, floor: s.floor(of: 0))
-        #expect(!other.has(train, round: s.frame) && other.seen(train, round: s.frame, on: 0).map(\.cut) == Array(
-            repeating: 1,
-            count: 8
-        ))
-    }
-
-    /// Into the open level, metre by metre: whole from the first to the last, in one piece, and no part of it jumps, however far its tunnel's survey is from the station's tracks.
-    @Test(arguments: [-5.0, 2, 5]) nonisolated func aTrainComesIntoALevelAsAWhole(_ off: Double) async throws {
-        let s = try await LevelWordsTests.scene("zurich"), n = s.floor(of: -4), field = s.mesh.floors[n].field,
-            up = s.height(ofLevel: -4) - 0.9, sight = LevelSight(
-                scene: s,
-                floor: n
-            )
-        let ends = s.plans[n].tracks.flatMap { t -> [(at: SIMD2<Double>, way: SIMD2<Double>)] in
-            let m = t.map(s.frame.metres)
-            guard m.count > 1 else { return [] }
-            return [
-                (m[0], simd_normalize(m[0] - m[1])),
-                (m[m.count - 1], simd_normalize(m[m.count - 1] - m[m.count - 2]))
-            ]
-        }
-        let end = try #require(ends.first { e in
-            field.contains(e.at) && s.rails.rail(at: e.at, sea: up)?.floor == n && stride(
-                from: 60.0,
-                to: 200,
-                by: 5
-            ).allSatisfy { !field.contains(e.at + e.way * $0) }
-        })
-        // eight coaches; `x`: metres the first is before the track's end
-        func train(_ x: Double) -> [Traffic.Coach] {
-            func corner(_ k: Int) -> SIMD3<Float> {
-                let d = x + Double(k) * 25, p = end.at + end.way * d; return SIMD3(
-                    Float(p.x),
-                    Float(p.y),
-                    Float(up + off * min(1, max(0, d / 20)))
-                )
-            }
-            return (0 ..< 8).map { Traffic.Coach(
-                rear: corner($0),
-                width: 3,
-                front: corner($0 + 1),
-                height: 4,
-                colour: 0xff20_4060
-            ) }
-        }
-        var last: [Traffic.Coach]?, most: Float = 0, clearFrom: Double?
-        for x in stride(from: 150.0, through: -60, by: -1) {
-            let isClear = sight.has(train(x), round: s.frame),
-                seen = sight.seen(train(x), round: s.frame, on: isClear ? 1 : 0)
-            #expect(seen.count == 8, "\(seen.count) parts \(x) m before the track")
-            if isClear, clearFrom == nil { clearFrom = x }
-            #expect(clearFrom == nil || isClear, "\(x)")
-            #expect(zip(seen, seen.dropFirst()).allSatisfy { abs($0.front.z - $1.rear.z) < 0.01 })
-            if let last, last.count == seen.count { most = max(
-                most,
-                zip(last, seen).map { abs($0.rear.z - $1.rear.z) }.max()!
-            ) }
-            last = seen
-        }
-        #expect(try #require(clearFrom) > 60 && most < 0.45, "clear from \(clearFrom ?? -1) m on, \(most) m in a metre")
-        #expect(abs(last![0].rear.z - Float(up)) < 1)
+        let other = try #require(s.look(train, floor: s.floor(of: 0)))
+        #expect(other.on == 0 && other.coaches(train).map(\.cut) == Array(repeating: 1, count: 8))
     }
 }

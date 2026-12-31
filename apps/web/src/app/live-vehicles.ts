@@ -114,7 +114,7 @@ let drove: {
     at: number;
     placed: Placed<LiveVehicle>[];
     heights: [number, number][][];
-    away: Map<string, boolean[]>;
+    away: Map<string, Looked>;
   } | null = null,
   zero: LngLat | null = null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
@@ -606,7 +606,8 @@ function paint() {
       tunnel,
       heights: heights ?? undefined,
       z: v3 && !cars && ends ? high(at, 0) : undefined,
-      hidden: terrain?.away.get(k),
+      hidden: terrain?.away.get(k)?.gone,
+      strength: row.strength * (terrain?.away.get(k)?.badge ?? 1),
       platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(P) : undefined,
     };
   });
@@ -643,8 +644,10 @@ function paint() {
       : null;
 }
 /** Where each of them is in this frame of the map, for the layer that draws it (model-layer.ts); what this canvas draws in the same frame goes by the same places. */
-/** While one looks at a level of a station (levels/vehicles.ts) it changes a vehicle's parts, and says which are not there at all. */
-let lookInto: ((parts: Coach[], zero: LngLat) => boolean[] | null) | null = null;
+/** What is seen of a vehicle while one looks at a level of a station: which of its parts are not there at all, how much of its badge is, and whether it is on its way from one level to the other. */
+export type Looked = { gone: boolean[]; badge: number; isComing: boolean };
+/** (levels/vehicles.ts) It changes the vehicle's parts to what is seen of them. */
+let lookInto: ((parts: Coach[], zero: LngLat, key: string, isMarked: boolean) => Looked | null) | null = null;
 export const looksInto = (fn: typeof lookInto) => void (lookInto = fn);
 function drive() {
   drove = null;
@@ -682,7 +685,7 @@ function drive() {
   railChanging = false;
   const halls = hallsInSight(map, transportSource()),
     stood = fleet.coaches(placed, { zero, zoom, scale: pxPerM }, v3 ? heights : null),
-    away = new Map<string, boolean[]>(),
+    away = new Map<string, Looked>(),
     coaches = placed.flatMap((P, i) => {
       const { v, row, make, k } = P,
         lc = lineColor(v.j),
@@ -701,9 +704,10 @@ function drive() {
             : [false],
         ),
       });
-      const gone = lookInto?.(parts, zero!);
-      if (gone) {
-        away.set(k, gone);
+      const looked = lookInto?.(parts, zero!, k, k === focusKey || k === openKey);
+      if (looked) {
+        away.set(k, looked);
+        if (looked.isComing) railChanging = true;
         if (v3) heights[i] = parts.map((c): [number, number] => [c.az, c.bz]);
       }
       return parts;

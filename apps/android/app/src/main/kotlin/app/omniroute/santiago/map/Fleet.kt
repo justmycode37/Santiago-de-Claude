@@ -6,7 +6,6 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.levels.ActiveLevelFilter
-import app.omniroute.santiago.map.levels.VehicleLevelSight
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -335,28 +334,24 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
                 List(cars.length()) { i ->
                     cars.getJSONArray(i).let { view.tunnels.onTunnel(axis(it.getJSONArray(1), it.getJSONArray(0)), 0) }
                 }
-        var inside = false
-        if (view.levels != null) {
-            val points = ArrayList<JSONArray>()
-            if (cars == null) points.add(row.getJSONArray("at"))
-            else {
-                for (i in cars.length() - 1 downTo 0) points.add(cars.getJSONArray(i).getJSONArray(1))
-                points.add(cars.getJSONArray(0).getJSONArray(0))
-            }
-            val coords = DoubleArray(points.size * 2) { points[it / 2].getDouble(it % 2) }
-            when (
-                val sight =
-                    view.levels.classify(motion.vehicle.line.mode, coords, points.size, under.lastOrNull() == true)
-            ) {
-                VehicleLevelSight.Hide -> return false
-                VehicleLevelSight.Outside -> Unit
-                is VehicleLevelSight.Show -> {
-                    inside = true
-                    row.put("z", sight.baseZ.toDouble())
-                }
-            }
+        val level = view.levels
+        val look = level?.let {
+            fun place(p: JSONArray) = coord(p.getDouble(0), p.getDouble(1))
+            val ends =
+                if (cars == null) listOf(place(row.getJSONArray("at")).let { it to it })
+                else
+                    List(cars.length()) { i ->
+                        cars.getJSONArray(i).let { place(it.getJSONArray(0)) to place(it.getJSONArray(1)) }
+                    }
+            level.look(ends, under, marked = row.getString("id") == selected)
         }
-        row.put("tunnel", JSONArray(if (inside) emptyList() else under))
+        if (level != null && look != null) {
+            if (look.badge <= 0.0) return false
+            if (look.standsHere) row.put("z", level.height)
+            if (cars != null) row.put("hidden", JSONArray(look.hidden))
+            row.put("strength", row.optDouble("strength", 1.0) * look.badge)
+        }
+        row.put("tunnel", JSONArray(under.mapIndexed { i, isUnder -> isUnder && look?.clear?.get(i) != true }))
         if (row.getString("id") == selected) {
             val to = row.getJSONArray("to")
             motion.approachAt(coord(to.getDouble(0), to.getDouble(1)))?.let {

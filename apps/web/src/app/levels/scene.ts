@@ -20,11 +20,6 @@ export interface Sign {
   from: number;
   to?: number;
 }
-export interface Rail {
-  line: P[];
-  up: number;
-  floor: number;
-}
 interface Floor {
   id: number;
   z: number;
@@ -58,8 +53,8 @@ interface Head {
   name: string;
   grid: Grid;
   signs: Sign[];
-  rails: Rail[];
-  onward: Rail[];
+  /** What of the vehicles is seen on its levels, as sight.ts hands it back. */
+  sight: string;
   /** How high its street is known to be, metres above the sea. */
   street: number | null;
   /** Where which platform is, and what else stops there, as `boardingLevel` hands it back. */

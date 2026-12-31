@@ -1,7 +1,6 @@
 //! Survey graphs live for the lifetime of their native owner or web tile set.
 //! Every query takes a short-lived Arc so matching and height sampling can run concurrently.
 mod geometry;
-mod levels;
 mod matcher;
 mod placement;
 mod profile;
@@ -57,8 +56,6 @@ enum Request {
         step: f64,
         lines: Vec<Line>,
     },
-    Station(levels::Model),
-    Sight(levels::Sight),
     Profile {
         id: Option<u32>,
         line: Line,
@@ -190,8 +187,6 @@ impl Request {
                         .collect(),
                 )
             }
-            Self::Station(model) => json!(levels::open(model)?),
-            Self::Sight(sight) => json!(levels::classify(sight)?),
             Self::Profile { id, line, step, mode, tunnels, gaps } => {
                 let mut out = profile::Profile::sample(line.checked()?, step)?;
                 if let Some(id) = id {

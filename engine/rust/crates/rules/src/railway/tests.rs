@@ -121,18 +121,6 @@ fn graph_lifetime_profiles_and_hop_batches() {
     assert!(ask(json!({"near":{"id":id,"point":station,"room":10}})).is_null());
 }
 #[test]
-fn floor_matching_respects_height_approaches_and_platform_identity() {
-    let station =
-        ask(json!({"station":{"bounds":[-65,-50,65,50],"offered":[0,-1],"surface":[0],"platforms":[["41",-1]],
-        "tracks":[[0,0,[[-40,0],[40,0]]],[-1,-8,[[-40,0],[40,0]]]],"fallback":[]}}));
-    let sight = |m, d, label: &str, x| ask(json!({"sight":[station,-1,-8,m,d,false,label,[[x,0]]]}));
-    assert_eq!(sight(1, false, "", 60), 0);
-    assert_eq!(sight(1, true, "", 60), 1);
-    assert_eq!(sight(1, false, "41", 60), 1);
-    assert_eq!(sight(3, true, "", 0), 0);
-    assert_eq!(sight(1, true, "", 2000), -1);
-}
-#[test]
 fn buffer_gap_and_railway_crossing() {
     use survey::{Course, Sample};
     let point = |x, y| Sample(7440000 + x, 46950000 + y, 10000);

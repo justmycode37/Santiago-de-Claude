@@ -18,7 +18,7 @@ nonisolated final class Traffic {
         var link: Float
         /// Metres from its rear to its doors on the right side; below 0: none.
         var doors: SIMD4<Float>
-        /// How it is seen where one looks at a level of a station (`LevelSight.seen`): how much that level leaves it out, 1 as all that stands on the land; how clear its rear and its front are, 1 on the
+        /// How it is seen where one looks at a level of a station (`LevelSight.Seen`): how much that level leaves it out, 1 as all that stands on the land; how clear its rear and its front are, 1 on the
         /// level itself: there it does not step back with all that is round that. And how much of its paint there is while its models come (`TrafficPart` sets it).
         private var sight = SIMD4<Float>(1, 0, 0, 1)
         var cut: Float { get { sight.x } set { sight.x = newValue } }
