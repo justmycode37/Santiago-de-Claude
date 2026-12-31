@@ -35,7 +35,7 @@ import {
   timeWait,
   trackNet,
   wait,
-  waitMap,
+  waitTiles,
   withPage,
   withProfile,
 } from './pw.mjs';
@@ -78,7 +78,7 @@ async function cmdStation3d(argv) {
             ext: { 'station-3d': true },
             longTasks: true,
             goto: url,
-            mapWait: { style: true },
+            mapWait: true,
             beforeGoto: async ({ page, cdp }) => {
               page.on('console', (m) =>
                 m.text() === 'TAP 3D' ? log('--- tap 3D') : m.text().startsWith('perf:') && log(m.text()),
@@ -148,8 +148,8 @@ async function cmdStation3d(argv) {
         .waitForFunction(
           (uic) => {
             // (what the map's engine shows of stops)
-            const shown = JSON.parse(window.mapEngine?.hit('transit', -1, -1) ?? '[]');
-            return window.map.areTilesLoaded()
+            const shown = JSON.parse(window.map?.hit('transit', -1, -1) ?? '[]');
+            return map.covered
               ? (shown
                   .filter((h) => h.kind === 'stop' && h.id === uic && h.platform)
                   .sort((a, b) => a.platform.localeCompare(b.platform))[0]?.at ?? null)
@@ -160,8 +160,8 @@ async function cmdStation3d(argv) {
         )
         .then((h) => h.jsonValue());
       const xy = await page.evaluate((pt) => {
-        window.map.jumpTo({ center: pt, zoom: 18 });
-        const b = window.map.getCanvas().getBoundingClientRect();
+        map.go({ center: pt, zoom: 18 });
+        const b = map.face.getBoundingClientRect();
         return [b.left + b.width / 2, b.top + b.height / 2];
       }, ll);
       await page.waitForTimeout(300);
@@ -480,12 +480,9 @@ async function cmdMapLoad(argv) {
             new Promise((done) => {
               let style = 0;
               const tick = () => {
-                const m = window.map,
-                  styled =
-                    m && typeof m.isStyleLoaded === 'function' && m.isStyleLoaded() && m.getStyle().layers.length > 5;
-                if (styled) style ||= performance.now();
-                if (styled && m.areTilesLoaded() && m.loaded())
-                  return done({ style: Math.round(style), drawn: Math.round(performance.now()) });
+                const m = window.map;
+                if (m?.isThere) style ||= performance.now();
+                if (m?.covered) return done({ style: Math.round(style), drawn: Math.round(performance.now()) });
                 setTimeout(tick, 10);
               };
               tick();
@@ -575,14 +572,13 @@ async function cmdPlatforms(argv) {
           await page.waitForTimeout(500);
           const t0 = await page.evaluate(() => {
             window.__lt.length = 0;
-            window.map.jumpTo({ center: [7.4391, 46.9489], zoom: 17.5 });
+            map.go({ center: [7.4391, 46.9489], zoom: 17.5 });
             return performance.now();
           });
           const dots = await page
             .waitForFunction(
               () =>
-                JSON.parse(window.mapEngine?.hit('transit', -1, -1) ?? '[]').filter((h) => h.edge != null).length ||
-                false,
+                JSON.parse(window.map?.hit('transit', -1, -1) ?? '[]').filter((h) => h.edge != null).length || false,
               null,
               { polling: 'raf', timeout: 60000 },
             )
@@ -629,7 +625,7 @@ async function cmdPlaces(argv) {
           routeOrigin: new URL(url).origin,
           doThrottle: has('--throttle'),
           goto: url,
-          mapWait: { tiles: true },
+          mapWait: { whole: true },
           beforeGoto: ({ cdp }) => {
             trackNet(cdp, (u, b) => u.includes('/map-places/') && tiles.push([Date.now() - t0, b]));
             t0 = Date.now();
@@ -693,7 +689,7 @@ async function cmdTilt(argv) {
           net,
           goto: url,
           waitUntil: 'commit',
-          mapWait: { style: true, layers: true, tiles: true, timeout: 60000 },
+          mapWait: { whole: true, timeout: 60000 },
           beforeGoto: ({ ctx }) =>
             ctx.on('requestfinished', async (r) => {
               const p = phase,
@@ -714,10 +710,10 @@ async function cmdTilt(argv) {
           const tiltMs = await timeWait(
             page,
             () => {
-              map.easeTo({ pitch: 45, duration: 250 });
+              map.go({ pitch: 45 }, 250);
               return performance.now();
             },
-            () => !map.isMoving() && map.getTerrain() && map.areTilesLoaded() && map.loaded(),
+            () => !map.moves && map.covered,
             { delay: 260, polling: 10 },
           );
           await page.waitForTimeout(300);
@@ -740,10 +736,9 @@ async function cmdBuildings(argv) {
   const { args, has, opt } = cli(argv),
     url = args[0],
     out = opt('--out', 'buildings-shots'),
-    zoom = Number(opt('--zoom', 16.5));
+    zoom = Number(opt('--zoom', 16.5)),
+    kmh = Number(opt('--kmh', 100));
   const themes = opt('--theme', 'both') === 'both' ? ['light', 'dark'] : [opt('--theme')];
-  const jArg = opt('--journey', '') ?? '',
-    JOURNEY = (/^[^-]/.test(jArg) ? jArg : 'Zürich HB|Lausanne').split('|');
   const PLACES = [
     ['zurich-hb', 8.5403, 47.3779, 20],
     ['stadelhofen', 8.5486, 47.3664, -30],
@@ -758,353 +753,155 @@ async function cmdBuildings(argv) {
     [8.5614, 47.3505],
   ];
   fs.mkdirSync(out, { recursive: true });
-  await runBrowser(
-    { gpuArgs: ['--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] },
-    async (browser) => {
-      const withBldPage = (at, theme, fn) => {
-        const s = {
-          counting: false,
-          seen: new Set(),
-          got: { bytes: 0, cells: 0, empty: 0, draco: 0, tilesets: 0, turn: 0, again: 0 },
-        };
-        return withPage(
-          browser,
-          {
-            sw: 'allow',
-            colorScheme: theme,
-            at,
-            connection: { effectiveType: '4g', saveData: has('--save-data') },
-            goto: url,
-            waitUntil: 'commit',
-            mapWait: { style: true, tiles: true, timeout: 90000, polling: 100 },
-            beforeGoto: ({ ctx }) =>
-              ctx.on('requestfinished', async (r) => {
-                const u = r.url();
-                if (!s.counting || s.seen.has(u) || !/3d\.geo\.admin\.ch|draco-decoder/.test(u)) return;
-                const { res, sz, bytes: b, sw } = await reqInfo(r);
-                if (!res || !sz || sw) return;
-                s.seen.add(u);
-                if (s.counting !== true) return (s.got[s.counting] += b);
-                s.got.bytes += b;
-                if (/draco-decoder/.test(u)) s.got.draco += b;
-                else if (/tileset\.json$/.test(u)) s.got.tilesets += b;
-                else s.got[res.status() === 200 ? 'cells' : 'empty']++;
-              }),
-          },
-          (p) => fn(Object.assign(s, p)),
-        );
-      };
-      const jumpFlat = async (page, at, z, bearing) => {
-        await page.evaluate(
-          ({ at, z, bearing }) =>
-            new Promise((done) => {
-              map.once('idle', done);
-              setTimeout(done, 30000);
-              map.jumpTo({ center: at, zoom: z, bearing, pitch: 0 });
-            }),
-          { at, z, bearing },
-        );
-        await page.waitForTimeout(2500);
-      };
-      const easeSettled = (page, ease, { tiles = false, allowOff = false, tickMs = 50, timeout = 60000 } = {}) =>
-        timeWait(
-          page,
-          ({ ease }) => {
-            map.easeTo(ease.offsetY ? { ...ease, offset: [0, map.getContainer().clientHeight * ease.offsetY] } : ease);
-            return performance.now();
-          },
-          ({ tiles, allowOff }) => {
-            const b = window.buildings3d,
-              off = allowOff && document.querySelector('[data-setting="buildings3d"]')?.checked === false;
-            return !map.isMoving() && !!b && (off || b.cells() > 0) && b.settled() && (!tiles || map.areTilesLoaded());
-          },
-          { arg: { ease, tiles, allowOff }, delay: 450, polling: tickMs, timeout },
-        );
-      const run = (place, theme) =>
-        withBldPage(place.at, theme, async (s) => {
-          const { page, cdp, got, errors } = s;
-          if (has('--journey')) {
-            await page.evaluate(
-              () => !document.body.classList.contains('plan-open') && document.getElementById('tripBtn').click(),
-            );
-            for (const [sel, text, pause] of [
-              ['#qFrom', JOURNEY[0], 800],
-              ['#q', JOURNEY[1], 0],
-            ]) {
-              await page.click(sel);
-              await page.fill(sel, '');
-              await page.keyboard.type(text, { delay: 60 });
-              await page.waitForTimeout(2500);
-              await page.locator('#results li[role=option]:not(.on-map)').first().tap();
-              if (pause) await page.waitForTimeout(pause);
-            }
-            await page.waitForFunction(() => /\d/.test(document.getElementById('jDep')?.textContent || ''), null, {
-              polling: 100,
-              timeout: 45000,
-            });
-            await page.waitForTimeout(1500);
-            await page.locator('ol.journeys li').first().tap();
-            await page.waitForTimeout(2500);
-          }
-          await jumpFlat(page, place.at, zoom, place.bearing);
-          if (has('--off'))
-            await page
-              .locator('[data-setting="buildings3d"]:checked')
-              .click()
-              .catch(() => {});
-          if (!has('--fast')) await throttle(cdp, true);
-          s.counting = true;
-          const tiltMs = await easeSettled(
-            page,
-            { pitch: 60, duration: 400 },
-            { tiles: true, allowOff: true, tickMs: 25, timeout: 90000 },
-          );
-          await page.waitForTimeout(800);
-          s.counting = 'turn';
-          const { gpu, drawn, tilted, frames, tris, crossed, own0, own1, worstCall } = await page.evaluate(
-            () =>
-              new Promise((done) => {
-                const g = map.getCanvas().getContext('webgl2'),
-                  x = g.getExtension('WEBGL_debug_renderer_info'),
-                  B = buildings3d;
-                const tilted = { feet: B.basesMs, route: B.routeMs },
-                  impl = map.getLayer('buildings')?.implementation;
-                const drawn = {
-                  cells: B.cells(),
-                  ready: B.ready(),
-                  empty: B.empty(),
-                  triangles: B.triangles,
-                  gpuKB: Math.round(B.gpuBytes() / 1024),
-                };
-                const gpu = x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : '?';
-                B.basesMs = B.routeMs = 0;
-                window.worstCall = { prerender: 0, render: 0 };
-                if (impl && !impl.timed) {
-                  for (const k of ['prerender', 'render']) {
-                    const f = impl[k];
-                    impl[k] = function (...a) {
-                      const t = performance.now();
-                      try {
-                        return f.apply(this, a);
-                      } finally {
-                        worstCall[k] = Math.max(worstCall[k], performance.now() - t);
-                      }
-                    };
-                  }
-                  impl.timed = true;
-                }
-                const own = () => ({
-                  render: B.renderMs,
-                  mask: B.maskMs,
-                  pick: B.pickMs,
-                  frames: B.frames,
-                  maskFrames: B.maskFrames ?? 0,
-                });
-                const own0 = own(),
-                  times = [],
-                  tris = [],
-                  crossed = [];
-                let last = 0;
-                const step = (t) => {
-                  if (last) {
-                    times.push(t - last);
-                    tris.push(B.triangles);
-                    crossed.push(B.crossed ?? 0);
-                  }
-                  last = t;
-                  if (map.isMoving()) requestAnimationFrame(step);
-                  else
-                    done({
-                      gpu,
-                      drawn,
-                      tilted,
-                      frames: times,
-                      tris,
-                      crossed,
-                      own0,
-                      own1: own(),
-                      worstCall: { ...window.worstCall, feet: B.basesMs, route: B.routeMs },
-                    });
-                };
-                map.easeTo({ bearing: map.getBearing() + 40, duration: 3000, easing: (x) => x });
-                requestAnimationFrame(step);
-              }),
-          );
-          const per = (k) => r0(((own1[k] - own0[k]) / Math.max(1, frames.length)) * 100) / 100;
-          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-          await page
-            .waitForFunction(() => !map.isMoving() && buildings3d.settled() && map.areTilesLoaded(), null, {
-              timeout: 60000,
-              polling: 100,
-            })
-            .catch(() => {});
-          await page.waitForTimeout(1000);
-          const shot = path.join(out, `${place.name}-${theme}.png`);
-          await page.screenshot({ path: shot });
-          const { idle, datasets } = await page.evaluate(
-            () =>
-              new Promise((done) => {
-                const t0 = performance.now(),
-                  datasets = buildings3d.datasets?.();
-                map.once('idle', () => {
-                  const ms = Math.round(performance.now() - t0);
-                  let renders = 0;
-                  const count = () => renders++;
-                  map.on('render', count);
-                  setTimeout(() => {
-                    map.off('render', count);
-                    done({ idle: { ms, rendersAfter: renders }, datasets });
-                  }, 3000);
-                });
-                setTimeout(() => done({ idle: { ms: -1, rendersAfter: -1 }, datasets }), 5000);
-                map.triggerRepaint();
-              }),
-          );
-          let againKB;
-          if (has('--again')) {
-            s.counting = 'again';
-            s.seen.clear();
-            await page.reload({ waitUntil: 'commit' });
-            await waitMap(page, { style: true, timeout: 90000, polling: 100 });
-            await jumpFlat(page, place.at, zoom, place.bearing);
-            await easeSettled(page, { pitch: 60, duration: 400 });
-            againKB = kb(got.again);
-          }
-          const worstEntries = ['prerender', 'render', 'feet', 'route'].map((k) => [k, r1(worstCall[k])]);
-          return {
-            place: place.name,
-            theme,
-            tiltMs,
-            KB: kb(got.bytes),
-            cellKB: kb(got.bytes - got.draco - got.tilesets),
-            dracoKB: kb(got.draco),
-            cellsFetched: got.cells,
-            emptyCells: got.empty,
-            turnKB: kb(got.turn),
-            turnTriangles: {
-              atRest: drawn.triangles,
-              min: tris.length ? Math.min(...tris) : 0,
-              median: med(tris) ?? 0,
-            },
-            againKB,
-            ...drawn,
-            datasets,
-            frames: frames.length,
-            frameMs: { median: r0(med(frames) ?? 0), p90: r0(pct(frames, 0.9) ?? 0), max: r0(Math.max(0, ...frames)) },
-            ownMsPerFrame: Object.fromEntries(['render', 'mask', 'pick'].map((k) => [k, per(k)])),
-            worstCallMs: {
-              ...Object.fromEntries(worstEntries),
-              feetTilting: r1(tilted.feet),
-              routeTilting: r1(tilted.route),
-            },
-            mask: {
-              frames: `${own1.maskFrames - own0.maskFrames} of ${own1.frames - own0.frames}`,
-              crossedMedian: med(crossed) ?? 0,
-            },
-            idle,
-            idleOk: idle.ms >= 0 && idle.ms <= 2000 && idle.rendersAfter === 0,
-            shot,
-            gpu,
-            errors,
-          };
-        });
-      const ride = (theme) => {
-        const kmh = Number(opt('--kmh', 100)),
-          view = { zoom: 15.6, pitch: 45 },
-          rad = Math.PI / 180;
-        let total = 0;
-        const legs = RIDE.slice(0, -1).map((u, i) => {
-          const v = RIDE[i + 1],
-            d = distM(u, v),
-            from = total;
-          total += d;
-          return { a: u, b: v, d, from, bearing: Math.atan2((v[0] - u[0]) * Math.cos(u[1] * rad), v[1] - u[1]) / rad };
-        });
-        return withBldPage(RIDE[0], theme, async (s) => {
-          const { page, cdp, got } = s;
-          await jumpFlat(page, RIDE[0], view.zoom, legs[0].bearing);
-          if (!has('--fast')) await throttle(cdp, true);
-          await page.evaluate(() => (window.buildings3d.ride = true));
-          await easeSettled(page, { center: RIDE[0], pitch: view.pitch, offsetY: 0.2, duration: 400 }, { tiles: true });
-          s.counting = true;
-          const t0 = Date.now();
-          const r = await page.evaluate(
-            ({ legs, total, kmh, view }) =>
-              new Promise((done) => {
-                const el = map.getContainer(),
-                  oy = el.clientHeight * 0.2,
-                  start = performance.now();
-                let aim = null,
-                  glides = 0,
-                  cells = 0,
-                  drawn = 0,
-                  looks = 0;
-                const timer = setInterval(() => {
-                  const pos = (((performance.now() - start) / 1000) * kmh) / 3.6;
-                  if (pos >= total) {
-                    clearInterval(timer);
-                    return done({
-                      km: total / 1000,
-                      glides,
-                      cells: Math.round(cells / looks),
-                      drawn: Math.round(drawn / looks),
-                    });
-                  }
-                  [looks, cells, drawn] = [looks + 1, cells + buildings3d.cells(), drawn + buildings3d.ready()];
-                  const l = legs.find((x) => pos <= x.from + x.d) ?? legs.at(-1),
-                    f = Math.min(1, (pos - l.from) / l.d);
-                  const center = [l.a[0] + (l.b[0] - l.a[0]) * f, l.a[1] + (l.b[1] - l.a[1]) * f],
-                    bearing = l.bearing;
-                  const gliding = map.isMoving() && aim,
-                    p = map.project(gliding ? aim.center : center);
-                  const q = gliding ? map.project(center) : { x: el.clientWidth / 2, y: el.clientHeight / 2 + oy };
-                  if (
-                    Math.hypot(p.x - q.x, p.y - q.y) <= 4 &&
-                    Math.abs(((bearing - (gliding ? aim.bearing : map.getBearing()) + 540) % 360) - 180) < 5
-                  )
-                    return;
-                  aim = { center, bearing };
-                  glides++;
-                  map.easeTo({
-                    center,
-                    zoom: view.zoom,
-                    pitch: view.pitch,
-                    bearing,
-                    offset: [0, oy],
-                    padding: { top: 0, bottom: 0, left: 0, right: 0 },
-                    duration: 900,
-                    easing: (t) => t * (2 - t),
-                  });
-                }, 250);
-              }),
-            { legs, total, kmh, view },
-          );
-          await page.waitForTimeout(4000);
-          const shot = path.join(out, `ride-${theme}.png`);
-          await page.screenshot({ path: shot });
-          const cellMB = (got.bytes - got.draco - got.tilesets) / 1e6;
-          return {
-            ride: `${r.km.toFixed(2)} km at ${kmh} km/h`,
-            s: r0((Date.now() - t0) / 1000),
-            MBperKm: r0((cellMB / r.km) * 100) / 100,
-            MBperHour: r0((cellMB / r.km) * kmh),
-            cellsFetched: got.cells,
-            emptyCells: got.empty,
-            glides: r.glides,
-            cellsWanted: r.cells,
-            cellsDrawn: r.drawn,
-            shot,
-            errors: s.errors,
-          };
-        });
-      };
-      if (has('--ride')) for (const theme of themes.slice(0, 1)) console.log(JSON.stringify(await ride(theme)));
-      else
-        for (const theme of themes)
-          for (const place of PLACES.filter((p) => !has('--place') || p.name === opt('--place')))
-            console.log(JSON.stringify(await run(place, theme)));
+  // What stands (`scenery.state`), and all of it is there.
+  const stand = () => {
+      const s = JSON.parse(map.hit('scenery.state', 0, 0) ?? '{}');
+      return !map.moves && map.covered && s.cells > 0 && !s.waits;
     },
-  );
+    counts = (page) =>
+      page.evaluate(() =>
+        Object.fromEntries(
+          ['state', 'trees', 'landmarks', 'cableways'].map((part) => [
+            part === 'state' ? 'houses' : part,
+            JSON.parse(map.hit(`scenery.${part}`, 0, 0) ?? 'null'),
+          ]),
+        ),
+      );
+  // Frames until the camera rests again: from one to the next, milliseconds.
+  const frames = (page, go, arg) =>
+    page.evaluate(
+      ([go, arg]) =>
+        new Promise((done) => {
+          const times = [];
+          let last = 0,
+            end = false;
+          const step = (t) => {
+            if (last) times.push(t - last);
+            last = t;
+            if (end) done(times);
+            else requestAnimationFrame(step);
+          };
+          new Function('arg', `return (${go})(arg)`)(arg).then(() => (end = true));
+          requestAnimationFrame(step);
+        }),
+      [String(go), arg],
+    );
+  const of = (t) => ({ n: t.length, median: r1(med(t)), p95: r1(pct(t, 0.95)), max: r0(Math.max(0, ...t)) });
+  await runBrowser({}, async (browser) => {
+    const visit = (at, theme, fn) => {
+      const got = { bytes: 0, files: 0 },
+        seen = new Set();
+      return withPage(
+        browser,
+        {
+          sw: 'allow',
+          colorScheme: theme,
+          at,
+          connection: { effectiveType: '4g', saveData: has('--save-data') },
+          goto: url,
+          waitUntil: 'commit',
+          mapWait: { whole: true, timeout: 90000, polling: 100 },
+          beforeGoto: ({ ctx }) =>
+            ctx.on('requestfinished', async (r) => {
+              if (seen.has(r.url()) || !/3d\.geo\.admin\.ch/.test(r.url())) return;
+              const { res, sz, bytes, sw } = await reqInfo(r);
+              if (!res || !sz || sw) return;
+              seen.add(r.url());
+              got.bytes += bytes;
+              got.files++;
+            }),
+        },
+        (p) => fn({ got, ...p }),
+      );
+    };
+    const tilt = async ({ page, cdp }, to) => {
+      if (!has('--fast')) await throttle(cdp, true);
+      return timeWait(page, (to) => (map.go(to, 400), performance.now()), stand, {
+        arg: to,
+        delay: 450,
+        polling: 25,
+        timeout: 90000,
+      });
+    };
+    const run = (place, theme) =>
+      visit(place.at, theme, async (s) => {
+        const { page, cdp, got, errors } = s;
+        await jump(page, { center: place.at, zoom, bearing: place.bearing, pitch: 0 });
+        await waitTiles(page);
+        const tiltMs = await tilt(s, { pitch: 60 });
+        const turn = await frames(page, async () => {
+          map.go({ bearing: map.bearing + 40 }, 3000);
+          await new Promise((ok) => map.once('rests', ok));
+        });
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await waitTiles(page);
+        const shot = path.join(out, `${place.name}-${theme}.png`);
+        await page.screenshot({ path: shot });
+        // (a map that rests draws nothing; vehicles go on, so near a station it is some)
+        const drawnAtRest = await page.evaluate(
+          () =>
+            new Promise((done) => {
+              let n = 0;
+              const off = map.hear('drawn', () => n++);
+              setTimeout(() => (off(), done(n)), 3000);
+            }),
+        );
+        return {
+          place: place.name,
+          theme,
+          tiltMs,
+          kB: kb(got.bytes),
+          files: got.files,
+          turnMs: of(turn),
+          ...(await counts(page)),
+          drawnAtRest,
+          shot,
+          errors,
+        };
+      });
+    const ride = (theme) =>
+      visit(RIDE[0], theme, async (s) => {
+        const { page, got, errors } = s,
+          legs = RIDE.slice(1).map((to, i) => {
+            const [a, b] = RIDE[i],
+              rad = Math.PI / 180,
+              m = distM(RIDE[i], to);
+            return { to, m, bearing: Math.atan2((to[0] - a) * Math.cos(b * rad), to[1] - b) / rad };
+          }),
+          km = sum(legs.map((l) => l.m)) / 1000;
+        await jump(page, { center: RIDE[0], zoom: 15.6, bearing: legs[0].bearing, pitch: 0 });
+        await waitTiles(page);
+        await tilt(s, { pitch: 45 });
+        const before = got.bytes;
+        const times = await frames(
+          page,
+          async ({ legs, speed }) => {
+            for (const { to, m, bearing } of legs) {
+              map.go({ center: to, bearing }, (m / speed) * 1000);
+              await new Promise((ok) => map.once('rests', ok));
+            }
+          },
+          { legs, speed: kmh / 3.6 },
+        );
+        await waitTiles(page);
+        const shot = path.join(out, `ride-${theme}.png`),
+          MB = (got.bytes - before) / 1e6;
+        await page.screenshot({ path: shot });
+        return {
+          ride: `${km.toFixed(2)} km at ${kmh} km/h`,
+          MBperKm: r0((MB / km) * 100) / 100,
+          frameMs: of(times),
+          ...(await counts(page)),
+          shot,
+          errors,
+        };
+      });
+    if (has('--ride')) for (const theme of themes.slice(0, 1)) console.log(JSON.stringify(await ride(theme)));
+    else
+      for (const theme of themes)
+        for (const place of PLACES.filter((p) => !has('--place') || p.name === opt('--place')))
+          console.log(JSON.stringify(await run(place, theme)));
+  });
 }
 
 function cmdReplayServer(argv) {

@@ -35,6 +35,8 @@ pub struct Entry {
     /// It stands for bridges: the houses under it are there as well.
     #[serde(default)]
     pub bridge: bool,
+    /// It has rails of its own: metres round its origin where they run.
+    pub rails: Option<f32>,
     /// Where the map's land is too high for it.
     #[serde(default)]
     pub ground: Vec<Lowered>,

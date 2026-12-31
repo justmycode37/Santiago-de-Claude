@@ -17,14 +17,6 @@
   <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <!-- build: src/inline/theme.ts -->
-  <!-- three.js for the 3D station view (station3d-solid.js imports 'three'; loaded only when a station opens in 3D),
-       published with the site: the build writes these addresses (unpkg's, of the version in package.json, which it
-       checks) as its folder three-<hash>/ (scripts/build.mts). Before any modulepreload: Firefox fails those that come
-       ahead of it, though the file arrives, and src/lazy.ts would ask for each again -->
-  <script type="importmap">
-    { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.min.js",
-                   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
-  </script>
   <!-- Which look (docs/look-13.md). Both before the first stylesheet, which a script waits for: what the look needs is asked for at once -->
   <!-- build: src/inline/look.ts -->
   <!-- build: src/inline/text-zoom.ts -->

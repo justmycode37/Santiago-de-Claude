@@ -202,11 +202,11 @@ impl Forms {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &CORNER,
         };
-        let program = |vertex, colour, distance, when| {
+        let program = |vertex, colour, when| {
             let kind = Kind {
                 name: "trees",
                 shader: wgpu::include_wgsl!("trees.wgsl"),
-                entries: [vertex, colour, distance],
+                entries: [vertex, colour],
                 corner: corner(),
                 when,
                 has_image: false,
@@ -251,9 +251,9 @@ impl Forms {
             .collect();
         solids.push(fan(LID));
         Self {
-            near: program("treeVertex", "treeFragment", "treeDistance", When::Solid),
-            far: program("treeFarVertex", "treeFragment", "treeDistance", When::Solid),
-            shade: program("treeShadeVertex", "treeShadeFragment", "treeShadeFragment", When::Over),
+            near: program("treeVertex", "treeFragment", When::Solid),
+            far: program("treeFarVertex", "treeFragment", When::Solid),
+            shade: program("treeShadeVertex", "treeShadeFragment", When::Over),
             solids,
             shades: fan(SHADE),
         }

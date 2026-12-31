@@ -36,7 +36,6 @@ struct Face
     [[vk::location(1)]] float4 normal;
     /// And how open to the sky it is.
     [[vk::location(2)]] float4 colour;
-    [[vk::location(3)]] float far;
     /// How much it mirrors, metres between two joints, 1: of the houses' own walls and roofs; which way over a bridge it is.
     [[vk::location(4)]] nointerpolation float4 other;
 };
@@ -57,7 +56,6 @@ Face landmarkVertex(Corner c)
     f.at = at;
     f.normal = float4(float3(c.normal.xyz) / 127, height);
     f.colour = float4(tone.colour.rgb * (1 + (float(c.normal.w & 255) - 128) / 250), float((c.at.w >> 8) & 255) / 255);
-    f.far = p.far;
     f.other = float4(tone.colour.w, tone.other.xyz);
     return f;
 }
@@ -104,11 +102,4 @@ float4 landmarkFragment(Face f) : SV_Target
         c = lerp(c, SKY, gloss * (0.35 + 0.65 * edge * edge * edge * edge));
     }
     return hazed(f.at, min(c, 1.0));
-}
-
-[shader("fragment")]
-float4 landmarkDistance(Face f) : SV_Target
-{
-    if (isGone(f)) discard;
-    return distance(f.far);
 }

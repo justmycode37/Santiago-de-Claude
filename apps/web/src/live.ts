@@ -132,7 +132,7 @@ function register(line: HopLine) {
     },
   });
   if (!info) return;
-  oldest = Math.max(oldest, info[1]);
+  oldest = info[1];
   handles.set(line.pts, info[0]);
   return info[0];
 }

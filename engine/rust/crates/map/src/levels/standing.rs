@@ -187,7 +187,7 @@ fn planes(scene: &Levels, low: DVec2, size: DVec2) -> (Vec<Corner>, Vec<u32>, Ve
     (corners, triangles, out)
 }
 
-fn kind(name: &'static str, entries: [&'static str; 3], when: When) -> Kind<'static> {
+fn kind(name: &'static str, entries: [&'static str; 2], when: When) -> Kind<'static> {
     const CORNER: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Sint16x4, 1 => Snorm8x4, 2 => Sint16x2];
     const PLANE: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x4, 1 => Uint8x4];
     let is_plane = entries[0] == "planeVertex";
@@ -214,11 +214,11 @@ pub struct Programs {
 impl Programs {
     pub fn new(stage: &Stage) -> Self {
         let solid = |name, entries| stage.program(kind(name, entries, When::Solid));
-        let over = |name, vertex, fragment| stage.program(kind(name, [vertex, fragment, fragment], When::Over));
+        let over = |name, vertex, fragment| stage.program(kind(name, [vertex, fragment], When::Over));
         Self {
-            level: solid("levels", ["levelVertex", "levelFragment", "levelDistance"]),
-            rim: solid("the cut round a level", ["rimVertex", "rimFragment", "rimDistance"]),
-            plane: solid("the ground beside a level", ["planeVertex", "planeFragment", "planeDistance"]),
+            level: solid("levels", ["levelVertex", "levelFragment"]),
+            rim: solid("the cut round a level", ["rimVertex", "rimFragment"]),
+            plane: solid("the ground beside a level", ["planeVertex", "planeFragment"]),
             front: over("the land before a level", "frontVertex", "frontFragment"),
             glass: over("glass in a level", "levelVertex", "paneFragment"),
         }

@@ -405,7 +405,10 @@ impl World {
         let lifts = self.route.lifts();
         let way = self.way(&storeys, &lifts);
         if self.way_only {
-            return Ok((Scene { fills: vec![], labels: vec![], way, focus: self.focus, area: [0.; 6] }, Mesh::default()));
+            return Ok((
+                Scene { fills: vec![], labels: vec![], way, focus: self.focus, area: [0.; 6] },
+                Mesh::default(),
+            ));
         }
         let mut m = Mesh::new(self.compact, self.centre);
         let mut fills = vec![];
@@ -611,7 +614,8 @@ impl World {
                         up: 2.9,
                         priority: 15,
                         near: 110,
-                        room, aside: false
+                        room,
+                        aside: false,
                     })
                 }
             }
@@ -630,7 +634,8 @@ impl World {
                         up: 2.9,
                         priority: 15,
                         near: 110,
-                        room, aside: false
+                        room,
+                        aside: false,
                     })
                 }
             }
@@ -651,7 +656,19 @@ impl World {
                     _ => (15, 110),
                 };
                 let (kind, text, room) = (a.kind.clone(), a.text.clone(), room_at([a.x, a.y]));
-                labels.push(Label { kind, text, x: a.x, y: a.y, z: a.z, level: id, up: 2.4, priority, near, room, aside: false })
+                labels.push(Label {
+                    kind,
+                    text,
+                    x: a.x,
+                    y: a.y,
+                    z: a.z,
+                    level: id,
+                    up: 2.4,
+                    priority,
+                    near,
+                    room,
+                    aside: false,
+                })
             }
             for a in &self.pois {
                 let line = || {
@@ -660,7 +677,19 @@ impl World {
                 let at @ [x, y] = a.xy;
                 if self.storey(a.level) == id && line().any(|v| distance(at, [xy3(v[0]), xy3(v[1])]) <= 35.) {
                     let (kind, text, room) = ("facility".into(), a.kind.clone(), room_at(at));
-                    labels.push(Label { kind, text, x, y, z: l.z, level: id, up: 2.2, priority: 40, near: 160, room, aside: false })
+                    labels.push(Label {
+                        kind,
+                        text,
+                        x,
+                        y,
+                        z: l.z,
+                        level: id,
+                        up: 2.2,
+                        priority: 40,
+                        near: 160,
+                        room,
+                        aside: false,
+                    })
                 }
             }
             // From above the floor has its name at the north-west corner of its largest slab.
@@ -681,7 +710,8 @@ impl World {
                     up: 0.6,
                     priority: 60,
                     near: 0,
-                    room: None, aside: false
+                    room: None,
+                    aside: false,
                 })
             }
             self.props(&mut m, l, &storey);
@@ -696,7 +726,19 @@ impl World {
             if sh.kind == "building" && !sh.name.is_empty() && names.insert(&sh.name) {
                 let ([x, y], level) = (centre(&sh.ring), self.floor(sh.base));
                 let (kind, text) = ("landmark".into(), sh.name.clone());
-                labels.push(Label { kind, text, x, y, z: sh.base, level, up: 1.5, priority: 20, near: 220, room: None, aside: false })
+                labels.push(Label {
+                    kind,
+                    text,
+                    x,
+                    y,
+                    z: sh.base,
+                    level,
+                    up: 1.5,
+                    priority: 20,
+                    near: 220,
+                    room: None,
+                    aside: false,
+                })
             }
             let rings: Vec<_> = std::iter::once(&sh.ring).chain(&sh.holes).cloned().collect();
             if !self.pov && sh.kind != "deck" {
@@ -734,9 +776,9 @@ impl World {
         }
         for l in &mut labels {
             let far = if l.kind == "landmark" { 90. } else { 0. };
-            l.aside = around.as_ref().is_some_and(|way| {
-                !way.reaches([l.x, l.y], far) || far == 0. && !way.levels.contains(&l.level)
-            });
+            l.aside = around
+                .as_ref()
+                .is_some_and(|way| !way.reaches([l.x, l.y], far) || far == 0. && !way.levels.contains(&l.level));
         }
         Ok((Scene { fills, labels, way, focus: self.focus, area: box3 }, m))
     }

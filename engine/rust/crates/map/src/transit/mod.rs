@@ -490,13 +490,10 @@ impl crate::layers::Layer for Transit {
         self.pick(p)
     }
     fn tell(&self, part: &str) -> Option<String> {
-        let rides_only = match part {
-            "lines" => false,
-            "rides" => true,
-            "quiet" => return Some(self.is_quiet().to_string()),
-            _ => return None,
-        };
-        let (width, lines) = self.route.open(rides_only);
+        if part != "lines" {
+            return None;
+        }
+        let (width, lines) = self.route.open();
         Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
     }
 }

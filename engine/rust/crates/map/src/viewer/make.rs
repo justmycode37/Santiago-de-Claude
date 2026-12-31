@@ -215,7 +215,7 @@ fn make(files: &[Option<Vec<u8>>]) -> Result<Made, String> {
     let mut texts = files.iter().map(|f| String::from_utf8(f.clone().unwrap_or_default()).map_err(|e| e.to_string()));
     let mut text = || texts.next().unwrap_or_else(|| Err("a file is missing".into()));
     let load = match files.len() {
-        1 => Load::Layout { layout: text()?, key: wish.key.clone() },
+        1 => Load::Layout { layout: text()?, key: wish.key.trim_start_matches("rail-").into() },
         _ => Load::Station { model: Record::Text(text()?), solid: Some(Record::Text(text()?)) },
     };
     let id = load.open()?;

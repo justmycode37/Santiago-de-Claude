@@ -62,8 +62,6 @@ export interface EngineOptions {
   view: View;
   /** Whether fingers, the mouse and the wheel move it. */
   input?: boolean;
-  /** What the app draws itself between the ground and the signs: they then have a canvas of their own after it. */
-  between?: HTMLElement;
 }
 
 declare const __MAP_SCRIPT__: string, __MAP_WASM__: string, __TILES_WORKER__: string;
@@ -81,11 +79,10 @@ const room = ([left, top, right, bottom]: Edges): Room => ({ left, top, right, b
   edgesOf = ({ left, top, right, bottom }: Room): Edges => [left, top, right, bottom];
 
 export class MapEngine {
-  /** Holds the canvases, and what the app sets on the map. */
+  /** Holds the canvas, and what the app sets on the map. */
   readonly face: HTMLElement;
   private readonly how: EngineOptions;
   private canvas!: HTMLCanvasElement;
-  private upper: HTMLCanvasElement | undefined;
   private map: WebMap | undefined;
   private program: Program | undefined;
   private readonly streams = new Map<string, string>();
@@ -107,11 +104,6 @@ export class MapEngine {
   private frame = 0;
   private readonly seen: ResizeObserver;
   private ended = false;
-  /**
-   * Before a frame is drawn: who has to know how far away what stands on the map is, because it draws behind and before it too. It is called if that has
-   * changed since the frame before, with whether there is anything; then `ground` shows it, as `WebMap.frame` says, until it returns.
-   */
-  distances?: () => ((any: boolean) => void) | undefined;
   private readonly ears = new Map<string, Set<(e: never) => void>>();
   /** (from the start of a movement to its end) */
   private leads = false;
@@ -198,22 +190,15 @@ export class MapEngine {
 
   /** On a new canvas: at the beginning, and when the browser has taken the graphics chip away. */
   private async start(): Promise<void> {
-    const canvas = document.createElement('canvas'),
-      upper = this.how.between && document.createElement('canvas');
+    const canvas = document.createElement('canvas');
     this.canvas?.remove();
-    this.upper?.remove();
-    [this.canvas, this.upper] = [canvas, upper];
-    for (const c of [canvas, upper])
-      if (c) c.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
+    this.canvas = canvas;
+    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
     this.face.prepend(canvas);
-    if (upper) {
-      upper.style.pointerEvents = 'none';
-      this.how.between?.after(upper);
-    }
     const [w, h, ratio] = this.size;
-    for (const c of [canvas, upper]) if (c) [c.width, c.height] = [Math.round(w * ratio), Math.round(h * ratio)];
+    [canvas.width, canvas.height] = [Math.round(w * ratio), Math.round(h * ratio)];
     const style = this.style;
-    const map = await this.program!.WebMap.start(canvas, upper, style, new Float64Array(this.view), w, h, ratio);
+    const map = await this.program!.WebMap.start(canvas, style, new Float64Array(this.view), w, h, ratio);
     if (this.ended || this.canvas !== canvas) return map.free();
     this.map = map;
     if (style !== this.style) map.style(this.style);
@@ -225,11 +210,10 @@ export class MapEngine {
     map.travel(new Float64Array(this.view), new Float64Array(this.edges), HOW.atOnce, 0, 0, 0);
     this.see();
     if (this.how.input) this.listen(this.face);
-    for (const c of [canvas, upper])
-      c?.addEventListener('webglcontextlost', (event: Event) => {
-        event.preventDefault();
-        if (this.canvas === canvas) this.lost(event);
-      });
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      if (this.canvas === canvas) this.lost(event);
+    });
     this.beCalm();
     this.seen.disconnect();
     this.seen.observe(this.face);
@@ -333,7 +317,7 @@ export class MapEngine {
     clearTimeout(this.alarm);
     let goesOn: boolean;
     try {
-      goesOn = map.frame(now / 1000, this.distances?.());
+      goesOn = map.frame(now / 1000);
     } catch (e) {
       return this.lost(e);
     }
@@ -680,13 +664,9 @@ export class MapEngine {
   get isWhole(): boolean {
     return this.covered && !this.frame;
   }
-  /** The map's own canvas, which the ground is on. */
+  /** What it is drawn on. */
   get ground(): HTMLCanvasElement {
     return this.canvas;
-  }
-  /** The uppermost canvas of the map. */
-  get top(): HTMLElement {
-    return this.upper ?? this.canvas;
   }
   /** Metres above the sea of the ground the camera turns about; 0 while the map is flat. */
   get elevation(): number {
@@ -697,14 +677,12 @@ export class MapEngine {
     return [...(this.map?.numbers() ?? [])];
   }
 
-  /** Capture during the draw, before WebGL releases its backbuffer. - `between`: draws what lies under the signs */
-  copy(ctx: CanvasRenderingContext2D, between?: () => void): void {
-    if (this.map) this.draw();
+  /** Capture during the draw, before WebGL releases its backbuffer. */
+  copy(ctx: CanvasRenderingContext2D): void {
+    if (!this.map) return;
+    this.draw();
     const { width, height } = ctx.canvas;
-    if (!width || !height) return;
-    if (this.map) ctx.drawImage(this.canvas, 0, 0, width, height);
-    between?.();
-    if (this.map && this.upper) ctx.drawImage(this.upper, 0, 0, width, height);
+    if (width && height) ctx.drawImage(this.canvas, 0, 0, width, height);
   }
 
   private stop(): void {
@@ -726,7 +704,6 @@ export class MapEngine {
     this.seen.disconnect();
     for (const w of this.workers) w.it.terminate();
     this.canvas?.remove();
-    this.upper?.remove();
   }
 }
 

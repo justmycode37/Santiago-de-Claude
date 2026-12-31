@@ -43,7 +43,7 @@ impl Layer for Digs {
             let step_mode = wgpu::VertexStepMode::Vertex;
             let corner = wgpu::VertexBufferLayout { array_stride: 8, step_mode, attributes };
             let shader = wgpu::ShaderModuleDescriptor { label: None, source };
-            let entries = ["v", "f", "f"];
+            let entries = ["v", "f"];
             let program =
                 world.stage.program(Kind { name: "red", shader, entries, corner, when: When::Solid, has_image: false });
             let corners = [[-300f32, -300.], [900., -300.], [-300., 900.]];

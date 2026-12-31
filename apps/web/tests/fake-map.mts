@@ -159,7 +159,6 @@ export function mapModule(own: Record<string, unknown>): Record<string, unknown>
     ],
     LAST_LOCATION_KEY: { get: nothing, set: nothing, remove: nothing },
     SETTLES: 'settles',
-    CHECK_STYLES: false,
     openedOnFallback: false,
     mapBox: {},
     setTwoFingerTurn: nothing,

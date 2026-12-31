@@ -83,12 +83,16 @@ const spki = (pem) =>
     .createHash('sha256')
     .update(new crypto.X509Certificate(fs.readFileSync(pem)).publicKey.export({ type: 'spki', format: 'der' }))
     .digest('base64');
+/** The graphics chip, also without a window. */
+export const GPU = [
+  ...(process.platform === 'darwin'
+    ? ['--use-angle=metal']
+    : ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface']),
+  '--enable-gpu',
+  '--ignore-gpu-blocklist',
+];
 export async function launchChrome({ extraArgs = [], replay = null, fallbackExe = false, gpuArgs } = {}) {
-  const base =
-    gpuArgs ||
-    (process.env.SWGL
-      ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-      : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']);
+  const base = gpuArgs || (process.env.SWGL ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : GPU);
   const rep = replay
     ? [
         `--host-resolver-rules=MAP *:443 127.0.0.1:${replay[0]}, MAP ${ENGINE.host} 127.0.0.1:${replay[0]}, EXCLUDE 127.0.0.1`,
@@ -345,25 +349,12 @@ export async function withProfile(cdp, on, name, { interval = 200, ...opts }, fn
   printProfile(name, (await cdp.send('Profiler.stop')).profile, opts);
   return r;
 }
-export const jump = (page, o) => page.evaluate((x) => window.map.jumpTo(x), o);
-export const waitMap = (page, { style = false, tiles = false, layers = false, timeout = 120000, polling = 50 } = {}) =>
-  page.waitForFunction(
-    ({ style, tiles, layers }) => {
-      const m = window.map;
-      return (
-        !!m &&
-        typeof m.loaded === 'function' &&
-        m.loaded() &&
-        (!style || (typeof m.isStyleLoaded === 'function' && m.isStyleLoaded())) &&
-        (!layers || m.getStyle().layers.length > 5) &&
-        (!tiles || m.areTilesLoaded())
-      );
-    },
-    { style, tiles, layers },
-    { timeout, polling },
-  );
+export const jump = (page, o) => page.evaluate((x) => window.map.go(x), o);
+/** @param how.whole all that is in sight is drawn as it stays, not only the program there */
+export const waitMap = (page, { whole = false, timeout = 120000, polling = 50 } = {}) =>
+  page.waitForFunction((whole) => !!window.map && (whole ? map.covered : map.isThere), whole, { timeout, polling });
 export const waitTiles = (page, timeout = 60000) =>
-  page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout, polling: 100 }).catch(() => {});
+  waitMap(page, { whole: true, timeout, polling: 100 }).catch(() => {});
 export async function timeWait(page, setup, pred, { arg, delay = 0, polling = 20, timeout = 60000 } = {}) {
   const t0 = await page.evaluate(setup, arg);
   if (delay) await page.waitForTimeout(delay);
@@ -374,7 +365,7 @@ export async function timeWait(page, setup, pred, { arg, delay = 0, polling = 20
 }
 export async function planBernThun(page, sel) {
   await page.evaluate(() => {
-    window.map.jumpTo({ center: [7.4372, 46.9483], zoom: 16 });
+    window.map.go({ center: [7.4372, 46.9483], zoom: 16 });
     window.showDestinationJourney({ title: 'Thun', lngLat: [7.6297, 46.7548] });
   });
   for (let i = 0; i < 120 && !(await page.$(sel)); i++) {

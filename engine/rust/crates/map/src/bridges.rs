@@ -142,11 +142,11 @@ const CORNER: [wgpu::VertexAttribute; 4] = [
 
 impl Programs {
     fn new(stage: &Stage) -> Self {
-        let one = |name, fragment, distance, when, has_image| {
+        let one = |name, fragment, when, has_image| {
             stage.program(Kind {
                 name,
                 shader: wgpu::include_wgsl!("bridges.wgsl"),
-                entries: ["bridgeVertex", fragment, distance],
+                entries: ["bridgeVertex", fragment],
                 corner: wgpu::VertexBufferLayout {
                     array_stride: size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
@@ -157,10 +157,10 @@ impl Programs {
             })
         };
         Self {
-            solid: one("bridges", "bridgeFragment", "bridgeDistance", When::Solid, false),
-            photo: one("bridges over photos", "photoFragment", "photoDistance", When::Solid, true),
-            laid: one("bridges' ends", "laidFragment", "bridgeDistance", When::Over, false),
-            veil: one("railings", "veilFragment", "bridgeDistance", When::Over, false),
+            solid: one("bridges", "bridgeFragment", When::Solid, false),
+            photo: one("bridges over photos", "photoFragment", When::Solid, true),
+            laid: one("bridges' ends", "laidFragment", When::Over, false),
+            veil: one("railings", "veilFragment", When::Over, false),
         }
     }
 }

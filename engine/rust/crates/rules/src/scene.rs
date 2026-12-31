@@ -52,7 +52,6 @@ pub(super) fn prepare(bytes: &[u8]) -> Option<Vec<u8>> {
         12 => buildings::cells(&mut input, &mut out)?,
         13 => terrain::terrarium(&mut input, &mut out)?,
         14 => bridge::deck_index(&mut input, &mut out)?,
-        15 => bridge::survey(&mut input, &mut out)?,
         16 => bridge::profile(&mut input, &mut out)?,
         17 => land::prepare(&mut input, &mut out)?,
         130 => return Some(kante_station::architecture::viewer::prepare(input.0)),

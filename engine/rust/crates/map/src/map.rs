@@ -164,7 +164,7 @@ pub struct Map {
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
     obstacles: Vec<[f64; 6]>,
-    reserved: Vec<[f64; 4]>,
+    reserved: [Vec<[f64; 4]>; 2],
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
     chosen: Option<(f64, Camera)>,
@@ -266,7 +266,7 @@ impl Map {
             layers: crate::layers::standard(),
             scene: Default::default(),
             obstacles: vec![],
-            reserved: vec![],
+            reserved: Default::default(),
             names: Names::default(),
             chosen: None,
             held_up: false,
@@ -875,24 +875,6 @@ impl Map {
         moves
     }
 
-    /// How far away what stands on the land is, for what a page still draws of its own over it: the nearest there can be as
-    /// a share of it, in three colours. It comes before `draw`. - Returns: whether `to` is drawn on, and then whether there
-    /// is anything; `None`: it is all as it was told last.
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub fn new_distances(&mut self, pixels: [u32; 2]) -> Option<bool> {
-        self.gpu.stage.news(pixels)
-    }
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub fn draw_distances(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
-        let layers = &self.layers;
-        self.gpu.stage.distances(to, pixels, |pass| {
-            layers.iter().for_each(|(_, l)| {
-                l.solid(pass);
-                l.moving(pass);
-            })
-        });
-    }
-
     /// Keeps the camera's plane at the ground under its middle. - Returns: whether it is still on its way there.
     fn follow_land(&mut self, now: f64) -> bool {
         if !self.is_on_land() {
@@ -936,6 +918,8 @@ impl Map {
         self.scene.quads.clear();
         self.scene.top.clear();
         self.scene.taken.clear();
+        self.scene.giving.clear();
+        self.scene.places = self.names.places(&eye, &self.sprite);
         self.scene.names.clear();
         self.scene.hidden.clear();
         self.scene.open = None;
@@ -966,7 +950,7 @@ impl Map {
         }
         let quiet = self.scene.quiet;
         self.signs_changed |= quiet != was_quiet;
-        self.room_changed = self.scene.taken != self.reserved;
+        self.room_changed = [&self.scene.taken, &self.scene.giving] != self.reserved.each_ref();
         // (what stands on the land was found before that was known)
         moves |= quiet != was_quiet;
         moves |= self.signs(&eye, &shown);
@@ -1268,6 +1252,12 @@ impl Map {
         }
     }
 
+    /// Keeps what room was taken when the names were chosen.
+    fn reserve(&mut self) {
+        self.reserved[0].clone_from(&self.scene.taken);
+        self.reserved[1].clone_from(&self.scene.giving);
+    }
+
     fn signs(&mut self, eye: &Eye, shown: &[(TileId, TileId)]) -> bool {
         let camera = eye.camera;
         let moved = self.chosen.is_none_or(|(_, c)| c != *camera);
@@ -1282,8 +1272,9 @@ impl Map {
                     _ => None,
                 })
                 .collect();
-            self.reserved.clone_from(&self.scene.taken);
-            self.names.choose(&sources, eye, &mut self.letters, &self.sprite, &self.reserved);
+            let room = [&self.scene.taken[..], &self.scene.giving];
+            self.names.choose(&sources, eye, &mut self.letters, &self.sprite, room);
+            self.reserve();
             self.chosen = Some((self.now, *camera));
             (self.signs_changed, self.room_changed) = (false, false);
         }

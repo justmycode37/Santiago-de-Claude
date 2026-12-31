@@ -91,11 +91,7 @@ fn programs(stage: &Stage) -> [Program; 2] {
         stage.program(Kind {
             name,
             shader: wgpu::include_wgsl!("dug.wgsl"),
-            entries: if is_laid {
-                ["dugVertex", "laidFragment", "laidDistance"]
-            } else {
-                ["dugVertex", "dugFragment", "dugDistance"]
-            },
+            entries: if is_laid { ["dugVertex", "laidFragment"] } else { ["dugVertex", "dugFragment"] },
             corner: wgpu::VertexBufferLayout {
                 array_stride: size_of::<Vertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,

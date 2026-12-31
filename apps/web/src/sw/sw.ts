@@ -56,14 +56,13 @@ const SEEN = new Map([
     [BUILDINGS, BUILDINGS_SEEN],
   ]),
   TOLD = new Set([...SEEN.keys(), PLACE]);
-const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]),
-  MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
+const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]);
 const OWN_STORES: [RegExp, Store][] = [
   [/\/[\w.-]+-[A-Z2-7]{8}\.js$/, CODE],
   [STATION_INDEX, CODE],
   [LOOK_STYLES, CODE],
   [/\/app-rest-[0-9a-f]{10}\.css$/, CODE],
-  [/\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
+  [/\/ort-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/, LIBS],
   [/\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/, THUMBS],
   [/-[0-9a-f]{10}\/[\w.%-]+\.(?:json|bin)$/, DATA],
   [/-[0-9a-f]{10}\.(?:bin|js|wasm)$/, BIG_DATA],
@@ -107,11 +106,9 @@ function storeFor(url: URL): Store | null {
   if (url.origin === ORIGIN)
     return !url.href.startsWith(scope())
       ? null
-      : MAPLIBRE.test(p)
-        ? CODE
-        : url.search
-          ? null
-          : (OWN_STORES.find(([re]) => re.test(p))?.[1] ?? null);
+      : url.search
+        ? null
+        : (OWN_STORES.find(([re]) => re.test(p))?.[1] ?? null);
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(host))
     return /^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(p)
       ? VECTOR
@@ -312,9 +309,9 @@ async function loadTile(key: string, on: Store, since: number, get: () => Promis
   const kept = answer
     .then((r) => {
       const copy = r.clone();
-      return storable(r, on) || (r.type === 'cors' && nothing.includes(r.status))
-        ? putTile(on, key, copy, since)
-        : undefined;
+      // (where there are no buildings swisstopo says 403)
+      const isNone = nothing.includes(r.status) || (r.status === 403 && [BUILDINGS, BUILDINGS_SEEN].includes(on));
+      return storable(r, on) || (r.type === 'cors' && isNone) ? putTile(on, key, copy, since) : undefined;
     })
     .catch(noop)
     .finally(() => loading.get(key) === mine && loading.delete(key));
