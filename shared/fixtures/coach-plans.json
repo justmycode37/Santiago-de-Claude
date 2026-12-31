@@ -1,0 +1,715 @@
+{
+  "day": "2026-12-30",
+  "trains": {
+    "bernZurich": {
+      "stops": [
+        "8507000",
+        "8503000"
+      ],
+      "vehicles": [
+        {
+          "evn": "94851000001",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "A",
+            "A"
+          ]
+        },
+        {
+          "evn": "94851000002",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "A",
+            "A"
+          ]
+        },
+        {
+          "evn": "94851000003",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "B",
+            "B"
+          ]
+        },
+        {
+          "evn": "94851000004",
+          "length": 25,
+          "first": 50,
+          "second": 0,
+          "sectors": [
+            "B",
+            "B"
+          ]
+        },
+        {
+          "evn": "94851000005",
+          "length": 25,
+          "first": 50,
+          "second": 0,
+          "sectors": [
+            "C",
+            "C"
+          ]
+        },
+        {
+          "evn": "94851000006",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "C",
+            "C"
+          ]
+        },
+        {
+          "evn": "94851000007",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "D",
+            "D"
+          ]
+        },
+        {
+          "evn": "94851000008",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "D",
+            "D"
+          ]
+        }
+      ]
+    },
+    "zurichBern": {
+      "stops": [
+        "8503000",
+        "8507000"
+      ],
+      "vehicles": [
+        {
+          "evn": "94852000001",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "A",
+            "A"
+          ]
+        },
+        {
+          "evn": "94852000002",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "A",
+            "A"
+          ]
+        },
+        {
+          "evn": "94852000003",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "B",
+            "B"
+          ]
+        },
+        {
+          "evn": "94852000004",
+          "length": 25,
+          "first": 50,
+          "second": 0,
+          "sectors": [
+            "B",
+            "B"
+          ]
+        },
+        {
+          "evn": "94852000005",
+          "length": 25,
+          "first": 50,
+          "second": 0,
+          "sectors": [
+            "C",
+            "C"
+          ]
+        },
+        {
+          "evn": "94852000006",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "C",
+            "C"
+          ]
+        },
+        {
+          "evn": "94852000007",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "D",
+            "D"
+          ]
+        },
+        {
+          "evn": "94852000008",
+          "length": 25,
+          "first": 0,
+          "second": 80,
+          "sectors": [
+            "D",
+            "D"
+          ]
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "to Bahnhofplatz",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": "94851000001",
+            "idx": 0,
+            "sector": "A",
+            "seconds": 154,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94851000001",
+            "idx": 0,
+            "sector": "B",
+            "seconds": 267,
+            "nearest": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "the same train to Löwenplatz",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37582,
+                8.53527
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": "94851000003",
+            "idx": 2,
+            "sector": "A",
+            "seconds": 147,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94851000003",
+            "idx": 2,
+            "sector": "B",
+            "seconds": 363,
+            "nearest": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "the same train in first class",
+      "class": 1,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": "94851000004",
+            "idx": 3,
+            "sector": "B",
+            "seconds": 149,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94851000004",
+            "idx": 3,
+            "sector": "B",
+            "seconds": 321,
+            "nearest": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "nothing known of where you go",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": null
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": "94851000002",
+            "idx": 1,
+            "sector": "A",
+            "seconds": 143,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94851000002",
+            "idx": 1,
+            "sector": "B",
+            "seconds": null,
+            "nearest": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a change to platform 3",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": "zurichBern",
+          "board": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37582,
+                8.53527
+              ]
+            }
+          },
+          "alight": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "uic": "8507000",
+              "ref": "3"
+            }
+          }
+        },
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "3",
+            "sectors": "A-D",
+            "walk": {
+              "uic": "8507000",
+              "ref": "7"
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": "94852000003",
+            "idx": 2,
+            "sector": "B",
+            "seconds": 355,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94852000003",
+            "idx": 2,
+            "sector": "A",
+            "seconds": 94,
+            "nearest": null
+          }
+        },
+        {
+          "board": {
+            "coach": "94851000001",
+            "idx": 0,
+            "sector": "A",
+            "seconds": 94,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94851000001",
+            "idx": 0,
+            "sector": "B",
+            "seconds": 267,
+            "nearest": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "the same train with a change to platform 12",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": "zurichBern",
+          "board": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37582,
+                8.53527
+              ]
+            }
+          },
+          "alight": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "uic": "8507000",
+              "ref": "12"
+            }
+          }
+        },
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "12",
+            "sectors": "A-D",
+            "walk": {
+              "uic": "8507000",
+              "ref": "7"
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": "94852000003",
+            "idx": 2,
+            "sector": "B",
+            "seconds": 355,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94852000003",
+            "idx": 2,
+            "sector": "A",
+            "seconds": 85,
+            "nearest": null
+          }
+        },
+        {
+          "board": {
+            "coach": "94851000002",
+            "idx": 1,
+            "sector": "B",
+            "seconds": 85,
+            "nearest": null
+          },
+          "alight": {
+            "coach": "94851000002",
+            "idx": 1,
+            "sector": "B",
+            "seconds": 283,
+            "nearest": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no coaches, but sectors",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": null,
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": null,
+            "idx": 1005,
+            "sector": "A",
+            "seconds": 142,
+            "nearest": "sectors"
+          },
+          "alight": null
+        }
+      ]
+    },
+    {
+      "name": "no coaches and no sectors",
+      "class": 2,
+      "wheelchair": false,
+      "public": true,
+      "rides": [
+        {
+          "train": null,
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": null,
+            "idx": 1001,
+            "sector": "A",
+            "seconds": 141,
+            "nearest": "arrival"
+          },
+          "alight": null
+        }
+      ]
+    },
+    {
+      "name": "a private trip",
+      "class": 2,
+      "wheelchair": false,
+      "public": false,
+      "rides": [
+        {
+          "train": "bernZurich",
+          "board": {
+            "station": "bern",
+            "uic": "8507000",
+            "ref": "7",
+            "sectors": "A-D",
+            "walk": {
+              "position": [
+                46.94857,
+                7.44005
+              ]
+            }
+          },
+          "alight": {
+            "station": "zurich",
+            "uic": "8503000",
+            "ref": "8",
+            "sectors": "",
+            "walk": {
+              "position": [
+                47.37732,
+                8.54007
+              ]
+            }
+          }
+        }
+      ],
+      "plans": [
+        {
+          "board": {
+            "coach": null,
+            "idx": 1005,
+            "sector": "A",
+            "seconds": 142,
+            "nearest": "sectors"
+          },
+          "alight": null
+        }
+      ]
+    }
+  ]
+}

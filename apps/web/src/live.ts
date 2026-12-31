@@ -1,5 +1,7 @@
 import { rulesNow } from './rules.ts';
 import * as LiveWire from './live-wire.ts';
+import { line as roadLine } from './roads-wire.ts';
+import * as TunnelsWire from './tunnels-wire.ts';
 import { enginePosition, isLive, liveArr, liveDep, passings } from './live-position.ts';
 import { clamp, cumKm, distKm, distM, pointAtKm, segAt } from './geo.ts';
 import { showLine } from './line-colors.ts';
@@ -51,6 +53,8 @@ export interface LaidWay {
   sideFrom?: LngLat | null;
   sideTo?: LngLat | null;
   beyond?: LaidBeyond | null;
+  /** How fast trains may go along it: by that the shared rules have them run. */
+  limits?: Uint8Array | null;
   /** A number for its places, and which tracks it was laid on: later ones know more. */
   shape?: number;
   ver?: number;
@@ -67,7 +71,7 @@ export type KanteVehicleHop = Pick<Vehicle, 'dep' | 'arr'> &
     frac?: number | null;
     t?: number | null;
     goesOn?: boolean;
-  };
+  } & Partial<Pick<Vehicle, 'basis' | 'liveInfo' | 'forecastDep'>>;
 export interface KanteRunOrWait {
   text: string;
   level: 'late' | 'tight' | 'ok';
@@ -75,34 +79,25 @@ export interface KanteRunOrWait {
 type HopLine = {
   pts: LngLat[];
   cum: number[];
-  complete?: boolean;
-  drawn?: boolean;
-  version?: number;
-  tunnel?: Uint8Array | null;
+  tunnel?: ArrayLike<number> | null;
+  limits?: Uint8Array | null;
 };
-type LineRefiner = (
-  pts: LngLat[],
-  path: string,
-) => { pts: LngLat[]; cum: number[]; complete: boolean; tunnel?: Uint8Array | null } | null | 'pending';
-type Tunneler = (
+type BridgeFinder = (
   pts: LngLat[],
   path: string,
 ) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
-type WayTunnels = { cum: ArrayLike<number>; tunnel: Uint8Array; pts: ArrayLike<LngLat> };
+/** For each place whether the way to it lies in a tunnel (1), on a bridge (2) or neither (0). */
+type WayLevels = { cum: ArrayLike<number>; tunnel: ArrayLike<number>; pts: ArrayLike<LngLat> };
 const MAX_BBOX_KM = 120;
 const ROAD_MODES = new Set([Mode.BUS, Mode.ON_DEMAND]);
 const hopLines = new Map<string, HopLine>(),
-  refinedLines = new Map<string, HopLine>(),
-  staleTunnels = new Set<string>();
-const railTunnelLines = new Map<string, (WayTunnels & { complete: boolean }) | null>();
+  staleBridges = new Set<string>();
+const railBridgeLines = new Map<string, (WayLevels & { complete: boolean }) | null>(),
+  railLevels = new Map<string, { bridges: WayLevels | null; levels: WayLevels | null }>();
 const laidHopLines = new WeakMap<LaidWay, HopLine>(),
   beyondHopLines = new WeakMap<LngLat[], HopLine>();
-let refiner: LineRefiner | null = null,
-  tunneler: Tunneler | null = null,
+let bridgeFinder: BridgeFinder | null = null,
   stopMark: ((quay: LngLat, name: string) => LngLat | null) | null = null;
-let linesVersion = 0,
-  layUntil = Infinity,
-  layLeft = false;
 const liveInfoOf = (x: { liveInfo?: LiveInfo | null } | null | undefined): LiveInfo | null => x?.liveInfo || null;
 const clamp01 = (x: number | null | undefined) => (x && x > 0 ? Math.min(1, x) : 0),
   standingAt = (v: KanteVehicleHop) => sameCoord(v.from, v.to);
@@ -118,55 +113,62 @@ const hasMode = (v: KanteVehicleHop, s: Set<Mode>) => v.line?.mode != null && s.
 const spanOf = (w: LaidHopWay | null | undefined): [number, number] => (w?.span ? [w.span.start, w.span.end] : [0, 1]);
 const laidLineOf = (laid: LaidWay): HopLine =>
   laidHopLines.get(laid) ??
-  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, complete: true, tunnel: laid.tunnel ?? null }).get(laid)!;
+  laidHopLines.set(laid, { pts: laid.pts, cum: laid.cum, tunnel: laid.tunnel ?? null, limits: laid.limits }).get(laid)!;
 const beyondLineOf = (pts: LngLat[]): HopLine =>
-  beyondHopLines.get(pts) ?? beyondHopLines.set(pts, { pts, cum: cumKm(pts), complete: true }).get(pts)!;
+  beyondHopLines.get(pts) ?? beyondHopLines.set(pts, { pts, cum: cumKm(pts) }).get(pts)!;
 const hopWayLine = (w: LaidHopWay | null | undefined, road: boolean): HopLine | null =>
-  !w ? null : !road && w.laid && w.laid.pts.length >= 2 ? laidLineOf(w.laid) : w.path ? hopLine(w.path, road) : null;
+  !w ? null : !road && w.laid && w.laid.pts.length >= 2 ? laidLineOf(w.laid) : w.path ? hopLine(w.path) : null;
 const decodePolyline = (s: string) => decodePath(s, HOP_PRECISION);
 const putCapped = <K, V>(m: Map<K, V>, k: K, v: V, max = 3000): V => (m.size > max && m.clear(), m.set(k, v).get(k)!);
-function hopLine(s: string, refine?: boolean): HopLine | null {
-  const useRef = !!(refine && refiner),
-    cache = useRef ? refinedLines : hopLines;
-  if (cache.has(s)) return cache.get(s)!;
-  const raw = useRef && performance.now() > layUntil ? null : decodePolyline(s),
-    laid = raw && raw.length >= 2 && useRef ? refiner!(raw, s) : null;
-  if (!raw || laid === 'pending') return (layLeft = true) && hopLine(s, false);
-  return raw.length < 2
-    ? null
-    : putCapped(cache, s, {
-        pts: laid?.pts || raw,
-        cum: laid?.cum || cumKm(raw),
-        complete: laid ? laid.complete : true,
-        version: linesVersion,
-        tunnel: laid?.tunnel,
-      });
+function hopLine(s: string): HopLine | null {
+  const had = hopLines.get(s);
+  if (had) return had;
+  const pts = decodePolyline(s);
+  return pts.length < 2 ? null : putCapped(hopLines, s, { pts, cum: cumKm(pts) });
 }
 type Coordinate = [number, number];
 const place = ([x, y]: LngLat): Coordinate => [y, x];
 const geographic = ([lat, lon]: Coordinate): LngLat => [lon, lat];
 type Ride = { now: number; behind: number | null; next: number | null; length: number; back: number };
 type LineRecord = { line: HopLine; path: string };
+const vehicleRule = <T>(question: object) => rulesNow()?.<T>('vehicle-map', question);
 const handles = new WeakMap<LngLat[], number>();
 const registered = new Map<number, LineRecord>();
 let oldest = 1;
 function register(line: HopLine, path = '') {
   const hit = handles.get(line.pts);
   if (hit && hit >= oldest) return hit;
-  const info = rulesNow()?.<number[]>('vehicle-map', { register: { points: line.pts.map(place), cum: line.cum } });
+  const info = vehicleRule<number[]>({
+    register: {
+      points: line.pts.map(place),
+      cum: line.cum,
+      levels: line.tunnel ? Array.from(line.tunnel) : undefined,
+      limits: line.limits && Array.from(line.limits),
+    },
+  });
   if (!info) return;
   while (oldest < info[1]) registered.delete(oldest++);
   handles.set(line.pts, info[0]);
   registered.set(info[0], { line, path });
   return info[0];
 }
-/** What a bus is seen on stays as it is: it does not jump aside once more of the map is there. The others are laid again. */
-const holdRoads = (v: KanteVehicleHop) =>
-  onRoad(v) &&
-  [v.way, v.onward?.way, v.behind].forEach((w) => {
-    const line = w?.path && refinedLines.get(w.path);
-    if (line) line.drawn = true;
-  });
+/** Where the cab of a tram of a line halts at a stop. */
+export function tramMark(line: Partial<Line> | null | undefined, quay: Coord | null | undefined): number[] | null {
+  const at = quay && line?.mode === Mode.TRAM && stopMark?.(ll(quay), line.name ?? '');
+  return at ? place(at) : null;
+}
+/** How the engine found a train's times: by that the shared rules say when it most likely runs. */
+export const forecastOf = (v: KanteVehicleHop) =>
+  v.line?.mode === Mode.RAIL
+    ? {
+        category: v.line.category ?? '',
+        basis: v.basis ?? 0,
+        observedSeq: v.liveInfo?.observedSeq,
+        observedKind: v.liveInfo?.observedKind ?? 0,
+        dep: v.forecastDep,
+        onward: v.onward?.forecastDep,
+      }
+    : null;
 /** A number for a path as the engine sent it, however well that is laid by now. */
 const paths = new Map<string, number>();
 let pathCount = 0;
@@ -213,45 +215,75 @@ export const tramStopMark = (marks: PlatformData['tramMarks'], p: LngLat, line: 
   ((m) => (m ? ([m[0] / 1e5, m[1] / 1e5] as LngLat) : null))(
     marks?.[`${Math.round(p[0] * 1e5)},${Math.round(p[1] * 1e5)}`]?.[line],
   );
-function tunnelsOf(path: string, road: boolean): WayTunnels | null {
-  if (road) return ((h) => (h?.tunnel ? { cum: h.cum, tunnel: h.tunnel, pts: h.pts } : null))(refinedLines.get(path));
-  const t = tunneler ? railTunnelLines.get(path) : null;
-  if (!tunneler || (t !== undefined && !staleTunnels.has(path))) return t ?? null;
+function bridgesOf(path: string): WayLevels | null {
+  const t = bridgeFinder ? railBridgeLines.get(path) : null;
+  if (!bridgeFinder || (t !== undefined && !staleBridges.has(path))) return t ?? null;
   const raw = decodePolyline(path),
-    got = raw.length > 1 ? tunneler(raw, path) : null;
+    got = raw.length > 1 ? bridgeFinder(raw, path) : null;
   if (got === 'pending') return t || null;
-  staleTunnels.delete(path);
+  staleBridges.delete(path);
   return putCapped(
-    railTunnelLines,
+    railBridgeLines,
     path,
     got && ((along) => ({ ...got, pts: Array.from(got.cum, (km) => pointAtKm(raw, along, km)) }))(cumKm(raw)),
   );
 }
-function onRide<R>(
-  ride: Ride,
-  metres: number,
-  road: boolean,
-  none: R,
-  at: (t: WayTunnels, km: number, road: boolean) => R,
-): R {
-  const [id, distance] =
-    metres < 0 && ride.behind
-      ? [ride.behind, ride.back + metres]
-      : metres > ride.length && ride.next
-        ? [ride.next, metres - ride.length]
-        : [ride.now, metres];
-  const record = registered.get(id);
-  if (!record) return none;
-  const { line, path } = record;
-  const t =
-    !road && line.tunnel ? { cum: line.cum, tunnel: line.tunnel, pts: line.pts } : path ? tunnelsOf(path, road) : null;
-  return t ? at(t, distance / 1000, road) : none;
+/** The road a bus was laid on by the shared rules, with where it is in a tunnel or on a bridge. */
+function roadOf(id: number): LineRecord | undefined {
+  const ask = rulesNow(),
+    road = ask && roadLine(ask, id);
+  if (!road) return;
+  const record = {
+    line: { pts: road.points.map(([lat, lon]): LngLat => [lon, lat]), cum: road.cum, tunnel: road.levels },
+    path: '',
+  };
+  registered.set(id, record);
+  return record;
 }
-const underground = (t: WayTunnels, km: number) => t.tunnel[km <= t.cum[0] ? 0 : segAt(t.cum, km)] === 1;
-const depth = (t: WayTunnels, km: number, road: boolean) => {
-  const spot = tunnelSpot(t.pts, t.cum, t.tunnel, km);
-  return spot && road ? Object.assign(spot, { road: true }) : spot;
-};
+/** A line's bridges, and its tunnels by the shared rules: from where to where, metres. */
+function withTunnels(line: HopLine, bridges: WayLevels | null, bored: number[][]): WayLevels | null {
+  if (!bored.length) return bridges;
+  const { pts, cum } = bridges ?? line,
+    total = cum[cum.length - 1],
+    // (and a place right behind each, as a tunnel goes on to the next place)
+    ends = bored.flatMap(([a, b]) => [a / 1000, b / 1000, b / 1000 + 1e-6]).filter((km) => km <= total),
+    all = [...new Set([...Array.from(cum), ...ends])].sort((a, b) => a - b),
+    under = (km: number) => bored.some(([a, b]) => a <= km * 1000 && km * 1000 <= b);
+  return {
+    cum: all,
+    pts: all.map((km) => pointAtKm(pts, cum, km)),
+    tunnel: Uint8Array.from(all, (km, k) => {
+      const at = k ? (all[k - 1] + km) / 2 : km;
+      return under(at) ? 1 : (bridges?.tunnel[k ? segAt(cum, at) : 0] ?? 0);
+    }),
+  };
+}
+function levelsOf(id: number, mode: Mode): WayLevels | null {
+  const record = registered.get(id) ?? roadOf(id);
+  if (!record) return null;
+  const { line, path } = record;
+  if (line.tunnel) return { cum: line.cum, tunnel: line.tunnel, pts: line.pts };
+  if (ROAD_MODES.has(mode)) return null;
+  const bridges = path ? bridgesOf(path) : null,
+    key = `${id}:${mode}`,
+    hit = railLevels.get(key);
+  if (hit && hit.bridges === bridges) return hit.levels;
+  const ask = rulesNow(),
+    bored = ask && TunnelsWire.way(ask, { id, mode });
+  return putCapped(railLevels, key, { bridges, levels: withTunnels(line, bridges, bored ?? []) }).levels;
+}
+/** The tunnel or bridge one of that mode is on, so many metres along its ride. */
+function spotOn(ride: Ride, metres: number, mode: Mode): TunnelSpot | null {
+  const [id, distance] =
+      metres < 0 && ride.behind
+        ? [ride.behind, ride.back + metres]
+        : metres > ride.length && ride.next
+          ? [ride.next, metres - ride.length]
+          : [ride.now, metres],
+    t = levelsOf(id, mode),
+    spot = t && tunnelSpot(t.pts, t.cum, t.tunnel, distance / 1000);
+  return spot && ROAD_MODES.has(mode) ? Object.assign(spot, { road: true }) : spot;
+}
 export const KANTE_LIVE = {
   MAX_BBOX_KM,
   liveInfoOf,
@@ -261,9 +293,6 @@ export const KANTE_LIVE = {
   depMeasured,
   nextCall,
   decodePolyline,
-  /** Has the roads under a bus's ways looked for, for the frame that will draw it. */
-  layRoads: (v: KanteVehicleHop) =>
-    onRoad(v) && [v.way, v.onward?.way, v.behind].forEach((w) => w?.path && hopLine(w.path, true)),
   advance(
     pos: Position | null | undefined,
     calls: StopCall[] | null | undefined,
@@ -324,37 +353,17 @@ export const KANTE_LIVE = {
     const { category, number } = showLine(line);
     return { category, number, operator: line?.operator || '', name: line?.name || '', to: to || '' };
   },
-  relayLines(budgetMs = Infinity): boolean {
-    const t0 = performance.now();
-    for (const [k, h] of refiner ? refinedLines : []) {
-      if (h.complete || h.drawn || (h.version || 0) >= linesVersion) continue;
-      if (performance.now() - t0 > budgetMs) return true;
-      const laid = refiner!(decodePolyline(k), k);
-      if (laid !== 'pending')
-        Object.assign(h, laid ? { ...laid, version: linesVersion } : { complete: true, version: linesVersion });
-    }
-    return false;
-  },
-  isLaid: (v: KanteVehicleHop): boolean =>
-    !onRoad(v) ||
-    !refiner ||
-    [v.way?.path, v.onward?.way?.path, v.behind?.path].every(
-      (p) => !p || ((h) => !!h && (h.complete || !!h.drawn || (h.version || 0) >= linesVersion))(refinedLines.get(p)),
-    ),
   glide(shown: number | null | undefined, target: number, rate: number, dt: number, jump?: number): number {
-    return rulesNow()?.<number>('vehicle-map', { glide: { shown, target, rate, dt, jump } }) ?? target;
+    return vehicleRule<number>({ glide: { shown, target, rate, dt, jump } }) ?? target;
   },
   setTramMarks: (find: ((quay: LngLat, name: string) => LngLat | null) | null) => {
     stopMark = find;
   },
-  setLineRefiner: (f: LineRefiner | null) => ((refiner = f), refinedLines.clear()),
-  setTunneler: (f: Tunneler | null) => ((tunneler = f), railTunnelLines.clear(), staleTunnels.clear()),
+  /** Who finds the bridges under a train's way: the shared rules only know its tunnels. */
+  setRailBridges: (f: BridgeFinder | null) => ((bridgeFinder = f), railBridgeLines.clear(), staleBridges.clear()),
   linesCame: () => {
-    linesVersion++;
-    for (const [k, t] of railTunnelLines) t ? !t.complete && staleTunnels.add(k) : railTunnelLines.delete(k);
+    for (const [k, t] of railBridgeLines) t ? !t.complete && staleBridges.add(k) : railBridgeLines.delete(k);
   },
-  layBudget: (ms: number): boolean =>
-    ((left) => (([layUntil, layLeft] = [performance.now() + ms, false]), left))(layLeft),
   vehicleLeftMeasured: (
     v:
       | (Partial<Pick<Vehicle, 'from' | 'to' | 'nextSeq'>> & { liveInfo?: LiveInfo | null; info?: LiveInfo | null })
@@ -465,7 +474,7 @@ export function tripPoint(
     from: a && place(a),
     to: b && place(b),
   };
-  const at = rulesNow()?.<Coordinate | null>('vehicle-map', { tripPoint });
+  const at = vehicleRule<Coordinate | null>({ tripPoint });
   return at ? geographic(at) : null;
 }
 export const legNow = (starts: (number | null)[], now: number) =>
@@ -524,6 +533,8 @@ export interface VehicleRow {
   ride?: Ride;
   lie?: { rear: number; middle: number; along: [number, number][]; toward: Coordinate };
   cars?: [Coordinate, Coordinate][];
+  /** Which of its cars are in a tunnel; left out if none is. */
+  tunnel?: boolean[];
   seen?: [number, number];
 }
 /** A vehicle where a phone has it. `jumped`: that is suddenly somewhere else; `entry`: because they have only just been found in it. */
@@ -567,11 +578,15 @@ export interface FleetView<V extends LayoutVehicle = LayoutVehicle> {
   focus?: string | null;
   /** Not yet, whether in view or not. */
   hides?: (v: V, k: string) => boolean;
+  /** The page brings the roads (roads.ts): a bus that is not drawn yet waits a moment for its own. */
+  roads?: boolean;
+  /** Reduced motion: the one they sit in neither fades nor glides. */
+  calm?: boolean;
 }
 type Sent = { v: LayoutVehicle; make: Make; ways: string };
 /**
  * The vehicles of a map. Who is on it, where each is and how they lie are the shared fleet's (engine/rust/crates/rules,
- * vehicle_map/fleet.rs); this tells it of the lines the page has laid, and of tunnels.
+ * vehicle_map/fleet.rs); this tells it of the lines the page has laid.
  */
 export class VehicleFleet<V extends LayoutVehicle> {
   depths = false;
@@ -581,6 +596,8 @@ export class VehicleFleet<V extends LayoutVehicle> {
   look: (v: V) => object = () => ({});
   /** The one somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
   own: (v: V, ms: number) => OwnDrawn<V> | null = () => null;
+  /** One of the journey under way: it goes by its times as they were told, as all that is said of that journey does. */
+  isRidden: (k: string) => boolean = () => false;
   private id: number | null = null;
   private sent = new Map<string, Sent>();
   static key(v: { tripId: string; serviceDate: string }) {
@@ -614,15 +631,12 @@ export class VehicleFleet<V extends LayoutVehicle> {
   }
   private told(v: V, make: Make) {
     const road = onRoad(v),
-      mark = (q?: Coord) => {
-        const m = q && v.line.mode === Mode.TRAM && stopMark?.(ll(q), v.line.name ?? '');
-        return m ? place(m) : null;
-      },
+      likely = this.isRidden(VehicleFleet.key(v)) ? null : forecastOf(v),
       at = (q?: Coord) => q && place(ll(q)),
       [way, behind, next] = [v.way, v.behind, v.onward?.way].map((w) => measuredWay(w, road)),
-      marks = [mark(v.from), mark(v.to), mark(v.onward?.to)];
+      marks = [v.from, v.to, v.onward?.to].map((q) => tramMark(v.line, q));
     return {
-      ways: `${way?.id},${behind?.id},${next?.id},${marks}`,
+      ways: `${way?.id},${behind?.id},${next?.id},${marks},${!likely}`,
       row: () => ({
         id: VehicleFleet.key(v),
         mode: v.line.mode,
@@ -634,6 +648,7 @@ export class VehicleFleet<V extends LayoutVehicle> {
         arr: v.arr,
         anchor: v.frac != null && v.t != null ? [v.t, v.frac] : undefined,
         motion: v.way?.motion,
+        likely,
         way,
         behind,
         onward: v.onward?.to && {
@@ -651,13 +666,13 @@ export class VehicleFleet<V extends LayoutVehicle> {
       }),
     };
   }
-  /** Moves them on to `now` (the engine's clock, s); `clock`: this page's. How those in view lie, and who is gone. */
+  /** Moves them on to `now` (the engine's clock, s); `clock`: this page's. How those in view lie, who is gone, and whether ways wait to be laid on roads. */
   frame(list: V[], now: number, clock: number, view: FleetView<V>, ms = clock * 1000) {
     const by = new Map<string, V>(),
       news: object[] = [],
       sent = new Map<string, Sent>(),
       sights: Record<string, number> = {};
-    let own: object | undefined, ridden: V | undefined;
+    let own: object | undefined;
     for (const v of list) {
       const k = VehicleFleet.key(v),
         p = v.point ?? v.from ?? v.to;
@@ -672,35 +687,26 @@ export class VehicleFleet<V extends LayoutVehicle> {
       const on = this.own(v, ms);
       if (on) {
         const { rec, ...how } = on;
-        ridden = rec;
-        own = { record: this.told(rec, make).row(), ...how };
+        own = { record: this.told(rec, make).row(), ...how, reduced: view.calm };
       }
     }
     this.sent = sent;
     if (news.length) this.ask({ put: { rows: news, clock } });
     const box = view.box && [view.box[1], view.box[0], view.box[3], view.box[2]],
       step = { now, clock, view: box, focus: view.focus, own },
-      picture = { ...view, view: box, clock, sights, check: true, rides: this.depths };
-    type Probe = { id: string; ride: Ride; metres: number };
-    type Answer = { checks?: Probe[][]; rows?: VehicleRow[]; fastest?: number; gone?: string[] };
-    let got = this.ask<Answer>({ frame: [step, picture] });
+      picture = { ...view, view: box, clock, sights, rides: this.depths };
+    type Answer = { rows?: VehicleRow[]; fastest?: number; lay?: boolean; gone?: string[] };
+    const got = this.ask<Answer>({ frame: [step, picture] });
     const gone = got?.gone ?? [];
     gone.forEach((k) => sent.delete(k));
-    if (got?.checks) {
-      const levels = got.checks.map((pair) =>
-        pair.map(({ id, ride, metres }) => ({ under: onRide(ride, metres, onRoad(by.get(id)!), false, underground) })),
-      );
-      got = this.ask<Answer>({ place: { ...picture, levels } });
-    }
     const placed = (got?.rows ?? []).flatMap((row): Placed<V>[] => {
       const v = by.get(row.id);
       if (!v) return [];
       const { ride, lie } = row,
-        road = onRoad(v),
         full = this.sent.get(row.id)!.make,
         [from, to] = row.seen ?? [0, 0],
         along = lie?.along.slice(from, to) ?? [],
-        at = (m: number) => onRide<TunnelSpot | null>(ride!, m, road, null, depth),
+        at = (m: number) => spotOn(ride!, m, row.mode),
         spots = this.depths && ride ? (along.length ? along.flat() : [lie!.middle]).map(at) : null;
       return [
         {
@@ -721,14 +727,12 @@ export class VehicleFleet<V extends LayoutVehicle> {
           cars: along.length
             ? row.cars!.slice(from, to).map(([a, b]): [LngLat, LngLat] => [geographic(a), geographic(b)])
             : null,
-          tunnel: ride ? along.map(([a, b]) => onRide(ride, (a + b) / 2, road, false, underground)) : [],
+          tunnel: along.map((_, i) => !!row.tunnel?.[from + i]),
           ends: spots?.some(Boolean) ? spots : null,
         },
       ];
     });
-    if (view.zoom >= 15)
-      for (const { v, k } of placed) holdRoads(ridden && k === VehicleFleet.key(ridden) ? ridden : v);
-    return { placed, fastest: got?.fastest ?? 0, gone };
+    return { placed, fastest: got?.fastest ?? 0, lay: !!got?.lay, gone };
   }
   /** The parts of those that were placed last, round `zero`; `scale`: pixels a metre. `heights`: above the sea, of the rear and the front of each part that is seen, or of the mark; without them the map lies flat. */
   coaches(
@@ -764,13 +768,13 @@ export function repaintDue(
   { free, pxPerS, tilted }: { free: boolean; pxPerS: number; tilted: boolean },
 ): boolean {
   const repaint = { since: sinceMs / 1000, speed: pxPerS, tilted, free };
-  return rulesNow()?.<boolean>('vehicle-map', { repaint }) ?? true;
+  return vehicleRule<boolean>({ repaint }) ?? true;
 }
 export type AskedBox = { box: KanteBbox; size: number };
 /** The box to ask the engine for so that `view` is covered: the last one while that does. null: it is too large. */
 export function coverBox(view: KanteBbox, had: AskedBox | null): (AskedBox & { same: boolean }) | null {
   const flip = ([a, b, c, d]: number[]): KanteBbox => [b, a, d, c],
     cover = { view: flip(view), had: had && [flip(had.box), had.size] },
-    got = rulesNow()?.<(AskedBox & { same: boolean }) | null>('vehicle-map', { cover });
+    got = vehicleRule<(AskedBox & { same: boolean }) | null>({ cover });
   return got ? { ...got, box: flip(got.box) } : null;
 }

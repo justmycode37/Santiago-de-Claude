@@ -108,6 +108,49 @@ class StationDoorTest {
             assertNull(StationViewState.atDoor(bern.model, beside("A"), other, listOf(door), prefs))
         }
 
+    @Test
+    fun theWayGoesFromDoorToDoorAsChosenForTheRide() =
+        runBlocking<Unit> {
+            val coaches = coaches(0, 7)
+            val layout = train(coaches)
+            // (not the nearest of the recommended coaches: the ride goes on from there)
+            val on = layout.cars.first { it.index == 7 }.doors.last()
+            val planned = StationTrain.Plan(StationTrain.Plan.End(7, on))
+            val mine = StationTrain.boarded(bern.model, "8", coaches, listOf("A", "B", "C", "D"), planned)
+            assertEquals(listOf(on), StationTrain.boardingDoors(mine))
+            val s = state(asked, mine)
+            s.settle()
+            assertEquals(on.sector, (s.to as StationPoint.Platform).sector)
+
+            val other = requireNotNull(StationTrain.layout(bern.model, "7", coaches(), listOf("A", "B", "C", "D")))
+            val off = other.cars.first { it.index == 6 }.doors.first()
+            s.arrive(Pair("7", off))
+            assertTrue((s.settle().points.first().xy - off.spot).length < 9.0)
+            assertEquals(off.sector, (s.from as StationPoint.Platform).sector)
+            // Without that door the way starts where it was asked for again.
+            s.arrive(null)
+            s.settle()
+            assertEquals(beside("A"), s.from)
+
+            // A sector you chose stays, at both ends.
+            val chosen = listOf(beside("A"), asked).map { it.copy(chosen = true) }
+            s.setEnds(chosen[0], chosen[1])
+            s.arrive(Pair("7", off))
+            s.settle()
+            assertEquals(chosen, listOf(s.from, s.to))
+        }
+
+    /** Without coaches the train is laid as the plan has it, and the way goes to the one door of it. */
+    @Test
+    fun aTrainOfUnknownCoachesIsBoardedByItsNearestDoor() {
+        val names = listOf("A", "B")
+        val door = requireNotNull(StationTrain.layout(bern.model, "8", null, names)).cars.first().doors.first()
+        val plan = StationTrain.Plan(StationTrain.Plan.End(0, door), "sectors", StationTrain.Lay(names))
+        val train = requireNotNull(StationTrain.boarded(bern.model, "8", emptyList(), emptyList(), plan))
+        assertTrue(train.cars.all { it.coach == null })
+        assertEquals(listOf(door), StationTrain.boardingDoors(train))
+    }
+
     private companion object {
         const val UIC = "8507000"
         val bern by lazy {

@@ -69,9 +69,9 @@ Which vehicles are on a map, where each of them is and how it lies there is one 
 | Ask | |
 | --- | --- |
 | `answer` | The vehicles of an answer of the local engine, by their ids and places, with what was asked for (`scope`) and both clocks. It says which are shown (`show`, 300 at most), who stays though the answer left them out (`keep`) and which it has never heard of (`new`). `null`: a later answer was here before |
-| `put` | How those go: stops, times, the ways laid with `register`, sizes (`formation`) and looks. Only once for each answer |
+| `put` | How those go: stops, times, the ways laid with `register` (with the `limits` of a railway, if known), sizes (`formation`), looks, `marks` of trams and `likely` of trains ([below](#how-they-go)). Only once for each answer |
 | `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
-| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
+| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says: its middle is drawn there. Where its track is known better all at once, it goes over to that unseen, as the others do. With `reduced` in the step (or in `own`, from an app that moves the others as ever) nothing fades: it comes over as it drives, no more than 4 cm to the side for each metre, and stands where it stood |
 | `seat` | Where a camera or a dot is that goes along with one |
 | `coaches` | The parts of some in space, for a host that draws them itself ([below](#coaches-in-space)) |
 | `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
@@ -81,10 +81,19 @@ Two that meet may be at different heights. A host that knows says `check`; then 
 For a new platform this leaves:
 
 - **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
-- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`). For tracks there is one question, [below](#trains-on-their-tracks).
+- **The map's tiles** for buses, as [a section below](#buses-on-their-roads) says; and **laying a way on tracks**, where it has a survey of them. Without one the engine's own ways do (`raw`). For tracks there is one question, [below](#trains-on-their-tracks).
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
 - **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)): the models, their shaders and what each is lit by. What to draw where is [answered](#coaches-in-space).
+
+#### How they go
+
+A host tells what its files and the engine's answer say. The fleet works out the rest, the same on each platform:
+
+- **How a train runs between two stops** (`vehicle_map/run.rs`): as fast as the line allows, by the `motion` of the engine's hop and the `limits` of its way, a number for every 40 m in steps of 5 km/h (0: not known). Without limits it runs as on most lines, without `motion` by the engine's plain formula.
+- **When it most likely leaves and comes** (`vehicle_map/likely.rs`): forecasts lean to one side. `likely` has the line's `category`, and `basis`, `observedSeq`, `observedKind`, `dep` and `onward` (`forecast_dep` of the vehicle and of its next hop) by the names of the engine's `Vehicle`. Leave it out for the trains of the
+  journey under way: their times are the ones that all else says of that journey.
+- **Where it stands**: a train with its middle at the stop, a tram with its cab at its mark (`marks`: at `from`, `to` and the stop after it).
 
 #### Coaches in space
 
@@ -115,9 +124,33 @@ On a slope each part and each gap has its real length, from the middle one on. A
 
 The host still has: the heights themselves, how soft one goes into a tunnel (`gone`), colours, who steps back, the models and their levels, and depth.
 
+### Buses on their roads
+
+The local engine's way for a bus runs along the middle of a street, some metres off the one the map draws. [`roads`](../engine/rust/crates/rules/src/vehicle_map/roads.rs) lays it on the map's own road, on the right-hand lane, and knows which of its places are on a bridge or in a tunnel. Rust chooses the tiles, reads them, matches the way and smooths it. A host only brings files and gives it a thread, with the generated `RoadsWire` client:
+
+1. While buses are drawn, about twice a second, it asks `tiles` with what it shows and gets the files to bring (`ask`). It answers each with `file` (base64; empty: there is no such tile) or `failed`. One marked `local` is only looked for on the device.
+2. It says `roads` in `place` or `frame`. When the answer has `lay`, it asks `tiles` once more, as another bus may have come into view, and then `lay` away from its frames, until that answers `false`.
+3. `line` gives the way a row lies on, with `levels` (0 in the open, 1 in a tunnel, 2 on a bridge), for a host that draws heights itself.
+
+What may be loaded is decided in Rust, from what the host says of its view:
+
+| The host says | Then |
+| --- | --- |
+| `loads`: its map loads these tiles itself (the flat maps, the iPhone's 3D view) | Nothing is loaded. They are looked for on the device, where the map puts them: four times in 1.5 s, then ever more rarely |
+| not `loads` (Android's 3D view) | The tiles that buses in view need are loaded, the nearest 6 of a view at most, never for the vehicle the phone is in |
+| `public` is false: the view tells where somebody is or goes | Only what is on the device |
+| `dear`: offline, Low Data Mode or Data Saver | Only what is on the device |
+| `all` (the website, whose trains need the same tiles for their tunnels) | All in view, and a tenth round it, are asked for: from the browser's cache where the map had them |
+
+An address is that of any tile of the map. One that is there or on its way is not asked for again, one that failed after 20 s, then 40, up to 640. On Android the same store also knows what the map just failed to load.
+
+A bus that is not drawn yet waits for its road, 2.5 s at most, and not at all if none of its tiles is on its way. While it is on screen its line stays as it is: one that appeared without its road goes on as it was sent, also after the next stop, and goes over to the roads once it is out of sight. So two buses in one street may drive on lines a few metres apart. Where the next way after a stop has no known road, or the other way round, the line begins where the last one ended and goes over by 4 cm in a metre: a bus moves aside only as it drives. Without tiles, or where no road fits, a bus goes along the way as it was sent.
+
+A host that reads the files in another process has a second instance of the rules there, as the web's worker does: `want`, `there`, `open`, `match` and `take` are the same steps between the two (`apps/web/src/roads.ts`).
+
 ### Trains on their tracks
 
-A host with the survey (`rails.bin` and `platform-tracks.bin`) opens both with `load` and keeps the three numbers it gets. It may `release` the first and the third while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
+A host with the survey (`rails.bin`, `platform-tracks.bin` and `rail-speeds.bin`) opens all three with `load` and keeps the numbers it gets. Without the last one a train runs as on most lines. It may `release` the survey (`id`) and the `platforms` while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
 
 | Ask | |
 | --- | --- |
@@ -147,7 +180,9 @@ Levels are corrected once, in the engine's answers (`mapped_level`). The publish
 
 The opened station also places vehicles. `ways.ask` takes `train` (a platform with its coaches or sectors), `vehicle` (a tram or bus at its stop) or `usual` (the rail ends of a way and the platforms where a train is drawn). With `approx` a train without sectors in the survey is laid along its platform's track. That place is only drawn: no door is planned from it. `StationWire.heading` says which way a ride faces at a stop, and `StationWire.shared` whether both vehicles of a change stand at one place. The three apps no longer filter tracks and sectors or keep vehicle lengths.
 
-`doors` finds the best doors for a walk. An end of it can be a train: its stop and the doors of each coach in question. The answer has the shortest walk between each two coaches with the doors it takes, and which two are best of all. A walk that breaks a preference comes after all that keep them, and a door that cannot be reached has no walk. With `exact` a door counts only when the way ends right at it, not merely in its sector. Web and iPhone ask for the walks at every stop of a ride and choose the coach with the `formation` rule. Android asks for the doors of the recommended coaches where you board, and keeps their sector when there is no walk to any of them.
+`doors` finds the best doors for a walk. An end of it can be a train: its stop and the doors of each coach in question. The answer has the shortest walk between each two coaches with the doors it takes, and which two are best of all. A walk that breaks a preference comes after all that keep them, and a door that cannot be reached has no walk. With `exact` a door counts only when the way ends right at it, not merely in its sector. The Android board asks for the doors of the recommended coaches where you board a train without a journey, and keeps their sector when there is no walk to any of them.
+
+`StationWire.ride` answers for a whole ride in one question: [which coach to take and by which doors](../engine/rust/crates/rules/src/ways/ride.rs). The host sends the class and preferences and all trains with only a change between them, in order. For each train it sends the formation as the engine has it, or none, whether it is one trip from end to end, and both ends: the opened station, the platform, the timetable's sectors and the place the walk there comes from or goes to. For a public trip the host looks up the formations. A private trip sends none that it does not have already. Rust adds up the walks to the first train, at every change and from the last one. The answer has for each train what to show where you `board` and where you `alight`: the coach, its door, the walk's seconds and which walks counted, or why there is no coach to suggest. Where you board it is then the `nearest` door, with the way the train has to be laid (`lay`) if its coaches are not known. Hosts ask again when a formation comes late, aim the walk at the door and mark the coach. A sector the traveller chose stays. All three apps are tested with the [same rides](../shared/fixtures/coach-plans.json).
 
 A new platform needs a file reader, the generated `StationWire` client and drawing types. It does not need a parser, a table of floor numbers, closure dates or endpoint rules. What stays in each app is reading and keeping the files, the projection between the map and the station's metres, sensors, drawing, and the geometry that snaps a live position to the walk (`StationProgress` on iOS).
 

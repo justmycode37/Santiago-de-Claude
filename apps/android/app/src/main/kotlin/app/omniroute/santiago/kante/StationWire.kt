@@ -45,6 +45,20 @@ internal object StationWire {
             .put("coords", JSONArray(coords.map { JSONArray(it.map { it }) }))
             .put("text", text)
     }
+    data class End(
+        val ref: String,
+        val sectors: String = "",
+        val station: Long? = null,
+        val uic: String,
+        val walk: Place? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("ref", ref)
+            .put("sectors", sectors)
+            .put("station", station?.let { it })
+            .put("uic", uic)
+            .put("walk", walk?.let { it.write() })
+    }
     data class Evidence(
         val edge: Boolean = false,
         val key: String? = null,
@@ -73,6 +87,24 @@ internal object StationWire {
         SOLID("solid"),
         LAYOUT("layout");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
+    data class Formation(
+        val stops: List<Stop> = emptyList(),
+        val vehicles: List<Vehicle> = emptyList()
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("stops", JSONArray(stops.map { it.write() }))
+            .put("vehicles", JSONArray(vehicles.map { it.write() }))
+    }
+    data class Goal(
+        val destination: String? = null,
+        val fromPosition: Long? = null,
+        val toPosition: Long? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("destination", destination?.let { it })
+            .put("fromPosition", fromPosition?.let { it })
+            .put("toPosition", toPosition?.let { it })
     }
     data class Journey(
         val arrive: String? = null,
@@ -126,6 +158,38 @@ internal object StationWire {
             .put("dirs", JSONArray(dirs.map { it.write() }))
             .put("levels", JSONArray(levels.map { it?.let { it } }))
     }
+    data class Place(
+        val entrance: String? = null,
+        val level: Double? = null,
+        val number: Double? = null,
+        val outside: Boolean = false,
+        val stop: Platform? = null,
+        val tolerance: Double? = null,
+        val uic: String? = null,
+        val xy: List<Double>? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("entrance", entrance?.let { it })
+            .put("level", level?.let { it })
+            .put("number", number?.let { it })
+            .put("outside", outside)
+            .put("stop", stop?.let { it.write() })
+            .put("tolerance", tolerance?.let { it })
+            .put("uic", uic?.let { it })
+            .put("xy", xy?.let { JSONArray(it.map { it }) })
+    }
+    data class Platform(
+        val at: List<Double>? = null,
+        val ref: String,
+        val sector: String? = null,
+        val uic: String? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("at", at?.let { JSONArray(it.map { it }) })
+            .put("ref", ref)
+            .put("sector", sector?.let { it })
+            .put("uic", uic?.let { it })
+    }
     data class Position(
         val lat: Double,
         val lon: Double
@@ -166,6 +230,16 @@ internal object StationWire {
             .put("rail", rail)
             .put("straight", straight)
     }
+    data class Rides(
+        val cls: Int,
+        val prefs: Wishes = Wishes(),
+        val trains: List<Train>
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("cls", cls)
+            .put("prefs", prefs.write())
+            .put("trains", JSONArray(trains.map { it.write() }))
+    }
     data class Spot(
         val station: Long,
         val x: Double,
@@ -175,6 +249,30 @@ internal object StationWire {
             .put("station", station)
             .put("x", x)
             .put("y", y)
+    }
+    data class Stop(
+        val goals: List<Goal> = emptyList(),
+        val sectors: String = "",
+        val uic: String = ""
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("goals", JSONArray(goals.map { it.write() }))
+            .put("sectors", sectors)
+            .put("uic", uic)
+    }
+    data class Train(
+        val alight: End,
+        val board: End,
+        val formation: Formation? = null,
+        val section: String? = null,
+        val through: Boolean
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("alight", alight.write())
+            .put("board", board.write())
+            .put("formation", formation?.let { it.write() })
+            .put("section", section?.let { it })
+            .put("through", through)
     }
     data class Transfer(
         val change: Boolean = false,
@@ -193,6 +291,74 @@ internal object StationWire {
             .put("to", to.write())
             .put("user", user?.let { it.write() })
             .put("via", via)
+    }
+    data class Vehicle(
+        val beds: Long = 0,
+        val bike: Boolean = false,
+        val bikeHooks: Long = 0,
+        val bikePlatform: Boolean = false,
+        val business: Boolean = false,
+        val closed: Boolean = false,
+        val evn: String = "",
+        val family: Boolean = false,
+        val fromUic: String = "",
+        val lengthM: Double? = null,
+        val lowFloor: Boolean = false,
+        val number: Long? = null,
+        val position: Long = 0,
+        val restaurantPlaces: Long = 0,
+        val seatsFirst: Long = 0,
+        val seatsSecond: Long = 0,
+        val shortKind: String = "",
+        val status: String = "",
+        val stops: List<Stop> = emptyList(),
+        val stroller: Boolean = false,
+        val toUic: String = "",
+        val typeCode: String = "",
+        val wheelchair: Boolean = false,
+        val wheelchairSpaces: Long = 0
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("beds", beds)
+            .put("bike", bike)
+            .put("bikeHooks", bikeHooks)
+            .put("bikePlatform", bikePlatform)
+            .put("business", business)
+            .put("closed", closed)
+            .put("evn", evn)
+            .put("family", family)
+            .put("fromUic", fromUic)
+            .put("lengthM", lengthM?.let { it })
+            .put("lowFloor", lowFloor)
+            .put("number", number?.let { it })
+            .put("position", position)
+            .put("restaurantPlaces", restaurantPlaces)
+            .put("seatsFirst", seatsFirst)
+            .put("seatsSecond", seatsSecond)
+            .put("shortKind", shortKind)
+            .put("status", status)
+            .put("stops", JSONArray(stops.map { it.write() }))
+            .put("stroller", stroller)
+            .put("toUic", toUic)
+            .put("typeCode", typeCode)
+            .put("wheelchair", wheelchair)
+            .put("wheelchairSpaces", wheelchairSpaces)
+    }
+    data class Wishes(
+        val day: String = "",
+        val fewerStairs: Boolean = false,
+        val noEscalators: Boolean = false,
+        val stepFree: Boolean = false,
+        val walkKmh: Double? = null,
+        val wheelchair: Boolean = false
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("day", day)
+            .put("fewerStairs", fewerStairs)
+            .put("noEscalators", noEscalators)
+            .put("stepFree", stepFree)
+            .put("walkKmh", walkKmh?.let { it })
+            .put("wheelchair", wheelchair)
     }
     data class Endpoint(
         val number: Double? = null,
@@ -226,6 +392,88 @@ internal object StationWire {
             outer = Position.read(data.get("outer") as JSONObject)
         ) }
     }
+    data class At(
+        val door: Door? = null,
+        val idx: Long,
+        val seconds: Long? = null
+    ) {
+        companion object { fun read(data: JSONObject) = At(
+            door = data.get("door").takeUnless { it === JSONObject.NULL }?.let { Door.read(it as JSONObject) },
+            idx = (data.get("idx") as Number).toLong(),
+            seconds = data.get("seconds").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() }
+        ) }
+    }
+    data class Door(
+        val inside: List<Double>,
+        val s: Double,
+        val sector: String? = null,
+        val xy: List<Double>
+    ) {
+        companion object { fun read(data: JSONObject) = Door(
+            inside = (data.get("inside") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } },
+            s = (data.get("s") as Number).toDouble(),
+            sector = data.get("sector").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            xy = (data.get("xy") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } }
+        ) }
+    }
+    data class Lay(
+        val around: List<Double>? = null,
+        val maxLen: Double? = null,
+        val sectors: List<String>
+    ) {
+        companion object { fun read(data: JSONObject) = Lay(
+            around = data.get("around").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
+            maxLen = data.get("maxLen").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            sectors = (data.get("sectors") as JSONArray).let { a -> List(a.length()) { i -> a.get(i) as String } }
+        ) }
+    }
+    enum class Missing(val wire: String) {
+        PORTION("portion"),
+        CLASS("class"),
+        WHEELCHAIR("wheelchair"),
+        UNREACHABLE("unreachable"),
+        UNMATCHED("unmatched");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
+    enum class Nearest(val wire: String) {
+        FORMATION("formation"),
+        SECTORS("sectors"),
+        ARRIVAL("arrival");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
+    data class Plan(
+        val alight: At? = null,
+        val board: At? = null,
+        val coach: String? = null,
+        val lay: Lay? = null,
+        val missing: Missing? = null,
+        val nearest: Nearest? = null,
+        val weighed: List<Side>
+    ) {
+        companion object { fun read(data: JSONObject) = Plan(
+            alight = data.get("alight").takeUnless { it === JSONObject.NULL }?.let { At.read(it as JSONObject) },
+            board = data.get("board").takeUnless { it === JSONObject.NULL }?.let { At.read(it as JSONObject) },
+            coach = data.get("coach").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            lay = data.get("lay").takeUnless { it === JSONObject.NULL }?.let { Lay.read(it as JSONObject) },
+            missing = data.get("missing").takeUnless { it === JSONObject.NULL }?.let { Missing.read(it as String) },
+            nearest = data.get("nearest").takeUnless { it === JSONObject.NULL }?.let { Nearest.read(it as String) },
+            weighed = (data.get("weighed") as JSONArray).let { a -> List(a.length()) { i -> Side.read(a.get(i) as String) } }
+        ) }
+    }
+    data class Plans(
+        val alight: Plan? = null,
+        val board: Plan? = null
+    ) {
+        companion object { fun read(data: JSONObject) = Plans(
+            alight = data.get("alight").takeUnless { it === JSONObject.NULL }?.let { Plan.read(it as JSONObject) },
+            board = data.get("board").takeUnless { it === JSONObject.NULL }?.let { Plan.read(it as JSONObject) }
+        ) }
+    }
+    enum class Side(val wire: String) {
+        IN("in"),
+        OUT("out");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
     data class Selected(
         val from: Endpoint,
         val here: Boolean,
@@ -248,6 +496,7 @@ internal object StationWire {
     fun link(input: Link): Street? = Rules.ask(RuleName.STATION, JSONObject().put("link", input.write()))?.let { Street.read(it as JSONObject) }
     fun open(input: Published): Long? = Rules.ask(RuleName.STATION, JSONObject().put("open", input.write()))?.let { (it as Number).toLong() }
     fun outside(input: Spot): Double? = Rules.ask(RuleName.STATION, JSONObject().put("outside", input.write()))?.let { (it as Number).toDouble() }
+    fun ride(input: Rides): List<Plans>? = Rules.ask(RuleName.STATION, JSONObject().put("ride", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Plans.read(a.get(i) as JSONObject) } } }
     fun shared(input: Change): Boolean? = Rules.ask(RuleName.STATION, JSONObject().put("shared", input.write()))?.let { it as Boolean }
     fun transfer(input: Transfer): Selected? = Rules.ask(RuleName.STATION, JSONObject().put("transfer", input.write()))?.let { Selected.read(it as JSONObject) }
 }

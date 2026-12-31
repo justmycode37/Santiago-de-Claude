@@ -68,10 +68,10 @@ for (const name of fs.globSync('*.svm', { cwd: vehicleModels })) {
   fs.writeFileSync(path.join(vehicles, name), vehicleTops(fs.readFileSync(path.join(vehicleModels, name))));
 }
 
-// The survey of the railway tracks, and which of them each platform has (map/RailWays.kt): the iPhone's files.
+// The survey of the railway tracks, how fast trains may go on them, and which each platform has (map/RailWays.kt): the iPhone's files.
 const rails = path.join(assets, 'rails');
 fs.mkdirSync(rails);
-for (const name of ['rails.bin', 'platform-tracks.bin']) {
+for (const name of ['rails.bin', 'rail-speeds.bin', 'platform-tracks.bin']) {
   fs.copyFileSync(path.join(root, 'apps/ios/Santiago/Resources/Data/Map', name), path.join(rails, name));
 }
 

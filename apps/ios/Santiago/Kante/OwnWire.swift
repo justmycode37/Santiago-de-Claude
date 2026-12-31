@@ -38,6 +38,14 @@ nonisolated enum OwnWire {
         var y: Double
         var z: Double
     }
+    struct Forecast: Codable, Sendable {
+        var basis: Int = 0
+        var category: String = ""
+        var dep: Double? = nil
+        var observedKind: Int = 0
+        var observedSeq: Int? = nil
+        var onward: Double? = nil
+    }
     struct Geometry: Codable, Sendable {
         var high: Double? = nil
         var hops: [Hop]? = nil
@@ -56,6 +64,7 @@ nonisolated enum OwnWire {
         var behind: HopWay? = nil
         var dep: Double
         var from: [Double]
+        var marks: Marks = .init()
         var mode: Mode
         var name: String? = nil
         var onRequest: Bool = false
@@ -93,12 +102,18 @@ nonisolated enum OwnWire {
         var id: String
         var step: Int
     }
+    struct Marks: Codable, Sendable {
+        var from: [Double]? = nil
+        var onward: [Double]? = nil
+        var to: [Double]? = nil
+    }
     enum Mode: String, Codable, Sendable { case rail, tram, metro, bus, ondemand, boat, funicular, cableway, lift, rack, other }
     struct Near: Codable, Sendable {
         var hop: Hop
         var id: String
         var isLive: Bool = true
         var length: Double
+        var likely: Forecast? = nil
     }
     struct Nearby: Codable, Sendable {
         var record: Bool = false
@@ -173,11 +188,15 @@ nonisolated enum OwnWire {
         var before: Double? = nil
         var cum: [Double]? = nil
         var lead: String? = nil
+        var leadLevels: [Int]? = nil
+        var levels: [Int]? = nil
+        var limits: [Int]? = nil
         var passes: Bool
         var points: String
         var rope: [Double]? = nil
         var side: [Double]? = nil
         var tail: String? = nil
+        var tailLevels: [Int]? = nil
     }
     struct Time: Codable, Sendable {
         var arr: Double

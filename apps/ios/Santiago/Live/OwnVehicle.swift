@@ -51,11 +51,6 @@ final class OwnVehicle {
         let isOn = rides.isOn
         tracker.take(
             fix,
-            stands: { [bodies = layout.bodies] id, way, length, stop in
-                let at = way.stands(at: stop, length: length, bodies: bodies)
-                if isOn { asked.stands.append((id, stop, at)) }
-                return at
-            },
             shown: { [layout] id in
                 guard let s = layout.mark(id) else { return nil }
                 let at = (seq: s.seq, share: s.stands ? 1 : s.f)
@@ -94,13 +89,16 @@ final class OwnVehicle {
 
     /// - Parameter others: those that are not on the map, as while a journey is followed: they may be in one of them, and not in the one of their journey
     func know(_ all: [MapVehicle], others: [OwnTracker.Near] = []) {
-        let now = now(), near = all
-            .map { OwnTracker.Near(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others
+        let now = now()
+        var near = all.map { OwnTracker.Near(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others
+        for i in near.indices { near[i].hop.marks = layout.bodies.marks(near[i].hop) }
         if rides.isOn { rides.note(.know(tracker.nearby(near, recording: true)), at: now) }
         tracker.know(near, at: now)
         look()
     }
     func plan(_ p: OwnTracker.Plan?) {
+        var p = p
+        if let hops = p?.hops { p?.hops = hops.map { var h = $0; h.marks = layout.bodies.marks(h); return h } }
         rides.note(.plan(p), at: now())
         tracker.plan(p)
         look()
@@ -187,7 +185,7 @@ final class OwnVehicle {
     private func show(_ tNow: Double) -> VehicleLayout.Ridden? {
         guard let now = tracker.show(at: now(tNow)), let r = tracker.ride else { return nil }
         last = now
-        guard let (hop, f, before) = r.way.hop(at: now.s, length: r.length, bodies: layout.bodies) else { return nil }
+        guard let (hop, f, before) = r.way.hop(at: now.s) else { return nil }
         return .init(hop: hop, f: f, before: before, speed: now.v, jumped: now.jumped, isEntry: r.isEntering)
     }
 }

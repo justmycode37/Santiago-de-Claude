@@ -1,0 +1,7 @@
+[package]
+name = "kante-tunnel"
+edition.workspace = true
+version.workspace = true
+
+# Without dependencies: both the map's engine and the rules that the website loads as one file have it.
+[dependencies]

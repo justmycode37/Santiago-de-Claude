@@ -9,7 +9,6 @@ import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Body
 import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetView
-import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleBadgeKey
 import app.omniroute.santiago.map.VehicleDesign
 import app.omniroute.santiago.map.VehicleGlyph
@@ -63,13 +62,23 @@ internal object TerrainFleetRules {
         density: Float,
         nowMs: Long,
         reducedMotion: Boolean,
-        tunnels: TunnelNetwork?,
         engineNowS: Double = EngineClock.engineNow(),
+        isPublic: Boolean = false,
     ): FleetView {
         val at = coord(frame.lat(cam.targetY), frame.lon(cam.targetX))
         val scale = density * Mercator.stretch(at.lat) / cam.unitsPerDp
         val round = vehicleWindow(at, radius(cam.zoom) * 1.25)
-        return FleetView(round, cam.zoom, nowMs, engineNowS, scale.toFloat(), reducedMotion, tunnels = tunnels)
+        return FleetView(
+            round,
+            cam.zoom,
+            nowMs,
+            engineNowS,
+            scale.toFloat(),
+            reducedMotion,
+            at = at,
+            tilted = true,
+            isPublic = isPublic,
+        )
     }
 
     fun maxVehicles(lowMemory: Boolean) = if (lowMemory) 40 else 120

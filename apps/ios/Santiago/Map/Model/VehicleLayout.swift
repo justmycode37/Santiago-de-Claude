@@ -23,8 +23,8 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
 }
 
 /// The vehicles of one map. Who is on it and for how long, how each moves on along its way and lies along it part by part,
-/// and how they keep behind each other is the shared fleet's (engine/rust/crates/rules, `vehicle_map/fleet.rs`): it is told of
-/// each once an answer, and then only the time and what is in view. What is added here is what only this app has: tunnels and
+/// and how they keep behind each other and in which tunnels they are is the shared fleet's (engine/rust/crates/rules, `vehicle_map/fleet.rs`): it is told of
+/// each once an answer, and then only the time and what is in view. What is added here is what only this app has: the heights of
 /// tracks over each other, and the decks and ropes of the world.
 nonisolated final class VehicleLayout {
     /// Where one is shown, and how far along its hop (`f`, a share of the way's length).
@@ -104,10 +104,6 @@ nonisolated final class VehicleLayout {
         /// It was put elsewhere, or it comes to them: the camera is with them already.
         var jumped = false, isEntry = false
     }
-    /// nil until they are read.
-    var tunnels: RailTunnels? { didSet { shared = [:] } }
-    /// Where a way has a tunnel and a track in the open over it, as far as somebody has been there.
-    private var shared: [EncodedPath: [RailTunnels.Shared]] = [:]
     /// Whether the vehicles are drawn as they lie, or from far away as marks where their times have them: then nothing is known of how they lay.
     var drawsBodies = true {
         didSet {
@@ -122,6 +118,8 @@ nonisolated final class VehicleLayout {
     }
     /// These are on the map whether an answer has them or not.
     var held: Set<String> = []
+    /// Somebody brings the map's roads (`MapRoads`): a bus that is not drawn yet waits a moment for its own, and this is called when there are ways to lay on them.
+    var waysWait: (() -> Void)?
 
     init(bodies: VehicleBodies = VehicleBodies()) {
         self.bodies = bodies
@@ -215,12 +213,16 @@ nonisolated final class VehicleLayout {
     // MARK: Moving
 
     private struct Step: Encodable {
-        struct Own: Encodable { var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool }
+        struct Own: Encodable {
+            var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool, reduced: Bool
+        }
         var now: Double, clock: Double, view: [Double]? = nil, focus: String? = nil, led: String? = nil,
             only: String? = nil
         var own: Own? = nil, reduced = false
     }
     private var ridden: Step.Own?
+    /// Reduce Motion, as somebody who draws them said last.
+    private var isCalm = false
     private var clock = 0.0
     private var marks: [String: Mark] = [:], hasAll = false
     private func forget() {
@@ -244,13 +246,15 @@ nonisolated final class VehicleLayout {
     ///   - led: the one the camera goes along with, which moves with the camera only (`step(one:)`)
     ///   - focus: one that is moved wherever it is
     ///   - view: those out of it take turns
-    ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion)
+    ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion); nil: as it was said last
     func step(_ list: [MapVehicle], at tNow: Double, clock: Double, led: String? = nil, focus: String? = nil,
-              view: LiveBox? = nil, isCalm: Bool = false)
+              view: LiveBox? = nil, isCalm: Bool? = nil)
     {
+        if let isCalm { self.isCalm = isCalm }
         tell(list, clock)
         if own?.id != led || ridden == nil { ride(tNow) }
-        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden, reduced: isCalm))
+        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden,
+                  reduced: self.isCalm))
     }
     /// Moves one on by itself, for the camera that goes along with it: in the frame that is about to be drawn it is where the camera is.
     func step(one v: MapVehicle, at tNow: Double, clock: Double) {
@@ -263,7 +267,7 @@ nonisolated final class VehicleLayout {
         ridden = own.show(tNow).map { r in
             let v = told.first { $0.id == own.id }, m = v.map(bodies.record)?.make ?? .init(length: 0)
             return .init(record: bodies.record(r.hop, m, id: own.id, before: r.before), f: r.f, speed: r.speed,
-                         jumped: r.jumped, entry: r.isEntry)
+                         jumped: r.jumped, entry: r.isEntry, reduced: isCalm)
         }
     }
     private func move(_ step: Step) {
@@ -285,12 +289,12 @@ nonisolated final class VehicleLayout {
     private struct Seat: Encodable { var id: String, metres = 0.0 }
     private struct Seated: Decodable {
         var at: [Double], middle: [Double], toward: [Double], right: Double, pan: [[Double]]?, metres: Double
-        var ride: VehicleBodies.Ride?
+        var ride: VehicleBodies.Ride?, under: Bool
     }
-    /// Whether one that is drawn as a mark is in a tunnel, as OpenStreetMap says, and not on a track in the open over it.
+    /// Whether one that is drawn as a mark is in a tunnel.
     func isUnder(_ v: MapVehicle) -> Bool {
-        guard let tunnels, let m: Seated = ask(["seat": Seat(id: v.id)]) else { return false }
-        return isUnder(tunnels, m.middle, m.toward, m.ride, m.metres, v.hop.mode)
+        let m: Seated? = ask(["seat": Seat(id: v.id)])
+        return m?.under == true
     }
 
     /// The middle of a vehicle as it is drawn: before the platform's or the track's end, or behind the one ahead, not where its times alone would have it. Of a mark that is where they have it.
@@ -312,18 +316,21 @@ nonisolated final class VehicleLayout {
 
     // MARK: How they lie
 
-    private struct Level: Encodable { var sea: Double?, under: Bool }
+    private struct Level: Encodable { var sea: Double? }
     private struct Picture: Encodable {
         var clock: Double, zoom: Double, sights: [String: Int] = [:], decks: [String: [[Double]]] = [:]
         var levels: [[Level]]? = nil, check = false, slack = 0.0, focus: String? = nil, only: [String]? = nil
+        var roads = false
     }
     private struct Probe: Decodable {
         var id: String, ride: VehicleBodies.Ride?, at: [Double], toward: [Double], metres: Double
     }
     private struct Lie: Decodable { var rear: Double, along: [[Double]] }
     private struct Row: Decodable {
-        private enum CodingKeys: String, CodingKey { case id, stamp, ride, lie, cars, seen }
+        private enum CodingKeys: String, CodingKey { case id, stamp, ride, lie, cars, seen, tunnel }
         var id: String, mark: Mark, stamp: Int, ride: VehicleBodies.Ride?, lie: Lie?, cars: [[[Double]]]?, seen: [Int]?
+        /// nil: none of its parts is in one.
+        var tunnel: [Bool]?
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             (id, stamp) = (try c.decode(String.self, forKey: .id), try c.decode(Int.self, forKey: .stamp))
@@ -332,9 +339,10 @@ nonisolated final class VehicleLayout {
             lie = try c.decodeIfPresent(Lie.self, forKey: .lie)
             cars = try c.decodeIfPresent([[[Double]]].self, forKey: .cars)
             seen = try c.decodeIfPresent([Int].self, forKey: .seen)
+            tunnel = try c.decodeIfPresent([Bool].self, forKey: .tunnel)
         }
     }
-    private struct Answer: Decodable { var checks: [[Probe]]?, rows: [Row]? }
+    private struct Answer: Decodable { var checks: [[Probe]]?, rows: [Row]?, lay: Bool? }
     /// Zooms on either side of the one from which they are drawn true to size.
     private static let badges = VehicleLook.minZoom, near = VehicleLook.bodyZoom
 
@@ -385,7 +393,7 @@ nonisolated final class VehicleLayout {
     private static let pullS = 0.5
 
     /// How each lies, and what it was laid by.
-    private struct Laid { var placed: Placed, row: Int, pull: Pull, knowsTunnels: Bool, at: Double }
+    private struct Laid { var placed: Placed, row: Int, pull: Pull, at: Double }
     private var laid: [String: Laid] = [:], stamps = 0
 
     /// Where each of the vehicles lies now. `seen` gets a vehicle's place and how far it reaches from it (m).
@@ -410,7 +418,8 @@ nonisolated final class VehicleLayout {
             zoom: drawsBodies ? Self.near : Self.badges,
             check: true,
             slack: slack,
-            focus: exact
+            focus: exact,
+            roads: waysWait != nil
         )
         for (id, s) in spots {
             let at = VehicleBodies.coordinate(s)
@@ -422,6 +431,7 @@ nonisolated final class VehicleLayout {
             picture.levels = checks.map { $0.map { p in level(p, of[p.id]) } }
             said = ask(["place": picture])
         }
+        if said?.lay == true { waysWait?() }
         let near = pulls.filter { picture.sights[$0.key] == Seen.near.rawValue }
         var next: [String: Pull] = near.mapValues { was in
             var p = was
@@ -508,7 +518,7 @@ nonisolated final class VehicleLayout {
 
     /// Its parts as they lie, pulled over to what holds them, and which of them are in a tunnel.
     private func lay(_ v: MapVehicle, _ row: Row, _ pull: Pull, _ now: Double) -> Placed {
-        if var l = laid[v.id], l.row == row.stamp, l.placed.vehicle.looks(like: v), l.knowsTunnels == (tunnels != nil),
+        if var l = laid[v.id], l.row == row.stamp, l.placed.vehicle.looks(like: v),
            pull.pulls(
                like: l.pull,
                l.at
@@ -540,14 +550,9 @@ nonisolated final class VehicleLayout {
                     (p.cars, p.middle) = (result.cars.map(Self.part), VehicleBodies.coordinate(result.centre))
                 }
             }
-            if v.make.rail, let tunnels, let cars = p.cars {
-                p.tunnel = zip(cars, p.along).map { car, along in isUnder(
-                    tunnels, VehicleBodies.point(car.0), VehicleBodies.point(car.1), p.ride, (along.0 + along.1) / 2,
-                    v.hop.mode
-                ) }
-            }
+            p.tunnel = row.tunnel ?? [Bool](repeating: false, count: cars.count)
         }
-        laid[v.id] = Laid(placed: p, row: row.stamp, pull: pull, knowsTunnels: tunnels != nil, at: now)
+        laid[v.id] = Laid(placed: p, row: row.stamp, pull: pull, at: now)
         return p
     }
     private static func part(_ p: [[Double]]) -> (CLLocationCoordinate2D, CLLocationCoordinate2D) {
@@ -572,41 +577,10 @@ nonisolated final class VehicleLayout {
         return Rules.ask(.vehicleMap, ["deck": samples]) ?? lie.points
     }
 
-    /// Of two that are at one place on the map: how high each is, and whether in a tunnel.
+    /// Of two that are at one place on the map: how high each is.
     private func level(_ p: Probe, _ v: MapVehicle?) -> Level {
-        guard let v, v.make.rail else { return Level(sea: nil, under: false) }
-        let ride = p.ride?.resolve(bodies.paths, v.hop.mode)
-        return Level(sea: ride?.sea(at: p.metres), under: tunnels.map {
-            isUnder($0, p.at, p.toward, ride, p.metres, v.hop.mode)
-        } == true)
-    }
-
-    private func isUnder(
-        _ tunnels: RailTunnels,
-        _ a: [Double],
-        _ b: [Double],
-        _ ride: VehicleBodies.Ride?,
-        _ metres: Double,
-        _ mode: Kante_V1_Mode
-    ) -> Bool {
-        isUnder(tunnels, a, b, ride?.resolve(bodies.paths, mode), metres, mode)
-    }
-    /// Whether what lies from `a` to `b`, so many metres along its way, is in a tunnel, and not on a track in the open over it.
-    private func isUnder(_ tunnels: RailTunnels, _ a: [Double], _ b: [Double], _ ride: RideWay?, _ metres: Double,
-                         _ mode: Kante_V1_Mode) -> Bool
-    {
-        guard tunnels.isUnder(VehicleBodies.coordinate(a), VehicleBodies.coordinate(b), mode) else { return false }
-        guard let ride else { return true }
-        let (path, m) = metres < 0 && ride.behind != nil ? (ride.behind!, ride.back + metres) : metres > ride
-            .length && ride.next != nil ? (
-                ride.next!,
-                metres - ride.length
-            ) : (ride.now, metres)
-        if let known = shared[path]?.first(where: { $0.metres.contains(m) }) { return !known.isOpen }
-        guard let new = tunnels.shared(bodies.paths.line(path), at: m, mode) else { return true }
-        if shared.count > 300 { shared = [:] }
-        shared[path, default: []].append(new)
-        return !new.isOpen
+        guard let v, v.make.rail else { return Level(sea: nil) }
+        return Level(sea: p.ride?.resolve(bodies.paths, v.hop.mode)?.sea(at: p.metres))
     }
 }
 

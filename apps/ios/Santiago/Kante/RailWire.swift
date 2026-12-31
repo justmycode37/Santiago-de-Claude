@@ -10,6 +10,7 @@ nonisolated enum RailWire {
         var platforms: String? = nil
         var rails: String
         var session: UInt32? = nil
+        var speeds: String? = nil
     }
     struct Next: Codable, Sendable {
         var dep: Double

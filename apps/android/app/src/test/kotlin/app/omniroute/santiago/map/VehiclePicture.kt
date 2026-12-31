@@ -22,8 +22,9 @@ internal class VehiclePicture(val json: JSONObject) {
 
     fun cars(tripId: String): Int = of(tripId).optJSONArray("cars")?.length() ?: 0
 
+    /** Which of its cars are in a tunnel; empty if none is. */
     fun tunnels(tripId: String): List<Boolean> =
-        of(tripId).getJSONArray("tunnel").let { List(it.length(), it::getBoolean) }
+        of(tripId).optJSONArray("tunnel")?.let { List(it.length(), it::getBoolean) }.orEmpty()
 
     /** The answer the map gives for a tap that far east of [lon]: the nearest vehicle, as far off as it stands. */
     fun hit(eastM: Double, lat: Double, lon: Double, withinM: Double = 10.0): String {
@@ -45,9 +46,11 @@ internal fun Fleet.told(
     again: Boolean = false,
     trip: Trip? = null,
     details: PlatformDetails? = null,
+    journey: Set<String> = emptySet(),
 ): Fleet = apply {
     val guest = trip?.mapVehicle()?.let { TimedVehicle(it, trip.position.t, received, trip) }
-    val want = FleetWant(46.9488, 7.4391, selected?.let { "$it|2026-12-17" } ?: trip?.key?.id, guest = guest)
+    val chosen = selected?.let { "$it|2026-12-17" } ?: trip?.key?.id
+    val want = FleetWant(46.9488, 7.4391, chosen, journey, guest = guest)
     runBlocking { take(FleetAnswer(scope, vehicles, time, received), again, want) { details } }
         ?.let {
             show(it, want.selected)

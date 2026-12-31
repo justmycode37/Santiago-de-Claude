@@ -285,7 +285,7 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertEqual(
             F.coachesFor(plain.filter { $0.classes == .second && $0.kind == .coach }, travelClass: 1, wheelchair: false)
                 .missing,
-            .travelClass
+            .class
         )
         XCTAssertEqual(F.coachesFor(plain, travelClass: 1, wheelchair: true).missing, .wheelchair)
         let toBasel = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: basel)),
@@ -299,22 +299,6 @@ final class TrainFormationTests: XCTestCase {
         let unknown = try XCTUnwrap(F.coaches(answer(basel: true), at: bern, toUic: zurich))
         XCTAssertTrue(unknown.allSatisfy { $0.reaches == nil })
         XCTAssertEqual(F.coachesFor(unknown, travelClass: 2, wheelchair: false).missing, .portion)
-    }
-
-    func testPickCoach() {
-        typealias C = CoachPlan.Candidate
-        let inf = Double.infinity
-        for (list, want) in [
-            ([C(id: "a", inS: 100, outS: 50), C(id: "b", inS: 60, outS: 60), C(id: "c", inS: 30, outS: 200)], "b"),
-            ([C(id: "a", inS: 100), C(id: "b", inS: 60)], "b"), (
-                [C(id: "a", inS: 10, outS: inf), C(id: "b", inS: 60, outS: 60)],
-                "b"
-            ),
-            ([C(id: "a", inS: inf, outS: 1)], nil), (
-                [C(id: "a", inS: 50, outS: 50), C(id: "b", inS: 40, outS: 60)],
-                "b"
-            ), ([C(id: "a")], "a"),
-        ] as [([C], String?)] { XCTAssertEqual(CoachPlan.pick(list), want) }
     }
 
     // MARK: - Where answers come from

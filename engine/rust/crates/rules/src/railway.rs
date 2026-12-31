@@ -61,8 +61,6 @@ enum Request {
         line: Line,
         step: f64,
         mode: i32,
-        tunnels: Option<Vec<bool>>,
-        gaps: Option<Vec<bool>>,
     },
     Open {
         files: Vec<String>,
@@ -179,18 +177,23 @@ impl Request {
             Self::Speeds { file, points } => json!(save(survey::speeds(file, points)?)),
             Self::Surveys { id, speeds, step, lines } => {
                 let g = graph(id)?;
-                let speeds = speeds.and_then(get::<Vec<u8>>).unwrap_or_default();
+                let told = speeds.and_then(get::<Vec<u8>>);
+                let speeds = told.as_deref().or(g.speeds.as_ref()).map_or(&[][..], Vec::as_slice);
                 Value::Array(
                     lines
                         .into_iter()
-                        .map(|l| profile::Profile::survey(l, &g, &speeds, step).unwrap_or_default())
+                        .map(|l| {
+                            let (sea, limits) = profile::Profile::survey(l, &g, speeds, step)?;
+                            Some(json!({"sea":sea,"limits":limits}))
+                        })
+                        .map(Option::unwrap_or_default)
                         .collect(),
                 )
             }
-            Self::Profile { id, line, step, mode, tunnels, gaps } => {
+            Self::Profile { id, line, step, mode } => {
                 let mut out = profile::Profile::sample(line.checked()?, step)?;
                 if let Some(id) = id {
-                    out.match_heights(graph(id)?.as_ref(), mode, step, tunnels.as_deref(), gaps.as_deref());
+                    out.match_heights(graph(id)?.as_ref(), mode, step, kante_tunnel::Track::of(mode));
                 }
                 json!(out)
             }
@@ -230,8 +233,8 @@ impl Request {
             }
             Self::Match { id, line, mode, start } => json!(graph(id)?.match_line(&line.checked()?, mode, start)),
             Self::Beyond { id, pts } => {
-                let (pts, ends) = graph(id)?.beyond(&pts);
-                json!({"pts":pts,"ends":ends})
+                let rest = graph(id)?.beyond(&pts);
+                json!({"pts":rest.pts,"ends":rest.ends})
             }
             Self::Track { id, platforms: p, stop, parts, side } => {
                 json!(graph(id)?.track(stop, &parts, side, &platforms(p)))
@@ -260,7 +263,8 @@ impl Request {
                 placement::place(&here, &g, platforms.as_deref(), &q.rows)?
             }
             Self::Load(q) => {
-                let g = Graph::load(vec![q.rails])?;
+                let mut g = Graph::load(vec![q.rails])?;
+                g.speeds = q.speeds.and_then(|file| survey::speeds(file, g.count()));
                 // (without it they are still on their tracks, if not each on the one of its platform)
                 let platforms = q.platforms.and_then(|file| Platforms::load(file, Some(g.count()), Some(g.ids.len())));
                 let session = q.session.filter(|&s| session(s).is_some());

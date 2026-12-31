@@ -84,6 +84,7 @@ pub(super) struct Line {
     pub pts: Vec<Point>,
     #[serde(default)]
     pub cum: Vec<f64>,
+    /// For each place whether what leads to it is in a tunnel (1), on a bridge (2) or neither (0); None: nowhere, or not known.
     pub tunnel: Option<Vec<u8>>,
 }
 impl Line {

@@ -2,6 +2,7 @@
 //! preferences live just for the call. A handle stays valid until the app ends.
 mod doors;
 mod library;
+pub(crate) mod ride;
 mod transfer;
 use kante_ways::{Change, Prefs, Quay, Station};
 pub(super) use library::{get, Load, Model, Record};

@@ -29,11 +29,11 @@ nonisolated struct RailPoint: Codable, Sendable {
 }
 
 nonisolated struct RailLine: Codable, Sendable {
-    var pts: [RailPoint], cum: [Double]
+    var pts: [RailPoint], cum: [Double], tunnel: [Int]?
     init(_ line: LiveLine) {
-        (pts, cum) = (line.points.map(RailPoint.init), line.cum)
+        (pts, cum, tunnel) = (line.points.map(RailPoint.init), line.cum, line.levels)
     }
-    var line: LiveLine { LiveLine(pts.map(\.coordinate), cum: cum) }
+    var line: LiveLine { LiveLine(pts.map(\.coordinate), cum: cum, levels: tunnel) }
 }
 
 nonisolated struct TrackNet: Sendable {

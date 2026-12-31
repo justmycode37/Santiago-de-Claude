@@ -39,7 +39,14 @@ type Hit = {
   point: LngLat | null;
 };
 /** A thing that may fail: how often it has, and when it is asked for again. */
-type Try = { state: 'asked' | 'there' | 'failed'; fails: number; at: number };
+export type Try = { state: 'asked' | 'there' | 'failed'; fails: number; at: number };
+export function tried(was: Try | null, ok: boolean, now: number): Try {
+  const fails = ok ? 0 : (was?.fails ?? 0) + 1,
+    gap = Math.min(RETRY_MOST_MS, RETRY_MS * 2 ** (fails - 1));
+  return { state: ok ? 'there' : 'failed', fails, at: now + gap };
+}
+export const isDue = (t: Try | null | undefined, now: number) => !t || (t.state === 'failed' && now >= t.at);
+export const askedOnceMore = (was: Try | null | undefined): Try => ({ state: 'asked', fails: was?.fails ?? 0, at: 0 });
 export { RAIL_MODES };
 const KEEP_TILES = 6,
   AT_ONCE = 4,
@@ -93,13 +100,14 @@ export class RailLay<V extends RailVehicle> {
     [this.meta, this.hasIndex, this.busy, this.ver] = [null, false, false, 0];
   }
   answer(m: RailAnswer) {
+    if (m.type === 'ownRail') return;
     if (m.type === 'laidRail') this.laid(m);
     else {
       this.ver = m.ver;
       if (m.type === 'railMeta') {
         this.hasIndex = m.index;
         this.meta = this.after(this.meta, m.index && m.platforms);
-      } else
+      } else if (m.type === 'railTiles')
         for (const [list, ok] of [
           [m.done, true],
           [m.failed, false],
@@ -115,19 +123,16 @@ export class RailLay<V extends RailVehicle> {
     if (now.some((v, i) => v !== was[i])) this.host.set(now);
   }
   private after(was: Try | null, ok: boolean): Try {
-    const fails = ok ? 0 : (was?.fails ?? 0) + 1,
-      gap = Math.min(RETRY_MOST_MS, RETRY_MS * 2 ** (fails - 1));
-    return { state: ok ? 'there' : 'failed', fails, at: this.host.now() + gap };
+    return tried(was, ok, this.host.now());
   }
   /** Asked for only where `mayLoad` says so now, also the second time; a few at once, so that it is asked again before the next. */
   private load() {
     const { host } = this,
       now = host.now(),
-      due = (t: Try | null | undefined) => !t || (t.state === 'failed' && now >= t.at),
-      asked = (): Try => ({ state: 'asked', fails: 0, at: 0 });
+      due = (t: Try | null | undefined) => isDue(t, now);
     if (!host.mayLoad()) return;
     if (due(this.meta)) {
-      this.meta = { ...asked(), fails: this.meta?.fails ?? 0 };
+      this.meta = askedOnceMore(this.meta);
       host.post({ type: 'railMeta', dirUrl: host.dirUrl(), rules: rulesUrl() });
     }
     const want = this.hasIndex ? host.tiles() : [],
@@ -136,7 +141,7 @@ export class RailLay<V extends RailVehicle> {
     if (ask.length) {
       const keep = [...new Set([...want, ...this.tiles.keys()])].slice(0, Math.max(want.length, KEEP_TILES));
       for (const t of this.tiles.keys()) if (!keep.includes(t)) this.tiles.delete(t);
-      for (const t of ask) this.tiles.set(t, { ...asked(), fails: this.tiles.get(t)?.fails ?? 0 });
+      for (const t of ask) this.tiles.set(t, askedOnceMore(this.tiles.get(t)));
       host.post({ type: 'railTiles', dirUrl: host.dirUrl(), tiles: ask, keep });
     }
     const next = Math.min(

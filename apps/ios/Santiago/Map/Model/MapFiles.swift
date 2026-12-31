@@ -60,6 +60,12 @@ nonisolated final class MapFiles: @unchecked Sendable {
         return Self.answer(found.data)
     }
 
+    /// The file, if it is on the phone: nothing is loaded for it.
+    func here(_ url: URL) -> Data? {
+        let isLocated = lock.withLock { self.isLocated }
+        return MapFilesWire.file(.init(address: url.absoluteString, located: isLocated)).flatMap { find($0.name)?.data }
+    }
+
     private static func answer(_ data: Data) -> (Data, Int) {
         (data, data.isEmpty ? 204 : 200)
     }

@@ -1,6 +1,6 @@
-//! How the vehicles of one map keep out of each other's way. Only intersections need
-//! the host's heights and tunnels, so it answers for those in a second, sparse pass.
-use super::body::{look, Body, Plan, Ride};
+//! How the vehicles of one map keep out of each other's way. Where two meet, one may be in a tunnel under the other. A
+//! host that also has their heights answers for those in a second, sparse pass.
+use super::body::{look, Bed, Body, Plan, Ride};
 use super::contact::{separation, Contact, Meeting, Path, Track};
 use crate::geo::{dist_m, xy, Place};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ pub struct Arrangement {
     pub clock: f64,
     pub items: Vec<Item>,
     pub levels: Option<Vec<[Level; 2]>>,
-    /// The host can tell which of two that cross is over the other.
+    /// The host can tell how high two that cross are.
     pub check: bool,
     /// Nothing glides: each is where it would come to rest.
     pub snap: bool,
@@ -24,6 +24,8 @@ pub struct Item {
     pub dep: f64,
     pub onward: Option<f64>,
     pub change: Option<f64>,
+    /// Metres to the right of its track it goes for now.
+    pub beside: f64,
     pub own: bool,
     pub draw: bool,
     // A bridge deck can move a lane sideways.
@@ -52,7 +54,6 @@ impl Item {
 #[derive(Clone, Deserialize)]
 pub struct Level {
     sea: Option<f64>,
-    under: bool,
 }
 #[derive(Serialize)]
 pub struct Probe {
@@ -124,8 +125,12 @@ struct Course {
     track: Path,
     ride: Option<Ride>,
     rear: f64,
+    bed: Bed,
 }
 impl Course {
+    fn is_under(&self, s: f64, zero: Place) -> bool {
+        self.bed.is_under(self.rear + s, [self.track.place(s, zero), self.track.place(s + 10., zero)])
+    }
     fn probe(&self, id: &str, s: f64, zero: Place) -> Probe {
         Probe {
             id: id.to_owned(),
@@ -378,7 +383,7 @@ impl Fleet<'_> {
                 let line = p.deck.as_ref().unwrap_or(&lie.points);
                 let track = Track::geographic(line, zero, p.plan.len, p.width, p.kind())?;
                 let lane = if p.plan.raw { Lane::of(&p.plan) } else { None };
-                Some(Course { lane, track, ride: lie.ride, rear: lie.rear })
+                Some(Course { lane, track, ride: lie.ride, rear: lie.rear, bed: lie.bed })
             })
             .collect();
         let kx = 111_195.
@@ -410,29 +415,23 @@ impl Fleet<'_> {
                     _ => None,
                 };
                 let Some(m) = meeting else { continue };
+                let (s, t) = m.a.map(|c| (c.from, c.there)).or(m.b.map(|c| (c.there, c.from))).unwrap_or_default();
+                let mut heights = None;
                 if q.check {
-                    if let Some(levels) = &q.levels {
-                        let pair = levels.get(index);
-                        index += 1;
-                        if let Some([u, v]) = pair {
-                            let separable = match (u.sea, v.sea) {
-                                (Some(x), Some(y)) => (x - y).abs() > 3.5,
-                                _ => u.under != v.under,
-                            };
-                            if separable {
-                                continue;
-                            }
-                        }
-                    } else {
-                        let (s, t) = if let Some(c) = m.a {
-                            (c.from, c.there)
-                        } else {
-                            let c = m.b.unwrap();
-                            (c.there, c.from)
-                        };
+                    let Some(levels) = &q.levels else {
                         checks.push([a.probe(&self.items[i].id, s, zero), b.probe(&self.items[j].id, t, zero)]);
                         continue;
-                    }
+                    };
+                    heights = levels.get(index).and_then(|[u, v]| u.sea.zip(v.sea));
+                    index += 1;
+                }
+                // (heights tell more: at a mouth one may be in the tunnel already and the other not)
+                let apart = match heights {
+                    Some((x, y)) => (x - y).abs() > 3.5,
+                    None => a.is_under(s, zero) != b.is_under(t, zero),
+                };
+                if apart {
+                    continue;
                 }
                 self.decide(i, j, m, &a.track, &b.track)
             }
@@ -546,7 +545,7 @@ impl Arrangement {
             }
             let back = if h.back > 0.01 { h.back } else { 0. };
             let body = if p.draw {
-                p.plan.body(back, 0., h.aside, h.cut.as_ref().map(|c| [c.rear, c.front]), true)
+                p.plan.body(back, 0., h.aside + p.beside, h.cut.as_ref().map(|c| [c.rear, c.front]), true)
             } else {
                 None
             };

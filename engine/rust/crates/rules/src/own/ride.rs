@@ -148,7 +148,10 @@ pub struct Ride {
     /// `tripID|serviceDate`
     pub id: String,
     pub way: Way,
-    pub stands: Vec<super::wire::Stand>,
+    /// Where its middle halts, as somebody else says it (a recording). None: that follows from its way (`Way::stand`).
+    pub told: Option<Vec<super::wire::Stand>>,
+    /// The same for the way as it was laid then (`Way::revision`).
+    stands: (u32, Vec<super::wire::Stand>),
     /// Metres of the vehicle.
     pub length: f64,
     /// The phone along the way, by its fixes.
@@ -251,7 +254,8 @@ impl Ride {
         Self {
             id: id.into(),
             way,
-            stands: vec![],
+            told: None,
+            stands: (0, vec![]),
             length,
             filter,
             run,
@@ -394,6 +398,11 @@ impl Ride {
         let t = fix.t();
         if fix.accuracy > GOOD || t <= self.filter.t + 0.05 || self.turned(fix) {
             return;
+        }
+        if self.told.is_none() && self.stands.0 != self.way.revision {
+            let halts = self.way.halts();
+            let stands = halts.map(|h| super::wire::Stand { stop: h.at, at: self.way.stand(h.at, self.length) });
+            self.stands = (self.way.revision, stands.collect());
         }
         let goes = self.goes(fix);
         let pace = fix.speed.or((goes.0 > 0.0).then_some(goes.0));
@@ -671,9 +680,10 @@ impl Ride {
         (self.is_at_halt, self.is_sure, self.has_gone_on) = (false, false, false);
     }
 
-    /// Where the middle of it is when it halts at a stop: there, or where the app draws it (`stands`), a little off that.
+    /// Where the middle of it is when it halts at a stop: there, or where it is drawn, a little off that.
     fn stand_at(&self, stop: f64) -> f64 {
-        self.stands
+        let stands = self.told.as_ref().unwrap_or(&self.stands.1);
+        stands
             .iter()
             .filter(|s| (s.stop - stop).abs() < 5.)
             .min_by(|a, b| (a.stop - stop).abs().total_cmp(&(b.stop - stop).abs()))

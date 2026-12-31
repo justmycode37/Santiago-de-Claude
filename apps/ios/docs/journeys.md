@@ -147,7 +147,7 @@ Such a walk begins and ends where the trains stand (`Station3DPoint.isSpot`: the
 leads along the platform to the stairs or the head of the station and along the next one. Asked for the platforms as a whole, the model gives the way between their nearest ends: in Lucerne
 30 m at the head building, with both trains' lines ending 200 m away, and a minute where it takes two. Where the timetable has only the station's own position for a platform (`QuayPrecision.edgeAtStation`), that is no place on it: there it stays the platform as a whole. The metres and minutes of the row are those of the way that is drawn. The 3D view, AR
 and the directions have the same two ends; once the coaches are known, the 3D view leads from door to door instead. Which coach is best is still asked for the platform as a whole, and the
-nearest door is looked for where the walk comes to the platform (`Station3DRequest.platformEnd`), not where the train's middle is.
+nearest door is looked for where the walk comes to the platform (the shared rule does that, [`ways/ride.rs`](../../../engine/rust/crates/rules/src/ways/ride.rs)), not where the train's middle is.
 On the map the engine adds the last steps between the platform's edge and the train on its track, up to 9 m; what is further apart stays apart, as a line there would cross other tracks.
 A walk that got its way only after the start, or leads to another platform by now, has both of them too; one from where the traveller was has only the one onto the train.
 As soon as the traveller's position is known, the walk that is followed starts there ([live.md](live.md)).

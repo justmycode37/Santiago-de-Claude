@@ -44,9 +44,12 @@ private constructor(
     fun signsAt(point: Coord): PlatformSigns? = sectors[point.keyE5()]
 
     /** This is a line's measured cab stop, not the centre of the tram. Reject outlying marks. */
-    fun cabMark(line: Line, point: Coord): Coord? {
-        if (line.mode != Mode.MODE_TRAM || !point.usable()) return null
-        return tramMarks[point.keyE5()]?.get(line.name)?.takeIf { metres(it, point) <= 5.0 }
+    fun cabMark(line: Line, point: Coord): Coord? =
+        if (line.mode == Mode.MODE_TRAM) tramMark(line.name, point) else null
+
+    fun tramMark(line: String, point: Coord): Coord? {
+        if (!point.usable()) return null
+        return tramMarks[point.keyE5()]?.get(line)?.takeIf { metres(it, point) <= 5.0 }
     }
 
     companion object {

@@ -65,7 +65,9 @@ import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
 import app.omniroute.santiago.journeys.VIA_ROLE
+import app.omniroute.santiago.journeys.rememberBoardingFormationSource
 import app.omniroute.santiago.journeys.rememberFormedRides
+import app.omniroute.santiago.journeys.rememberStationPlans
 import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.*
@@ -78,6 +80,7 @@ import app.omniroute.santiago.search.rememberCategoryPage
 import app.omniroute.santiago.sports.SportsMapTap
 import app.omniroute.santiago.sports.SportsSheet
 import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScreen
 import app.omniroute.santiago.storage.addonNames
 import app.omniroute.santiago.storage.paces
@@ -954,6 +957,23 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         }
     }
     val board = remember(panel, sign) { app.omniroute.santiago.board.cachedSignDepartures(panel.id) }
+    val localOnly = panel.localOnly || model.localSelection
+    val day = model.active?.let { formatSwissDate(it.dep, "yyyy-MM-dd", "en") }
+    val plans =
+        rememberStationPlans(
+            panel.boarding,
+            panel.journey,
+            panel.rides,
+            rememberBoardingFormationSource(model.client, localOnly, wheelchair = prefs.wheelchair),
+            StationRouter.Prefs(
+                stepFree = prefs.needsStepFree,
+                fewerStairs = prefs.fewerStairs,
+                noEscalators = prefs.noEscalators,
+                wheelchair = prefs.wheelchair,
+                walkKmh = prefs.walkKmh,
+                day = day,
+            ),
+        )
     val context = LocalContext.current
     val journeyWalk by
         produceState(panel.journeyWalk, panel) {
@@ -975,15 +995,17 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         noEscalators = prefs.noEscalators,
         wheelchair = prefs.wheelchair,
         walkKmh = prefs.walkKmh,
-        day = model.active?.let { formatSwissDate(it.dep, "yyyy-MM-dd", "en") },
+        day = day,
         firstPerson = prefs.firstPerson,
         here = fix?.let { StationPoint.Coordinate(it.point.lat, it.point.lon) },
         hereAccuracy = fix?.accuracy?.toDouble(),
         onScanSign = { scanning = true },
         signText = sign,
         onSignConsumed = { sign = null },
-        boarding = panel.boarding,
-        rides = rememberFormedRides(panel.rides, model.client, panel.localOnly || model.localSelection),
+        boarding = plans.boarding,
+        rides = rememberFormedRides(panel.rides, model.client, localOnly),
+        boardPlan = plans.board,
+        alightPlan = plans.alight,
         journeyWalk = journeyWalk,
         recentSigns = recent,
         departures = board,
@@ -1352,6 +1374,7 @@ private fun MapWorkspace(
                     }
                 SantiagoMap(
                     state = mapState,
+                    publicView = !localOnly,
                     explorer = model.explorer,
                     selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
                     platformStationId = (panel as? Panel.Board)?.station?.id,
@@ -1891,13 +1914,13 @@ private fun MapWorkspace(
                     buildings = prefs.buildings3d,
                     onBoard = guidance?.onBoard == true,
                     traffic = if (live) model.live else null,
-                    tunnels = mapState.tunnelSnapshot(),
                     focusTripId =
                         guidance?.let {
                             it.journey.legsList.getOrNull(it.legIndex)?.takeIf { leg -> leg.hasRide() }?.ride?.tripId
                         },
                     onStation = { station -> model.show(station) },
                     onTrafficBounds = if (prefs.liveVehicles) { area -> terrainBounds = area } else null,
+                    publicView = !localOnly,
                     onSatelliteChange = model::selectMap,
                     onCameraChange = { point, zoom, heading ->
                         model.move(point, zoom, heading, model.tilt, animate = false)

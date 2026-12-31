@@ -26,7 +26,14 @@ struct VehicleLayerTests {
         }
     }
 
-    private static let hb = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+    /// Open land: the fleet knows where real tunnels are.
+    private static let hb = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.70)
+    /// Where a railway north of Zürich goes into one, and which way: straight for more than a train's half before and behind.
+    private static let portal = CLLocationCoordinate2D(latitude: 47.51949, longitude: 8.55538)
+    private static let goesIn = SIMD2(0.9983, 0.0584)
+    private static func behindPortal(_ metres: Double) -> CLLocationCoordinate2D {
+        LiveGeo.offset(portal, east: goesIn.x * metres, north: goesIn.y * metres)
+    }
     private static func at(_ east: Double, _ north: Double) -> CLLocationCoordinate2D {
         LiveGeo.offset(
             hb,
@@ -53,19 +60,28 @@ struct VehicleLayerTests {
         zoom: Double,
         pitch: Double = 0,
         heading: Double = 0,
-        headsign: String = ""
+        headsign: String = "",
+        center: CLLocationCoordinate2D = VehicleLayerTests.hb,
+        toward: SIMD2<Double> = SIMD2(1, 0)
     ) async {
-        stand(places, mode: mode, headsign: headsign)
-        model.setCamera(center: Self.hb, zoom: zoom, heading: heading, pitch: pitch, duration: 0)
+        stand(places, mode: mode, headsign: headsign, toward: toward)
+        model.setCamera(center: center, zoom: zoom, heading: heading, pitch: pitch, duration: 0)
         model.add(layer)
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
         _ = await until { layer.isOnMap && model.viewport != nil }
     }
 
-    private func stand(_ places: [String: CLLocationCoordinate2D], mode: Kante_V1_Mode, headsign: String = "") {
+    /// - Parameter toward: which way they go, east and north
+    private func stand(
+        _ places: [String: CLLocationCoordinate2D],
+        mode: Kante_V1_Mode,
+        headsign: String = "",
+        toward: SIMD2<Double> = SIMD2(1, 0)
+    ) {
+        let half = 200 * simd_normalize(toward)
         source.vehicles = places.sorted { $0.key < $1.key }.map { id, c in
-            let a = LiveGeo.offset(c, east: -200, north: 0), b = LiveGeo.offset(c, east: 200, north: 0)
+            let a = LiveGeo.offset(c, east: -half.x, north: -half.y), b = LiveGeo.offset(c, east: half.x, north: half.y)
             let hop = VehicleHop(
                 from: a,
                 to: b,
@@ -346,9 +362,15 @@ struct VehicleLayerTests {
     /// A train that goes into a tunnel is the same train all along, paler where it is under the ground: none of its coaches turns into a plain box at the portal.
     @Test(arguments: [0, 50]) func atAPortalItIsOneTrain(pitch: Double) async throws {
         let fleet = try #require(VehicleRosterTests.fleet), make = try #require(fleet.make("sbb-ic2000-8"))
-        await start(["a": Self.hb], mode: .rail, zoom: 17, pitch: pitch)
+        await start(
+            ["a": Self.portal],
+            mode: .rail,
+            zoom: 17,
+            pitch: pitch,
+            center: Self.portal,
+            toward: Self.goesIn
+        )
         source.vehicles[0].make = make
-        source.layout.tunnels = RailTunnels(trains: [[Self.hb, Self.at(1000, 0)]])
         layer.themeChanged(host.theme)
         #expect(await until { layer.debugRows["a"]?.tunnel.count == make.parts.count })
         let row = try #require(layer.debugRows["a"]), under = row.tunnel
@@ -417,31 +439,30 @@ struct VehicleLayerTests {
     /// On the plan of a level only what is on it is shown: a train in the level's tunnel is, one up in the open over it is not, and comes back as the plan closes.
     @Test func aPlanShowsWhatIsOnItsLevel() async throws {
         let (s, floor, _) = try await pit()
-        // (one car on the level's own track, in its tunnel)
-        let track = try #require(s.plans[floor].tracks.max { $0.count < $1.count }), on = track[track.count / 2]
-        func hidden(tunnels: RailTunnels) async throws -> [Bool] {
-            source.layout.tunnels = tunnels
-            layer.themeChanged(host.theme)
+        // (one car on the level's own track, in its tunnel; and one of a street over it)
+        let ways = s.plans[floor].tracks.flatMap { t in
+            (t.count / 4 ..< max(t.count / 4, t.count * 3 / 4)).filter { $0 + 1 < t.count }.map { (t[$0], t[$0 + 1]) }
+        }
+        let along = TunnelHeights.along(from: ways.map(\.0), to: ways.map(\.1), .rail)
+        let found = zip(ways, along).first { way, isUnder in isUnder && LiveGeo.distM(way.0, way.1) > 1 }
+        let (on, next) = try #require(found?.0, "the level has a track in a tunnel")
+        let d = LiveGeo.xy(next, from: on), toward = SIMD2(d.x, d.y)
+        func hidden(isUnder: Bool) async throws -> [Bool] {
+            stand(["a": on], mode: isUnder ? .rail : .tram, toward: toward)
+            source.vehicles[0].make.parts = [10]
             #expect(await until {
-                layer.themeChanged(host.theme); return layer.debugRows["a"]?.tunnel.first == (tunnels.count > 0)
+                layer.themeChanged(host.theme); return layer.debugRows["a"]?.tunnel == [isUnder]
             })
             return try #require(layer.debugRows["a"]).hidden
         }
-        let below = RailTunnels(trains: [[LiveGeo.offset(on, east: -500, north: 0), LiveGeo.offset(
-            on,
-            east: 500,
-            north: 0
-        )]]), open = RailTunnels(trains: [])
-        await start(["a": on], mode: .rail, zoom: 18)
-        source.vehicles[0].make.parts = [10]
-        model.setCamera(center: on, duration: 0)
+        await start(["a": on], mode: .rail, zoom: 18, center: on, toward: toward)
         model.levels.come(s)
-        #expect(try await hidden(tunnels: below).isEmpty)
+        #expect(try await hidden(isUnder: true).isEmpty)
         model.levels.choose(s.levels[floor].id)
-        #expect(try await hidden(tunnels: below).isEmpty)
-        #expect(try await hidden(tunnels: open) == [true])
+        #expect(try await hidden(isUnder: true).isEmpty)
+        #expect(try await hidden(isUnder: false) == [true])
         model.levels.choose(nil)
-        #expect(try await hidden(tunnels: open).isEmpty)
+        #expect(try await hidden(isUnder: false).isEmpty)
     }
 
     /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.
@@ -769,9 +790,16 @@ struct VehicleLayerTests {
     @Test(arguments: [true, false]) func aTrainInATunnelComesWithItsHeights(isUnder: Bool) async throws {
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives, world.isMaking) = (40, 1, 1, true)
-        source.layout.tunnels = RailTunnels(trains: isUnder ? [[Self.at(-1000, 60), Self.at(1000, 60)]] : [])
         host.world = world
-        await start(["a": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 45)
+        let at = isUnder ? Self.behindPortal(65) : Self.at(0, 60)
+        await start(
+            ["a": at],
+            mode: .rail,
+            zoom: 17,
+            pitch: 45,
+            center: at,
+            toward: isUnder ? Self.goesIn : SIMD2(1, 0)
+        )
         host.heightsChanged()
         guard isUnder else { #expect(world.driven?.vehicles == 1); return }
         #expect(
@@ -793,7 +821,15 @@ struct VehicleLayerTests {
 
     /// The one the camera goes along with says how high it stands as it is drawn, body or badge: on its rails, in its tunnel, and not up on the land over that.
     @Test(arguments: [17, 14.5]) func whoIsFollowedSaysHowHighItStands(zoom: Double) async throws {
-        await start(["a": Self.hb], mode: .rail, zoom: zoom, pitch: 45)
+        let isBadge = zoom < 15, at = isBadge ? Self.behindPortal(65) : Self.hb
+        await start(
+            ["a": at],
+            mode: .rail,
+            zoom: zoom,
+            pitch: 45,
+            center: at,
+            toward: isBadge ? Self.goesIn : SIMD2(1, 0)
+        )
         let window =
             UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
                     .first))
@@ -807,15 +843,14 @@ struct VehicleLayerTests {
         source.focusedVehicle = "a"
         let follower = NSObject()
         model.takeCamera(follower) {}
-        model.goAlong(zoom: zoom, by: follower) { Self.hb }
-        #expect(await until { world.leads.last == .at(1500) })
-        guard zoom > 15 else { // (a badge: on the rails as soon as they are known, and nowhere until then)
-            source.layout.tunnels = RailTunnels(trains: [[Self.at(-1000, 0), Self.at(1000, 0)]])
+        model.goAlong(zoom: zoom, by: follower) { at }
+        guard !isBadge else { // (on the rails as soon as they are known, and nowhere until then)
             #expect(await until { world.leads.last == .unknown })
             world.rails = 700
             #expect(await until { world.leads.last == .at(700) })
             return
         }
+        #expect(await until { world.leads.last == .at(1500) })
         world.ways = WayHeights(
             [Float](repeating: 700, count: 90),
             under: [Bool](repeating: true, count: 90),

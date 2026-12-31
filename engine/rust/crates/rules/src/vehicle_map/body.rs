@@ -1,12 +1,14 @@
 //! Geometry shared by point markers, camera following, traffic probes and coaches.
 //! Hosts register each measured way once. A handle never refers to a different line.
 use crate::geo::{between, dist_km, dist_m, off_segment, offset, seg_at, xy, Line, Place};
+use crate::tunnels;
+use kante_tunnel::Track;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
     f64::consts::PI,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Deserialize)]
@@ -17,11 +19,48 @@ pub struct Register {
     cum: Option<Vec<f64>>,
     #[serde(rename = "loop")]
     loop_m: Option<[f64; 4]>,
+    /// How fast trains may go along it (`run::Known`).
+    limits: Option<Arc<Vec<u8>>>,
+    /// Of one laid on a survey that knows it, for each of its places: in a tunnel (1), on a bridge (2) or neither (0) from
+    /// the place before on. Inside a mountain a survey is tens of metres off the map's tunnels.
+    levels: Option<Vec<u8>>,
 }
 #[derive(Clone)]
-struct Geometry {
-    line: Arc<Line>,
+pub struct Geometry {
+    pub line: Arc<Line>,
     loop_m: Option<[f64; 4]>,
+    /// Where whoever laid it knows, for each of its places: in a tunnel (1) or on a bridge (2).
+    pub levels: Option<Arc<[u8]>>,
+    limits: Option<Arc<Vec<u8>>>,
+    /// From where to where it is in a tunnel, metres, where whoever laid it knows.
+    bored: Option<Arc<[[f64; 2]]>>,
+    /// Else by the map's tunnels, once somebody has asked: as a train's way, and as a tram's.
+    tunnels: Arc<[OnceLock<Vec<[f64; 2]>>; 2]>,
+}
+impl Geometry {
+    /// `levels`: a number for each place, where whoever laid it knows: in a tunnel (1), on a bridge (2) or neither (0).
+    /// `limits`: how fast trains may go along it (`run::Known`). None: neither is known, as off the tracks.
+    pub fn new(
+        line: Arc<Line>,
+        loop_m: Option<[f64; 4]>,
+        levels: Option<Vec<u8>>,
+        limits: Option<Arc<Vec<u8>>>,
+    ) -> Self {
+        let levels: Option<Arc<[u8]>> = levels.filter(|l| l.len() == line.cum.len()).map(Into::into);
+        let bored = levels.as_ref().map(|levels| {
+            kante_tunnel::known(levels, &line.cum.iter().map(|km| km * 1000.).collect::<Vec<_>>()).into()
+        });
+        Self { line, loop_m, levels, limits, bored, tunnels: Arc::default() }
+    }
+    fn tunnels(&self, track: Option<Track>) -> &[[f64; 2]] {
+        match (&self.bored, track) {
+            (Some(known), _) => known,
+            (_, None) => &[],
+            (_, Some(track)) => {
+                self.tunnels[usize::from(track == Track::Tram)].get_or_init(|| tunnels::along(&self.line, track))
+            }
+        }
+    }
 }
 
 static LINES: Mutex<(usize, VecDeque<Geometry>)> = Mutex::new((1, VecDeque::new()));
@@ -54,26 +93,36 @@ impl Register {
         if self.raw && length <= 0.05 {
             return Value::Null;
         }
-        let [id, oldest] = hold(Geometry { line: Arc::new(line), loop_m: self.loop_m });
+        let (id, oldest) = Geometry::new(Arc::new(line), self.loop_m, self.levels, self.limits).keep();
         json!([id, oldest, length])
     }
 }
-/// Its handle, and the oldest one that still holds.
-fn hold(g: Geometry) -> [usize; 2] {
-    let mut cache = LINES.lock().unwrap();
-    if cache.1.len() >= 8192 {
-        cache.1.pop_front();
-        cache.0 += 1
+impl Geometry {
+    /// Its number, and the oldest one that still holds.
+    pub fn keep(self) -> (usize, usize) {
+        let mut cache = LINES.lock().unwrap();
+        if cache.1.len() >= 8192 {
+            cache.1.pop_front();
+            cache.0 += 1
+        }
+        cache.1.push_back(self);
+        (cache.0 + cache.1.len() - 1, cache.0)
     }
-    cache.1.push_back(g);
-    [cache.0 + cache.1.len() - 1, cache.0]
 }
 /// A line that was measured on this side of the boundary.
-pub fn register(line: Arc<Line>) -> usize {
-    hold(Geometry { line, loop_m: None })[0]
+pub fn register(line: Arc<Line>, levels: Option<Vec<u8>>, limits: Option<Arc<Vec<u8>>>) -> usize {
+    Geometry::new(line, None, levels, limits).keep().0
 }
 pub fn oldest() -> usize {
     LINES.lock().unwrap().0
+}
+/// The line of a number, for a host that has not registered it itself: a road's.
+pub fn told(id: usize) -> Option<Geometry> {
+    lookup(id).or_else(|| super::roads::line(id))
+}
+/// Where a line is in tunnels, by its number.
+pub fn tunnels(id: usize, track: Option<Track>) -> Option<Vec<[f64; 2]>> {
+    told(id).map(|g| g.tunnels(track).to_vec())
 }
 fn lookup(id: usize) -> Option<Geometry> {
     let cache = LINES.lock().unwrap();
@@ -90,11 +139,17 @@ pub struct Way {
     tail: Option<usize>,
     lead: Option<usize>,
     /// The host's number for the path the engine sent, however well that is laid by now.
-    key: Option<u64>,
+    pub key: Option<u64>,
     /// Which survey it is laid on, and a number for its places. Without one it lies as it was sent.
     laid: Option<[f64; 2]>,
     /// What beside the line it is driven on, at its two ends.
     sides: Option<[Option<Place>; 2]>,
+    /// It lies on a road of the map.
+    #[serde(skip)]
+    pub on_road: bool,
+    /// It lies elsewhere than it was sent.
+    #[serde(skip)]
+    pub moved: bool,
     #[serde(skip)]
     pins: [Option<Geometry>; 3],
 }
@@ -110,7 +165,39 @@ impl Way {
         self.pins = [Some(self.id), self.tail, self.lead].map(|id| id.and_then(lookup));
         self
     }
-    fn geometry(&self) -> Option<Geometry> {
+    pub fn number(&self) -> usize {
+        self.id
+    }
+    /// The same way on a road, by the number of that line.
+    pub fn put_on(&mut self, id: usize, line: Geometry) {
+        self.on_road = true;
+        self.move_to(id, line)
+    }
+    pub fn move_to(&mut self, id: usize, line: Geometry) {
+        (self.id, self.moved) = (id, true);
+        self.pins[0] = Some(line)
+    }
+    /// As the same way lies there.
+    pub fn lie_as(&mut self, o: &Self) {
+        (self.id, self.on_road, self.moved) = (o.id, o.on_road, o.moved);
+        self.pins[0] = o.geometry()
+    }
+    /// One of lines that no host has a handle for: itself, and the tracks before and beyond it.
+    pub fn measured(
+        lines: [Option<Arc<Line>>; 3],
+        [start, end]: [f64; 2],
+        [before, after]: [Option<f64>; 2],
+        loop_m: Option<[f64; 4]>,
+    ) -> Self {
+        let pins = lines.map(|l| Some(Geometry::new(l.filter(|l| l.points.len() >= 2)?, loop_m, None, None)));
+        let [tail, lead] = [1, 2].map(|k| pins[k].as_ref().map(|_| 0));
+        let (key, laid, sides, on_road, moved) = (None, None, None, false, false);
+        Self { id: 0, start, end, before, after, tail, lead, key, laid, sides, on_road, moved, pins }
+    }
+    pub fn limits(&self) -> Option<Arc<Vec<u8>>> {
+        self.geometry()?.limits
+    }
+    pub fn geometry(&self) -> Option<Geometry> {
         self.pins[0].clone().or_else(|| lookup(self.id))
     }
     fn path(&self) -> Option<Path> {
@@ -400,6 +487,8 @@ pub struct Plan {
     pub start_mark: Option<Place>,
     pub end_mark: Option<Place>,
     pub f: f64,
+    /// `f` was measured: its middle is there, also near a stop.
+    pub measured: bool,
     pub len: f64,
     pub way_len: f64,
     pub parts: Vec<f64>,
@@ -422,6 +511,7 @@ impl Default for Plan {
             start_mark: None,
             end_mark: None,
             f: 0.,
+            measured: false,
             len: 0.,
             way_len: 0.,
             parts: vec![],
@@ -443,10 +533,10 @@ pub struct Request {
 }
 #[derive(Serialize, Clone, Copy)]
 pub struct Ride {
-    behind: Option<usize>,
-    now: usize,
-    next: Option<usize>,
-    length: f64,
+    pub behind: Option<usize>,
+    pub now: usize,
+    pub next: Option<usize>,
+    pub length: f64,
     back: f64,
 }
 #[derive(Clone, Serialize)]
@@ -464,6 +554,42 @@ pub struct Body {
     joints: Vec<Place>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trim: Vec<[f64; 2]>,
+    #[serde(skip)]
+    pub bed: Bed,
+}
+/// The lines one lies on, behind, now and next, for what is known of them at a metre of its ride.
+#[derive(Clone, Default)]
+pub struct Bed {
+    ways: [Option<Geometry>; 3],
+    ends: [f64; 2],
+    track: Option<Track>,
+}
+impl Bed {
+    /// Whether it is in a tunnel there. `at`: a piece of it, for one whose way nobody knows.
+    pub fn is_under(&self, metres: f64, at: [Place; 2]) -> bool {
+        let [behind, now, next] = &self.ways;
+        let Some(now) = now else { return self.track.is_some_and(|t| tunnels::is_along(at, t)) };
+        let (way, m) = match (behind, next) {
+            (Some(b), _) if metres < 0. => (b, self.ends[0] + metres),
+            (_, Some(n)) if metres > self.ends[1] => (n, metres - self.ends[1]),
+            _ => (now, metres),
+        };
+        // (what sticks out over the end of a way that nothing leads on from is where that end is)
+        let m = m.clamp(0., way.line.km() * 1000.);
+        way.tunnels(self.track).iter().any(|&[from, to]| from <= m && m <= to)
+    }
+}
+impl Body {
+    /// Which of its cars are in a tunnel; nothing if none is.
+    pub fn tunnel(&self) -> Vec<bool> {
+        let under = |(car, m): (&[Place; 2], &[f64; 2])| self.bed.is_under((m[0] + m[1]) / 2., *car);
+        let all: Vec<_> = self.cars.iter().zip(&self.along).map(under).collect();
+        if all.contains(&true) {
+            all
+        } else {
+            vec![]
+        }
+    }
 }
 struct Placement {
     h: Path,
@@ -494,6 +620,11 @@ impl Placement {
             return l.point(km - self.h.km());
         }
         self.h.point(km)
+    }
+    fn bed(&self, track: Option<Track>) -> Bed {
+        let ride = self.ride();
+        let ways = [self.behind.as_ref(), Some(&self.h), self.next.as_ref()].map(|l| l.map(|l| l.geo.clone()));
+        Bed { ways, ends: [ride.back, ride.length], track }
     }
     fn ride(&self) -> Ride {
         Ride {
@@ -559,7 +690,7 @@ pub fn aside(p: Place, q: Place, right: f64) -> Place {
 
 impl Plan {
     pub fn rail(&self) -> bool {
-        matches!(self.mode, 1 | 2 | 4 | 6 | 8)
+        super::rails(self.mode)
     }
     pub fn standing(&self) -> bool {
         self.from == self.to
@@ -600,6 +731,9 @@ impl Plan {
         let half = self.len / 2.;
         if self.standing() {
             return if end.is_some() { half } else { 0. };
+        }
+        if self.measured {
+            return 0.;
         }
         let weight = |d: f64, hit: bool| if hit && d < 100. { (1. + (PI * d / 100.).cos()) / 2. } else { 0. };
         half * (weight(self.f * self.way_len, start.is_some()) + weight((1. - self.f) * self.way_len, end.is_some()))
@@ -651,11 +785,11 @@ impl Plan {
         c -= self.inset() + back;
         if !self.rail() {
             if behind.is_none() && on.tail.is_none() && !arrived {
-                c = half + ease(c.max(0.) - half, half) + c.min(0.)
+                c = if self.measured { c.max(half) } else { half + ease(c.max(0.) - half, half) + c.min(0.) }
             }
             if next.is_none() && on.lead.is_none() && !self.goes_on {
                 let last = half.max(total - half);
-                c = last - ease(last - c, half)
+                c = if self.measured { c.min(last) } else { last - ease(last - c, half) }
             }
         }
         if self.mode == 1 {
@@ -670,7 +804,12 @@ impl Plan {
                 };
                 track.map(|m| half - m).filter(|&d| d > 0.1).unwrap_or(0.)
             };
-            c = within(c, total, missing(on.before, came, &behind, true), missing(on.after, ahead, &next, false))
+            let (before, after) = (missing(on.before, came, &behind, true), missing(on.after, ahead, &next, false));
+            c = if self.measured && before + after < total {
+                c.clamp(before, total - after)
+            } else {
+                within(c, total, before, after)
+            }
         }
         Some(Placement {
             h,
@@ -680,6 +819,11 @@ impl Plan {
             rail: self.rail(),
         })
     }
+    /// Metres along the way it is on to its middle, as it is drawn: near its stops that is a little off the place its times
+    /// say. A tram's front halts at its mark, a train's end stands before the buffer.
+    pub fn middle(&self) -> Option<f64> {
+        Some(self.place(0.)?.middle)
+    }
     pub fn axis(&self) -> Option<[Place; 3]> {
         let p = self.place(0.)?;
         Some([p.at(p.middle - self.len / 2.), p.at(p.middle), p.at(p.middle + self.len / 2.)])
@@ -688,6 +832,7 @@ impl Plan {
     pub fn body(&self, back: f64, ahead: f64, aside_m: f64, cut: Option<[f64; 2]>, parts: bool) -> Option<Body> {
         let half = self.len / 2.;
         let placed = self.place(back);
+        let track = Track::of(self.mode);
         let (points, ride, rear, middle, toward) = if let Some(p) = &placed {
             let rear = p.middle - half;
             let axis = p.stretch(p.middle, p.middle + 5.);
@@ -717,6 +862,7 @@ impl Plan {
             seen: [0, 0],
             joints: vec![],
             trim: vec![],
+            bed: placed.as_ref().map_or(Bed { track, ..Bed::default() }, |p| p.bed(track)),
         };
         if !parts || self.len <= 0. || self.parts.is_empty() {
             return Some(b);

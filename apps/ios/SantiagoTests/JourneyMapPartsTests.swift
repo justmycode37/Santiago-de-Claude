@@ -214,6 +214,9 @@ struct JourneyMapPartsTests {
         }
         var isNew = d.lay([step: led], of: rides)
         #expect(isNew && latitude() == led.points[0].latitude)
+        let bored = LiveLine(led.points, cum: led.cum, levels: led.points.map { _ in 1 })
+        _ = d.lay([step: bored], of: rides)
+        #expect(d.parts?.legs.first { $0.step == step }?.bores == bored.levels, "with the tunnels the survey has on it")
         d.show(train(late: 120))
         isNone = d.takeNew().isEmpty
         #expect(isNone && latitude() == led.points[0].latitude, "other times are the same line")

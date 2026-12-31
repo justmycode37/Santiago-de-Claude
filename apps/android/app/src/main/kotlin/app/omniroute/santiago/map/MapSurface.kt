@@ -229,7 +229,8 @@ internal class MapSurface(
     private val city = if (allowMeshes) CityLayer(context) else null
     private var buildingVersion = -1
     private val frameRate: MapFrameRate?
-    private val markers = MapMarkers(context, scope, update = ::showMoving, hit = ::picked)
+    private val markers =
+        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context, loads = true))
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
     private val reader =
         MarkReader(
@@ -266,9 +267,6 @@ internal class MapSurface(
     private var stationProfiles = emptyList<StationProfile>()
     private var raisedWalks = false
     private val tunnels = if (lowMemoryDevice) null else TunnelLayer(scope, ::onTunnels)
-    internal var railTunnels: TunnelNetwork? = null
-        private set
-
     private var roadPortals = emptyList<Coord>()
     private var map: MapLibreMap? = null
     private var style: Style? = null
@@ -387,7 +385,6 @@ internal class MapSurface(
         // MapLibre exposes its own accessibility node. Label it in the chosen app language.
         if (mapView.contentDescription != mapLabel) mapView.contentDescription = mapLabel
         val returning = data.foreground && !frame.foreground
-        val fleetChanged = frame.vehicles.isEmpty() != data.vehicles.isEmpty()
         val changedTarget = frame.overlay?.session != data.overlay?.session || frame.overlay?.key != data.overlay?.key
         if (frame.route.journey !== data.route.journey && data.explorer?.selection?.boundToJourney == true) {
             post { if (!released) frame.explorer?.refreshRide(frame.route.journey) }
@@ -437,7 +434,6 @@ internal class MapSurface(
         updateOverlays()
         applyCamera()
         updateVehicleCamera(changedTarget)
-        if (fleetChanged) refreshTunnels()
         if (mapIdle && hills.waiting) post(readHill)
         reader.changesSoon()
     }
@@ -666,25 +662,17 @@ internal class MapSurface(
         val controller = map ?: return
         val loaded = style ?: return
         val position = seen ?: return
-        val box = position.box
-        val trains = allowMeshes && position.zoom >= 15 && frame.vehicles.any { it.line.mode.onRails() }
         val view = RectF(0f, 0f, width.toFloat(), height.toFloat())
-        tunnels.update(box, position.zoom, trains) { layer, filter ->
+        tunnels.update(position.box, position.zoom) { layer, filter ->
             // (a layer that is not there would turn into a query for *all* features, which is expensive in a city)
             if (loaded.getLayer(layer) == null) emptyList() else controller.queryRenderedFeatures(view, filter, layer)
         }
     }
 
-    private fun onTunnels(roads: List<Coord>, tracks: TunnelNetwork?) {
-        if (released) return
-        if (roads != roadPortals) {
-            roadPortals = roads
-            updateSource(ROAD_PORTALS, roadPortalShapes(roads))
-        }
-        if (tracks !== railTunnels) {
-            railTunnels = tracks
-            markers.tunnels = tracks
-        }
+    private fun onTunnels(mouths: List<Coord>) {
+        if (released || mouths == roadPortals) return
+        roadPortals = mouths
+        updateSource(ROAD_PORTALS, roadPortalShapes(mouths))
     }
 
     private fun refreshRoute() {

@@ -155,45 +155,18 @@ final class ChangeWalkTests: XCTestCase {
     /// further along, and who boards there has walked past doors. In Bern it was 122 s to that door instead of 49 s.
     func testTheNearestDoorIsWhereTheyComeToThePlatform() async throws {
         let prefs = StationRouter.Prefs(walkKmh: 4.7, day: "2026-12-28")
-        for (c, metres) in zip(Self.changes, [25.0, 120, 10, 90]) {
+        // (Basel's model has no sectors there: no door is guessed)
+        for (c, metres) in zip(Self.changes, [25.0, 120, 10, 90]) where c.model != "basel" {
             let (t, i) = try timeline(c), r = try XCTUnwrap(JourneyStations(t).request(forStep: i)),
-                model = try Self.model(c.model)
-            let end = try XCTUnwrap(r.platformEnd(in: model, prefs: prefs), c.name),
-                spot = model.toLocal(try XCTUnwrap(r.to?.coordinate))
-            XCTAssertGreaterThan(hypot(end.x - spot.x, end.y - spot.y), metres, c.name)
-            // (Basel's model has no sectors there: no door is guessed)
-            if c.model == "basel" { continue }
+                model = try Self.model(c.model), spot = model.toLocal(try XCTUnwrap(r.to?.coordinate))
             var train = try XCTUnwrap(r.board)
-            (train.board.walk, train.board.via, train.chain) = (r.from, nil, [])
+            (train.board.walk, train.board.sectors, train.chain) = (r.from, "", [])
             let planner = CoachPlanner(formation: { _ in .init(formation: nil) }, loadModel: { _ in model })
-            func seconds(_ at: Station3D.XY) async -> Int? {
-                await planner.nearestDoor(
-                    train,
-                    .init(travelClass: 2, prefs: prefs),
-                    sectors: [],
-                    around: at
-                )?.board?.seconds
-            }
-            let near = await seconds(end), far = await seconds(spot)
-            XCTAssertLessThan(try XCTUnwrap(near, c.name), try XCTUnwrap(far, c.name), c.name)
+            let plan = await planner.plan(train, .init(travelClass: 2, prefs: prefs))
+            XCTAssertEqual(plan?.nearest, .arrival, c.name)
+            let end = try XCTUnwrap(plan?.lay?.around, c.name)
+            XCTAssertGreaterThan(hypot(end.x - spot.x, end.y - spot.y), metres, c.name)
         }
-    }
-
-    /// Where the walk comes to the platform is worked out once, also where there is no way there; for another way of walking it is another question.
-    func testWhereTheWalkEndsIsLookedForOnce() async {
-        actor Looks { var count = 0; func look() -> Station3D.XY? {
-            count += 1; return nil
-        } }
-        let looks = Looks(), ends = PlatformEnds()
-        for _ in 1 ... 3 {
-            let end = await ends.end(.init(walkKmh: 4.7)) { await looks.look() }
-            XCTAssertNil(end)
-        }
-        var count = await looks.count
-        XCTAssertEqual(count, 1)
-        _ = await ends.end(.init(stepFree: true, walkKmh: 4.7)) { await looks.look() }
-        count = await looks.count
-        XCTAssertEqual(count, 2)
     }
 
     /// Of a platform whose sectors are known the train's place in them counts, and the way still says which they are.

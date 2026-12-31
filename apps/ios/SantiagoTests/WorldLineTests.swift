@@ -21,6 +21,10 @@ import Testing
 
 /// The map's lines in the world: which corners they get, how they go through a mountain, and that they are seen through what hides them.
 struct WorldLineTests {
+    init() throws {
+        try RulesDoor.open()
+    }
+
     private static let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
     /// A place so many metres east and north of there.
     private static func at(_ east: Double, _ north: Double) -> CLLocationCoordinate2D {
@@ -94,7 +98,8 @@ struct WorldLineTests {
 
     // MARK: Tunnels
 
-    /// Under a mountain of 900 m from 500 to 560 m: straight, and never above the land.
+    /// Under a mountain of 900 m from 500 to 560 m: a little deeper than straight (`deep`, as the shared rules have it), and never above the land.
+    private static let deep = 12.0
     @Test func aTunnelIsStraight() throws {
         let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(4000, 0)]], tunnels: [0.25 ... 0.75]))
         func land(_ s: Double) -> Double {
@@ -112,7 +117,7 @@ struct WorldLineTests {
             let h = try #require(h)
             if c.tunnel == nil { #expect(h == land(c.along)) }
             else {
-                #expect(abs(h - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.1 && h <= land(c.along))
+                #expect(abs(h - (500 + (c.along - 1000) * 0.03)) <= Self.deep + 0.1 && h <= land(c.along))
             }
         }
         #expect(l.corners.contains { abs($0.along - 1000) < 0.1 } && l.corners.contains { abs($0.along - 3000) < 0.1 })
@@ -141,7 +146,7 @@ struct WorldLineTests {
                 z = l.heights(l.corners.map { land(WorldLines.place($0.at)) }) { c, _, _ in land(c) }
             #expect(l.corners.contains { abs($0.along - share * 4000) < 0.1 && $0.tunnel != nil })
             for (c, h) in zip(l.corners, z) where c.tunnel != nil { #expect(
-                abs(try #require(h) - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.2,
+                abs(try #require(h) - (500 + (c.along - 1000) * 0.03)) <= Self.deep + 0.2,
                 "\(c.along)"
             ) }
         }
@@ -180,7 +185,7 @@ struct WorldLineTests {
         #expect(inside.contains { $0.0.along < 515 } && inside.contains { abs($0.0.along - 1000) < 50 })
         #expect(abs(try #require(inside.first).1 - 500) < 0.01)
         for (c, h) in inside where c.along < 800 { #expect(
-            h <= 500 && h >= 500 - (c.along - 500) * WorldLines.dip - 0.01,
+            h <= 500 && h >= 500 - (c.along - 500) * 0.15 - 0.01,
             "\(c.along)"
         ) }
         for (c, h) in inside where abs(c.along - 1000) < 100 { #expect(h <= 480) }

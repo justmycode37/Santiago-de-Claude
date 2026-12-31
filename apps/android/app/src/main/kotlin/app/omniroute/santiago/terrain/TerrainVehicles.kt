@@ -6,6 +6,7 @@ import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetAnswer
 import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.FleetWant
+import app.omniroute.santiago.map.MapRoads
 import app.omniroute.santiago.map.OwnOnMap
 import app.omniroute.santiago.map.PlatformDetails
 import app.omniroute.santiago.map.RailWays
@@ -24,10 +25,11 @@ import kotlinx.coroutines.withContext
 internal class TerrainVehicles(
     private val own: OwnVehicle,
     private val maxVehicles: Int,
+    roads: MapRoads? = null,
     rails: RailWays = RailWays.app,
     dotNow: () -> Coord?,
 ) {
-    private val fleet = Fleet(rails)
+    private val fleet = Fleet(roads, rails)
     private val place = OwnOnMap(own, fleet, dotNow)
     private var before: OwnVehicle.OnMap? = null
     private var told: VehiclesResponse? = null
@@ -67,12 +69,13 @@ internal class TerrainVehicles(
         received: Long,
         at: Coord,
         focusTripId: String? = null,
+        journey: Set<String> = emptySet(),
         details: suspend () -> PlatformDetails? = { null },
     ) {
         val again = answer === told
         if (!again) own.know(answer.vehiclesList)
         val focus = focusTripId?.let { trip -> answer.vehiclesList.firstOrNull { it.tripId == trip }?.key?.id }
-        val want = FleetWant(at.lat, at.lon, focus, hold = own.key, limit = maxVehicles)
+        val want = FleetWant(at.lat, at.lon, focus, journey, hold = own.key, limit = maxVehicles)
         val next =
             withContext(Dispatchers.Default) {
                 fleet.take(FleetAnswer("terrain", answer.vehiclesList, answer.t, received), again, want, details)

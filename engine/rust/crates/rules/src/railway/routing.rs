@@ -331,8 +331,9 @@ impl Graph {
         }
         groups.first()?.iter().copied().find(|p| high.is_none_or(|h| (h - p.sea).abs() < 4.))
     }
-    pub fn beyond(&self, line: &[Point]) -> (Vec<Point>, Option<f64>) {
-        let Some(&zero) = line.last() else { return (vec![], None) };
+    /// Where the tracks go on after a line.
+    pub fn beyond(&self, line: &[Point]) -> Rest {
+        let Some(&zero) = line.last() else { return Rest::default() };
         let mut tail = vec![];
         let mut length = 0.;
         for &p in line.iter().rev() {
@@ -346,16 +347,22 @@ impl Graph {
             }
         }
         if length <= 1. {
-            return (line.to_vec(), None);
+            return Rest { pts: line.to_vec(), ..Rest::default() };
         }
         let into = Line::plane(tail).toward(0.) * -1.;
         let straight = vec![zero, zero.back(into * 10.)];
-        let Some(p) = self.underneath(line) else { return (straight, None) };
+        let Some(p) = self.underneath(line) else { return Rest { pts: straight, ..Rest::default() } };
         let mut c = p.course(into);
         let mut own = Line::plane(self.shape(c, zero));
         let k = if c.back { own.pts.len() - 1 - p.point } else { p.point + 1 };
         let shift = zero.local(p.at);
         let mut out = Line::plane([&[shift], &own.pts[k..]].concat());
+        let level = |line| match self.kind(line) {
+            kind if kind & UNDER != 0 => 1,
+            kind => (kind & 1) * 2,
+        };
+        // (up to so many metres it is on that level)
+        let mut levels = vec![(out.len(), level(c.line))];
         let mut seen = HashSet::from([c.line]);
         let mut ends = None;
         while out.len() < 210. {
@@ -394,21 +401,46 @@ impl Graph {
             for (&q, &d) in own.pts.iter().zip(&own.cum).skip(1) {
                 out.add(q, before + d);
             }
+            levels.push((out.len(), level(c.line)));
         }
         if out.len() <= 1. {
-            return (straight, ends);
+            return Rest { pts: straight, tunnel: None, ends };
         }
         let len = out.len().min(210.);
         let n = (len / 10.).ceil() as usize;
-        (
-            (0..=n)
-                .map(|i| {
-                    let d = len * i as f64 / n as f64;
-                    zero.back(out.at(d) - shift * smooth(1. - d / 40.))
-                })
-                .collect(),
+        let at = |i: usize| len * i as f64 / n as f64;
+        // (that of a place is that of what leads to it)
+        let under = |i: usize| {
+            let d = at(i.max(1)) - len / n as f64 / 2.;
+            levels.iter().find(|l| d <= l.0).or(levels.last()).map_or(0, |l| l.1)
+        };
+        Rest {
+            pts: (0..=n).map(|i| zero.back(out.at(at(i)) - shift * smooth(1. - at(i) / 40.))).collect(),
+            tunnel: Some((0..=n).map(under).collect()),
             ends,
-        )
+        }
+    }
+}
+/// The tracks after a line.
+#[derive(Default)]
+pub(super) struct Rest {
+    pub pts: Vec<Point>,
+    /// As a line's, where it is on tracks.
+    pub tunnel: Option<Vec<u8>>,
+    /// Metres of it up to a buffer.
+    pub ends: Option<f64>,
+}
+impl Rest {
+    /// The other way round, as what comes before a line.
+    pub fn reversed(mut self) -> Self {
+        self.pts.reverse();
+        if let Some(levels) = &mut self.tunnel {
+            // (that of a place is that of what leads to it, now from the other side)
+            levels.reverse();
+            levels.rotate_right(1);
+            levels[0] = levels[levels.len().min(2) - 1];
+        }
+        self
     }
 }
 pub(super) fn align(line: &Line, from: Option<&Track>, to: Option<&Track>) -> Option<Line> {

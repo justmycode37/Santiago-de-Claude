@@ -95,7 +95,15 @@ internal class RailWays(
         }
         if (!isThere) return null
         val rails = read("rails") ?: return null
-        val got = RailWire.load(RailWire.Files(platforms = read("platform-tracks"), rails = rails, session = session))
+        val got =
+            RailWire.load(
+                RailWire.Files(
+                    platforms = read("platform-tracks"),
+                    rails = rails,
+                    session = session,
+                    speeds = read("rail-speeds"),
+                ),
+            )
         // (a file of this app that cannot be read now cannot be read later)
         if (got == null) open = null
         session = got?.session ?: session

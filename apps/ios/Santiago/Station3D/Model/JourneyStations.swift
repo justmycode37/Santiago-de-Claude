@@ -347,25 +347,18 @@ nonisolated struct JourneyStations: Sendable {
         return out
     }
 
-    /// The same with the walks at both ends, the train you come from and the trains in a row. (Which coach is best is asked for the platform as a whole.)
+    /// The same with the walks at both ends and the trains in a row. (Which coach is best is asked for the platform as a whole. In the row is also a train whose
+    /// platform is not known yet: the others are still chosen together.)
     func train(_ n: Int, _ role: StationTrain.Role, inChain: Bool = false) -> StationTrain? {
-        guard let t = timeline, var out = ride(n, role), out.mode != .train || !out.ref.isEmpty,
+        guard let t = timeline, var out = ride(n, role), out.mode != .train || !out.ref.isEmpty || inChain,
               let i = t.steps.firstIndex(where: { $0.kind == .ride && $0.ride == n }) else { return nil }
         let before = i > 0 ? i - 1 : nil, after = i + 1 < t.steps.count ? i + 1 : nil
         out.board.key = Self.key(t.rides[n].from)
         out.alight.key = Self.key(t.rides[n].to)
         if let c = before.flatMap({ foot($0) }), c.key == out.board.key { out.board.walk = c.from.anywhere }
         if let c = after.flatMap({ foot($0) }), c.key == out.alight.key { out.alight.walk = c.to.anywhere }
-        if role == .board, !inChain, let before, t.steps[before].kind == .change,
-           let p = t.steps[before].prevRide
-        { out.board.via = train(
-            p,
-            .alight,
-            inChain: true
-        ) }
         if !inChain, out.mode == .train {
-            let row = chain(i).map { train(t.steps[$0].ride!, .board, inChain: true) }
-            if row.count > 1, !row.contains(where: { $0 == nil }) { out.chain = row.compactMap { $0 } }
+            out.chain = chain(i).compactMap { train(t.steps[$0].ride!, .board, inChain: true) }
         }
         return out
     }

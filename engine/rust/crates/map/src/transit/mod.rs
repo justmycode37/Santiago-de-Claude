@@ -13,10 +13,9 @@ mod rails;
 mod route;
 mod stops;
 mod trip;
-mod tunnel;
 use caption::Tier;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
-use rails::{Known, Rails};
+use rails::Known;
 use route::{Ground, Leg, Noun, Progress, Route};
 use trip::{Told, Words};
 
@@ -243,7 +242,7 @@ impl Transit {
             Update::Route(told) => {
                 self.is_trip = told.is_trip();
                 let mut legs = told.legs();
-                self.known.of(Rails::all(), &mut legs);
+                self.known.of(&mut legs);
                 self.route = Route::build(legs);
             }
             Update::Words(w) => self.words = w,
@@ -300,8 +299,11 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        let ground = if quiet { Ground::Whole } else { Ground::Tunnels };
-        let ground = (!self.laid).then_some(ground);
+        let ground = match (self.laid, quiet) {
+            (true, _) => Ground::Laid,
+            (_, true) => Ground::Whole,
+            _ => Ground::Tunnels,
+        };
         self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)

@@ -63,8 +63,12 @@ internal class FleetView(
     val edgeMarginM: Double = -1.0,
     /** The part of [bounds] that no sheet lies over. */
     val open: BBox? = null,
-    val tunnels: TunnelNetwork? = null,
     val levels: ActiveLevelFilter? = null,
+    /** The middle of the view; null: that of [bounds]. */
+    val at: Coord? = null,
+    val tilted: Boolean = false,
+    /** The view tells nothing of where somebody is: files of the map may be loaded for it. */
+    val isPublic: Boolean = false,
 )
 
 private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(northEast.lat).put(northEast.lon)
@@ -72,9 +76,11 @@ private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(
 /**
  * The vehicles of a map. Who is on it, where each is, how they lie and when they are worth another step are the shared
  * fleet's (engine/rust/crates/rules, vehicle_map/fleet.rs). This hands it the local feed and the followed vehicle, and
- * adds what only this app has: tunnels, the floors of an open station and platform signs.
+ * adds what only this app has: the floors of an open station and platform signs.
+ *
+ * @param roads brings the map's roads, which buses are laid on; null: they go along their ways as they were sent
  */
-internal class Fleet(private val rails: RailWays = RailWays.app) {
+internal class Fleet(private val roads: MapRoads? = null, private val rails: RailWays = RailWays.app) {
     /** The vehicle somebody sits in, where their phone has it; null: it goes by its times, as the others do. */
     var own: ((String, VehicleMotion) -> OwnPlaced?)? = null
     /** Whether the last step drew somebody's own vehicle where their phone has it. */
@@ -92,7 +98,7 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
     /** What moves behind a place list goes on; its pins only come before it. */
     var placesInFocus = false
 
-    /** Those of the last step, as the shared fleet has them, with their tunnels, floors and signs. */
+    /** Those of the last step, as the shared fleet has them, with their floors and signs. */
     var rows: List<JSONObject> = emptyList()
         private set
 
@@ -192,15 +198,18 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
         val next = LinkedHashMap<String, VehicleMotion>(shown.size * 2)
         class New(val id: String, val motion: VehicleMotion)
         fun add(id: String, v: Vehicle, time: Int?, received: Long, new: MutableList<New>, from: TimedVehicle? = null) {
+            // (all that is said of the journey under way goes by the times as they were told, and so do its trains)
+            val isLikely = from == null && id != want.hold && id !in want.journey
             val old =
                 had[id]?.takeIf {
                     it.vehicle == v &&
                         it.engineTime == time &&
                         it.receivedAt == received &&
                         it.details === marks &&
+                        it.isLikely == isLikely &&
                         it.sourceTrip == from?.trip
                 }
-            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v))
+            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v), isLikely)
             next[id] = motion
             if (old == null || id in unknown) new.add(New(id, motion))
         }
@@ -245,6 +254,7 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
             return -1L
         }
         val clock = view.nowMs / 1000.0
+        roads?.look(view)
         val bounds = view.bounds?.takeIf { it.southWest.usable() && it.northEast.usable() }
         val ridden = own?.let { own -> members.firstNotNullOfOrNull { (id, motion) -> own(id, motion) } }
         val step =
@@ -277,19 +287,16 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
                 .put("zoom", view.zoom)
                 .put("view", bounds?.wire())
                 .put("pad", VIEW_PAD_M)
-                .put("check", view.tunnels != null)
                 .put("ahead", true)
+                .put("roads", roads != null)
                 .put("focus", selected)
                 .put("reduced", view.reducedMotion)
                 .put("pace", pace)
-        var got = ask(JSONObject().put("frame", JSONArray().put(step).put(place))) as? JSONObject ?: return -1L
+        val got = ask(JSONObject().put("frame", JSONArray().put(step).put(place))) as? JSONObject ?: return -1L
         hasOwn = ridden != null
         val gone = got.getJSONArray("gone")
         if (gone.length() > 0) show(members - List(gone.length(), gone::getString).toSet(), selected)
-        got.optJSONArray("checks")?.let { checks ->
-            place.put("levels", levels(checks, view.tunnels))
-            got = ask(JSONObject().put("place", place)) as? JSONObject ?: return -1L
-        }
+        if (got.optBoolean("lay")) roads?.lay()
         val placed = got.getJSONArray("rows").let { rows -> List(rows.length(), rows::getJSONObject) }
         rows = placed.filter { row -> members[row.getString("id")]?.let { stand(row, it, view) } == true }
         val focus = selected?.takeIf { it in members }
@@ -306,34 +313,11 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
         return got.optLong("wait", -1L)
     }
 
-    /** Which of two that meet is under the ground. */
-    private fun levels(checks: JSONArray, tunnels: TunnelNetwork?): JSONArray {
-        fun level(probe: JSONObject): JSONObject {
-            val rail = members[probe.getString("id")]?.rail == true
-            val (a, b) = probe.getJSONArray("at") to probe.getJSONArray("toward")
-            return JSONObject().put("under", rail && tunnels != null && tunnels.onTunnel(axis(a, b), 0))
-        }
-        return JSONArray(
-            List(checks.length()) { i ->
-                checks.getJSONArray(i).let {
-                    JSONArray().put(level(it.getJSONObject(0))).put(level(it.getJSONObject(1)))
-                }
-            },
-        )
-    }
-
-    private fun axis(a: JSONArray, b: JSONArray) =
-        doubleArrayOf(a.getDouble(0), a.getDouble(1), b.getDouble(0), b.getDouble(1))
-
-    /** What [row] stands on and in: tunnels, an open station's floor, a platform. Whether it is seen on that floor. */
+    /** What [row] stands on: an open station's floor, a platform. Whether it is seen on that floor. */
     private fun stand(row: JSONObject, motion: VehicleMotion, view: FleetView): Boolean {
         val cars = row.optJSONArray("cars")
-        val under =
-            if (cars == null || !motion.rail || view.tunnels == null) emptyList()
-            else
-                List(cars.length()) { i ->
-                    cars.getJSONArray(i).let { view.tunnels.onTunnel(axis(it.getJSONArray(1), it.getJSONArray(0)), 0) }
-                }
+        val tunnel = row.optJSONArray("tunnel")
+        val under = List(tunnel?.length() ?: 0) { tunnel!!.optBoolean(it) }
         val level = view.levels
         val look = level?.let {
             fun place(p: JSONArray) = coord(p.getDouble(0), p.getDouble(1))
@@ -350,8 +334,9 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
             if (look.standsHere) row.put("z", level.height)
             if (cars != null) row.put("hidden", JSONArray(look.hidden))
             row.put("strength", row.optDouble("strength", 1.0) * look.badge)
+            // (what is seen on its floor is not pale)
+            row.put("tunnel", JSONArray(under.mapIndexed { i, isUnder -> isUnder && look.clear.getOrNull(i) != true }))
         }
-        row.put("tunnel", JSONArray(under.mapIndexed { i, isUnder -> isUnder && look?.clear?.get(i) != true }))
         if (row.getString("id") == selected) {
             val to = row.getJSONArray("to")
             motion.approachAt(coord(to.getDouble(0), to.getDouble(1)))?.let {

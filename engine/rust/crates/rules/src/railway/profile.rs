@@ -1,6 +1,7 @@
 //! Measure height and segment IDs together. At a crossing, prefer a continuous grade
 //! over the closest segment in the two-dimensional map.
 use super::{geometry::*, survey::*};
+use kante_tunnel::{Rails, Track};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -22,17 +23,23 @@ impl Profile {
         let toward = (0..=n).map(|i| places[i.saturating_sub(1)].local(places[(i + 1).min(n)])).collect();
         Some(Self { places, toward, sea: vec![None; n + 1], kinds: vec![0; n + 1], points: vec![-1; n + 1] })
     }
-    pub fn match_heights(&mut self, g: &Graph, mode: i32, step: f64, tunnels: Option<&[bool]>, gaps: Option<&[bool]>) {
+    pub fn match_heights(&mut self, g: &Graph, mode: i32, step: f64, track: Option<Track>) {
         struct State {
             spot: Option<Place>,
             cost: f64,
             prev: usize,
             last: Option<(f64, usize)>,
         }
+        // (OpenStreetMap's tunnels are up to 45 m beside the survey's under a mountain, but tell which of two is meant)
+        let along = |from: usize, to: usize| {
+            let [a, b] = [from, to.min(self.places.len() - 1)].map(|i| [self.places[i].0, self.places[i].1]);
+            track.map(|t| Rails::all().is_along(a, b, t))
+        };
+        let gaps: Vec<_> = (0..self.places.len()).map(|i| along(i, i + 1) == Some(true)).collect();
         let mut states = Vec::<State>::new();
         let mut previous = 0..0;
         for (i, &q) in self.places.iter().enumerate() {
-            let deep = tunnels.and_then(|flags| flags.get(i)).copied();
+            let deep = along(i.saturating_sub(1), i + 1);
             let first = states.len();
             let mut add = |spot: Option<Place>, own: f64| {
                 let mut cost = if previous.is_empty() { own } else { f64::INFINITY };
@@ -88,9 +95,9 @@ impl Profile {
             }
             at = s.prev;
         }
-        self.fill(mode, gaps);
+        self.fill(mode, &gaps);
     }
-    fn fill(&mut self, mode: i32, gaps: Option<&[bool]>) {
+    fn fill(&mut self, mode: i32, gaps: &[bool]) {
         let n = self.sea.len();
         if mode == 6 {
             let slope = |p: &[Option<f64>]| p[0].zip(p[1]).is_some_and(|(a, b)| (a - b).abs() >= 0.05);
@@ -113,7 +120,7 @@ impl Profile {
             }
             let a = i.checked_sub(1).and_then(|k| self.sea[k]);
             let b = self.sea.get(j).copied().flatten();
-            let tunnel = gaps.and_then(|flags| flags.get((i + j) / 2)).copied().unwrap_or(false);
+            let tunnel = gaps.get((i + j) / 2).copied().unwrap_or(false);
             let extension = if mode == 6 && j - i <= 8 && (a.is_none() || b.is_none()) {
                 a.zip(i.checked_sub(5).and_then(|k| self.sea[k]))
                     .map(|(h, x)| (h, (h - x) / 4., i as f64 - 1.))
@@ -138,10 +145,11 @@ impl Profile {
 }
 
 impl Profile {
-    pub fn survey(line: Line, g: &Graph, speeds: &[u8], step: f64) -> Option<serde_json::Value> {
+    /// How high it is, and how fast trains may go there (in steps of 5 km/h; 0: not known).
+    pub fn survey(line: Line, g: &Graph, speeds: &[u8], step: f64) -> Option<(Vec<Option<f64>>, Vec<u8>)> {
         let mut profile = Self::sample(line.checked()?, step)?;
-        profile.match_heights(g, 1, step, None, None);
-        let limits: Vec<_> = profile.points.iter().map(|&p| speeds.get(p as usize).copied().unwrap_or(0)).collect();
-        Some(serde_json::json!({"sea":profile.sea,"limits":limits}))
+        profile.match_heights(g, 1, step, Some(Track::Train));
+        let limits = profile.points.iter().map(|&p| speeds.get(p as usize).copied().unwrap_or(0)).collect();
+        Some((profile.sea, limits))
     }
 }
