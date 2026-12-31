@@ -3,6 +3,21 @@ import MapLibre
 import MetalKit
 import UIKit
 
+// (here and not beside `MapShot`: Model/ is also built without the engine, by scripts/test-logic.sh)
+extension MapShot {
+    init(_ v: KanteMapView) {
+        self.init(
+            center: CLLocationCoordinate2D(latitude: v.lat, longitude: v.lon),
+            zoom: v.zoom,
+            heading: v.bearing < 0 ? v.bearing + 360 : v.bearing,
+            pitch: v.pitch
+        )
+    }
+    var view: KanteMapView {
+        KanteMapView(lon: center.longitude, lat: center.latitude, zoom: zoom, bearing: heading, pitch: pitch)
+    }
+}
+
 /// The engine, the remaining custom layers on a transparent view, and accessible controls.
 final class MapCanvasView: UIView {
     let engine: MapEngineView

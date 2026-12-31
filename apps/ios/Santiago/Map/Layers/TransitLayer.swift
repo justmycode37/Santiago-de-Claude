@@ -21,14 +21,6 @@ nonisolated struct TransitPin: Encodable, Equatable, Sendable {
     }
 }
 
-nonisolated extension CLLocationCoordinate2D {
-    /// Longitude, latitude, as the engine has places.
-    var pair: [Double] { [longitude, latitude] }
-    init(pair: [Double]) {
-        self.init(latitude: pair[1], longitude: pair[0])
-    }
-}
-
 extension MapEngineView {
     /// One of the things the engine's layer of stops, pins and the route goes by. Each replaces what it was before; nil takes it away.
     func transit(_ key: String, _ value: (some Encodable)?) {

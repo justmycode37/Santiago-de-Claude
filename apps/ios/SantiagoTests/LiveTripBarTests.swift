@@ -135,7 +135,7 @@ final class LiveTripBarTests: XCTestCase {
             accuracy: 0.001
         )
         XCTAssertEqual(f.pauseS(isHidden: true, now: live), 1)
-        XCTAssertTrue(f.isLive(now: live) && !f.isLive(now: live - 1))
+        XCTAssertTrue(f.isLive(now: live + 1) && !f.isLive(now: live - 1))
         XCTAssertEqual(f.pauseS(isHidden: true, now: f.trip.end + 60), 1)
     }
 

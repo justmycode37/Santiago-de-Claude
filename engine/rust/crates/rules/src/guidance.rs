@@ -75,7 +75,7 @@ pub(super) struct Anchor {
 impl Answer {
     fn settle(self, step: i32) -> (Reply, Option<Anchor>) {
         let mut r = Reply { result: ResultKind::Drop, at: self.at, acc: self.acc, d: None, km: None };
-        if self.superseded || self.arrived || self.missed || self.current.is_some_and(|i| i != step) {
+        if self.arrived || self.missed || self.current.is_some_and(|i| i != step) {
             return (r, None);
         }
         let Some(points) = self.line else {
@@ -84,6 +84,10 @@ impl Answer {
         };
         if points.len() < 2 || self.approximate || self.start.unwrap_or_default() > 0. {
             r.result = ResultKind::Refused;
+            return (r, None);
+        }
+        // (a failure still counts then: it isn't asked again at once)
+        if self.superseded {
             return (r, None);
         }
         let (Some(p), Some(done), Some(_)) = (self.point, self.done_km, self.current) else { return (r, None) };
@@ -406,6 +410,22 @@ mod tests {
         let stale = w.send(6100, reply(6100, "way"));
         assert_eq!(stale["asking"], true);
         assert_eq!(stale["take"], false);
+    }
+
+    #[test]
+    fn a_superseded_way_is_not_taken_but_a_failure_still_counts() {
+        let superseded = |at, result| {
+            let mut r = reply(at, result);
+            r["answer"]["superseded"] = json!(true);
+            r
+        };
+        assert_eq!(Walk::asking().send(4000, superseded(4000, "way"))["take"], false);
+        let mut w = Walk::asking();
+        w.send(4000, superseded(4000, "down"));
+        w.away(8000);
+        assert_eq!(w.away(10_000)["asking"], false);
+        w.away(34_000);
+        assert_eq!(w.away(36_000)["asking"], true);
     }
 
     #[test]

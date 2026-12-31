@@ -26,6 +26,15 @@ nonisolated struct ShownLine: Hashable, Sendable {
     init(category: String, number: String, operator op: String = "", to: String = "") {
         self.init(LineRequest(category: category, operator: op, number: number), to: to)
     }
+
+    /// Two that read the same are the same, whatever was asked for them: a widget knows a line by less than the app does.
+    private var said: [String] { [category, number, label, "\(mode)", `operator`, to] }
+    static func == (a: Self, b: Self) -> Bool {
+        a.said == b.said
+    }
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(said)
+    }
 }
 
 typealias LineMode = LineWire.LineMode

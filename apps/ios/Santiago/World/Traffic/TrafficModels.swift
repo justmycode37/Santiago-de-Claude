@@ -112,11 +112,16 @@ final class TrafficModels {
         return list?.deletingLastPathComponent().absoluteString
     }()
 
+    /// Whether a graphics chip can read the models' pictures (every iPhone's can; the drawn one of a virtual Mac cannot, and the vehicles stay plain shapes).
+    nonisolated static func fits(_ device: any MTLDevice) -> Bool {
+        device.supportsFamily(.apple2)
+    }
+
     func build(_ gpu: WorldGPU, roster: VehicleRoster?) {
         let d = MTLTextureDescriptor()
         (d.textureType, d.pixelFormat, d.usage) = (.type2DArray, .rgba8Unorm, .shaderRead)
         blank = gpu.device.makeTexture(descriptor: d)
-        guard let roster, gpu.device.supportsFamily(.apple2) else { return }
+        guard let roster, Self.fits(gpu.device) else { return }
         var by: [String: Int] = [:]
         for (n, c) in roster.cars.enumerated() {
             let file = c.file, k = by[file] ?? kinds.count

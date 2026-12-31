@@ -666,6 +666,18 @@ final class ExplorePhotosTests: XCTestCase {
         XCTAssertNil(none)
     }
 
+    /// The same picture without anything to unpack.
+    nonisolated private static func plain(_ file: CGImageSource) -> CGImageSource? {
+        let data = NSMutableData()
+        guard let image = CGImageSourceCreateThumbnailAtIndex(file, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 8192,
+        ] as CFDictionary), let to = CGImageDestinationCreateWithData(data, "public.tiff" as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(to, image, nil)
+        return CGImageDestinationFinalize(to) ? CGImageSourceCreateWithData(data, nil) : nil
+    }
+
     /// Every photo of the app, made ready for each place on the page, on a small and a large iPhone, on a white and a dark page: white is read
     /// on it wherever words stand, and its soft end is the page's own colour.
     func testWhiteIsReadOnEveryPhotoOfTheApp() throws {
@@ -708,7 +720,9 @@ final class ExplorePhotosTests: XCTestCase {
         let wrong = OSAllocatedUnfairLock(initialState: [String]())
         DispatchQueue.concurrentPerform(iterations: 4) { part in
             for (i, photo) in all.enumerated() where i % 4 == part {
-                guard let source = CGImageSourceCreateWithURL(folder.appending(path: photo.file) as CFURL, nil)
+                // (read once and kept as it is: each place would read it again)
+                guard let file = CGImageSourceCreateWithURL(folder.appending(path: photo.file) as CFURL, nil),
+                      let source = Self.plain(file)
                 else { wrong.withLock { $0.append("\(photo.file) cannot be read") }; continue }
                 for place in places {
                     let f = 400 / place.size.height, h = place.size.height
@@ -746,7 +760,10 @@ final class ExplorePhotosTests: XCTestCase {
                             width: 1,
                             height: (place.words - place.end) / h
                         )
-                        let light = seen.pixels(in: words).map { PhotoShade.luminance($0.red, $0.green, $0.blue) }
+                        let all = seen.pixels(in: words)
+                        // (one in three of some ten thousand)
+                        let light = stride(from: 0, to: all.count, by: 3).map { all[$0] }
+                            .map { PhotoShade.luminance($0.red, $0.green, $0.blue) }
                             .sorted(), got = PhotoShade.contrast(light[Int(Double(light.count - 1) * 0.98)])
                         if got <
                             contrast

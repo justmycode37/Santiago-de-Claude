@@ -47774,6 +47774,28 @@
         }
       }
     },
+    "The map could not be loaded.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Karte konnte nicht geladen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte n’a pas pu être chargée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile caricare la mappa."
+          }
+        }
+      }
+    },
     "The map, search, journeys and live departures work without any add-on.": {
       "localizations": {
         "de": {

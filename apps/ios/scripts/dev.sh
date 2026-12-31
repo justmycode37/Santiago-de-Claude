@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds, tests and photographs the app from the command line, for several checkouts on one Mac at once: one build at a
-# time and at most two simulators, whoever asks (the others wait their turn).
+# time and at most two simulators, whoever asks (the others wait their turn). SANTIAGO_SIMULATORS: more of them, on a Mac that has the CPUs and the memory (up to 6).
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]   (first takes the app and what it saved off the simulator)
@@ -30,6 +30,7 @@ dd="${SANTIAGO_DERIVED:-$HOME/Library/Developer/Xcode/DerivedData/Santiago-$key}
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"
 mkdir -p "$locks"
 bundle=app.omniroute.santiago
+slots=$(echo A B C D E F | cut -d" " -f"1-${SANTIAGO_SIMULATORS:-2}")
 app="$dd/Build/Products/Debug-iphonesimulator/Santiago.app"
 
 device() { # the simulator of slot $1 ("A SE": the small one of slot A), made when it is not there
@@ -45,7 +46,7 @@ in_slot() { # runs "$0 $@" with a free simulator in $SLOT
   while :; do
     n=$((n + 1))
     [ $((n % 30)) != 0 ] || echo "waits for a simulator $(date +%T)"
-    for s in A B; do
+    for s in $slots; do
       if mkdir "$locks/sim-$s" 2>/dev/null; then
         echo $$ >"$locks/sim-$s/pid"
         trap 'rm -rf "$locks/sim-'$s'"' EXIT
@@ -190,13 +191,14 @@ cmd="${1:-}"
 shift || true
 case "$cmd" in
   gen | build | archive | starts | test | test-all)
-    node "$here/scripts/generate-proto.mjs" || built 1
+    # (a Mac without Node is given the messages: scripts/test-remote.sh)
+    [ -n "${SANTIAGO_GENERATED:-}" ] || node "$here/scripts/generate-proto.mjs" || built 1
     ;;
 esac
 case "$cmd" in
   gen) cd "$here" && xcodegen --quiet ;;
-  reboot) # both simulators, each when nobody uses it: takes away a system prompt that lies over every picture
-    for s in A B; do
+  reboot) # the simulators, each when nobody uses it: takes away a system prompt that lies over every picture
+    for s in $slots; do
       until mkdir "$locks/sim-$s" 2>/dev/null; do sleep 2; done
       echo $$ >"$locks/sim-$s/pid"
       trap 'rm -rf "$locks/sim-'$s'"' EXIT
@@ -297,10 +299,10 @@ print(json.dumps({"v": 1, "items": [at("home", "Länggassstrasse 12", 46.9527, 7
     parts="$dd/parts"
     rm -rf "$parts"
     mkdir -p "$parts"
-    # The app's tests in one part, those that tap through it (each starts it anew) in parts of 6: a suite stays whole. Which there are is read from the
-    # sources: to have Xcode list them takes two minutes.
-    taps=$taps python3 - "$parts" "$here" "$@" <<'PY' || exit
-import glob, os, re, sys
+    # The app's tests in as many parts as there are simulators, dealt out by how long each suite took the last time; those that tap through it (each starts it
+    # anew) in parts of 6: a suite stays whole. Which there are is read from the sources: to have Xcode list them takes two minutes.
+    taps=$taps lanes=$(echo $slots | wc -w) times="$dd/test-times.json" python3 - "$parts" "$here" "$@" <<'PY' || exit
+import glob, json, os, re, sys
 out, here, how = sys.argv[1], sys.argv[2], sys.argv[3:]
 receipt = os.environ.get("SANTIAGO_COVERED") if not how else None
 covered = set(open(receipt).read().splitlines()) if receipt else set()
@@ -325,7 +327,14 @@ if how:
 parts = []
 for target, selected in [("SantiagoTests", app), ("SantiagoUITests", taps)]:
     group = None
-    for suite, count in sorted(selected.items()):
+    order = sorted(selected.items())
+    if target == "SantiagoTests":
+        try: took = json.load(open(os.environ["times"]))
+        except (OSError, ValueError): took = {}
+        long = lambda suite: took.get(suite, selected[suite] / 2)
+        order.sort(key=lambda s: -long(s[0]))
+        lanes = [[[], 0, 0] for _ in range(min(int(os.environ["lanes"]), len(order)))]
+    for suite, count in order:
         only = f"-only-testing:{target}/{suite}"
         if only in covered: continue
         # Quick runs can cover individual methods of a larger screen suite.
@@ -337,15 +346,19 @@ for target, selected in [("SantiagoTests", app), ("SantiagoUITests", taps)]:
             args = [f"{only}/{m}" for m in methods if f"{only}/{m}" not in covered]
             count = len(args)
         if not count: continue
-        if group is None or (target == "SantiagoUITests" and group[1] + count > 6):
+        if target == "SantiagoTests":
+            group = min(lanes, key=lambda g: g[2])
+            group[2] += long(suite)
+            if not group[1]: parts.append(group)
+        elif group is None or group[1] + count > 6:
             group = [[], 0]
             parts.append(group)
         group[0].extend(args)
         group[1] += count
-for i, (args, count) in enumerate(parts, 1):
+for i, (args, count, *_) in enumerate(parts, 1):
     open(f"{out}/{i:02}.tests", "w").write("\n".join(args) + "\n")
     open(f"{out}/{i:02}.count", "w").write(str(count))
-print(sum(n for _, n in parts), "tests in", len(parts), "parts")
+print(sum(p[1] for p in parts), "tests in", len(parts), "parts")
 PY
     products="$dd/Build/Products"
     if [ -n "${SANTIAGO_COVERED:-}" ]; then
@@ -389,10 +402,24 @@ PY
       done
       results "$out" "$(cat "$parts/$name.count")" "$parts/$name.failed" | tee "$parts/$name.result"
       last=${PIPESTATUS[0]}
+      python3 - "$out.json" "$parts/$name.took" <<'PY'
+# How long each of the app's suites took, for the next time they are dealt out.
+import json, sys
+took = {}
+def walk(nodes):
+    for n in nodes:
+        if n.get("nodeType") == "Test Case" and "durationInSeconds" in n:
+            suite = n["nodeIdentifier"].split("/")[0]
+            took[suite] = took.get(suite, 0) + n["durationInSeconds"]
+        walk(n.get("children", []))
+try: walk(json.load(open(sys.argv[1]))["testNodes"])
+except (OSError, ValueError, KeyError): pass
+json.dump(took, open(sys.argv[2], "w"))
+PY
       rm -rf "$out"
       return $last
     }
-    # Two simulators, each takes the next part that nobody has: the tests mostly wait for a screen to come to rest, and leave the Mac idle.
+    # Each simulator takes the next part that nobody has: the tests mostly wait for a screen to come to rest, and leave the Mac idle.
     lane() {
       local bad=0 f name
       phone
@@ -409,15 +436,29 @@ PY
       done
       return $bad
     }
-    # (the second only once process $SANTIAGO_AFTER, the logic's tests, is done: with those beside it a Mac with 8 GB came to a standstill)
-    (
-      while kill -0 "${SANTIAGO_AFTER:-0}" 2>/dev/null && [ -n "${SANTIAGO_AFTER:-}" ]; do sleep 2; done
-      lane
-    ) &
-    other=$!
+    # (the others only once process $SANTIAGO_AFTER, the logic's tests, is done: with those beside them a Mac with 8 GB came to a standstill)
+    start=$SECONDS others=()
+    for _ in $(echo $slots | cut -s -d' ' -f2-); do
+      (
+        while kill -0 "${SANTIAGO_AFTER:-0}" 2>/dev/null && [ -n "${SANTIAGO_AFTER:-}" ]; do sleep 2; done
+        lane
+      ) &
+      others+=($!)
+    done
     (lane)
     bad=$?
-    wait $other || bad=1
+    for other in ${others[@]+"${others[@]}"}; do wait "$other" || bad=1; done
+    python3 - "$dd/test-times.json" "$parts"/*.took <<'PY'
+import json, os, sys
+known, *new = sys.argv[1:]
+took = json.load(open(known)) if os.path.exists(known) else {}
+now = {}
+for f in new: now.update(json.load(open(f)))
+json.dump({**took, **now}, open(known, "w"), indent=1, sort_keys=True)
+for suite, s in sorted(now.items(), key=lambda x: -x[1]):
+    if s >= 20: print(f"SLOW: {suite} {s:.0f} s")
+PY
+    echo "TIMES: tested in $((SECONDS - start)) s"
     cat "$parts"/[0-9]*.failed | sort -u | sed 's/^/-only-testing:/' >"$parts/again.tests"
     if [ -s "$parts/again.tests" ]; then
       wc -l <"$parts/again.tests" >"$parts/again.count"

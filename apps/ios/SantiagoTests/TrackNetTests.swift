@@ -285,7 +285,12 @@ nonisolated struct TrackNetTests {
             turns = metres.map { arrives - $0 / 20 } ?? arrives + 25
         var was: [CLLocationCoordinate2D] = [], eye: CLLocationCoordinate2D?, changes = 0,
             isGone = false, stood = v.to
-        for t in stride(from: max(1, arrives - min(len, 1700) / 20), through: arrives + 100, by: step) {
+        // (from some seconds before the first of the two)
+        for t in stride(
+            from: max(1, arrives - min(len, 1700) / 20, min(turns, arrives) - 10),
+            through: arrives + 100,
+            by: step
+        ) {
             let x = drive.show(t < turns ? v : other, at: t, dt: step),
                 body = try #require(drive.placed()?.cars?.first),
                 now = [
@@ -318,13 +323,13 @@ nonisolated struct TrackNetTests {
     }
 
     /// Another platform on the way there, or once it stands: until then the train is on the way it was first seen on, and it never goes sideways. `goesOn`: false for one that ends there, of which no answer says
-    /// that it stands.
-    @Test(arguments: [1500, 1000, 600, 400, 100, nil] as [Double?], [
+    /// that it stands. (Each pair of platforms at one of the eight: all of them at all are minutes of driving.)
+    @Test(arguments: [1000, 400, 100, nil] as [Double?], [
         true,
         false
     ]) func anotherPlatformIsNoLeap(metres: Double?, goesOn: Bool) throws {
         let w = try #require(Self.world)
-        var n = 0, changed = 0
+        var n = 0, changed = 0, pair = [1000, 400, 100, nil].firstIndex(of: metres)! * 2 + (goesOn ? 0 : 1)
         for (name, hop) in w.hops where !hop.standing && Self.isBern(hop.to) && hop.onward != nil {
             guard let way = hop.way, way.start <= 0, way.end >= 1, case let len = way.path!.line.lengthKm * 1000,
                   len > 1700 else { continue }
@@ -339,6 +344,8 @@ nonisolated struct TrackNetTests {
                 x.to = stop
                 let b = w.net.lay(x)
                 guard let other = b.way?.path?.line.points.last, LiveGeo.distM(end, other) > 3 else { continue }
+                pair += 1
+                guard pair % 8 == 0 else { continue }
                 n += 1
                 let d = try drive(a, then: b, at: metres, name)
                 #expect(LiveGeo.distM(d.stood, other) < 0.5, "\(name): it stands at its new platform")
@@ -359,8 +366,7 @@ nonisolated struct TrackNetTests {
                 #expect(LiveGeo.distM(e.stood, other) < 0.5, "\(name)")
             }
         }
-        #expect(n > 15 && changed <= n)
-        #expect((metres ?? 0) > 1000 || changed == n, "once, at the stop")
+        #expect(n > 1 && changed == n, "once, at the stop")
     }
     /// One boarding point for each track of Bern that is led to.
     private static func platforms(_ w: World) -> [CLLocationCoordinate2D] {

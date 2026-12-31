@@ -284,6 +284,8 @@ impl Input {
         }
         if let Some(w) = &self.reroute {
             let finished = m.permanent || m.track.is_some_and(|t| t.arrived || t.missed.is_some());
+            // (a station has them on this walk for a while: what failed isn't asked for again at once)
+            let station = m.track.is_some_and(|t| trip.station(t.snap.i).is_some());
             if effects.walk.is_none() || finished {
                 effects.walk = Some(
                     crate::guidance::Question {
@@ -291,7 +293,7 @@ impl Input {
                         step: 0,
                         version: self.version,
                         now: self.now,
-                        event: crate::guidance::Event::Idle { reset: finished || m.track.is_some() },
+                        event: crate::guidance::Event::Idle { reset: finished || m.track.is_some() && !station },
                     }
                     .next(),
                 );

@@ -6,13 +6,15 @@ import Foundation
 nonisolated struct StationProgress: Sendable {
     typealias R = StationRouter
 
-    /// What the sensors say: the filter's place and all its guesses (x, y, metres over the street, how likely), the height the phone has gone up or down, its steps.
+    /// What the sensors say: the filter's place and all its guesses, the height the phone has gone up or down, its steps.
     struct Reading: Sendable {
         var estimate: IndoorEstimate
         var height: Double?
         var steps: Int
         var hasPressure: Bool
-        var guesses: [SIMD4<Double>]
+        /// Which filter has the guesses: the rules look at them there, some thousand numbers each time. (The tests give their own: x, y, metres over the street, how likely.)
+        var filter: UInt32?
+        var guesses: [SIMD4<Double>] = []
         /// The steps are counted: none is standing, and not a phone that does not say.
         var counts = true
         /// When the height was measured (s, by the same clock always); nil: at the look.
@@ -271,11 +273,11 @@ nonisolated struct StationProgress: Sendable {
     }
     private struct Sensor: Encodable {
         var xy: [Double], sigma: Double, level: Double, prob: Double, steps: Int, counts: Bool
-        var pressure: Bool, height: Double?, guesses: [[Double]]
+        var pressure: Bool, height: Double?, filter: UInt32?, guesses: [[Double]]
         init(_ r: Reading) {
             let e = r.estimate
             (xy, sigma, level, prob) = ([e.x, e.y], e.sigma, e.level, e.levelProb)
-            (steps, counts, pressure, height) = (r.steps, r.counts, r.hasPressure, r.height)
+            (steps, counts, pressure, height, filter) = (r.steps, r.counts, r.hasPressure, r.height, r.filter)
             guesses = r.guesses.map { [$0.x, $0.y, $0.z, $0.w] }
         }
     }

@@ -104,7 +104,7 @@ actor IndoorSession {
             height: altitude.flatMap { now - $0.at < 3 ? $0.height : nil },
             steps: steps,
             hasPressure: filter.knowsHeight,
-            guesses: filter.guesses,
+            filter: filter.guesses,
             counts: movedAt.map { now - $0 < 3 } ?? false,
             heightAt: altitude?.at
         )

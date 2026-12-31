@@ -36,3 +36,7 @@ optional = true
 [[example]]
 name = "bindings"
 required-features = ["bindings"]
+
+[[example]]
+name = "library"
+crate-type = ["cdylib"]

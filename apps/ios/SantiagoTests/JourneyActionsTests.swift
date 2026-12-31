@@ -34,7 +34,14 @@ final class JourneyActionsTests: XCTestCase {
 
     func testThereIsNoTicketForAWalkOrAStopWithoutAnId() {
         XCTAssertNil(TicketLink.url(for: Journey(Fx.journey("w", [Fx.walk(.direct, dep: Fx.at(0), arr: Fx.at(10))]))))
-        let a = Fx.call(1, "Somewhere", id: "st:other:1", label: "1", dep: Fx.at(5)), b = Fx.call(
+        let a = Fx.call(
+            1,
+            "Somewhere",
+            id: "st:other:1",
+            label: "1",
+            dep: Fx.at(5),
+            quay: "other:1:0:1"
+        ), b = Fx.call(
             2,
             "Elsewhere",
             id: "st:Parentch:1:sloid:3000",

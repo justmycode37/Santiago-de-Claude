@@ -83,8 +83,9 @@ nonisolated struct TransitWords: Encodable, Equatable, Sendable {
     var stairs = String(localized: "Stairs"), escalator = String(localized: "Escalator"),
         lift = String(localized: "Lift"), ramp = String(localized: "Ramp")
     /// What VoiceOver says where a walk changes its level. The engine puts in what stands in braces.
-    var up = String(localized: "\("{way}") up to level \("{level}")"),
-        down = String(localized: "\("{way}") down to level \("{level}")")
+    var up = String(localized: "\(Gap.way) up to level \(Gap.level)"),
+        down = String(localized: "\(Gap.way) down to level \(Gap.level)")
+    private enum Gap { static let way = "{way}", level = "{level}" }
 }
 
 /// The journey's lines as the engine has them for a ground of the app's own, the world in 3D: `Laid` in engine/rust/crates/map/src/transit/route.rs. Which there are,
@@ -114,4 +115,12 @@ nonisolated struct TransitLines: Decodable, Equatable, Sendable {
     /// How strong they are behind the traveller.
     var past: Double
     var lines: [Line]
+}
+
+nonisolated extension CLLocationCoordinate2D {
+    /// Longitude, latitude, as the engine has places.
+    var pair: [Double] { [longitude, latitude] }
+    init(pair: [Double]) {
+        self.init(latitude: pair[1], longitude: pair[0])
+    }
 }
