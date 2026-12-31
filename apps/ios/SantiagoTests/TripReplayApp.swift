@@ -8,7 +8,7 @@ enum ReplayApp {
     static let version = "19"
 
     static func take(
-        _ tracker: inout OwnTracker, _ fix: LiveFix, stands: (String, OwnWay, Double, Double) -> Double,
+        _ tracker: inout OwnTracker, _ fix: LiveFix, stands: ((String, Double) -> Double)?,
         shown: (String) -> (seq: Int, share: Double)?, dot: CLLocationCoordinate2D?
     ) {
         tracker.take(fix, stands: stands, shown: shown, dot: dot)

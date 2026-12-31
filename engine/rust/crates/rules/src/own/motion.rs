@@ -28,6 +28,22 @@ impl Mode {
     pub fn is_bus(self) -> bool {
         matches!(self, Self::Bus | Self::OnDemand)
     }
+    /// As the engine and the map count them.
+    pub fn number(self) -> i32 {
+        match self {
+            Self::Other => 0,
+            Self::Rail => 1,
+            Self::Tram => 2,
+            Self::Bus => 3,
+            Self::Metro => 4,
+            Self::Boat => 5,
+            Self::Funicular => 6,
+            Self::Cableway => 7,
+            Self::Rack => 8,
+            Self::Lift => 9,
+            Self::OnDemand => 10,
+        }
+    }
 }
 
 /// How one moves on a hop: speeding up at `accel` to `cruise`, running at it, braking at `brake` into the stop; `len_m`: the hop's length on its way.

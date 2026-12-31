@@ -5,6 +5,7 @@ import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.RailWire
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
@@ -32,6 +33,19 @@ internal fun Motion.wire(): JSONObject? =
             .put("cruise", cruise.toDouble())
             .put("lenM", lenM.toDouble())
     else null
+
+/** How the engine found a train's times: by that the shared rules say when it most likely runs. */
+internal fun Vehicle.forecast(): OwnWire.Forecast? {
+    if (line.mode != Mode.MODE_RAIL) return null
+    return OwnWire.Forecast(
+        category = line.category,
+        basis = basisValue,
+        observedSeq = liveInfo.takeIf { it.hasObservedSeq() }?.observedSeq?.toLong(),
+        observedKind = liveInfo.observedKindValue,
+        dep = if (hasForecastDep()) forecastDep.toUInt().toDouble() else null,
+        onward = onward.takeIf { it.hasForecastDep() }?.forecastDep?.toUInt()?.toDouble(),
+    )
+}
 
 internal const val METRES_PER_DEG = 111195.0
 
@@ -177,6 +191,8 @@ internal class VehicleMotion(
     val receivedAt: Long = 0L,
     val details: PlatformDetails? = null,
     val body: Body = VehicleBodies.forLine(vehicle.line),
+    /** Drawn at the times it most likely has; else as they were told. */
+    val isLikely: Boolean = false,
 ) {
     val label = lineLabel(vehicle.line)
     val colors = lineColors(vehicle.line, vehicle.headsign)
@@ -299,6 +315,7 @@ internal class VehicleMotion(
             .put("arr", arrival)
             .put("anchor", JSONArray().put(answer).put(frac))
             .put("motion", current?.way?.motion?.wire())
+            .put("likely", if (isLikely) vehicle.forecast()?.write() else null)
             .put("way", placed?.optJSONObject("way") ?: current?.reference())
             .put("behind", placed?.optJSONObject("behind") ?: previous?.reference())
             .put("onward", onward?.onward(placed?.optJSONObject("onward")))

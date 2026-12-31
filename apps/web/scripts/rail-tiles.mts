@@ -1,4 +1,5 @@
 // Offline packaging of the national survey into the web map's z10 tiles.
+import zlib from 'node:zlib';
 import { inflate } from '../src/inflate.ts';
 import { mercX, mercY } from '../src/geo.ts';
 import { RAIL_TILE_Z } from '../src/rail-tracks.ts';
@@ -11,6 +12,8 @@ export interface RailRawData {
   xs: Int32Array;
   ys: Int32Array;
   zs: Int32Array;
+  /** How fast trains may go at each point, in steps of 5 km/h; 0: not known (`rail-speeds.bin`). */
+  speeds?: Uint8Array;
 }
 
 function u32le(b: Uint8Array, off: number): number {
@@ -106,8 +109,15 @@ function decodeColumns(raw: Uint8Array, hasIds: boolean): RailRawData | null {
       arr[i] = v;
     }
   }
+  let speeds: Uint8Array | undefined;
+  if (hasIds && end !== raw.length) {
+    next();
+    if (broken || end - at !== m) return null;
+    speeds = raw.slice(at, end);
+    at = end;
+  }
   if (broken || at !== end || end !== raw.length) return null;
-  return { lineIds, starts, kinds, xs, ys, zs };
+  return { lineIds, starts, kinds, xs, ys, zs, speeds };
 }
 
 /** Decode either a full `rails.bin` (`SNRL`) or a z10 spatial rail tile (`SNRT`). */
@@ -127,8 +137,26 @@ export function decodeRailData(file: Uint8Array): RailRawData | null {
   }
 }
 
-/** Encode a subset of rail lines into an uncompressed `SNRT` payload (caller deflates and prefixes the 12-byte header). */
-export function encodeRailTileRaw(src: RailRawData, selectedLines: number[]): Uint8Array {
+/** The speed limits of the points of `rails.bin` (`SNRV`). */
+export function decodeRailSpeeds(file: Uint8Array, points: number): Uint8Array {
+  const magic = String.fromCharCode(...file.subarray(0, 4));
+  if (magic !== 'SNRV' || [1, points, points].some((n, i) => u32le(file, 4 + 4 * i) !== n))
+    throw new Error('rail-speeds.bin is of other tracks');
+  return inflate(file.subarray(16), points);
+}
+
+/** A `SNRT` file of some of the lines, or of all of them. */
+export function railTile(src: RailRawData, lines = Array.from(src.kinds.keys()), level = 6): Uint8Array {
+  const payload = encodeRailTileRaw(src, lines),
+    head = Buffer.alloc(12);
+  head.write('SNRT');
+  head.writeUInt32LE(1, 4);
+  head.writeUInt32LE(payload.length, 8);
+  return new Uint8Array(Buffer.concat([head, zlib.deflateRawSync(payload, { level })]));
+}
+
+/** Encode a subset of rail lines into an uncompressed `SNRT` payload. */
+function encodeRailTileRaw(src: RailRawData, selectedLines: number[]): Uint8Array {
   const n = selectedLines.length;
   let m = 0;
   for (const l of selectedLines) m += src.starts[l + 1] - src.starts[l];
@@ -185,6 +213,8 @@ export function encodeRailTileRaw(src: RailRawData, selectedLines: number[]): Ui
     }
     pushCol(Uint8Array.from(col));
   }
+  const { speeds, starts } = src;
+  if (speeds) pushCol(Buffer.concat(selectedLines.map((l) => speeds.subarray(starts[l], starts[l + 1]))));
 
   let total = 0;
   for (const c of chunks) total += c.length;

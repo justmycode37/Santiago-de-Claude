@@ -104,9 +104,11 @@ pub struct Drawn {
     pub shown: BTreeMap<String, (i64, f64)>,
     /// Where the map has them now.
     pub dot: Option<Place>,
+    /// Of a recording: where the middle of the one they are in halts (`Ride::told`).
+    pub stands: Option<Vec<super::wire::Stand>>,
 }
 
-/// A map can supply stand offsets and entry animation only after the candidate
+/// A map can supply the entry animation only after the candidate
 /// is known. Replay that short prefix with this evidence, without rescoring.
 pub struct Pending {
     ride: Ride,
@@ -199,7 +201,7 @@ impl Tracker {
     }
 
     /// The ride that has just been found once more, now with what the map says of its vehicle (`Pending`).
-    pub fn attach(&mut self, p: Pending, shown: Option<&super::wire::Shown>, stands: Vec<super::wire::Stand>) {
+    pub fn attach(&mut self, p: Pending, shown: Option<&super::wire::Shown>, stands: Option<Vec<super::wire::Stand>>) {
         let mut r = p.ride;
         if self.ride.as_ref().is_none_or(|old| old.id != r.id) {
             return;
@@ -207,7 +209,7 @@ impl Tracker {
         let body = shown.filter(|s| s.id == r.id).and_then(|s| r.way.metres(Mark { seq: s.seq, share: s.share }));
         let entry = p.dot.and_then(|dot| entry(&r.way, p.run, dot, body, p.near));
         r = r.shown(body, entry);
-        r.stands = stands;
+        r.told = stands;
         for f in p.fixes {
             r.take(&f);
         }
@@ -759,6 +761,7 @@ fn replay<'a>(
     let shown = map.shown.get(&c.id).and_then(|&(seq, share)| c.way.metres(Mark { seq, share }));
     let entry = map.dot.and_then(|dot| entry(&c.way, run, dot, shown, place.unwrap_or(s)));
     let mut ride = Ride::new(&c.id, (*c.way).clone(), c.length, run, f, s).shown(shown, entry);
+    ride.told.clone_from(&map.stands);
     if map.probe {
         let mut pending = Pending { ride: ride.clone(), fixes: vec![], run, near: place.unwrap_or(s), dot: map.dot };
         for f in fixes {

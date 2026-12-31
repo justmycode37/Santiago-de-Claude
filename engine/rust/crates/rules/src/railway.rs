@@ -182,11 +182,16 @@ impl Request {
             Self::Speeds { file, points } => json!(save(survey::speeds(file, points)?)),
             Self::Surveys { id, speeds, step, lines } => {
                 let g = graph(id)?;
-                let speeds = speeds.and_then(get::<Vec<u8>>).unwrap_or_default();
+                let told = speeds.and_then(get::<Vec<u8>>);
+                let speeds = told.as_deref().or(g.speeds.as_ref()).map_or(&[][..], Vec::as_slice);
                 Value::Array(
                     lines
                         .into_iter()
-                        .map(|l| profile::Profile::survey(l, &g, &speeds, step).unwrap_or_default())
+                        .map(|l| {
+                            let (sea, limits) = profile::Profile::survey(l, &g, speeds, step)?;
+                            Some(json!({"sea":sea,"limits":limits}))
+                        })
+                        .map(Option::unwrap_or_default)
                         .collect(),
                 )
             }
@@ -265,7 +270,8 @@ impl Request {
                 placement::place(&here, &g, platforms.as_deref(), &q.rows)?
             }
             Self::Load(q) => {
-                let g = Graph::load(vec![q.rails])?;
+                let mut g = Graph::load(vec![q.rails])?;
+                g.speeds = q.speeds.and_then(|file| survey::speeds(file, g.count()));
                 // (without it they are still on their tracks, if not each on the one of its platform)
                 let platforms = q.platforms.and_then(|file| Platforms::load(file, Some(g.count()), Some(g.ids.len())));
                 let session = q.session.filter(|&s| session(s).is_some());

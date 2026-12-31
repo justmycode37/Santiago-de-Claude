@@ -111,6 +111,31 @@ class FleetTest {
     }
 
     @Test
+    fun trainsRunAtTheirLikelyTimesAndThoseOfTheJourneyAsTold() {
+        fun train(id: String, northM: Double) =
+            vehicle(id, Mode.MODE_RAIL, "IC61", "IC", "SBB", heading = null)
+                .toBuilder()
+                .clearPoint()
+                .setFrom(atMetres(0.0, northM))
+                .setTo(atMetres(6_000.0, northM))
+                .setNextSeq(1)
+                .setDep(100)
+                .setArr(400)
+                .build()
+        val trains = listOf(train("mine", 0.0), train("other", 500.0))
+        val fleet = Fleet().told(trains, 100, journey = setOf("mine|2026-12-17"))
+        val shown = fleet.at(engineNowS = 110.0)
+        assertTrue("on its way as told", shown.east("mine") > 100.0)
+        assertEquals("long-distance trains leave later than told", 0.0, shown.east("other"), 1.0)
+        // The other one is taken into the journey: its times are those of all that is said of it.
+        fleet.told(trains, 100, 2_000L, journey = trains.map { it.key.id }.toSet())
+        fleet.at(nowMs = 2_001L, engineNowS = 110.0)
+        assertTrue(
+            fleet.at(nowMs = 62_000L, engineNowS = 170.0).let { it.east("other") - it.east("mine") } in -1.0..1.0,
+        )
+    }
+
+    @Test
     fun whatIsNotLiveIsToldApart() {
         val live = vehicle("live", Mode.MODE_BUS, "10")
         val planned = vehicle("planned", Mode.MODE_BUS, "10", eastM = 80.0, liveState = LiveState.LIVE_STATE_TIMETABLE)

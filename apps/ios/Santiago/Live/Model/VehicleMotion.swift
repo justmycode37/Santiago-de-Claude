@@ -7,13 +7,10 @@ import Foundation
 /// How a vehicle moves on a hop: from `dep`, speeding up at `accel` (m/s²) to `cruise` (m/s), running at it, braking at
 /// `brake` (m/s²) into the stop at `arr`; `lenM`: the hop's length on its way.
 nonisolated struct HopMotion: Sendable, Equatable, Encodable {
-    private enum CodingKeys: String, CodingKey { case accel, brake, cruise, lenM }
     var accel: Double
     var brake: Double
     var cruise: Double
     var lenM: Double
-    /// A train's, by what its line allows: it tells more than the others (`TrainRun`).
-    var run: TrainRun?
 }
 
 /// An encoded polyline as a key: its line is looked up many times a frame, and to hash hundreds of letters each time would
@@ -76,6 +73,8 @@ nonisolated struct HopWayData: Sendable, Equatable {
     var start = 0.0
     var end = 1.0
     var motion: HopMotion?
+    /// Only of an old recording (`RideLog`): how it was taken to run then. Else Rust works that out.
+    var told: [[Double]]?
     /// A train's tracks before it, up to where it starts, and beyond its end (`TrackNet`): one that turns round at a stop, begins or ends there stands on them with half its length. nil: not known.
     var beyond: Beyond?
 
@@ -161,8 +160,10 @@ nonisolated struct VehicleHop: Sendable {
     var lineName = ""
     /// It halts at the stop it goes to only where somebody wants it.
     var onRequest = false
-    /// Its times are those it most likely runs at (`likely`), not the ones the answer told.
-    var isLikely = false
+    /// How the engine found its times: by that Rust says when a train most likely runs. nil: by the times as they are, as for the journey under way.
+    var likely: OwnWire.Forecast?
+    /// Where the cab of a tram of its line halts, for the vehicle the phone is in: where it leaves, where it goes to and at the stop after that (`VehicleBodies.marks`).
+    var marks: [CLLocationCoordinate2D?] = []
 
     /// The same hop with the same times and the same part of its way, wherever on it the vehicle is by now.
     func tellsTheSame(_ b: VehicleHop) -> Bool {
@@ -216,6 +217,24 @@ nonisolated struct VehicleHop: Sendable {
     }
 }
 
+nonisolated extension OwnWire.Forecast: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        (a.category, a.basis, a.observedSeq, a.observedKind, a.dep, a.onward)
+            == (b.category, b.basis, b.observedSeq, b.observedKind, b.dep, b.onward)
+    }
+    /// None for what is no train.
+    init?(_ v: Kante_V1_Vehicle) {
+        guard v.line.mode == .rail else { return nil }
+        self.init(
+            basis: v.basis.rawValue, category: v.line.category,
+            dep: v.hasForecastDep ? Double(v.forecastDep) : nil,
+            observedKind: v.liveInfo.observedKind.rawValue,
+            observedSeq: v.liveInfo.hasObservedSeq ? Int(v.liveInfo.observedSeq) : nil,
+            onward: v.onward.hasForecastDep ? Double(v.onward.forecastDep) : nil
+        )
+    }
+}
+
 /// The decoded ways of the hops, by their encoded path (a way is the same string in every answer for it), and their numbers in the shared rules.
 nonisolated final class HopPaths {
     private var lines: [EncodedPath: LiveLine] = [:]
@@ -227,13 +246,14 @@ nonisolated final class HopPaths {
     private(set) var registered: [Int: EncodedPath] = [:]
     private static let lock = NSLock()
     nonisolated(unsafe) private static var oldest = 1
-    private struct Measured: Encodable { var points: [[Double]], cum: [Double], loop: [Double]? }
+    private struct Measured: Encodable { var points: [[Double]], cum: [Double], loop: [Double]?, limits: [UInt8]? }
 
     private func handle(_ path: EncodedPath) -> Int? {
         if let id = handles[path], Self.lock.withLock({ id >= Self.oldest }) { used.insert(path); return id }
         let l = line(path)
         let data = Measured(points: l.points.map(VehicleBodies.point), cum: l.cum,
-                            loop: l.loop.map { [$0.from, $0.to, $0.middle, $0.length] })
+                            loop: l.loop.map { [$0.from, $0.to, $0.middle, $0.length] },
+                            limits: path.survey?.known)
         guard let info: [Double] = Rules.ask(.vehicleMap, ["register": data]) else { return nil }
         let id = Int(info[0])
         Self.lock.withLock { Self.oldest = max(Self.oldest, Int(info[1])) }
@@ -279,13 +299,13 @@ nonisolated enum VehicleMotion {
     }
 
     private struct Sample: Encodable {
-        var now = 0.0, dep = 0.0, arr: Double, anchor: [Double], motion: HopMotion?, run: Int?
+        var now = 0.0, dep = 0.0, arr: Double, anchor: [Double], motion: HopMotion?
     }
     /// The share of a hop's way it has gone after a share of its time.
     static func wayShare(_ m: HopMotion?, _ t: Double, _ f: Double) -> Double {
         let f = clamp01(f)
         let sample: [Double]? = Rules.ask(.vehicleMap, ["sample": Sample(
-            arr: t, anchor: [0, f], motion: m, run: m?.run?.id
+            arr: t, anchor: [0, f], motion: m
         )])
         return sample?[1] ?? f
     }

@@ -1,4 +1,6 @@
 use super::*;
+use crate::own::motion::HopMotion;
+use crate::vehicle_map::run;
 use base64::{engine::general_purpose::STANDARD, Engine};
 fn data(name: &str) -> String {
     STANDARD.encode(std::fs::read(format!("../../../../apps/ios/Santiago/Resources/Data/Map/{name}.bin")).unwrap())
@@ -361,6 +363,88 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
     assert!(own(json!({"ridden":hops[0]})).is_null());
     for key in [id, session, platforms] {
         ask(json!({"release":key}));
+    }
+}
+
+#[test]
+fn how_fast_a_line_may_be_run_goes_with_its_tracks() {
+    let open = |speeds: Option<String>| {
+        ask(json!({"load":{"rails":data("rails"),"platforms":data("platform-tracks"),"speeds":speeds}}))
+    };
+    let survey = [open(Some(data("rail-speeds"))), open(None)];
+    let f = fixture("bern-rides");
+    let mut rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    // (both are told of the one hop alone: what comes before and after it has a say in the track)
+    for r in &mut rows {
+        ["behind", "onward", "point"].iter().for_each(|k| r[*k] = Value::Null);
+    }
+    let rides: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            json!({"id":r["id"],"hop":{"mode":"rail","from":r["from"],"to":r["to"],"dep":100,"arr":160,"seq":4,
+                "way":r["way"]}})
+        })
+        .collect();
+    let of = |on: &Value, rest: Value| {
+        let mut q = json!({"id":on["id"],"session":on["session"],"platforms":on["platforms"]});
+        q.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        q
+    };
+    let [with, without] = survey.each_ref().map(|on| own(json!({"lay":of(on, json!({"rides":rides}))})));
+    let known = with.as_array().unwrap().iter().filter(|h| h["way"]["survey"]["limits"].is_array()).count();
+    assert!(known * 10 > rows.len() * 9, "{known} of {}", rows.len());
+    assert!(without.as_array().unwrap().iter().all(|h| h["way"]["survey"]["limits"].is_null()));
+    // The map's train and the one somebody sits in run alike, and other than one of which nothing is known.
+    let laid = ask(json!({"place":of(&survey[0], json!({"rows":rows}))}))["rows"].clone();
+    let mut other = 0;
+    for ((row, laid), hops) in
+        rows.iter().zip(laid.as_array().unwrap()).zip(with.as_array().unwrap().iter().zip(without.as_array().unwrap()))
+    {
+        let share = |way: Value| {
+            let row = json!({"id":"x","mode":1,"from":row["from"],"to":row["to"],"seq":4,"dep":0,"arr":600,
+                "motion":{"accel":0.5,"brake":0.6,"cruise":30,"lenM":12_000},"way":way});
+            map(json!({"once":{"row":row,"now":200}}))["mark"]["f"].as_f64()
+        };
+        let [map, own, none] = [
+            laid["way"].clone(),
+            own(json!({"ridden":hops.0}))["way"].clone(),
+            own(json!({"ridden":hops.1}))["way"].clone(),
+        ]
+        .map(share);
+        assert_eq!(map, own);
+        other += usize::from(own != none)
+    }
+    assert!(other * 2 > rows.len(), "{other} of {}", rows.len());
+    for key in survey.iter().flat_map(|on| ["id", "session", "platforms"].map(|k| &on[k])) {
+        ask(json!({"release":key}));
+    }
+}
+
+/// The IC 8 of 27 December 2026 left Thun at 19:33:44 and was in Bern at 19:52:12. A phone in it went 212 m from second 33.2
+/// to second 50.5, measured on a recording of its screen.
+#[test]
+fn a_train_is_where_one_really_was() {
+    let path = fixture("thun-bern")["path"].as_str().unwrap().to_owned();
+    let pts = crate::geo::decode(&path).iter().map(|p| Point(p.lon, p.lat)).collect();
+    let g = world();
+    let speeds = survey::speeds(data("rail-speeds"), g.count()).unwrap();
+    let limits = Arc::new(profile::Profile::survey(Line::measured(pts), g, &speeds, run::STEP).unwrap().1);
+    let m = HopMotion { accel: 0.5, brake: 0.6, cruise: 32.5, len_m: 31_456. };
+    let run = run::of(1, Some(m), 1108., Some(run::Known { start: 0., end: 1., limits: &limits })).unwrap();
+    let at = |run: &run::Table, second: f64| run::sample(run, second / 1108.).unwrap() * m.len_m;
+    let gone = at(&run, 50.5) - at(&run, 33.2);
+    assert!((gone - 212.).abs() < 25., "{gone} m");
+    // It never goes back, stands at both ends, and is no faster than it can be.
+    let steps: Vec<_> = (0..1108).map(|s| at(&run, f64::from(s + 1)) - at(&run, f64::from(s))).collect();
+    assert!(steps.iter().all(|s| (0. ..200. / 3.6).contains(s)));
+    assert!(steps[0] < 1. && steps[1107] < 1., "{} {}", steps[0], steps[1107]);
+    // Of a long hop only the part round the picture is sent. What it does there hangs little on how much that is.
+    let n = limits.len() / 4;
+    let (part, end) = (Arc::new(limits[..=n].to_vec()), n as f64 / (limits.len() - 1) as f64);
+    let some = run::of(1, Some(m), 1108., Some(run::Known { start: 0., end, limits: &part })).unwrap();
+    for t in [20., 60., 120., 200.] {
+        let (whole, some) = (at(&run, t), at(&some, t));
+        assert!((whole - some).abs() < 40. + 0.08 * whole, "{whole} {some} after {t} s");
     }
 }
 

@@ -1,8 +1,9 @@
 //! The way of the vehicle someone is on, stop after stop, as one line that is measured in metres: where the phone is becomes one number on it, and so does the vehicle. It is made of the hops that the engine's answers tell
 //! of, or of all of a planned ride at once, and grows as the vehicle goes on. A place on it is the middle of the vehicle: at a stop it stands at the end of a piece.
-use super::hop::{Hop, HopWay, Path};
+use super::hop::{Hop, HopWay, Laid, Path};
 use super::motion::{Mode, Motion};
 use crate::geo::{between, dist_m, off_segment, offset, seg_at, xy, Line, Place};
+use crate::vehicle_map::body;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -26,6 +27,8 @@ pub struct Piece {
     pub times: Option<(f64, f64)>,
     pub way: HopWay,
     pub on_request: bool,
+    /// Where a tram's cab halts at its two ends.
+    pub marks: [Option<Place>; 2],
     /// Metres of all of it, and where it begins.
     pub length: f64,
     pub start: f64,
@@ -35,6 +38,16 @@ pub struct Piece {
 impl Piece {
     pub fn end(&self) -> f64 {
         self.start + self.length
+    }
+    /// As the map's vehicles have it.
+    fn laid(&self) -> body::Way {
+        let w = &self.way;
+        let survey = w.survey.as_ref();
+        let line = |l: Option<&Laid>| l.map(|l| Arc::new(Line::new(l.0.clone())));
+        let [tail, lead] = [survey.and_then(|s| s.tail.as_ref()), survey.and_then(|s| s.lead.as_ref())].map(line);
+        let rope = survey.and_then(|s| s.rope.as_deref()?.try_into().ok());
+        let room = survey.map_or([None; 2], |s| [s.before, s.after]);
+        body::Way::measured([Some(self.line.clone()), tail, lead], [w.start, w.end], room, rope)
     }
     /// What it is without times counts as time nought, as an answer without them does.
     pub fn dep(&self) -> f64 {
@@ -108,17 +121,22 @@ impl Way {
         let mut joins = true;
         for v in all {
             let mut new = vec![];
+            let m = v.marks;
+            let here = m.to.or(m.from);
             if v.stands() {
-                new.extend(v.behind.as_ref().and_then(|w| piece(v, v.seq, w, None, v.from, None)));
+                new.extend(v.behind.as_ref().and_then(|w| piece(v, v.seq, w, (None, v.from), None, [None, here])));
             } else {
                 if !self.pieces.iter().any(|p| p.seq < v.seq) {
-                    new.extend(v.behind.as_ref().and_then(|w| piece(v, v.seq - 1, w, None, v.from, None)));
+                    new.extend(
+                        v.behind.as_ref().and_then(|w| piece(v, v.seq - 1, w, (None, v.from), None, [None, m.from])),
+                    );
                 }
-                new.extend(piece(v, v.seq, &v.way, Some(v.from), v.to, Some((v.dep, v.arr))));
+                let times = Some((v.dep, v.arr));
+                new.extend(piece(v, v.seq, &v.way, (Some(v.from), v.to), times, [m.from, m.to]));
             }
             if let Some(o) = &v.onward {
                 let from = if v.stands() { v.from } else { v.to };
-                new.extend(piece(v, o.seq, &o.way, Some(from), o.to, Some((o.dep, o.arr))));
+                new.extend(piece(v, o.seq, &o.way, (Some(from), o.to), Some((o.dep, o.arr)), [here, m.onward]));
             }
             for p in new {
                 if let Err(p) = self.put(p) {
@@ -345,6 +363,37 @@ impl Way {
         Some(between(r.points[k - 1], r.points[k], u))
     }
 
+    /// Where the middle of one of a length is that halts at a stop, as it is drawn: a tram's front halts at its mark, a train's end stands before the buffer.
+    pub fn stand(&self, stop: f64, length: f64) -> f64 {
+        let k = self.index(stop);
+        let Some(p) = self.pieces.get(k).filter(|p| p.way.path.is_some()) else { return stop };
+        let next = self.pieces.get(k + 1);
+        let plan = body::Plan {
+            mode: self.mode.number(),
+            from: p.from,
+            to: p.to,
+            raw: p.way.survey.is_none(),
+            way: Some(p.laid()),
+            behind: k.checked_sub(1).map(|k| self.pieces[k].laid()),
+            ahead: next.map(Piece::laid),
+            goes_on: next.is_some(),
+            start_mark: p.marks[0],
+            end_mark: p.marks[1],
+            f: (stop - p.start) / p.length,
+            len: length,
+            way_len: p.length,
+            ..Default::default()
+        };
+        let Some(m) = plan.middle() else { return stop };
+        let at = p.start + (p.way.start + m / (p.line.km() * 1000.0) * (p.way.end - p.way.start)) * p.length;
+        // (further from it than half its length is a mistake somewhere)
+        if (at - stop).abs() < length / 2.0 + 5.0 {
+            at
+        } else {
+            stop
+        }
+    }
+
     // Times
 
     /// Where it is by its times.
@@ -415,7 +464,14 @@ impl Run {
     }
 }
 
-fn piece(v: &Hop, seq: i64, way: &HopWay, from: Option<Place>, to: Place, times: Option<(f64, f64)>) -> Option<Piece> {
+fn piece(
+    v: &Hop,
+    seq: i64,
+    way: &HopWay,
+    (from, to): (Option<Place>, Place),
+    times: Option<(f64, f64)>,
+    marks: [Option<Place>; 2],
+) -> Option<Piece> {
     let mut way = way.clone();
     let surveyed = way.survey.as_ref().filter(|l| l.points.0.len() > 1).map(|l| {
         let points = l.points.0.clone();
@@ -432,7 +488,7 @@ fn piece(v: &Hop, seq: i64, way: &HopWay, from: Option<Place>, to: Place, times:
         Some(line) => line,
         None => {
             let from = from.filter(|f| dist_m(*f, to) > 1.0)?;
-            way = HopWay { motion: way.motion, ..HopWay::default() };
+            way = HopWay { motion: way.motion, run: way.run, ..HopWay::default() };
             Arc::new(Line::new(vec![from, to]))
         }
     };
@@ -440,21 +496,24 @@ fn piece(v: &Hop, seq: i64, way: &HopWay, from: Option<Place>, to: Place, times:
         return None;
     }
     let length = line.km() * 1000.0 / (way.end - way.start);
-    way.motion = way.motion.or_else(|| Motion::of(v.mode).hop(length, times.map_or(0.0, |(dep, arr)| arr - dep)));
+    let seconds = times.map_or(0.0, |(dep, arr)| arr - dep);
+    way.timed(v.mode, seconds);
+    way.motion = way.motion.or_else(|| Motion::of(v.mode).hop(length, seconds));
     let on_request = v.on_request && seq == v.seq;
     let from = from.unwrap_or(line.points[0]);
-    Some(Piece { name: v.name.clone(), seq, from, to, times, way, on_request, length, start: 0.0, line })
+    Some(Piece { name: v.name.clone(), seq, from, to, times, way, on_request, marks, length, start: 0.0, line })
 }
 
 impl Piece {
     /// What an answer tells anew of one that was known.
     fn renew(&mut self, p: Piece) {
         self.on_request |= p.on_request;
+        self.marks = [0, 1].map(|k| p.marks[k].or(self.marks[k]));
         if p.times.is_some() {
             self.times = p.times;
             // (how fast it goes hangs on them: else one that has more time now would be there early and wait before the stop)
             self.way.motion = p.way.motion;
-            self.way.run.clone_from(&p.way.run);
+            self.way.table.clone_from(&p.way.table);
         }
         // (all of it is kept as it was: of one known in part more may have come, or a train goes to another platform now)
         let (a, b) = (&self.way, &p.way);
@@ -528,6 +587,8 @@ fn joined(old: &Piece, new: &Piece) -> Option<(HopWay, Arc<Line>)> {
     if let Some(survey) = &mut way.survey {
         survey.points.0.clone_from(&line.points);
         survey.cum = Some(line.cum.clone());
+        // (they are of the part that was known; how it runs is told anew with each answer)
+        survey.limits = None;
         if let Some(new) = &b.survey {
             survey.lead.clone_from(&new.lead);
             survey.after = new.after;
@@ -550,4 +611,90 @@ fn straight(a: Place, b: Place, metres: f64) -> Place {
     let v = xy(b, a);
     let l = v.0.hypot(v.1).max(0.001);
     offset(b, v.0 / l * metres, v.1 / l * metres)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    /// Metres to the east.
+    fn east(m: f64) -> Place {
+        offset([47.0, 8.0].into(), m, 0.0)
+    }
+    /// One that goes a kilometre in 90 s.
+    fn hop(mode: &str, more: Value) -> Hop {
+        let mut hop = json!({"mode":mode,"from":east(0.),"to":east(1000.),"dep":100,"arr":190,"seq":2,
+            "way":{"path":crate::geo::encode(&[east(0.), east(1000.)])}});
+        for (k, v) in more.as_object().unwrap() {
+            hop[k] = v.clone()
+        }
+        serde_json::from_value(hop).unwrap()
+    }
+    fn way(hop: Hop) -> Way {
+        let mut way = Way::new(hop.mode);
+        way.take(&[hop]);
+        way
+    }
+    /// Metres before its last stop.
+    fn short(way: &Way, length: f64) -> f64 {
+        way.end() - way.stand(way.end(), length)
+    }
+
+    #[test]
+    fn a_tram_halts_with_its_front_at_the_mark() {
+        let plain = way(hop("tram", json!({})));
+        assert!(short(&plain, 42.0).abs() < 0.01);
+        let marked = way(hop("tram", json!({"marks":{"to":east(1000.)}})));
+        // (the path is told to the metre)
+        assert!((short(&marked, 42.0) - 21.0).abs() < 0.5, "{}", short(&marked, 42.0));
+        // (an answer that does not tell of the mark takes none away)
+        let mut later = marked.clone();
+        later.take(&[hop("tram", json!({}))]);
+        assert_eq!(short(&later, 42.0), short(&marked, 42.0));
+    }
+
+    #[test]
+    fn a_bus_stands_on_its_road_where_it_ends() {
+        let last = way(hop("bus", json!({})));
+        assert!((short(&last, 18.0) - 9.0).abs() < 0.5, "{}", short(&last, 18.0));
+        let on = json!({"onward":{"seq":3,"to":east(2000.),"dep":200,"arr":290,
+            "way":{"path":crate::geo::encode(&[east(1000.), east(2000.)])}}});
+        let through = way(hop("bus", on));
+        assert!((through.stand(through.pieces[0].end(), 18.0) - through.pieces[0].end()).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_train_stands_before_the_buffer() {
+        let to = |after: f64| {
+            let points = crate::geo::encode_at(&[east(0.), east(1000.)], crate::geo::FINE);
+            let survey = json!({"points":points,"after":after,"passes":false});
+            let path = crate::geo::encode(&[east(0.), east(1000.)]);
+            way(hop("rail", json!({"way":{"path":path,"survey":survey}})))
+        };
+        // (of 200 m half stands beyond the stop, where there are ten metres)
+        assert!((short(&to(10.0), 200.0) - 90.0).abs() < 0.5, "{}", short(&to(10.0), 200.0));
+        assert!(short(&to(300.0), 200.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn it_runs_by_the_engine_s_motion_and_as_a_recording_says() {
+        let path = crate::geo::encode(&[east(0.), east(1000.)]);
+        let motion = json!({"accel":0.9,"brake":0.9,"cruise":20,"lenM":1000});
+        let of = |run: Value| {
+            let way = way(hop("rail", json!({"way":{"path":path,"motion":motion,"run":run}})));
+            way.pieces[0].way.clone()
+        };
+        let (run, none) = (of(Value::Null), of(json!([])));
+        assert!(run.table.is_some() && none.table.is_none());
+        assert_eq!(none.share(90.0, 0.3), super::super::motion::way_share(none.motion, 90.0, 0.3));
+        assert!((run.share(90.0, 0.3) - none.share(90.0, 0.3)).abs() > 0.001);
+        // Where the engine tells of no motion nothing is made up.
+        let plain = way(hop("rail", json!({})));
+        assert!(plain.pieces[0].way.table.is_none() && plain.pieces[0].way.motion.is_some());
+        // The next answer has it later: the run is of the new time.
+        let mut later = way(hop("rail", json!({"way":{"path":path,"motion":motion}})));
+        later.take(&[hop("rail", json!({"arr":250,"way":{"path":path,"motion":motion}}))]);
+        assert_ne!(later.pieces[0].way.table, run.table);
+    }
 }

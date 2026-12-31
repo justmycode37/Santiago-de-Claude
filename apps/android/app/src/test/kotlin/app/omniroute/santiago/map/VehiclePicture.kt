@@ -45,9 +45,11 @@ internal fun Fleet.told(
     again: Boolean = false,
     trip: Trip? = null,
     details: PlatformDetails? = null,
+    journey: Set<String> = emptySet(),
 ): Fleet = apply {
     val guest = trip?.mapVehicle()?.let { TimedVehicle(it, trip.position.t, received, trip) }
-    val want = FleetWant(46.9488, 7.4391, selected?.let { "$it|2026-12-17" } ?: trip?.key?.id, guest = guest)
+    val chosen = selected?.let { "$it|2026-12-17" } ?: trip?.key?.id
+    val want = FleetWant(46.9488, 7.4391, chosen, journey, guest = guest)
     runBlocking { take(FleetAnswer(scope, vehicles, time, received), again, want) { details } }
         ?.let {
             show(it, want.selected)

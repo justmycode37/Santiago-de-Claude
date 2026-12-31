@@ -201,6 +201,32 @@ class RailWaysTest {
         assertEquals(0, drawn(noPlatforms).beside())
     }
 
+    /** The hop of [v] as the rules of the vehicle somebody sits in have it. */
+    private fun RailWays.hop(v: Vehicle): OwnWire.Hop {
+        fun place(c: Coord) = listOf(c.lat, c.lon)
+        val way = OwnWire.HopWay(path = v.way.path)
+        val hop =
+            OwnWire.Hop(
+                from = place(v.from),
+                to = place(v.to),
+                dep = 100.0,
+                arr = 160.0,
+                seq = 4,
+                mode = OwnWire.Mode.RAIL,
+                way = way,
+            )
+        return requireNotNull(own(listOf(OwnWire.Trip(hop, v.tripId)), linked = false)).single()
+    }
+
+    @Test
+    fun howFastTrainsMayGoComesWithTheirTracks() {
+        val noSpeeds = RailWays().apply { learn { if ("speeds" in it) throw FileNotFoundException(it) else file(it) } }
+        val (with, without) = listOf(surveyed(), noSpeeds).map { requireNotNull(it.hop(rides[19]).way.survey) }
+        assertTrue(requireNotNull(with.limits).any { it > 0 })
+        assertNull(without.limits)
+        assertEquals(with.points, without.points)
+    }
+
     @Test
     fun theSurveyIsReadAgainAfterItWasLetGo() {
         val rails = surveyed()

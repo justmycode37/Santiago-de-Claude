@@ -36,10 +36,10 @@ Without `device`, `engine` is a moment on the tracker's own clock already, and s
 
 | `op` | With | |
 | --- | --- | --- |
-| `know` | `near`: the vehicles of an answer (`id`, `hop`, `length`, `isLive`) | |
+| `know` | `near`: the vehicles of an answer (`id`, `hop`, `length`, `isLive`, `likely`) | |
 | `plan` | `plan`: from `prepare`, or null | |
 | `fix` | `fix`: `at`, `accuracy`, `t`, `speed`, `course`, `speedAccuracy`; `shown`: how far along its hop the map has each vehicle; `dot`: where the map has them | |
-| `attach` | `shown`, `stands` of the one vehicle just found | Instead of `shown` with each fix, for a map that is slow to say it: with `probe` the answer to `fix` has `needsMap` when it is wanted |
+| `attach` | `shown` of the one vehicle just found | Instead of `shown` with each fix, for a map that is slow to say it: with `probe` the answer to `fix` has `needsMap` when it is wanted |
 | `step` | `steps`: counted so far, `up`: metres climbed, `t` | |
 | `motion` | `felt`: what the phone feels (`t`, and `x`, `y`, `z` with gravity, m/s²), piece by piece; `up` | `step`, for a phone whose system counts none: the rules count them (`indoor/steps.rs`) |
 | `walks` | They are on the ways of a station. `steps`: counted there so far; `isProven`: something else shows that they walk | `left`: they are out of it |
@@ -73,7 +73,18 @@ One more app needs these, and no rule of its own:
 - **Book and say** the notice, and keep its `state` with the journey. Who has it switched off is told nowhere: neither on the screen nor aloud nor by a notification, and what is being said goes as it is switched off.
 - **Permissions**, the switch, and running on in the background.
 
-It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). The iPhone tells all three, Android and the website the tracks (`lay`, [Trains on their tracks](shared-logic.md#trains-on-their-tracks)). Without them the engine's lines and speeds hold.
+It also tells of what it has in its files and answers. All three apps tell all of it, and each part may be missing:
+
+| | Of what | Without it |
+| --- | --- | --- |
+| `survey` of a way | The tracks it is drawn on, with how fast trains may go there (`limits`), both from [`lay`](shared-logic.md#trains-on-their-tracks) | The engine's line; a train runs as on most lines |
+| `marks` of a hop | Where the cab of a tram of its line halts at its two stops and the one after them | Its middle halts at the stop |
+| `likely` of a vehicle | How the engine found a train's times, by the names of its `Vehicle` | The times as they were told |
+
+From these the rules work out what no app has to know: how a train runs between two stops (`vehicle_map/run.rs`), when it most likely leaves and comes (`vehicle_map/likely.rs`; not for the ride of the journey, whose times are the same everywhere), and where the middle of a vehicle of its
+length halts as it is drawn (`Way::stand`). That is the very place at which the map's fleet has it.
+
+`stands` in `track` and `run` of a way tell the rules such a thing outright. Only the iPhone's recordings from before 31 December 2026 do.
 
 ## The same as it was in Swift
 
@@ -103,7 +114,7 @@ What is not the same, and why:
 - **Where they were counts no more** once the permission is denied or has to be asked for again, abroad, and as a simulated ride begins or ends (`onForgotten` in `app/geo-core.ts`, `test_own_forgotten.mts`). No other fix is waited for.
   The last place and the map kept round it go too. What has come of a ride (been on, missed, got off) has no place in it and stays with the open journey, so that nobody is told to get off a ride they have left. That of a simulated one goes.
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.
-- **The tracks** come once they are found to be in a train, tram or funicular (nobody else loads them), for the whole country in one file of 1.3 MB (`rails-…/all.bin`, kept by the service worker): the tiles that the map loads for a place somebody looks at would tell the server where they are. With data saver on, or without a network, it goes without.
+- **The tracks** come once they are found to be in a train, tram or funicular (nobody else loads them), for the whole country in one file of 1.3 MB with how fast trains may go there (`rails-…/all.bin`, kept by the service worker): the tiles that the map loads for a place somebody looks at would tell the server where they are. With data saver on, or without a network, it goes without.
   The lines worker lays the hops on them (`app/own-rails.ts`, `app/rail-desk.ts`), and from then on the map loads no tile of them.
 - **A locked phone** puts the page to sleep: no fixes, no timers. The page keeps the screen on while a journey is followed, and says that it has to stay open. It promises nothing beyond that.
 - **Steps** are counted near their stop only, in what the browser tells of the phone's motion while the page is open (`src/motion.ts`, on and off in `app/own-ride.ts`). It is never asked for: Safari hands it out only where they

@@ -62,30 +62,6 @@ struct OwnVehicleTests {
         }
     }
 
-    /// Near a buffer and at a tram's mark what is drawn is elsewhere than the times say: the phone's place is where it is drawn.
-    @Test func isDrawnWhereItIs() throws {
-        var hop = VehicleHop(
-            from: at(0),
-            to: at(600),
-            dep: 0,
-            arr: 60,
-            nextSeq: 1,
-            way: way(at(0), at(600)),
-            mode: .tram
-        )
-        hop.lineName = "9"
-        let bodies = VehicleBodies()
-        bodies.stopMark = { p, _ in p }
-        let own = OwnWay(mode: .tram)
-        own.take(hop)
-        for s in stride(from: 60.0, through: 570, by: 15) {
-            let (h, f, before) = try #require(own.hop(at: s, length: 42, bodies: bodies))
-            #expect(abs(east(try #require(bodies.middle(h, share: f, length: 42, before: before)).at) - s) <
-                0.5)
-        }
-        #expect(abs(own.stands(at: own.end, length: 42, bodies: bodies) - (own.end - 21)) < 0.5)
-    }
-
     /// The box round two rides was small enough for the engine, but not with its margin: then nobody was asked, and the ride's own train was missing.
     @Test func aLongJourneyHasItsVehicles() throws {
         func c(_ lat: Double, _ lon: Double) -> CLLocationCoordinate2D {
