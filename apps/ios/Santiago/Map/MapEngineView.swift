@@ -63,9 +63,23 @@
         /// The map as it is this moment.
         var now: KanteMapNow { kante_map_now(map) }
 
-        /// - Parameter size: until it is laid out
-        init(style: String, look: KanteMapView, size: CGSize = CGSize(width: 402, height: 874)) {
+        /// A station by itself in place of the map (docs/map-engine.md, "One station by itself").
+        private let station: String?
+        /// Where its files are from.
+        private let files: (URL) async throws -> (Data, Int)
+
+        /// - Parameters:
+        ///   - size: until it is laid out
+        ///   - station: only this one is shown, with nothing round it: its key
+        init(
+            style: String,
+            look: KanteMapView = KanteMapView(lon: 0, lat: 0, zoom: 16, bearing: 0, pitch: 0),
+            size: CGSize = CGSize(width: 402, height: 874),
+            station: String? = nil,
+            files: @escaping (URL) async throws -> (Data, Int) = { try await MapFiles.shared.file($0) }
+        ) {
             self.style = style
+            (self.station, self.files) = (station, files)
             map = kante_map_new(nil, size.width, size.height, 1, style, look)
             told = kante_map_now(map)
             super.init(frame: CGRect(origin: .zero, size: size))
@@ -73,9 +87,13 @@
             isOpaque = true
             // (its frame goes out with UIKit's own, so that the app's markers never are a frame ahead of it or behind)
             (layer as? CAMetalLayer)?.presentsWithTransaction = true
-            // (marks and names stand on the land where the map is tilted)
-            update(channel: "land", json: "true")
-            tellSupply()
+            if let station {
+                update(channel: "station", ["open": ["key": station]])
+            } else {
+                // (marks and names stand on the land where the map is tilted)
+                update(channel: "land", json: "true")
+                tellSupply()
+            }
             network.pathUpdateHandler = { [weak self] path in
                 let isConstrained = path.isConstrained
                 Task { @MainActor in
@@ -130,14 +148,18 @@
         }
         /// How much of the buildings, trees and stations there is to be: all, or less on a phone that is hot or saves its battery.
         private func tellSupply() {
+            guard station == nil else { return }
             let much = MapModel.isSparing ? 0.6 : 1
             update(channel: "scenery", json: "{\"houses\":true,\"much\":\(much),\"lean\":\(isConstrained)}")
             update(channel: "stations", json: "{\"stations\":true,\"much\":\(much),\"lean\":\(isConstrained)}")
         }
 
+        /// Something lies over all of it: nothing has to glide or shimmer.
+        var isCovered = false { didSet { if isCovered != oldValue { tellCalm() } } }
+
         /// Nothing glides while Reduce Motion is on.
         @objc private func tellCalm() {
-            kante_map_calm(map, UIAccessibility.isReduceMotionEnabled)
+            kante_map_calm(map, UIAccessibility.isReduceMotionEnabled || isCovered)
             wake()
         }
 
@@ -290,10 +312,10 @@
             let tile = url.pathExtension == "jpeg" && parts.count == 3 ?
                 PictureWatch.Tile(x: parts[1], y: parts[2], z: parts[0]) : nil
             if let tile { onPicture(tile, nil) }
-            loads[id] = Task { [weak self] in
+            loads[id] = Task { [weak self, files] in
                 var file: Data?, hasFailed = false
                 do {
-                    let (data, status) = try await MapFiles.shared.file(url)
+                    let (data, status) = try await files(url)
                     if (200 ..< 300).contains(status), status != 204 { file = data }
                     hasFailed = status >= 500 || status == 429
                 } catch {

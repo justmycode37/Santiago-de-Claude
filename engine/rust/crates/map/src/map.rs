@@ -445,7 +445,7 @@ impl Map {
         self.built.clear();
         self.decoding.clear();
         self.layers = vec![("station", Box::<crate::viewer::Viewer>::default())];
-        self.hides = [false, true];
+        self.names.forget();
         self.alone = Some(Alone::default());
     }
     /// The same as `step` without a map.

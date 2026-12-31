@@ -31,7 +31,7 @@ final class WalkHillTests: XCTestCase {
 
     func testSamplingTheMap() throws {
         let plan = try XCTUnwrap(WalkCues.hillSamples(way()))
-        XCTAssertEqual((plan.points + plan.bounds).map { north($0).rounded() }.sorted(), [-18, 0, 15, 30, 48, 65])
+        XCTAssertEqual(plan.checks.map { north($0).rounded() }, stride(from: -15, through: 35, by: 5).map { $0 })
         XCTAssertEqual(WalkCues.hill(plan, on: ground(plan) { 500 + 0.1 * $0 }), .up)
         XCTAssertEqual(WalkCues.hill(plan, on: ground(plan) { 500 - 0.1 * $0 }), .down)
         XCTAssertNil(WalkCues.hill(plan, on: ground(plan) { _ in nil }))

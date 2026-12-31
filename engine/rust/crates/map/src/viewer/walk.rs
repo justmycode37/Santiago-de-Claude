@@ -97,6 +97,7 @@ impl You {
         json!({
             "visible": self.at.is_some(),
             "away": self.away,
+            "accuracy": self.accuracy,
             "onWay": self.on_way,
             "step": self.step,
             "level": self.level,

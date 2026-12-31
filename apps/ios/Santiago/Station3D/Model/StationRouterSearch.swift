@@ -7,9 +7,8 @@ nonisolated extension StationRouter {
     }
     /// Opens a station that is no published file, and gives its number.
     static func load(_ m: Station3D.Model) -> UInt64? {
-        struct Records: Encodable { var model: Station3D.Model, solid: Station3D.Solid? }
         struct Opened: Decodable { var id: UInt64 }
-        return Rules.ask(.ways, ["load": Records(model: m, solid: m.solid)], as: Opened.self)?.id
+        return Rules.ask(.ways, ["load": ["model": m]], as: Opened.self)?.id
     }
 
     struct Reply: Decodable {

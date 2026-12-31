@@ -79,7 +79,7 @@ struct Station3DCard: View {
                 StepRow(step: s, isOn: store.state.step == i) {
                     Haptics.play(.select)
                     rest = rest == .large ? .half : rest
-                    store.controller?.go(to: i)
+                    store.act(.step(i))
                 }
             }
         } else if store.picks {
@@ -123,9 +123,9 @@ private struct Station3DGuide: View {
                 HStack(spacing: 10) {
                     if store.route != nil {
                         start
-                        BarButton("Whole way") { Haptics.play(.select); store.controller?.showWhole() }
+                        BarButton("Whole way") { Haptics.play(.select); store.act(.whole) }
                     } else {
-                        BarButton("Whole station") { Haptics.play(.select); store.controller?.showWhole() }
+                        BarButton("Whole station") { Haptics.play(.select); store.act(.whole) }
                     }
                 }
                 .padding(.top, 10)
@@ -145,7 +145,7 @@ private struct Station3DGuide: View {
     }
 
     private var start: some View {
-        BarButton("Start", prominent: true) { Haptics.play(.select); store.controller?.go(to: 0) }
+        BarButton("Start", prominent: true) { Haptics.play(.select); store.act(.step(0)) }
     }
     private var play: some View {
         BarIcon(
@@ -216,10 +216,10 @@ private struct Station3DGuide: View {
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
                 BarIcon("chevron.backward", label: "Previous step") {
-                    Haptics.play(.select); store.controller?.previous()
+                    Haptics.play(.select); store.act(.previous)
                 }
                 if last { BarButton("Done", prominent: true, action: done) }
-                else { BarButton("Next", prominent: true) { Haptics.play(.select); store.controller?.next() } }
+                else { BarButton("Next", prominent: true) { Haptics.play(.select); store.act(.next) } }
                 if !last || store.state.playing { play }
             }
         }

@@ -36,30 +36,35 @@ final class Station3DStoreTests: XCTestCase {
             loader: Station3DLoader(directory: dir)
         )
     }
-    private func open(_ s: Station3DStore) async {
-        await s.open(
-            look: StationLook(dark: false),
-            still: true,
-            textScale: 1
-        )
+    /// Opens it on a screen, as its page does: the engine makes a station once there is a layer to draw it on.
+    private func open(_ s: Station3DStore) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let opening = Task { await s.open(isDark: false, textScale: 1) }
+        while s.scene == nil, s.phase == .loading { await Task.yield() }
+        if let view = s.scene?.view { view.frame = window.bounds; window.addSubview(view) }
+        await opening.value
     }
 
-    func testItOpens() async {
+    func testItOpens() async throws {
         let s = store()
-        await open(s)
+        try await open(s)
         XCTAssertEqual(s.phase, .ready)
         XCTAssertEqual(s.rides.count, 1)
+        XCTAssertNil(s.route)
         s.close()
     }
 
-    /// Closed once the scene is there and the choices are still being made: no train is started, and no sensor.
+    /// Closed once the scene is there and the station is still being made: no train is started, and no sensor.
     func testClosedWhileItOpensNothingGoesOn() async {
         let s = store(), location = LocationService(), before = IndoorNavigator.shared.session
         let opening = Task {
-            await open(s)
+            await s.open(isDark: false, textScale: 1)
             await s.trackUser(location)
         }
-        while s.controller == nil { await Task.yield() }
+        while s.scene == nil { await Task.yield() }
         XCTAssertEqual(s.phase, .loading)
         opening.cancel()
         s.close()

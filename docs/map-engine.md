@@ -201,7 +201,7 @@ A journey there lies on the floors ([`open.rs`](../engine/rust/crates/map/src/le
 | `station.you` | `{you: {at or xy, level, sure, accuracy, heading}}`: where the phone says one is, as `[longitude, latitude]` or in the station's metres |
 | `station.words` | `{words: {…}}`: the English that is written there in the reader's language, places by their names |
 
-What is asked for waits until the station is there. `hit("station.state", …)` is what the buttons round it show: `ready` or why it `failed`, the number of the `way`, the `step` (none: all of it) or the `floor`, whether it is `playing`, at `eye` height, `following` or `moved` by hand, the `lift` one is in, whether parts are left out (`focused`) and there are buildings (`hasBuildings`), the `levels`, and where `you` are on the way. `hit("station.words", …)` lists all that can be said in another language.
+What is asked for waits until the station is there. `hit("station.state", …)` is what the buttons round it show: `ready` or why it `failed`, the number of the `way`, the `step` (none: all of it) or the `floor`, whether it is `playing`, at `eye` height, `following` or `moved` by hand, the `lift` one is in, whether parts are left out (`focused`) and there are buildings (`hasBuildings`), the `levels`, and where `you` are on the way (`visible` or how far `away`, `accuracy`, `onWay`). `hit("station.words", …)` lists all that can be said in another language.
 
 The files are `app:stations3d/<key>.js` and `<key>.solid.js`; for a key `rail-<number>` only `app:stations3d/layouts/<first five digits>.json`. [`crates/station`](../engine/rust/crates/station/src/architecture/viewer/mod.rs) makes the floors, the way as one walks it, the framing and the room for the signs; [`make.rs`](../engine/rust/crates/map/src/viewer/make.rs) does that on the threads for jobs, [`walk.rs`](../engine/rust/crates/map/src/viewer/walk.rs) decides what is looked at. Another way, light or height is made while the last one is still shown.
 
@@ -398,5 +398,5 @@ The iPhone's map is this engine alone. MapLibre is still in the two others for t
 | Web | Bridges, what is dug into the ground, the levels of a station, the add-ons' layers and the taps on them. It keeps its own copy of the land for them, and swisstopo's `transportation` tiles, from which bridges and lines seen through houses are made ([`map-overlays.json`](../shared/map-overlays.json)) |
 | Android | The surface on the screen, the layers between the engine's ground and its signs, and the taps on them. Its terrain viewer is a renderer of its own |
 
-1. By [this plan](map-3d-plan.md): the station viewer in Rust, and on Android and the web what is left of their own drawing. With the last of it MapLibre goes.
+1. By [this plan](map-3d-plan.md): on Android and the web what is left of their own drawing. With the last of it MapLibre goes.
 2. All on real phones, Android with Vulkan and with OpenGL ES.

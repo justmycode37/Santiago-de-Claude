@@ -10,6 +10,14 @@ nonisolated extension [Station3D.Level] {
     }
     /// "1", "−1", "0".
     func tag(_ l: Double) -> String {
-        StationLabels.signed(number(l))
+        Self.signed(number(l))
+    }
+    /// "1", "−1", "0.5": as the journey's steps write it (`QuayText.level`), so without a plus.
+    static func signed(_ l: Double, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+        let r = (l * 10).rounded() / 10
+        return SignedNumber.kept(
+            (r < 0 ? "−" : "") + (abs(r) == abs(r).rounded() ? String(Int(abs(r))) : String(abs(r))),
+            isRightToLeft: isRightToLeft
+        )
     }
 }

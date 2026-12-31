@@ -246,6 +246,7 @@ fn the_step_goes_with_the_one_who_walks_it() {
     }
     let state = view.state();
     assert_eq!((&state["step"], &state["you"]["onWay"]), (&json!(1), &json!(true)), "{state}");
+    assert_eq!(state["you"]["accuracy"], json!(5.));
     assert!(others(&before, &view.see(json!({"follow": true}))) > ALL / 10);
     assert_eq!(view.state()["following"], json!(true));
     view.say("station.you", json!({"you": {"xy": [9000, 0]}}));

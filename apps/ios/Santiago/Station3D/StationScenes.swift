@@ -142,9 +142,9 @@
         static func start(_ store: Station3DStore, rest: (Station3DRest) -> Void) async {
             for x in how {
                 if let r = Station3DRest(rawValue: x) { rest(r) }
-                if x.hasPrefix("step="), let i = Int(x.dropFirst(5)) { store.controller?.go(to: i) }
-                if x.hasPrefix("floor="), let f = Double(x.dropFirst(6)) { store.controller?.showFloor(f) }
-                if x == "eye" { await store.controller?.setFirstPerson(true) }
+                if x.hasPrefix("step="), let i = Int(x.dropFirst(5)) { store.act(.step(i)) }
+                if x.hasPrefix("floor="), let f = Double(x.dropFirst(6)) { store.act(.floor(f)) }
+                if x == "eye" { store.act(.eye(true)) }
                 if x == "play" { store.play() }
                 if x == "words" { store.showWords() }
             }

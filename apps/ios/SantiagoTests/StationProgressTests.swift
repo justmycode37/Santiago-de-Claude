@@ -569,7 +569,14 @@ nonisolated struct StationProgressTests {
     /// Between any two platforms the way lies on the floors that are drawn: never in solid ground.
     @Test(arguments: ["thun", "bern", "zurich", "olten", "luzern", "lausanne", "basel", "spiez"])
     func theWayLiesOnTheFloors(_ key: String) throws {
-        let (m, solid) = try StationFiles.model(key), g = StationRouter.prepare(m),
+        struct Floors: Decodable {
+            struct Slab: Decodable { var level: Double, rings: [[SIMD2<Double>]] }
+            var slabs: [Slab]
+        }
+        let solid = try StationScriptPayload.decode(
+            Floors.self, from: RepoFiles.data("data/stations3d/\(key).solid.js"), kind: .solid
+        )
+        let m = try StationFiles.model(key).0, g = StationRouter.prepare(m),
             stops = m.stops.filter { $0.mode == "train" && !$0.ref.isEmpty }
         let flights = Set(m.graph.edges.indices
             .filter { m.graph.edges[$0].kind == "elevator" || g.nodes[g.EA[$0]].level != g.nodes[g.EB[$0]].level }
