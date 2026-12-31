@@ -617,7 +617,7 @@ fn a_trip_nobody_can_be_placed_on_leaves_it_open() {
     planned["planned"] = json!(true);
     for unknown in [lone, nowhere] {
         let d = |cands: &[Value]| detect(&ride(), cands)["decision"]["kind"].clone();
-        assert_eq!(d(&[unknown.clone()]), "unsure", "{unknown}");
+        assert_eq!(d(std::slice::from_ref(&unknown)), "unsure", "{unknown}");
         assert_eq!(d(&[trip("a", 0), unknown.clone()]), "unsure", "{unknown}");
         assert_eq!(d(&[planned.clone(), unknown]), "planned");
     }

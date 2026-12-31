@@ -65,6 +65,7 @@ import app.omniroute.santiago.fares.FaresScreen
 import app.omniroute.santiago.hiking.HikingSheet
 import app.omniroute.santiago.intro.Introduction
 import app.omniroute.santiago.journeys.VIA_ROLE
+import app.omniroute.santiago.journeys.rememberFormedRides
 import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.*
@@ -976,7 +977,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         signText = sign,
         onSignConsumed = { sign = null },
         boarding = panel.boarding,
-        rides = panel.rides,
+        rides = rememberFormedRides(panel.rides, model.client, panel.localOnly || model.localSelection),
         recentSigns = recent,
         departures = board,
         hereAgeMs = fix?.ageMillis,
