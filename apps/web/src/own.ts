@@ -98,29 +98,35 @@ function display(w: wire.HopWay, ver: number): LaidHopWay {
 }
 /** The tracks of a way as the map takes them. The same ones come again with each answer, and the map knows a line by its points: they stay the same object. */
 const laidWays = new Map<string, LaidWay>(),
-  MOST_LAID = 24;
+  MOST_LAID = 24,
+  /** …and by the piece that is drawn, which each frame asks for. */
+  ofPiece = new WeakMap<wire.Survey, LaidWay>();
 function laidOf(s: wire.Survey, ver: number): LaidWay {
+  const now = ofPiece.get(s);
+  if (now?.ver === ver) return now;
   const key = `${ver}|${JSON.stringify(s)}`,
-    known = laidWays.get(key);
-  if (known) return known;
+    laid = laidWays.get(key) ?? read(s, ver);
+  if (!laidWays.has(key) && laidWays.size >= MOST_LAID) laidWays.delete(laidWays.keys().next().value!);
+  laidWays.set(key, laid);
+  ofPiece.set(s, laid);
+  return laid;
+}
+function read(s: wire.Survey, ver: number): LaidWay {
   const line = (text: string | null | undefined) => decodePath(text, SURVEY_PRECISION),
     pts = line(s.points),
     [start, end] = [line(s.tail), line(s.lead)],
     // (0: in the middle of the line there; else 1 and the place)
     side = (s.side ?? []).slice(1),
     from = side.shift() ? lngLat(side.splice(0, 2)) : null,
-    to = side.shift() ? lngLat(side.splice(0, 2)) : null,
-    laid: LaidWay = {
-      ...{ pts, cum: s.cum ?? cumKm(pts), sideFrom: from, sideTo: to, ver },
-      ...{ shape: shapeOf([pts, from && [from], to && [to], start, end]) },
-      beyond:
-        start.length || end.length || s.before != null || s.after != null
-          ? { start, end, before: s.before ?? null, after: s.after ?? null }
-          : null,
-    };
-  if (laidWays.size >= MOST_LAID) laidWays.delete(laidWays.keys().next().value!);
-  laidWays.set(key, laid);
-  return laid;
+    to = side.shift() ? lngLat(side.splice(0, 2)) : null;
+  return {
+    ...{ pts, cum: s.cum ?? cumKm(pts), sideFrom: from, sideTo: to, ver },
+    ...{ shape: shapeOf([pts, from && [from], to && [to], start, end]) },
+    beyond:
+      start.length || end.length || s.before != null || s.after != null
+        ? { start, end, before: s.before ?? null, after: s.after ?? null }
+        : null,
+  };
 }
 const SURVEY_PRECISION = 7;
 const hop = (h: wire.Hop, ver: number) => ({
