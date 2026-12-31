@@ -187,6 +187,24 @@ The files are `app:stations3d/places.json`, and of a station near the middle, fr
 
 A journey there lies on the floors ([`open.rs`](../engine/rust/crates/map/src/levels/open.rs)): its walk is seen on the open level and on the stairs from it, at their heights, and so are its stops, boards and stairs; what is on another level is left out. A platform that has a board of the journey has no sign besides.
 
+### One station by itself
+
+[`viewer.rs`](../engine/rust/crates/map/src/viewer.rs) shows a station with nothing round it: its floors one over the other, the way through it, the trains at its platforms, and the walk at eye height. It is the same engine with another scene. A host makes a second map with a surface of its own and sends `station` first; from then on that map has no ground, no names and no other layer. Light or dark comes with its style, fingers and the space that is covered as with every map. In the station a finger turns one's head.
+
+| Channel | |
+| --- | --- |
+| `station` | `{open: {key}}`: which one |
+| `station.way` | `{way: {n, route, platform?, stays?}}`: the way as the rules answer it (`directions` of the question `station-steps`), or `null`; `n` counts them from 1. `platform` is the traveller's. With `stays` one goes on looking at the same place: only how to get there has changed |
+| `station.trains` | `{trains: […]}`: `role` (`board`, `alight`), the `layout` as the rules lay a train, with each car's `coach`; the `targets` to use by their numbers, the `door` and whether it is only the `nearest`, `sector` and `sectors`, `title`, `heading`; `usual` for one of which nothing is known |
+| `station.how` | `{how: {all, buildings, text}}`: all of the station and not only what is round the way, the buildings round it, and how much larger the reader has letters |
+| `station.do` | `{do: {n, what}}`: what the traveller does, each with a new `n`: `"whole"`, `"next"`, `"previous"`, `"play"`, `"pause"`, `"locate"`, `"recentre"`, `"reset"`, `{step}`, `{floor}`, `{eye: true}`, `{follow: true}` |
+| `station.you` | `{you: {at or xy, level, sure, accuracy, heading}}`: where the phone says one is, as `[longitude, latitude]` or in the station's metres |
+| `station.words` | `{words: {…}}`: the English that is written there in the reader's language, places by their names |
+
+What is asked for waits until the station is there. `hit("station.state", …)` is what the buttons round it show: `ready` or why it `failed`, the number of the `way`, the `step` (none: all of it) or the `floor`, whether it is `playing`, at `eye` height, `following` or `moved` by hand, the `lift` one is in, whether parts are left out (`focused`) and there are buildings (`hasBuildings`), the `levels`, and where `you` are on the way. `hit("station.words", …)` lists all that can be said in another language.
+
+The files are `app:stations3d/<key>.js` and `<key>.solid.js`; for a key `rail-<number>` only `app:stations3d/layouts/<first five digits>.json`. [`crates/station`](../engine/rust/crates/station/src/architecture/viewer/mod.rs) makes the floors, the way as one walks it, the framing and the room for the signs; [`make.rs`](../engine/rust/crates/map/src/viewer/make.rs) does that on the threads for jobs, [`walk.rs`](../engine/rust/crates/map/src/viewer/walk.rs) decides what is looked at. Another way, light or height is made while the last one is still shown.
+
 ### Two surfaces
 
 Where the host draws 3D things on the ground, names and marks must not go under them. There the engine gets a second, clear surface over the host's (`start(…, upper, …)`, `kante_map_show_above`). From the lowest to the highest:

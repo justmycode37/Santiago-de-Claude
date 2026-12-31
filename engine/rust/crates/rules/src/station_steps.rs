@@ -1,14 +1,12 @@
 //! Directions and live progress for a local graph walk. Only public landmarks
 //! share the graph cache. Neither queries nor fixes are retained here.
-mod cues;
-mod follow;
 pub(super) mod journey;
 mod places;
 mod runs;
 mod words;
 
 use super::ways;
-use kante_ways::{Kind, Kind::*, Prefs, Route, Segment};
+use kante_ways::{cues, follow, Kind, Kind::*, Prefs, Route, Segment};
 pub(super) use places::Landmarks;
 use places::Place;
 use serde::Deserialize;
@@ -36,7 +34,7 @@ pub(super) enum Question {
     Cues(cues::Cues),
     Beacon(f64),
     Follow(Box<follow::Fix>),
-    Level { levels: Vec<places::Level>, at: f64 },
+    Level { levels: Vec<kante_ways::Level>, at: f64 },
     Metres(f64),
 }
 
@@ -63,11 +61,11 @@ impl Question {
     pub(super) fn answer(self) -> Value {
         match self {
             Self::Ask(q) => q.route(),
-            Self::Cues(c) => c.answer(),
-            Self::Beacon(ahead) => cues::beacon(ahead),
+            Self::Cues(c) => json!(c.answer()),
+            Self::Beacon(ahead) => json!(cues::beacon(ahead)),
             Self::Level { levels, at } => json!(places::level_name(&levels, at)),
             Self::Metres(m) => json!(words::distance(m, true)),
-            Self::Follow(f) => f.answer(),
+            Self::Follow(f) => json!(f.answer()),
         }
     }
 }

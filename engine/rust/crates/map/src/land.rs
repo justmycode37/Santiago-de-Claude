@@ -119,6 +119,8 @@ pub struct Land {
     pub tiles: FxHashMap<TileId, Option<Heights>>,
     /// Metres above the sea of the plane the camera turns about.
     pub elevation: f64,
+    /// How much more one sees than the camera's lens takes in; 0: no more.
+    pub wider: f64,
     /// Between which heights the ground in sight lay in the last frame, metres above the sea.
     pub span: Option<[f64; 2]>,
     /// When the elevation last followed the ground.
@@ -197,7 +199,9 @@ pub struct Eye<'a> {
 impl<'a> Eye<'a> {
     pub fn new(camera: &'a Camera, land: Option<&'a Land>) -> Self {
         let metre = camera.world() / (ROUND * lon_lat(camera.middle)[1].to_radians().cos());
-        Self { camera, clip: camera.clip(), land, metre }
+        let wider = land.map_or(0., |l| l.wider);
+        let lens = if wider > 0. { DMat4::from_scale(DVec3::new(1. / wider, 1. / wider, 1.)) } else { DMat4::IDENTITY };
+        Self { camera, clip: lens * camera.clip(), land, metre }
     }
     /// Whether the ground has heights: what is long has to follow them.
     pub fn has_land(&self) -> bool {

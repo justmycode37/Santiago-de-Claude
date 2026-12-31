@@ -1,5 +1,6 @@
 //! One picture of the map, without a screen: `picture <style.json> <out.png> <lon> <lat> <zoom> [bearing pitch] [w h
-//! ratio] [cache folder] [channel=data.json …]`. What it fetches it keeps in the folder, so a second run needs no network.
+//! ratio] [cache folder] [channel=data.json …]`. In place of a file the data itself can stand there, and `wait=2` lets it go on
+//! for two seconds. What it fetches it keeps in the folder, so a second run needs no network.
 use kante_map::{mercator, wanted, Answer, Ask, Camera, Gpu, Map};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -44,41 +45,55 @@ fn main() {
         map.update("land", "true");
         map.touch.set_tilt(Some(kante_map::Tilt { chosen: camera.pitch, from: camera.zoom.min(14.) }));
     }
+    let (mut now, mut built, mut tiles) = (0., 0., 0);
+    // (until it is done, or for so many seconds: `wait=2.5`)
+    let mut run = |map: &mut Map, seconds: Option<f64>| {
+        let end = seconds.map(|s| now + s);
+        for turn in 0.. {
+            now += 0.1;
+            map.step(now);
+            for ask in map.asks() {
+                if let Ask::Fetch { id, address } = ask {
+                    map.answer(id, fetch(&cache, &address));
+                }
+            }
+            while let Some(job) = map.job() {
+                let t = Instant::now();
+                let done = job.run();
+                built += t.elapsed().as_secs_f64();
+                tiles += 1;
+                map.built(job.stamp, job.id, done);
+            }
+            let moves = map.draw(&view, pixels);
+            if end.map_or(!moves && map.is_whole(), |end| now >= end) {
+                break;
+            }
+            assert!(turn < 1000, "it is never done");
+        }
+        now
+    };
+    let mut is_done = false;
     for layer in args.iter().skip(11) {
         let (channel, file) = layer.split_once('=').expect("channel=file");
-        assert!(map.update(channel, &std::fs::read_to_string(file).expect("the layer's data")), "{channel}");
+        is_done = channel == "wait";
+        if is_done {
+            run(&mut map, file.parse().ok());
+            continue;
+        }
+        let data =
+            if file.starts_with('{') { file.into() } else { std::fs::read_to_string(file).expect("the layer's data") };
+        assert!(map.update(channel, &data), "{channel}");
     }
-    let (mut now, mut built, mut tiles) = (0., 0., 0);
-    for turn in 0.. {
-        now += 0.1;
-        map.step(now);
-        for ask in map.asks() {
-            if let Ask::Fetch { id, address } = ask {
-                map.answer(id, fetch(&cache, &address));
-            }
-        }
-        while let Some(job) = map.job() {
-            let t = Instant::now();
-            let done = job.run();
-            built += t.elapsed().as_secs_f64();
-            tiles += 1;
-            map.built(job.stamp, job.id, done);
-        }
-        let moves = map.draw(&view, pixels);
-        if !moves && map.is_whole() {
-            break;
-        }
-        assert!(turn < 1000, "it is never done");
-    }
+    let now = if is_done { run(&mut map, Some(0.1)) } else { run(&mut map, None) };
     eprintln!(
         "{tiles} tiles, {:.1} ms each; [tiles, looks, signs, quads] {:?}",
         built / tiles as f64 * 1e3,
         map.numbers()
     );
-    for channel in ["stations.state", "scenery.state", "scenery.dug", "levels.state"] {
+    for channel in ["stations.state", "scenery.state", "scenery.dug", "levels.state", "station.state"] {
         eprintln!("{channel} {}", map.hit(channel, glam::DVec2::ZERO).unwrap_or_default());
     }
-    let t = Instant::now();
+    let (t, camera) = (Instant::now(), map.camera);
     for i in 0..200 {
         map.camera.zoom += 1e-5;
         map.step(now + 0.01 * f64::from(i));

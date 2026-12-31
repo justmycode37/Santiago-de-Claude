@@ -287,6 +287,8 @@ pub struct Program {
     layout: wgpu::PipelineLayout,
     kind: Kind<'static>,
     each: Option<wgpu::VertexBufferLayout<'static>>,
+    /// Its corners are the ends of lines, not of triangles.
+    is_lines: bool,
     /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
     asks: bool,
     made: [OnceCell<wgpu::RenderPipeline>; 4],
@@ -329,7 +331,13 @@ impl Program {
                     compilation_options: options(),
                     buffers: &buffers,
                 },
-                primitive: Default::default(),
+                primitive: wgpu::PrimitiveState {
+                    topology: match self.is_lines {
+                        true => wgpu::PrimitiveTopology::LineList,
+                        false => wgpu::PrimitiveTopology::TriangleList,
+                    },
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
                     depth_write_enabled: Some(self.kind.when == When::Solid),
@@ -461,13 +469,22 @@ impl Stage {
     }
 
     pub fn program(&self, kind: Kind<'static>) -> Program {
-        self.program_of(kind, None)
+        self.program_of(kind, None, false)
+    }
+    /// The same of lines, a pixel wide.
+    pub fn program_of_lines(&self, kind: Kind<'static>) -> Program {
+        self.program_of(kind, None, true)
     }
     /// - `each`: what there is one of for each of many (`Pass::many`)
     pub fn program_of_many(&self, kind: Kind<'static>, each: wgpu::VertexBufferLayout<'static>) -> Program {
-        self.program_of(kind, Some(each))
+        self.program_of(kind, Some(each), false)
     }
-    fn program_of(&self, kind: Kind<'static>, each: Option<wgpu::VertexBufferLayout<'static>>) -> Program {
+    fn program_of(
+        &self,
+        kind: Kind<'static>,
+        each: Option<wgpu::VertexBufferLayout<'static>>,
+        is_lines: bool,
+    ) -> Program {
         let mut groups = vec![Some(&self.shared), Some(&self.own)];
         groups.extend(kind.has_image.then_some(Some(&self.pictures)));
         let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -484,6 +501,7 @@ impl Stage {
             layout,
             kind,
             each,
+            is_lines,
             made: Default::default(),
         }
     }

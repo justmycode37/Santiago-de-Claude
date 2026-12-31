@@ -30,7 +30,7 @@ pub(super) fn tint(a: u32, b: u32, k: f64) -> u32 {
         .sum()
 }
 #[derive(Default)]
-pub(super) struct Mesh {
+pub struct Mesh {
     pub compact: bool,
     pub pass: &'static str,
     pub centre: Point,
@@ -255,12 +255,16 @@ impl Mesh {
     pub fn count(&self, name: &str) -> usize {
         self.groups.get(name).map_or(0, |b| b.len() / if self.compact { 56 } else { 72 })
     }
-    pub fn surface(&mut self, face: &Face, h: f64, down: bool, col: u32) {
+    pub(super) fn surface(&mut self, face: &Face, h: f64, down: bool, col: u32) {
         for t in face.triangles.as_chunks::<6>().0 {
             let pt = |i| [t[i], t[i + 1], h];
             let q = if down { [pt(0), pt(4), pt(2)] } else { [pt(0), pt(2), pt(4)] };
             self.face(q, col, q.map(|v| [(v[0] - self.centre[0]) / 2.4, (self.centre[1] - v[1]) / 2.4]));
         }
+    }
+    /// What there is by its names: whole corners of 18 numbers (`vertex`).
+    pub fn parts(self) -> impl Iterator<Item = (String, Vec<u8>)> {
+        self.groups.into_iter()
     }
     pub fn finish(self, mut info: Value) -> Vec<u8> {
         let stride = if self.compact { 56 } else { 72 };

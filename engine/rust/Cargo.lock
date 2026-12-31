@@ -1252,6 +1252,7 @@ dependencies = [
  "kante-station",
  "kante-tile",
  "kante-tunnel",
+ "kante-ways",
  "kante-works",
  "kurbo",
  "log",

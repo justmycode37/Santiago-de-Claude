@@ -4,45 +4,45 @@ use super::{mesh::*, way::*, *};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Line {
-    route: Route,
-    way: Option<Way>,
+pub struct Line {
+    pub route: Route,
+    pub way: Option<Way>,
     #[serde(default)]
-    doors: Vec<Door>,
+    pub doors: Vec<Door>,
     /// The step at hand.
-    step: Option<usize>,
+    pub step: Option<usize>,
     /// Only that step, to lie over the whole way. Otherwise it is marked in the whole.
     #[serde(default)]
-    only: bool,
+    pub only: bool,
     /// Metres that are behind one.
     #[serde(default)]
-    done: f64,
-    centre: Point,
-    pov: bool,
-    stretch: Option<f64>,
+    pub done: f64,
+    pub centre: Point,
+    pub pov: bool,
+    pub stretch: Option<f64>,
     #[serde(default)]
-    compact: bool,
-    colors: Colors,
+    pub compact: bool,
+    pub colors: Colors,
 }
 #[derive(Deserialize)]
-struct Colors {
-    line: i64,
-    case: i64,
-    mark: i64,
-    start: i64,
-    end: i64,
-    active: i64,
-    rim: i64,
+pub struct Colors {
+    pub line: i64,
+    pub case: i64,
+    pub mark: i64,
+    pub start: i64,
+    pub end: i64,
+    pub active: i64,
+    pub rim: i64,
     #[serde(default)]
-    done: i64,
+    pub done: i64,
 }
 /// The open door of a coach, and which end of the way it belongs to.
 #[derive(Deserialize)]
-struct Door {
-    board: bool,
-    spot: Point,
-    inside: Point,
-    z: f64,
+pub struct Door {
+    pub board: bool,
+    pub spot: Point,
+    pub inside: Point,
+    pub z: f64,
 }
 const THICK: f64 = 0.5;
 const THIN: f64 = 0.24;
@@ -85,6 +85,9 @@ impl Pen {
 
 impl Line {
     pub fn build(self) -> Option<Vec<u8>> {
+        Some(self.mesh()?.finish(json!({})))
+    }
+    pub fn mesh(self) -> Option<Mesh> {
         let mut m = Mesh::new(self.compact, self.centre);
         m.levels = [-10000., 10000.];
         if self.compact {
@@ -98,7 +101,7 @@ impl Line {
         } else {
             self.tubes(&mut pen)?
         }
-        Some(pen.m.finish(json!({})))
+        Some(pen.m)
     }
 
     fn doors<'a>(&'a self, pen: &'a Pen, up: f64) -> impl Iterator<Item = Vec<V>> + 'a {

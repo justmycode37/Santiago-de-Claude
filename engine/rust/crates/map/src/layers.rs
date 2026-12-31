@@ -4,7 +4,7 @@ use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, EM};
 use crate::names::Quad;
 use crate::world::{Pass, Stage, World};
-use crate::{Camera, TileId, What};
+use crate::{Camera, TileId, Touch, What};
 use glam::{DVec2, DVec3};
 use rustc_hash::FxHashMap;
 
@@ -39,8 +39,28 @@ pub trait Layer: wgpu::WasmNotSend {
     fn meets(&self, _eye: &Eye<'_>, _ray: [DVec3; 2]) -> Option<(f64, String)> {
         None
     }
+    /// A scene of its own, without a map round it (`station`): it leads the camera itself, before anything of a frame.
+    /// - Returns: whether another frame is needed.
+    fn lead(&mut self, _reins: &mut Reins<'_>) -> bool {
+        false
+    }
     /// The device is short of memory: what the last frame was not drawn from goes.
     fn trim(&mut self) {}
+}
+
+/// What such a scene has in its hands.
+pub struct Reins<'a> {
+    pub camera: &'a mut Camera,
+    pub touch: &'a mut Touch,
+    /// Metres up of what the camera looks at, and how much more it sees than its lens does (0: no more).
+    pub height: &'a mut f64,
+    pub wider: &'a mut f64,
+    /// What is behind everything.
+    pub sky: &'a mut [f32; 4],
+    /// When the next frame has to come though nothing moves.
+    pub due: &'a mut Option<f64>,
+    pub now: f64,
+    pub dark: bool,
 }
 
 pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;

@@ -1,21 +1,21 @@
 use super::*;
 
 #[derive(Deserialize)]
-pub(super) struct Frame {
-    points: Vec<V>,
-    elev: f64,
-    az: Option<f64>,
-    pad: f64,
-    fov: f64,
-    aspect: f64,
+pub struct Frame {
+    pub points: Vec<V>,
+    pub elev: f64,
+    pub az: Option<f64>,
+    pub pad: f64,
+    pub fov: f64,
+    pub aspect: f64,
     // Available screen bounds in normalized device coordinates. A shifted
     // projection supplies centred bounds, a symmetric projection supplies
     // asymmetric bounds. Both solve the same four supporting planes.
-    viewport: [f64; 4],
+    pub viewport: [f64; 4],
     #[serde(default)]
-    most: f64,
+    pub most: f64,
     #[serde(default)]
-    room: f64,
+    pub room: f64,
 }
 impl Frame {
     pub fn best(&self) -> Option<[V; 2]> {
@@ -93,19 +93,19 @@ impl Frame {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Cut {
-    points: Vec<V>,
-    ceilings: Vec<f64>,
-    way: f64,
-    radius: f64,
-    limit: Option<usize>,
+pub struct Cut {
+    pub points: Vec<V>,
+    pub ceilings: Vec<f64>,
+    pub way: f64,
+    pub radius: f64,
+    pub limit: Option<usize>,
 }
 #[derive(Serialize)]
-pub(super) struct CutPiece {
-    a: V,
-    b: V,
-    y: f64,
-    r: f64,
+pub struct CutPiece {
+    pub a: V,
+    pub b: V,
+    pub y: f64,
+    pub r: f64,
 }
 impl Cut {
     pub fn pieces(&self) -> Vec<CutPiece> {

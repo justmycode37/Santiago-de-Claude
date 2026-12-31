@@ -70,7 +70,7 @@ pub(super) fn ribbon(f: &mut Frame<'_>, points: &[(DVec2, f64)], colours: &[Colo
 }
 
 /// A sign's strokes round its middle, from a drawing of 24 by 24.
-pub(super) type Art = Vec<(DVec2, DVec2)>;
+pub(crate) type Art = Vec<(DVec2, DVec2)>;
 type Paths = FxHashMap<String, Art>;
 static GLYPHS: LazyLock<Paths> = LazyLock::new(|| {
     let paths: FxHashMap<String, String> =
@@ -98,7 +98,7 @@ fn strokes(path: &BezPath) -> Art {
     lines
 }
 /// A sign by its name in shared/map-glyphs.json, or as the paths and circles of an SVG.
-pub(super) fn art(key: &str) -> Art {
+pub(crate) fn art(key: &str) -> Art {
     if key.contains('<') {
         let mut lines = vec![];
         for tag in key.split('<').skip(1) {
@@ -132,7 +132,7 @@ pub(super) fn art(key: &str) -> Art {
     };
     GLYPHS.get(id).cloned().unwrap_or_default()
 }
-fn glyph(f: &mut Frame<'_>, p: DVec2, lines: &Art, r: f64, c: Colour) {
+pub(crate) fn glyph(f: &mut Frame<'_>, p: DVec2, lines: &Art, r: f64, c: Colour) {
     if lines.is_empty() {
         disc(f, p, r * 0.32, c);
     }
