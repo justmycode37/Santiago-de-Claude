@@ -28,6 +28,8 @@ pub trait Layer: Send {
     }
     /// Draws that.
     fn solid(&self, _pass: &mut Pass<'_, '_>) {}
+    /// Draws what of it is mixed with all that is solid (`When::Over`), once that is there.
+    fn over(&self, _pass: &mut Pass<'_, '_>) {}
     /// What was asked for with `World::make`, ready to be kept; nothing: there is none.
     fn made(&mut self, _what: What, _id: TileId, _file: Option<&[u8]>, _stage: &Stage) {}
     /// What of it the line of sight `ray` meets first (`Eye::ray`): how much of the line is before it, and what it is.

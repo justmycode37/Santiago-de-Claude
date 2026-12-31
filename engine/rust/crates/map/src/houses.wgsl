@@ -17,6 +17,7 @@ struct Place_std140_0
     @align(16) middle_0 : vec2<f32>,
     @align(8) reach_0 : f32,
     @align(4) nearest_0 : f32,
+    @align(16) own_0 : vec4<f32>,
 };
 
 @binding(1) @group(0) var<uniform> place_0 : Place_std140_0;
@@ -26,6 +27,7 @@ struct Light_std140_0
     @align(16) wall_0 : vec4<f32>,
     @align(16) roof_0 : vec4<f32>,
     @align(16) ground_1 : vec4<f32>,
+    @align(16) kind_0 : vec4<f32>,
 };
 
 @binding(0) @group(0) var<uniform> light_0 : Light_std140_0;
