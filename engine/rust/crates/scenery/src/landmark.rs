@@ -3,7 +3,7 @@
 use crate::xz;
 use bytemuck::{Pod, Zeroable};
 use glam::DVec2;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The materials of what runs over a bridge, in the order of `wayTone` in the shader: drawn, they have its colours.
 const WAYS: [&str; 7] = ["ballast", "rail", "road", "road-edge", "motorway", "motorway-edge", "rail-in-road"];
@@ -35,6 +35,15 @@ pub struct Entry {
     /// It stands for bridges: the houses under it are there as well.
     #[serde(default)]
     pub bridge: bool,
+    /// Where the map's land is too high for it.
+    #[serde(default)]
+    pub ground: Vec<Lowered>,
+}
+/// Inside of the polygon, longitude and latitude, the land is never higher than so many metres above the sea.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Lowered {
+    pub max: f64,
+    pub polygon: Vec<DVec2>,
 }
 /// A material's tones as `#RRGGBB`, how much of the sky it mirrors, and every how many metres of height a joint runs through
 /// it (0: none).

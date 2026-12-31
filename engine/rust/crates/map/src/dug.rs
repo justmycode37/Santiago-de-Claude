@@ -115,7 +115,16 @@ impl Works {
         let works = world.eye.ways()?.at(middle)?;
         let room = side / 2. / kante_works::metre(middle.y) + ROOM;
         let (tunnels, shores) = (works.tunnels.round(middle, room), works.shores.round(middle, room));
-        if tunnels.file.fronts.is_empty() && tunnels.file.roofs.is_empty() && shores.walls.is_empty() {
+        let is_near = |(_, ring): &&(f64, Vec<DVec2>)| {
+            let ring = ring.iter().map(|p| (kante_works::mercator(*p) - middle).abs().max_element());
+            ring.fold(f64::INFINITY, f64::min) < room * kante_works::metre(middle.y)
+        };
+        let lowered: Vec<_> = works.lowered.iter().filter(is_near).cloned().collect();
+        if tunnels.file.fronts.is_empty()
+            && tunnels.file.roofs.is_empty()
+            && shores.walls.is_empty()
+            && lowered.is_empty()
+        {
             return None;
         }
         let all = f64::from(1 << DEEPEST) * SIDE as f64;
@@ -123,7 +132,7 @@ impl Works {
         // (where it is not known it is not seen either; once it is, the square is made again)
         let plane = world.eye.plane();
         let land = Heights::new(square, all, |p| world.eye.ground(p).unwrap_or(plane));
-        bincode::serialize(&dug::Ask { square, tunnels, shores, land }).ok()
+        bincode::serialize(&dug::Ask { square, tunnels, shores, lowered, land }).ok()
     }
     /// The squares in sight, and how far away each is; the nearest first.
     fn look(&self, world: &World, reach: f64) -> Vec<(TileId, f64)> {

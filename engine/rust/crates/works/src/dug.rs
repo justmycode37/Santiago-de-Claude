@@ -142,6 +142,8 @@ pub struct Ask {
     pub square: [u32; 3],
     pub tunnels: tunnel::Index,
     pub shores: Shores,
+    /// Where the land is no higher than so many metres above the sea: in a ring of longitudes and latitudes.
+    pub lowered: Vec<(f64, Vec<DVec2>)>,
     pub land: Heights,
 }
 

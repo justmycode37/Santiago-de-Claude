@@ -28,6 +28,8 @@ pub(crate) struct Works {
     /// `kante_works` knows them; and where the decks of their models end.
     pub modelled: FxHashMap<u32, u64>,
     pub ends: FxHashMap<(u32, usize), bridge::ModelEnd>,
+    /// Where the land is lower than the map has it, for a landmark (`dug::Ask`).
+    pub lowered: Vec<(f64, Vec<DVec2>)>,
 }
 /// The country's are read in tiles of this zoom, some 27 km wide: the way through all of them is long for a phone.
 const REGION: u8 = 10;
@@ -76,6 +78,9 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
     let landmarks = landmarks.as_deref().unwrap_or_default();
     let stood_for = List::read(landmarks).map(|l| l.landmarks).unwrap_or_default();
     let keys = stood_for.iter().flat_map(|l| &l.replaces).map(|id| kante_house::tile::key(id));
+    let lowered = stood_for.iter().flat_map(|l| &l.ground).map(|g| (g.max, g.polygon.clone()));
+    let lowered = lowered.filter(|(_, r)| r.first().is_some_and(|p| TileId::at(kante_works::mercator(*p), id.z) == id));
+    let lowered: Vec<_> = lowered.collect();
     let mut modelled: FxHashMap<u32, u64> = keys.map(|k| ((k >> 16) as u32, k)).collect();
     let mut bridges = bridge::Index::new(bridge::File::read(bridges)?);
     bridges.unchain(&modelled.keys().copied().collect());
@@ -100,7 +105,7 @@ pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
     let cables = cables.as_deref().and_then(cable::File::read).unwrap_or_default();
     let part = Rect { low: corner, high: corner + side }.wider(ROOM * kante_works::metre(middle.y));
     let cables = cable::Index::new(&cables).within(&part);
-    bincode::serialize(&Works { bridges, tunnels, floors, shores, cables, mouths, modelled, ends }).ok()
+    bincode::serialize(&Works { bridges, tunnels, floors, shores, cables, mouths, modelled, ends, lowered }).ok()
 }
 
 impl Ways {
