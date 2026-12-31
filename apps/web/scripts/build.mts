@@ -35,9 +35,9 @@ export const STATIC_DIRS: Record<string, string> = {
       'mtb',
       'explore',
       'vehicles3d',
-      'landmarks3d',
     ].map((d) => [d, `data/${d}`]),
   ),
+  landmarks: 'apps/ios/Santiago/Resources/Landmarks',
 };
 /** What the map's engine asks for as `app:<address>` and the installed apps have too. */
 const APP_FILES = Object.fromEntries(
@@ -106,7 +106,6 @@ const WORKERS = {
   lines: 'src/app/lines-worker.ts',
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
-  models: 'src/app/models-worker.ts',
   ways: 'src/ways-worker.ts',
   levels: 'src/app/levels/worker.ts',
   ppocr: 'src/ppocr-worker.ts',
@@ -208,7 +207,6 @@ const LOOK_PARTS = [
   'src/shell/search-trip.ts',
   'src/app/map13.ts',
   'src/app/xray.ts',
-  'src/app/model-layer.ts',
   'src/app/map13-dug.ts',
 ];
 const fromNamed = (file: string) => NAMED_DATA.some(([, , from]) => from.includes(file));

@@ -76,7 +76,6 @@ fakeModule('map13-pace.ts', {
   isCovered: () => false,
   when3dWanted: (fn: () => void) => fn(),
 });
-fakeModule('model-layer.ts', { start: nothing });
 fakeModule('../shell/look.ts', { lookIs13: () => true });
 fakeModule('../layers.ts', { LAYERS: new Proxy({}, { get: () => nothing }), popupLayer: nothing });
 fakeModule('../toast.ts', { reloadAction: nothing, showToast: nothing });
