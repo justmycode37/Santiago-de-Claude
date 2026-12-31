@@ -444,7 +444,7 @@ nonisolated struct VehicleRosterTests {
                 front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)),
                 height: Float(l.height),
                 colour: Traffic.colour(0x2D327D, there),
-                flags: Traffic.Coach.model(l),
+                flags: Traffic.Coach.model(l.car) | (l.isTurned ? Traffic.Coach.turned : 0),
                 before: 0.7
             )
             if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront }

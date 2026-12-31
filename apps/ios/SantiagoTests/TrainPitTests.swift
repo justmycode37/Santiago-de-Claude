@@ -61,7 +61,8 @@ import Testing
                 )
                 if i < make.looks.count {
                     let l = make.looks[i]
-                    (c.width, c.height, c.flags) = (Float(l.width), Float(l.height), Traffic.Coach.model(l))
+                    (c.width, c.height) = (Float(l.width), Float(l.height))
+                    c.flags = Traffic.Coach.model(l.car) | (l.isTurned ? Traffic.Coach.turned : 0)
                 }
                 if i == make.parts.count - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(make.gap) }
                 if i == 0 { c.flags |= Traffic.Coach.cabRear | Traffic.Coach.tail }
@@ -166,7 +167,7 @@ import Testing
                         front: SIMD3(x + Float(make.parts[i]), 0, 540),
                         height: Float(l.height),
                         colour: 0xff20_4060,
-                        flags: Traffic.Coach.model(l)
+                        flags: Traffic.Coach.model(l.car) | (l.isTurned ? Traffic.Coach.turned : 0)
                     )
                 })
                 trains.drive(traffic)

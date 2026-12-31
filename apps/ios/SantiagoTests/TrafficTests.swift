@@ -59,9 +59,7 @@ import Testing
         func hand(_ trains: [[Traffic.Coach]],
                   _ place: CLLocationCoordinate2D = Self.bern) -> Bool
         {
-            t.begin(round: place); trains.forEach(
-                t.add
-            ); part
+            t.begin(round: place); trains.forEach { t.add($0) }; part
                 .drive(t); return t.hasChanged
         }
         #expect(!hand([]) && !hand([]) && !part.isNew)
@@ -134,7 +132,7 @@ import Testing
         part.blend = { 1 }
         func look(_ trains: [[Traffic.Coach]]) async {
             traffic.begin(round: Self.bern)
-            trains.forEach(traffic.add)
+            trains.forEach { traffic.add($0) }
             part.drive(traffic)
             for _ in 0 ..< 3 { await p.draw(camera) }
         }
@@ -335,7 +333,7 @@ import Testing
         /// Beside the train, a little beyond its side.
         func beside(_ trains: [[Traffic.Coach]]) async throws -> [Double] {
             traffic.begin(round: Self.bern)
-            trains.forEach(traffic.add)
+            trains.forEach { traffic.add($0) }
             part.drive(traffic)
             for _ in 0 ..< 3 { await p.draw(camera) }
             let f = try #require(p.renderer.frame)
