@@ -3143,6 +3143,47 @@ group(
     await more(t, 104, 108);
     check(isAsking(), '34i. back: planned anew');
   }
+  // "Update route" plans once more: what changes meanwhile ends that, and they are told
+  for (const [what, between, isTaken] of [
+    ['nothing changed', () => {}, true],
+    [
+      'another walking speed',
+      () => {
+        prefs.walkKmh = 6;
+        settingsSaid.forEach((f) => f());
+      },
+      false,
+    ],
+    [
+      'the clock put right',
+      () => {
+        clockOff = -60000;
+        clockSaid.forEach((f) => f());
+      },
+      false,
+    ],
+  ] as const) {
+    const t = await go(600, change, another, early(660)),
+      failed = 'Couldn’t update the route. Try again.',
+      ride = () => rideStep()?.s.legs[0].tripId;
+    check(isAsking(), `34j. ${what}: offered`);
+    let say = () => {};
+    answer = () => new Promise<object>((r) => (say = () => r(early(660)(t))));
+    said.length = 0;
+    const planned = bodies.length,
+      was = ride();
+    note()!.children[1].children[2].fire('click');
+    await settle(5);
+    eq(bodies.length, planned + 1, `34k. ${what}: planned once more`);
+    between();
+    say();
+    await settle(5);
+    deepEq([ride() !== was, said.includes(failed)], [isTaken, !isTaken], `34l. ${what}: ${said}`);
+    prefs.walkKmh = 4.68;
+    settingsSaid.forEach((f) => f());
+    clockOff = 0;
+    clockSaid.forEach((f) => f());
+  }
   [around, trip] = [null, null];
 }
 

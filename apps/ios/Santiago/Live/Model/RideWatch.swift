@@ -36,6 +36,8 @@ nonisolated struct RideWatch: Sendable {
     // Store payloads only. Confirmation, timing, tickets and replacement are local Rust decisions.
     private(set) var offer: Offer?
     private(set) var taken: (key: String, title: String)?
+    /// How often the clock or the settings of plans have changed: that ends an offer already accepted, too.
+    private(set) var changes = 0
     private var state: String?
     private var since: Double?
     private var near: [(cand: RideCandidate, source: NearTrip)] = []
@@ -181,10 +183,12 @@ nonisolated struct RideWatch: Sendable {
     }
     /// Plans made with other settings no longer count, nor do those that found nothing.
     mutating func routingChanged() {
+        changes += 1
         send(Event(kind: "routing"))
     }
     /// The clock was put right: what the fixes said by the old one no longer counts (`TripFollower.clockMoved`).
     mutating func clockChanged() {
+        changes += 1
         send(Event(kind: "clock"))
         (near, crowded, taken, since, lookID) = ([], false, nil, nil, nil)
     }
