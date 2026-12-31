@@ -199,7 +199,7 @@ pub(super) struct Plan {
 }
 impl Plan {
     pub fn open(id: u64) -> Result<Self, String> {
-        let (model, solid) = crate::ways::get(id).ok_or("unknown station")?.records();
+        let (model, solid) = crate::library::get(id).ok_or("unknown station")?.records();
         let walls = viewer::Handle::try_from(id)?.walls();
         Ok(Self {
             model: serde_json::from_value(model).map_err(|e| format!("station model: {e}"))?,

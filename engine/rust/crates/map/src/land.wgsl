@@ -178,18 +178,23 @@ fn leaves_0( mask_1 : i32,  at_3 : vec3<f32>) -> bool
     return _S9;
 }
 
-fn isOut_0( p_4 : Pixel_0) -> bool
+fn isOut_0( position_2 : vec4<f32>,  at_4 : vec3<f32>) -> bool
 {
     var _S10 : bool;
     if(ASKS_0)
     {
-        _S10 = leaves_0(maskOf_0(p_4.position_0.xy), p_4.at_0);
+        _S10 = leaves_0(maskOf_0(position_2.xy), at_4);
     }
     else
     {
         _S10 = false;
     }
     return _S10;
+}
+
+fn isOut_1( p_4 : Pixel_0) -> bool
+{
+    return isOut_0(p_4.position_0, p_4.at_0);
 }
 
 struct pixelOutput_0
@@ -199,16 +204,16 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) at_4 : vec3<f32>,
+    @location(0) at_5 : vec3<f32>,
     @location(1) height_2 : f32,
     @location(2) far_1 : f32,
 };
 
 @fragment
-fn landFragment( _S11 : pixelInput_0, @builtin(position) position_2 : vec4<f32>) -> pixelOutput_0
+fn landFragment( _S11 : pixelInput_0, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_0
 {
-    var _S12 : Pixel_0 = Pixel_0( position_2, _S11.at_4, _S11.height_2, _S11.far_1 );
-    var colour_0 : vec4<f32> = groundAt_0(_S11.at_4.xy);
+    var _S12 : Pixel_0 = Pixel_0( position_3, _S11.at_5, _S11.height_2, _S11.far_1 );
+    var colour_0 : vec4<f32> = groundAt_0(_S11.at_5.xy);
     var _S13 : bool;
     if(ASKS_0)
     {
@@ -218,7 +223,7 @@ fn landFragment( _S11 : pixelInput_0, @builtin(position) position_2 : vec4<f32>)
         }
         else
         {
-            _S13 = isOut_0(_S12);
+            _S13 = isOut_1(_S12);
         }
     }
     else
@@ -233,10 +238,15 @@ fn landFragment( _S11 : pixelInput_0, @builtin(position) position_2 : vec4<f32>)
     return _S14;
 }
 
-fn distance_0( p_5 : Pixel_0) -> vec4<f32>
+fn distance_0( far_2 : f32) -> vec4<f32>
 {
-    var n_0 : u32 = u32(saturate(place_0.nearest_0 / p_5.far_0) * 1.6777215e+07f);
+    var n_0 : u32 = u32(saturate(place_0.nearest_0 / far_2) * 1.6777215e+07f);
     return vec4<f32>(vec3<f32>((vec3<u32>((n_0 >> (u32(16))), (n_0 >> (u32(8))), n_0) & (vec3<u32>(u32(255))))) / vec3<f32>(255.0f), 1.0f);
+}
+
+fn distance_1( p_5 : Pixel_0) -> vec4<f32>
+{
+    return distance_0(p_5.far_0);
 }
 
 struct pixelOutput_1
@@ -246,16 +256,16 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) at_5 : vec3<f32>,
+    @location(0) at_6 : vec3<f32>,
     @location(1) height_3 : f32,
-    @location(2) far_2 : f32,
+    @location(2) far_3 : f32,
 };
 
 @fragment
-fn landDistance( _S15 : pixelInput_1, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_1
+fn landDistance( _S15 : pixelInput_1, @builtin(position) position_4 : vec4<f32>) -> pixelOutput_1
 {
-    var _S16 : Pixel_0 = Pixel_0( position_3, _S15.at_5, _S15.height_3, _S15.far_2 );
-    var _S17 : pixelOutput_1 = pixelOutput_1( distance_0(_S16) );
+    var _S16 : Pixel_0 = Pixel_0( position_4, _S15.at_6, _S15.height_3, _S15.far_3 );
+    var _S17 : pixelOutput_1 = pixelOutput_1( distance_1(_S16) );
     return _S17;
 }
 

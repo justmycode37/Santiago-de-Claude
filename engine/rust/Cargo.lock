@@ -758,6 +758,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19fc433e8437a212d1b6f1e68c7824af3aed907da60afa994e7f542d18d12aa9"
 dependencies = [
  "bytemuck",
+ "serde_core",
 ]
 
 [[package]]
@@ -1247,6 +1248,7 @@ dependencies = [
  "kante-house",
  "kante-line",
  "kante-rules",
+ "kante-station",
  "kante-tile",
  "kante-tunnel",
  "kurbo",
@@ -1314,10 +1316,10 @@ dependencies = [
  "kante-line",
  "kante-share",
  "kante-sight",
+ "kante-station",
  "kante-tile",
  "kante-tunnel",
  "kante-ways",
- "lyon_tessellation",
  "regex",
  "schemars",
  "serde",
@@ -1422,6 +1424,21 @@ name = "kante-sight"
 version = "0.1.0"
 dependencies = [
  "kante-text",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kante-station"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "bytemuck",
+ "flate2",
+ "glam",
+ "kante-ways",
+ "lyon_tessellation",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
 ]

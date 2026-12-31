@@ -75,6 +75,9 @@ fn main() {
         built / tiles as f64 * 1e3,
         map.numbers()
     );
+    for channel in ["stations.state", "scenery.state"] {
+        eprintln!("{channel} {}", map.hit(channel, glam::DVec2::ZERO).unwrap_or_default());
+    }
     let t = Instant::now();
     for i in 0..200 {
         map.camera.zoom += 1e-5;
@@ -96,7 +99,7 @@ fn of_the_app(path: &str) -> Option<Vec<u8>> {
     let (path, part) = path.split_once('#').map_or((path, None), |(p, r)| (p, r.split_once('-')));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../apps/ios/Santiago/Resources");
     let name = Path::new(path).file_name()?;
-    let folders = ["Data/Map", "Landmarks", "Models", "Data"].map(|f| root.join(f).join(name));
+    let folders = ["Data/Map", "Stations", "Landmarks", "Models", "Data"].map(|f| root.join(f).join(name));
     let data = root.join("../../../../data").join(path);
     let file = std::fs::read([root.join(path), data].iter().chain(&folders).find(|f| f.exists())?).ok()?;
     let Some((from, to)) = part else { return Some(file) };

@@ -8,8 +8,7 @@ fn open(key: &str) -> u64 {
         Some(own) => json!({"layout": read(format!("layouts/{}.json", &own[..5])), "key": own}),
         None => json!({"model": read(format!("{key}.js")), "solid": read(format!("{key}.solid.js"))}),
     };
-    let said: Value = serde_json::from_str(&crate::answer(&json!({"ways": {"load": load}}).to_string())).unwrap();
-    said["is"]["id"].as_u64().unwrap()
+    serde_json::from_value::<crate::library::Load>(load).unwrap().open().unwrap()
 }
 fn split(packet: &[u8]) -> (Value, &[u8]) {
     let n = u32::from_le_bytes(packet[..4].try_into().unwrap()) as usize;
@@ -142,10 +141,9 @@ fn the_floors_have_the_numbers_that_the_apps_ask_for() {
         let plan = plan::Plan::open(open(key)).unwrap();
         let mut levels: Vec<_> = plan.solid.levels.iter().map(|l| (l.id, l.number())).collect();
         levels.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let floors: Vec<_> = levels.iter().map(|l| json!({"id": l.0, "number": l.1})).collect();
-        let question = json!({"identity": {"floorNumbers": {"floors": floors, "at": of("id")}}});
-        let said: Value = serde_json::from_str(&crate::answer(&question.to_string())).unwrap();
-        assert_eq!(said["is"], json!(of("number")), "{key}: {said}");
+        let asked: Vec<_> = s.floors().iter().map(|f| f["id"].as_f64().unwrap()).collect();
+        let said: Vec<_> = asked.into_iter().map(|l| kante_ways::floor_number(&levels, l)).collect();
+        assert_eq!(json!(said), json!(of("number")), "{key}");
         assert_eq!(s.floors().iter().filter(|f| f["id"] != f["number"]).count(), differ, "{key}");
     }
 }

@@ -9,7 +9,7 @@ use crate::ways::ride::Rides;
 use crate::ways::{get, Load, Record};
 use kante_ways::{file, platform_key};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -58,7 +58,7 @@ impl Published {
             (_, _, Some(model)) => Load::Station { model: Record::Text(model), solid: self.solid.map(Record::Text) },
             _ => return Err("no station file".into()),
         };
-        Ok(load.open()?["id"].take())
+        Ok(json!(load.open()?))
     }
 }
 

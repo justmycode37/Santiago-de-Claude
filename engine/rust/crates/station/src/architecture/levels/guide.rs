@@ -109,7 +109,7 @@ pub(super) struct Here {
 impl Walk {
     /// A walk's part in the station. None: it has none there.
     pub fn here(self) -> Result<Option<Here>, String> {
-        let station = self.station.map(|id| crate::ways::get(id).ok_or("unknown station")).transpose()?;
+        let station = self.station.map(|id| crate::library::get(id).ok_or("unknown station")).transpose()?;
         let Scale(scale) = self.scale;
         let (mut line, mut levels) = (vec![], vec![]);
         for p in self.parts {
