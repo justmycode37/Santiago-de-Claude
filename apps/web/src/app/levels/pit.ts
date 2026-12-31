@@ -249,13 +249,13 @@ function bring(g: WebGL2RenderingContext, s: Standing) {
 function standingOf(scene: Scene): Standing {
   const fields = fieldsOf(scene.grid, scene.masks),
     sight = {
-    rails: new Rails(scene.rails, scene.onward),
-    floors: scene.floors.map(({ id, z, top, field }) => ({
-      ...{ id, z, top },
-      at: (x: number, y: number) => fields[field].at(x, y),
-      holds: (x: number, y: number) => fields[field].holds(x, y),
-    })),
-  };
+      rails: new Rails(scene.rails, scene.onward),
+      floors: scene.floors.map(({ id, z, top, field }) => ({
+        ...{ id, z, top },
+        at: (x: number, y: number) => fields[field].at(x, y),
+        holds: (x: number, y: number) => fields[field].holds(x, y),
+      })),
+    };
   return { scene, fields, sight, sea: 0, seaFor: '', body: null, masks: null, around: new Map() };
 }
 function forget(g: WebGL2RenderingContext | null, s: Standing) {

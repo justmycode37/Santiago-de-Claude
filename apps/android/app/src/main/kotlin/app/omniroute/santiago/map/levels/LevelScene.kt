@@ -1,22 +1,25 @@
 package app.omniroute.santiago.map.levels
 
 import android.content.Context
+import app.omniroute.santiago.kante.Scene.floats
 import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Platforms
 import app.omniroute.santiago.map.StationFrame
+import app.omniroute.santiago.map.usable
 import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationSolid
 import app.omniroute.santiago.stations.XY
-import app.omniroute.santiago.stations.stationWalls
+import app.omniroute.santiago.stations.coordinates
+import app.omniroute.santiago.stations.drawn
+import app.omniroute.santiago.stations.pair
 import kante.v1.Coord
-import kotlin.math.abs
+import kante.v1.Mode
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -26,124 +29,124 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** One selectable floor inside a multi-level station. */
+/** One floor of a station that can be chosen, as the shared rules make it. Heights are metres over level 0. */
 internal class LevelFloor(
-    /** Model floor id (e.g. -5.0 for Zürich HB Löwenstrasse). */
     val id: Double,
-    /** Displayed OSM/SBB floor number (e.g. -4.0 for Zürich HB Löwenstrasse). */
-    val displayId: Double,
-    /** Compact tag for buttons/badges ("0", "−1", "−4"). */
-    val tag: String,
-    /** Measured elevation in metres above station level 0. */
     val z: Double,
-    /** True when the floor lies below street level (rendered as an open pit). */
-    val underground: Boolean,
-    /** Model's raw English level name (fallback when no train platforms sit on this floor). */
-    val modelName: String,
-    /** Sorted train platform refs on this floor. */
-    val platformRefs: List<String>,
-    /** Cut outline & AO distance field. */
+    /** "−1", the number on its signs. */
+    val tag: String,
+    val name: LevelName,
+    /** The ground between its corridors, and how high that goes on beside the floor. */
+    val soil: Double,
+    val top: Double,
+    /** Its indices in [LevelScene.mesh]: the first, and how many. */
+    val solid: IntRange,
+    val glass: IntRange,
+    /** What one looks into. */
     val field: LevelField,
-    /**
-     * Prebuilt 3D mesh in `StationFrame` coordinates (solid, glass, pit rim); null where only the flat plan is shown.
-     */
-    val mesh: LevelFloorMesh?,
+    /** A cell each of [field], where its ground has none, and how far the next wall is: 4 bytes for a texture. */
+    val masks: ByteArray,
+    /** The floors its stairs lead down to, by their places in the scene, from the lowest on. */
+    val under: List<Int>,
+    /** The cut round it; null: it is on or over the street, or nothing of the levels is drawn. */
+    val rim: LevelMesh?,
+    val signs: List<LevelSign>,
+    /** The middles of squares, [LevelLayer.COVER_M] long, that lie in the outline. */
+    val cover: List<XY>,
+    /** The outer lines of what one looks into. */
+    val outline: List<List<XY>>,
+    /** GeoJSON of the floor as a plan. */
+    val plan: String,
 ) {
-    /** Localized label for the picker row and TalkBack state description. */
-    fun displayName(language: String, translate: (String, String) -> String): String =
-        LevelWords.floorName(displayId, platformRefs, modelName, language, translate)
+    val underground: Boolean
+        get() = id < 0.0
 }
 
-/**
- * Complete offline level scene for one multi-level station, built from bundled `stations3d/<key>.js` + `.solid.js`
- * (zero server calls).
- */
+/** A station whose levels can be looked at, ready to be drawn. Made once, on the phone, from its files. */
 internal class LevelScene(
     val key: String,
     val name: String,
-    val primaryUic: String,
-    val uics: Set<String>,
-    val frame: StationFrame,
     val model: Station3D.Model,
-    val solid: StationSolid,
-    /** Offered floors sorted ascending by model floor id (lowest first; UI reverses to uppermost first). */
+    val frame: StationFrame,
+    /** The lowest first. */
     val floors: List<LevelFloor>,
+    /** All floors' triangles; null: this phone shows the flat plan. */
+    val mesh: LevelMesh?,
     val rails: LevelRails,
-    /** Union local-metre bounds of all offered floors `[minX, minY, maxX, maxY]`. */
-    val bounds: DoubleArray,
+    /** Where which platform is, and what else stops there, as the rules want it back. */
+    private val standing: String,
 ) {
-    private val floorById: Map<Double, LevelFloor> = floors.associateBy { LevelNumbers.normZero(it.id) }
-    private val signsByKey = HashMap<Pair<Double, String>, List<LevelSign>>()
-    private val planByFloor = HashMap<Double, String>()
+    val uics: Set<String> = model.uics.filter { it.isNotBlank() }.toSet()
 
-    fun floor(id: Double): LevelFloor? = floorById[LevelNumbers.normZero(id)]
+    fun floor(id: Double): LevelFloor? = floors.firstOrNull { it.id == id }
 
-    /**
-     * The floors of places on a way whose floors are known by the numbers of the signs. Null: not sure which. A place
-     * on the stairs, or on a floor that is not offered, counts to the one beside it.
-     */
-    fun floorIds(places: List<Pair<XY, Double>>): List<Double?> =
-        model.rules.floors(places).map { level ->
-            level?.let { floors.map { f -> f.id }.minBy { f -> abs(f - it) }.takeIf { f -> abs(f - it) <= 0.6 } }
-        }
-
-    /** Shortest distance in metres from geographic ([lat], [lon]) to the union floor box (0 when inside). */
+    /** Metres from the box round its floors (0: over it). */
     fun distanceM(lat: Double, lon: Double): Double {
-        val local = model.toLocal(lat, lon)
-        val dx = max(0.0, max(bounds[0] - local.x, local.x - bounds[2]))
-        val dy = max(0.0, max(bounds[1] - local.y, local.y - bounds[3]))
+        val p = model.toLocal(lat, lon)
+        val f = floors.first().field
+        val dx = max(0.0, max(f.x0 - p.x, p.x - f.x0 - f.widthM))
+        val dy = max(0.0, max(f.y0 - p.y, p.y - f.y0 - f.heightM))
         return hypot(dx, dy)
     }
 
-    /** True if geographic ([lat], [lon]) lies inside the station's floor box padded by [padM] metres. */
-    fun containsApprox(lat: Double, lon: Double, padM: Double = 12.0): Boolean = distanceM(lat, lon) <= padM
+    /** Whether a place is in the station: on or beside one of its levels. */
+    fun holds(p: XY): Boolean = floors.any { it.field.contains(p.x, p.y) }
 
-    /** Signs for [floorId] in [language], cached per (floor, language). */
-    @Synchronized
-    fun signs(floorId: Double, language: String): List<LevelSign> {
-        val norm = LevelNumbers.normZero(floorId)
-        val cacheKey = norm to language
-        return signsByKey.getOrPut(cacheKey) { LevelSignBuilder.build(norm, model, solid, language) }
+    fun holds(at: Coord): Boolean = at.usable() && holds(model.toLocal(at.lat, at.lon))
+
+    /** The level a ride is boarded at; null: a train's that nobody knows. [walk]: the level the walk to it ends on. */
+    fun boarding(mode: Mode, platform: String, at: Coord, walk: Double?): Double? {
+        val question =
+            JSONObject()
+                .put("standing", standing)
+                .put("mode", wordOf(mode))
+                .put("platform", platform)
+                .put("at", model.toLocal(at.lat, at.lon).pair())
+                .put("walk", walk)
+        return (LevelRules.ask("board", question) as? Number)?.toDouble()
     }
 
-    /** 2D GeoJSON floor plan for [floorId], cached per floor. */
-    @Synchronized
-    fun planGeoJson(floorId: Double): String {
-        val norm = LevelNumbers.normZero(floorId)
-        val floor = floorById[norm] ?: return LevelPlanBuilder.EMPTY_COLLECTION
-        return planByFloor.getOrPut(norm) { LevelPlanBuilder.planGeoJson(floor, model, solid) }
+    /**
+     * A walk's part in the station, for the rules; null: it has none there. [levels]: at each place of [line], by the
+     * numbers on the signs.
+     */
+    fun walk(line: List<XY>, levels: List<Double?>): JSONObject? {
+        val part =
+            JSONObject().put("line", line.coordinates()).put("levels", JSONArray(levels.map { it ?: JSONObject.NULL }))
+        val question =
+            JSONObject()
+                .put("key", key)
+                .put("station", model.rules.id)
+                .put("scale", METRES)
+                .put("parts", JSONArray().put(part))
+                .put("inside", JSONArray(line.map(::holds)))
+        return LevelRules.ask("walk", question) as? JSONObject
     }
-
-    /** Finds the offered floor hosting train/tram/bus [platformRef], or null if ambiguous/absent. */
-    fun floorForPlatform(platformRef: String, isTrain: Boolean = true): Double? {
-        val ref = StationIdentity.key(platformRef)
-        if (ref.isEmpty()) return null
-        val stopMatches =
-            model.stops
-                .asSequence()
-                .filter { StationIdentity.key(it.ref) == ref && (!isTrain || it.isTrain) }
-                .map { LevelNumbers.normZero(it.level) }
-                .filter { it in floorById }
-                .distinct()
-                .toList()
-        if (stopMatches.size == 1) return stopMatches[0]
-        if (isTrain) {
-            val floorMatches = floors.filter { f -> f.platformRefs.any { StationIdentity.key(it) == ref } }
-            if (floorMatches.size == 1) return floorMatches[0].id
-        }
-        return null
-    }
-
-    /** Total approximate mesh RAM footprint in bytes. */
-    val meshBytes: Long
-        get() = floors.sumOf { (it.mesh?.byteSize ?: 0L) + it.field.mask.size + it.field.beside.size }
 
     companion object {
+        /** All is in the model's own metres: what draws it knows how long they are on the map. */
+        private val METRES = JSONArray(listOf(1, 1))
+
+        /** The modes as the stations' models have them. */
+        private fun wordOf(mode: Mode): String? =
+            when (mode) {
+                Mode.MODE_RAIL,
+                Mode.MODE_METRO,
+                Mode.MODE_RACK,
+                Mode.MODE_FUNICULAR -> "train"
+                Mode.MODE_TRAM -> "tram"
+                Mode.MODE_BUS -> "bus"
+                Mode.MODE_BOAT -> "boat"
+                Mode.MODE_CABLEWAY -> "cable"
+                else -> null
+            }
+
         /**
-         * Builds a [LevelScene] from [model] and [solid], or returns `null` if the station has fewer than 2 offered
-         * floors (single-level stations show no level picker). Without [meshes] for phones that show the flat plan
-         * only. [check] is asked between the floors: it throws when nobody waits for the scene any more.
+         * Null: a station without levels to choose from. [meshes]: not for phones that show the flat plan only. [check]
+         * is asked between the floors: it throws when nobody waits for the scene any more.
          */
         fun build(
             model: Station3D.Model,
@@ -152,135 +155,111 @@ internal class LevelScene(
             meshes: Boolean = true,
             check: () -> Unit = {},
         ): LevelScene? {
-            if (!model.origin.x.isFinite() || !model.origin.y.isFinite()) return null
-            if (model.origin.x !in 4.0..13.0 || model.origin.y !in 44.0..49.0) return null
+            val question =
+                JSONObject()
+                    .put("station", model.drawn())
+                    .put("scale", METRES)
+                    .put("cell", if (lowMemory) 2 else 1)
+                    .put("flat", true)
+            val answer = LevelRules.request("scene", question)
+            val head = answer.result as? JSONObject ?: return null
+            // (one after the other, as they are packed)
+            val data = answer.bytes
+            fun skip(bytes: Int) = data.position(data.position() + bytes)
+            val vertices = head.getInt("vertices")
+            val indices = head.getInt("indices")
+            val mesh =
+                if (meshes) LevelMesh.read(data, vertices, indices) else null.also { skip(vertices + 4 * indices) }
+            val ringed = data.floats(4 * head.getInt("ringed"))
+            skip(4 * (2 * LAND_PLACES * head.getInt("ringed") + 3 * (head.getInt("tracks") + head.getInt("doors"))))
+            val masks = ByteArray(head.getInt("masks")).also(data::get)
 
-            val zByLevel = LinkedHashMap<Double, Double>()
-            for (lv in solid.levels) {
-                val id = LevelNumbers.normZero(lv.id)
-                if (lv.z.isFinite()) zByLevel[id] = lv.z
-            }
-            for (lv in model.levels) {
-                val id = LevelNumbers.normZero(lv.id)
-                if (lv.z.isFinite()) zByLevel.putIfAbsent(id, lv.z)
-            }
-            for (slab in solid.slabs) {
-                if (slab.z.isFinite()) zByLevel.putIfAbsent(LevelNumbers.normZero(slab.level), slab.z)
-            }
+            val grid = head.getJSONObject("grid")
+            val cell = grid.getDouble("cell")
+            val nx = grid.getInt("width")
+            val ny = grid.getInt("height")
+            val low = grid.getJSONArray("low").xy()
+            fun mask(n: Int) = masks.copyOfRange(n * nx * ny, (n + 1) * nx * ny)
 
-            val offeredIds = solid.offered.map(LevelNumbers::normZero)
-            if (offeredIds.isEmpty()) return null
-
-            val frame = StationFrame(model.origin.x, model.origin.y)
-            val levelById = model.levels.associateBy { LevelNumbers.normZero(it.id) }
-
-            val floors = ArrayList<LevelFloor>(offeredIds.size)
-            var minX = Double.POSITIVE_INFINITY
-            var minY = Double.POSITIVE_INFINITY
-            var maxX = Double.NEGATIVE_INFINITY
-            var maxY = Double.NEGATIVE_INFINITY
-
-            val walls by lazy { stationWalls(model) }
-            for (id in offeredIds) {
-                check()
-                val z = zByLevel[id] ?: model.z(id)
-                val displayId = levelById[id]?.number ?: id
-                val tag = LevelNumbers.tag(displayId)
-                val levelSlabs = solid.slabs.filter { abs(it.level - id) < 0.05 }
-                val levelRooms = solid.rooms.filter { abs(it.level - id) < 0.05 }
-                val levelWalls = solid.walls.filter { abs(it.level - id) < 0.05 }
-                val levelAvWalls = solid.av?.walls?.filter { abs(it.level - id) < 0.05 }.orEmpty()
-                val levelPlatforms =
-                    model.areas.filter { abs(it.level - id) < 0.05 && it.kind == Station3D.AreaKind.PLATFORM }
-                val levelTracks = LevelFloorMesh.collectTracks(id, model, solid)
-
-                val field =
-                    LevelField.build(
-                        levelId = id,
-                        z = z,
-                        slabs = levelSlabs,
-                        rooms = levelRooms,
-                        walls = levelWalls,
-                        avWalls = levelAvWalls,
-                        tracks = levelTracks,
-                        platforms = levelPlatforms,
-                        lowMemory = lowMemory,
-                    )
-                if (field.minX < minX) minX = field.minX
-                if (field.minY < minY) minY = field.minY
-                if (field.maxX > maxX) maxX = field.maxX
-                if (field.maxY > maxY) maxY = field.maxY
-
-                check()
-                val mesh =
-                    if (!meshes) null
-                    else
-                        LevelFloorMesh.build(
-                            levelId = id,
-                            z = z,
-                            frame = frame,
-                            model = model,
-                            solidData = solid,
-                            openWalls = walls.minByOrNull { abs(it.key - id) }?.value.orEmpty(),
-                            field = field,
-                            offeredFloorIds = offeredIds,
-                        )
-
-                // Train platform refs belonging to this floor (from stops + platform areas).
-                val refs = LinkedHashSet<String>()
-                for (stop in model.stops) {
-                    if (stop.isTrain && stop.ref.isNotEmpty() && abs(stop.level - id) < 0.05) {
-                        refs.add(stop.ref.trim())
-                    }
-                }
-                for (area in levelPlatforms) {
-                    for (r in area.refs) if (r.isNotBlank()) refs.add(r.trim())
-                }
-
-                floors.add(
+            val signs = head.getJSONArray("signs").objects().groupBy({ it.getInt("floor") }, ::signOf)
+            var ring = 0
+            val floors =
+                head.getJSONArray("floors").objects().mapIndexed { n, f ->
+                    check()
+                    val id = f.getDouble("id")
+                    val top = f.getDouble("top")
+                    val sizes = f.getJSONArray("rings").let { r -> IntArray(r.length(), r::getInt) }
+                    val rings = LevelRings(sizes, ringed.copyOfRange(4 * ring, 4 * (ring + sizes.sum())))
+                    ring += sizes.sum()
+                    val field = LevelField(low.x - cell / 2, low.y - cell / 2, cell, nx, ny, mask(f.getInt("field")))
+                    val plan = f.getJSONObject("plan")
+                    val name = f.getJSONObject("name")
                     LevelFloor(
                         id = id,
-                        displayId = displayId,
-                        tag = tag,
-                        z = z,
-                        underground = z < -0.5 || id < -0.05,
-                        modelName = levelById[id]?.name.orEmpty(),
-                        platformRefs = refs.toList(),
+                        z = f.getDouble("z"),
+                        tag = f.getString("tag"),
+                        name = LevelName(name.getString("kind"), name.getString("text")),
+                        soil = f.getDouble("soil"),
+                        top = top,
+                        solid = f.getJSONArray("solid").range(),
+                        glass = f.getJSONArray("glass").range(),
                         field = field,
-                        mesh = mesh,
-                    ),
-                )
-            }
-
-            if (!minX.isFinite()) return null
-            val bounds = doubleArrayOf(minX, minY, maxX, maxY)
-            val rails = LevelRails.build(model, solid, offeredIds, zByLevel, bounds)
-            val uics = model.uics.filter { it.isNotBlank() }.toSet()
-
+                        masks =
+                            if (!meshes) ByteArray(0)
+                            else together(field.bytes, mask(f.getInt("room")), mask(f.getInt("near"))),
+                        under = f.getJSONArray("under").let { u -> List(u.length(), u::getInt) },
+                        rim = if (meshes && id < 0) levelRim(id, top, rings) else null,
+                        signs = signs[n].orEmpty(),
+                        cover = f.getJSONArray("cover").lists().map { it.xy() },
+                        outline =
+                            plan.getJSONArray("ground").lists().map { all ->
+                                all.getJSONArray(0).lists().map { it.xy() }
+                            },
+                        plan = LevelPlanBuilder.planGeoJson(plan, id < 0, model),
+                    )
+                }
+            check()
+            val bounds = doubleArrayOf(low.x, low.y, low.x + nx * cell, low.y + ny * cell)
             return LevelScene(
                 key = model.key,
                 name = model.name.ifBlank { solid.name },
-                primaryUic = model.uics.firstOrNull().orEmpty(),
-                uics = uics,
-                frame = frame,
                 model = model,
-                solid = solid,
+                frame = StationFrame(model.origin.x, model.origin.y),
                 floors = floors,
-                rails = rails,
-                bounds = bounds,
+                mesh = mesh,
+                rails = LevelRails.build(model, solid, floors, bounds),
+                standing = head.getString("standing"),
             )
+        }
+
+        private fun signOf(s: JSONObject) =
+            LevelSign(
+                kind = s.getString("kind"),
+                text = s.getString("text"),
+                xy = s.getJSONArray("xy").xy(),
+                stop = s.optString("stop").ifEmpty { null },
+                fromZoom = s.getDouble("from"),
+                toZoom = if (s.has("to")) s.getDouble("to") else null,
+            )
+
+        private fun JSONArray.range() = getInt(0).let { it until it + getInt(1) }
+
+        /** Three pictures as one of four bytes a cell. */
+        private fun together(a: ByteArray, b: ByteArray, c: ByteArray): ByteArray {
+            val out = ByteArray(4 * a.size)
+            for (i in a.indices) {
+                out[4 * i] = a[i]
+                out[4 * i + 1] = b[i]
+                out[4 * i + 2] = c[i]
+            }
+            return out
         }
     }
 }
 
 /**
- * Offline directory & bounded LRU cache of multi-level station scenes, matching iOS `LevelPlaces.swift` +
- * `LevelsMapLayer.swift` hysteresis:
- * - Prefetch from zoom >= [PREFETCH_ZOOM] (15.5)
- * - Show picker when zoom >= [ENTER_ZOOM] (16.0) and camera center is within [ENTER_DIST_M] (30 m) of the station's
- *   floor bounds
- * - Leave when zoom < [LEAVE_ZOOM] (15.7) or camera center is > [LEAVE_DIST_M] (120 m) from the station's floor bounds
- * - Keeps at most 2 loaded [LevelScene]s (1 on low-RAM phones) and clears immediately on memory pressure.
+ * Which stations have levels to look at, and the scenes of the last ones: at most 2 (1 on phones with little memory),
+ * none when memory is short.
  */
 internal class LevelPlaces(private val lowMemory: Boolean = false) {
     internal data class Site(
@@ -397,37 +376,24 @@ internal class LevelPlaces(private val lowMemory: Boolean = false) {
         }
     }
 
-    /**
-     * Hysteresis decision matching iOS `LevelsMapLayer`: returns whether [current] stays active or should switch to
-     * [candidate] at camera ([center], [zoom]).
-     */
-    fun pickActive(
-        current: LevelScene?,
-        candidate: LevelScene?,
-        center: Coord,
-        zoom: Double,
-    ): LevelScene? {
-        if (current != null) {
-            val stayZoom = zoom >= LEAVE_ZOOM
-            val dist = current.distanceM(center.lat, center.lon)
-            if (stayZoom && dist <= LEAVE_DIST_M) {
-                // Switch if another multi-level station is closer and clearly entered.
-                if (
-                    candidate != null &&
-                        candidate.key != current.key &&
-                        zoom >= ENTER_ZOOM &&
-                        candidate.distanceM(center.lat, center.lon) <= ENTER_DIST_M &&
-                        candidate.distanceM(center.lat, center.lon) + 15.0 < dist
-                ) {
-                    return candidate
-                }
-                return current
-            }
-        }
-        if (candidate != null && zoom >= ENTER_ZOOM && candidate.distanceM(center.lat, center.lon) <= ENTER_DIST_M) {
-            return candidate
-        }
-        return null
+    /** What the shared rules say of the station the map is at. */
+    class Near(
+        /** The one the map is over is to be made ready. */
+        val asks: Boolean,
+        /** The one whose levels can be chosen goes on to be there. */
+        val stays: Boolean,
+        /** The other one takes its place. */
+        val comes: Boolean,
+    )
+
+    fun near(standing: LevelScene?, other: LevelScene?, center: Coord, zoom: Double): Near {
+        val question =
+            JSONObject()
+                .put("zoom", zoom)
+                .put("standing", standing?.distanceM(center.lat, center.lon))
+                .put("other", other?.takeIf { it.key != standing?.key }?.distanceM(center.lat, center.lon))
+        val answer = LevelRules.ask("near", question) as? JSONObject ?: return Near(false, false, false)
+        return Near(answer.getBoolean("asks"), answer.getBoolean("stays"), answer.getBoolean("comes"))
     }
 
     fun trim(keepKey: String? = null) {
@@ -443,11 +409,6 @@ internal class LevelPlaces(private val lowMemory: Boolean = false) {
     }
 
     companion object {
-        const val PREFETCH_ZOOM = 15.5
-        const val ENTER_ZOOM = 16.0
-        const val LEAVE_ZOOM = 15.7
-        const val ENTER_DIST_M = 30.0
-        const val LEAVE_DIST_M = 120.0
         private const val RETRY_MS = 30_000L
         private const val CANDIDATE_RADIUS_M = 450.0
     }

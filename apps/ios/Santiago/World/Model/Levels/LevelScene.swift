@@ -32,7 +32,9 @@ nonisolated struct LevelScene: Sendable {
     /// The numbers (UIC) of the stops whose platforms these are.
     let stops: Set<String>
 
-    private struct Question: Encodable { var station: UInt64, scale: [Double], cell: Double, flat = true, surveyed = true }
+    private struct Question: Encodable { var station: UInt64, scale: [Double], cell: Double, flat = true,
+                                             surveyed = true
+    }
     private struct Head: Decodable {
         struct Grid: Decodable { let low: [Double], cell: Double, width: Int, height: Int }
         struct Floor: Decodable {

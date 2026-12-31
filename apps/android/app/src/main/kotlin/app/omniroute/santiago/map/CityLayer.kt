@@ -261,7 +261,7 @@ internal class CityLayer(context: Context) {
         if (released) return
         levels.active = active
         stations.hideKey = active?.scene?.key
-        val nextCut = active?.let { it.scene.frame to it.floor.field.outlineRings }
+        val nextCut = active?.let { it.scene.frame to it.floor.outline }
         if (levelCut?.first !== nextCut?.first || levelCut?.second !== nextCut?.second) {
             levelCut = nextCut
             cutIsPit = active?.floor?.underground == true

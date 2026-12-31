@@ -197,7 +197,24 @@ A host opens a station with its two files (`ways.load`) and names it by the numb
 
 A vertex has 14 floats: position, normal, sRGB colour with alpha, the levels it belongs to, its material and its height on the wall. Without `compact` four more follow: two texture coordinates, the height at which a floor cut takes it and whether it is solid. `compact` puts both views in one upload for a renderer that stretches heights in its shader, as Android's does. Web and iOS ask for one view at a time.
 
-A new platform uploads the groups, supplies a palette and materials, interpolates between two poses and shows the labels. It needs no station geometry, smoothing, timing or visibility rules. The level map on each phone still draws its own track beds and platform edges.
+A new platform uploads the groups, supplies a palette and materials, interpolates between two poses and shows the labels. It needs no station geometry, smoothing, timing or visibility rules.
+
+## The level map
+
+The [levels of a station on the map](../engine/rust/crates/rules/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
+
+| Command | Answer |
+| --- | --- |
+| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, the tracks, and the places whose height a host looks up |
+| `sea` | How high the station's level 0 is, from the heights found at those places |
+| `near` | Whether to load the station under the map, keep the open one or change over |
+| `board` | The level of a platform or a stop |
+| `walk`, `level` | A walk's part in the station by its levels, and the level so far along it |
+| `go`, `choose` | The level to show, for what the traveller does now or has tapped, and the one they are on |
+
+A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards. `scale` turns the model's metres into those of the host's map. Android leaves them as they are and stretches them in its shader.
+
+A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors. Which vehicles are seen on an open level is decided in Rust for Android (`railway`), and still in Swift and TypeScript on the iPhone and the website, which also cut and fade single coaches.
 
 ## Remaining boundaries and release checks
 
