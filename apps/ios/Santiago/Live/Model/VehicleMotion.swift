@@ -217,7 +217,11 @@ nonisolated struct VehicleHop: Sendable {
     }
 }
 
-nonisolated extension OwnWire.Forecast {
+nonisolated extension OwnWire.Forecast: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        (a.category, a.basis, a.observedSeq, a.observedKind, a.dep, a.onward)
+            == (b.category, b.basis, b.observedSeq, b.observedKind, b.dep, b.onward)
+    }
     /// None for what is no train.
     init?(_ v: Kante_V1_Vehicle) {
         guard v.line.mode == .rail else { return nil }
