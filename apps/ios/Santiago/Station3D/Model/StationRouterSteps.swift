@@ -70,6 +70,8 @@ nonisolated extension StationRouter {
 
     struct Marker: Decodable {
         let next: Int?, changes: Bool, levelChange: Bool
+        /// The floors as the signs number them.
+        let number: Double, toNumber: Double
     }
 
     private struct CueStep: Encodable {
@@ -77,12 +79,13 @@ nonisolated extension StationRouter {
     }
 
     private struct CueRequest: Encodable {
-        let floors: [Double], steps: [CueStep]
+        struct Floor: Encodable { let id: Double, number: Double }
+        let floors: [Floor], steps: [CueStep]
     }
 
     static func markers(_ steps: [Step], in levels: [Station3D.Level]) -> [Marker]? {
         let request = CueRequest(
-            floors: levels.map(\.id),
+            floors: levels.map { .init(id: $0.id, number: $0.number) },
             steps: steps.map {
                 CueStep(kind: $0.kind.rawValue, level: $0.level, toLevel: $0.toLevel)
             }

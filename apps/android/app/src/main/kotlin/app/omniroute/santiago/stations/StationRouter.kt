@@ -152,7 +152,7 @@ object StationRouter {
         val toAt: Boolean = false,
         /** Rust has already fitted this walk to the floors and obstacles in the 3D model. */
         val isLaid: Boolean = false,
-        internal val floors: List<Double> = emptyList(),
+        internal val floors: List<Station3D.Level> = emptyList(),
     ) {
         internal val markers by lazy { previewMarkers() }
 
