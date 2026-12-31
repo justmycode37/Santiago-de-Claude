@@ -27,6 +27,7 @@ const own: { status: object | null; times: object | null; plans: unknown[] } = {
 let news = 0,
   now = T0;
 const lengthAsked: unknown[][] = [];
+const felt: object[] = [];
 const track = (kmIn: number, more = {}) => ({ i: 0, kmIn, km: kmIn, d: 2, cost: 0, off: false, ...more });
 const OWN = {
   get status() {
@@ -35,6 +36,7 @@ const OWN = {
   times: () => own.times,
   follow: (p: unknown) => own.plans.push(p),
   look: nothing,
+  felt: (f: object[]) => void felt.push(...f),
 };
 fakeModule('own-vehicle.ts', {
   OWN,
@@ -46,7 +48,13 @@ fakeModule('own-vehicle.ts', {
 let passed = -1;
 let forget: (switched: boolean) => void = nothing,
   forgotten: boolean[] = [];
-fakeModule('geo-core.ts', { onForgotten: (fn: typeof forget) => void (forget = fn) });
+const fixed = { simulated: false };
+fakeModule('geo-core.ts', { takenFix: () => fixed, onForgotten: (fn: typeof forget) => void (forget = fn) });
+/** Who listens to what the phone feels. */
+const feels = new Set<(felt: object[]) => void>();
+fakeModule('../motion.ts', {
+  onMotion: (fn: (felt: object[]) => void) => (feels.add(fn), () => void feels.delete(fn)),
+});
 fakeModule('tracking.ts', {
   tripLive: () => true,
   passedAt: () => passed,
@@ -324,6 +332,29 @@ test('a position that counts no more takes with it what was made of it', () => {
   eq(step.got === mine, true);
   step.got = undefined;
   Object.assign(journey, { steps: [step, { type: 'walk' }] });
+});
+test('what the phone feels is listened to near their stop, and at no other time', () => {
+  const is = (more: object | null) => (
+    (own.status = more && { id, stands: null, gotOff: null, ...more }), second(), feels.size
+  );
+  eq([is(null), is({}), is({ isNearExit: true }), is({ isNearExit: true })], [0, 0, 1, 1]);
+  const one = { t: now / 1000, x: 0, y: 0, z: 9.81 };
+  for (const tell of feels) tell([one]);
+  eq(felt, [one]);
+  eq([is({ isNearExit: false }), is({ isNearExit: true })], [0, 1]);
+  forget(false);
+  eq(feels.size, 0, 'at once, as where they are counts no more');
+  fixed.simulated = true;
+  eq(is({ isNearExit: true }), 0, 'a ride that is only simulated');
+  fixed.simulated = false;
+  eq(is({ isNearExit: true }), 1);
+  journey.conn = null;
+  own.status = { id: null, isNearExit: true };
+  second();
+  eq(feels.size, 0, 'no journey is followed');
+  journey.conn = {};
+  own.status = null;
+  second();
 });
 test('off it: the ride is over for them, until they are in it again', () => {
   own.status = { id: null, stands: null, gotOff: { id, seq: 2, t: now / 1000 - 3, at: [46.95, 7.4662] } };

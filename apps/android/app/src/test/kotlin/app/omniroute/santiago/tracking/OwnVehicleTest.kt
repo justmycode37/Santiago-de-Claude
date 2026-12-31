@@ -2,6 +2,7 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.kante.HOP_PRECISION
+import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.Fleet
@@ -25,9 +26,12 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
+import kotlin.math.sin
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -159,6 +163,26 @@ class OwnVehicleTest {
         assertFalse(fleet.hasOwn)
         assertNull(map.dot)
         assertNull(o.onMap)
+    }
+
+    @Test
+    fun theRulesAreToldHowFarOffTheSpeedMayBe() {
+        val door = Rules.forTests!!
+        val told = mutableListOf<JSONObject>()
+        Rules.forTests = { question ->
+            JSONObject(question).optJSONObject("own")?.optJSONObject("track")?.optJSONObject("fix")?.let(told::add)
+            door(question)
+        }
+        val o = own()
+        o.follow(plan)
+        fun at(speedError: Float?) =
+            o.fix(FixPolicy.sample(east(0.0), device++ * 1000L, 6f, 4f, 90f, speedError, null)!!)
+        at(0.4f)
+        at(null)
+        assertEquals(2, told.size)
+        assertEquals(0.4, told[0].getDouble("speedAccuracy"), 1e-6)
+        assertFalse(told[1].has("speedAccuracy"))
+        assertEquals(4.0, told[1].getDouble("speed"), 0.0)
     }
 
     @Test
@@ -294,6 +318,45 @@ class OwnVehicleTest {
         assertNull(o.key)
         assertEquals(key to 2, o.status.gotOff?.let { it.id to it.seq })
         assertNull(o.show())
+    }
+
+    @Test
+    fun whoWalksAwayOutOfSightOfTheSkyHasGotOffByWhatThePhoneFeels() {
+        fun gotOff(walks: Boolean): String? {
+            val o = own()
+            o.follow(plan)
+            device = 960
+            var metres = 0.0
+            fun drive(seconds: Int, end: Double) =
+                repeat(seconds) {
+                    val v = if (end > metres) min(end - metres, min(10.5, max(1.0, (end - metres) / 6))) else 0.0
+                    metres += v
+                    o.at(east(metres), v)
+                    device++
+                }
+            drive(40, 0.0)
+            drive(110, 900.0)
+            drive(110, 1800.0)
+            assertEquals(key, o.key)
+            assertTrue(o.status.isNearExit)
+            // (from here on no fix comes)
+            val pieces = MotionPieces()
+            var told = 0
+            repeat(30) {
+                for (k in 0 until 50) {
+                    val t = device - 1 + k / 50.0
+                    val up = 9.81 + if (walks) 3 * sin(4 * PI * t) else 0.0
+                    val felt = pieces.sample(t, 0f, (0.6 * up).toFloat(), (0.8 * up).toFloat()) ?: continue
+                    o.motion(felt, null)
+                    told += felt.size
+                }
+                device++
+            }
+            assertTrue("$told of 1500 samples", told > 1470)
+            return o.status.gotOff?.id
+        }
+        assertNull(gotOff(false))
+        assertEquals(key, gotOff(true))
     }
 
     @Test
@@ -477,7 +540,7 @@ class OwnVehicleTest {
         val o = own()
         o.follow(plan)
         go(o, 50) { o.know(listOf(vehicle("a", 1))) }
-        o.step(3, 1.0, device.toDouble())
+        o.motion(listOf(OwnWire.Felt(device.toDouble(), 0.0, 0.0, 9.81)), 1.0)
         o.look()
         assertNull(o.show())
         assertNull(o.times())

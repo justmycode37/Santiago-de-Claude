@@ -2,8 +2,9 @@
 // "Get off now". All of it is worked out in this page, and only while the page runs: a locked phone lets it sleep.
 import { journey, tracking } from './state.ts';
 import { OWN, ownKey, ownMap, ownOn } from './own-vehicle.ts';
-import { onForgotten } from './geo-core.ts';
+import { onForgotten, takenFix } from './geo-core.ts';
 import { lngLat, tripKey } from '../own.ts';
+import { onMotion } from '../motion.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { ll, type Trip } from '../kante-api.ts';
 import { engineNow, nowMs } from '../now.ts';
@@ -106,10 +107,18 @@ function letGo() {
     ll: off.at ? lngLat(off.at) : (st.arrLL ?? ll(st.s.to.quay?.pos)),
   };
 }
+/** Steps are listened for near the stop where they get off, and at no other time: there fixes are rough, or none come. */
+let unlisten: (() => void) | null = null;
+function listen(is: boolean) {
+  if (is === !!unlisten) return;
+  unlisten?.();
+  unlisten = is ? onMotion((felt) => OWN.felt(felt)) : null;
+}
 /** Where they were counts no more (`onForgotten`; the vehicle is forgotten already): the ride goes by the engine's times, and nothing is said of a place. What was said already is not said again by the times alone, unless it was of a simulated ride. */
 function forgotten(switched: boolean) {
   for (const st of journey.steps) if (left && st.got === left) st.got = undefined;
   tracking.gotOff = left = null;
+  listen(false);
   forgetTrack(switched);
   if (tracking.getOff) unsay(tracking.getOff);
   if (switched) notices = null;
@@ -238,6 +247,8 @@ function tick() {
     if (!journey.conn) OWN.follow(null);
     // (another journey than the one they got off in)
     if (offAt() < 0) tracking.gotOff = null;
+    // (somebody who only looks on at a simulated ride walks about somewhere else)
+    listen(!!journey.conn && !!OWN.status?.isNearExit && !takenFix()?.simulated);
     if (!journey.conn && !ownKey()) return void (about && notice());
     tellOnce();
     OWN.look();

@@ -741,7 +741,7 @@ object Follow {
         private var ownPlanFor: List<Any?> = emptyList()
         private var ownJob: Job? = null
         private var ownAskedAt = Long.MIN_VALUE / 2
-        private val steps = OwnSteps(app) { n, up, at -> own.step(n, up, at) }
+        private val steps = OwnSteps(app, own::motion)
 
         fun begin() {
             onWays(model)
