@@ -47,6 +47,7 @@ pub type Layers = Vec<(&'static str, Box<dyn Layer>)>;
 pub fn standard() -> Layers {
     vec![
         ("scenery", Box::<crate::houses::Houses>::default()),
+        ("scenery", Box::<crate::trees::Trees>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),

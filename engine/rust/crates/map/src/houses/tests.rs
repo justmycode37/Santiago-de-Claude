@@ -11,17 +11,32 @@ const HERE: &str = "sb3_0/11/1320/1630.b3dm";
 const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
 
-/// A map over the three houses of the file, on land that is 500 metres above the sea everywhere.
-struct Town {
-    map: Map,
+/// A map on land that is 500 metres above the sea everywhere.
+pub(crate) struct Town {
+    pub map: Map,
+    files: fn(&str) -> Option<Vec<u8>>,
     picture: wgpu::Texture,
     now: f64,
-    asked: BTreeSet<String>,
+    pub asked: BTreeSet<String>,
     land: Vec<u8>,
     _alone: MutexGuard<'static, ()>,
 }
 impl Town {
+    /// Over the three houses of the file.
     fn new() -> Option<Self> {
+        let [lon, lat] = File::read(FILE).unwrap().middle();
+        Self::over(mercator(lon, lat), |a| match a {
+            a if a.ends_with(HERE) => Some(FILE.into()),
+            a if a == root() => Some(br#"{"root":{"children":[{"content":{"uri":"1/sb3_0/tileset.json"}}]}}"#.into()),
+            a if a.ends_with("sb3_0/tileset.json") => {
+                let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
+                Some(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
+            }
+            _ => None,
+        })
+    }
+    /// - `files`: what there is of an address
+    pub fn over(middle: DVec2, files: fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let _alone = alone();
         let gpu = gpu().or_else(|| {
             eprintln!("no graphics chip: nothing was looked at");
@@ -38,38 +53,23 @@ impl Town {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let [lon, lat] = File::read(FILE).unwrap().middle();
-        let camera = Camera {
-            middle: mercator(lon, lat),
-            zoom: 18.,
-            bearing: 0.,
-            pitch: 50.,
-            size: DVec2::new(256., 256.),
-            covered: [0.; 4],
-        };
+        let camera =
+            Camera { middle, zoom: 18., bearing: 0., pitch: 50., size: DVec2::new(256., 256.), covered: [0.; 4] };
         let mut map = Map::new(STYLE, camera, 1., gpu).unwrap();
         map.touch.set_tilt(Some(crate::Tilt { chosen: 50., from: 14. }));
         assert!(map.update("land", "true"));
         let mut land = vec![];
         let pixels = [129, 244, 0].repeat(512 * 512);
         image_webp::WebPEncoder::new(&mut land).encode(&pixels, 512, 512, image_webp::ColorType::Rgb8).unwrap();
-        Some(Self { map, picture, now: 0., asked: BTreeSet::new(), land, _alone })
+        Some(Self { map, files, picture, now: 0., asked: BTreeSet::new(), land, _alone })
     }
     fn file(&self, address: &str) -> Answer {
-        let region = "[0.1124855278350822,0.7996693598163742,0.1688218613180878,0.8342953819889662,186.5,3705]";
-        match address {
-            a if a.contains("mapterhorn") => Answer::File(self.land.clone()),
-            a if a.ends_with(HERE) => Answer::File(FILE.into()),
-            a if a == root() => {
-                Answer::File(br#"{"root":{"children":[{"content":{"uri":"1/sb3_0/tileset.json"}}]}}"#.into())
-            }
-            a if a.ends_with("sb3_0/tileset.json") => {
-                Answer::File(format!(r#"{{"root":{{"boundingVolume":{{"region":{region}}}}}}}"#).into())
-            }
-            _ => Answer::Nothing,
+        if address.contains("mapterhorn") {
+            return Answer::File(self.land.clone());
         }
+        (self.files)(address).map_or(Answer::Nothing, Answer::File)
     }
-    fn frame(&mut self) -> bool {
+    pub fn frame(&mut self) -> bool {
         self.now += 0.1;
         let moves = self.map.step(self.now);
         for ask in self.map.asks() {
@@ -84,7 +84,7 @@ impl Town {
         self.map.draw(&self.picture.create_view(&Default::default()), SIZE) || moves
     }
     /// The picture once nothing moves any more.
-    fn rest(&mut self) -> Vec<u8> {
+    pub fn rest(&mut self) -> Vec<u8> {
         let mut still = 0;
         for _ in 0..200 {
             let known = self.asked.len();
@@ -95,23 +95,23 @@ impl Town {
         }
         panic!("it never rests");
     }
-    fn read(&self) -> Vec<u8> {
+    pub fn read(&self) -> Vec<u8> {
         crate::gpu::tests::read(&self.map.gpu, &self.picture)
     }
     fn state(&mut self) -> serde_json::Value {
         serde_json::from_str(&self.map.hit("scenery.state", DVec2::ZERO).unwrap()).unwrap()
     }
-    fn told(&mut self, what: &str) -> Vec<u8> {
+    pub fn told(&mut self, what: &str) -> Vec<u8> {
         assert!(self.map.update("scenery", what), "{what}");
         self.rest()
     }
 }
 /// Pixels that are unlike.
-fn others(a: &[u8], b: &[u8]) -> usize {
+pub(crate) fn others(a: &[u8], b: &[u8]) -> usize {
     a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count()
 }
 
-const ON: &str = r#"{"houses":true}"#;
+pub(crate) const ON: &str = r#"{"houses":true}"#;
 
 #[test]
 fn houses_stand_on_the_tilted_map_and_go_when_the_host_says_so() {
@@ -124,8 +124,6 @@ fn houses_stand_on_the_tilted_map_and_go_when_the_host_says_so() {
     assert!(state["cells"] == 1 && state["waits"] == 0 && state["triangles"].as_u64() > Some(300), "{state}");
 
     // A house is found under the finger, and none beside it.
-    let blocks: Vec<_> = town.map.layers.iter().filter(|(n, _)| *n == "scenery").collect();
-    assert_eq!(blocks.len(), 1);
     let hits: Vec<serde_json::Value> = (0..256)
         .step_by(8)
         .flat_map(|y| (0..256).step_by(8).map(move |x| DVec2::new(x.into(), y.into())))

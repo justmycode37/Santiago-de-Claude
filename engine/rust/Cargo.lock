@@ -1247,6 +1247,7 @@ dependencies = [
  "kante-house",
  "kante-line",
  "kante-rules",
+ "kante-scenery",
  "kante-tile",
  "kante-tunnel",
  "kurbo",

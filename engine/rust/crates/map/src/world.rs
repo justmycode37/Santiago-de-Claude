@@ -211,6 +211,13 @@ pub struct Many {
     pub count: u32,
 }
 
+impl Solid {
+    /// Corners of all its triangles.
+    pub fn count(&self) -> u32 {
+        self.count
+    }
+}
+
 impl Stage {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, letters: &wgpu::Texture) -> Self {
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {

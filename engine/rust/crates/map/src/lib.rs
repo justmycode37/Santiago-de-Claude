@@ -20,12 +20,14 @@ mod names;
 mod now;
 mod photo;
 mod rule;
+mod scenery;
 mod screen;
 mod shapes;
 mod sprite;
 mod style;
 mod touch;
 pub mod transit;
+mod trees;
 pub mod vehicles;
 #[cfg(target_arch = "wasm32")]
 mod web;

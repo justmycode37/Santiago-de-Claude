@@ -8,6 +8,7 @@ base64 = "0.22"
 kante-coach.workspace = true
 kante-house.workspace = true
 kante-line = { path = "../line" }
+kante-scenery.workspace = true
 kante-tile.workspace = true
 kante-tunnel = { path = "../tunnel" }
 kurbo = "0.13"

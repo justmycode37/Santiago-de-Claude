@@ -59,6 +59,7 @@ pub enum What {
     Houses,
     /// A picture the host lays over the ground.
     Overlay,
+    Trees,
 }
 impl What {
     /// It is for a layer or an overlay, and the same in every style.
@@ -163,6 +164,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Photo => file.and_then(crate::photo::decode),
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
+        What::Trees => crate::trees::read(id, files),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
     };
     let raw = raw.unwrap_or_default();
