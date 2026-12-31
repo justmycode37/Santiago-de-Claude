@@ -355,6 +355,7 @@ class MapEngineView(
     }
 
     private fun tell(what: () -> Unit) {
+        if (closed) return // (who shares the map says goodbye after it)
         draws.post {
             if (map != 0L) {
                 what()

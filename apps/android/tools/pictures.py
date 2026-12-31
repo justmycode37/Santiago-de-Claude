@@ -3,7 +3,7 @@
     python3 apps/android/tools/pictures.py shots "tap Skip demo; wait 20; shot start; type Bern; back"
 
 tap: something with these words (its text or what TalkBack says of it), the first that begins with them; type; back; wait: seconds;
-open: a link (geo:47.3519,7.9079?z=17 brings the map there); home; app: back into the app; touch: x y in shares of the screen;
+open: a link (geo:47.3519,7.9079?z=17 brings the map there); home; app: back into the app; at: latitude and longitude, where the phone is from now on; touch: x y in shares of the screen;
 shot: a picture and what is on the screen in words beside it; dark/light; drag: x0 y0 x1 y1 in shares of the screen.
 A step that finds nothing is said and passed over."""
 
@@ -62,6 +62,11 @@ def main(out, steps):
         elif what == "open":
             # (quoted: the phone's shell reads it once more)
             adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", shlex.quote(rest), APP)
+        elif what == "at":
+            lat, lon = rest.split()
+            for kind in ("COARSE", "FINE"):
+                adb("shell", "pm", "grant", APP, f"android.permission.ACCESS_{kind}_LOCATION")
+            adb("emu", "geo", "fix", lon, lat)
         elif what == "home":
             adb("shell", "input", "keyevent", "3")
         elif what == "app":
