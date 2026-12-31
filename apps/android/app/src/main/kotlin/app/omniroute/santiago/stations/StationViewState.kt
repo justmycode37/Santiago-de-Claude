@@ -5,6 +5,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
+import kante.v1.Coord
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -18,8 +21,19 @@ import kotlinx.coroutines.withContext
 
 /** One end of a walk through a station, as the journey screens know it. */
 sealed interface StationPoint {
-    /** A platform or stop edge ("7", "7A-D", "Kante H"); [uic] the stop's number or the engine's station id. */
-    data class Platform(val ref: String, val uic: String? = null, val sector: String? = null) : StationPoint
+    /**
+     * A platform or stop edge ("7", "7A-D", "Kante H"); [uic] the stop's number or the engine's station id. [spot]:
+     * where the train or bus stands at it, when that is known: the way starts or ends right there.
+     */
+    data class Platform(
+        val ref: String,
+        val uic: String? = null,
+        val sector: String? = null,
+        val spot: Coord? = null,
+    ) : StationPoint {
+        /** Another sector than where the train stands. */
+        fun inSector(name: String) = copy(sector = name, spot = null)
+    }
 
     /** A way in or out, by name ("Bahnhofplatz"). */
     data class Entrance(val name: String) : StationPoint
@@ -762,6 +776,7 @@ internal class StationViewState(
                             if (withUic) p.uic?.let { StationCatalog.uicOf(it) ?: it } else null,
                             p.ref,
                             p.sector,
+                            p.spot?.let { m.toLocal(it.lat, it.lon) },
                         ),
                     )
                 is StationPoint.Entrance -> StationRouter.Endpoint.Entrance(p.name)

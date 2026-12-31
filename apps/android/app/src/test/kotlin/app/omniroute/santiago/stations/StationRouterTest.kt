@@ -106,6 +106,7 @@ class StationRouterTest {
             StationCatalog.indexOf(
                 "window.STATION3D_INDEX = {\"8507000\":\"bern\",\"8503000\":\"zurich\",\"8587349\":\"zurich\",\"8500010\":\"basel\",\"8501008\":\"geneve\",\"8509000\":\"chur\"};",
                 "window.STATION3D_SOLID_INDEX = {\"bern\": {}, \"zurich\": {}, \"basel\": {}, \"geneve\": {}};",
+                "layouts-native" to setOf("8500016"),
             )
         assertEquals("8507000", StationCatalog.uicOf("st:Parentch:1:sloid:7000"))
         assertEquals("8507000", StationCatalog.uicOf("ch:1:sloid:7000:3:7"))
@@ -118,6 +119,23 @@ class StationRouterTest {
         assertEquals("bern", idx.key("bern"))
         assertNull(idx.key("8509000")) // no 3D companion
         assertNull(idx.key("Olten"))
+        // a station without a model can have a layout
+        assertNull(idx.key("8500016"))
+        assertEquals("rail-8500016", idx.layout("st:Parentch:1:sloid:16"))
+        assertEquals("rail-8500016", idx.layout("rail-8500016"))
+        assertEquals("8500016", StationCatalog.uicOf("rail-8500016"))
+        assertNull(idx.layout("8509000"))
+    }
+
+    @Test
+    fun aLayoutIsReadWithItsDrawing() {
+        val pack = java.io.File("../../../data/stations3d/layouts/85000.json").readText()
+        val (model, solid) = StationScript.layout(pack, "8500016").let { it.model to it.solid }
+        assertEquals("rail-8500016", model.key)
+        assertTrue(model.rules.id != null && model.levels.isNotEmpty())
+        assertTrue(solid.slabs.isNotEmpty() || solid.tracks.isNotEmpty())
+        assertTrue(model.graph.nodes.isEmpty())
+        assertTrue(model.layoutNote!!.lines().contains("Heights are schematic"))
     }
 
     // MARK: Platform names
