@@ -28,18 +28,7 @@ import {
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
 import { announce, type Said } from '../src/announce.ts';
-import {
-  check,
-  chosen,
-  fakeModule,
-  fakePkg,
-  finish,
-  group,
-  loadMod,
-  namesKept,
-  nothing,
-  withRules,
-} from './test-util.mts';
+import { check, chosen, fakeModule, finish, group, loadMod, namesKept, nothing, withRules } from './test-util.mts';
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
@@ -154,7 +143,6 @@ export function installSheetMocks(
     addTo = () => ((this._map = {}), this);
     remove = () => this;
   }
-  fakePkg('maplibre-gl', { Marker });
   return { journeyEl, srSay, marker };
 }
 

@@ -558,14 +558,14 @@ impl Route {
 
     /// The stretches of the journey that lie open on the ground, where a host that builds something over it lets them
     /// be seen: longitude, latitude, longitude… of each, and how many points of the screen the widest line takes.
-    pub(super) fn open(&self, rides_only: bool) -> (f64, Vec<Vec<f64>>) {
+    pub(super) fn open(&self) -> (f64, Vec<Vec<f64>>) {
         let mut out: Vec<Vec<f64>> = vec![];
         for line in self.0.iter().filter(|l| !l.leg.waiting) {
             let mut goes_on = false;
             for (pair, style) in line.points.windows(2).zip(&line.style) {
                 let is_open = match style {
                     Style::Ride(deep) => *deep < 0.5,
-                    Style::Walk | Style::Guess => !rides_only,
+                    Style::Walk | Style::Guess => true,
                     Style::Friend | Style::Raised | Style::Covered | Style::Under => false,
                 };
                 if is_open && pair[0] != pair[1] {

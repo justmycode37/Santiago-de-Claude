@@ -67,7 +67,6 @@ struct Side
     [[vk::location(1)]] float3 normal;
     /// How much of it is there, and its tone.
     [[vk::location(2)]] float2 look;
-    [[vk::location(3)]] float far;
 };
 Side side(Bar b, uint look, float3 at, float3 normal)
 {
@@ -77,7 +76,6 @@ Side side(Bar b, uint look, float3 at, float3 normal)
     s.at = at;
     s.normal = normal;
     s.look = float2(b.share, float(look & 15));
-    s.far = p.far;
     return s;
 }
 /// The corners of two triangles, along and across.
@@ -132,12 +130,6 @@ float4 beamFragment(Side s) : SV_Target
     if (isGone(s, false)) discard;
     return colourOf(s);
 }
-[shader("fragment")]
-float4 beamDistance(Side s) : SV_Target
-{
-    if (isGone(s, false)) discard;
-    return distance(s.far);
-}
 /// The same of what comes and goes.
 [shader("fragment")]
 float4 fadingFragment(Side s) : SV_Target
@@ -145,13 +137,6 @@ float4 fadingFragment(Side s) : SV_Target
     if (isGone(s, true)) discard;
     return colourOf(s);
 }
-[shader("fragment")]
-float4 fadingDistance(Side s) : SV_Target
-{
-    if (isGone(s, true)) discard;
-    return distance(s.far);
-}
-
 struct Piece
 {
     [[vk::location(1)]] float3 a : A;

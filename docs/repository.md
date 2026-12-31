@@ -10,7 +10,6 @@ One shared engine, and an app of its own for each platform around it.
 | `engine/` | The journey planner all of them use, called Kante. `rust/`: its program, for the server, the browser, the iPhone and Android. `proto/`: its API, from which every app's code for it is made (`npm run proto`). `client/`: the browser's build. `scripts/`, `tools/`: its data and its checks. [More](../engine/README.md) |
 | `shared/` | What the apps share, written once |
 | `shared/map-glyphs.json` | The line drawings of the signs on the map, by name: the map's engine draws them |
-| `shared/map-overlays.json` | Transparent source for overlay feature queries on the web |
 | `shared/rail-tunnels.txt`, `shared/open-tracks.txt` | Switzerland's rail tunnels, and the tracks in the open right over one: [one crate](../engine/rust/crates/tunnel/src/lib.rs) finds by them where rides and vehicles are in a tunnel, and how deep |
 | `shared/plan-flow.json` | Ordered planner events and which of them are accepted, for the three app adapters |
 | `shared/search-aliases.json` | Shared search synonyms and multilingual forms |

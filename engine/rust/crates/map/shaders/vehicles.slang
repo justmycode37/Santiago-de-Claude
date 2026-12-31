@@ -97,17 +97,7 @@ float4 shown(float3 colour, float3 at, float there, float2 pixel)
     p.position = float4(0);
     p.at = at;
     p.height = 0;
-    p.far = 1;
     return float4(hazed(p, colour).rgb, samplesOf(there, pixel));
-}
-float4 awayOf(float w)
-{
-    Pixel p;
-    p.position = float4(0);
-    p.at = float3(0);
-    p.height = 0;
-    p.far = w;
-    return distance(p);
 }
 
 // ---- A car's own shape ------------------------------------------------------------------------------------------------
@@ -182,13 +172,6 @@ float4 modelFragment(Shaped p) : SV_Target
         c = painted(isPage ? t.rgb : c, isPage ? glassOf(t.a) : 0, normalize(p.normal), p.at, p.open, (p.flags & DARK) != 0);
     return shown(c, p.at, p.share.y, p.position.xy);
 }
-[shader("fragment")]
-float4 modelDistance(Shaped p) : SV_Target
-{
-    if (isOther(p.share.x, p.position.xy) || p.share.y < 0.5) discard;
-    return awayOf(1 / p.position.w);
-}
-
 // ---- A box ------------------------------------------------------------------------------------------------------------
 /// Corners of its outline seen from above (src/vehicles/solid.rs has the same number).
 static const uint ROUND = 12;
@@ -318,13 +301,6 @@ float4 boxFragment(Boxed p) : SV_Target
     }
     return shown(c, p.at, p.colour.a, p.position.xy);
 }
-[shader("fragment")]
-float4 boxDistance(Boxed p) : SV_Target
-{
-    if (isOther(p.share, p.position.xy) || p.colour.a < 0.5) discard;
-    return awayOf(1 / p.position.w);
-}
-
 // ---- The soft shade it has under it: it is what makes it stand on the ground --------------------------------------------
 struct Shade
 {

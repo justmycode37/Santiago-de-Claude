@@ -47,8 +47,6 @@ struct Seen
     [[vk::location(3)]] float shade;
     [[vk::location(4)]] float share;
     [[vk::location(5)]] nointerpolation int tone;
-    /// Points from the eye, along the way it looks.
-    [[vk::location(6)]] float far;
 };
 /// What lies on the ground, as the lines of the map do: these are seen over it.
 bool isGround(int tone) { return tone <= RAIL || tone >= TRACK && tone <= KERB; }
@@ -64,7 +62,6 @@ Seen stationVertex(Corner c)
     o.shade = float((c.at.w >> 8) & 255) / 255.0;
     o.share = c.normal.w;
     float4 p = mul(place.clip, float4(o.at, 1));
-    o.far = p.w;
     // (the safety line lies on a platform that is not quite even)
     o.position = forward(p, o.at, place.own.y + (o.tone == KERB ? 0.15 : 0));
     if (light.roof.w < 1 && isGround(o.tone)) o.position = float4(2, 2, 2, 1);
@@ -152,13 +149,6 @@ float4 photoStationFragment(Seen p) : SV_Target
     if (any(cell < 0) || any(cell >= 1) || isAway(p.position, p.at, p.tone)) discard;
     return hazed(p.at, c);
 }
-[shader("fragment")]
-float4 stationDistance(Seen p) : SV_Target
-{
-    if (isAway(p.position, p.at, p.tone)) discard;
-    return distance(p.far);
-}
-
 /// A roof without walls, or of glass: a thin sheet, a quarter of what is under it is seen.
 [shader("fragment")]
 float4 paneFragment(Seen p) : SV_Target
@@ -199,7 +189,6 @@ struct InWell
     [[vk::location(1)]] float3 normal;
     [[vk::location(2)]] float shade;
     [[vk::location(3)]] nointerpolation int2 which;
-    [[vk::location(4)]] float far;
 };
 /// How high a mouth is over the eye.
 float mouthOver(int which) { return station.mouths[which].height + 0.03 + place.own.z - place.eye.z; }
@@ -213,7 +202,6 @@ InWell wellVertex(Corner c)
     o.shade = float((c.at.w >> 8) & 255) / 255.0;
     o.which = int2(clamp(c.uv.x, 0, 255), toneOf(c));
     float4 p = mul(place.clip, float4(o.at, 1));
-    o.far = p.w;
     float3 way = o.at - place.eye;
     // (the eye is above the mouth, or there is nothing to see)
     float h = mouthOver(o.which.x), t = h < -0.5 && way.z < h ? h / way.z : 1;
@@ -243,13 +231,6 @@ float4 wellFragment(InWell p) : SV_Target
     float deep = max(0.0, mouthOver(p.which.x) - (p.at.z - place.eye.z));
     return hazed(p.at, c * lerp(0.42, 1.0, exp(-deep / 3.2)));
 }
-[shader("fragment")]
-float4 wellDistance(InWell p) : SV_Target
-{
-    if (isBeside(p)) discard;
-    return distance(p.far);
-}
-
 // ---------- What lies over all that is solid ----------
 
 struct Shadow

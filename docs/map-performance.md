@@ -23,7 +23,7 @@ another build, `--cpu 1` is this computer's own speed. Linux only.
 - **Servers**: all answers are recorded once and replayed, the engine's with the time it took. A session that asked for
   something not recorded is repeated, never counted. The app's clock is fixed (through `sessionStorage`: `?clock=` in the
   address would turn off what the app fetches ahead).
-- **Processor**: Chrome's own CPU throttling slows only the page's main thread. MapLibre reads its tiles in a worker, so it
+- **Processor**: Chrome's own CPU throttling slows only the page's main thread. The map's tiles are read in workers, so it
   hides much of the work (the other benchmarks here use it). This one runs the browser on four processors shared
   with busy loops, which slows every thread alike (measured: 3.9 to 4.0 times for `--cpu 4`; tasks under 5 ms, 3 times).
 - **The browser runs already**: before each visit its graphics process has started and drawn once. Started cold, this
@@ -67,10 +67,11 @@ What was changed:
   drawn its line.)
 - **The camera goes to the journey as it is asked for** (`fitEnds()`, `apps/web/src/app/pill.ts`), not to the destination first, and cuts
   instead of flying where more than three zooms lie between: the tiles of the view come while the engine plans, and none of the zooms between.
-- **Terrain only at rest** (`apps/web/src/app/terrain.ts`): a flat map that zooms asks for none.
-- **Up to three tile workers, and tiles not cut** (`apps/web/src/app/map.ts`).
+- **Terrain only at rest, up to three tile workers, tiles not cut**: MapLibre drew the map then. The engine asks for heights only when the map is tilted, and has two workers.
 
 ## Before, 23 December 2026 (commit 5101ac2b4)
+
+MapLibre still drew the map. This and the next section are kept for their causes; the files they name are gone.
 
 Medians in ms at `--cpu 4`. *First tile*: any map in view. *Full*: every tile and label in view.
 

@@ -97,6 +97,9 @@ pub(crate) struct Scene {
     /// What stands over all layers.
     pub top: Vec<Quad>,
     pub taken: Vec<[f64; 4]>,
+    /// What makes way for the names of towns and villages, and where these stand.
+    pub giving: Vec<[f64; 4]>,
+    pub places: Vec<[f64; 4]>,
     /// Those of them that are names of layers.
     pub names: Vec<[f64; 4]>,
     /// Stops that have signs of their own on what is open.
@@ -153,6 +156,15 @@ impl Frame<'_> {
         self.scene.taken.push(rect.map(f64::from));
     }
 
+    /// The same for what makes way for the names of towns and villages (`places`).
+    pub fn give(&mut self, rect: [f32; 4]) {
+        self.scene.giving.push(rect.map(f64::from));
+    }
+    /// Where the names of towns and villages stand: left, top, right, bottom.
+    pub fn places(&self) -> &[[f64; 4]] {
+        &self.scene.places
+    }
+
     /// The same for a name, which the layers after this one keep clear of too (`names`): a station's under a train's badge.
     pub fn reserve_name(&mut self, rect: [f32; 4]) {
         self.reserve(rect);
@@ -197,7 +209,7 @@ impl Frame<'_> {
     }
 
     /// Writes along a line of the world, with the middle at `share` of its length, if it is long and straight enough
-    /// there and nothing else is written or stands there. - Returns: whether it did.
+    /// there and nothing else is written or stands there; it makes way for the names of towns and villages. - Returns: whether it did.
     pub fn along(
         &mut self,
         (line, share): (&[DVec2], f64),
@@ -214,7 +226,8 @@ impl Frame<'_> {
         let r = f64::from(size) * 0.6;
         let rooms: Vec<[f64; 4]> = places.iter().map(|(p, _)| [p.x - r, p.y - r, p.x + r, p.y + r]).collect();
         let meets = |a: &[f64; 4], b: &[f64; 4]| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-        if rooms.iter().any(|a| self.scene.taken.iter().any(|b| meets(a, b))) {
+        let s = &self.scene;
+        if rooms.iter().any(|a| [&s.taken, &s.giving, &s.places].into_iter().flatten().any(|b| meets(a, b))) {
             return false;
         }
         let letters: Vec<_> = places
@@ -227,7 +240,7 @@ impl Frame<'_> {
             .collect();
         let out = if self.below { &mut self.scene.below } else { &mut self.scene.quads };
         crate::names::write_letters(out, &letters, scale, self.ratio, colour, halo, width, 0.);
-        self.scene.taken.extend(rooms);
+        self.scene.giving.extend(rooms);
         true
     }
 

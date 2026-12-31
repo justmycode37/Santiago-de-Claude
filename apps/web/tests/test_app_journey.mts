@@ -919,13 +919,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
       [7.45, 46.95],
       [7.46, 46.95],
     ],
-    walk = path.slice(0, 2),
-    ridden = path.slice(1);
-  const sent: Record<string, unknown[]> = {},
-    zoomed: (() => void)[] = [];
-  const shownWhole: boolean[] = [];
-  let quiet = false,
-    open: LngLat[][] | null = null;
+    walk = path.slice(0, 2);
+  const sent: Record<string, unknown[]> = {};
   const steps = [{ type: 'walk' }, { type: 'ride', path, stops: [] }],
     legs = [
       { step: 0, kind: 'walk', path: walk },
@@ -934,15 +929,6 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
   await withGlobals({ document: { getElementById: () => ({}) } }, () =>
     withMocks(
       [
-        [
-          'map.ts',
-          {
-            map: {
-              hear: (e: string, fn: () => void) => void (e === 'rests' && zoomed.push(fn)),
-            },
-            MAP_BOUNDS: [],
-          },
-        ],
         ['state.ts', { searchState: {}, tracking: {}, journey: { steps, step: 1 } }],
         [
           'journey-steps.ts',
@@ -952,33 +938,19 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
           'transit.ts',
           {
             transit: (key: string, value: unknown) => void (sent[key] ??= []).push(value),
-            openRides: () => open,
-            isQuiet: () => quiet,
           },
         ],
         ['station-walk.ts', { s3Plan: () => null }],
         ['settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }, SRC_URL],
       ],
       async () => {
-        const { setRoute, previewRoute, onTransitView, ROUTE } = await import(
-          new URL('journey-map.ts?t6', APP_URL).href
-        );
-        onTransitView((now: boolean) => shownWhole.push(now));
+        const { setRoute, previewRoute } = await import(new URL('journey-map.ts?t6', APP_URL).href);
         setRoute(steps);
         deepEq([sent.route, sent.words], [[legs], [{ platform: 'Gleis' }]]);
-        // (houses make way for the whole line until the engine says where it is in a tunnel, and then for the open rest)
-        deepEq(ROUTE.paths, [walk, path]);
-        open = [ridden];
-        deepEq(ROUTE.paths, [walk, ridden]);
-        eq(ROUTE.paths, ROUTE.paths);
-        // From further away the engine shows it as a whole, and the app's own houses go: the route is not told again.
-        quiet = true;
-        zoomed.forEach((fn) => fn());
-        deepEq([shownWhole, sent.route.length], [[true], 1]);
         previewRoute(steps);
         deepEq((sent.route.at(-1) as typeof legs)[1].ride, { legs: [], stops: [] });
         setRoute([]);
-        deepEq([ROUTE.paths, sent.route.at(-1)], [[], []]);
+        deepEq(sent.route.at(-1), []);
       },
     ),
   );
@@ -2035,7 +2007,7 @@ function stubsFor(file: string, given: Record<string, Record<string, unknown>>, 
   }
   const own = (href: string) => Object.entries(given).find(([f]) => href.endsWith('/' + f))?.[1];
   return [...names]
-    .filter(([href]) => !/\/(marks|overlay)\.ts$/.test(href)) // (come with map.ts)
+    .filter(([href]) => !/\/marks\.ts$/.test(href)) // (come with map.ts)
     .map(([href, list]) => [
       href,
       href === new URL('map.ts', APP_URL).href ? (own(href) ?? {}) : stub([...list], own(href)),

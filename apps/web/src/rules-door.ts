@@ -37,7 +37,7 @@ export async function openRules(url: string | URL): Promise<Rules> {
 // The same WASM memory as JSON questions. Copy once before the next ask or
 // memory growth can invalidate the result. No numbers are formatted as text.
 let sceneDoor: Door | undefined;
-export class InvalidScene extends Error {}
+class InvalidScene extends Error {}
 /** A question that is no text, as these parts one after the other, and the bytes of its answer. */
 function packed(door: Door, parts: ArrayBufferView[]) {
   const size = parts.reduce((n, a) => n + a.byteLength, 0),
@@ -58,7 +58,7 @@ function heading(name: number[], ...numbers: number[]) {
   numbers.forEach((n, i) => head.setUint32(4 + 4 * i, n, true));
   return head;
 }
-export function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBuffer {
+function sceneBatch(operation: number, parts: ArrayBufferView[]): ArrayBuffer {
   if (!sceneDoor) throw new Error('Scene rules have not loaded');
   const said = packed(sceneDoor, [heading([0, 83, 67, 49], operation), ...parts]);
   if (!said.byteLength) throw new InvalidScene('Invalid scene batch');

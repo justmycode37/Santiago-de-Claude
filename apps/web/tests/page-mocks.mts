@@ -9,7 +9,7 @@ export function standIns(files: string[], real: string[], own: Record<string, Re
     const source = fs.readFileSync(path.join(WEB, file), 'utf8');
     for (const [, list, from] of source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*['"]([.][^'"]+)['"]/gm)) {
       const at = path.posix.join(path.posix.dirname(file), from).replace(/^src\//, '');
-      if (real.includes(at) || /\/(marks|overlay)\.ts$/.test(at)) continue; // (those come with map.ts)
+      if (real.includes(at) || /\/marks\.ts$/.test(at)) continue; // (those come with map.ts)
       const exports = names.get(at) ?? names.set(at, {}).get(at)!;
       for (const name of list.split(',').map((s) => s.trim()))
         if (name && !name.startsWith('type ')) exports[name.split(/\s+as\s+/)[0]] = anyProxy();

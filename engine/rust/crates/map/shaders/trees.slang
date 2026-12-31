@@ -65,7 +65,6 @@ struct Leaf
     [[vk::location(0)]] float3 at;
     [[vk::location(1)]] float3 up;
     [[vk::location(2)]] float3 colour;
-    [[vk::location(3)]] float far;
 };
 Leaf leaf(float3 at, float3 up, float3 colour, bool isThere)
 {
@@ -75,7 +74,6 @@ Leaf leaf(float3 at, float3 up, float3 colour, bool isThere)
     l.at = at;
     l.up = up;
     l.colour = colour;
-    l.far = p.far;
     return l;
 }
 
@@ -127,7 +125,6 @@ Pixel pixel(Leaf l)
     p.position = l.position;
     p.at = l.at;
     p.height = 0;
-    p.far = l.far;
     return p;
 }
 
@@ -141,14 +138,6 @@ float4 treeFragment(Leaf l) : SV_Target
     float sun = dot(up, light.sun.xyz) * 0.5 + 0.5, isDark = light.kind.x * (1 - light.kind.y);
     float much = lerp(0.79, 0.72, isDark) + lerp(0.17, 0.24, isDark) * (up.z * 0.5 + 0.5) + 0.08 * sun * sun;
     return hazed(p, l.colour * much);
-}
-
-[shader("fragment")]
-float4 treeDistance(Leaf l) : SV_Target
-{
-    Pixel p = pixel(l);
-    if (isOut(p)) discard;
-    return distance(p);
 }
 
 struct Shade
@@ -189,7 +178,7 @@ float4 treeShadeFragment(Shade s) : SV_Target
     Pixel p;
     p.position = s.position;
     p.at = s.ground;
-    p.height = p.far = 0;
+    p.height = 0;
     if (isOut(p)) discard;
     float r = saturate(1 - dot(s.at, s.at));
     return float4(0, 0, 0, s.much * r * r);

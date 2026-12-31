@@ -93,15 +93,14 @@ Date.now = () => clock;
 const { DEFAULTS, resolveSettings } = await loadMod('settings-store.ts', SRC_URL),
   prefs: Record<string, unknown> = { ...DEFAULTS };
 const UI = await loadMod('line-ui.ts');
-const marker = { remove: nothing, setLngLat: nothing, _map: null };
 let plan: (q: PlanRequest) => Promise<PlanResponse> = async () => {
   throw new Error('nothing is asked for');
 };
 const layer = { isOpen: () => false, open: nothing, opened: nothing, close: nothing, closed: nothing };
 const { journeyEl } = installSheetMocks(body, el, {
   'map.ts': {
-    map: { getZoom: () => 16, isZooming: () => false, on: nothing },
-    dropPadding: nothing,
+    map: { zoom: 16, moves: false, hear: nothing, once: nothing },
+    dropRoom: nothing,
     CH_BOUNDS: [
       [5.9, 45.8],
       [10.5, 47.9],
@@ -109,8 +108,8 @@ const { journeyEl } = installSheetMocks(body, el, {
     LAST_LOCATION_KEY: { set: nothing },
   },
   'search.ts': {
-    destMarker: { ...marker, getLngLat: () => ({ toArray: () => [0, 0] }) },
-    startMarker: marker,
+    destMarker: { show: nothing, at: [0, 0] },
+    startMarker: { show: nothing, at: null },
     inputs: { from: {} },
     wrap: null,
   },

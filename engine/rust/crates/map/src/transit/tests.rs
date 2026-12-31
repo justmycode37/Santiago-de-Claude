@@ -7,23 +7,33 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
-fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
-    let camera = Camera {
+fn camera() -> Camera {
+    Camera {
         middle: world([7.44, 46.948]),
-        zoom: z,
+        zoom: 16.,
         bearing: 15.,
         pitch: 25.,
         size: DVec2::new(390., 800.),
         covered: [0., 0., 0., 200.],
-    };
-    let (scene, animate) = picture(layer, &camera, now);
+    }
+}
+fn frame(layer: &mut Transit, z: f64, now: f64) -> (usize, bool) {
+    let (scene, animate) = picture(layer, &Camera { zoom: z, ..camera() }, now);
     (scene.below.len() + scene.quads.len() + scene.top.len(), animate)
 }
 fn picture(layer: &mut Transit, camera: &Camera, now: f64) -> (crate::layers::Scene, bool) {
     touched(layer, camera, now, None)
 }
 fn touched(layer: &mut Transit, camera: &Camera, now: f64, finger: Option<DVec2>) -> (crate::layers::Scene, bool) {
-    let mut scene = crate::layers::Scene::default();
+    drawn(crate::layers::Scene::default(), layer, camera, now, finger)
+}
+fn drawn(
+    mut scene: crate::layers::Scene,
+    layer: &mut Transit,
+    camera: &Camera,
+    now: f64,
+    finger: Option<DVec2>,
+) -> (crate::layers::Scene, bool) {
     let animate = layer.draw(&mut Frame {
         camera,
         eye: Eye::new(camera, None),
@@ -656,18 +666,16 @@ fn a_host_is_told_which_lines_lie_open() {
     let ride = json!({"ride":{"legs":[{"line":{"name":"IC5","category":"IC","mode":1}}],"stops":[]},"path":path});
     let walk = json!({"kind":"walk","step":1,"path":[[8.5, 47.3],[8.51, 47.3],[8.52, 47.3]],"covered":[[1,2,true]]});
     update(&mut t, json!({"route":[ride, walk]}));
-    let lines = |t: &Transit, part: &str| {
-        serde_json::from_str::<Value>(&t.tell(part).unwrap()).unwrap()["lines"].as_array().unwrap().clone()
-    };
+    let told: Value = serde_json::from_str(&t.tell("lines").unwrap()).unwrap();
+    let all = told["lines"].as_array().unwrap();
     // The train is in its tunnel, and the walk in an underpass from the middle on.
-    let (all, rides) = (lines(&t, "lines"), lines(&t, "rides"));
-    assert_eq!(all.len(), rides.len() + 1);
     let last: Vec<f64> = serde_json::from_value(all.last().unwrap().clone()).unwrap();
     assert!(last.len() == 4 && (last[0] - 8.5).abs() < 1e-9 && (last[2] - 8.51).abs() < 1e-9);
     let km = |l: &Value| {
         let l: Vec<f64> = serde_json::from_value(l.clone()).unwrap();
         *route::distances(&l.chunks(2).map(|p| [p[0], p[1]]).collect::<Vec<_>>(), 0.).last().unwrap()
     };
+    let rides = &all[..all.len() - 1];
     assert!(rides.iter().map(km).sum::<f64>() < route::distances(&path, 0.).last().unwrap() * 0.7);
     assert!(t.tell("nothing").is_none());
 }
@@ -681,7 +689,7 @@ fn a_journey_seen_as_a_whole_is_quiet() {
         update(&mut t, json!({ "route": route }));
         update(&mut t, json!({ "progress": progress }));
         frame(&mut t, z, 0.);
-        t.tell("quiet").unwrap() == "true"
+        t.is_quiet()
     };
     let both = json!([ride, walk]);
     assert!(quiet(both.clone(), json!({}), 16.4));
@@ -838,6 +846,14 @@ fn signs_of_the_host_come_with_the_zoom_and_give_way() {
     );
     frame(&mut t, 13.6, 2.);
     assert!(t.hits.iter().all(|h| h.label.is_none()));
+    // A village's name stays where it is.
+    let camera = Camera { zoom: 16., ..camera() };
+    let (free, _) = picture(&mut t, &camera, 3.);
+    assert!(free.taken.is_empty() && !free.giving.is_empty() && !t.hits.is_empty());
+    let mut village = crate::layers::Scene::default();
+    village.places = vec![[0., 0., 390., 800.]];
+    let (named, _) = drawn(village, &mut t, &camera, 4., None);
+    assert!(named.giving.is_empty() && t.hits.is_empty());
     // What the traveller asked for is there before it.
     update(&mut t, json!({"search":[{"id":"x","at":[7.44,46.948],"selected":true}]}));
     frame(&mut t, 16., 9.);

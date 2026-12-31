@@ -90,7 +90,7 @@ function visit({ state, granted, script, answer }: Visit) {
     removeEventListener: nothing,
     matchMedia: () => ({ matches: false, addEventListener: nothing }),
     requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
-    // (4 s until MapLibre came, half a second for the browser's answer)
+    // (4 s until the map came, half a second for the browser's answer)
     setTimeout: (fn: () => void, ms = 0) => setTimeout(fn, ms / 20),
     clearTimeout,
     URL,

@@ -126,7 +126,7 @@ fn kind() -> Kind<'static> {
     Kind {
         name: "landmarks",
         shader: wgpu::include_wgsl!("landmarks.wgsl"),
-        entries: ["landmarkVertex", "landmarkFragment", "landmarkDistance"],
+        entries: ["landmarkVertex", "landmarkFragment"],
         corner: wgpu::VertexBufferLayout {
             array_stride: size_of::<Corner>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,

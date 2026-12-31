@@ -158,13 +158,14 @@ const ownRails = new OwnRails({
 if (worker)
   Object.assign(worker, {
     onmessage: ({ data: m }: MessageEvent<LinesAnswer>) => {
-      if (m.type === 'roadTile' || m.type === 'laidRoads') {
-        roads.answer(m);
-      } else for (const rails of [railLay, ownRails]) rails.answer(m);
+      if (m.type === 'roadTile' || m.type === 'laidRoads') roads.answer(m);
+      else for (const rails of [railLay, ownRails]) rails.answer(m);
     },
     onerror: () => {
       worker = null;
-      [() => railLay.reset(), () => ownRails.reset(), () => roads.restart()].forEach((fn) => fn());
+      railLay.reset();
+      ownRails.reset();
+      roads.restart();
     },
   });
 const boundsBox = (): KanteBbox => map.bounds;

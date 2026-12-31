@@ -346,7 +346,7 @@ impl Layer for Houses {
             self.program = Some(world.stage.program(Kind {
                 name: "houses",
                 shader: wgpu::include_wgsl!("houses.wgsl"),
-                entries: ["houseVertex", "houseFragment", "houseDistance"],
+                entries: ["houseVertex", "houseFragment"],
                 corner: wgpu::VertexBufferLayout {
                     array_stride: 8,
                     step_mode: wgpu::VertexStepMode::Vertex,

@@ -382,14 +382,22 @@ await testAsync(
   'a tile that does not exist is remembered, a failure is not, and two who ask at once load once',
   async () => {
     const [none, broken, both] = [1, 2, 3].map((x) => `${TILES}/14/${x}/1.pbf`);
+    const [empty, shut] = [
+      'https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/sb3_0/11/1/1.b3dm',
+      `${TILES}/14/4/1.pbf`,
+    ];
     status = 404;
     eq(await get(none), 404);
+    status = 403;
+    eq([await get(empty), await get(shut)], [403, 403]);
     status = 503;
     eq(await get(broken), 503);
     status = 200;
     await settled();
     asked = [];
     eq(await get(none), 404, 'the tile beside it need not wait');
+    eq(await get(empty), 403, 'there are no buildings');
+    ok(String(await get(shut)).startsWith('tile'), 'any other one may be there later');
     ok(String(await get(broken)).startsWith('tile'), 'asked for again');
     const answers = await Promise.all([get(both), get(both), get(both)]);
     eq([new Set(answers).size, asked.filter((a) => a === both).length], [1, 1]);

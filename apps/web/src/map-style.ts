@@ -27,7 +27,7 @@ export const revealPhotos = (map: MapEngine, draw: () => void, signal: AbortSign
     cover.setAttribute('aria-hidden', 'true');
     Object.assign(cover, { width, height });
     map.copy(cover.getContext('2d')!);
-    map.top?.after(cover);
+    map.ground?.after(cover);
     let fade: Animation | undefined;
     const end = (error?: Error) => {
       clearTimeout(timer);

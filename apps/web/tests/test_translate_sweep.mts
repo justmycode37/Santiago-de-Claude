@@ -14,7 +14,6 @@ import {
   SRC_URL,
   check,
   fakeModule,
-  fakePkg,
   finish,
   flat,
   group,
@@ -481,7 +480,7 @@ if (isEntry(import.meta.url)) {
     }
   }
   for (const [href, names] of wanted) {
-    if (/\/(marks|overlay)\.ts$/.test(href)) continue; // (come with map.ts)
+    if (/\/marks\.ts$/.test(href)) continue; // (come with map.ts)
     const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
     fakeModule(
       href,
@@ -491,13 +490,6 @@ if (isEntry(import.meta.url)) {
       SRC_URL,
     );
   }
-  class Marker {
-    setLngLat = () => this;
-    addTo = () => this;
-    remove = () => this;
-    getElement = () => new FEl('div');
-  }
-  fakePkg('maplibre-gl', { LngLatBounds: any, Marker, Popup: any });
   const VF: {
     showLine(g: object, box: object): void;
     closeLine(): void;

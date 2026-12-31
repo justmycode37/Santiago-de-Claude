@@ -89,7 +89,7 @@ What the first page needs comes first; the rest waits until it is seen or the pa
 | Explore | `apps/web/src/explore/`, `data/explore/` (photos and lists), `apps/web/styles/explore.css` |
 | Search and keys | `apps/web/src/shell/strip.ts`, `apps/web/src/shell/keys.ts`, `apps/web/src/shell/search*.ts` |
 | Connections and journeys | `apps/web/src/shell/trip.ts`, `apps/web/styles/trip.css`, `apps/web/src/app/sheet*.ts`, `apps/web/src/app/pill.ts` |
-| The map's look | `apps/web/src/app/map13*.ts`, `apps/web/styles/map13.css`, `terrain.ts`, `buildings.ts`, `overlays.ts`, `xray.ts`, `apps/web/src/shell/map-buttons.ts` |
+| The map's look | `apps/web/src/app/map13*.ts`, `apps/web/styles/map13.css`, `scenery.ts`, `overlays.ts`, `apps/web/src/shell/map-buttons.ts` |
 | Vehicles, landmarks | the map's engine ([map-engine.md](map-engine.md)) |
 | Shared: ask first | `index.html`, `apps/web/styles/shell.css`, `apps/web/src/main.ts`, `apps/web/src/shell/frame.ts`, `pages.ts`, `menu.ts`, `icons.ts` |
 
@@ -112,22 +112,20 @@ The app's own sheet, engine and steps (`apps/web/src/app/sheet*.ts`) with anothe
   until a finger moves it and again half a minute later. The half sheet is the lowest (`trip-heights.ts`).
 - **The foot** (`trip-foot.ts`): one filled button with what to do next, the rest as round ones and under •••.
 - **On the map** (drawn by the engine, see The map): rides without a dark outline, walks as grey dots, below the
-  ground too (`xray.ts`); lines without a colour of their own are petrol (`lineColor`).
+  ground too; lines without a colour of their own are petrol (`lineColor`).
 - **Sizes** are the iPhone's: 54 px for the time, 40 px for the strip with its middle at 14, a line of 10 px.
 
 ## The map
 
 After the iPhone's map: whitish by day, grey-black by night, in 3D from the start. `map13.ts` starts it; without the switch none of the `map13-*.ts` files changes anything.
 
-- **Ground**: the map's engine draws it with the names ([map-engine.md](map-engine.md)), from the iPhone's own styles. `map13-ground.ts` has its
-  colours for layers that go with them.
+- **Ground**: the map's engine draws it with the names ([map-engine.md](map-engine.md)), from the iPhone's own styles.
 - **Stops, pins, places and the journey's line** are drawn by the map's engine ([map-engine.md](map-engine.md#the-travellers-layer)), the same on every platform.
-- **Signs** (`map13-signs.ts`): places, stops, badges, platforms and pins, in the sizes of the iPhone's `MapDraw.swift`.
 - **The camera** (`map13-camera.ts`): `pitch: 0` in the app's code means "as the map lies", which the engine knows: 45° from zoom 14, flat
-  up to 11.5 (`touch.rs`). `cameraForBounds` and `fitBounds` make room for the tilt and keep to what the sheet or the column leaves free.
-- **Houses** (`buildings.ts`, `CLAY`): their true height, one tone for walls and one for roofs, darker at the foot. What a house
-  hides of a way shines through it at 0.36, whole and even (`FAINTLY`); the old look leaves out pixels instead.
-  Over the satellite map they are plaster with greyish roofs in both themes (`ON_PHOTO`); the iPhone takes each roof's colour from the photo.
+  up to 11.5 (`touch.rs`). `map.fitting` makes room for the tilt and keeps to what the sheet or the column leaves free.
+- **Houses** are the engine's ([map-engine.md](map-engine.md#houses)): their true height, one tone for walls and one for roofs, darker at the foot. What a house
+  hides of a way shines through it at 0.36. Over the satellite map they are plaster with greyish roofs in both themes; the iPhone takes each roof's colour from the photo.
+  `scenery.ts` says whether they are there and how much of them.
 - **Trees and landmarks** are the engine's ([map-engine.md](map-engine.md#trees-landmarks-and-cableways)).
 - **What is dug into the ground**: underpasses, tunnel mouths, retaining walls and quays, drawn by the engine ([map-engine.md](map-engine.md#bridges-and-what-is-dug-into-the-ground)).
 - **Ski and bike add-ons** (`map13-sport.ts`): small white signs from zoom 13.2, no streets, at 0.35 to 0.45 while a journey lies over them.

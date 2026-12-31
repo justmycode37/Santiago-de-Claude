@@ -4,8 +4,6 @@ use crate::build::What;
 use crate::camera::TileId;
 use crate::cut::{metres_round, Cut, Holes};
 use crate::gpu::{picture, room, sampler, texture, uniform, write, DEPTH, SAMPLES, STRIDE};
-#[cfg(any(test, target_arch = "wasm32"))]
-use crate::gpu::{samples, start};
 use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
@@ -274,14 +272,9 @@ pub struct Stage {
     pub(crate) bridged: FxHashSet<TileId>,
     /// Counts what was given to the chip: with the places it tells whether a picture would be another.
     writes: Cell<u64>,
-    /// Of the picture of distances, and what that was drawn from last.
-    depth: Option<([u32; 2], wgpu::TextureView)>,
-    #[cfg(any(test, target_arch = "wasm32"))]
-    told: Option<u64>,
 }
 
-/// How a kind of thing is drawn: its colours, and how far away it is; and each of them where something may be left out.
-/// They are made when they are first needed.
+/// How a kind of thing is drawn, and how where something may be left out. They are made when they are first needed.
 pub struct Program {
     device: wgpu::Device,
     format: wgpu::TextureFormat,
@@ -293,14 +286,14 @@ pub struct Program {
     is_lines: bool,
     /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
     asks: bool,
-    made: [OnceCell<wgpu::RenderPipeline>; 4],
+    made: [OnceCell<wgpu::RenderPipeline>; 2],
 }
 /// The shaders of a kind of thing, and what a corner of it is.
 pub struct Kind<'a> {
     pub name: &'a str,
     pub shader: wgpu::ShaderModuleDescriptor<'a>,
-    /// Of the corners, the colours and the distances.
-    pub entries: [&'a str; 3],
+    /// Of the corners, and of the colours.
+    pub entries: [&'a str; 2],
     pub corner: wgpu::VertexBufferLayout<'a>,
     pub when: When,
     /// It reads an `Image` (group 2: the picture, and how to read it), given with `Pass::image`; or the picture of the ground
@@ -315,15 +308,13 @@ pub enum When {
     Over,
 }
 impl Program {
-    /// - `far`: how far away it is. `asks`: something may be left out there
-    fn pipeline(&self, far: bool, asks: bool) -> &wgpu::RenderPipeline {
-        self.made[usize::from(far) * 2 + usize::from(asks)].get_or_init(|| {
+    /// - `asks`: something may be left out there
+    fn pipeline(&self, asks: bool) -> &wgpu::RenderPipeline {
+        self.made[usize::from(asks)].get_or_init(|| {
             let constants: &[(&str, f64)] = if asks { &[("0", 1.)] } else { &[] };
             let options = || wgpu::PipelineCompilationOptions { constants, ..Default::default() };
             let corner = Some(self.kind.corner.clone());
             let buffers: Vec<_> = [corner].into_iter().chain(self.each.clone().map(Some)).collect();
-            let count = if far { 1 } else { SAMPLES };
-            let blend = (!far).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(self.kind.name),
                 layout: Some(&self.layout),
@@ -347,14 +338,14 @@ impl Program {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: wgpu::MultisampleState { count, ..Default::default() },
+                multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
                 fragment: Some(wgpu::FragmentState {
                     module: &self.shader,
-                    entry_point: Some(self.kind.entries[1 + usize::from(far)]),
+                    entry_point: Some(self.kind.entries[1]),
                     compilation_options: options(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: self.format,
-                        blend,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -461,9 +452,6 @@ impl Stage {
             has_ropes: false,
             bridged: Default::default(),
             writes: Cell::new(0),
-            depth: None,
-            #[cfg(any(test, target_arch = "wasm32"))]
-            told: None,
         }
     }
 
@@ -681,46 +669,13 @@ impl Stage {
         self.writes.get().hash(&mut h);
         h.finish()
     }
-
-    /// Whether the distances of this frame are others than those drawn last, and then whether there are any at all.
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub(crate) fn news(&mut self, size: [u32; 2]) -> Option<bool> {
-        let mut h = FxHasher::default();
-        // (without anything there is one empty picture, whatever the size)
-        if self.of_layers > 0 {
-            (size, self.state()).hash(&mut h);
-        }
-        let now = Some(h.finish());
-        (std::mem::replace(&mut self.told, now) != now).then_some(self.of_layers > 0)
-    }
-    /// Draws how far away what stands on the map is, one sample a pixel. Only a page needs it, for what it still draws of its
-    /// own (docs/map-engine.md, "Two surfaces").
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub(crate) fn distances(&mut self, to: &wgpu::TextureView, size: [u32; 2], draw: impl Fn(&mut Pass)) {
-        if self.depth.as_ref().is_none_or(|d| d.0 != size) {
-            self.depth = Some((size, samples(&self.device, "distances", size, DEPTH, 1)));
-        }
-        let mut commands = self.device.create_command_encoder(&Default::default());
-        {
-            let depth = self.depth.as_ref().map(|d| &d.1);
-            let mut pass = start(&mut commands, to, None, depth, [0., 0., 0., 1.]);
-            draw(&mut self.pass(&mut pass, &[], How::Distance));
-        }
-        self.queue.submit([commands.finish()]);
-    }
-
-    pub(crate) fn trim(&mut self) {
-        self.depth = None;
-    }
 }
 
-/// What of the things is drawn: their colours, the same once more over what lies on the ground, or how far away they are.
+/// How the things are drawn: as they are seen, or once more over what lies on the ground.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How {
     Colour,
     Through,
-    #[cfg(any(test, target_arch = "wasm32"))]
-    Distance,
 }
 
 pub struct Pass<'a, 'p> {
@@ -734,19 +689,15 @@ pub struct Pass<'a, 'p> {
     place: u32,
 }
 impl Pass<'_, '_> {
-    /// It is drawn for the eye, not once more over what lies on the ground or for how far away it is.
+    /// It is drawn for the eye, not once more over what lies on the ground.
     pub fn is_seen(&self) -> bool {
         self.how == How::Colour
     }
     /// What is drawn from here on is of this kind.
     pub fn with(&mut self, program: &Program) {
-        #[cfg(any(test, target_arch = "wasm32"))]
-        let far = self.how == How::Distance;
-        #[cfg(not(any(test, target_arch = "wasm32")))]
-        let far = false;
-        let all = program.pipeline(far, false);
+        let all = program.pipeline(false);
         let may = program.asks && (self.stage.cut.is_some() || !self.stage.holes.is_empty());
-        let some = if may { program.pipeline(far, true) } else { all };
+        let some = if may { program.pipeline(true) } else { all };
         self.with = Some([all.clone(), some.clone()]);
         self.set = None;
     }
