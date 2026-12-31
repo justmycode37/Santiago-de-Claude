@@ -213,32 +213,19 @@ float4 photoFragment(PhotoPixel p) : SV_Target {
 
 // ---------- The land ----------
 // Tilted over land with heights, the ground is first drawn flat into a picture of each of its cells, with the relief
-// between its areas and its lines, and the pictures are laid over the cells' meshes.
+// between its areas and its lines, and the pictures are laid over the cells' meshes (land.slang).
 [[vk::binding(0, 2)]] Texture2D<float4> laid;
 [[vk::binding(1, 2)]] SamplerState slanted;
 
-struct LandPixel {
+struct ShadePixel {
     float4 position : SV_Position;
     [[vk::location(0)]] float2 uv;
 };
 
 [shader("vertex")]
-LandPixel landVertex([[vk::location(0)]] float3 place : PLACE) {
-    LandPixel p;
-    p.position = mul(tile.clip, float4(place, 1));
-    p.uv = place.xy;
-    return p;
-}
-
-[shader("fragment")]
-float4 landFragment(LandPixel p) : SV_Target {
-    return laid.Sample(slanted, p.uv);
-}
-
-[shader("vertex")]
-LandPixel shadeVertex(uint corner : SV_VertexID) {
+ShadePixel shadeVertex(uint corner : SV_VertexID) {
     float2 c = float2(float(corner & 1u), float(corner >> 1u));
-    LandPixel p;
+    ShadePixel p;
     p.position = float4(c.x * 2 - 1, 1 - c.y * 2, 0, 1);
     p.uv = lerp(tile.part.xy, tile.part.zw, c);
     return p;
@@ -250,7 +237,7 @@ static const float LIGHT = 335.0 / 180.0 * PI;
 
 /// The relief as MapLibre shades it, `laid` being the slopes (src/land.rs).
 [shader("fragment")]
-float4 shadeFragment(LandPixel p) : SV_Target {
+float4 shadeFragment(ShadePixel p) : SV_Target {
     float2 rises = (laid.SampleLevel(slanted, p.uv, 0).rg - 0.5) * 8;
     float slope = atan(1.25 * length(rises));
     float aspect = rises.x != 0 ? atan2(rises.y, -rises.x) : PI / 2 * (rises.y > 0 ? 1 : -1);
@@ -262,4 +249,15 @@ float4 shadeFragment(LandPixel p) : SV_Target {
     float faces = abs(turned - floor(turned / 2) * 2 - 1);
     float4 shade = lerp(frame.shadow, frame.light, faces) * sin(leans) * all;
     return steep * (1 - shade.a) + shade;
+}
+
+/// Where the land is left out (src/cut.rs): the picture keeps its colours, which a floor down there may go on in, and covers
+/// nothing.
+[shader("vertex")]
+float4 holeVertex([[vk::location(0)]] float2 place : PLACE) : SV_Position {
+    return float4(place, 0, 1);
+}
+[shader("fragment")]
+float4 holeFragment() : SV_Target {
+    return float4(0);
 }

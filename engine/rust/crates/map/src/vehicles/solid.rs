@@ -308,7 +308,7 @@ impl Bodies {
         // (a little in each frame, so that nothing changes its shape at once)
         let was = if self.reach == 0. { goal } else { self.reach };
         self.reach = if world.calm { goal } else { goal.clamp(was / 1.03, was * 1.03) };
-        let dark = if world.dark { DARK } else { 0 };
+        let dark = if world.dark && world.photos.is_none() { DARK } else { 0 };
         for s in &seen {
             let t = &trains[s.train];
             let c = &t.coaches[s.part];

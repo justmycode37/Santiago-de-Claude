@@ -9,7 +9,7 @@ const ADDRESS: &str = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
 const DEEPEST: u8 = 13;
 pub const SIDE: usize = 512;
 /// Metres round the earth.
-const ROUND: f64 = 40_075_016.686;
+pub(crate) const ROUND: f64 = 40_075_016.686;
 /// Squares of a mesh on each side.
 const GRID: usize = 32;
 /// How far a mesh hangs down at its edges, as a share of its side: it closes the gaps to a coarser neighbour.
@@ -326,15 +326,6 @@ impl<'a> Eye<'a> {
     pub fn cells(&self, deepest: u8) -> Vec<TileId> {
         let span = self.land.and_then(|l| l.span.map(|s| s.map(|h| (h - l.elevation) * self.metre)));
         self.camera.tiles_between(deepest, span.unwrap_or_default())
-    }
-    /// From 0…1 across and down a cell, and metres above the sea, to the clip space.
-    pub fn cell(&self, cell: TileId) -> DMat4 {
-        let (low, side) = cell.square();
-        let world = self.camera.world();
-        let down = self.land.map_or(0., |l| l.elevation) * self.metre;
-        self.clip
-            * DMat4::from_translation(((low - self.camera.middle) * world).extend(-down))
-            * DMat4::from_scale(DVec3::new(side * world, side * world, self.metre))
     }
 }
 

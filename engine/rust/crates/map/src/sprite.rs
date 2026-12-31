@@ -75,7 +75,7 @@ impl Sprite {
 }
 
 /// The pixels of a PNG of any kind, premultiplied, and how wide and high it is.
-fn decode(image: &[u8]) -> Option<(Vec<u8>, [u32; 2])> {
+pub fn decode(image: &[u8]) -> Option<(Vec<u8>, [u32; 2])> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(image));
     decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;

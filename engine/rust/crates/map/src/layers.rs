@@ -55,9 +55,8 @@ pub fn standard() -> Layers {
 }
 
 /// Each independent stream can have its own snapshot, e.g. transit.route and transit.stops.
-pub(crate) fn find<'a>(layers: &'a mut Layers, channel: &str) -> Option<&'a mut Box<dyn Layer>> {
-    let name = channel.split('.').next()?;
-    layers.iter_mut().find(|(key, _)| *key == name).map(|(_, layer)| layer)
+pub(crate) fn is_of(name: &str, channel: &str) -> bool {
+    channel.split('.').next() == Some(name)
 }
 
 #[derive(Default)]
@@ -101,7 +100,6 @@ pub struct Frame<'a> {
     pub dark: bool,
     pub(crate) letters: &'a mut Letters,
     pub(crate) scene: &'a mut Scene,
-    pub(crate) files: &'a mut Vec<String>,
     pub(crate) tiles: &'a crate::map::Tiles,
 }
 

@@ -26,11 +26,13 @@ Pixel houseVertex([[vk::location(0)]] int4 v : PLACE)
 [shader("fragment")]
 float4 houseFragment(Pixel p) : SV_Target
 {
+    if (isOut(p)) discard;
     return hazed(p, clay(p));
 }
 
 [shader("fragment")]
 float4 houseDistance(Pixel p) : SV_Target
 {
+    if (isOut(p)) discard;
     return distance(p);
 }

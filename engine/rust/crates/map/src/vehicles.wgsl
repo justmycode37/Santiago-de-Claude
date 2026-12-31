@@ -25,6 +25,8 @@ struct Place_std140_0
     @align(8) reach_0 : f32,
     @align(4) nearest_0 : f32,
     @align(16) own_0 : vec4<f32>,
+    @align(16) cut_0 : vec4<f32>,
+    @align(16) cell_0 : vec4<f32>,
 };
 
 @binding(1) @group(0) var<uniform> place_0 : Place_std140_0;
@@ -39,6 +41,8 @@ struct Light_std140_0
     @align(16) roof_1 : vec4<f32>,
     @align(16) ground_0 : vec4<f32>,
     @align(16) kind_0 : vec4<f32>,
+    @align(16) open_0 : vec4<f32>,
+    @align(16) tops_0 : vec4<f32>,
 };
 
 @binding(0) @group(0) var<uniform> light_0 : Light_std140_0;
@@ -118,7 +122,7 @@ struct Shaped_0
     @location(0) at_2 : vec3<f32>,
     @location(1) normal_0 : vec3<f32>,
     @location(2) uv_0 : vec2<f32>,
-    @location(3) open_0 : f32,
+    @location(3) open_1 : f32,
     @interpolate(flat) @location(4) plain_0 : vec4<f32>,
     @interpolate(flat) @location(5) share_0 : vec2<f32>,
     @interpolate(flat) @location(6) flags_2 : u32,
@@ -183,7 +187,7 @@ fn modelVertex( _S8 : vertexInput_0) -> Shaped_0
     o_0.uv_0 = vec2<f32>(_S8.paint_0) / vec2<f32>(65535.0f);
     var _S17 : u32 = u32(_S8.at_3.w);
     var what_0 : u32 = (_S17 & (u32(255)));
-    o_0.open_0 = f32((((_S17 >> (u32(8)))) & (u32(255)))) / 255.0f;
+    o_0.open_1 = f32((((_S17 >> (u32(8)))) & (u32(255)))) / 255.0f;
     var _S18 : u32 = _S8.paint_0.x;
     o_0.plain_0 = vec4<f32>(vec3<f32>(f32((_S18 & (u32(255)))), f32((_S18 >> (u32(8)))), f32(((_S8.paint_0.y) & (u32(255))))) / vec3<f32>(255.0f), f32(min(what_0, u32(2))));
     if((what_0 >= u32(2)))
@@ -249,7 +253,7 @@ fn glassOf_0( alpha_0 : f32) -> f32
     return saturate(2.0f - 2.0f * alpha_0);
 }
 
-fn painted_0( c_1 : vec3<f32>,  glass_0 : f32,  n_1 : vec3<f32>,  at_9 : vec3<f32>,  open_1 : f32,  dark_0 : bool) -> vec3<f32>
+fn painted_0( c_1 : vec3<f32>,  glass_0 : f32,  n_1 : vec3<f32>,  at_9 : vec3<f32>,  open_2 : f32,  dark_0 : bool) -> vec3<f32>
 {
     var _S22 : vec3<f32> = mix(vec3<f32>(dot(c_1, vec3<f32>(0.30000001192092896f, 0.5899999737739563f, 0.10999999940395355f))), c_1, vec3<f32>(0.87999999523162842f));
     var pane_0 : vec3<f32>;
@@ -262,7 +266,7 @@ fn painted_0( c_1 : vec3<f32>,  glass_0 : f32,  n_1 : vec3<f32>,  at_9 : vec3<f3
         pane_0 = _S22 * vec3<f32>(0.95999997854232788f) + vec3<f32>(0.029999999329447746f);
     }
     var edge_0 : f32 = 1.0f - saturate(dot(n_1, normalize(place_0.eye_0 - at_9)));
-    var _S23 : vec3<f32> = pane_0 * vec3<f32>((1.0f - light_0.sun_0.w * (1.0f - (0.5f + 0.5f * dot(n_1, light_0.sun_0.xyz))))) * vec3<f32>((0.44999998807907104f + 0.55000001192092896f * open_1));
+    var _S23 : vec3<f32> = pane_0 * vec3<f32>((1.0f - light_0.sun_0.w * (1.0f - (0.5f + 0.5f * dot(n_1, light_0.sun_0.xyz))))) * vec3<f32>((0.44999998807907104f + 0.55000001192092896f * open_2));
     var _S24 : f32;
     if(dark_0)
     {
@@ -294,7 +298,7 @@ struct Pixel_0
 
 fn hazed_0( p_2 : Pixel_0,  colour_2 : vec3<f32>) -> vec4<f32>
 {
-    return vec4<f32>(mix(colour_2, light_0.ground_0.xyz, vec3<f32>((light_0.ground_0.w * smoothstep(0.5f, 1.0f, length(p_2.at_10.xy - place_0.middle_0) / place_0.reach_0)))), 1.0f) * vec4<f32>(light_0.roof_1.w);
+    return vec4<f32>(mix(mix(colour_2, light_0.ground_0.xyz, vec3<f32>((light_0.ground_0.w * smoothstep(0.5f, 1.0f, length(p_2.at_10.xy - place_0.middle_0) / place_0.reach_0)))), light_0.ground_0.xyz, vec3<f32>(light_0.open_0.w)), 1.0f) * vec4<f32>(light_0.roof_1.w);
 }
 
 fn samplesOf_0( there_0 : f32,  at_11 : vec2<f32>) -> f32
@@ -322,7 +326,7 @@ struct pixelInput_0
     @location(0) at_13 : vec3<f32>,
     @location(1) normal_2 : vec3<f32>,
     @location(2) uv_1 : vec2<f32>,
-    @location(3) open_2 : f32,
+    @location(3) open_3 : f32,
     @interpolate(flat) @location(4) plain_1 : vec4<f32>,
     @interpolate(flat) @location(5) share_2 : vec2<f32>,
     @interpolate(flat) @location(6) flags_4 : u32,
@@ -360,7 +364,7 @@ fn modelFragment( _S25 : pixelInput_0, @builtin(position) position_3 : vec4<f32>
         {
             _S28 = 0.0f;
         }
-        c_3 = painted_0(c_3, _S28, normalize(_S25.normal_2), _S25.at_13, _S25.open_2, (((_S25.flags_4) & (u32(256)))) != u32(0));
+        c_3 = painted_0(c_3, _S28, normalize(_S25.normal_2), _S25.at_13, _S25.open_3, (((_S25.flags_4) & (u32(256)))) != u32(0));
     }
     else
     {
@@ -396,7 +400,7 @@ struct pixelInput_1
     @location(0) at_14 : vec3<f32>,
     @location(1) normal_3 : vec3<f32>,
     @location(2) uv_2 : vec2<f32>,
-    @location(3) open_3 : f32,
+    @location(3) open_4 : f32,
     @interpolate(flat) @location(4) plain_2 : vec4<f32>,
     @interpolate(flat) @location(5) share_3 : vec2<f32>,
     @interpolate(flat) @location(6) flags_5 : u32,

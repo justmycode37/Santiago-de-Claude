@@ -5,7 +5,7 @@ use crate::Camera;
 use std::collections::BTreeSet;
 use std::sync::MutexGuard;
 
-const SIZE: [u32; 2] = [256, 256];
+pub(crate) const SIZE: [u32; 2] = [256, 256];
 const FILE: &[u8] = include_bytes!("../../../../../../shared/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm");
 const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/");
 const HERE: &str = "sb3_0/11/1320/1630.b3dm";

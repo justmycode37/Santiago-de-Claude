@@ -232,6 +232,8 @@ impl Layer for Vehicles {
     }
     fn stand(&mut self, world: &mut World<'_>) -> bool {
         let eye = world.eye;
+        // (over pictures from the air it is day)
+        let dark = world.dark && world.photos.is_none();
         let moves = self.settle(&eye, world.now);
         let trains: Vec<_> = (self.laid.iter().filter(|l| !l.coaches.is_empty()))
             .map(|l| {
@@ -241,7 +243,7 @@ impl Layer for Vehicles {
                     there: &l.there,
                     bar: l.bar.as_ref(),
                     looks: &row.make.looks,
-                    colour: row.colors[if world.dark { 3 } else { 0 }],
+                    colour: row.colors[if dark { 3 } else { 0 }],
                 }
             })
             .collect();

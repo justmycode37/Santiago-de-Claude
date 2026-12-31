@@ -58,21 +58,24 @@ pub enum What {
     Land,
     Houses,
     Vehicle,
+    /// A picture the host lays over the ground.
+    Overlay,
 }
 impl What {
-    /// It is for a layer, and the same in every style.
+    /// It is for a layer or an overlay, and the same in every style.
     pub fn is_of_layers(self) -> bool {
         !matches!(self, Self::Ground | Self::Photo | Self::Land)
     }
 }
 impl Built {
+    /// It is the same in every style.
     pub fn is_of_layers(&self) -> bool {
         self.raw.as_ref().is_some_and(|(what, _)| what.is_of_layers())
     }
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Vehicle][usize::from(n.min(4))]
+        [Self::Ground, Self::Photo, Self::Land, Self::Houses, Self::Vehicle, Self::Overlay][usize::from(n.min(5))]
     }
 }
 
@@ -162,6 +165,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
         What::Houses => file.and_then(crate::houses::read),
         What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
+        What::Overlay => file.and_then(crate::photo::decode_overlay),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }
