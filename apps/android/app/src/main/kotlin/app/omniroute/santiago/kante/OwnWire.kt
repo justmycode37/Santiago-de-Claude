@@ -176,6 +176,22 @@ internal object OwnWire {
             survey = data.get("survey").takeUnless { it === JSONObject.NULL }?.let { Survey.read(it as JSONObject) }
         ) }
     }
+    data class Lay(
+        val berths: Long? = null,
+        val id: Long,
+        val linked: Boolean = false,
+        val platforms: Long? = null,
+        val rides: List<Trip>,
+        val session: Long
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("berths", berths?.let { it })
+            .put("id", id)
+            .put("linked", linked)
+            .put("platforms", platforms?.let { it })
+            .put("rides", JSONArray(rides.map { it.write() }))
+            .put("session", session)
+    }
     data class Leg(
         val cancelled: Boolean,
         val end: Double? = null,
@@ -489,6 +505,14 @@ internal object OwnWire {
             .put("tracker", tracker)
             .put("up", up?.let { it })
     }
+    data class Trip(
+        val hop: Hop,
+        val id: String
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("hop", hop.write())
+            .put("id", id)
+    }
     data class Patch(
         val aimedArr: Long? = null,
         val aimedDep: Long? = null,
@@ -677,8 +701,10 @@ internal object OwnWire {
     }
     fun correct(input: Correct): Correction? = Rules.ask(RuleName.OWN, JSONObject().put("correct", input.write()))?.let { Correction.read(it as JSONObject) }
     fun geometry(input: Geometry): Sample? = Rules.ask(RuleName.OWN, JSONObject().put("geometry", input.write()))?.let { Sample.read(it as JSONObject) }
+    fun lay(input: Lay): List<Hop>? = Rules.ask(RuleName.OWN, JSONObject().put("lay", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Hop.read(a.get(i) as JSONObject) } } }
     fun nearby(input: Nearby): List<Int>? = Rules.ask(RuleName.OWN, JSONObject().put("nearby", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }
     fun prepare(input: Prepare): Prepared? = Rules.ask(RuleName.OWN, JSONObject().put("prepare", input.write()))?.let { Prepared.read(it as JSONObject) }
+    fun ridden(input: Hop): JSONObject? = Rules.ask(RuleName.OWN, JSONObject().put("ridden", input.write())) as JSONObject?
     fun select(input: Select): Int? = Rules.ask(RuleName.OWN, JSONObject().put("select", input.write()))?.let { (it as Number).toInt() }
     fun track(input: Track): Reply? = Rules.ask(RuleName.OWN, JSONObject().put("track", input.write()))?.let { Reply.read(it as JSONObject) }
 }
