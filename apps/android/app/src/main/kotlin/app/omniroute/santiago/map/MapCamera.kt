@@ -14,6 +14,10 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 
+/** As near and as far as the engine lets the camera go (its `LEAST_ZOOM` and `MOST_ZOOM`). */
+internal const val MIN_CAMERA_ZOOM = 6.0
+internal const val MAX_CAMERA_ZOOM = 20.0
+
 internal fun Coord.latLng() = LatLng(lat, lon)
 
 internal fun LatLng.coord() = coord(latitude, longitude)

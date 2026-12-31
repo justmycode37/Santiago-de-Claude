@@ -281,7 +281,7 @@ internal class MapSurface(
             hills.ready(
                 now.zoom,
                 { p ->
-                    val at = now.spot(p)
+                    val at = now.spot(coord(p.lat, p.lon))
                     at != null && at.x >= 0 && at.x < width && at.y >= 0 && at.y < height
                 },
             ) {

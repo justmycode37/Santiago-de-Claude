@@ -237,7 +237,7 @@ internal class MapFiles(
         val held =
             policy?.shelves.orEmpty().flatMap { shelf ->
                 File(root, shelf.wire).listFiles().orEmpty().map {
-                    MapFilesWire.Held(shelf, it.name, it.length(), it.lastModified() / 1e3)
+                    MapFilesWire.Held(it.length(), it.name, shelf, it.lastModified() / 1e3)
                 }
             }
         MapFilesWire.trim(held)?.forEach { File(File(root, it.shelf.wire), it.name).delete() }

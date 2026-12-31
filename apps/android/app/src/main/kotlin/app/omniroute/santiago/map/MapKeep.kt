@@ -3,9 +3,9 @@ package app.omniroute.santiago.map
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.SystemClock
+import app.omniroute.santiago.kante.EngineFiles
 import app.omniroute.santiago.kante.MapFilesWire
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
-import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.tracking.RideStep
 import app.omniroute.santiago.tracking.Step
 import app.omniroute.santiago.tracking.TripModel
@@ -106,6 +106,6 @@ internal class MapKeep(
                 }
 
         private fun isDear(app: Context): Boolean =
-            app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null || OwnEngine.savesData(app)
+            app.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null || EngineFiles.savesData(app)
     }
 }
