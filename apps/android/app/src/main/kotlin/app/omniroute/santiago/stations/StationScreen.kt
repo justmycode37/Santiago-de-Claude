@@ -180,6 +180,8 @@ fun StationScreen(
     boarding: BoardingCoaches? = null,
     /** The vehicles of your journey here, the one to board first. */
     rides: List<StationTrain.Ride> = emptyList(),
+    /** The journey's walk through a station that has a layout only. */
+    journeyWalk: StationJourneyWalk? = null,
     /**
      * Confirmed sign readings made shortly before this view ([app.omniroute.santiago.indoor.RecentStationSigns.take]).
      * Only the list handed in when this station opens is used, and only once a fresh, accurate fix puts you at this
@@ -210,6 +212,7 @@ fun StationScreen(
                     day = day,
                 ),
                 firstPersonOffered = firstPerson,
+                journeyWalk = journeyWalk,
             )
         }
     // the indoor position (indoor/): GPS, signs, the journey's start and the motion sensors, all on the device. What it
@@ -314,6 +317,13 @@ fun StationScreen(
     // the journey's step-free setting follows the caller
     LaunchedEffect(stepFree) {
         if (state.prefs.stepFree != stepFree) state.updatePrefs(state.prefs.copy(stepFree = stepFree))
+    }
+
+    LaunchedEffect(journeyWalk) {
+        if (state.journeyWalk != journeyWalk) {
+            state.journeyWalk = journeyWalk
+            state.computeRoute()
+        }
     }
 
     // load the model and its 3D companion

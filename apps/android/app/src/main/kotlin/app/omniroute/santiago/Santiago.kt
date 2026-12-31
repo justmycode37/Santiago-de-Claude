@@ -85,6 +85,7 @@ import app.omniroute.santiago.terrain.TerrainScreen
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.tracking.HillMap
+import app.omniroute.santiago.transfers.layoutWalkFrom
 import app.omniroute.santiago.transfers.stationPoint
 import app.omniroute.santiago.ui.*
 import kante.v1.BBox
@@ -953,6 +954,11 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         }
     }
     val board = remember(panel, sign) { app.omniroute.santiago.board.cachedSignDepartures(panel.id) }
+    val context = LocalContext.current
+    val journeyWalk by
+        produceState(panel.journeyWalk, panel) {
+            if (value == null) value = layoutWalkFrom(context, model.client, fix?.point, panel.toQuay, prefs.options())
+        }
     StationScreen(
         panel.id,
         panel.from,
@@ -978,6 +984,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         onSignConsumed = { sign = null },
         boarding = panel.boarding,
         rides = rememberFormedRides(panel.rides, model.client, panel.localOnly || model.localSelection),
+        journeyWalk = journeyWalk,
         recentSigns = recent,
         departures = board,
         hereAgeMs = fix?.ageMillis,

@@ -112,7 +112,9 @@ nonisolated enum StationRouter {
     nonisolated(unsafe) private static var prepCache = RecentValues<Prepared>(limit: 4)
 
     static func prepare(_ model: Station3D.Model) -> Prepared {
-        let id = "\(model.key)|\(model.built)|\(model.graph.nodes.count)|\(model.graph.edges.count)|\(model.solid == nil ? "" : "floor")|\(model.rules?.id ?? 0)"
+        // (one that did not come from the loader has no number: its stops tell it from another of the same size)
+        let which = model.rules.map { "\($0.id)" } ?? model.stops.map(\.id).joined(separator: ",")
+        let id = "\(model.key)|\(model.built)|\(model.graph.nodes.count)|\(model.graph.edges.count)|\(model.solid == nil ? "" : "floor")|\(which)"
         if let P = prepLock.withLock({ prepCache[id] }) { return P }
         let P = build(model)
         prepLock.withLock { prepCache[id] = P }

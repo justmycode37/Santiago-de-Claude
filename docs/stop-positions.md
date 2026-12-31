@@ -73,6 +73,10 @@ and marks every point that is not fully official with a 6th field `src`:
 - Floor levels (275 platforms) and all official positions are unchanged. Exceptions: one level that OSM changed since
   the last build, and a few stops that differ because today's ATLAS export is newer.
 
+- Zürich Hardbrücke: OpenStreetMap has its four tracks on levels 1 and 2. They are on the ground, so the build leaves
+  their level out (`ON_THE_GROUND`). The planner's published files keep the mapped levels, and `mapped_level` corrects
+  the answers. Correcting the files as well would lower the levels twice in older apps.
+
 ### How a direction is estimated
 Nearest road (bus) or road / tram track (tram stop) within 25 m of the point. On a one-way road it is the
 one-way direction; otherwise it is the direction that has the point on its right (traffic keeps right). No answer when

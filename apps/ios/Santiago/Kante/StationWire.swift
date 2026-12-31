@@ -15,6 +15,11 @@ nonisolated enum StationWire {
         var alight: Berth
         var board: Berth
     }
+    struct Direction: Codable, Sendable {
+        var connector: String? = nil
+        var coords: [[Double]]
+        var text: String
+    }
     struct Evidence: Codable, Sendable {
         var edge: Bool = false
         var key: String? = nil
@@ -27,6 +32,16 @@ nonisolated enum StationWire {
         var unspecified: Bool = false
     }
     enum Format: String, Codable, Sendable { case payload, model, solid, layout }
+    struct Journey: Codable, Sendable {
+        var arrive: String? = nil
+        var bbox: [Double]
+        var boarding: Bool
+        var fallbackLevel: Double
+        var follow: String? = nil
+        var heights: [[Double]]
+        var rounded: Bool = false
+        var walks: [Part]
+    }
     struct Link: Codable, Sendable {
         var before: Bool
         var edge: Position
@@ -34,6 +49,14 @@ nonisolated enum StationWire {
         var place: Bool
         var platform: Bool
         var ride: Position? = nil
+    }
+    struct Part: Codable, Sendable {
+        var approx: Bool = false
+        var approxFrom: Int? = nil
+        var approxTo: Int? = nil
+        var coords: [[Double]]
+        var dirs: [Direction] = []
+        var levels: [Double?] = []
     }
     struct Position: Codable, Sendable {
         var lat: Double
@@ -92,6 +115,7 @@ nonisolated enum StationWire {
     static func endpoint(_ input: Evidence) -> Endpoint? { Rules.ask(.station, ["endpoint": input]) }
     static func file<T: Decodable>(_ input: Asset) -> T? { Rules.ask(.station, ["file": input]) }
     static func heading(_ input: Ride) -> Double? { Rules.ask(.station, ["heading": input]) }
+    static func journey<T: Decodable>(_ input: Journey) -> T? { Rules.ask(.station, ["journey": input]) }
     static func link(_ input: Link) -> Street? { Rules.ask(.station, ["link": input]) }
     static func open(_ input: Published) -> Int? { Rules.ask(.station, ["open": input]) }
     static func outside(_ input: Spot) -> Double? { Rules.ask(.station, ["outside": input]) }

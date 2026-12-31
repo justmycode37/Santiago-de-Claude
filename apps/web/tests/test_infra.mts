@@ -397,6 +397,20 @@ test('platform, sector and station identities use the shared rules', () => {
   eq(stationIdOf('8503088'), 'st:Parentch:1:sloid:3000');
   eq(stationIdOf('8500000'), null);
 });
+test('the platform map has the tracks of Zürich Hardbrücke on the ground, as its model and the planner do', () => {
+  const window = {} as { PLATFORM_DATA: PlatformData; STATION3D: Record<string, StationModel> };
+  for (const f of ['data/stops/platforms.js', 'data/stations3d/hardbruecke.js'])
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { window });
+  for (const [uic, floor] of [
+    ['8503020', 0],
+    ['8591060', 1],
+  ] as const) {
+    const modelled = window.STATION3D.hardbruecke.stops.filter((s) => s.uic === uic),
+      mapped = window.PLATFORM_DATA.stops[uic][2];
+    eq(modelled.length > 0 && modelled.every((s) => s.level === floor), true, uic);
+    eq(mapped.length > 0 && mapped.every((e) => (e[4] ?? 0) === floor), true, uic);
+  }
+});
 test('platforms.bin pack/unpack, PlatformIndex parity, determinism & gunzip', () => {
   const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'data/stops/platforms.js'), 'utf8'), sandbox);

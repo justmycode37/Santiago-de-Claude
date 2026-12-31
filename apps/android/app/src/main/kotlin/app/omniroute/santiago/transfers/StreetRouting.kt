@@ -103,6 +103,42 @@ internal suspend fun StreetRequests.connect(
     return StationPath(walk, approach.inside.notice)
 }
 
+/**
+ * The way inside with the engine's walks to the platforms its model does not have. Null: one of them could not be had,
+ * so that the engine's whole walk stands.
+ */
+internal suspend fun StreetRequests.toPlatforms(
+    path: StationPath,
+    original: Walk,
+    before: StopCall?,
+    after: StopCall?,
+    options: PlanOptions,
+): StationPath? {
+    var walk = path.walk
+    val start = before?.arrival ?: original.dep
+    if (start <= 0) return null
+    for (gap in path.gaps) {
+        val call = (if (gap.before) before else after) ?: return null
+        val platform = WalkPoint.getDefaultInstance().ref(call) ?: return null
+        val edge = PlaceRef.newBuilder().setExact(true).setPos(gap.edge).build()
+        val query = WalkRequest.newBuilder().setOptions(options)
+        query.setFrom(if (gap.before) platform else edge).setTo(if (gap.before) edge else platform)
+        val street = get(query.setTime(if (gap.before) start else start + walk.durationS).build()) ?: return null
+        val points = decodePath(street.geometry)
+        if (!street.suitable(options) || street.closedM > 0 || !street.complete(points)) return null
+        val cut = if (gap.before) points.lastIndex else 0
+        val outer = if (gap.before) street.from else street.to
+        if (!points[cut].withinMetres(gap.edge, 2.0) || !outer.matches(platform, points[points.lastIndex - cut], call))
+            return null
+        // An underground path below the platform is not a valid join.
+        val inside = walk.getLevels(if (gap.before) 0 else walk.levelsCount - 1)
+        if (abs(street.getLevels(cut).level - inside.level) >= .01f) return null
+        walk =
+            StreetSection(street, points, gap.before, cut, street.stepsList, entrance = false).join(walk) ?: return null
+    }
+    return StationPath(walk, path.notice)
+}
+
 private fun WalkPoint.ref(call: StopCall?): PlaceRef? {
     if (call == null) return if (hasPos()) PlaceRef.newBuilder().setPos(pos).build() else null
     val id = call.quay.id.ifBlank { call.quay.sloid }

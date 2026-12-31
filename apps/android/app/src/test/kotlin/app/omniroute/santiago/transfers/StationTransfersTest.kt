@@ -146,6 +146,97 @@ class StationTransfersTest {
         assertTrue(stop.spot != null && stop.inSector("B").spot == null)
     }
 
+    /** Platform 3 is not in this model, and lies 15 m from the last way that is. */
+    @Test
+    fun aPlatformMissingFromTheModelIsReachedByStreet() = runBlocking {
+        val without = model.copy(stops = model.stops.filter { it.ref != "3" }).open()
+        fun at(x: Double) =
+            without.toLatLng(app.omniroute.santiago.stations.XY(x, -14.0)).let { coord(it.first, it.second) }
+        fun platform(x: Double, precision: QuayPrecision = QuayPrecision.QUAY_PRECISION_EDGE) =
+            quay("3").toBuilder().setPos(at(x)).setPrecision(precision).setLevel(0f).build()
+        val asked = mutableListOf<WalkRequest>()
+        fun street(q: WalkRequest, level: Float): Walk {
+            asked += q
+            val (from, to) = listOf(q.from, q.to).map { if (it.hasQuay()) platform(-55.0).end().build() else it.end() }
+            return Walk.newBuilder()
+                .setFrom(from)
+                .setTo(to)
+                .setGeometry(encodePath(listOf(from.pos, to.pos)))
+                .addAllLevels(List(2) { Floor.newBuilder().setLevel(level).build() })
+                .setNetwork(Range.newBuilder().setTo(1))
+                .setDistanceM(15)
+                .setDurationS(12)
+                .setStepFree(true)
+                .addSteps(
+                    WalkStep.newBuilder()
+                        .setKind(WalkStepKind.WALK_STEP_KIND_DEPART)
+                        .setText("Follow the platform")
+                        .setTo(1)
+                        .setDistM(15)
+                        .setDurS(12),
+                )
+                .addSteps(WalkStep.newBuilder().setKind(WalkStepKind.WALK_STEP_KIND_ARRIVE).setFrom(1).setTo(1))
+                .build()
+        }
+        suspend fun walk(j: Journey, live: Boolean = false, level: Float = 0f) =
+            StationTransfers(keys, StreetRequests(live) { street(it, level) }) { without }
+                .refine(j, plain)
+                .getLegs(1)
+                .walk
+
+        val far = change(a = platform(-55.0))
+        val from = walk(far)
+        val line = decodePath(from.geometry)
+        assertEquals(listOf(at(-55.0), at(-40.0)), line.take(2))
+        assertEquals(point(10), line.last())
+        assertEquals("Follow the platform", from.getSteps(0).text)
+        assertEquals(1, from.stepsList.count { it.kind == WalkStepKind.WALK_STEP_KIND_ARRIVE })
+        assertEquals(from.levelsCount, line.size)
+        val query = asked.single()
+        assertEquals("$rail-3" to at(-40.0), query.from.quay to query.to.pos)
+        assertTrue(query.to.exact)
+
+        val to = walk(change(a = quay("1"), b = platform(-55.0)))
+        assertEquals(listOf(at(-40.0), at(-55.0)), decodePath(to.geometry).takeLast(2))
+        assertEquals(line.lastIndex, to.stepsList.last().to)
+        assertEquals(from.durationS.toDouble(), to.durationS.toDouble(), 3.0)
+
+        // Right beside a way nothing has to be asked.
+        asked.clear()
+        val near = walk(change(a = platform(-41.0)))
+        assertTrue(asked.isEmpty() && near.durationS < from.durationS && near.durationS > 12)
+
+        // The engine's walk stands where the way there is not proven.
+        val old = far.getLegs(1).walk
+        assertEquals("another floor", old, walk(far, level = -1f))
+        assertEquals("not asked for on the way", old, walk(far, live = true))
+        val offline = StationTransfers(keys, StreetRequests(false) { throw IOException() }) { without }
+        assertEquals(old, offline.refine(far, plain).getLegs(1).walk)
+        val vague = change(a = platform(-55.0, QuayPrecision.QUAY_PRECISION_EDGE_AT_STATION))
+        assertEquals("only its name is known", vague.getLegs(1).walk, walk(vague))
+    }
+
+    private fun PlaceRef.end() = WalkPoint.newBuilder().setPos(pos).build()
+
+    /** The survey counts Löwenstrasse's platforms at Zürich HB as floor −5. The signs and the engine say −4. */
+    @Test
+    fun aMeasuredWalkHasTheFloorsOfTheSigns() {
+        val folder = java.io.File("../../../data/stations3d")
+        val zurich =
+            StationScript.model(
+                java.io.File(folder, "zurich.js").readText(),
+                "zurich",
+                java.io.File(folder, "zurich.solid.js").readText(),
+            )
+        fun platform(ref: String) = StationRouter.Endpoint.Stop(StationRouter.StopRef("8503000", ref))
+        val route = zurich.rules.route(platform("31"), platform("7"), StationRouter.Prefs(day = "2026-12-16"))!!
+        assertEquals(-5.0, route.points.first().level, 0.0)
+        val walk = stationWalk(zurich, route)!!
+        assertEquals(-4f to 0f, walk.getLevels(0).level to walk.levelsList.last().level)
+        assertEquals(-4f, walk.stepsList.first { it.level != it.toLevel }.level)
+        assertEquals(-4f, walk.levelsList.minOf { it.level })
+    }
+
     @Test
     fun aStayAtTheStationLeavesLessTimeForTheWalk() = runBlocking {
         val original = change(gap = 300)

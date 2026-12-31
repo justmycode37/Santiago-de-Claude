@@ -21,7 +21,10 @@ internal class FloorBox(val z: Double, points: List<StationPoint>) {
     fun near(x: Double, y: Double) = x in left - 12.0..right + 12.0 && y in bottom - 12.0..top + 12.0
 }
 
-/** An explicit floor table from the model, never a fixed storey height or extrapolated depth. */
+/**
+ * An explicit floor table from the model, never a fixed storey height or extrapolated depth. Its [levels] go by the
+ * numbers on the signs.
+ */
 internal class StationProfile(
     val frame: StationFrame,
     private val uics: Set<String>,

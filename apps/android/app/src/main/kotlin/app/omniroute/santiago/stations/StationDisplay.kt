@@ -44,11 +44,10 @@ internal fun formatLevelTag(level: Double): String {
 }
 
 /** What the signs in the station call a level, a floor or a place near one. The survey has ids of its own. */
-internal fun List<Station3D.Level>.tag(level: Double): String =
-    formatLevelTag(
-        StationIdentity.floorNumbers(map { IdentityWire.Floor(id = it.id, number = it.number) }, listOf(level))
-            .single(),
-    )
+internal fun List<Station3D.Level>.tag(level: Double): String = formatLevelTag(numbers(listOf(level)).single())
+
+internal fun List<Station3D.Level>.numbers(levels: List<Double>): List<Double> =
+    StationIdentity.floorNumbers(map { IdentityWire.Floor(id = it.id, number = it.number) }, levels)
 
 internal fun isBareNumericLevelName(name: String): Boolean = BARE_NUMERIC_LEVEL_RE.matches(name.trim())
 

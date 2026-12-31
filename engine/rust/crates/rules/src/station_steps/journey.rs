@@ -5,37 +5,53 @@ use std::collections::HashMap;
 
 type XY = [f64; 2];
 
+/// The walks to or from one train, as they lie in a layout.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Journey {
+pub struct Journey {
+    #[cfg_attr(feature = "bindings", schemars(with = "Vec<f64>"))]
     bbox: [f64; 4],
+    /// Pairs of a level and its height.
+    #[cfg_attr(feature = "bindings", schemars(with = "Vec<Vec<f64>>"))]
     heights: Vec<(f64, f64)>,
     walks: Vec<Part>,
+    /// The walk leads to a train here, so its last stretch is shown. Else its first is.
     boarding: bool,
+    /// Where the walk has no level.
     fallback_level: f64,
+    /// Whole metres and seconds.
     #[serde(default)]
     rounded: bool,
     follow: Option<String>,
     arrive: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Part {
+    #[cfg_attr(feature = "bindings", schemars(with = "Vec<Vec<f64>>"))]
     coords: Vec<XY>,
     #[serde(default)]
     levels: Vec<Option<f64>>,
     #[serde(default)]
     dirs: Vec<Direction>,
-    approx: Option<bool>,
+    /// Drawn as a straight line, so not a way.
+    #[serde(default)]
+    approx: bool,
+    /// The straight line at its end starts at this point, the one at its start ends at the other.
     approx_from: Option<usize>,
     approx_to: Option<usize>,
 }
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 struct Direction {
+    #[cfg_attr(feature = "bindings", schemars(with = "Vec<Vec<f64>>"))]
     coords: Vec<XY>,
     text: String,
+    /// "stairs", "escalator", "ramp" or "lift".
     connector: Option<String>,
 }
 
@@ -78,7 +94,7 @@ impl Journey {
         for (part_id, part) in self.walks.iter().enumerate() {
             let first = part.approx_to.unwrap_or_default();
             let last = part.approx_from.unwrap_or_else(|| part.coords.len().saturating_sub(1));
-            if part.approx == Some(true) || last <= first || last >= part.coords.len() {
+            if part.approx || last <= first || last >= part.coords.len() {
                 gap = true;
                 continue;
             }
@@ -141,11 +157,16 @@ impl Journey {
         path
     }
 
-    pub(super) fn route(mut self) -> Value {
+    pub(crate) fn route(mut self) -> Value {
         self.heights.sort_by(|a, b| a.0.total_cmp(&b.0));
         self.heights.dedup_by(|a, b| a.0 == b.0);
         let path = self.path();
         let Some(first) = path.first() else { return Value::Null };
+        // What is left between two straight lines, on one level, is no way to show.
+        let flat = path.iter().all(|p| p.end[2] == first.start[2]);
+        if flat && path.iter().map(|p| dist_xy(p.start, p.end)).sum::<f64>() < 0.5 {
+            return Value::Null;
+        }
         let z = |l| kante_ways::level_height(&self.heights, l);
         let amount = |x: f64| if self.rounded { json!(round(x) as i64) } else { json!(x) };
         let mut points = vec![first.start];

@@ -21,7 +21,16 @@ object StationRouter {
 
     /** Where a route starts or ends. */
     sealed interface Endpoint {
-        data class Stop(val ref: StopRef, val fallback: XY? = null, val level: Double? = null) : Endpoint
+        /**
+         * [fallback]: where it is, for a platform the model does not have, on a [level] of the model or the floor with
+         * that [number] on its signs.
+         */
+        data class Stop(
+            val ref: StopRef,
+            val fallback: XY? = null,
+            val level: Double? = null,
+            val number: Double? = null,
+        ) : Endpoint
 
         data class Node(val index: Int) : Endpoint
 

@@ -88,7 +88,14 @@ def osm_levels(path=None):
     return out
 
 
+# All four tracks of Zürich Hardbrücke are on the ground. OpenStreetMap has them on levels 1 and 2. The planner's
+# answers put the same right with `mapped_level` (engine/rust/crates/ways/src/numbers.rs).
+ON_THE_GROUND = {'8503020'}
+
+
 def level_of(edge, uic, levels):
+    if uic in ON_THE_GROUND:
+        return None
     return min(
         (
             (d, p['level'])
