@@ -163,6 +163,7 @@ final class LandPart: WorldPart, WorldGround {
     func bind(_ encoder: any MTLRenderCommandEncoder) {
         if let world { picture.bind(encoder, world) }
     }
+    var isLost: Bool { picture.isLost }
     var pictures: GroundPictures { picture.isWhole ? .all : picture.isReady && !picture.isBare ? .most : .few }
 
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
