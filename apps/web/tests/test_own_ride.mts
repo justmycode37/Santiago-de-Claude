@@ -58,7 +58,8 @@ fakeModule('tracking.ts', {
             {
               i,
               arrives: st.t1,
-              isAhead: !tracking.track?.off && !tracking.track?.missed && tracking.gotOff !== st.s,
+              // (as the shared rules have it: a ride they have got off from is past, also once it is forgotten where that was)
+              isAhead: !tracking.track?.off && !tracking.track?.missed && tracking.gotOff !== st.s && i > passed,
               wasOn: false,
               isThere: !!(own.status as { stands?: unknown } | null)?.stands,
               isFar: !!tracking.track && tracking.track.kmIn < 1,
@@ -306,6 +307,7 @@ test('a position that counts no more takes with it what was made of it', () => {
     eq([tracking.getOff === s, tracking.getOffNo > 0], [true, true]);
     own.status = null;
     [forgotten, news] = [[], 0];
+    passed = switched ? -1 : 0;
     forget(switched);
     eq([tracking.gotOff, step.got, tracking.getOff, tracking.track], [null, undefined, null, null]);
     eq([forgotten, news > 0], [[switched], true], 'its times are looked at again');
@@ -314,6 +316,7 @@ test('a position that counts no more takes with it what was made of it', () => {
     eq(tracking.getOffNo - no, switched ? 1 : 0, 'the times alone do not say it again, but for a simulated ride');
     tracking.getOff = null;
   }
+  passed = -1;
   // (what they did there themselves is not from the vehicle)
   const mine = { at: 1, ll: ZERO };
   step.got = mine;
