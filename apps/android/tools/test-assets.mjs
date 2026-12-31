@@ -49,8 +49,13 @@ for (const pattern of [
   'landmarks/*.slm',
 ])
   assert.ok(fs.globSync(pattern, { cwd: assets }).length, pattern);
-for (const name of ['stations/stations.bin', 'stations/stops.bin', 'map/bridges.bin', 'map/tunnels.bin'])
-  assert.ok(fs.statSync(path.join(assets, name)).size > 0);
+// Every file of the app that the engine names.
+const engine = path.join(import.meta.dirname, '../../../engine/rust/crates/map/src');
+const asked = fs
+  .globSync('**/*.rs', { cwd: engine })
+  .flatMap((f) => [...fs.readFileSync(path.join(engine, f), 'utf8').matchAll(/"app:([\w-]+\/[\w-]+\.\w+)"/g)]);
+assert.ok(asked.length > 6);
+for (const [, name] of asked) assert.ok(fs.statSync(path.join(assets, name)).size > 0, name);
 for (const name of ['rails.bin', 'rail-speeds.bin', 'platform-tracks.bin'])
   assert.ok(fs.statSync(path.join(assets, 'rails', name)).size > 0);
 

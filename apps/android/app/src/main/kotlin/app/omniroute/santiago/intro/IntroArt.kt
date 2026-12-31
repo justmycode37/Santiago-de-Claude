@@ -464,7 +464,7 @@ internal fun DemoGlyph(kind: DemoGlyphKind, tint: Color, modifier: Modifier = Mo
 }
 
 /**
- * The demo without a map: where there is no OpenGL (previews, tests) or the map could not be loaded. The same journey,
+ * The demo without a map: where the engine cannot draw (previews, tests) or the map could not be loaded. The same journey,
  * drawn from the same metres and seen the same way (tilted, with extruded house blocks, turning with you), so it still
  * reads as the trip. [youAt] is the point of the picture where you are, as on the map.
  */

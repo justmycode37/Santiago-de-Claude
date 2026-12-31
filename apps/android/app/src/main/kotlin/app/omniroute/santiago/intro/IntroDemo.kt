@@ -96,7 +96,7 @@ private val PlanFillEasing = CubicBezierEasing(0.3f, 0.1f, 0.3f, 1f)
 private val PuckPulseEasing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 private val cameraIds = AtomicLong(System.currentTimeMillis() shl 8)
 
-/** true: the demo draws its journey without the map (as in previews). For UI tests that run without OpenGL. */
+/** true: the demo draws its journey without the map (as in previews). For UI tests, where the engine cannot draw. */
 internal val LocalDemoWithoutMap = staticCompositionLocalOf { false }
 
 private fun isDeviceOffline(context: Context): Boolean = runCatching {
@@ -111,8 +111,8 @@ private fun isDeviceOffline(context: Context): Boolean = runCatching {
  * The demo (`docs/onboarding.md`, "The demo"): a short journey in Bern on a tilted map, in three acts, above a bar that
  * shows the act, supports tapping/scrubbing across the three acts, and offers a button ("Skip the demo", becoming
  * "Next" on arrival). With reduced motion nothing moves by itself: the button reads "Next" and each press shows the
- * next act as a still picture. Holding a finger on the picture plays it twice as fast. Where there is no OpenGL
- * (previews, tests), or the map does not come in time, the same journey is drawn instead of the map so the demo never
+ * next act as a still picture. Holding a finger on the picture plays it twice as fast. Where the engine
+ * cannot draw (previews, tests), or the map does not come in time, the same journey is drawn instead of the map so the demo never
  * blocks on the network.
  */
 @Composable
