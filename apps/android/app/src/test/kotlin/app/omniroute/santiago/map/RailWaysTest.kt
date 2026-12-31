@@ -116,17 +116,17 @@ class RailWaysTest {
     }
 
     /** The ends of all its cars. The middle of a train lies beside the track in a bend. */
-    private fun VehiclePicture.ends(): List<Coord> =
-        rows.flatMap { r ->
-            val cars = r.getJSONArray("cars")
-            List(cars.length(), cars::getJSONArray).flatMap { car -> List(2) { car.getJSONArray(it).coord() } }
-        }
+    private fun VehiclePicture.ends(): List<Coord> = rows.flatMap { r ->
+        val cars = r.getJSONArray("cars")
+        List(cars.length(), cars::getJSONArray).flatMap { car -> List(2) { car.getJSONArray(it).coord() } }
+    }
 
     private fun List<Coord>.beside() = count { !isOnTrack(it.lat, it.lon) }
 
     /** Of each train alone: these rides are from all day, and on one map they would make room for each other. */
-    private fun drawn(rails: RailWays) =
-        rides.flatMap { ride -> Fleet(rails).told(listOf(ride), 130).at(130.0).ends().also { assertTrue(it.size > 1) } }
+    private fun drawn(rails: RailWays) = rides.flatMap { ride ->
+        Fleet(rails).told(listOf(ride), 130).at(130.0).ends().also { assertTrue(it.size > 1) }
+    }
 
     @Test
     fun everyTrainRunsOnItsOwnTrack() {
@@ -236,7 +236,7 @@ class RailWaysTest {
                 mode = OwnWire.Mode.RAIL,
                 way = OwnWire.HopWay(path = train.way.path),
             )
-        val survey = requireNotNull(rails.own(listOf("19" to hop), linked = false)?.single()?.way?.survey)
+        val survey = requireNotNull(rails.own(listOf(OwnWire.Trip(hop, "19")), linked = false)?.single()?.way?.survey)
         val line = decodeLL(survey.points)
         // The phone goes along that track, and leaves on time.
         var metres = 0.0

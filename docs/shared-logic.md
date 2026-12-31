@@ -87,17 +87,17 @@ For a new platform this leaves:
 
 ### Trains on their tracks
 
-A host with the survey (`rails.bin` and `platform-tracks.bin`) opens it with `{"railway": {"open": …}}`, `session` and `platforms`, and keeps the three numbers. The session outlives the survey, which may be released while nobody looks. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs):
+A host with the survey (`rails.bin` and `platform-tracks.bin`) opens both with `load` and keeps the three numbers it gets. It may `release` the first and the third while nobody looks, and hands the session back when it loads them again. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs), and the clients for it are made (`RailWire`, `OwnWire`):
 
 | Ask | |
 | --- | --- |
 | `place` | The vehicles of an answer (`rows`) by the names of the fleet's record, their ways as the engine encoded them (`path`, `start`, `end`). For each: `behind`, `way`, `onward` and `point`, to go into the record in place of its own, without `raw`. `null`: it stays as it was sent. Handles before `oldest` hold no more |
-| `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
-| `ridden` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
+| `lay` of `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
+| `ridden` of `own` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
 
-A host that loads the survey in tiles takes another `session` with each other survey, and asks `own` again: what lies beyond the tiles stays as it was sent until then.
+A host that loads the survey in tiles takes another `session` with each other survey, and asks `lay` again: what lies beyond the tiles stays as it was sent until then.
 
-Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves.
+Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves. Where the survey is in a worker, `own` of `railway` is the same question as `lay`.
 
 ### Station files and transfers
 

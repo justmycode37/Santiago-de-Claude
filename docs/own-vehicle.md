@@ -27,6 +27,8 @@ It is on in all three, for everybody who lets the app know where they are. "Get 
 | `select` | Which ride of the journey they are in, or get into next: the one to look for first. None where that one is `cancelled`: what comes in its place has to show itself, as any other vehicle, and no later ride is looked for in it |
 | `correct` | The times that the place of the vehicle makes, stop by stop, and whether they are worth drawing the journey anew |
 | `geometry` | A piece of the way, to draw the vehicle on. It holds until `revision` in an answer to `track` is another one |
+| `lay` | The hops of vehicles or of a plan on the surveyed tracks, before `track` is told of them |
+| `ridden` | Such a piece as the record of [the shared fleet](shared-logic.md#trains-on-their-tracks) takes it |
 
 `track` has `engine`, the engine's clock as the last answer has it, and `device`, the device's, both in seconds and both *now*. Hops and plans name times by the engine's clock, fixes and steps by the device's: they keep the time at which they were measured, however late they are told of. The rules go over from one engine's time to the next without a jump, and on where the device's clock is put back.
 
@@ -70,7 +72,7 @@ One more app needs these, and no rule of its own:
 - **Book and say** the notice, and keep its `state` with the journey. Who has it switched off is told nowhere: neither on the screen nor aloud nor by a notification, and what is being said goes as it is switched off.
 - **Permissions**, the switch, and running on in the background.
 
-It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). The iPhone tells all three, Android the tracks ([`own` of `railway`](shared-logic.md#trains-on-their-tracks)). Without them the engine's lines and speeds hold.
+It may tell of what it measured: where a vehicle halts at a stop as it is drawn (`stands`), the tracks (`survey`) and how a type of train runs (`run`). The iPhone tells all three, Android the tracks (`lay`, [Trains on their tracks](shared-logic.md#trains-on-their-tracks)). Without them the engine's lines and speeds hold.
 
 ## The same as it was in Swift
 

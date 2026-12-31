@@ -53,7 +53,8 @@ for (const file of new Set(cars.map((car) => car.id.split('/')[0]))) {
   }
 }
 
-for (const name of ['rails.bin', 'platform-tracks.bin']) assert.ok(fs.statSync(path.join(assets, 'rails', name)).size > 0);
+for (const name of ['rails.bin', 'platform-tracks.bin'])
+  assert.ok(fs.statSync(path.join(assets, 'rails', name)).size > 0);
 
 const camera = new URL('../app/src/main/kotlin/app/omniroute/santiago/camera/VisionModels.kt', import.meta.url);
 const models = [...fs.readFileSync(camera, 'utf8').matchAll(/"([^"]+\.onnx)"/g)];

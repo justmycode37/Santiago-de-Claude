@@ -261,7 +261,7 @@ internal class OwnVehicle(
         val near = indices.map { i -> nearOf(vehicles[i]) }
         knowing?.cancel()
         knowing =
-            onTracks(near.map { it.id to it.hop }) { hops ->
+            onTracks(near.map { OwnWire.Trip(it.hop, it.id) }) { hops ->
                 ask(Op.KNOW) { it.copy(near = near.zip(hops) { v, hop -> v.copy(hop = hop) }) }
             }
     }
@@ -276,7 +276,7 @@ internal class OwnVehicle(
         }
         plan = next
         planning =
-            onTracks(next.hops.map { next.id to it }, linked = true) { hops ->
+            onTracks(next.hops.map { OwnWire.Trip(it, next.id) }, linked = true) { hops ->
                 // (not taken: it is asked again)
                 if (ask(Op.PLAN) { it.copy(plan = next.copy(hops = hops)) } == null && plan === next) plan = null
             }
@@ -291,11 +291,11 @@ internal class OwnVehicle(
      * without a survey they are told at once of the ways as they were sent. [rides]: hops with the vehicle of each.
      */
     private fun onTracks(
-        rides: List<Pair<String, OwnWire.Hop>>,
+        rides: List<OwnWire.Trip>,
         linked: Boolean = false,
         tell: (List<OwnWire.Hop>) -> Unit,
     ): Job? {
-        val sent = rides.map { it.second }
+        val sent = rides.map { it.hop }
         if (!rails.isThere || sent.none { it.mode in RAILS }) {
             tell(sent)
             return null

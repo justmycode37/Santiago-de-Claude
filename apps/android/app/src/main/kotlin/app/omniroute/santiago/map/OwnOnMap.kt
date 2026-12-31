@@ -25,8 +25,8 @@ internal class OwnPlaced(val record: JSONObject, val shown: OwnShown, val share:
  */
 internal class OwnPlace(private val vehicle: OwnVehicle) {
     /**
-     * The way it is on with those before and after it, as the shared fleet is told of them. [span]: the part of it that is
-     * known. [oldest]: of its handles.
+     * The way it is on with those before and after it, as the shared fleet is told of them. [span]: the part of it that
+     * is known. [oldest]: of its handles.
      */
     private class Piece(val seq: Long, val record: JSONObject, val span: ClosedRange<Double>, val oldest: Int)
 
@@ -72,9 +72,10 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
     /** On the tracks that its rules were told of. */
     private fun surveyed(h: OwnWire.Hop): Piece? {
         val record = RailWays.ridden(h) ?: return null
-        val ways = listOfNotNull(record, record.optJSONObject("onward")).flatMap { r ->
-            listOfNotNull(r.optJSONObject("way"), r.optJSONObject("behind"))
-        }
+        val ways =
+            listOfNotNull(record, record.optJSONObject("onward")).flatMap { r ->
+                listOfNotNull(r.optJSONObject("way"), r.optJSONObject("behind"))
+            }
         val handles = ways.flatMap { w -> listOf("id", "tail", "lead").filterNot(w::isNull).map(w::getInt) }
         return Piece(h.seq, record.put("raw", false), h.way.start..h.way.end, handles.min())
     }
