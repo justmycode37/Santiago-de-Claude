@@ -3,7 +3,11 @@
 //! it is drawn is in crates/map.
 pub mod bridge;
 mod columns;
+pub mod dug;
+mod ground;
 mod line;
+mod packed;
+pub mod shore;
 pub mod tunnel;
 
 pub use line::Line;

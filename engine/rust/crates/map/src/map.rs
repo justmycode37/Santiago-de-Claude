@@ -107,6 +107,8 @@ struct Laid {
     holds: u64,
     /// The land has holes in it.
     holed: bool,
+    /// Its mesh is the finer one.
+    fine: bool,
     zoom: f64,
     /// Whose heights its mesh has, or the height it lies at without any.
     stands: Result<TileId, f64>,
@@ -812,6 +814,10 @@ impl Map {
         for (what, id, addresses, besides) in makes {
             if !self.decoding.contains(&(what, id)) {
                 if let Some(besides) = besides {
+                    if addresses.is_empty() {
+                        self.decode(what, id, vec![Some(besides)]);
+                        continue;
+                    }
                     self.besides.insert((what, id), besides);
                 }
                 let files = self.gathered.entry((what, id)).or_insert_with(|| vec![None; addresses.len()]);
@@ -1030,7 +1036,7 @@ impl Map {
             }
             for c in &self.cells {
                 let laid = &self.laid[c];
-                picture.land.push((&laid.cell, laid.holed));
+                picture.land.push((&laid.cell, laid.holed, laid.fine));
             }
         } else {
             let to = camera.clip()
@@ -1140,9 +1146,11 @@ impl Map {
             }
             self.cuts.get(c).map_or(0, |c| c.holds).hash(&mut holds);
             let holds = holds.finish();
+            // (from there on its squares are smaller than the land's anyway)
+            let fine = holed && c.z + 1 < DEEPEST_CELL;
             let new = |stands| {
-                let cell = self.gpu.cell(&self.land.mesh(*c));
-                Laid { cell, used: self.frame, holds, holed, zoom: camera.zoom, stands }
+                let cell = self.gpu.cell(&self.land.mesh(*c, fine));
+                Laid { cell, used: self.frame, holds, holed, fine, zoom: camera.zoom, stands }
             };
             match self.laid.entry(*c) {
                 std::collections::hash_map::Entry::Vacant(e) => {
@@ -1152,9 +1160,9 @@ impl Map {
                 std::collections::hash_map::Entry::Occupied(mut e) => {
                     let l = e.get_mut();
                     l.used = self.frame;
-                    if l.stands != stands {
-                        self.gpu.stand(&mut l.cell, &self.land.mesh(*c));
-                        l.stands = stands;
+                    if l.stands != stands || l.fine != fine {
+                        self.gpu.stand(&mut l.cell, &self.land.mesh(*c, fine));
+                        (l.stands, l.fine) = (stands, fine);
                     }
                     if l.holds != holds {
                         again.push((f64::MAX, *c, holds, holed));

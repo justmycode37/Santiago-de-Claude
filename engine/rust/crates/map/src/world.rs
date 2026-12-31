@@ -135,6 +135,10 @@ impl<'a> World<'a> {
     pub fn make_with(&mut self, what: What, id: TileId, address: String, besides: Vec<u8>) {
         self.makes.push((what, id, vec![address], Some(besides)));
     }
+    /// The same of nothing but what the map knows.
+    pub fn make_from(&mut self, what: What, id: TileId, all: Vec<u8>) {
+        self.makes.push((what, id, vec![], Some(all)));
+    }
     /// Something of the layer stands in the place of these buildings in this frame.
     pub fn replace(&mut self, keys: impl IntoIterator<Item = u64>) {
         for key in keys {
@@ -721,15 +725,19 @@ impl Pass<'_, '_> {
             self.set = Some(asks);
         }
     }
-    /// The land itself: the meshes of the pieces of the ground in sight, and which of them have holes.
+    /// The land itself: the meshes of the pieces of the ground in sight, which of them have holes, and which are finer.
     pub(crate) fn land<'m>(
         &mut self,
-        cells: impl Iterator<Item = (&'m wgpu::Buffer, bool)>,
-        (triangles, count): &(wgpu::Buffer, u32),
+        cells: impl Iterator<Item = (&'m wgpu::Buffer, bool, bool)>,
+        triangles: &[(wgpu::Buffer, u32); 2],
     ) {
-        self.pass.set_index_buffer(triangles.slice(..), wgpu::IndexFormat::Uint16);
         self.pass.set_bind_group(1, &self.stage.bare, &[]);
-        for (i, (mesh, holed)) in cells.enumerate() {
+        let mut is_fine = None;
+        for (i, (mesh, holed, fine)) in cells.enumerate() {
+            let (triangles, count) = &triangles[usize::from(fine)];
+            if is_fine.replace(fine) != Some(fine) {
+                self.pass.set_index_buffer(triangles.slice(..), wgpu::IndexFormat::Uint16);
+            }
             self.at((self.stage.of_layers + i) as u32);
             self.ask(holed);
             self.pass.set_vertex_buffer(0, mesh.slice(..));

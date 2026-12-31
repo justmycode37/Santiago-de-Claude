@@ -6,6 +6,8 @@
 pub mod file;
 pub mod floors;
 mod index;
+pub(crate) mod mesh;
+pub(crate) mod mouth;
 
 pub use file::{Corner, End, File, Front, Hole, Roof, Way, Wing};
 pub use floors::Floors;

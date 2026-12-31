@@ -67,6 +67,8 @@ pub enum What {
     Hill,
     /// Where the country's bridges are, and the floors of its tunnels (src/ways.rs).
     Ways,
+    /// What is dug into the ground of a square (src/dug.rs).
+    Dug,
 }
 impl What {
     /// It is for a layer or an overlay, and the same in every style.
@@ -83,7 +85,7 @@ impl Built {
 impl From<u8> for What {
     fn from(n: u8) -> Self {
         use What::*;
-        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Overlay, Trees, Hill, Ways];
+        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Overlay, Trees, Hill, Ways, Dug];
         all.get(usize::from(n)).copied().unwrap_or(Ground)
     }
 }
@@ -178,6 +180,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
         What::Ways => crate::ways::read(id, files),
+        What::Dug => file.and_then(crate::dug::read),
         What::Hill => crate::hill::read(style, files),
     };
     let raw = raw.unwrap_or_default();

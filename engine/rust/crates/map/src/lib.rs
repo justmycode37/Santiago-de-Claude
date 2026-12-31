@@ -3,6 +3,7 @@ mod build;
 mod camera;
 mod cut;
 mod dark;
+mod dug;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 mod flight;

@@ -4,19 +4,20 @@ use crate::camera::{lon_lat, TileId};
 use crate::land::Eye;
 use glam::DVec2;
 use kante_tunnel::{Net, Portal, Track};
+use kante_works::shore::Shores;
 use kante_works::{bridge, tunnel, Goes};
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 
-/// Bridges, tunnels, and the floors of those.
-type Works = (bridge::Index, tunnel::Index, tunnel::Floors);
+/// Bridges, tunnels, the floors of those, and quays.
+pub(crate) type Works = (bridge::Index, tunnel::Index, tunnel::Floors, Shores);
 /// The country's are read in tiles of this zoom, some 27 km wide: the way through all of them is long for a phone.
 const REGION: u8 = 10;
 /// Metres beside one what it has besides.
 const ROOM: f64 = 400.;
 /// How many are kept.
 const KEPT: usize = 8;
-const FILES: [&str; 2] = ["app:map/bridges.bin", "app:map/tunnels.bin"];
+const FILES: [&str; 4] = ["app:map/bridges.bin", "app:map/tunnels.bin", "app:map/shores.bin", "app:map/walls.bin"];
 /// Metres behind a tunnel's mouth that are drawn as they are (`kante_works::tunnel`).
 const OPEN: f64 = 36.;
 
@@ -32,14 +33,19 @@ pub(crate) struct Ways {
 
 /// It runs where the tiles are built.
 pub(crate) fn read(id: TileId, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
-    let [Some(bridges), tunnels] = files else { return None };
+    let [Some(bridges), tunnels, shores @ ..] = files else { return None };
     let bridges = bridge::Index::new(bridge::File::read(bridges)?).region([id.z.into(), id.x, id.y], ROOM);
     let (corner, side) = id.square();
     let middle = corner + side / 2.;
     let tunnels = tunnel::Index::new(tunnels.as_deref().and_then(tunnel::File::read).unwrap_or_default());
     let tunnels = tunnels.round(middle, side / 2. / kante_works::metre(middle.y) + ROOM);
     let floors = tunnel::Floors::new(&tunnels.file);
-    bincode::serialize(&(bridges, tunnels, floors)).ok()
+    let mut quays = Shores::default();
+    for (file, is_dry) in shores.iter().zip([false, true]) {
+        file.as_deref().and_then(|f| quays.read(f, is_dry));
+    }
+    let quays = quays.round(middle, side / 2. / kante_works::metre(middle.y) + ROOM);
+    bincode::serialize(&(bridges, tunnels, floors, quays)).ok()
 }
 
 impl Ways {
@@ -73,7 +79,7 @@ impl Eye<'_> {
     ///   way; zero: not known
     pub fn way(&self, p: DVec2, toward: DVec2, goes: Goes) -> Option<f64> {
         let land = self.ground(p);
-        let Some((bridges, _, floors)) = self.ways().and_then(|w| w.at(p)) else { return land };
+        let Some((bridges, _, floors, _)) = self.ways().and_then(|w| w.at(p)) else { return land };
         let at = DVec2::from(lon_lat(p));
         if let Some(floor) = floors.floor(at, toward, goes) {
             return Some(floor);
@@ -93,7 +99,7 @@ impl Eye<'_> {
         regions.dedup();
         let degrees: Vec<DVec2> = places.iter().map(|p| lon_lat(*p).into()).collect();
         let works = regions.iter().filter_map(|r| self.ways()?.works.get(r)?.as_ref()).filter(|_| goes == Goes::Road);
-        let inside: Vec<_> = works.map(|(_, _, floors)| floors.through(&degrees, step)).collect();
+        let inside: Vec<_> = works.map(|(_, _, floors, _)| floors.through(&degrees, step)).collect();
         let last = places.len().saturating_sub(1);
         let one = |(k, p): (usize, &DVec2)| {
             let toward = (places[(k + 1).min(last)] - places[k.saturating_sub(1)]) * DVec2::new(1., -1.);
