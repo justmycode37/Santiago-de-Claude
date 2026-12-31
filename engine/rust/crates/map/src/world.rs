@@ -4,6 +4,7 @@ use crate::build::What;
 use crate::camera::TileId;
 use crate::gpu::{picture, room, sampler, texture, uniform, write, DEPTH, SAMPLES, STRIDE};
 use crate::land::Eye;
+use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3Swizzles};
 use rustc_hash::FxHashSet;
 use std::cell::Cell;
@@ -33,12 +34,13 @@ struct Light {
     wall: [f32; 4],
     roof: [f32; 4],
     ground: [f32; 4],
-    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1.
+    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1; and how much of the picture's half a point
+    /// is, across and down.
     kind: [f32; 4],
 }
 impl Light {
     /// - `photo`: over pictures from the air it is plaster and tiles, by day and by night
-    fn of(dark: bool, photo: bool) -> Self {
+    fn of(dark: bool, photo: bool, size: DVec2) -> Self {
         let (wall, roof, ground) = match (photo, dark) {
             (true, _) => ([0.71, 0.7, 0.67], [0.63, 0.6, 0.57], [0.45, 0.46, 0.41]),
             (_, false) => ([0.898; 3], [1.; 3], [0.973; 3]),
@@ -51,7 +53,7 @@ impl Light {
             wall: with(wall, foot),
             roof: with(roof, 1.),
             ground: with(ground, 0.65),
-            kind: [dark, photo, false, false].map(|is| f32::from(u8::from(is))),
+            kind: [f32::from(u8::from(dark)), f32::from(u8::from(photo)), 2. / size.x as f32, 2. / size.y as f32],
         }
     }
 }
@@ -79,6 +81,9 @@ pub struct World<'a> {
     pub quiet: bool,
     /// How much of their height things have at this zoom and pitch, 0…1; on the map without heights they have none.
     pub rise: f64,
+    /// The map is dark; it has pictures from the air, and these are they.
+    pub dark: bool,
+    pub photos: Option<&'a Photos>,
     pub stage: &'a mut Stage,
     /// swisstopo's buildings (`kante_house::tile::key`) in whose place something else stood in the last frame.
     pub replaced: &'a FxHashSet<u64>,
@@ -86,8 +91,8 @@ pub struct World<'a> {
     pub(crate) files: &'a mut Vec<String>,
     pub(crate) makes: &'a mut Vec<Make>,
 }
-/// What is to be made, for which place, of which file, and what is needed for it besides.
-pub(crate) type Make = (What, TileId, String, Option<Vec<u8>>);
+/// What is to be made, for which place, of which files, and what is needed for it besides.
+pub(crate) type Make = (What, TileId, Vec<String>, Option<Vec<u8>>);
 
 impl<'a> World<'a> {
     /// Has the host fetch a file: it comes to `Layer::file`. To be asked for in every frame until then.
@@ -97,11 +102,15 @@ impl<'a> World<'a> {
     /// The same of one that is made ready where the tiles are built: it comes to `Layer::made`. What is not asked for in a
     /// frame any more is not fetched any more.
     pub fn make(&mut self, what: What, id: TileId, address: String) {
-        self.makes.push((what, id, address, None));
+        self.make_of(what, id, vec![address]);
+    }
+    /// The same of several files. Without the first there is none; any other may be missing.
+    pub fn make_of(&mut self, what: What, id: TileId, addresses: Vec<String>) {
+        self.makes.push((what, id, addresses, None));
     }
     /// The same with something it takes besides the file, which only the map knows: the second of the job's files.
     pub fn make_with(&mut self, what: What, id: TileId, address: String, besides: Vec<u8>) {
-        self.makes.push((what, id, address, Some(besides)));
+        self.makes.push((what, id, vec![address], Some(besides)));
     }
     /// Something of the layer stands in the place of these buildings in this frame.
     pub fn replace(&mut self, keys: impl IntoIterator<Item = u64>) {
@@ -194,6 +203,14 @@ pub struct Solid {
     bound: wgpu::BindGroup,
 }
 
+/// What there is one of for each of many things that share their triangles (`Pass::many`).
+pub struct Many {
+    buffer: wgpu::Buffer,
+    /// Bytes for one.
+    each: usize,
+    pub count: u32,
+}
+
 impl Stage {
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, letters: &wgpu::Texture) -> Self {
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
@@ -242,6 +259,13 @@ impl Stage {
     }
 
     pub fn program(&self, kind: Kind) -> Program {
+        self.program_of(kind, None)
+    }
+    /// - `each`: what there is one of for each of many (`Pass::many`)
+    pub fn program_of_many(&self, kind: Kind, each: wgpu::VertexBufferLayout) -> Program {
+        self.program_of(kind, Some(each))
+    }
+    fn program_of(&self, kind: Kind, each: Option<wgpu::VertexBufferLayout>) -> Program {
         let shader = self.device.create_shader_module(kind.shader);
         let mut groups = vec![Some(&self.shared), Some(&self.own)];
         groups.extend(kind.has_image.then_some(Some(&self.pictures)));
@@ -250,7 +274,7 @@ impl Stage {
             bind_group_layouts: &groups,
             immediate_size: 0,
         });
-        let buffers = [Some(kind.corner)];
+        let buffers: Vec<_> = [Some(kind.corner)].into_iter().chain(each.map(Some)).collect();
         let pipeline = |entry, count, blend| {
             self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(kind.name),
@@ -340,6 +364,21 @@ impl Stage {
             bound,
         }
     }
+    /// - `now`: what there was, whose room is used again
+    pub fn many<T: bytemuck::Pod>(&self, all: &[T], now: Option<Many>) -> Many {
+        let bytes: &[u8] = bytemuck::cast_slice(all);
+        let buffer = now.map(|m| m.buffer).filter(|b| b.size() >= bytes.len() as u64).unwrap_or_else(|| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("many"),
+                size: bytes.len().max(4) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+        self.queue.write_buffer(&buffer, 0, bytes);
+        self.writes.update(|n| n + 1);
+        Many { buffer, each: size_of::<T>(), count: all.len() as u32 }
+    }
     pub fn values(&self, of: &Solid, values: &[u8]) {
         self.queue.write_buffer(&of.values, 0, values);
         self.writes.update(|n| n + 1);
@@ -353,7 +392,7 @@ impl Stage {
         self.places.clear();
     }
     /// All of the frame has its place.
-    pub(crate) fn light(&mut self, dark: bool, photo: bool) {
+    pub(crate) fn light(&mut self, dark: bool, photo: bool, size: DVec2) {
         if self.places.is_empty() {
             return;
         }
@@ -361,7 +400,7 @@ impl Stage {
             self.bound = bind(&self.device, &self.shared, &self.lights, &larger);
             self.at = larger;
         }
-        let light = Light::of(dark, photo);
+        let light = Light::of(dark, photo, size);
         let mut through = light;
         through.roof[3] = 1. - THROUGH;
         self.queue.write_buffer(&self.lights, 0, &strided(&[light, through]));
@@ -439,6 +478,12 @@ impl Pass<'_, '_> {
     /// With this picture (`Kind::has_image`).
     pub fn image(&mut self, image: &Image) {
         self.pass.set_bind_group(2, &image.0, &[]);
+    }
+    /// All of its triangles for each of some of many (`Stage::program_of_many`).
+    pub fn many(&mut self, solid: &Solid, many: &Many, which: Range<u32>) {
+        // (not by the number of the first, which WebGL does not know)
+        self.pass.set_vertex_buffer(1, many.buffer.slice(u64::from(which.start) * many.each as u64..));
+        self.part(solid, 0..solid.count, which.end - which.start);
     }
     /// Some of its triangles, by the numbers of their corners, so many times over.
     pub fn part(&mut self, solid: &Solid, which: Range<u32>, times: u32) {

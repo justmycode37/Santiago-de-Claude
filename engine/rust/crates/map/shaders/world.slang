@@ -12,7 +12,8 @@ public struct Light
     public float4 roof;
     /// The bare ground, and how much of it there is in what is furthest away.
     public float4 ground;
-    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1.
+    /// Whether the map is dark, and whether it has pictures from the air: 0 or 1; and how much of the picture's half a point is,
+    /// across and down.
     public float4 kind;
 };
 

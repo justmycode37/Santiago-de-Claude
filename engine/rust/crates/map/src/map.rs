@@ -7,7 +7,9 @@ use crate::land::{self, Eye, Heights, Land, Shade};
 use crate::letters::{Letters, Range, SHEET};
 use crate::look::{Look, Row};
 use crate::names::{Names, Quad, Source};
+use crate::photo::{filled, Overlay};
 use crate::rule::Unknown;
+use crate::shapes::{self, Shapes};
 use crate::sprite::Sprite;
 use crate::style::Style;
 use crate::tile::EXTENT;
@@ -43,25 +45,29 @@ pub enum Answer {
 enum Need {
     Tile(TileId, usize),
     Photo(TileId),
+    Overlay(TileId),
     Land(TileId),
     SpriteIndex,
     SpriteImage,
     Letters(Range),
     /// A file of the app's, for its layers.
     File(String),
-    /// The same of one that is made ready first.
-    Made(What, TileId, String),
+    /// The same of one that is made ready first, and which of its files.
+    Made(What, TileId, usize, String),
 }
 impl Need {
     /// It is the same in every style.
     fn is_of_layers(&self) -> bool {
-        matches!(self, Self::File(_) | Self::Made(..))
+        matches!(self, Self::File(_) | Self::Made(..) | Self::Overlay(_))
     }
 }
 
+/// What came of what was asked for; nothing: there is none.
+type File = Option<Vec<u8>>;
+
 pub(crate) enum Slot {
     /// The files so far, one for each source.
-    Loading(Vec<Option<Option<Vec<u8>>>>),
+    Loading(Vec<Option<File>>),
     Building,
     Here(Box<Ready>),
 }
@@ -104,6 +110,15 @@ struct Laid {
     stands: Result<TileId, f64>,
 }
 
+/// The host's shapes in a tile, or in a cell of the land.
+struct Cut {
+    mesh: Option<(TileMesh, u32)>,
+    /// Another number for other triangles; 0: none.
+    holds: u64,
+    version: u32,
+    used: u64,
+}
+
 pub struct Map {
     pub camera: Camera,
     pub touch: Touch,
@@ -124,6 +139,14 @@ pub struct Map {
     /// Some of them are drawn from what is not the latest.
     stale: bool,
     aerial: Vec<TileId>,
+    shapes: Shapes,
+    cuts: FxHashMap<TileId, Cut>,
+    /// The host's pictures over the ground; which of them are here; the parts of the ground in sight they lie on; and
+    /// another number with each other overlay.
+    overlay: Option<Overlay>,
+    covers: Photos,
+    covered: Vec<TileId>,
+    overlays: u32,
     looks: FxHashMap<Look, u16>,
     look_list: Vec<Look>,
     rows: Vec<Row>,
@@ -154,6 +177,8 @@ pub struct Map {
     asks: Vec<Ask>,
     needs: FxHashMap<u32, Need>,
     waiting: FxHashSet<Need>,
+    /// The files that have come of what is made of several.
+    gathered: FxHashMap<(What, TileId), Vec<Option<File>>>,
     /// What layers gave for what is made of the files they wait for (`World::make_with`).
     besides: FxHashMap<(What, TileId), Vec<u8>>,
     /// The buildings in whose place a layer has something: in the last frame, and in this one.
@@ -215,6 +240,12 @@ impl Map {
             laid: FxHashMap::default(),
             stale: false,
             aerial: vec![],
+            shapes: Shapes::default(),
+            cuts: FxHashMap::default(),
+            overlay: None,
+            covers: FxHashMap::default(),
+            covered: vec![],
+            overlays: 0,
             looks: FxHashMap::default(),
             look_list: vec![],
             rows: vec![],
@@ -239,6 +270,7 @@ impl Map {
             asks: vec![],
             needs: FxHashMap::default(),
             waiting: FxHashSet::default(),
+            gathered: FxHashMap::default(),
             besides: FxHashMap::default(),
             replaced: Default::default(),
             failed: FxHashMap::default(),
@@ -277,25 +309,61 @@ impl Map {
             self.bridges = on;
             return true;
         }
+        if let Some(set) = channel.strip_prefix("shapes.") {
+            return self.shapes.update(set, json);
+        }
+        if channel == "overlay" {
+            return self.set_overlay(json);
+        }
         if channel == VIEWPORT {
             return viewport(&mut self.camera, &mut self.touch, json);
         }
-        crate::layers::find(&mut self.layers, channel).is_some_and(|l| l.update(json))
+        // (several may share a channel: each takes its own from it)
+        let layers = self.layers.iter_mut().filter(|(name, _)| crate::layers::is_of(name, channel));
+        layers.fold(false, |known, (_, l)| l.update(json) | known)
+    }
+
+    fn set_overlay(&mut self, json: &str) -> bool {
+        let overlay: Option<Overlay> = match serde_json::from_str(json) {
+            Ok(o) => o,
+            Err(e) => {
+                log::error!("the overlay cannot be read: {e}");
+                return false;
+            }
+        };
+        if overlay == self.overlay {
+            return true;
+        }
+        self.overlay = overlay;
+        self.overlays += 1;
+        let of_it = |(id, need): (&u32, &Need)| matches!(need, Need::Overlay(_)).then_some(*id);
+        let gone: Vec<u32> = self.needs.iter().filter_map(of_it).collect();
+        gone.into_iter().for_each(|id| self.drop_need(id));
+        self.failed.retain(|n, _| !matches!(n, Need::Overlay(_)));
+        self.decoding.retain(|(what, _)| *what != What::Overlay);
+        self.jobs.retain(|j| j.what != What::Overlay);
+        self.built.retain(|(_, b)| !matches!(b.raw, Some((What::Overlay, _))));
+        self.covers.clear();
+        self.covered.clear();
+        true
     }
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
-        let layer = crate::layers::find(&mut self.layers, channel)?;
-        match channel.split_once('.') {
-            Some((_, part)) => layer.tell(part),
-            None => layer.hit(at).or_else(|| self.meets(channel, at)),
+        if channel == "shapes" {
+            return self.shapes.hit(&self.eye(), at);
         }
+        let mut layers = self.layers.iter().filter(|(name, _)| crate::layers::is_of(name, channel)).map(|(_, l)| l);
+        if let Some((_, part)) = channel.split_once('.') {
+            return layers.find_map(|l| l.tell(part));
+        }
+        layers.find_map(|l| l.hit(at)).or_else(|| self.meets(channel, at))
     }
     /// What of a layer stands under a point of the screen, before all land.
     fn meets(&self, channel: &str, at: DVec2) -> Option<String> {
-        let (_, layer) = self.layers.iter().find(|(name, _)| *name == channel)?;
         let eye = self.eye();
         let ray = eye.ray(at);
-        let (far, what) = layer.meets(&eye, ray)?;
+        let layers = self.layers.iter().filter(|(name, _)| *name == channel);
+        let (far, what) = layers.filter_map(|(_, l)| l.meets(&eye, ray)).min_by(|a, b| a.0.total_cmp(&b.0))?;
         let line = ray[1] - ray[0];
         let ground = eye.place(at).map(|p| (eye.round(p) - ray[0]).dot(line) / line.length_squared());
         // (a house in a slope begins a little under it)
@@ -319,6 +387,8 @@ impl Map {
         // (the land is the same in every style)
         self.decoding.retain(|(what, _)| what.is_of_layers());
         self.aerial.clear();
+        // (they have the numbers of looks in them)
+        self.cuts.clear();
         self.looks.clear();
         self.look_list.clear();
         self.written = None;
@@ -406,20 +476,9 @@ impl Map {
         }
         let picture = if self.ratio > 1. { "@2x" } else { "" };
         let address = match &need {
-            Need::Photo(t) => self
-                .style
-                .photos
-                .as_ref()
-                .unwrap()
-                .address
-                .replace("{z}", &t.z.to_string())
-                .replace("{x}", &t.x.to_string())
-                .replace("{y}", &t.y.to_string()),
-            Need::Tile(t, source) => self.style.sources[*source]
-                .address
-                .replace("{z}", &t.z.to_string())
-                .replace("{x}", &t.x.to_string())
-                .replace("{y}", &t.y.to_string()),
+            Need::Photo(t) => filled(&self.style.photos.as_ref().unwrap().address, *t),
+            Need::Overlay(t) => self.overlay.as_ref().map(|o| o.address(*t)).unwrap_or_default(),
+            Need::Tile(t, source) => filled(&self.style.sources[*source].address, *t),
             Need::Land(t) => land::address(*t),
             Need::SpriteIndex => format!("{}{picture}.json", self.style.sprite),
             Need::SpriteImage => format!("{}{picture}.png", self.style.sprite),
@@ -430,7 +489,7 @@ impl Map {
                     .replace("{fontstack}", &font.replace(' ', "%20"))
                     .replace("{range}", &format!("{from}-{}", from + 255))
             }
-            Need::File(address) | Need::Made(_, _, address) => address.clone(),
+            Need::File(address) | Need::Made(_, _, _, address) => address.clone(),
         };
         self.next += 1;
         self.needs.insert(self.next, need.clone());
@@ -470,10 +529,13 @@ impl Map {
             Need::Land(id) if file.is_none() => {
                 self.land.tiles.insert(id, None);
             }
-            Need::Photo(id) => self.decode(What::Photo, id, file),
-            Need::Land(id) => self.decode(What::Land, id, file),
-            Need::Made(what, id, _) if file.is_none() => self.made(what, id, None),
-            Need::Made(what, id, _) => self.decode(what, id, file),
+            Need::Overlay(id) if file.is_none() => {
+                self.covers.insert(id, (self.frame, None));
+            }
+            Need::Photo(id) => self.decode(What::Photo, id, vec![file]),
+            Need::Overlay(id) => self.decode(What::Overlay, id, vec![file]),
+            Need::Land(id) => self.decode(What::Land, id, vec![file]),
+            Need::Made(what, id, n, _) => self.gather(what, id, n, file),
             Need::Tile(t, source) => {
                 let Some(Slot::Loading(files)) = self.tiles.get_mut(&t) else { return };
                 files[source] = Some(file);
@@ -516,10 +578,27 @@ impl Map {
         }
     }
 
-    fn decode(&mut self, what: What, id: TileId, file: Option<Vec<u8>>) {
+    /// The next file of those something is made of; it is made as soon as all are there.
+    fn gather(&mut self, what: What, id: TileId, n: usize, file: Option<Vec<u8>>) {
+        let Some(files) = self.gathered.get_mut(&(what, id)) else { return };
+        if n == 0 && file.is_none() {
+            self.gathered.remove(&(what, id));
+            let rest = |need: &Need| matches!(need, Need::Made(w, i, ..) if (*w, *i) == (what, id));
+            let rest: Vec<u32> = self.needs.iter().filter(|(_, need)| rest(need)).map(|(id, _)| *id).collect();
+            rest.into_iter().for_each(|id| self.drop_need(id));
+            return self.made(what, id, None);
+        }
+        files[n] = Some(file);
+        if files.iter().all(Option::is_some) {
+            let files = self.gathered.remove(&(what, id)).into_iter().flatten().flatten();
+            let files = files.chain(self.besides.remove(&(what, id)).map(Some)).collect();
+            self.decode(what, id, files);
+        }
+    }
+    fn decode(&mut self, what: What, id: TileId, files: Vec<Option<Vec<u8>>>) {
         self.decoding.insert((what, id));
-        let files = [file].into_iter().chain(self.besides.remove(&(what, id)).map(Some)).collect();
-        self.jobs.push(Job { style: self.style.clone(), stamp: self.stamp, id, files, what });
+        let stamp = if what == What::Overlay { self.overlays } else { self.stamp };
+        self.jobs.push(Job { style: self.style.clone(), stamp, id, files, what });
     }
 
     fn made(&mut self, what: What, id: TileId, file: Option<&[u8]>) {
@@ -542,7 +621,11 @@ impl Map {
     }
 
     pub fn built(&mut self, stamp: u32, id: TileId, built: Built) {
-        if (stamp == self.stamp || built.is_of_layers())
+        let is_latest = match built.raw {
+            Some((What::Overlay, _)) => stamp == self.overlays,
+            _ => stamp == self.stamp || built.is_of_layers(),
+        };
+        if is_latest
             && (if let Some((what, _)) = &built.raw {
                 self.decoding.contains(&(*what, id))
             } else {
@@ -557,7 +640,12 @@ impl Map {
     fn take_in(&mut self, id: TileId, mut built: Built) {
         if let Some((what, bytes)) = built.raw {
             self.decoding.remove(&(what, id));
-            if what.is_of_layers() {
+            if what == What::Overlay {
+                let alpha = self.overlay.as_ref().map_or(1., |o| o.alpha.clamp(0., 1.));
+                let bytes: Vec<u8> = bytes.iter().map(|b| (f64::from(*b) * alpha).round() as u8).collect();
+                let image = (bytes.len() == 256 * 256 * 4).then(|| self.gpu.photo(&bytes));
+                self.covers.insert(id, (self.frame, image));
+            } else if what.is_of_layers() {
                 self.made(what, id, Some(&bytes).filter(|b| !b.is_empty()).map(|b| &b[..]));
             } else if what == What::Land {
                 let heights = land::parts(&bytes)
@@ -570,17 +658,8 @@ impl Map {
             }
             return;
         }
-        let numbers: Vec<u16> = built
-            .looks
-            .drain(..)
-            .map(|look| {
-                *self.looks.entry(look).or_insert_with_key(|look| {
-                    self.look_list.push(look.clone());
-                    // (65,536 looks are never reached: a style has some hundreds)
-                    (self.look_list.len() - 1).min(usize::from(u16::MAX)) as u16
-                })
-            })
-            .collect();
+        let numbers: Vec<u16> =
+            built.looks.drain(..).map(|look| number_of(&mut self.looks, &mut self.look_list, &look)).collect();
         for v in &mut built.vertices {
             v.look = numbers[usize::from(v.look)];
         }
@@ -606,6 +685,7 @@ impl Map {
         let deepest = self.deepest();
         moves |= self.follow_land(now);
         let camera = self.camera;
+        self.cut_shapes(&camera);
         let eye = Eye::new(&camera, self.is_on_land().then_some(&self.land));
         let photos = self.style.photos.as_ref();
         let wanted = if eye.has_land() {
@@ -618,6 +698,12 @@ impl Map {
             self.aerial = photos.map(|p| p.tiles(&eye.cells(p.deepest - 1))).unwrap_or_default();
             camera.tiles(deepest)
         };
+        self.covered = self.overlay.as_ref().map_or(vec![], |o| match &self.cells[..] {
+            [] => o.parts(&camera.tiles(DEEPEST_CELL), camera.zoom),
+            cells => o.parts(cells, camera.zoom),
+        });
+        let deepest_cover = self.overlay.as_ref().map_or(0, |o| o.deepest);
+        let covers: FxHashSet<_> = self.covered.iter().map(|t| t.up_to(deepest_cover)).collect();
         let pictures: FxHashSet<_> = self.aerial.iter().copied().collect();
         let heights: FxHashSet<_> = self.cells.iter().map(|c| land::of(*c)).collect();
         let sources = self.style.sources.len();
@@ -627,6 +713,7 @@ impl Map {
             .filter(|(_, n)| {
                 matches!(n, Need::Tile(t, _) if !is_wanted.contains(t))
                     || matches!(n, Need::Photo(t) if !pictures.contains(t))
+                    || matches!(n, Need::Overlay(t) if !covers.contains(t))
                     || matches!(n, Need::Land(t) if !heights.contains(t))
             })
             .map(|(id, _)| *id)
@@ -646,6 +733,13 @@ impl Map {
                 *seen = self.frame;
             } else if !self.decoding.contains(&(What::Photo, id)) {
                 self.need(Need::Photo(id));
+            }
+        }
+        for id in covers {
+            if let Some((seen, _)) = self.covers.get_mut(&id) {
+                *seen = self.frame;
+            } else if !self.decoding.contains(&(What::Overlay, id)) {
+                self.need(Need::Overlay(id));
             }
         }
         for id in heights {
@@ -676,6 +770,8 @@ impl Map {
             calm: self.touch.is_calm(),
             quiet: self.scene.quiet,
             rise: world::rise(&eye),
+            dark: self.style.ground[1] < 0.5,
+            photos: self.style.photos.as_ref(),
             stage: &mut self.gpu.stage,
             replaced,
             replaces,
@@ -688,19 +784,25 @@ impl Map {
         }
         moves |= self.replaced[0] != self.replaced[1];
         self.replaced.swap(0, 1);
-        self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some());
+        self.gpu.stage.light(self.style.ground[1] < 0.5, self.style.photos.is_some(), camera.size);
         let wanted: FxHashSet<_> = makes.iter().map(|(what, id, ..)| (*what, *id)).collect();
-        let is_gone = |n: &Need| matches!(n, Need::Made(what, id, _) if !wanted.contains(&(*what, *id)));
+        let is_gone = |n: &Need| matches!(n, Need::Made(what, id, ..) if !wanted.contains(&(*what, *id)));
         let gone: Vec<u32> = self.needs.iter().filter(|(_, n)| is_gone(n)).map(|(id, _)| *id).collect();
         gone.into_iter().for_each(|id| self.drop_need(id));
         files.into_iter().for_each(|f| self.need(Need::File(f)));
         self.besides.retain(|key, _| wanted.contains(key));
-        for (what, id, address, besides) in makes {
+        self.gathered.retain(|key, _| wanted.contains(key));
+        for (what, id, addresses, besides) in makes {
             if !self.decoding.contains(&(what, id)) {
                 if let Some(besides) = besides {
                     self.besides.insert((what, id), besides);
                 }
-                self.need(Need::Made(what, id, address));
+                let files = self.gathered.entry((what, id)).or_insert_with(|| vec![None; addresses.len()]);
+                let missing: Vec<_> =
+                    (files.iter().enumerate()).filter_map(|(n, f)| f.is_none().then_some(n)).collect();
+                for (n, address) in addresses.into_iter().enumerate().filter(|(n, _)| missing.contains(n)) {
+                    self.need(Need::Made(what, id, n, address));
+                }
             }
         }
         moves
@@ -818,17 +920,9 @@ impl Map {
         }
 
         let selected = selected(&self.photos, &self.aerial);
-        for (id, _) in &selected {
-            if let Some((seen, _)) = self.photos.get_mut(id) {
-                *seen = self.frame;
-            }
-        }
-        let mut old: Vec<_> =
-            (self.photos.iter()).filter_map(|(id, (seen, _))| (*seen < self.frame).then_some((*seen, *id))).collect();
-        old.sort_unstable();
-        for (_, id) in old.iter().rev().skip(KEPT) {
-            self.photos.remove(id);
-        }
+        let overlaid = crate::map::selected(&self.covers, &self.covered);
+        keep(&mut self.photos, &selected, self.frame);
+        keep(&mut self.covers, &overlaid, self.frame);
         if is_on_land {
             self.keep_land();
         }
@@ -838,6 +932,7 @@ impl Map {
         self.stale &= is_on_land && !is_hidden;
         moves |= self.stale;
 
+        let flat = if is_on_land || self.shapes.is_empty() { vec![] } else { camera.tiles(shapes::DEEPEST) };
         // (the pictures of the land's cells have too many reasons to change: there each frame counts as another)
         let ground = (!is_on_land).then(|| {
             let mut h = FxHasher::default();
@@ -845,6 +940,8 @@ impl Map {
             place.map(f64::to_bits).hash(&mut h);
             (camera.size.to_array().map(f64::to_bits), camera.covered.map(f64::to_bits), pixels).hash(&mut h);
             (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
+            (&overlaid, self.overlays).hash(&mut h);
+            flat.iter().for_each(|t| self.cuts.get(t).map(|c| c.holds).hash(&mut h));
             bytemuck::cast_slice::<Quad, u8>(&self.scene.below).hash(&mut h);
             h.finish()
         });
@@ -885,16 +982,20 @@ impl Map {
                     let (a, b) = ((low - from) / wide, (low + side - from) / wide);
                     (&h.slopes, [a.x as f32, a.y as f32, b.x as f32, b.y as f32])
                 });
+                let tile = |t: TileId| Tile {
+                    clip: matrix(&to, t),
+                    points: (t.square().1 * world / f64::from(EXTENT)) as f32,
+                    ratio: ratio as f32,
+                    middle: 1.,
+                    ..Default::default()
+                };
+                let covered = self.overlay.as_ref().map(|o| o.parts(&[*c], camera.zoom)).unwrap_or_default();
                 let ground = Ground {
                     photos: aerials(&self.photos, &to, &quarters),
-                    draws: draws(&self.tiles, &parts, zoom, |t| Tile {
-                        clip: matrix(&to, t),
-                        points: (t.square().1 * world / f64::from(EXTENT)) as f32,
-                        ratio: ratio as f32,
-                        middle: 1.,
-                        ..Default::default()
-                    }),
+                    draws: draws(&self.tiles, &parts, zoom, tile),
                     relief,
+                    overlay: aerials(&self.covers, &to, &covered),
+                    shapes: cut_draws(&self.cuts, &[*c], tile),
                 };
                 picture.anew.push((&self.laid[c].cell, ground));
             }
@@ -906,16 +1007,19 @@ impl Map {
             let to = camera.clip()
                 * DMat4::from_scale(DVec3::new(world, world, 1.))
                 * DMat4::from_translation(-camera.middle.extend(0.));
+            let tile = |t: TileId| Tile {
+                clip: matrix(&to, t),
+                points: (t.square().1 * world / f64::from(EXTENT)) as f32,
+                ratio: self.ratio as f32,
+                middle: camera.far() as f32,
+                ..Default::default()
+            };
             picture.ground = Ground {
                 photos: aerials(&self.photos, &to, &self.aerial),
-                draws: draws(&self.tiles, &shown, zoom, |t| Tile {
-                    clip: matrix(&to, t),
-                    points: (t.square().1 * world / f64::from(EXTENT)) as f32,
-                    ratio: self.ratio as f32,
-                    middle: camera.far() as f32,
-                    ..Default::default()
-                }),
+                draws: draws(&self.tiles, &shown, zoom, tile),
                 relief: None,
+                overlay: aerials(&self.covers, &to, &self.covered),
+                shapes: cut_draws(&self.cuts, &flat, tile),
             };
         }
         self.gpu.draw(to, pixels, &picture);
@@ -947,6 +1051,41 @@ impl Map {
         }
     }
 
+    /// Cuts the host's shapes into the tiles in sight, or into the cells of the land.
+    fn cut_shapes(&mut self, camera: &Camera) {
+        let frame = self.frame;
+        if self.shapes.is_empty() {
+            self.cuts.clear();
+            return;
+        }
+        let eye = Eye::new(camera, self.is_on_land().then_some(&self.land));
+        let wanted = if eye.has_land() { eye.cells(DEEPEST_CELL) } else { camera.tiles(shapes::DEEPEST) };
+        let version = self.shapes.version;
+        let mut anew = vec![];
+        for t in wanted {
+            match self.cuts.get_mut(&t) {
+                Some(c) if c.version == version => c.used = frame,
+                _ => anew.push(t),
+            }
+        }
+        let (looks, list) = (&mut self.looks, &mut self.look_list);
+        let (cuts, gpu) = (&mut self.cuts, &self.gpu);
+        let number = |l: &Look| number_of(looks, list, l);
+        self.shapes.cut(anew.into_iter(), number, |t, holds, vertices, indices| {
+            match cuts.get_mut(&t).filter(|c| c.holds == holds) {
+                Some(c) => (c.version, c.used) = (version, frame),
+                None => {
+                    let mesh = (holds != 0).then(|| (gpu.mesh(vertices, indices), indices.len() as u32));
+                    cuts.insert(t, Cut { mesh, holds, version, used: frame });
+                }
+            }
+        });
+        let old = cuts.iter().filter(|(_, c)| c.used < frame).map(|(t, c)| (c.used, *t)).collect();
+        for t in oldest(old, KEPT) {
+            cuts.remove(&t);
+        }
+    }
+
     /// Brings the cells of the land in sight up to date. - Returns: those whose pictures have to be drawn now.
     fn lay(&mut self, camera: &Camera) -> Vec<TileId> {
         let deepest = self.deepest();
@@ -960,6 +1099,10 @@ impl Map {
             ground_of(&self.tiles, *c, deepest).hash(&mut holds);
             selected(&self.photos, &quarters).hash(&mut holds);
             (stands.ok(), self.sprite.is_here, self.bridges, self.scene.quiet).hash(&mut holds);
+            if let Some(o) = &self.overlay {
+                (selected(&self.covers, &o.parts(&[*c], camera.zoom)), self.overlays).hash(&mut holds);
+            }
+            self.cuts.get(c).map_or(0, |c| c.holds).hash(&mut holds);
             let holds = holds.finish();
             let new = |stands| {
                 let cell = self.gpu.cell(&self.land.mesh(*c));
@@ -1081,6 +1224,8 @@ impl Map {
         let last = self.drawn;
         self.tiles.retain(|_, s| !matches!(s, Slot::Here(r) if r.used < last));
         self.photos.retain(|_, (seen, _)| *seen >= last);
+        self.covers.retain(|_, (seen, _)| *seen >= last);
+        self.cuts.retain(|_, c| c.used >= last);
         self.laid.retain(|_, l| l.used >= last);
         // (heights are farther than their cell where the nearer ones are not there yet)
         let under: FxHashSet<_> = self.cells.iter().filter_map(|c| self.land.under(*c)).map(|(t, _)| t).collect();
@@ -1127,6 +1272,31 @@ pub(crate) fn viewport(camera: &mut Camera, touch: &mut Touch, json: &str) -> bo
     }
     touch.rotate = rotate;
     true
+}
+
+/// The number a look has in the table, a new one if it has none.
+fn number_of(looks: &mut FxHashMap<Look, u16>, list: &mut Vec<Look>, look: &Look) -> u16 {
+    if let Some(n) = looks.get(look) {
+        return *n;
+    }
+    list.push(look.clone());
+    // (65,536 looks are never reached: a style has some hundreds)
+    let n = (list.len() - 1).min(usize::from(u16::MAX)) as u16;
+    looks.insert(look.clone(), n);
+    n
+}
+
+/// Pictures that are drawn stay, and of the others those that were seen last.
+fn keep(photos: &mut Photos, drawn: &[(TileId, TileId)], frame: u64) {
+    for (id, _) in drawn {
+        if let Some((seen, _)) = photos.get_mut(id) {
+            *seen = frame;
+        }
+    }
+    let old = photos.iter().filter_map(|(id, (seen, _))| (*seen < frame).then_some((*seen, *id))).collect();
+    for id in oldest(old, KEPT) {
+        photos.remove(&id);
+    }
 }
 
 /// All but the `kept` that were used last.
@@ -1236,4 +1406,14 @@ fn draws<'a>(tiles: &'a Tiles, shown: &[(TileId, TileId)], zoom: f32, tile: impl
         Some(Draw { mesh, runs, tile: Tile { part, ..tile(*t) } })
     };
     shown.iter().filter_map(one).collect()
+}
+
+/// The host's shapes on tiles, or on cells.
+fn cut_draws<'a>(cuts: &'a FxHashMap<TileId, Cut>, places: &[TileId], tile: impl Fn(TileId) -> Tile) -> Vec<Draw<'a>> {
+    let all = [0., 0., EXTENT, EXTENT];
+    let one = |t: &TileId| {
+        let (mesh, count) = cuts.get(t)?.mesh.as_ref()?;
+        Some(Draw { mesh, runs: [vec![], std::iter::once(0..*count).collect()], tile: Tile { part: all, ..tile(*t) } })
+    };
+    places.iter().filter_map(one).collect()
 }
