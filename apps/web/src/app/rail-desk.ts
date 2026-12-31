@@ -3,7 +3,7 @@
 import { openRules } from '../rules-door.ts';
 import { rulesNow } from '../rules.ts';
 import type { LaidWay } from '../live.ts';
-import type { Mode } from '../kante-api.ts';
+import { Mode } from '../kante-api.ts';
 import type { Hop } from '../own-wire.ts';
 import { railFile, railway, PlatformTracks, RailTracks, useRailRules } from '../rail-tracks.ts';
 import {
@@ -37,6 +37,7 @@ export type RailWayAnswer = {
   pts: Float64Array;
   cum: Float64Array;
   tunnel: Uint8Array | null;
+  limits: Uint8Array | null;
   sideFrom: LngLat | null;
   sideTo: LngLat | null;
   beyond: { start: Float64Array; end: Float64Array; before: number | null; after: number | null } | null;
@@ -82,7 +83,7 @@ export const unpackWay = (w: RailWayAnswer | null, ver: number): LaidWay | null 
   w && {
     ...{ pts: unpack(w.pts), cum: Array.from(w.cum), tunnel: w.tunnel, sideFrom: w.sideFrom, sideTo: w.sideTo },
     beyond: w.beyond && { ...w.beyond, start: unpack(w.beyond.start), end: unpack(w.beyond.end) },
-    ...{ shape: w.shape, ver },
+    ...{ limits: w.limits, shape: w.shape, ver },
   };
 export class RailDesk {
   private matched?: TrackMatched;
@@ -258,7 +259,12 @@ export class RailDesk {
               : 0,
           ),
           shape = shapeOf([out.point && [out.point]], shapeOf([shapes.map((s): LngLat => [s / 1e7, 0])])),
-          [behind, way, onward] = shape === had ? [] : ways.map((w, k) => pack(w, shapes[k], transfer));
+          isNew = shape !== had,
+          trains = isNew && vehicles[i + j].mode === Mode.RAIL ? ways.filter((w) => w !== null) : [],
+          limits = new Map(net.limits(trains).map((l, k) => [trains[k], l])),
+          [behind, way, onward] = isNew
+            ? ways.map((w, k) => pack(w, w && (limits.get(w) ?? null), shapes[k], transfer))
+            : [];
         results.push({ key, sig, shape, laid: shape === had ? null : { behind, way, onward }, point: out.point });
       }
       if (i + 4 >= inputs.length) break;
@@ -268,13 +274,19 @@ export class RailDesk {
     send(true);
   }
 }
-function pack(w: LaidWayOutput | null, shape: number, transfer: ArrayBuffer[]): RailWayAnswer | null {
+function pack(
+  w: LaidWayOutput | null,
+  limits: Uint8Array | null,
+  shape: number,
+  transfer: ArrayBuffer[],
+): RailWayAnswer | null {
   if (!w) return null;
   const sent = <A extends Float64Array | Uint8Array>(a: A) => (transfer.push(a.buffer as ArrayBuffer), a),
     flat = (pts: LngLat[]) => sent(Float64Array.from(pts.flat()));
   return {
     ...{ pts: flat(w.pts), cum: sent(Float64Array.from(w.cum)), shape, sideFrom: w.sideFrom, sideTo: w.sideTo },
     tunnel: w.tunnel && sent(Uint8Array.from(w.tunnel)),
+    limits: limits && sent(limits),
     beyond: w.beyond && { ...w.beyond, start: flat(w.beyond.start), end: flat(w.beyond.end) },
   };
 }

@@ -2,13 +2,12 @@
 // what is asked for and when, what comes too late, what fails first, and what the drawn vehicle makes of it.
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { decodePath, ll, Mode, type Coord } from '../src/kante-api.ts';
 import type { Hop } from '../src/own-wire.ts';
 import { OwnRails, type OwnRide } from '../src/app/own-rails.ts';
 import { VehicleFleet, type LayoutVehicle, type Placed } from '../src/live.ts';
 import { distM } from '../src/geo.ts';
-import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../scripts/rail-tiles.mts';
+import { decodeRailData, decodeRailSpeeds, partitionRailLines, railTile } from '../scripts/rail-tiles.mts';
 import { RailDesk, type RailAnswer, type RailAsk } from '../src/app/rail-desk.ts';
 import { RailLay, type RailVehicle } from '../src/app/rail-lay.ts';
 import { ROOT, check, eq, finish, group, testAsync, withRules } from './test-util.mts';
@@ -22,15 +21,9 @@ const data = (f: string) => fs.readFileSync(path.join(ROOT, 'apps/ios/Santiago/R
   raw = decodeRailData(new Uint8Array(data('rails.bin')))!,
   parts = partitionRailLines(raw),
   made = new Map<string, Uint8Array>();
+raw.speeds = decodeRailSpeeds(new Uint8Array(data('rail-speeds.bin')), raw.xs.length);
 function tile(key: string) {
-  if (!made.has(key)) {
-    const all = encodeRailTileRaw(raw, parts.get(key)!),
-      head = Buffer.alloc(12);
-    head.write('SNRT');
-    head.writeUInt32LE(1, 4);
-    head.writeUInt32LE(all.length, 8);
-    made.set(key, new Uint8Array(Buffer.concat([head, zlib.deflateRawSync(all, { level: 1 })])));
-  }
+  if (!made.has(key)) made.set(key, railTile(raw, key === 'all' ? undefined : parts.get(key)!, 1));
   return made.get(key)!;
 }
 type Ride = Record<'from' | 'to', [number, number]> & { onto?: [number, number] } & Partial<
@@ -76,7 +69,7 @@ function setup(list = trains.slice(0, 12)) {
           : name === 'platforms.bin'
             ? data('platform-tracks.bin')
             : name === 'all.bin'
-              ? data('rails.bin')
+              ? tile('all')
               : tile(name.replace('.bin', ''));
       return { ok: !s.broken.has(name), arrayBuffer: async () => new Uint8Array(body).buffer as ArrayBuffer };
     },

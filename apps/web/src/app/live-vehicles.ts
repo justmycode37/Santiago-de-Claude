@@ -594,6 +594,7 @@ function paint() {
     engine.update('vehicles', '{}');
     return;
   }
+  fleet.isRidden = (k) => k === ownKey() || !!trips?.has(k);
   const v3 = view3D(),
     terrain = isSolid() && drove ? drove : null,
     placed = terrain?.placed ?? moved(now, v3),

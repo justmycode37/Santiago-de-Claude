@@ -2,11 +2,10 @@
 // against the real Bern recorded rides (apps/ios/SantiagoTests/Fixtures/bern-rides.json) and Switzerland ways (track-ways.json).
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { cumKm, distM, kxAt, M_PER_DEG, pointAtKm, type LngLat } from '../src/geo.ts';
 import { decodePath, HOP_PRECISION, Mode } from '../src/kante-api.ts';
-import { decodeRailData, encodeRailTileRaw, partitionRailLines } from '../scripts/rail-tiles.mts';
+import { decodeRailData, partitionRailLines, railTile } from '../scripts/rail-tiles.mts';
 import { railFile, PlatformTracks, RailTracks } from '../src/rail-tracks.ts';
 import { RAIL_MODES, BerthTracker, TrackMatched, TrackNet, type VehicleTrackInput } from '../src/track-net.ts';
 import { loadRules } from '../src/rules.ts';
@@ -78,14 +77,7 @@ test('z10 SNRT spatial tiling round-trips Bern tile identically to rails.bin', (
   // Bern tile (533-360) and neighbors
   const keys = ['532-360', '533-360', '534-360', '533-359', '533-361'].filter((k) => tiles.has(k));
   const decodedTiles = keys.map((k) => {
-    const payload = encodeRailTileRaw(raw, tiles.get(k)!);
-    const deflated = zlib.deflateRawSync(payload, { level: 6 });
-    const buf = new Uint8Array(12 + deflated.length);
-    buf.set([0x53, 0x4e, 0x52, 0x54], 0); // SNRT
-    const dv = new DataView(buf.buffer);
-    dv.setUint32(4, 1, true);
-    dv.setUint32(8, payload.length, true);
-    buf.set(deflated, 12);
+    const buf = railTile(raw, tiles.get(k)!);
     const dec = decodeRailData(buf);
     assert(dec !== null, `decode SNRT tile ${k}`);
     return railFile(buf);

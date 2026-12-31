@@ -135,6 +135,13 @@ export class TrackNet {
     });
     return out && unpack(out);
   }
+  /** How fast trains may go along these, each 40 m in steps of 5 km/h; null: not known. */
+  limits(lines: LaidWayOutput[]): (Uint8Array | null)[] {
+    if (!lines.length) return [];
+    return railway<({ limits: number[] } | null)[]>({
+      surveys: { id: this.tracks.id, lines: lines.map(({ pts, cum }) => ({ pts, cum })), step: 40 },
+    }).map((l) => (l?.limits.some(Boolean) ? Uint8Array.from(l.limits) : null));
+  }
   layVehicle(v: VehicleTrackInput, matched: TrackMatched, side: Sides) {
     return this.layVehicles([v], matched, [side])[0];
   }

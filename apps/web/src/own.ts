@@ -9,11 +9,20 @@ import {
   modeWord,
   type Coord,
   type HopWay,
+  type Line,
   type StopCall,
   type Trip,
 } from './kante-api.ts';
 import { cumKm } from './geo.ts';
-import { KANTE_LIVE, type KanteVehicleHop, type LaidHopWay, type LaidWay, type OwnDrawn } from './live.ts';
+import {
+  forecastOf,
+  KANTE_LIVE,
+  tramMark,
+  type KanteVehicleHop,
+  type LaidHopWay,
+  type LaidWay,
+  type OwnDrawn,
+} from './live.ts';
 import type { Rules } from './rules.ts';
 import { shapeOf } from './track-net.ts';
 import * as wire from './own-wire.ts';
@@ -35,12 +44,18 @@ const wayOf = (w?: HopWay | null): wire.HopWay => ({
 type WholeHop = OwnVehicleHop & Required<Pick<OwnVehicleHop, 'from' | 'to' | 'nextSeq'>>;
 const isWhole = (v: OwnVehicleHop): v is WholeHop =>
   !!v.tripId && !!v.from && !!v.to && [v.nextSeq, v.dep, v.arr].every(Number.isFinite);
+const marksOf = (line: Partial<Line> | null | undefined, from?: Coord, to?: Coord, onward?: Coord): wire.Marks => ({
+  from: tramMark(line, from),
+  to: tramMark(line, to),
+  onward: tramMark(line, onward),
+});
 function nearOf(v: WholeHop, length: number, isLive: boolean): wire.Near {
   const o = v.onward;
   return {
     id: tripKey(v),
     length,
     isLive,
+    likely: forecastOf(v),
     hop: {
       from: placeOf(v.from),
       to: placeOf(v.to),
@@ -55,6 +70,7 @@ function nearOf(v: WholeHop, length: number, isLive: boolean): wire.Near {
           : null,
       mode: modeWord(v.line?.mode),
       name: v.line?.name ?? null,
+      marks: marksOf(v.line, v.from, v.to, o?.to),
       onRequest: false,
     },
   };
@@ -279,7 +295,15 @@ export class OwnVehicle {
       follows: before && tripKey(before),
       mode: modeWord((leg.line ?? trip?.line)?.mode),
     };
-    return quietly(() => wire.prepare(ask, q).plan);
+    const line = leg.line ?? trip?.line,
+      at = (p?: number[]) => p && coord(lngLat(p)),
+      plan = quietly(() => wire.prepare(ask, q).plan);
+    return (
+      plan && {
+        ...plan,
+        hops: plan.hops.map((h) => ({ ...h, marks: marksOf(line, at(h.from), at(h.to), at(h.onward?.to)) })),
+      }
+    );
   }
   /** Which of the rides they are in, or get into next. */
   select(legs: wire.Leg[], now: Omit<wire.Select, 'legs' | 'id'>): number | null {

@@ -153,7 +153,7 @@ enum Request {
         rides: Vec<Ride>,
     },
     /// The vehicles of an answer on their tracks: ways for the records of the shared fleet. The lines stay here.
-    /// `speeds`: with them trains run as fast as each line lets them.
+    /// `speeds`: with them trains run as fast as each line lets them, where the graph does not know that itself.
     Place {
         id: u32,
         session: u32,
@@ -190,12 +190,13 @@ impl Request {
             Self::Speeds { file, points } => json!(save(survey::speeds(file, points)?)),
             Self::Surveys { id, speeds, step, lines } => {
                 let g = graph(id)?;
-                let speeds = speeds.and_then(get::<Vec<u8>>).unwrap_or_default();
+                let told = speeds.and_then(get::<Vec<u8>>);
+                let speeds = told.as_deref().or(g.speeds.as_ref()).map_or(&[][..], Vec::as_slice);
                 Value::Array(
                     lines
                         .into_iter()
                         .map(|l| {
-                            let (sea, limits) = profile::Profile::survey(l, &g, &speeds, step)?;
+                            let (sea, limits) = profile::Profile::survey(l, &g, speeds, step)?;
                             Some(json!({"sea":sea,"limits":limits}))
                         })
                         .map(Option::unwrap_or_default)
@@ -274,12 +275,20 @@ impl Request {
             }
             Self::Place { id, session: s, platforms: p, speeds, rows } => {
                 let (g, p, speeds) = (graph(id)?, p.and_then(get), speeds.and_then(get::<Vec<u8>>));
-                let on = placement::Survey { g: &g, platforms: p.as_deref(), speeds: speeds.as_deref() };
+                let on = placement::Survey {
+                    g: &g,
+                    platforms: p.as_deref(),
+                    speeds: speeds.as_deref().or(g.speeds.as_ref()),
+                };
                 placement::place(&*session(s)?, on, &rows)?
             }
             Self::Own { id, session: s, berths, platforms: p, speeds, rides, linked } => {
                 let (g, p, speeds) = (graph(id)?, p.and_then(get), speeds.and_then(get::<Vec<u8>>));
-                let on = placement::Survey { g: &g, platforms: p.as_deref(), speeds: speeds.as_deref() };
+                let on = placement::Survey {
+                    g: &g,
+                    platforms: p.as_deref(),
+                    speeds: speeds.as_deref().or(g.speeds.as_ref()),
+                };
                 json!(placement::own(&*session(s)?, berths.and_then(session).as_deref(), on, rides, linked)?)
             }
             Self::Ridden(hop) => placement::ridden(&hop)?,
