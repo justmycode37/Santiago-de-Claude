@@ -241,7 +241,8 @@ impl<'a> Rows<'a> {
                     anchors: (vias.len() > 1).then(|| r.vias.clone()),
                     t0,
                     t1: there.or(t0.map(|t| t + took)),
-                    arrival: from.or(part(r.prev_ride).filter(|_| untold)).and_then(|i| arrival(&parts[i])),
+                    // (the row of a walk on from a place names no ride before it)
+                    arrival: from.or(rides.last().copied().filter(|_| untold)).and_then(|i| arrival(&parts[i])),
                     departure: next.and_then(|i| departure(&parts[i])),
                     walk_s: (!r.walks.is_empty()).then_some(took),
                     wait_s: r.walks.first().and_then(|&i| sections[i].walk.as_ref()).map_or(0., |w| w.wait_s),
