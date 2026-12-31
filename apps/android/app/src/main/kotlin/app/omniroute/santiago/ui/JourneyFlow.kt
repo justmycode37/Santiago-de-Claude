@@ -710,6 +710,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     fromQuay = a,
                                     toQuay = b,
                                     rides = rides,
+                                    journey = journey,
                                     localOnly = localOnly,
                                 ),
                             )
@@ -720,7 +721,14 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                     if (liveStation3D)
                         { id, a, b, rides ->
                             model.push(
-                                Panel.Station(id, fromPoint = a, toPoint = b, rides = rides, localOnly = localOnly),
+                                Panel.Station(
+                                    id,
+                                    fromPoint = a,
+                                    toPoint = b,
+                                    rides = rides,
+                                    journey = journey,
+                                    localOnly = localOnly,
+                                ),
                             )
                         }
                     else null,

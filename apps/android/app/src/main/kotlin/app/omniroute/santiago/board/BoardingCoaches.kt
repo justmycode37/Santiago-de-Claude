@@ -15,6 +15,9 @@ data class BoardingCoaches(
     val coaches: List<BoardingCoach>,
     /** Coach order known, platform sectors not. */
     val unplaced: Boolean,
+    /** Whom the coaches are recommended to. */
+    val travelClass: Int = 2,
+    val wheelchair: Boolean = false,
 )
 
 data class BoardingCoach(
@@ -47,6 +50,8 @@ internal fun boardingCoachesOf(
         pickSectors = picks.flatMap { list[it].sectors }.distinct().sorted(),
         coaches = list.mapIndexed { i, c -> c.atPlatform(recommended = i in picks) },
         unplaced = view.coaches == null && view.unplacedCoaches != null,
+        travelClass = travelClass,
+        wheelchair = wheelchair,
     )
 }
 

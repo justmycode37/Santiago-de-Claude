@@ -133,8 +133,9 @@ internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
         )
     val service =
         when {
-            !arriving -> boardingTrain()?.let { leg.service(arriving = false, it.toUic, split?.destination) }
-            kind == "train" && isRailLine(leg.line) && !leg.cancelled && !leg.to.skipped -> leg.service(arriving = true)
+            !arriving -> boardingTrain()?.let { leg.service(index, arriving = false, it.toUic, split?.destination) }
+            kind == "train" && isRailLine(leg.line) && !leg.cancelled && !leg.to.skipped ->
+                leg.service(index, arriving = true)
             else -> null
         }
     return StationTrain.Ride(
@@ -148,8 +149,9 @@ internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
     )
 }
 
-private fun RideLeg.service(arriving: Boolean, toUic: String? = null, section: String? = null) =
+private fun RideLeg.service(leg: Int, arriving: Boolean, toUic: String? = null, section: String? = null) =
     StationTrain.Service(
+        leg,
         line.operator.ifBlank { null },
         serviceDate,
         if (hasNumber()) number.ifBlank { null } else null,

@@ -81,7 +81,7 @@ private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
 internal fun sectorList(raw: String?): List<String> =
     (formationRule("sectors", raw.orEmpty()) as? JSONArray)?.strings().orEmpty()
 
-private fun Formation.json(): JSONObject {
+internal fun Formation.json(): JSONObject {
     val stops = stopsList.map { stop ->
         val goals =
             stop.goalsList.map { goal ->

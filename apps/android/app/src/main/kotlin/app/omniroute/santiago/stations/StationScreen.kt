@@ -180,6 +180,9 @@ fun StationScreen(
     boarding: BoardingCoaches? = null,
     /** The vehicles of your journey here, the one to board first. */
     rides: List<StationTrain.Ride> = emptyList(),
+    /** The coach and the door chosen for the whole ride, of the train of [boarding] and of the one you come with. */
+    boardPlan: StationTrain.Plan? = null,
+    alightPlan: StationTrain.Plan? = null,
     /**
      * Confirmed sign readings made shortly before this view ([app.omniroute.santiago.indoor.RecentStationSigns.take]).
      * Only the list handed in when this station opens is used, and only once a fresh, accurate fix puts you at this
@@ -252,13 +255,13 @@ fun StationScreen(
     // your train: placed where the model has the platform's sectors; the walk to that platform goes to the best door of
     // the recommended coaches, else to their sector
     var boardingRouted by remember(stationId, boarding?.platformLabel) { mutableStateOf(false) }
-    LaunchedEffect(state.loaded, boarding, rides) {
+    LaunchedEffect(state.loaded, boarding, rides, boardPlan, alightPlan) {
         val m = state.loaded?.model ?: return@LaunchedEffect
         val b = boarding
         val ref = b?.let { boardingRef(m, it) }
         val nextTrain =
             if (b != null && ref != null) {
-                StationTrain.layout(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors)
+                StationTrain.boarded(m, ref, b.coaches.map { it.toTrainCoach() }, b.sectors, boardPlan)
             } else null
         val trainChanged = state.train != nextTrain
         val otherDoors = StationTrain.boardingDoors(state.train) != StationTrain.boardingDoors(nextTrain)
@@ -273,8 +276,8 @@ fun StationScreen(
                         b.sectors,
                         b.coaches.map { it.toTrainCoach() },
                     ),
-                ) + rides
-            else rides
+                ) + rides.arriving(alightPlan)
+            else rides.arriving(alightPlan)
         // (the coaches of the other train may come later, and leave the choice in this one)
         if (trainChanged) state.selectedCoach = null
         var routed = false
@@ -300,6 +303,11 @@ fun StationScreen(
         }
         if (!routed && otherDoors && state.goesToTrain) state.computeRoute()
         else if (trainChanged && !routed) state.frameTick++
+        state.arrive(
+            rides
+                .firstOrNull { it.service?.arriving == true }
+                ?.let { ride -> alightPlan?.end?.door?.let { Pair(ride.ref, it) } },
+        )
     }
 
     val reduceMotion = isReducedMotion
@@ -2072,6 +2080,13 @@ internal fun fmtDuration(s: Int): String = if (s < 60) "$s s" else "${(s + 30) /
  */
 internal fun boardingRef(model: Station3D.Model, b: BoardingCoaches): String? =
     model.platformRefs.firstOrNull { StationTrain.samePlatform(it, b.platformLabel) }
+
+/** With the coach marked that you arrive in. */
+private fun List<StationTrain.Ride>.arriving(plan: StationTrain.Plan?) = map { ride ->
+    val mine = plan?.end?.index
+    if (mine == null || ride.service?.arriving != true) ride
+    else ride.copy(coaches = ride.coaches.mapIndexed { i, c -> c.copy(recommended = i == mine) })
+}
 
 internal fun app.omniroute.santiago.board.BoardingCoach.toTrainCoach() =
     StationTrain.Coach(

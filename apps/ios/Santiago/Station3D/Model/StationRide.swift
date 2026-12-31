@@ -10,8 +10,6 @@ nonisolated struct StationRide: Identifiable, Sendable {
     var target: Set<Int> = []
     var plan: CoachPlan?
     var planned: Bool
-    /// Why there is no coach of your class, where the way leads to the nearest door.
-    var nearestWhy: CoachPlan.Missing?
     /// The other vehicle stands at the same track: this one is not drawn now.
     var hidden = false
 
@@ -38,11 +36,6 @@ nonisolated struct StationRide: Identifiable, Sendable {
 
     /// Your end of the plan.
     var mine: CoachPlan.End? { plan.flatMap { isBoarding ? $0.board : $0.alight } }
-
-    /// Whether the way may lead to the nearest door: it is known what the train is, and no coach of your class was found.
-    var wantsNearestDoor: Bool {
-        train.isTrain && isBoarding && shown != nil && planned && !(plan?.board?.door != nil && plan?.nearest == nil)
-    }
 
     /// Lays the vehicle at its platform or stop.
     mutating func place(in model: Station3D.Model) {
@@ -307,7 +300,7 @@ nonisolated struct StationRideSay: Hashable, Sendable {
                     .append(sec < 45 ? String(localized: "Under a minute on foot.") :
                         String(localized: "\(Self.minutes(sec)) on foot."))
             }
-            if let why = Self.why(r.nearestWhy, r, k, nearest: true) { lines.append(why) } else {
+            if let why = Self.why(p?.missing, r, k, nearest: true) { lines.append(why) } else {
                 lines
                     .append(k == 1 ?
                         String(

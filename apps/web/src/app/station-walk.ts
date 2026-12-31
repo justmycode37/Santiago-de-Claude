@@ -132,7 +132,8 @@ function s3Ride(
   inChain = false,
 ): Station3DTrain | null {
   const train = ride ? trainAtRide(ride, role) : null;
-  if (!train || (train.mode === 'train' && !train.ref)) return null;
+  // (in a row of trains also one whose platform is not known yet: the others are still chosen together)
+  if (!train || (train.mode === 'train' && !train.ref && !inChain)) return null;
   const steps = journey.steps,
     i = steps.indexOf(ride!),
     before = i > 0 ? steps[i - 1] : null,
@@ -148,10 +149,8 @@ function s3Ride(
         adj && adj.type !== 'ride' ? s3Core(adj, true) : null,
       ),
     );
-  if (role === 'board' && before?.type === 'change' && before.prevRide && !inChain)
-    train.board.via = s3Ride(before.prevRide, 'alight', true);
-  const chain = !inChain && train.mode === 'train' ? trainChain(ride!).map((r) => s3Ride(r, 'board', true)) : null;
-  train.chain = chain && chain.length > 1 && chain.every(Boolean) ? (chain as Station3DTrain[]) : null;
+  if (!inChain && train.mode === 'train')
+    train.chain = trainChain(ride!).flatMap((r) => s3Ride(r, 'board', true) ?? []);
   return train;
 }
 type Core = StationWalkPlan & { boarding: boolean; alighting: boolean };

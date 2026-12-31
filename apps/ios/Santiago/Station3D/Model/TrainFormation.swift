@@ -50,7 +50,8 @@ nonisolated enum TrainFormation {
         Rules.ask(.formation, ["sectors": s ?? ""]) ?? []
     }
 
-    private struct Engine: Encodable {
+    /// A formation as the rules take it.
+    struct Engine: Encodable {
         struct Stop: Encodable { var uic: String; var goals: [Goal] }
         struct Goal: Encodable { var fromPosition, toPosition: UInt32; var destination: String }
         struct Call: Encodable { var uic, sectors: String }
@@ -116,27 +117,13 @@ nonisolated enum TrainFormation {
         atStop(formation, uic: uic, toUic: toUic, arriving: arriving, section: nil)?.coaches
     }
 
-    struct Pick: Decodable, Sendable { var i: Int; var ia: Int; var id: String }
-    struct Selection: Decodable {
-        var picks: [Int]
-        var matches: [Pick]
-        var missing: String?
-    }
-    private struct Request: Encodable {
-        var coaches: [TrainCoach]; var cls: Int; var wheelchair: Bool; var alight: [String]?
-    }
-
-    static func selection(_ coaches: [TrainCoach], travelClass: Int, wheelchair: Bool,
-                          alight: [TrainCoach]? = nil) -> Selection?
-    {
-        let request = Request(coaches: coaches, cls: travelClass, wheelchair: wheelchair, alight: alight?.map(\.id))
-        return Rules.ask(.formation, ["picks": request])
-    }
-
     static func coachesFor(_ coaches: [TrainCoach], travelClass: Int,
                            wheelchair: Bool) -> (picks: [Int], missing: PickMissing?)
     {
-        let fit = selection(coaches, travelClass: travelClass, wheelchair: wheelchair)
+        struct Request: Encodable { var coaches: [TrainCoach]; var cls: Int; var wheelchair: Bool }
+        struct Fit: Decodable { var picks: [Int]; var missing: String? }
+        let request = Request(coaches: coaches, cls: travelClass, wheelchair: wheelchair)
+        let fit: Fit? = Rules.ask(.formation, ["picks": request])
         return (fit?.picks ?? [], fit?.missing.flatMap(PickMissing.init(rawValue:)))
     }
 

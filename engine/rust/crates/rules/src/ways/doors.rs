@@ -1,5 +1,6 @@
 //! The best doors for a walk to a train, from one, or from train to train at a change.
 use kante_ways::{End, Prefs, Station};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 /// A walk that breaks a preference comes after all that keep them.
@@ -29,9 +30,17 @@ impl Side {
     }
 }
 
-/// `walks[a][b]`: the shortest walk from coach `a` to coach `b` and the doors it takes, or nothing if there is none.
-/// `best`: the two coaches with the shortest of all.
-pub(super) fn answer(station: &Station, from: &Value, to: &Value, prefs: &Prefs) -> Value {
+#[derive(Serialize)]
+pub(super) struct Walk {
+    pub from: usize,
+    pub to: usize,
+    pub seconds: u32,
+    /// How it compares with others.
+    pub rank: f64,
+}
+
+/// `[a][b]`: the shortest walk from coach `a` to coach `b` and the doors it takes, or nothing if there is none.
+pub(super) fn walks(station: &Station, from: &Value, to: &Value, prefs: &Prefs) -> Vec<Vec<Option<Walk>>> {
     let (from, to) = (Side::new(from), Side::new(to));
     let walk = |a: &[Value], b: &[Value]| {
         let pairs = (0..a.len()).flat_map(|i| (0..b.len()).map(move |j| (i, j)));
@@ -39,16 +48,17 @@ pub(super) fn answer(station: &Station, from: &Value, to: &Value, prefs: &Prefs)
             let r = station.route(&a[i], &b[j], prefs).ok()?;
             let there = !r.incomplete && from.reached(&r.src_cand) && to.reached(&r.dst_cand);
             let rank = f64::from(r.seconds) + if r.relaxed.is_empty() { 0. } else { RELAXED_S };
-            there.then_some((i, j, r.seconds, rank))
+            there.then_some(Walk { from: i, to: j, seconds: r.seconds, rank })
         });
-        walks.min_by(|a, b| a.3.total_cmp(&b.3))
+        walks.min_by(|a, b| a.rank.total_cmp(&b.rank))
     };
-    let walks: Vec<Vec<_>> = from.coaches.iter().map(|a| to.coaches.iter().map(|b| walk(a, b)).collect()).collect();
+    from.coaches.iter().map(|a| to.coaches.iter().map(|b| walk(a, b)).collect()).collect()
+}
+
+/// `best`: the two coaches with the shortest of all walks.
+pub(super) fn answer(station: &Station, from: &Value, to: &Value, prefs: &Prefs) -> Value {
+    let walks = walks(station, from, to, prefs);
     let all = walks.iter().enumerate().flat_map(|(a, row)| row.iter().enumerate().map(move |(b, w)| (a, b, w)));
-    let best = all.filter_map(|(a, b, w)| Some((a, b, w.as_ref()?.3))).min_by(|x, y| x.2.total_cmp(&y.2));
-    let read = |w: &Option<(usize, usize, u32, f64)>| {
-        w.map(|(i, j, seconds, rank)| json!({"from":i,"to":j,"seconds":seconds,"rank":rank}))
-    };
-    let walks: Vec<Vec<_>> = walks.iter().map(|row| row.iter().map(read).collect()).collect();
+    let best = all.filter_map(|(a, b, w)| Some((a, b, w.as_ref()?.rank))).min_by(|x, y| x.2.total_cmp(&y.2));
     json!({"walks":walks,"best":best.map(|(a, b, _)| [a, b])})
 }

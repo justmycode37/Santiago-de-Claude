@@ -302,7 +302,6 @@ final class StationScreenTests: XCTestCase {
         var c = coach(5, "B"); c.wheelchair = true; c.goesTo = "Brig"
         r.shown = TrainShown(train: r.train, coaches: [coach(4, "A", .first), c], sectors: ["A", "B"])
         r.planned = true
-        XCTAssertTrue(r.wantsNearestDoor)
         r.plan = CoachPlan(board: .init(idx: 1, door: nil, seconds: 130), alight: .init(idx: 1, door: nil, seconds: 20))
         r.target = [1]
         XCTAssertEqual(say().lead, "Get on coach 5 · sector B")
@@ -353,7 +352,7 @@ final class StationScreenTests: XCTestCase {
             [false, false]
         )
         var tram = StationRide(ride(.board, mode: .tram)); tram.train.line = "6"
-        XCTAssertEqual(tram.title, "Tram 6"); XCTAssertTrue(tram.planned); XCTAssertFalse(tram.wantsNearestDoor)
+        XCTAssertEqual(tram.title, "Tram 6"); XCTAssertTrue(tram.planned)
         XCTAssertEqual(
             StationRideSay(tram, travelClass: 2, wheelchair: false, shared: false, details: false).text,
             "Stopping position unavailable."
