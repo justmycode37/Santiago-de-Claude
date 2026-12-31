@@ -245,7 +245,6 @@ internal class Tracker(private val startsElsewhere: Boolean = true, known: Known
         pace: Double? = null,
         changedFrom: Int? = null,
         restored: Boolean = false,
-        exit: Int = -1,
         watched: Boolean = false,
     ): Track? {
         fun ride(key: String?) = key?.let { m.rides.firstOrNull { it.leg.key == key }?.index }
@@ -286,8 +285,7 @@ internal class Tracker(private val startsElsewhere: Boolean = true, known: Known
                 .put("vehicle", vehicle)
                 .put("reroute", rerouter?.input(marginS))
         if (state == null || restored && !known.arrived) {
-            val was = known.copy(arrived = known.arrived || restored, passed = known.passed ?: exit.takeIf { it >= 0 })
-            q.put("restore", was.json())
+            q.put("restore", known.copy(arrived = known.arrived || restored).json())
         }
         if (fix != null && raw != null && fix.validSensorReading() && raw.validSensorReading()) {
             q.put("fix", JSONObject().put("point", fix.ll.wire()).put("acc", fix.acc).put("raw", raw.sensorFix()))
