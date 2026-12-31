@@ -75,49 +75,47 @@ function probe({ view, clock }) {
     type: 'longtask',
     buffered: true,
   });
-  // Seen: on the screen, whoever drew it. The kept picture of the map at a start, the journey's line before MapLibre has it.
+  // Seen: on the screen, whoever drew it. The kept picture of the map at a start.
   new PerformanceObserver((l) =>
     l
       .getEntries()
       .forEach((e) => (B.at.seen = Math.round(Math.min(B.at.seen ?? Infinity, e.renderTime || e.loadTime)))),
   ).observe({ type: 'element', buffered: true });
-  const LINES = ['route-ride', 'route-ride-tunnel', 'route-walk', 'route-walk-tunnel', 'route-walk-approx'];
-  const groundOf = (m) => (m.getSource('swissimage_wmts') ? 'swissimage_wmts' : 'base_v1.0.0');
-  const drawnTiles = (m, id = groundOf(m), t = m.style?.tileManagers?.[id]) =>
-    t ? t.getRenderableIds().filter((x) => t.getTileByID(x)?.hasData()).length : 0;
-  const full = (m) => m.isStyleLoaded() && m.loaded() && m.areTilesLoaded();
+  // (the ground is the engine's, docs/map-engine.md; what lies over it is MapLibre's)
+  const isSatellite = () => document.documentElement.dataset.mapView === 'satellite';
+  const drawnTiles = () => window.mapEngine?.numbers[0] ?? 0;
+  const full = (m) => !!window.mapEngine?.covered && m.isStyleLoaded() && m.loaded() && m.areTilesLoaded();
   const timer = setInterval(() => {
     const m = window.map;
-    if (!m || typeof m.on !== 'function') return;
+    if (!m || typeof m.on !== 'function' || !window.mapEngine) return;
     clearInterval(timer);
     once('map');
-    m.on('render', () => {
-      const R = B.route,
-        src = m.getSource('route');
-      if (!B.at.full && m.getStyle?.() && m.getSource(groundOf(m))) {
-        once('style');
-        if (drawnTiles(m)) once('firstTile'), once('seen');
-        if (drawnTiles(m) && full(m)) once('full');
+    // (the engine draws the journey's line in the frame after it is told of it)
+    const engine = window.mapEngine,
+      update = engine.update.bind(engine);
+    engine.update = (channel, json) => {
+      if (B.route && channel === 'transit.route' && json.length > 20) {
+        const { sets, at } = B.route;
+        sets.push(now());
+        delete at.full;
+        requestAnimationFrame(() =>
+          scheduler.postTask(() => (once('line', at), once('seen', at)), { priority: 'user-blocking' }),
+        );
       }
-      if (B.sw && !B.sw.full && m.getSource('swissimage_wmts') && drawnTiles(m)) {
+      return update(channel, json);
+    };
+    m.on('render', () => {
+      const R = B.route;
+      if (!B.at.full && m.getStyle?.() && window.mapEngine) {
+        once('style');
+        if (drawnTiles()) once('firstTile'), once('seen');
+        if (drawnTiles() && full(m)) once('full');
+      }
+      if (B.sw && !B.sw.full && isSatellite() && drawnTiles()) {
         once('firstTile', B.sw);
         if (full(m) && !document.querySelector('.satellite-cover')) once('full', B.sw);
       }
-      if (src && !src.__seen) {
-        const set = src.setData.bind(src);
-        src.__seen = true;
-        src.setData = (d, ...a) => (
-          B.route && d.features?.length && (B.route.sets.push(now()), delete B.route.at.full), set(d, ...a)
-        );
-      }
       if (!R?.sets.length) return;
-      if (
-        !R.at.line &&
-        m.isSourceLoaded('route') &&
-        LINES.some((l) => m.getLayer(l)) &&
-        m.queryRenderedFeatures({ layers: LINES.filter((l) => m.getLayer(l)) }).length
-      )
-        once('line', R.at), once('seen', R.at);
       if (m.isMoving()) delete R.at.full;
       else if (R.at.line && (R.at.moved || now() - R.sets[0] > 150) && full(m))
         // (no move at all: the camera was there before the answer)
@@ -127,11 +125,6 @@ function probe({ view, clock }) {
   }, 4);
   window.__plan = ([title, lngLat]) => {
     B.route = { t0: now(), at: {}, sets: [] };
-    new MutationObserver(
-      (all) =>
-        all.some((m) => [...m.addedNodes].some((n) => n.className === 'quick-line')) &&
-        requestAnimationFrame(() => scheduler.postTask(() => once('seen', B.route.at), { priority: 'user-blocking' })),
-    ).observe(document.querySelector('#map .maplibregl-canvas-container'), { childList: true });
     window.showDestinationJourney({ title, lngLat });
   };
   window.__switch = () => {

@@ -5,13 +5,12 @@ import app.omniroute.santiago.map.GlassFootprints
 import app.omniroute.santiago.map.LEVEL_PLAN
 import app.omniroute.santiago.map.LEVEL_SIGNS
 import app.omniroute.santiago.map.MapStyles
-import app.omniroute.santiago.map.MarkerScene
 import app.omniroute.santiago.map.StationFrame
 import app.omniroute.santiago.stations.XY
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,19 +76,19 @@ class LevelRenderingContractTest {
     }
 
     @Test
-    fun markerSceneTracksPerVehicleBaseElevationInFingerprintAndDiff() {
-        val a = MarkerScene()
-        a.begin(7.4391, 46.9488, dark = false, atlasGeneration = 1)
-        a.car(4, 3.8f, 1f, 0.96f, 0xffd6293d.toInt(), 0xff801824.toInt(), under = false, baseZ = 0f)
-        repeat(4) { k -> a.corner(k, k.toDouble(), 0.0) }
-
-        val b = MarkerScene()
-        b.begin(7.4391, 46.9488, dark = false, atlasGeneration = 1)
-        b.car(4, 3.8f, 1f, 0.96f, 0xffd6293d.toInt(), 0xff801824.toInt(), under = false, baseZ = -6.5f)
-        repeat(4) { k -> b.corner(k, k.toDouble(), 0.0) }
-
-        assertNotEquals("Different underground baseZ must change scene fingerprint", a.fingerprint(), b.fingerprint())
-        assertTrue("Different underground baseZ must trigger publish", b.differsVisibly(a, 0.05f))
+    fun theMapWritesNoNamesOnAnyPartOfAnOpenLevel() {
+        // An L of cells of a metre: a hall, and a passage as narrow as two of them.
+        val (nx, ny) = 120 to 100
+        val mask = ByteArray(nx * ny) { i -> if ((i % nx < 60 && i / nx < 50) || (i % nx in 20..31)) 1 else 0 }
+        val field = LevelField(-10.0, 5.0, 1.0, nx, ny, mask, ByteArray(nx * ny), emptyList(), -10.0, 5.0, 110.0, 105.0)
+        val side = LevelLayer.COVER_M
+        val squares = field.squares(side)
+        for (i in mask.indices step 7) {
+            if (mask[i].toInt() == 0) continue
+            val (x, y) = field.x0 + i % nx + 0.5 to field.y0 + i / nx + 0.5
+            assertTrue("$x $y", squares.any { abs(it.x - x) <= side / 2 && abs(it.y - y) <= side / 2 })
+        }
+        assertTrue("the open ground keeps its names", squares.none { it.x > 60 })
     }
 
     @Test

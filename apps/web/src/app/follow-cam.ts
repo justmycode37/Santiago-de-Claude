@@ -106,7 +106,6 @@ export function followCam() {
   if (S.state === 'off') Object.assign(S, { bearing: null, zoomBias: 0 });
   clearInterval(S.timer);
   Object.assign(S, { state: 'on', lastMove: 0, timer: setInterval(() => step(), EVERY) });
-  map.touchPitch.enable();
   step(true);
 }
 export const pauseFollowCam = () => (S.state === 'on' && (S.state = 'paused'), stopTimer());
@@ -114,7 +113,6 @@ export function stopFollowCam() {
   const was = S.state;
   stopTimer();
   Object.assign(S, { state: 'off', tilting: false, tiltTo: null });
-  map.touchPitch.disable();
   if (was !== 'off' && (map.getBearing() || map.getPitch())) flatEase();
 }
 export const toggleMapTilt = () =>
@@ -122,9 +120,6 @@ export const toggleMapTilt = () =>
     S.state !== 'off' && setFollowFlat(layFlat),
     followCamOn() ? step(true) : map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 250 })
   ))(map.getPitch() > PITCH / 2);
-let byTaps = { tilts: () => true, tilt: toggleMapTilt };
-/** What a double tap on the map does where the look has a camera of its own (map13-camera.ts); where it does not tilt, it zooms. */
-export const onDoubleTap = (does: typeof byTaps) => void (byTaps = does);
 function showNorth() {
   const turned = Math.abs(map.getBearing()) > 0.5 || (!look13 && map.getPitch() > 0.5); // (the new look's map lies tilted by itself)
   if (turned && northBtn.hidden && map.isMoving()) return;
@@ -132,51 +127,15 @@ function showNorth() {
   if (!northBtn.hidden) needle.style.transform = `rotate(${-map.getBearing()}deg)`;
 }
 export function start() {
-  const canvas = map.getCanvas();
   const twoFingers = (e: { originalEvent?: Event }) =>
     !!e.originalEvent && 'touches' in e.originalEvent && (e.originalEvent as TouchEvent).touches.length > 1;
-  let startTouch: Touch | null = null,
-    startedAt = 0,
-    previous: { x: number; y: number; at: number } | null = null;
-  const cancel = () => {
-    [startTouch, previous] = [null, null];
-  };
-  const fireTilt = (e: { preventDefault(): void }) =>
-    byTaps.tilts() && (e.preventDefault(), requestAnimationFrame(() => byTaps.tilt()));
   for (const [ev, fn] of [
     [
       'touchstart',
       ({ originalEvent: e }: maplibregl.MapTouchEvent) => {
         if (S.state !== 'off' && (!S.tilting || S.tiltTo != null) && e.touches.length === 2)
           S.tiltFrom = map.getPitch();
-        if (e.target !== canvas || e.touches.length !== 1) return cancel();
-        [startTouch, startedAt] = [e.touches[0], e.timeStamp];
-        map.doubleClickZoom.disable();
-        map.doubleClickZoom.enable();
       },
-    ],
-    [
-      'touchmove',
-      ({ originalEvent: e }: maplibregl.MapTouchEvent) =>
-        startTouch &&
-        Math.hypot(e.touches[0].clientX - startTouch.clientX, e.touches[0].clientY - startTouch.clientY) > 10 &&
-        cancel(),
-    ],
-    ['touchcancel', cancel],
-    [
-      'touchend',
-      ({ originalEvent: e }: maplibregl.MapTouchEvent) => {
-        if (!startTouch || e.touches.length || e.timeStamp - startedAt > 300) return cancel();
-        const { clientX: x, clientY: y } = startTouch;
-        startTouch = null;
-        if (previous && e.timeStamp - previous.at <= 350 && Math.hypot(x - previous.x, y - previous.y) <= 30)
-          (previous = null), fireTilt(e);
-        else previous = { x, y, at: e.timeStamp };
-      },
-    ],
-    [
-      'dblclick',
-      (e: maplibregl.MapMouseEvent) => e.originalEvent.target === canvas && !e.originalEvent.shiftKey && fireTilt(e),
     ],
     [
       'dragstart',

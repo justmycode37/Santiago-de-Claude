@@ -127,6 +127,9 @@ Details || Details || Détails || Dettagli
 Following by GPS || Begleitung per GPS || Suivi par GPS || Seguito tramite GPS
 Live || Echtzeit || En direct || In tempo reale
 Looks like you are on || Du bist wohl in || Vous semblez être dans || Sembra che tu sia su
+Looks like you are on a later {1} || Du bist wohl in einem späteren Fahrzeug: {1} || Vous semblez être dans un véhicule suivant : {1} || Sembra che tu sia su un mezzo successivo: {1}
+Looks like you are on an earlier {1} || Du bist wohl in einem früheren Fahrzeug: {1} || Vous semblez être dans un véhicule précédent : {1} || Sembra che tu sia su un mezzo precedente: {1}
+Looks like you are on another {1} || Du bist wohl in einem anderen Fahrzeug: {1} || Vous semblez être dans un autre véhicule : {1} || Sembra che tu sia su un altro mezzo: {1}
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
 Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas assez de temps pour changer à {1} || Tempo insufficiente per cambiare a {1}

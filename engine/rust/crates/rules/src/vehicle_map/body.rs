@@ -71,14 +71,88 @@ fn lookup(id: usize) -> Option<Geometry> {
 #[derive(Clone, Deserialize)]
 pub struct Way {
     id: usize,
-    start: f64,
-    end: f64,
-    before: Option<f64>,
-    after: Option<f64>,
+    pub start: f64,
+    pub end: f64,
+    pub before: Option<f64>,
+    pub after: Option<f64>,
     tail: Option<usize>,
     lead: Option<usize>,
+    /// The host's number for the path the engine sent, however well that is laid by now.
+    key: Option<u64>,
+    /// Which survey it is laid on, and a number for its places. Without one it lies as it was sent.
+    laid: Option<[f64; 2]>,
+    /// What beside the line it is driven on, at its two ends.
+    sides: Option<[Option<Place>; 2]>,
+    #[serde(skip)]
+    pins: [Option<Geometry>; 3],
+}
+impl PartialEq for Way {
+    fn eq(&self, o: &Self) -> bool {
+        self.is(o)
+            && (self.start, self.end, self.key, self.laid, self.sides) == (o.start, o.end, o.key, o.laid, o.sides)
+    }
 }
 impl Way {
+    /// Hold the measured lines themselves: the host's cache may let go of their handles while this is shown.
+    pub fn pin(mut self) -> Self {
+        self.pins = [Some(self.id), self.tail, self.lead].map(|id| id.and_then(lookup));
+        self
+    }
+    fn geometry(&self) -> Option<Geometry> {
+        self.pins[0].clone().or_else(|| lookup(self.id))
+    }
+    fn path(&self) -> Option<Path> {
+        Some(Path { id: self.id, geo: self.geometry()? })
+    }
+    fn beyond(&self, start: bool) -> Option<Path> {
+        let id = if start { self.tail } else { self.lead }?;
+        Some(Path { id, geo: self.pins[if start { 1 } else { 2 }].clone().or_else(|| lookup(id))? })
+    }
+    pub fn is_laid(&self) -> bool {
+        self.laid.is_some()
+    }
+    /// Metres of the part of the way that was sent, as it is drawn.
+    pub fn metres(&self) -> f64 {
+        self.geometry().map_or(0., |g| g.line.km() * 1000.)
+    }
+    /// It is the very same line, wherever its handle came from.
+    pub fn is(&self, o: &Self) -> bool {
+        self.id == o.id
+            && self.tail == o.tail
+            && self.lead == o.lead
+            && self.before == o.before
+            && self.after == o.after
+    }
+    fn is_path(&self, o: &Self) -> bool {
+        match (self.key, o.key) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.id == o.id,
+        }
+    }
+    /// Another track in place of this one: whether it is known better by now, and whether either end is another platform.
+    pub fn replaced(was: Option<&Self>, new: Option<&Self>) -> Option<(bool, [bool; 2])> {
+        let shape = |w: &Self| w.laid.map(|l| l[1]);
+        if match (was, new) {
+            (Some(a), Some(b)) => a.is_path(b) && shape(a) == shape(b),
+            (None, None) => true,
+            _ => false,
+        } {
+            return None;
+        }
+        let same = was.zip(new).is_some_and(|(a, b)| a.is_path(b) && a.start == b.start && a.end == b.end);
+        let laid = |w: Option<&Self>| w.and_then(|w| w.laid);
+        let force = match (laid(was), laid(new)) {
+            (None, b) => b.is_some(),
+            (Some(_), None) => same,
+            (Some([v, s]), Some([w, t])) => same && w > v && s != t,
+        };
+        let end = |w: Option<&Self>, k: usize| w.and_then(|w| w.sides).and_then(|s| s[k]);
+        let other = |k| match (end(was, k), end(new, k)) {
+            (Some(a), Some(b)) => (a.lat - b.lat).abs() >= 1e-7 || (a.lon - b.lon).abs() >= 1e-7,
+            (a, b) => a.is_some() != b.is_some(),
+        };
+        Some((force, [other(0), other(1)]))
+    }
     fn span(&self, f: f64, g: &Geometry) -> f64 {
         if self.end <= self.start {
             return 0.;
@@ -86,7 +160,7 @@ impl Way {
         (rope(f.clamp(0., 1.), self.start, self.end, g.loop_m) - self.start) / (self.end - self.start)
     }
     fn line(&self, a: Option<Place>, b: Option<Place>, raw: bool) -> Option<Path> {
-        let mut path = Path::get(self.id)?;
+        let mut path = self.path()?;
         if let Some(a) = a.filter(|_| self.start <= 0.) {
             path.mark(a, true, raw)
         }
@@ -125,9 +199,6 @@ impl std::ops::Deref for Path {
     }
 }
 impl Path {
-    fn get(id: usize) -> Option<Self> {
-        Some(Self { id, geo: lookup(id)? })
-    }
     fn end(&self, start: bool) -> Place {
         self.points[if start { 0 } else { self.points.len() - 1 }]
     }
@@ -307,21 +378,21 @@ pub struct Plan {
     pub from: Place,
     pub to: Place,
     pub point: Option<Place>,
-    reported: bool,
+    pub reported: bool,
     // Raw stop paths have no survey. A surveyed cab mark fixes their endpoint.
     pub raw: bool,
-    way: Option<Way>,
-    behind: Option<Way>,
-    ahead: Option<Way>,
-    goes_on: bool,
-    start_mark: Option<Place>,
-    end_mark: Option<Place>,
+    pub way: Option<Way>,
+    pub behind: Option<Way>,
+    pub ahead: Option<Way>,
+    pub goes_on: bool,
+    pub start_mark: Option<Place>,
+    pub end_mark: Option<Place>,
     pub f: f64,
     pub len: f64,
     pub way_len: f64,
     pub parts: Vec<f64>,
-    gap: f64,
-    bearing: Option<f64>,
+    pub gap: f64,
+    pub bearing: Option<f64>,
 }
 impl Default for Plan {
     fn default() -> Self {
@@ -347,6 +418,7 @@ impl Default for Plan {
         }
     }
 }
+#[cfg(test)]
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Request {
@@ -365,18 +437,18 @@ pub struct Ride {
     length: f64,
     back: f64,
 }
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Body {
     pub points: Vec<Place>,
     pub ride: Option<Ride>,
     pub rear: f64,
-    middle: Place,
+    pub middle: Place,
     anchor: Place,
-    centre: Place,
-    toward: Place,
-    cars: Vec<[Place; 2]>,
-    along: Vec<[f64; 2]>,
-    seen: [usize; 2],
+    pub centre: Place,
+    pub toward: Place,
+    pub cars: Vec<[Place; 2]>,
+    pub along: Vec<[f64; 2]>,
+    pub seen: [usize; 2],
     joints: Vec<Place>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     trim: Vec<[f64; 2]>,
@@ -482,15 +554,13 @@ impl Plan {
     }
     pub fn point(&self) -> Place {
         if let Some(w) = &self.way {
-            if let Some(g) = lookup(w.id) {
+            if let Some(g) = w.geometry() {
                 return g.line.at_km(w.span(self.f, &g) * g.line.km()).unwrap();
             }
         }
         if self.standing() {
-            let ahead =
-                || self.ahead.as_ref().filter(|w| w.start <= 0.).and_then(|w| Path::get(w.id)).map(|l| l.end(true));
-            let behind =
-                || self.behind.as_ref().filter(|w| w.end >= 1.).and_then(|w| Path::get(w.id)).map(|l| l.end(false));
+            let ahead = || self.ahead.as_ref().filter(|w| w.start <= 0.).and_then(Way::path).map(|l| l.end(true));
+            let behind = || self.behind.as_ref().filter(|w| w.end >= 1.).and_then(Way::path).map(|l| l.end(false));
             if matches!(self.mode, 3 | 10) {
                 ahead().or_else(behind)
             } else if self.raw && self.reported {
@@ -592,8 +662,8 @@ impl Plan {
         }
         Some(Placement {
             h,
-            behind: behind.or_else(|| on.tail.and_then(Path::get)),
-            next: next.or_else(|| on.lead.and_then(Path::get)),
+            behind: behind.or_else(|| on.beyond(true)),
+            next: next.or_else(|| on.beyond(false)),
             middle: c,
             rail: self.rail(),
         })
@@ -696,6 +766,7 @@ impl Plan {
         Some(b)
     }
 }
+#[cfg(test)]
 impl Request {
     pub fn body(&self) -> Option<Body> {
         let ahead = self.look.map_or(self.ahead, look);
@@ -706,14 +777,12 @@ pub fn look(speed: f64) -> f64 {
     (speed * speed / 1.92 + 25.).min(400.)
 }
 
-/// Radius for host viewport projection, including buffer stops and suspended cabins.
-#[derive(Deserialize)]
+/// How far one may be drawn from the place its times give, including buffer stops and suspended cabins.
 pub struct Reach {
-    len: f64,
-    mode: i32,
-    limits: Vec<Option<f64>>,
-    #[serde(default)]
-    raised: bool,
+    pub len: f64,
+    pub mode: i32,
+    pub limits: Vec<Option<f64>>,
+    pub raised: bool,
 }
 impl Reach {
     pub fn metres(&self) -> f64 {
@@ -809,12 +878,12 @@ impl Deck {
 
 #[derive(Deserialize)]
 pub struct Camera {
-    at: Place,
-    toward: Place,
-    right: f64,
-    rope: Option<Place>,
-    share: f64,
-    pan: Option<[Place; 2]>,
+    pub at: Place,
+    pub toward: Place,
+    pub right: f64,
+    pub rope: Option<Place>,
+    pub share: f64,
+    pub pan: Option<[Place; 2]>,
 }
 impl Camera {
     pub fn at(&self) -> Place {

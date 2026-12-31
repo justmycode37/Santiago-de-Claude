@@ -68,6 +68,7 @@ impl Query {
                             model.rail = make.rail;
                             model.road = make.road;
                             model.hangs = make.hangs;
+                            model.design = make.design;
                             model.faces_up = line.mode == 6 && model.parts.len() == 1;
                             make = model;
                         }
@@ -109,6 +110,8 @@ struct Make {
 #[derive(Clone, Serialize)]
 struct Look {
     car: usize,
+    /// Its file and its name in there, by which the map finds its picture.
+    model: String,
     turned: bool,
     width: f64,
     height: f64,
@@ -256,6 +259,8 @@ fn tram(op: &str, line: &str) -> Make {
 
 #[derive(Deserialize)]
 struct Car {
+    #[serde(default)]
+    id: String,
     length: f64,
     width: f64,
     height: f64,
@@ -324,6 +329,7 @@ impl Formation {
             }
             looks.push(Look {
                 car,
+                model: c.id.clone(),
                 turned,
                 width: c.width,
                 height: c.height,

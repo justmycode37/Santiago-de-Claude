@@ -27,8 +27,6 @@ final class PlacesStore {
     /// loaded." (a tile; said at most every half minute). `noticeID` rises with each, so the same words show again.
     private(set) var notice: String?
     private(set) var noticeID = 0
-    /// The zoom of the view the places were chosen for: names show close in.
-    private(set) var zoom = 0.0
     /// Where the data comes from, for the credits (loaded with the index).
     private(set) var generated: String?
 
@@ -93,8 +91,7 @@ final class PlacesStore {
             let keys = await self.loadBox(around, onlyKept: !publicMap)
             guard !Task.isCancelled else { return }
             let loaded = keys.compactMap { self.tiles[$0] }.flatMap { $0 }
-            self.zoom = zoom
-            self.shown = PlaceLayout.select(loaded, in: view, groups: groups, zoom: zoom)
+            self.shown = PlaceLayout.select(loaded, in: view, groups: groups)
         }
     }
 

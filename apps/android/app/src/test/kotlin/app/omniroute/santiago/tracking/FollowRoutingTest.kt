@@ -5,9 +5,12 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.Hills
 import kante.v1.Mode
+import kante.v1.OnboardRef
+import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.Stairs
 import kante.v1.Trip
+import kante.v1.Via
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -19,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FollowRoutingTest {
+    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
     private val now = (TestTrips.T + 640) * 1000
     private val options =
         PlanOptions.newBuilder()
@@ -55,7 +59,7 @@ class FollowRoutingTest {
         val match = RideDetect.Match("other", 1.0, 3, 4, 5, 1.0)
         try {
             assertTrue(runCatching { routing.nearby(client, here, 8.0, 45.0, 3) }.isFailure)
-            assertTrue(runCatching { routing.alternative(client, journey, trip, match, now) }.isFailure)
+            assertTrue(runCatching { routing.alternative(client, journey, trip, match, now, null) }.isFailure)
             assertTrue(runCatching { routing.detour(client, ask, now) }.isFailure)
             assertEquals(emptyList<String>(), sent)
         } finally {
@@ -80,18 +84,22 @@ class FollowRoutingTest {
 
     @Test
     fun manualPlanFromVehicleAndFromFootBothRespectSettings() {
-        val aboard = routing.replan(state, null, now)!!
+        val ride = TestTrips.ride()
+        val vehicle =
+            OnboardRef.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate).setNextSeq(5).build()
+        val aboard = routing.replan(state, PlanStart.Aboard(vehicle), now)!!
         assertEquals(options, aboard.options)
-        assertEquals(TestTrips.ride().tripId, aboard.onboard.tripId)
-        assertEquals(TestTrips.ride().serviceDate, aboard.onboard.serviceDate)
+        assertEquals(vehicle, aboard.onboard)
         assertEquals(TestTrips.dest.coord(), aboard.to.pos)
         assertFalse(aboard.to.hasName())
         assertEquals((now / 1000).toInt(), aboard.time)
-        val off = routing.replan(state.copy(offRoute = true), null, now)!!
+        val here = PlaceRef.newBuilder().setPos(TestTrips.walkStart.coord()).build()
+        val off = routing.replan(state.copy(offRoute = true), PlanStart.At(here), now)!!
         assertEquals(options, off.options)
         assertFalse(off.hasOnboard())
-        assertEquals(state.position, off.from.pos)
-        assertNull(routing.replan(state.copy(missedLeg = 1, position = null), null, now))
+        assertEquals(here, off.from)
+        assertEquals("by the timetable", state.position, routing.replan(state, null, now)!!.from.pos)
+        assertNull(routing.replan(state.copy(position = null), null, now))
     }
 
     @Test
@@ -109,6 +117,24 @@ class FollowRoutingTest {
         assertFalse(routing.fromVehicle(journey, trip, 5, now + 400_000, 4)!!.onboard.hasNextSeq())
         val skipped = trip.toBuilder().setCalls(0, trip.getCalls(0).toBuilder().setSkipped(true)).build()
         assertFalse(routing.fromVehicle(journey, skipped, 5, now, 4)!!.onboard.hasNextSeq())
+    }
+
+    /** A new way there still goes by the places they have not been to yet. */
+    @Test
+    fun aNewPlanKeepsThePlacesStillAhead() {
+        fun via(station: String, stay: Int = 0) =
+            Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station)).setStayS(stay).build()
+        val home = TestTrips.dest.coord()
+        val end = Via.newBuilder().setPlace(PlaceRef.newBuilder().setPos(home).setName("Lunch")).build()
+        val through = journey.toBuilder().addVia(via("st:Beta")).addVia(via("st:Gamma", 600)).addVia(end).build()
+        fun asked(at: FollowState, t: Long) = routing.replan(at.copy(journey = through), null, t)!!.viaList
+        val before = state.copy(legIndex = 1, onBoard = true, legProgress = .2f)
+        assertEquals(through.viaList, asked(before, now))
+        assertEquals("one rode through it", through.viaList.drop(1), asked(before.copy(legProgress = .8f), now))
+        val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
+        val other = routing.fromVehicle(through, trip, 5, now, 4, through.viaList.drop(1))!!
+        assertEquals(through.viaList.drop(1), other.viaList)
+        assertEquals(0, routing.replan(state, null, now)!!.viaCount)
     }
 
     @Test
@@ -135,15 +161,5 @@ class FollowRoutingTest {
         assertNotSame(routing, next)
         assertNotSame(routing, next.updated(options))
         assertEquals(1.5f, next.replan(state, null, now)!!.options.walkSpeed, 0f)
-    }
-
-    @Test
-    fun changeForgetsPriorPlanningFailuresButKeepsExplicitDismissals() {
-        val detector = OtherVehicleDetector()
-        detector.failed("retry", now + 120_000)
-        detector.dismiss("declined")
-        detector.routingChanged()
-        assertFalse(detector.blocked("retry", now))
-        assertTrue(detector.blocked("declined", now))
     }
 }

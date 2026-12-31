@@ -11,7 +11,14 @@ import type { Formation } from '../apps/web/src/gen/kante/v1/engine_pb.js';
 import { tileOf } from '../apps/web/src/geo.ts';
 import type { Vehicle } from '../apps/web/src/kante-api.ts';
 import { DrawnLines, RAIL_CLASSES, ROAD_CLASSES, layRoad, railTunnels, tileLines } from '../apps/web/src/live-lines.ts';
-import { KANTE_LIVE, VehicleLayout, mergeAnswer, tramStopMark, type LayoutVehicle } from '../apps/web/src/live.ts';
+import {
+  KANTE_LIVE,
+  VehicleFleet,
+  coverBox,
+  tramStopMark,
+  type AskedBox,
+  type LayoutVehicle,
+} from '../apps/web/src/live.ts';
 import { makeClock } from '../apps/web/src/now.ts';
 import { loadModels, readRegion, type OcrImage, type OcrRuntime } from '../apps/web/src/ppocr.ts';
 import { fromSwiss } from '../apps/web/src/swiss-time.ts';
@@ -88,7 +95,7 @@ async function vehicleReplay(args: string[]) {
     const marks = packed && JSON.parse(packed.slice(pre.length).trim().replace(/;$/, ''));
     const roads = new DrawnLines(),
       rails = new DrawnLines(),
-      L = new VehicleLayout<LayoutVehicle>(),
+      fleet = new VehicleFleet<LayoutVehicle>(),
       classes = new Set([...ROAD_CLASSES, ...RAIL_CLASSES]);
     let perf = 0,
       list: LayoutVehicle[] = [],
@@ -125,24 +132,22 @@ async function vehicleReplay(args: string[]) {
       },
       answer(vs, t, atMs) {
         clock.noteT(t, atMs);
+        const news = vs.map((v) => ({ ...v, line: v.line || {}, t })),
+          rows = news.map((v) => ({ v })),
+          got = fleet.answer({ scope: 'all', time: t, clock: atMs / 1000, at: [CX, CY], rows });
+        if (!got) return;
         [known, list] = [
           true,
-          mergeAnswer(
-            list,
-            vs.map((v) => ({ ...v, line: v.line || {}, t })),
-          ),
+          [...got.show.map((i) => news[i]), ...list.filter((v) => got.keep.includes(VehicleFleet.key(v)))],
         ];
-        L.forget(new Set(list.map((v) => VehicleLayout.key(v))));
       },
       frame(ms, view) {
         if (!known) return [];
-        L.step(list, clock.engineNow(), (perf = ms));
-        const w = view[2] - view[0],
-          h = view[3] - view[1];
-        const inside = (p: LngLat, m: number, n: number) =>
-          p[0] > view[0] - m && p[0] < view[2] + m && p[1] > view[1] - n && p[1] < view[3] + n;
-        return L.place(list, ms, (p) => (inside(p, 0.01, 0.01) ? true : inside(p, w, h) ? 'near' : false))
-          .filter((P) => P.cars)
+        perf = ms;
+        const box: KanteBbox = [view[0] - 0.01, view[1] - 0.01, view[2] + 0.01, view[3] + 0.01];
+        return fleet
+          .frame(list, clock.engineNow(), ms / 1000, { box, zoom: 17 })
+          .placed.filter((P) => P.cars)
           .map((P) => ({
             k: P.k,
             mode: String(P.v.line.mode),
@@ -176,17 +181,16 @@ async function vehicleReplay(args: string[]) {
   ): KanteBbox => [CX + dx - VIEW_W / 2, CY + dy - VIEW_H / 2, CX + dx + VIEW_W / 2, CY + dy + VIEW_H / 2];
   const answers: { at: number; t: number; list: Vehicle[] }[] = [],
     boxes: { at: number; box: KanteBbox }[] = [];
-  let box: KanteBbox | null = null,
+  let box: AskedBox | null = null,
     boxFrom = 0,
     seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let s = 0; s < END; s++) {
-    const view = viewAt(s);
-    if (!box || !KANTE_LIVE.bboxContains(box, view))
-      boxes.push({ at: (boxFrom = s), box: (box = KANTE_LIVE.padBbox(view, 0.35)) });
+    const next = coverBox(viewAt(s), box);
+    if (next && !next.same) boxes.push({ at: (boxFrom = s), box: (box = next).box });
     if ((s - boxFrom) % EVERY === 0) {
       const real = T0 + s + rnd(),
-        res = await kante.vehicles({ bbox: KANTE_LIVE.bboxOf(box!), t: Math.floor(real) });
+        res = await kante.vehicles({ bbox: KANTE_LIVE.bboxOf(box!.box), t: Math.floor(real) });
       answers.push({ at: (real - T0 + 0.1 + 0.3 * rnd()) * 1000, t: res.t, list: res.vehicles });
     }
   }

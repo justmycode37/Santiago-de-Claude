@@ -5,11 +5,12 @@ import { WALK_PACE } from '../walk-pace.ts';
 import { setMenu } from './overlays.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
-import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchField, type SearchResult } from './search.ts';
+import { PIN_ART, form, inputs, toks, type SearchField, type SearchResult } from './search.ts';
 import {
   blurSearch,
   closeEmptyVia,
   closeSearch,
+  moveVia,
   pointOf,
   putVia,
   setPlanOpen,
@@ -23,6 +24,7 @@ import { journey, type JourneyVia } from './state.ts';
 import { MAX_VIAS, viasOf } from '../shared-journey.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { holdsPin, onEndMoved, start as startTransit } from './transit.ts';
 import { mk } from '../dom.ts';
 interface PinDrag {
   id: number;
@@ -261,7 +263,7 @@ export function start() {
         cancel();
         const oe = e.originalEvent,
           ll = e.lngLat.toArray();
-        if (oe.touches.length === 1 && oe.target === map.getCanvas())
+        if (oe.touches.length === 1 && oe.target === map.getCanvas() && !holdsPin())
           [at, timer] = [e.point, setTimeout(() => ((timer = 0), tick(), openPinMenu(ll)), 550)];
       },
     ],
@@ -275,13 +277,12 @@ export function start() {
   ] as const)
     map.on(ev as never, fn as never);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && clearPins());
-  for (const [f, marker] of [
-    ['from', startMarker],
-    ['to', destMarker],
-  ] as const) {
-    marker.on('dragstart', () => (tick(), clearPins()));
-    marker.on('dragend', () =>
-      ((was) => !dropPin(f, marker.getLngLat().toArray()) && was && marker.setLngLat(was.lngLat))(pointOf(f)),
-    );
-  }
+  startTransit(() => (tick(), clearPins()));
+  onEndMoved('start', (to) => void dropPin('from', to));
+  onEndMoved('end', (to) => void dropPin('to', to));
+  for (let i = 0; i < MAX_VIAS; i++)
+    onEndMoved(`via${i}`, (lngLat) => {
+      if (!inSwitzerland(lngLat)) showToast('Pins can only be placed in Switzerland.');
+      else moveVia(i, { title: 'Dropped pin', subtitle: '', origin: 'pin', lngLat });
+    });
 }

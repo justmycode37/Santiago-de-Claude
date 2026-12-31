@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import kante.v1.Mode
 import kotlin.math.max
-import kotlin.math.pow
 import org.json.JSONObject
 
 /**
@@ -46,19 +45,7 @@ internal data class VehicleBadgeKey(
     val dark: Boolean,
 )
 
-internal data class VehicleHeadsignKey(
-    val text: String,
-    val dark: Boolean,
-)
-
-/** A platform sector letter beside the selected vehicle, in its line's colour. */
-internal data class VehicleSectorKey(
-    val text: String,
-    val color: Int,
-    val dark: Boolean,
-)
-
-/** Exact badge, zoom, contrast and hit constants from src/app/sprites.ts and apps/web/src/app/live-vehicles.ts. */
+/** The badge's measures. */
 internal object VehicleGlyphMetrics {
     const val BADGE_HEIGHT_DP = 26f
     const val GLYPH_SIZE_DP = 18f
@@ -66,35 +53,10 @@ internal object VehicleGlyphMetrics {
     const val RIM_NORMAL_DP = 1.5f
     const val RIM_EXTRA_DP = 2.2f
     const val LABEL_FONT_DP = 14f
-    const val HEADSIGN_FONT_DP = 11f
-    const val HEADSIGN_HEIGHT_DP = 16f
-    const val HEADSIGN_HALO_DP = 3f
-    /** A headsign wraps as the map's labels do: lines of at most ten em, 1.2 em apart. */
-    const val HEADSIGN_WRAP_DP = 110f
-    const val HEADSIGN_LINE_DP = 13.2f
-    const val HEADSIGN_MAX_CHARS = 48
 
     const val SHADOW_COLOR = 0x59080a0e // rgba(8,10,14,.35)
     const val SHADOW_BLUR_DP = 3f
     const val SHADOW_OFFSET_Y_DP = 1f
-
-    const val HEADSIGN_DARK_HALO = 0xeb0c0e12.toInt() // rgba(12,14,18,.92)
-    const val HEADSIGN_LIGHT_HALO = 0xf2ffffff.toInt() // rgba(255,255,255,.95)
-    const val HEADSIGN_DARK_INK = 0xffe9ecf1.toInt()
-    const val HEADSIGN_LIGHT_INK = 0xff1d232c.toInt()
-    const val SECTOR_DARK_HALO = 0xff14161a.toInt()
-    const val SECTOR_LIGHT_HALO = 0xffffffff.toInt()
-
-    const val VEH_MIN_ZOOM = 14.0
-    const val BODY_MIN_ZOOM = 15.0
-    const val VEH_PILL_ZOOM = 16.0
-    const val DEST_MIN_ZOOM = 17.0
-    const val HIT_MARGIN_DP = 16f
-
-    const val HEADSIGN_BUDGET_PER_FRAME = 3
-    const val PILL_BUDGET_PER_FRAME = 6
-
-    fun contrast(a: Int, b: Int): Double = app.omniroute.santiago.journeys.lineContrast(a, b)
 
     fun rimColor(bg: Int, fg: Int, extra: Boolean, dark: Boolean): Int {
         val input =
@@ -107,18 +69,6 @@ internal object VehicleGlyphMetrics {
     /** Pill width in dp (excluding outer margin), matching src/app/sprites.ts line 74. */
     fun badgeWidthDp(labelWidthDp: Float, hasLabel: Boolean): Float =
         if (hasLabel) max(BADGE_HEIGHT_DP, 5f + GLYPH_SIZE_DP + 4f + labelWidthDp + 9f) else BADGE_HEIGHT_DP
-
-    /** Pictogram scale below zoom 15 (0.62 at z14 to 0.8 at z16, clamped >= 0.5). */
-    fun iconScaleBelowBody(zoom: Double): Float {
-        val raw = 0.62 + (0.8 - 0.62) * (1.5.pow(zoom - VEH_MIN_ZOOM) - 1.0) / (1.5.pow(2.0) - 1.0)
-        return max(0.5, raw).toFloat()
-    }
-
-    /** Badge scale at or above zoom 15 (0.8 up to z18, 0.95 from z18). */
-    fun badgeScaleAboveBody(zoom: Double): Float = if (zoom >= 18.0) 0.95f else 0.8f
-
-    /** Minimum vehicle body width in dp at zoom >= 15 (apps/web/src/app/live-vehicles.ts line 667). */
-    fun minBodyWidthDp(zoom: Double): Float = (5.0 + ((zoom - BODY_MIN_ZOOM) * 1.5).coerceIn(0.0, 3.0)).toFloat()
 }
 
 /**

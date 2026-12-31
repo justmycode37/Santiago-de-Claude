@@ -147,13 +147,12 @@ async function cmdStation3d(argv) {
       const ll = await page
         .waitForFunction(
           (uic) => {
-            const m = window.map;
-            return m.getLayer('platform-dot') && m.areTilesLoaded()
-              ? (m
-                  .queryRenderedFeatures({ layers: ['platform-dot'] })
-                  .filter((x) => x.properties.id === uic && x.properties.ref)
-                  .sort((a, b) => String(a.properties.ref).localeCompare(String(b.properties.ref)))[0]?.geometry
-                  .coordinates ?? null)
+            // (what the map's engine shows of stops)
+            const shown = JSON.parse(window.mapEngine?.hit('transit', -1, -1) ?? '[]');
+            return window.map.areTilesLoaded()
+              ? (shown
+                  .filter((h) => h.kind === 'stop' && h.id === uic && h.platform)
+                  .sort((a, b) => a.platform.localeCompare(b.platform))[0]?.at ?? null)
               : null;
           },
           s.uic,
@@ -582,9 +581,8 @@ async function cmdPlatforms(argv) {
           const dots = await page
             .waitForFunction(
               () =>
-                (window.map.getLayer('platform-dot')
-                  ? window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length
-                  : 0) || false,
+                JSON.parse(window.mapEngine?.hit('transit', -1, -1) ?? '[]').filter((h) => h.edge != null).length ||
+                false,
               null,
               { polling: 'raf', timeout: 60000 },
             )

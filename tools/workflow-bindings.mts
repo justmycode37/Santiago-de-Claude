@@ -3,10 +3,13 @@
 export const workflows = [
   ['planner', 'plan-flow', 'Plan'],
   ['join', 'join', 'Join'],
+  ['timeline', 'timeline', 'Timeline'],
   ['live', 'live', 'Live'],
   ['identity', 'identity', 'Identity'],
   ['station', 'station', 'Station'],
   ['feed', 'vehicle-feed', 'Feed'],
+  ['map-files', 'map-files', 'MapFiles'],
+  ['own', 'own', 'Own'],
 ].map(([schema, rule, name]) => ({
   schema,
   rule,

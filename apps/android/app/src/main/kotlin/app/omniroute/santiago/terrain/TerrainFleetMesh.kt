@@ -6,6 +6,7 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.Body
+import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VEHICLE_DIM_MS
 import app.omniroute.santiago.map.VEHICLE_EXPIRE_MS
@@ -14,6 +15,7 @@ import app.omniroute.santiago.map.VehicleDesign
 import app.omniroute.santiago.map.VehicleGlyph
 import app.omniroute.santiago.map.VehicleHull
 import app.omniroute.santiago.map.VehicleMotion
+import app.omniroute.santiago.map.key
 import app.omniroute.santiago.map.onRails
 import app.omniroute.santiago.map.usable
 import app.omniroute.santiago.map.vehicleGlyph
@@ -153,7 +155,7 @@ internal class FleetEntry(val motion: VehicleMotion, val receivedAt: Long) {
             return full.takeLast(6).toIntOrNull(16) ?: fallback
         }
 
-        /** Matches VehicleDrawing live check: unspecified counts as live; STALE and TIMETABLE dim/deprioritize. */
+        /** As VehicleMotion.live: unspecified counts as live; STALE and TIMETABLE dim/deprioritize. */
         fun isLive(v: Vehicle): Boolean {
             val state =
                 if (v.hasLiveInfo() && v.liveInfo.state != LiveState.LIVE_STATE_UNSPECIFIED) {
@@ -369,6 +371,7 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
         underground: ((lon: Double, lat: Double) -> Boolean)? = null,
         decks: DeckIndex? = null,
         tunnels: TunnelNetwork? = null,
+        own: OwnInTerrain.Frame? = null,
     ): Boolean {
         for (k in 0 until vehicles) drawnEntries[k] = null
         triangleVertices = 0
@@ -394,9 +397,16 @@ internal class TerrainFleetGeometry(val maxCars: Int = TerrainFleetRules.MAX_FLE
                     else -> 1f
                 }
             val seconds = motion.elapsedAt(engineNow, max(0L, age))
+            // The vehicle somebody sits in is where their phone has it, whatever its times say.
+            val mine = own?.takeIf { it.key == motion.vehicle.key && it.body.size == entry.joints.size }
             val moving =
                 try {
-                    motion.sample(seconds, entry.joints, 0)
+                    if (mine != null) {
+                        mine.body.copyInto(entry.joints)
+                        mine.moving
+                    } else {
+                        motion.sample(seconds, entry.joints, 0)
+                    }
                 } catch (_: Exception) {
                     continue
                 }

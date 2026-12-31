@@ -2,7 +2,7 @@ package app.omniroute.santiago.live
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.asHeld
-import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.course
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.journeys.saying
@@ -14,7 +14,6 @@ import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
-import app.omniroute.santiago.transfers.directionsUnavailable
 import java.io.IOException
 import kante.v1.AlertKind
 import kante.v1.HeldJourney
@@ -23,7 +22,6 @@ import kante.v1.JourneySaid
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
 import kante.v1.RefreshResponse
-import kante.v1.WalkKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -166,14 +164,10 @@ internal class PlanLive(
  * never for a cancelled one.
  */
 internal fun Journey.withFirstWalkMoved(): Journey {
-    val walk = legsList.firstOrNull()?.takeIf { it.hasWalk() }?.walk ?: return this
-    if (walk.kind == WalkKind.WALK_KIND_TO_VIA || walk.dep <= 0 || said.leave == 0) return this
-    // (of some steps along the platform it says no more than when to set out)
-    val steps = if (hasHeld()) held.getLegs(0).walk.durationS else walk.durationS
-    val arrival = if (said.hasBeThere()) said.beThere else said.leave + steps
-    val moved = walk.toBuilder().setDep(arrival - walk.durationS).setArr(arrival)
-    val departure = legsList.getOrNull(1)?.takeIf { it.hasRide() }?.ride?.from?.departure
-    if (walk.hasSlackS() && departure != null) moved.slackS = departure - arrival
+    val time = course()?.legs?.firstOrNull()?.takeIf { it.moveFirst } ?: return this
+    val walk = getLegs(0).walk
+    val moved = walk.toBuilder().setDep(time.start.toLong().toInt()).setArr(time.finish.toLong().toInt())
+    if (walk.hasSlackS() && time.slack != null) moved.slackS = time.slack.toInt()
     val next = moved.build()
     return if (next == walk) this
     else
@@ -188,32 +182,18 @@ internal fun Journey.withFirstWalkMoved(): Journey {
  * The first walk moves with its ride. Time changes and the last walk from the new arrival. The station router then
  * rechecks the geometry against the updated platforms, including a possible inserted transfer.
  */
-internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): Journey =
-    withFirstWalkMoved().retimeChanges(options, refreshed)
-
-private fun Journey.retimeChanges(options: PlanOptions, refreshed: Set<String>): Journey {
+internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): Journey {
     val out = toBuilder()
     var begin = dep
     var end = arr
-    for ((i, leg) in legsList.withIndex()) {
-        if (!leg.hasWalk()) continue
-        val walk = leg.walk
-        val before = legsList.getOrNull(i - 1)?.takeIf { it.hasRide() }?.ride?.to?.arrival
-        val after = legsList.getOrNull(i + 1)?.takeIf { it.hasRide() }?.ride?.from?.departure
-        val free = if (i == legsCount - 1 && said.hasFreeAt()) said.freeAt else null
-        if (before == null && after == null && free == null) continue
-        // (the walk at the end begins when the engine says: after a stay on the way)
-        val start = free ?: before ?: walk.dep
-        val finish = start + walk.durationS
-        if (start <= 0 || finish < start) continue
-        val timed = walk.toBuilder().setDep(start).setArr(finish)
-        if (after != null && !walk.directionsUnavailable) {
-            val margin = if (walk.kind == WalkKind.WALK_KIND_TRANSFER) options.transferMarginS else 0
-            timed.slackS = after - finish - margin
-        }
+    for ((i, time) in course(options.transferMarginS)?.legs.orEmpty().withIndex()) {
+        if (!time.retime) continue
+        val leg = getLegs(i)
+        val timed = leg.walk.toBuilder().setDep(time.start.toLong().toInt()).setArr(time.finish.toLong().toInt())
+        time.slack?.let { timed.slackS = it.toInt() }
         out.setLegs(i, leg.toBuilder().setWalk(timed))
-        if (i == 0) begin = start
-        if (i == legsCount - 1) end = finish
+        if (i == 0) begin = timed.dep
+        if (i == legsCount - 1) end = timed.arr
     }
     if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
     val allRidesUpdated = legsList.filter { it.hasRide() }.all { it.ride.key in refreshed }

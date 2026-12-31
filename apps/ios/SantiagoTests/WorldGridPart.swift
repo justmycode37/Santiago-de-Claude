@@ -11,7 +11,7 @@ final class GridPart: WorldPart, WorldGround {
     /// The land's heights as they are told away from the main thread.
     let heights: WorldHeights
     var isThere: Bool { true }
-    var pictures = GroundPictures.all, isAtWork = false
+    var pictures = GroundPictures.all, isAtWork = false, isLost = false
     var hasPost = true
 
     init(

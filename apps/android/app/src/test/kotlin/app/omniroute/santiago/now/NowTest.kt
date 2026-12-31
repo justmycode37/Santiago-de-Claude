@@ -288,8 +288,9 @@ class NowTest {
         val plan = PlanResponse.newBuilder().addJourneys(ride("IC", true)).addJourneys(good).build()
         val previous = Rules.forTests
         try {
-            Rules.forTests = {
-                val ways = JSONObject(it).getJSONObject("now").getJSONObject("pick").getJSONArray("ways")
+            Rules.forTests = forTests@{ request ->
+                if (!JSONObject(request).has("now")) return@forTests previous?.invoke(request)
+                val ways = JSONObject(request).getJSONObject("now").getJSONObject("pick").getJSONArray("ways")
                 assertEquals(1, ways.length())
                 assertEquals(150, ways.getJSONObject(0).getInt("ride"))
                 """{"is":{"index":0,"minutes":0,"refresh":90}}"""

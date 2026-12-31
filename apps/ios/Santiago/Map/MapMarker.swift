@@ -74,14 +74,10 @@ struct MapMarker: Identifiable, Equatable {
     var liesFlat = false, isFoot = false
     /// What a tap on it means next to others; nil: it cannot be tapped.
     var rank: MapTapRank?
-    /// A long press takes hold of it, and it can be let go at another place (`MapLayer.moved`).
-    var isMovable = false
     /// What VoiceOver says; nil: the name of one that can be tapped, nothing for another.
     var spoken: String?
     /// On a level of a station that is looked at: metres above the sea. nil: on the land.
     var height: Double?
-    /// A railway station's: no vehicle's badge lies on its name.
-    var isStation = false
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate
@@ -89,8 +85,8 @@ struct MapMarker: Identifiable, Equatable {
             && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a
             .order == b.order
             && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b
-            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.isStation == b
-            .isStation && a.height == b.height && a.isMovable == b.isMovable && a.liesFlat == b.liesFlat && a
+            .selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken && a.height == b
+            .height && a.liesFlat == b.liesFlat && a
             .isFoot == b.isFoot
     }
 }
@@ -219,8 +215,6 @@ final class PlacedMarker {
     var marker: MapMarker
     unowned let surface: MapSurface
     var view: MarkerView?
-    /// A finger has hold of it: larger, and over the others.
-    var isLifted = false
     /// Which of the style's sides the name is at; nil: no room for it.
     var nameSide: Int?
     /// The map's zoom is not one of its own.
@@ -373,8 +367,7 @@ final class MarkerView: UIView {
         iconView.image = m.icon.image(theme)
         alpha = a.alpha
         layer
-            .zPosition = CGFloat(a.isLifted ? MapBand.user.zPriority(order: 1) : m.selected ? m.band
-                .zPriority(order: 1) : m.band.zPriority(order: m.order * 0.9))
+            .zPosition = CGFloat(m.band.zPriority(order: m.selected ? 1 : m.order * 0.9))
         iconView.bounds = CGRect(origin: .zero, size: iconView.image?.size ?? size)
         // (with a bleed the anchor of the picture is not that of the icon)
         let full = iconView.bounds.size, b = m.icon.bleed
@@ -384,9 +377,8 @@ final class MarkerView: UIView {
         )
         iconView.center = CGPoint(x: anchor.x * size.width, y: anchor.y * size.height)
         if let r = m.rotation { turn = CGFloat((r - heading) * .pi / 180) } else { turn = 0 }
-        let isLarge = m.selected || a.isLifted
-        if isLarge != shownSelected {
-            shownSelected = isLarge
+        if m.selected != shownSelected {
+            shownSelected = m.selected
             let still = !animated || UIAccessibility.isReduceMotionEnabled
             UIView.animate(
                 withDuration: still ? 0 : 0.45,

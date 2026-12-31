@@ -43,6 +43,17 @@ pub struct Reroute {
 }
 
 impl Reroute {
+    pub(crate) fn live(now_ms: f64, departure_ms: Option<f64>, change: bool, final_walk: bool, margin_s: f64) -> Value {
+        Self {
+            now_s: now_ms / 1000.,
+            departure_s: departure_ms.map(|t| t / 1000.),
+            change,
+            final_walk,
+            margin_s,
+            inside_s: 0.,
+        }
+        .request()
+    }
     pub fn request(self) -> Value {
         // Only changes reserve the traveller's extra time. An absent limit
         // and zero (take the quickest way even if late) are different requests.

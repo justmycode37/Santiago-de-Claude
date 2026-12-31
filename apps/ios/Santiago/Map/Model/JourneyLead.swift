@@ -16,6 +16,8 @@ final class JourneyLead {
     var dot: () -> CLLocationCoordinate2D? = { nil }
     /// Reduce Motion: nothing glides by itself. (Where the dot goes, the line goes.)
     var isCalm: () -> Bool = { false }
+    /// Whoever draws the lines hears of it: they have gone on by enough to be seen.
+    var went: (Progress) -> Void = { _ in }
 
     private var lines: [JourneyMapParts.Line] = [], lengths: [Int: Double] = [:]
     private var target: Progress?, from = 0.0, began = -Double.infinity
@@ -111,7 +113,7 @@ final class JourneyLead {
     private func spot(_ c: CLLocationCoordinate2D, _ g: Progress, _ now: Double, within metres: Double?) -> Spot? {
         var best: Spot?, least = Double.infinity
         let there = expected(g, now)
-        for l in lines where l.step == g.step && l.kind != .covered {
+        for l in lines where l.step == g.step {
             let isRide = l.kind == .ride, reach = isRide ? Self.reach.ride : Self.reach.walk, cum = l.measure.cum,
                 room = metres ?? (isRide ? Self.beside.ride : Self.beside.walk)
             guard cum.count == l.coordinates.count, cum.count > 1, g.km + reach > l.from,
@@ -177,8 +179,8 @@ final class JourneyLead {
 /// What a line of the map asks in each frame.
 struct MapPassed: Equatable {
     let lead: JourneyLead, line: JourneyMapParts.Line
-    /// How strong it is behind the traveller.
-    var pale = JourneyMapParts.pale
+    /// How strong it is behind the traveller (`TransitLines.past`).
+    var pale: Double
     func now(_ time: Double) -> LinePassed? {
         lead.passed(line, now: time)
     }

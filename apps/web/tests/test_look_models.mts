@@ -6,13 +6,13 @@ import { Fleet, lineNumber, type FleetCar, type FleetTable } from '../src/app/fl
 import { Reach, mixture } from '../src/app/model-levels.ts';
 import { landmarkShape, openLandmark, type LandmarkIndex, type Shape } from '../src/app/model-format.ts';
 import { deckOf } from '../src/app/models-worker.ts';
-import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Sought } from '../src/app/traffic.ts';
+import { hallsOf, isUnder } from '../src/app/halls.ts';
+import { Tunnels, coachesOf, drawnWidth, round } from '../src/app/traffic.ts';
 import { CAB_FRONT, CAB_REAR, MODEL, TAIL } from '../src/app/model-shaders.ts';
-import { MeetingLayout } from '../src/app/vehicle-meet.ts';
 import { Track } from '../src/app/vehicle-track.ts';
 import { distKm } from '../src/geo.ts';
 import { HOP_PRECISION, Mode, encodePath } from '../src/kante-api.ts';
-import { KANTE_LIVE, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
+import { KANTE_LIVE, VehicleFleet, lengthOf, makeOf, type LayoutVehicle } from '../src/live.ts';
 import { C, ROOT, assert, deepEq, eq, finish, group, near, test, testAsync, way, withRules } from './test-util.mts';
 import { loadRules } from '../src/rules.ts';
 
@@ -26,6 +26,37 @@ const cars = json<{ cars: FleetCar[] }>('data/vehicles3d/vehicles.json').cars,
 const fleet = () => new Fleet(cars, table),
   SBB = 'Schweizerische Bundesbahnen SBB',
   BERNMOBIL = 'Städtische Verkehrsbetriebe Bern';
+
+group('Under a hall');
+test("a car is under it with both sides of its track, not at its edge, in its yard or under a platform's roof", () => {
+  // (metres round Bern, 100 m to each side with a yard of 30 m in the middle)
+  const at = (x: number, y: number): LngLat => [BERN[0] + x / 76000, BERN[1] + y / 111320],
+    square = (x: number, r: number) =>
+      [
+        [-r, -r],
+        [r, -r],
+        [r, r],
+        [-r, r],
+        [-r, -r],
+      ].map(([a, b]) => at(x + a, b)),
+    hall = (kind: string, type: 'Polygon' | 'MultiPolygon' = 'Polygon') => {
+      const rings = [square(0, 100), square(0, 15)];
+      return {
+        properties: { class: kind },
+        geometry: { type, coordinates: type === 'Polygon' ? rings : [rings] } as GeoJSON.Polygon,
+      };
+    },
+    car = (x: number, y: number): [LngLat, LngLat] => [at(x - 12, y), at(x + 12, y)];
+  for (const type of ['Polygon', 'MultiPolygon'] as const) {
+    const halls = hallsOf([hall('building', type)]);
+    assert(isUnder(car(50, 50), halls) && isUnder(car(0, 60), halls));
+    assert(!isUnder(car(0, 95), halls), 'half of it looks out');
+    assert(!isUnder(car(0, 0), halls), 'the yard');
+    assert(!isUnder(car(0, 150), halls));
+  }
+  eq(hallsOf([hall('roof')]).length, 0);
+  assert(!isUnder([at(50, 50), at(50, 50)], []));
+});
 
 group('Which vehicle');
 test('every rule names a formation, and every formation has its cars', () => {
@@ -164,39 +195,7 @@ test('it goes into a tunnel softly', () => {
   eq((at(300, true), at(600, true)), 1);
 });
 
-group('Badges');
-const badge = (key: string, x: number, more: Partial<Sought> = {}): Sought => ({
-  key,
-  marked: false,
-  spots: [{ x, y: 100 }],
-  size: [30, 20],
-  sign: null,
-  ...more,
-});
-const boxes = (all: Sought[], out: ReturnType<Rooms['make']>) =>
-  all
-    .filter((v) => out.get(v.key)!.there > 0)
-    .map((v) => {
-      const p = out.get(v.key)!;
-      return [p.x - v.size[0] / 2, p.y - v.size[1], p.x + v.size[0] / 2, p.y];
-    });
-test('of two in one place one gives way, never the one that is followed; on a long train it moves along it', () => {
-  const r = new Rooms(),
-    two = [badge('a', 100), badge('b', 105, { marked: true })],
-    out = r.make(two, [], 0);
-  deepEq([out.get('a')!.there, out.get('b')!.there], [0, 1]);
-  const long = [badge('a', 100), badge('b', 0, { spots: [0, 1, 2, 3, 4].map((i) => ({ x: 20 + i * 40, y: 100 })) })],
-    [p, q] = boxes(long, new Rooms().make(long, [], 0));
-  assert(p && q && (p[2] <= q[0] || q[2] <= p[0]), JSON.stringify([p, q]));
-});
-test('it says where it goes only where there is room beside the other badges', () => {
-  const sign: [number, number] = [90, 14],
-    alone = [badge('a', 100, { sign })],
-    full = [badge('a', 100, { sign }), badge('b', 135, { spots: [{ x: 135, y: 82 }] })];
-  assert(new Rooms().make(alone, [], 0).get('a')!.signed);
-  assert(!new Rooms().make(full, [], 0).get('a')!.signed);
-});
-
+// Shared badge collisions and room transitions are exercised in kante-map vehicles/tests.rs.
 group("Out of each other's way");
 const track = (line: [number, number][], body: number) => Track.of(line, body, 3)!;
 test('two tracks beside each other do not meet, one that comes into the other does, where it really is', () => {
@@ -255,14 +254,14 @@ test('a train that comes up to one that stands stops behind it, without a jump',
       way: way(encodePath([at(a), at(b)], HOP_PRECISION)),
     }) as unknown as LayoutVehicle;
   const list = [rec('stands', 0, 1000, -60, 0), rec('comes', 0, 1000, 0, 60)],
-    l = new MeetingLayout<LayoutVehicle>(),
+    fleet = new VehicleFleet<LayoutVehicle>(),
     len = lengthOf(makeOf(line));
   let last = -Infinity,
     jump = 0,
     gap = Infinity;
   for (let ms = 20000; ms <= 75000; ms += 50) {
-    l.step(list, ms / 1000, ms);
-    const placed = new Map(l.place(list, ms, () => true).map((P) => [P.v.tripId, P])),
+    const { placed: all } = fleet.frame(list, ms / 1000, ms / 1000, { zoom: 17 }),
+      placed = new Map(all.map((P) => [P.v.tripId, P])),
       a = placed.get('stands')!.cars!,
       b = placed.get('comes')!.cars!,
       head = distKm(at(0), b.at(-1)![1]) * 1000;

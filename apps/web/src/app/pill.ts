@@ -3,9 +3,10 @@ import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { bearingDeg, boxAround, cumKm, distM, mercX, mercY, projectOnto } from '../geo.ts';
+import { boxAround, distM, mercX, mercY } from '../geo.ts';
 import { ll, lls, type Line, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
-import { RIDE_DETECT, type RideCandidate, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
+import { RIDE_DETECT, type RideCandidate, type RideFix, type RideMatch, type WatchResult } from './ride-detect.ts';
+import { tripKey, lineKey, rideFacts } from './ride-facts.ts';
 import { developerMode } from '../dom.ts';
 import {
   KanteJourney,
@@ -37,7 +38,6 @@ import {
   viewChosenYet,
   whenLocated,
 } from './location.ts';
-import { speedOf } from '../gps-filter.ts';
 import {
   arrivesLate,
   buildSteps,
@@ -52,15 +52,14 @@ import {
   liveMs,
   modeOf,
   stepCoords,
-  stopName,
   type JourneyRideStep,
-  stepFeatures,
 } from './journey-steps.ts';
-import { currentTheme } from '../theme.ts';
-import { painted, quickLine } from './quick-line.ts';
+import { previewRoute } from './journey-map.ts';
+import { painted } from './painted.ts';
 import {
   askViasDone,
-  notOnItYet,
+  trackingView,
+  clockMoved,
   nowMarker,
   placeUserDot,
   progressTime,
@@ -146,12 +145,13 @@ import {
   tripOpened,
 } from './journey-nav.ts';
 import { mapSpace } from './map-space.ts';
-import { nowMs, toNow } from '../now.ts';
+import { resetWalk } from './walk-reroute.ts';
+import { SETTINGS } from '../settings.ts';
+import { CLOCK, nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
 
-export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
-export const lineKey = (l: Line | null | undefined) => `${l?.mode}|${l?.category}|${l?.name}`;
+export { tripKey, lineKey };
 export const tripCache = new Map<string, { trip: Trip; at: number }>();
 const byId = (id: string) => document.getElementById(id)!,
   bodyCls = document.body.classList;
@@ -159,7 +159,6 @@ const tripIsLive = (t: Trip) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(t));
 const clearOpen = () => [openDirs, openStops, openWays].forEach((s) => s.clear());
 const ridesOfConn = (c: Journey) => c.parts.filter(isRide);
 const flyTo = (center: LngLat, zoom: number) => map.flyTo({ center, zoom, bearing: 0, pitch: 0, speed: 1.4 });
-const angleDiff = (a: number, b: number, d = Math.abs((((a - b) % 360) + 360) % 360)) => Math.min(d, 360 - d);
 const setA = <E extends Element>(el: E, attrs: Record<string, string | number>) => (
   Object.entries(attrs).forEach(([k, v]) => el.getAttribute(k) !== String(v) && el.setAttribute(k, String(v))), el
 );
@@ -174,32 +173,25 @@ async function tripOf(v: { tripId: string; serviceDate: string }): Promise<Trip 
   }
   return trip;
 }
-export function candidateOf(trip: Trip): RideCandidate | null {
-  const calls = trip.calls || [];
-  if (calls.length < 2 || trip.cancelled) return null;
-  const way = lls(trip.path),
-    useWay = trip.pathAt.length === calls.length && way.length > 1;
-  const path = useWay ? way : calls.map((c) => ll(c.quay?.pos)),
-    cum = cumKm(path);
-  const kms = useWay ? trip.pathAt.map((i) => cum[Math.min(i, cum.length - 1)]) : cum;
-  return {
-    key: tripKey(trip),
-    live: tripIsLive(trip),
-    path,
-    stops: calls.flatMap((c, i) =>
-      c.skipped ? [] : [{ seq: c.seq, km: kms[i], arr: c.arr ?? null, dep: c.dep ?? null }],
-    ),
-  };
-}
-function toHop(p: LngLat, a: LngLat, b: LngLat, path?: string) {
-  let cs: LngLat[] = [a, b];
-  try {
-    if (path) cs = ((d) => (d.length > 1 ? d : cs))(KANTE_LIVE.decodePolyline(path));
-  } catch {
-    /* straight */
-  }
-  return projectOnto(cs, cumKm(cs), p)?.d ?? Infinity;
-}
+/** The trip as the engine gives it. Where its way and its stops are is worked out in the shared rules. */
+export const candidateOf = (trip: Trip): RideCandidate => ({
+  key: tripKey(trip),
+  live: tripIsLive(trip),
+  trip: {
+    line: lineKey(trip.line),
+    cancelled: trip.cancelled,
+    path: trip.path ?? '',
+    pathAt: trip.pathAt,
+    calls: trip.calls.map((c) => ({
+      seq: c.seq,
+      arr: c.arr,
+      dep: c.dep,
+      skipped: c.skipped,
+      station: c.quay?.stationId ?? '',
+      ll: c.quay?.pos && ll(c.quay.pos),
+    })),
+  },
+});
 export async function nearTrips(
   here: LngLat,
   heading: number | null,
@@ -210,41 +202,37 @@ export async function nearTrips(
   if (!KANTE?.available()) return null;
   const res = await KANTE.vehicles(KANTE_LIVE.bboxOf(boxAround(here, half))).catch(() => null);
   if (!res) return null;
-  const toward = heading ?? (wide?.dest ? bearingDeg(here, wide.dest) : null);
-  const picks = (res.vehicles || [])
-    .filter((v) => !v.extra)
-    .map((v) => {
-      const from = ll(v.from),
-        to = ll(v.to),
-        onTo = v.onward ? ll(v.onward.to) : null;
-      const d = Math.min(
-        toHop(here, from, to, v.way?.path),
-        onTo ? toHop(here, to, onTo, v.onward?.way?.path) : Infinity,
-        v.behind ? toHop(here, from, from, v.behind.path) : Infinity,
-        v.point ? distM(here, ll(v.point)) : Infinity,
-      );
-      const hd =
-        v.heading ??
-        (from[0] === to[0] && from[1] === to[1] ? (onTo ? bearingDeg(to, onTo) : null) : bearingDeg(from, to));
-      const away =
-        wide && hd != null && toward != null ? 300 * (1 - Math.cos((angleDiff(hd, toward) * Math.PI) / 180)) : 0;
-      return { v, d, hd, rank: d + (wide ? away + 0.25 * distM(here, ll(v.point || v.from)) : 0) };
-    })
-    .filter((x) =>
-      wide ? x.d <= wide.wayM : x.d <= 400 && (heading == null || x.hd == null || angleDiff(x.hd, heading) <= 100),
-    )
-    .sort((p, q) => p.rank - q.rank);
+  const vehicles = res.vehicles || [];
+  const selected = RIDE_DETECT.pick(await loadRules(), {
+    here,
+    heading,
+    wide: wide?.wayM,
+    dest: wide?.dest,
+    limit: max,
+    vehicles: vehicles.map((v) => ({
+      key: tripKey(v),
+      extra: v.extra,
+      from: ll(v.from),
+      to: ll(v.to),
+      heading: v.heading,
+      next: v.onward && ll(v.onward.to),
+      point: v.point && ll(v.point),
+      path: v.way?.path,
+      onward: v.onward?.way?.path,
+      behind: v.behind?.path,
+    })),
+  });
+  if (!selected) return null;
+  const picks = selected.picks.map(({ index }) => vehicles[index]);
   const now = Date.now();
   for (const [k, t] of tripCache) if (now - t.at > 60000) tripCache.delete(k);
   const got = await Promise.all(
-    picks
-      .slice(0, max)
-      .map(async ({ v }) =>
-        ((trip) => (trip ? { trip, at: tripCache.get(tripKey(v))?.at ?? Date.now() } : null))(await tripOf(v)),
-      ),
+    picks.map(async (v) =>
+      ((trip) => (trip ? { trip, at: tripCache.get(tripKey(v))?.at ?? Date.now() } : null))(await tripOf(v)),
+    ),
   );
   const trips = got.filter((x): x is { trip: Trip; at: number } => !!x);
-  return { trips, crowded: picks.filter((x) => x.d <= 150).length > max, missing: got.length - trips.length };
+  return { trips, crowded: selected.crowded, missing: got.length - trips.length };
 }
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 interface RideOffer {
@@ -254,35 +242,34 @@ interface RideOffer {
   req: number;
   dest: JourneyDest;
   match: RideMatch;
-  heldAt: number;
+  id: number;
   opts: JourneyOptions;
 }
 const R = {
-  lastFixAt: 0,
-  fixesFrom: 0,
-  planning: false,
-  accepting: false,
+  state: undefined as string | undefined,
+  req: -1,
+  since: 0,
   noteTimer: 0,
-  seen: null as RideSeen | null,
   forDest: null as JourneyDest | null,
-  named: null as { key: string; at: number } | null,
-  /** The vehicle the journey goes by in place of the planned one, and which it is of its line. */
   taken: null as { key: string; which: string } | null,
   offer: null as RideOffer | null,
   note: null as HTMLElement | null,
   noteParts: null as { title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null,
 };
-const dismissed = new Set<string>(),
-  failed = new Map<string, number>();
-const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit: false, crowded: false, req: -1 };
+let near: { trip: Trip; at: number; cand: RideCandidate }[] = [],
+  crowded = false;
 const isFollowing = () =>
-  !!journey.conn &&
-  !!journey.dest &&
-  !journey.list &&
-  tripLive() &&
-  gpsOn() &&
-  !tracking.track?.arrived &&
-  !notOnItYet();
+  !!journey.conn && !!journey.dest && !journey.list && gpsOn() && trackingView()?.watch === true;
+function watch(event: object, fixes?: RideFix[], cands?: RideCandidate[]) {
+  const rules = rulesNow();
+  if (!rules && journey.conn) void loadRules().then(checkRide, () => {});
+  const out = rules && RIDE_DETECT.watch(rules, nowMs(), { ...event, state: R.state }, fixes, cands, crowded);
+  if (!out) return null;
+  R.state = out.state;
+  if (R.offer && R.offer.id !== out.offer) hideNote();
+  if (R.taken && R.taken.key !== out.taken) R.taken = null;
+  return out;
+}
 const sameOffer = (o: RideOffer | null) => !!o && o.req === journey.req && o.dest === journey.dest;
 const planOnboard = (
   trip: Trip,
@@ -318,34 +305,25 @@ const plannedCands = (): RideCandidate[] =>
             },
           ];
     });
-async function lookAround(win: RideFix[], heading: number | null) {
-  if (near.busy || Date.now() < near.next || document.hidden || !KANTE?.available()) return;
-  const req = journey.req,
-    z = win.at(-1)!;
-  if (near.req === req) near.idle = near.hit ? 0 : near.idle + 1;
-  Object.assign(near, { hit: false, busy: true });
-  const res = await nearTrips(z.ll, heading, Math.min(3000, Math.max(900, (speedOf(win) ?? 0) * 120)), 6);
-  near.busy = false;
-  if (req !== journey.req) return;
-  near.next = Date.now() + 20000 * (1 + Math.min(2, near.idle));
-  if (!res) return void (near.req = -1);
-  const cands = res.trips.map((t) => candidateOf(t.trip)).filter((c): c is RideCandidate => !!c);
-  Object.assign(near, { cands, crowded: res.crowded || !!res.missing || cands.length !== res.trips.length, req });
+async function lookAround(l: NonNullable<WatchResult['look']>) {
+  const { req, dest } = journey;
+  const res = await nearTrips(l.center, l.heading, l.half, 6).catch(() => null);
+  if (req !== journey.req || dest !== journey.dest || !watch({ kind: 'looked', id: l.id, ok: !!res })?.accepted) return;
+  near = res?.trips.map((t) => ({ ...t, cand: candidateOf(t.trip) })) ?? [];
+  crowded = !!res && (res.crowded || !!res.missing);
 }
-function sensible(j: Journey, m: RideMatch, key: string) {
-  const rides = ridesOfConn(j),
-    first = rides[0];
-  if (!first || j.arr * 1000 > Math.max(journeyEnd(), nowMs()) + 30 * 60000) return false;
-  if (ridesOfConn(journey.conn!).some((s) => s.legs.some((l) => tripKey(l) === key))) return true;
-  const at = (c: StopCall): LngLat => ll(c.quay?.pos),
-    was = at(first.from),
-    leg = first.legs[0];
-  return !(
-    rides.length > 1 &&
-    first.legs.length === 1 &&
-    (m.nextSeq == null || (leg.to?.seq ?? 0) <= m.nextSeq) &&
-    rides[1].stops.some((c) => distM(at(c), was) < 200)
-  );
+function planned(id: number, opts: JourneyOptions | null, down = false) {
+  const rides = opts && ridesOfConn(opts.best),
+    first = rides?.[0];
+  const way = opts &&
+    first && {
+      arrival: opts.best.arr * 1000,
+      exit: first.legs[0].to?.seq,
+      through: first.legs.length > 1,
+      from: first.from.quay?.pos && ll(first.from.quay.pos),
+      onward: rides?.[1]?.stops.flatMap((c) => (c.quay?.pos ? [ll(c.quay.pos)] : [])),
+    };
+  return watch({ kind: 'planned', id, active: isFollowing(), end: journeyEnd(), way, down });
 }
 function hideNote() {
   R.offer = null;
@@ -364,12 +342,6 @@ function whichOf(trip: Trip, planned: JourneyRide) {
       ? 'a later'
       : 'an earlier';
 }
-/** The ride that `trip` makes as well, where you are on it between its stops, and have not got off it yet. */
-const rideOnTrip = (trip: Trip, m: RideMatch) =>
-  journey.steps.find((st): st is JourneyRideStep => {
-    const leg = st.type === 'ride' && !st.got && m.nextSeq != null ? KanteJourney.legOn(st.s, trip) : null;
-    return !!leg && m.lastSeq >= leg.from!.seq && m.nextSeq! <= leg.to!.seq;
-  })?.s;
 function showNote(o: RideOffer) {
   if (!R.note) {
     const go = Object.assign(h('button', 'pace-note-go', 'Update route'), { type: 'button' });
@@ -394,7 +366,7 @@ function showNote(o: RideOffer) {
     );
     go.addEventListener('click', accept);
     x.addEventListener('click', () => {
-      if (R.offer) dismissed.add(R.offer.key);
+      if (R.offer) watch({ kind: 'dismiss', key: R.offer.key });
       hideNote();
     });
     document.body.appendChild(R.note);
@@ -443,59 +415,51 @@ function showNote(o: RideOffer) {
   document.body.style.setProperty('--ride-note-h', R.note.offsetHeight + 'px');
   clearInterval(R.noteTimer);
   R.noteTimer = setInterval(() => {
-    if (!sameOffer(R.offer) || !journey.conn || Date.now() - R.offer!.heldAt > 60000) hideNote();
+    if (!sameOffer(R.offer) || !journey.conn || !watch({ kind: 'tick' })) hideNote();
   }, 5000);
 }
-async function propose(trip: Trip, tripAt: number, m: RideMatch) {
-  const key = tripKey(trip),
-    req = journey.req,
-    dest = journey.dest!;
-  R.planning = true;
-  const opts = await planOnboard(trip, tripAt, m, dest, journey.via).catch(() => null);
-  R.planning = false;
-  if (req !== journey.req || dest !== journey.dest || !isFollowing()) return;
-  const own = R.taken?.key === key; // (the ride has its times: only a way that gets there earlier is news)
-  if (own && opts && opts.best.arr * 1000 > journeyEnd() - 60000) return;
-  if (!opts || !sensible(opts.best, m, key)) return void failed.set(key, Date.now() + 120000);
-  if (
-    own
-      ? dismissed.has(key)
-      : R.seen?.key !== key || dismissed.has(key) || R.named?.key !== key || Date.now() - R.named.at > 20000
-  )
-    return;
-  showNote((R.offer = { key, trip, tripAt, req, dest, match: m, heldAt: Date.now(), opts }));
+async function propose(id: number, trip: Trip, tripAt: number, match: RideMatch) {
+  const req = journey.req,
+    dest = journey.dest!,
+    key = tripKey(trip);
+  let down = false;
+  const opts = await planOnboard(trip, tripAt, match, dest, journey.via).catch((err) => {
+    down = KANTE.failure(err) !== 'refused';
+    return null;
+  });
+  if (req !== journey.req || dest !== journey.dest) return;
+  if (planned(id, opts, down)?.offer === id && opts)
+    showNote((R.offer = { id, key, trip, tripAt, req, dest, match, opts }));
 }
-async function accept() {
+function accept() {
   const o = R.offer;
-  hideNote();
-  if (!sameOffer(o) || !KANTE || R.accepting) return;
+  if (!o || !sameOffer(o) || !KANTE) return;
+  if (!watch({ kind: 'take', id: o.id })?.accepted) return;
   askViasDone(
     true,
     () => sameOffer(o) && isFollowing(),
-    (been) => void take(o!, been),
+    (been) => void take(o, been),
   );
 }
 async function take(o: RideOffer, been: number) {
-  if (!sameOffer(o) || R.accepting) return;
+  const ticket = sameOffer(o) ? watch({ kind: 'refresh', id: o.id })?.refresh : null;
+  if (ticket == null) return;
   if (been) dropVia(false, been);
-  Object.assign(R, { accepting: true, seen: null });
   let opts: JourneyOptions | null = null,
     down = false,
     trip = o.trip;
+  let at = o.tripAt;
+  const fresh = await KANTE.cached.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
+  if (fresh) tripCache.set(o.key, { trip: (trip = fresh), at: (at = Date.now()) });
   try {
-    let at = o.tripAt;
-    const fresh = await KANTE.cached.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
-    if (fresh) tripCache.set(o.key, { trip: (trip = fresh), at: (at = Date.now()) });
-    try {
-      opts = await planOnboard(trip, at, o.match, o.dest, journey.via);
-    } catch {
-      down = true;
-    }
-  } finally {
-    R.accepting = false;
+    opts = await planOnboard(trip, at, o.match, o.dest, journey.via);
+  } catch {
+    down = true;
   }
-  if (!sameOffer(o) || !isFollowing()) return;
-  if (!opts || !sensible(opts.best, o.match, o.key)) {
+  if (!sameOffer(o)) return;
+  const result = planned(ticket, opts, down);
+  if (!result?.switch && !result?.rejected) return;
+  if (!opts || result.rejected) {
     const r0 = opts?.best.parts.find(isRide);
     return showToast(
       down
@@ -522,76 +486,68 @@ async function take(o: RideOffer, been: number) {
   if (viaLeftOut(opts)) sayViaLeftOut();
   else showToast('Route updated', 3000);
 }
-export function checkRide(): void {
-  if (R.offer && !sameOffer(R.offer)) hideNote();
-  if (!isFollowing() || !journey.conn || !journey.dest) return void ((R.seen = R.named = null), R.offer && hideNote());
-  if (journey.dest !== R.forDest) {
-    [dismissed, failed].forEach((m) => m.clear());
-    Object.assign(R, {
-      forDest: journey.dest,
-      seen: null,
-      named: null,
-      taken: null,
-      fixesFrom: Math.max(recentFixList().at(-1)?.t || 0, R.lastFixAt + 1),
-    });
-    Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, req: -1 });
-  }
-  const fixes = recentFixList().filter((f) => f.t >= R.fixesFrom),
-    at = fixes.at(-1)?.t || 0;
-  if (!at || at <= R.lastFixAt) return;
-  const rules = rulesNow();
-  if (!rules) return void loadRules().then(checkRide, () => {});
-  R.lastFixAt = at;
-  const fx = fixes.map((f) => ({ ...f, t: toNow(f.t) })),
-    planned = plannedCands(),
-    curRides = ridesOfConn(journey.conn),
-    firstKeys = new Set(planned.map((c) => c.key)),
-    legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey))),
-    current = near.req === journey.req,
-    others = current ? near.cands.filter((c) => !legKeys.has(c.key) || firstKeys.has(c.key)) : [],
-    cands = [...planned, ...others];
-  const result = RIDE_DETECT.detect(rules, fx, nowMs(), cands, {
-    seen: R.seen,
-    fixAt: at,
-    crowded: current && near.crowded,
+/** What changes under the watch: its clock, the settings plans are made with, whether anyone sees it. */
+function watchHost() {
+  let offset = CLOCK.offset(),
+    routing = JSON.stringify(KanteJourney.options());
+  CLOCK.onChange(() => {
+    const by = CLOCK.offset() - offset;
+    offset += by;
+    if (!by) return;
+    R.since += by;
+    near = [];
+    crowded = false;
+    watch({ kind: 'clock' });
+    clockMoved(by);
   });
-  if (!result?.motion) return void (R.seen = null);
-  const { local, decision: d } = result;
-  // (the way on from the vehicle the ride goes by now stays offered)
-  if (R.offer && local.kind === 'planned' && local.key === R.offer.key && R.taken?.key === local.key)
-    return void ([R.seen, R.offer.heldAt] = [null, Date.now()]);
-  if ((local.kind === 'planned' && local.strong) || local.kind === 'unsure')
-    return void ((R.seen = null), R.offer && hideNote());
-  if (!R.offer) lookAround(result.win, result.heading);
-  R.seen = result.seen;
-  if (d.kind === 'unsure') near.hit = true;
-  if (d.kind !== 'ride') return;
-  const key = cands[d.index].key;
-  if (!dismissed.has(key) && (failed.get(key) || 0) <= Date.now()) near.hit = true;
-  R.named = { key, at: Date.now() };
-  if (R.offer && key === R.offer.key) Object.assign(R.offer, { match: d.match, heldAt: Date.now() });
-  if (!result.sure || R.accepting) return;
-  const had = tripCache.get(key),
-    mine = curRides.find((s) => tripKey(s.legs[0]) === key),
-    same = had && !legKeys.has(key) && rideOnTrip(had.trip, d.match);
-  if (same) {
-    // Another vehicle of the planned line, with the same stops: nothing to ask, the ride goes by its times
-    hideNote();
-    Object.assign(R, { seen: null, taken: { key, which: whichOf(had.trip, same) } });
-    rideOn(same, had.trip, had.at);
-    showToast([`Looks like you're on ${R.taken!.which}`, { asIs: lineLabel(same.line) }], 4000);
-    if (same === curRides.at(-1)) return;
+  SETTINGS.onChange(() => {
+    const now = JSON.stringify(KanteJourney.options());
+    if (now === routing) return;
+    routing = now;
+    watch({ kind: 'routing' });
+    resetWalk();
+  });
+  document.addEventListener('visibilitychange', () => document.hidden && watch({ kind: 'suspend' }));
+}
+export function checkRide(): void {
+  if (journey.req !== R.req || journey.dest !== R.forDest) {
+    if (R.offer) hideNote();
+    if (journey.dest !== R.forDest) {
+      R.state = undefined;
+      R.since = toNow(recentFixList().at(-1)?.t ?? 0);
+    } else watch({ kind: 'replan' });
+    R.req = journey.req;
+    R.forDest = journey.dest;
+    R.taken = null;
+    near = [];
+    crowded = false;
   }
-  if (R.offer || R.planning) return;
-  if (
-    dismissed.has(key) ||
-    (failed.get(key) || 0) > Date.now() ||
-    !had ||
-    (!same && mine && d.match.lastSeq < (mine.legs[0].to?.seq ?? 0))
-  )
-    return;
-  if (!same && R.taken?.key === key) R.taken = null; // (they stayed on it past their stop)
-  void propose(had.trip, had.at, d.match);
+  const active = isFollowing(),
+    steps = active ? journey.steps.filter((s): s is JourneyRideStep => s.type === 'ride') : [];
+  const planned = active ? plannedCands() : [];
+  const out = watch(
+    {
+      kind: 'observe',
+      active,
+      available: !document.hidden && !!KANTE?.available(),
+      since: R.since,
+      rides: steps.map((st) => rideFacts(st.s, !!st.got)),
+    },
+    active ? recentFixList().map((f) => ({ ...f, t: toNow(f.t) })) : [],
+    [...planned, ...near.map((t) => t.cand)],
+  );
+  if (out?.look) void lookAround(out.look);
+  const d = out?.decision;
+  if (!out || d?.kind !== 'ride') return;
+  const had = near[d.index - planned.length];
+  if (R.offer?.key === d.match.key) R.offer.match = d.match;
+  if (out.replace) {
+    const same = steps[out.replace[0]].s;
+    R.taken = { key: d.match.key, which: whichOf(had.trip, same) };
+    rideOn(same, had.trip, had.at);
+    showToast([`Looks like you're on ${R.taken.which}`, { asIs: lineLabel(same.line) }], 4000);
+  }
+  if (out.plan != null) void propose(out.plan, had.trip, had.at, d.match);
 }
 const jBar = byId('jBar'),
   BAR = { pad: 6, lineY: 33, textY: 21, dot: 8, ball: 2.5, node: 4.2, inset: 4 };
@@ -962,7 +918,7 @@ export function keepShown() {
     if (start) {
       searchState.tripStart = start;
       setField('from', start.title);
-      startMarker.setLngLat(start.lngLat).addTo(map);
+      startMarker.show(start.lngLat, start.title);
     }
     updateWhenChip();
     drawJourney();
@@ -1288,7 +1244,7 @@ export async function startJourney(
     if (selected) {
       // its line first: the list and MapLibre's own line take far longer
       try {
-        quickLine(stepFeatures(buildSteps(selected, r.title), false), currentTheme() === 'dark');
+        previewRoute(buildSteps(selected, r.title));
       } catch (e) {
         console.warn(e);
       }
@@ -1366,7 +1322,7 @@ export function leaveFromHere(atStop = false) {
   if (!searchState.tripStart || !(atStop || (tracking.track && gpsOn() && userLngLat))) return;
   searchState.tripStart = null;
   setField('from', '');
-  startMarker.remove();
+  startMarker.show(null);
 }
 let viaPlan: { req: number; on: Aboard | null; from: JourneyOrigin | null; back: () => void } | null = null;
 /** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are (without GPS: `startAgain`). With no way on, the journey
@@ -1436,6 +1392,7 @@ export function start() {
     else void replanGone();
   });
   document.addEventListener('visibilitychange', () => void replanGone());
+  watchHost();
   jBar.addEventListener('click', (e) => {
     if (!journey.conn || !journey.steps.length) return;
     const geo = barLayout(),

@@ -32,22 +32,28 @@ import app.omniroute.santiago.incoming.approvedLink
 import app.omniroute.santiago.incoming.bounded
 import app.omniroute.santiago.incoming.embeddedJourney
 import app.omniroute.santiago.kante.EngineInFront
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.live.EngineReady
 import app.omniroute.santiago.map.BaseMap
+import app.omniroute.santiago.map.MapKeep
 import app.omniroute.santiago.map.MapStyles
 import app.omniroute.santiago.map.StyleKey
 import app.omniroute.santiago.now.NowCache
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsSpeed
 import app.omniroute.santiago.sports.toSportsFix
+import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.Position
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.ui.SantiagoTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -56,7 +62,12 @@ class MainActivity : ComponentActivity() {
         viewModels<Planner> {
             viewModelFactory { initializer { Planner(application) } }
         }
-    private val position by lazy { Position(this, model::position, ::rawFix) { angle -> model.heading = angle } }
+    private val position by lazy { Position(this, ::mapFix, ::rawFix) { angle -> model.heading = angle } }
+
+    private fun mapFix(fix: Fix) {
+        model.position(fix)
+        MapKeep.of(this).place(fix.point.lat, fix.point.lon, fix.speed, isKept = fix.point.inSwitzerland())
+    }
 
     private fun rawFix(location: android.location.Location) {
         Follow.onLocation(location)
@@ -79,7 +90,7 @@ class MainActivity : ComponentActivity() {
             model.sheetFraction,
         )
 
-    private fun positionDemand(following: Boolean): Pair<PositionMode, Boolean> {
+    private fun positionDemand(following: Boolean, inVehicle: Boolean): Pair<PositionMode, Boolean> {
         val fix = model.fix
         return positionSubscription(
             panel = model.panel,
@@ -101,6 +112,7 @@ class MainActivity : ComponentActivity() {
             sheetCoversMap = sheetCoversMap(),
             faceForward = model.faceForward,
             cameraHasSensor = cameraHasSensor,
+            inVehicle = inVehicle,
         )
     }
 
@@ -108,7 +120,7 @@ class MainActivity : ComponentActivity() {
 
     private fun listenForLocation(following: Boolean = Follow.state.value != null) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        val (mode, compass) = positionDemand(following)
+        val (mode, compass) = positionDemand(following, Follow.wantsGps.value)
         if (mode != PositionMode.OFF) {
             Follow.setActivityLocationActive(position.configure(mode, compass))
         }
@@ -146,6 +158,7 @@ class MainActivity : ComponentActivity() {
         restoringKey = savedInstanceState?.getString(TASK_KEY)
         enableEdgeToEdge()
         Follow.client = model.client
+        Follow.onWays = MapKeep.of(this)::journey
         Follow.restore(this, startService = false)
         lifecycleScope.launch { observePositionDemand() }
         model.client.local?.let { local -> lifecycleScope.launch { EngineReady(model, local).run(this@MainActivity) } }
@@ -234,21 +247,22 @@ class MainActivity : ComponentActivity() {
         if (model.ready) model.library.refreshTrips()
         // Kept with a position: gone after 12 hours or without the permission, also when Now is never opened again.
         if (hasLocation()) NowCache.of(this).dropExpired((System.currentTimeMillis() / 1000).toInt())
-        else NowCache.clear(this)
+        else {
+            NowCache.clear(this)
+            MapKeep.of(this).forgetPlace()
+            if (model.ready) model.forgetLocation() // (else its start does)
+        }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun observePositionDemand() {
         repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!hasLocation()) {
                 model.fix = null
                 model.heading = null
             }
-            combine(
-                    Follow.state.map { it != null }.distinctUntilChanged(),
-                    snapshotFlow { positionDemand(false) to positionDemand(true) },
-                ) { following, demand ->
-                    if (following) demand.second else demand.first
-                }
+            combine(Follow.state.map { it != null }.distinctUntilChanged(), Follow.wantsGps, ::Pair)
+                .flatMapLatest { (following, inVehicle) -> snapshotFlow { positionDemand(following, inVehicle) } }
                 .distinctUntilChanged()
                 .collect { (mode, compass) ->
                     if (mode != PositionMode.OFF) {
@@ -394,6 +408,7 @@ class MainActivity : ComponentActivity() {
                     effect.to.name,
                     model.travelOptions?.takeIf { preview == null } ?: model.settings.prefs.options(),
                     publicRequest = model.publicFollow(effect),
+                    startsElsewhere = effect.startsElsewhere(),
                 )
                 preview?.startedAtMs = Follow.state.value?.startedAtMs
                 model.openGuidance()

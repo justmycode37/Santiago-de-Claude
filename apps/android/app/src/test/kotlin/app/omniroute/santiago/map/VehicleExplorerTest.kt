@@ -153,14 +153,14 @@ class VehicleExplorerTest {
     fun interpolatedTripUsesFullCurveAndSkipsCallsMarkedAsPassedThrough() {
         val trip = trip().build()
         val vehicle = requireNotNull(trip.mapVehicle())
-        val motion = VehicleMotion(vehicle, trip.position.t, true, trip)
+        val motion = VehicleMotion(vehicle, trip.position.t, trip)
         val out = DoubleArray(motion.len)
         assertTrue(motion.sample(0.0, out, 0))
         assertEquals(46.96, out[0], 1e-6)
         assertEquals(7.441, out[1], 1e-6)
         assertEquals(8, vehicle.nextSeq)
         val malformed = trip.toBuilder().setPathAt(2, 700).build()
-        val fallback = VehicleMotion(vehicle, trip.position.t, true, malformed)
+        val fallback = VehicleMotion(vehicle, trip.position.t, malformed)
         fallback.sample(0.0, out, 0)
         assertEquals(46.95, out[0], 1e-6)
         assertEquals(7.441, out[1], 1e-6)
@@ -172,7 +172,7 @@ class VehicleExplorerTest {
             trip(PositionState.POSITION_STATE_AT)
                 .setPosition(Position.newBuilder().setT(97).setState(PositionState.POSITION_STATE_AT).setSeq(6))
                 .build()
-        val motion = VehicleMotion(requireNotNull(trip.mapVehicle()), trip.position.t, true, trip)
+        val motion = VehicleMotion(requireNotNull(trip.mapVehicle()), trip.position.t, trip)
         val out = DoubleArray(motion.len)
         assertFalse(motion.sample(0.0, out, 0))
         assertEquals(46.95, out[0], 1e-7)
@@ -275,25 +275,5 @@ class VehicleExplorerTest {
         assertEquals(second.key, joined.key)
         assertEquals("Wankdorf", joined.headsign)
         assertEquals(1, joined.seq)
-    }
-
-    @Test
-    fun singleFingerPanEndsFollowingWhilePinchingAndTiltingOnlyPause() {
-        val gestures = FollowGestures()
-        gestures.down()
-        assertTrue(gestures.stopForMove())
-        gestures.multiple()
-        assertFalse(gestures.stopForMove())
-        assertTrue(gestures.waitMs(100) > 0)
-        gestures.up(200)
-        assertFalse(gestures.stopForMove())
-        assertTrue(gestures.waitMs(450) > 0)
-        assertEquals(0L, gestures.waitMs(600))
-        gestures.postpone(650)
-        assertTrue(gestures.waitMs(900) > 0)
-        gestures.reset()
-        assertEquals(0L, gestures.waitMs(900))
-        gestures.down()
-        assertTrue(gestures.stopForMove())
     }
 }

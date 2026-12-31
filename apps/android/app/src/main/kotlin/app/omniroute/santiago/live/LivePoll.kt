@@ -2,7 +2,9 @@ package app.omniroute.santiago.live
 
 import android.content.Context
 import android.os.PowerManager
+import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.arrival
+import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.tracking.key
@@ -19,29 +21,28 @@ internal fun Journey.livePoll(
     startMs: Long = dep * 1000L,
     endMs: Long = arr * 1000L,
 ): LiveWire.Poll {
-    val rides = legsList.filter { it.hasRide() }.map { it.ride }
-    var rideEnd: Double? = null
     val legs =
-        rides.indices.reversed().map { i ->
-            val ride = rides[i]
-            val end = (ride.to.arrival ?: arr).toDouble()
-            if (rides.getOrNull(i + 1)?.stayOnBoard != true) rideEnd = end
-            val at = seen[ride.key]?.toDouble() ?: liveAtMs?.div(1000.0)
-            val observed = ride.live == LiveState.LIVE_STATE_OBSERVED || ride.live == LiveState.LIVE_STATE_PREDICTED
-            val forecast = ride.hasLiveForecast()
-            LiveWire.Leg(
-                end = end,
-                rideEnd = rideEnd,
-                at = at,
-                live = observed || forecast,
-                plannedLive = forecast,
-            )
+        parts().filterIsInstance<Part.Ride>().flatMap { group ->
+            val rideEnd = (group.to.arrival ?: arr).toDouble()
+            group.legs.map { ride ->
+                val end = (ride.to.arrival ?: arr).toDouble()
+                val at = seen[ride.key]?.toDouble() ?: liveAtMs?.div(1000.0)
+                val observed = ride.live == LiveState.LIVE_STATE_OBSERVED || ride.live == LiveState.LIVE_STATE_PREDICTED
+                val forecast = ride.hasLiveForecast()
+                LiveWire.Leg(
+                    end = end,
+                    rideEnd = rideEnd,
+                    at = at,
+                    live = observed || forecast,
+                    plannedLive = forecast,
+                )
+            }
         }
     return LiveWire.Poll(
         now = nowMs / 1000.0,
         start = startMs / 1000.0,
         end = endMs / 1000.0,
-        legs = legs.asReversed(),
+        legs = legs,
     )
 }
 

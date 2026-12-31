@@ -189,13 +189,9 @@ struct FunicularTracksTests {
 
     /// Half of the time brings both cars of every one of them to the middle of the loop, a part of the way sent is the same place, and the ends stay where they are.
     @Test func theyMeetInTheMiddleOfTheLoop() throws {
-        let paths = HopPaths()
+        let bodies = VehicleBodies(), paths = bodies.paths
         func place(_ v: VehicleHop, _ f: Double) -> CLLocationCoordinate2D {
-            VehicleMotion.point(
-                v,
-                share: f,
-                paths: paths
-            )
+            bodies.point(v, share: f)
         }
         for l in try Self.all().lines {
             let hops = Self.cars(

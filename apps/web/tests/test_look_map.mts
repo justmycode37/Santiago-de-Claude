@@ -4,14 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { toEcef } from '../src/building-tiles.ts';
-import { GROUND, groundStyle } from '../src/app/map13-ground.ts';
-import { CALM, HOUSES, Kept, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
-import { routeLook } from '../src/app/map13-route.ts';
-import { TONES, sign13 } from '../src/app/map13-signs.ts';
+import { GROUND } from '../src/app/map13-ground.ts';
+import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-pace.ts';
+import { sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
-import { markable, twins } from '../src/app/map13-twins.ts';
-import { USUAL, asideOf, chosenFrom, pitchAt, roomFor } from '../src/app/map13-tilt.ts';
 import {
   BUSH,
   FINE,
@@ -48,67 +45,13 @@ const read = (p: string) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 group('The ground');
 test('has the colours of the iPhone app', () =>
   deepEq(GROUND, JSON.parse(read('apps/ios/Santiago/Resources/Data/Map/ground-colours.json'))));
-const layer = (id: string, type: string, source: string, paint: object, more: object = {}) =>
-  ({ id, type, source: 's', 'source-layer': source, paint, ...more }) as unknown as LayerSpecification;
-const BASE = {
-  version: 8,
-  sources: { s: { type: 'vector', tiles: ['x'] } },
-  layers: [
-    { id: 'background', type: 'background', paint: { 'background-color': '#abcdef' } },
-    layer(
-      'public_transport',
-      'line',
-      'transportation',
-      { 'line-color': '#ff0000' },
-      { filter: ['all', ['in', 'class', 'rail', 'transit']] },
-    ),
-    layer('building', 'fill', 'building', { 'fill-color': '#c0a0ff' }),
-    layer('something_new', 'fill', 'x', { 'fill-color': '#ff0000' }),
-  ],
-} as StyleSpecification;
-test('leaves no colour of its own: no red railways, no lilac houses, and what is new keeps only its light', () => {
-  for (const dark of [false, true]) {
-    const layers = groundStyle(BASE, dark).layers,
-      of = (id: string) => layers.find((l) => l.id === id)!.paint as Record<string, unknown>;
-    eq(of('background')['background-color'], dark ? GROUND.ground[1] : '#f1f1f1', 'light: the colour, a little sunlit');
-    assert(
-      JSON.stringify(of('building')).includes(dark ? GROUND.house[1] : '#e3e3e3') &&
-        !/ff0000|c0a0ff/.test(JSON.stringify(layers)),
-      JSON.stringify(layers),
-    );
-  }
-});
-test('tracks are beds with rails near by; a filter of the old form stays one (the two forms may not be mixed)', () => {
-  const layers = groundStyle(BASE, false).layers,
-    bed = layers.find((l) => l.id === 'public_transport-bed') as { filter?: unknown[] };
-  deepEq(bed.filter, ['all', ['in', 'class', 'rail', 'transit'], ['==', 'class', 'rail']]);
-  assert(['-rails', '-gap', '-other'].every((e) => layers.some((l) => l.id === 'public_transport' + e)));
-});
-test('rock and tunnel opacity follows zoom and theme', () => {
-  const more = [
-    layer('hachure', 'fill', 'hachure', { 'fill-color': '#ff0000', 'fill-opacity': 1 }),
-    layer('tunnel_road', 'line', 'x', { 'line-color': '#ff0000' }),
-  ];
-  for (const dark of [false, true]) {
-    const [rock, tunnel] = ['hachure', 'tunnel_road'].map(
-      (id) =>
-        groundStyle({ ...BASE, layers: [...BASE.layers, ...more] }, dark).layers.find((l) => l.id === id)!
-          .paint as Record<string, unknown[]>,
-    );
-    deepEq(rock['fill-opacity'].slice(3, 9), dark ? [10, 0, 12, 0.1, 15, 0.2] : [10, 0.05, 12, 0.15, 14, 0.25]);
-    deepEq(tunnel['line-opacity'].slice(3), [11, 0.7, 13, 0.5, 15, 0.3, 16.5, 0.2]);
-  }
-});
-test("the shade at the houses' feet lies under them and has one opacity for all of its lines", () => {
-  const layers = groundStyle(BASE, false).layers,
-    at = layers.findIndex((l) => l.id === 'building_shadow'),
-    paint = layers[at].paint as Record<string, unknown>;
-  assert(at >= 0 && layers[at + 1].id === 'building' && 'line-layer-opacity' in paint && !('line-opacity' in paint));
-});
-test('the style that was fetched is left as it is', () => {
-  const before = JSON.stringify(BASE);
-  groundStyle(BASE, true);
-  eq(JSON.stringify(BASE), before);
+test('the native overlay template contains no ground paint or raster map', () => {
+  const template = JSON.parse(read('shared/map-overlays.json')) as StyleSpecification;
+  deepEq(
+    template.layers.map((l) => l.id),
+    ['transport-query'],
+  );
+  eq((template.layers[0].paint as Record<string, unknown>)['line-opacity'], 0);
 });
 test('its stylesheet touches nothing without the switch', () => {
   const css = read('apps/web/styles/map13.css')
@@ -119,64 +62,8 @@ test('its stylesheet touches nothing without the switch', () => {
     for (const one of selector.split(/,(?![^(]*\))/)) assert(one.trim().startsWith(':root[data-look]'), one.trim());
 });
 
-group('A journey on the map');
-const way = (id: string, paint = {}) =>
-  ({
-    id,
-    type: 'line',
-    source: 'route',
-    paint: { 'line-opacity': 0.7, ...paint },
-    filter: ['==', ['get', 'kind'], 'walk'],
-  }) as unknown as LayerSpecification;
-test('a walk is dots of one grey, a ride keeps its colour; every layer keeps its id, place and strength', () => {
-  for (const dark of [false, true]) {
-    const layers = [
-      'route-ride-casing',
-      'route-ride-casing-under',
-      'route-ride-tunnel',
-      'route-ride',
-      'route-depth-1',
-      'route-walk-casing',
-      'route-walk',
-      'route-walk-tunnel',
-      'route-walk-arrows',
-      'route-stops',
-    ].map((id) => way(id, id === 'route-ride' ? { 'line-color': '#123456' } : {}));
-    const ids = layers.map((l) => l.id),
-      by = (id: string) =>
-        layers.find((l) => l.id === id) as LayerSpecification & {
-          paint: Record<string, unknown>;
-          layout?: Record<string, unknown>;
-          filter: unknown;
-        };
-    routeLook(layers, dark);
-    deepEq(
-      layers.map((l) => l.id),
-      ids,
-    );
-    for (const id of ['route-walk', 'route-walk-tunnel'])
-      deepEq(
-        [by(id).paint['line-color'], by(id).paint['line-dasharray'], by(id).paint['line-opacity']],
-        [TONES[dark ? 'dark' : 'light'].ink, [0.01, 1.75], 0.7],
-      );
-    eq(by('route-ride').paint['line-color'], '#123456');
-    deepEq(by('route-ride-tunnel'), way('route-ride-tunnel'), 'a tunnel is as journey-map.ts draws it, in both looks');
-    eq(by('route-walk-arrows').minzoom, 15.5);
-    deepEq(by('route-walk-casing').filter, by('route-depth-1').filter, 'neither is drawn');
-    assert(JSON.stringify(by('route-walk').filter) !== JSON.stringify(by('route-depth-1').filter));
-  }
-});
-await testAsync('ride and walk widths at zoom 10 and 17, with no edge on a walk', async () => {
-  const mocks = standIns(['src/app/journey-map.ts'], [], { 'shell/look.ts': { lookIs13: () => true } });
-  const document = { getElementById: () => null };
-  await withGlobals({ document }, () =>
-    withMocks(mocks, async () => {
-      const { W } = await loadMod('journey-map.ts');
-      deepEq(W, { edge: [9, 10.5], ride: [6.5, 8], walk: [3.5, 6], walkEdge: [0, 0] });
-    }),
-  );
-});
-test('platforms, level changes, arrows and pins render for both themes, unknown signs fall through', () => {
+group('Signs');
+test('platforms, places and vehicles render for both themes, unknown signs fall through', () => {
   const labels: string[] = [];
   const ctx = new Proxy(
     {
@@ -188,33 +75,19 @@ test('platforms, level changes, arrows and pins render for both themes, unknown 
   const document = { createElement: () => ({ getContext: () => ctx }) };
   withGlobals({ document, window: { devicePixelRatio: 2 }, Path2D: class {} }, () => {
     for (const dark of [false, true]) {
-      for (const parts of [['sg', '', '3 A–C', 'Platform', ''], ['lv', 'u', '1'], ['arr'], ['pin']]) {
+      for (const parts of [
+        ['s13', 'edge', '3'],
+        ['pl', 'train'],
+        ['area', 'ski'],
+        ['vh', '', '112233', 'ffffff', 'S1'],
+      ]) {
         const sign = sign13(parts, dark);
         assert(sign && sign.img.width > 0 && sign.img.height > 0, parts.join());
       }
       eq(sign13(['nothing'], dark), null);
     }
   });
-  deepEq(labels, ['Platform', '3 A–C', '1', 'Platform', '3 A–C', '1']);
-});
-
-group('How the map lies');
-test('flat over the country, across the land near by, and back to what was chosen', () => {
-  deepEq([pitchAt(8), pitchAt(11.5), pitchAt(14), pitchAt(18)], [0, 0, USUAL, USUAL]);
-  near(chosenFrom(pitchAt(13, 55), 13)!, 55, 1e-9);
-  deepEq([chosenFrom(3, 16), chosenFrom(30, 11.6)], [null, USUAL]);
-});
-test('what fits a flat map is a little further off on a tilted one', () => {
-  eq(roomFor(100, 100, 0, 800), 0);
-  assert(roomFor(100, 200, 45, 800) < 0);
-});
-test('the free part beside the column stays free from further off', () => {
-  const c = asideOf([7.4, 46.9], [7.3, 46.9], 2),
-    same = asideOf([7.4, 46.9], [7.3, 47], 1);
-  near(c[0], 7.2, 1e-9);
-  near(c[1], 46.9, 1e-9);
-  near(same[0], 7.3, 1e-9);
-  near(same[1], 47, 1e-9);
+  deepEq(labels, ['3', 'S1', '3', 'S1']);
 });
 
 group('Slow frames');
@@ -248,13 +121,6 @@ test('a phone that saves power has 30 pictures a second and is not slow; one tha
   const slow = pacer();
   run(slow, 33.4, WINDOW);
   eq(slow.level(), 1, 'on a screen that could do 60');
-});
-test('"no roof here" is kept for a second while tiles are missing, else for good', () => {
-  const k = new Kept();
-  eq(k.get('a', 0), undefined);
-  deepEq([k.set('a', false, false, 0), k.get('a', 999), k.get('a', 1000)], [false, false, undefined]);
-  k.set('a', true, true, 1000);
-  eq(k.get('a', 1e9), true);
 });
 test('fewer houses with each level, all of them without the switch', () => {
   eq(HOUSES[0], 1);
@@ -508,32 +374,4 @@ test('from afar an area is one sign: the largest first, none nearer than 58 poin
   );
 });
 
-group('One name for a stop');
-test('of like-named points near each other one keeps its name, whatever order they come in; far apart both do', () => {
-  const all = [
-    { id: 'b', name: 'Bern', at: [7.4397, 46.9497] },
-    { id: 'a', name: 'Bern', at: [7.4382, 46.9492] },
-    { id: 'c', name: 'Dorf', at: [7.44, 46.95] },
-    { id: 'd', name: 'Dorf', at: [7.6, 46.9] },
-  ] as Parameters<typeof twins>[0];
-  deepEq([twins(all), twins([...all].reverse()), twins([all[0], all[0]])], [['b'], ['b'], []]);
-});
-test('the style knows the stops by their number', () => {
-  const style = {
-    version: 8,
-    sources: { base: { type: 'vector' } },
-    layers: [
-      { id: 'stations', type: 'symbol', source: 'base', 'source-layer': 'poi' },
-      { id: 'stops_near', type: 'symbol', source: 'base', 'source-layer': 'poi' },
-    ],
-  } as StyleSpecification;
-  markable(style);
-  deepEq(
-    [
-      (style.sources.base as { promoteId?: unknown }).promoteId,
-      style.layers.map((l) => Object.keys(l.paint ?? {}).join()),
-    ],
-    [{ poi: 'feature_id' }, ['text-opacity,icon-opacity', 'text-opacity']],
-  );
-});
 finish();

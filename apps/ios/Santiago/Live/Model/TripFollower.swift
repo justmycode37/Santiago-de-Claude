@@ -46,7 +46,7 @@ nonisolated struct TripFollower: Sendable {
     typealias T = TrackTuning
 
     /// The settings it goes by.
-    struct Options: Sendable {
+    struct Options: Sendable, Equatable {
         var walkKmh = 4.7
         var plan = Kante_V1_PlanOptions()
         var extraMin = 0
@@ -71,11 +71,7 @@ nonisolated struct TripFollower: Sendable {
     private(set) var arrivedForGood = false
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
-    /// The last position good enough to tell, where it had them off the way or where their ride has left without them (`mayRide`). Only here, never kept
-    /// on the device.
-    private(set) var strayed: LiveFix?
-    /// And the last such one on the way.
-    private(set) var lastOnWay: LiveFix?
+    var strayed: Bool { view?.onward.strayed != nil }
 
     // MARK: The position
 
@@ -100,6 +96,8 @@ nonisolated struct TripFollower: Sendable {
 
     /// They have got off the ride of this step (`gotOff`): what is rough or late does not put them back.
     private(set) var gotOff: (step: Int, off: OwnTracker.GotOff)?
+    /// The step of the last ride they got off where they were to: known after a restart too, when the vehicle's own tracker no longer is.
+    private(set) var passed: Int?
     /// …and no fix has followed yet: they are where the next step begins, until one does or the clock has them further.
     private(set) var isOffUnseen = false
     /// The step of the ride that left without them, as the last fix that could tell had it.
@@ -205,7 +203,7 @@ nonisolated struct TripFollower: Sendable {
         return r.from.hasForecast(arrival: false) && r.liveTrip(0, now: Date(timeIntervalSince1970: now)) != nil
     }
     func vehicle(_ i: Int, now: Double) -> VehiclePlace? {
-        TripVehicle.place(ride(i), kms: layout.steps[i].stops, now: now)?.place
+        TripVehicle.place(ride(i), kms: layout.steps[i].stops, now: now)
     }
 
     // MARK: A fix
@@ -266,7 +264,7 @@ nonisolated struct TripFollower: Sendable {
         var advance: StationAdvance?
     }
     private struct Restore: Encodable, Sendable {
-        var gone: Int?, early: Int?, riding: [Int]
+        var gone: Int?, early: Int?, passed: Int?, riding: [Int], arrived = false
     }
     private struct Call: Encodable {
         var at: Double?, dep: Double?, skipped: Bool
@@ -275,18 +273,18 @@ nonisolated struct TripFollower: Sendable {
         var t0: Double?, t1: Double?, walkMs: Double?, vehicleKm: Double?
         var measured = false, forecast = false, onboard = false
         var cancelled = false, skipFrom = false, skipTo = false
-        var routed = false, finalWalk = false, indoor = false, climbs = false, locked = false
+        var change = false, routed = false, finalWalk = false, indoor = false, climbs = false, locked = false
         var next: Int?, via: Int?, key: String?
         var from: [Double]?, to: [Double]?, own: [Double]?, others: [[Double]] = []
         var arrivalKey: String?, departureKey: String?
         var got = false, seen: Double?, rate: Double?, eta: Double?
         var calls: [Call] = [], sequences: [[[Int]]] = []
     }
-    private struct WalkState: Encodable { var state: String? }
+    private struct WalkState: Encodable { var state: String?, marginS: Int }
     private struct Input: Encodable {
         var id: UInt64?, layout: [TripLayout.Geometry]?, state: String?
         var now: Double, version: Int, steps: [Step], planned: Double, end: Double
-        var destination: [Double]?, startsElsewhere: Bool, pace: Double, strayed: SensorFix?
+        var destination: [Double]?, startsElsewhere: Bool, pace: Double
         var fix: Reading?, recent: [SensorFix], vehicle: Vehicle, station: Station?, restore: Restore?
         var anchor: StepPlace?, reroute: WalkState
     }
@@ -300,11 +298,17 @@ nonisolated struct TripFollower: Sendable {
         struct Ride: Decodable, Sendable {
             var step: Int, leg: Int, stop: Int, lastSeq: Int, nextSeq: Int, runs: Bool
         }
-        var aboard: Ride?, last: [Int?]?
+        struct Location: Decodable, Sendable {
+            var ll: [Double]
+            var coordinate: CLLocationCoordinate2D { .init(latitude: ll[0], longitude: ll[1]) }
+        }
+        /// Where another way begins: on the vehicle they are on, where they are, at the stop they got off at, or where a good position last had them.
+        enum Start: String, Decodable, Sendable { case vehicle, position, stop, restart }
+        var start: Start?, aboard: Ride?, last: [Int?]?, restart: Location?, strayed: Location?, sure: StepPlace?
     }
     struct View: Decodable, Sendable {
         struct StationFix: Decodable, Sendable { var point: [Double], accuracy: Double, speed: Double? }
-        var station: Int?, stationFix: StationFix?, live: Bool
+        var station: Int?, stationFix: StationFix?, live: Bool, watch: Bool
         var onward: Onward
         var exits: [Exit], gps: Bool
         var progress: StepPlace?, clock: Timed?, share: Double, dot: [Double]?
@@ -314,7 +318,7 @@ nonisolated struct TripFollower: Sendable {
     private struct Effects: Decodable {
         var stationWalk: [Double]?
         var seenFrom: Int?, reached: [[Double]], lastSeen: [Double]?
-        var strayed: Bool?, onWay: Bool, unseen: Bool, walk: WalkReroute.Decision?, eta: Eta?
+        var unseen: Bool, walk: WalkReroute.Decision?, eta: Eta?
         struct Eta: Decodable { var step: Int, at: Double }
     }
     private struct Output: Decodable {
@@ -356,6 +360,7 @@ nonisolated struct TripFollower: Sendable {
             }
         } else {
             row.walkMs = st.kind == .change ? Double(st.minutes) * 60_000 : nil
+            row.change = st.kind == .change
             row.routed = st.routed
             row.indoor = st.isStations
             row.finalWalk = st.kind == .walk && st.isFinal
@@ -391,9 +396,12 @@ nonisolated struct TripFollower: Sendable {
                       steps: trip.steps.indices.map { liveStep($0, now: now) },
                       planned: Double(trip.journey.dep) * 1000, end: trip.end * 1000,
                       destination: destination.map(Self.point), startsElsewhere: startsElsewhere,
-                      pace: options.paceMps, strayed: strayed.map(SensorFix.init),
+                      pace: options.paceMps,
                       fix: fix, recent: recent.map(SensorFix.init), vehicle: v, station: station,
-                      restore: restored, anchor: anchor, reroute: WalkState(state: reroute.state))
+                      restore: restored, anchor: anchor, reroute: WalkState(
+                          state: reroute.state,
+                          marginS: Int(options.extraMin * 60)
+                      ))
         if layoutID != nil, let out = Rules.ask(.tracking, ["follow": q], as: Output.self) { return out }
         q.layout = layout.geometry(trip)
         return Rules.ask(.tracking, ["follow": q])
@@ -438,6 +446,7 @@ nonisolated struct TripFollower: Sendable {
         (memory, layoutID, view, viewAt) = (out.state, out.id, out.view, now)
         anchor = nil
         track = t
+        reroute.state = out.effects.walk?.state
         lastSeen = (i, t.kmIn, now)
         stationMatch = .init(step: i, at: now, goal: update.goal, isThere: isThere,
                              isElsewhere: isElsewhere, level: level, walked: (walked[0], walked[1] / 1000))
@@ -453,7 +462,8 @@ nonisolated struct TripFollower: Sendable {
         anchor = nil
         track = out.track
         arrivedForGood = out.permanent
-        if out.passed != gotOff?.step { gotOff = nil }
+        passed = out.passed
+        if passed != gotOff?.step { gotOff = nil }
         leftEarly = out.early
         leftWithout = out.gone
         let e = out.effects
@@ -467,8 +477,6 @@ nonisolated struct TripFollower: Sendable {
         boarding = BoardingPlace(ride: out.boarding.ride.flatMap(rideNumber),
                                  fits: out.boarding.fits.flatMap(rideNumber),
                                  other: out.boarding.other.flatMap(rideNumber))
-        if let away = e.strayed { strayed = away ? taken : nil }
-        if e.onWay { lastOnWay = taken }
         if let last = e.lastSeen { lastSeen = (Int(last[0]), last[1], last[2] / 1000) }
         for item in e.reached {
             let i = Int(item[0]), st = trip.steps[i]
@@ -504,7 +512,11 @@ nonisolated struct TripFollower: Sendable {
     }
     /// What is wrong with a ride for them: that it leaves out the stop where they got on is nothing to who is in it.
     func trouble(ofRide n: Int) -> RideTrouble? {
-        trip.rides[n].trouble(aboard: riding.contains(n) || carriedOn.map { trip.steps[$0].ride == n } == true)
+        trip.rides[n].trouble(aboard: hasBoarded(n))
+    }
+    /// They are, or have been, on ride `n`.
+    func hasBoarded(_ n: Int) -> Bool {
+        riding.contains(n) || carriedOn.map { trip.steps[$0].ride == n } == true
     }
     /// What was known of the same journey before the app was ended.
     mutating func restore(_ o: TripOutcome) {
@@ -513,9 +525,27 @@ nonisolated struct TripFollower: Sendable {
         }
         leftEarly = step(o.early)
         leftWithout = step(o.gone)
+        passed = step(o.passed)
         riding = Set(trip.rides.indices.filter { o.riding.contains(trip.rides[$0].legs[0].vehicle) })
-        restored = Restore(gone: leftWithout, early: leftEarly, riding: riding.compactMap { self.step(ofRide: $0) })
+        restored = Restore(gone: leftWithout, early: leftEarly, passed: passed,
+                           riding: riding.compactMap { self.step(ofRide: $0) })
         viewAt = nil
+    }
+    /// The clock was put right by `s` seconds: the moments kept move with it, and the fixes are judged afresh. What is known of the rides stays.
+    mutating func clockMoved(by s: Double) {
+        restored = Restore(gone: leftWithout, early: leftEarly, passed: passed,
+                           riding: riding.compactMap { step(ofRide: $0) }, arrived: arrivedForGood)
+        (memory, anchor, viewAt, view) = (nil, nil, nil, nil)
+        (filter, recent, course, stationMatch, earlyObservation) = (GpsFilter(), [], CourseTracker(), nil, nil)
+        taken?.time += s * 1000
+        fixAt += s * 1000
+        lastSeen?.at += s
+        for i in trip.steps.indices {
+            trip.steps[i].got?.at += s
+            if let seen = trip.steps[i].seen { trip.steps[i].seen = seen + s }
+            trip.steps[i].reroute?.eta += s
+        }
+        reroute.reset()
     }
     /// The step of the ride that has surely left without them.
     var goneRide: Int? { leftWithout }
@@ -612,8 +642,8 @@ nonisolated struct TripFollower: Sendable {
 
     /// Where GPS last had them surely on the way.
     func surePlace(now: Double) -> (place: StepPlace?, here: CLLocationCoordinate2D?) {
-        guard hasPosition(now: now), let t = track else { return (nil, nil) }
-        return (t.off || t.offCount > 0 ? t.lastOn ?? StepPlace(i: 0, kmIn: 0) : t.snap.place, position)
+        guard let place = trackingView(now: now)?.onward.sure else { return (nil, nil) }
+        return (place, position)
     }
     /// A via may be behind them (the first, or the one after the first `been`): they are asked before a new plan leaves it out. `onBoard`:
     /// planning on from a vehicle, a place that is no stop counts as soon as they got there.
@@ -675,8 +705,8 @@ nonisolated struct TripFollower: Sendable {
 
 /// How it stands with the rides of a followed journey, by vehicle and day: kept on the device with it (`KeptTrip`), so what was known is known after a restart. No place is in it.
 nonisolated struct TripOutcome: Codable, Sendable, Equatable {
-    /// The one that left without them; the one they got off too early; those they have been on.
-    var gone: String?, early: String?, riding: [String] = []
+    /// The one that left without them; the one they got off too early; the last they got off where they were to; those they have been on.
+    var gone: String?, early: String?, passed: String?, riding: [String] = []
 }
 
 nonisolated extension TripFollower {
@@ -688,6 +718,7 @@ nonisolated extension TripFollower {
         return .init(
             gone: key(goneRide),
             early: key(leftEarly),
+            passed: key(passed),
             riding: riding.sorted().map { trip.rides[$0].legs[0].vehicle }
         )
     }

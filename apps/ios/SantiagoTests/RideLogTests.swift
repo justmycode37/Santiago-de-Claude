@@ -26,7 +26,7 @@ struct RideLogTests {
                 tracker.take(
                     f,
                     stands: { id, _, _, stop in map.at(id, stop) },
-                    shown: { id in asked.shown.last { $0.id == id }.map { ($0.seq, $0.share) } }
+                    shown: { id in asked.shown.last { $0.id == id }.map { ($0.seq, $0.share) } }, dot: asked.dot
                 )
             case .know(let near): tracker.know(near, at: t)
             case .plan(let p): tracker.plan(p)

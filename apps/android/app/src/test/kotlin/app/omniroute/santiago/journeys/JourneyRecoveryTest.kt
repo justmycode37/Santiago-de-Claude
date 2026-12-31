@@ -285,7 +285,7 @@ class JourneyRecoveryTest {
             trip("missed", ride("m1", 600, 1200), walk(1200, 300), ride("m2", 1320, 2100)).changesSaid(stand = false)
         assertEquals(
             JourneyCannotStartReason.MISSED,
-            journeyCannotStartReason(missed, transfers(missed.parts()), T.toLong()),
+            journeyCannotStartReason(missed, missed.transfers(), T.toLong()),
         )
         // The first leg departs at T + 600 and is still fine. The old +60 s rule asked from T + 660.
         val asked = T + 300
@@ -437,7 +437,7 @@ class JourneyRecoveryTest {
                 .changesSaid(stand = false)
         assertEquals(
             JourneyCannotStartReason.MISSED,
-            journeyCannotStartReason(later, transfers(later.parts()), T.toLong()),
+            journeyCannotStartReason(later, later.transfers(), T.toLong()),
         )
         model.destination = zurich
         model.onboard = onboardRef

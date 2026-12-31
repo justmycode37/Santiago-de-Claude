@@ -5,6 +5,48 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 internal object LiveWire {
+    data class Advance(
+        val calls: List<Passing> = emptyList(),
+        val now: Double,
+        val position: Position
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("calls", JSONArray(calls.map { it.write() }))
+            .put("now", now)
+            .put("position", position.write())
+    }
+    data class Halt(
+        val arr: Double? = null,
+        val dep: Double? = null,
+        val km: Double = 0.0,
+        val skipped: Boolean = false
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("arr", arr?.let { it })
+            .put("dep", dep?.let { it })
+            .put("km", km)
+            .put("skipped", skipped)
+    }
+    data class HopMotion(
+        val accel: Double,
+        val brake: Double,
+        val cruise: Double,
+        val lenM: Double
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("accel", accel)
+            .put("brake", brake)
+            .put("cruise", cruise)
+            .put("lenM", lenM)
+    }
+    enum class Kind(val wire: String) {
+        CANCELLED("cancelled"),
+        FROM("from"),
+        TO("to"),
+        PLATFORM("platform"),
+        TIMING("timing");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
     data class Leg(
         val at: Double? = null,
         val end: Double,
@@ -20,18 +62,24 @@ internal object LiveWire {
             .put("rideEnd", rideEnd?.let { it })
     }
     data class Memory(
+        val alert: Told? = null,
         val cancelled: Boolean,
+        val key: String? = null,
         val late: Int,
         val platform: String? = null,
         val skip: Stop? = null
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("alert", alert?.let { it.write() })
             .put("cancelled", cancelled)
+            .put("key", key?.let { it })
             .put("late", late)
             .put("platform", platform?.let { it })
             .put("skip", skip?.let { it.wire })
         companion object { fun read(data: JSONObject) = Memory(
+            alert = data.get("alert").takeUnless { it === JSONObject.NULL }?.let { Told.read(it as JSONObject) },
             cancelled = data.get("cancelled") as Boolean,
+            key = data.get("key").takeUnless { it === JSONObject.NULL }?.let { it as String },
             late = (data.get("late") as Number).toInt(),
             platform = data.get("platform").takeUnless { it === JSONObject.NULL }?.let { it as String },
             skip = data.get("skip").takeUnless { it === JSONObject.NULL }?.let { Stop.read(it as String) }
@@ -41,13 +89,29 @@ internal object LiveWire {
         val now: Double,
         val offSaid: Boolean = false,
         val rides: List<Ride>,
-        val state: List<Memory>? = null
+        val state: List<Memory>? = null,
+        val unseen: Boolean = false
     ) {
         fun write(): JSONObject = JSONObject()
             .put("now", now)
             .put("offSaid", offSaid)
             .put("rides", JSONArray(rides.map { it.write() }))
             .put("state", state?.let { JSONArray(it.map { it.write() }) })
+            .put("unseen", unseen)
+    }
+    data class Passing(
+        val arr: Double? = null,
+        val dep: Double? = null,
+        val seq: Int = 0,
+        val skipped: Boolean = false,
+        val stop: Int? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("arr", arr?.let { it })
+            .put("dep", dep?.let { it })
+            .put("seq", seq)
+            .put("skipped", skipped)
+            .put("stop", stop?.let { it })
     }
     data class Poll(
         val arrived: Boolean = false,
@@ -77,11 +141,33 @@ internal object LiveWire {
             .put("start", start)
             .put("timetableOnly", timetableOnly)
     }
+    data class Position(
+        val arr: Double? = null,
+        val dep: Double? = null,
+        val frac: Double = 0.0,
+        val motion: HopMotion? = null,
+        val nextSeq: Int? = null,
+        val seq: Int = 0,
+        val state: Int = 0,
+        val t: Double? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("arr", arr?.let { it })
+            .put("dep", dep?.let { it })
+            .put("frac", frac)
+            .put("motion", motion?.let { it.write() })
+            .put("nextSeq", nextSeq?.let { it })
+            .put("seq", seq)
+            .put("state", state)
+            .put("t", t?.let { it })
+    }
     data class Ride(
         val aboard: Boolean = false,
         val arr: Double? = null,
+        val behind: Boolean = false,
         val cancelled: Boolean = false,
         val dep: Double? = null,
+        val key: String? = null,
         val late: Int = 0,
         val platform: String? = null,
         val skipFrom: Boolean = false,
@@ -90,17 +176,99 @@ internal object LiveWire {
         fun write(): JSONObject = JSONObject()
             .put("aboard", aboard)
             .put("arr", arr?.let { it })
+            .put("behind", behind)
             .put("cancelled", cancelled)
             .put("dep", dep?.let { it })
+            .put("key", key?.let { it })
             .put("late", late)
             .put("platform", platform?.let { it })
             .put("skipFrom", skipFrom)
             .put("skipTo", skipTo)
     }
+    data class Riding(
+        val now: Double,
+        val starts: List<Double?>
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("now", now)
+            .put("starts", JSONArray(starts.map { it?.let { it } }))
+    }
+    data class Run(
+        val age: Double = 0.0,
+        val calls: List<Passing> = emptyList(),
+        val first: Int? = null,
+        val live: Boolean = false,
+        val position: Position? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("age", age)
+            .put("calls", JSONArray(calls.map { it.write() }))
+            .put("first", first?.let { it })
+            .put("live", live)
+            .put("position", position?.let { it.write() })
+    }
     enum class Stop(val wire: String) {
         FROM("from"),
         TO("to");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
+    }
+    data class Told(
+        val kind: Kind,
+        val was: String? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("kind", kind.wire)
+            .put("was", was?.let { it })
+        companion object { fun read(data: JSONObject) = Told(
+            kind = Kind.read(data.get("kind") as String),
+            was = data.get("was").takeUnless { it === JSONObject.NULL }?.let { it as String }
+        ) }
+    }
+    data class Vehicle(
+        val engineNow: Double? = null,
+        val legs: List<Run> = emptyList(),
+        val now: Double,
+        val stops: List<Halt>
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("engineNow", engineNow?.let { it })
+            .put("legs", JSONArray(legs.map { it.write() }))
+            .put("now", now)
+            .put("stops", JSONArray(stops.map { it.write() }))
+    }
+    data class Moved(
+        val arr: Double? = null,
+        val dep: Double? = null,
+        val frac: Double,
+        val nextSeq: Int? = null,
+        val seq: Int,
+        val state: Int,
+        val stepped: Boolean
+    ) {
+        companion object { fun read(data: JSONObject) = Moved(
+            arr = data.get("arr").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            dep = data.get("dep").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            frac = (data.get("frac") as Number).toDouble(),
+            nextSeq = data.get("nextSeq").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            seq = (data.get("seq") as Number).toInt(),
+            state = (data.get("state") as Number).toInt(),
+            stepped = data.get("stepped") as Boolean
+        ) }
+    }
+    data class Alert(
+        val kind: Kind,
+        val platform: String? = null,
+        val ride: Int,
+        val until: Double,
+        val was: String? = null
+    ) {
+        companion object { fun read(data: JSONObject) = Alert(
+            kind = Kind.read(data.get("kind") as String),
+            platform = data.get("platform").takeUnless { it === JSONObject.NULL }?.let { it as String },
+            ride = (data.get("ride") as Number).toInt(),
+            until = (data.get("until") as Number).toDouble(),
+            was = data.get("was").takeUnless { it === JSONObject.NULL }?.let { it as String }
+        ) }
     }
     data class Change(
         val kind: Kind,
@@ -111,21 +279,19 @@ internal object LiveWire {
             ride = (data.get("ride") as Number).toInt()
         ) }
     }
-    enum class Kind(val wire: String) {
-        CANCELLED("cancelled"),
-        FROM("from"),
-        TO("to"),
-        PLATFORM("platform"),
-        TIMING("timing");
-        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
-    }
     data class Changes(
+        val alerted: Boolean,
+        val alerts: List<Alert>,
         val news: List<Change>,
-        val state: List<Memory>
+        val state: List<Memory>,
+        val withdrawn: Boolean
     ) {
         companion object { fun read(data: JSONObject) = Changes(
+            alerted = data.get("alerted") as Boolean,
+            alerts = (data.get("alerts") as JSONArray).let { a -> List(a.length()) { i -> Alert.read(a.get(i) as JSONObject) } },
             news = (data.get("news") as JSONArray).let { a -> List(a.length()) { i -> Change.read(a.get(i) as JSONObject) } },
-            state = (data.get("state") as JSONArray).let { a -> List(a.length()) { i -> Memory.read(a.get(i) as JSONObject) } }
+            state = (data.get("state") as JSONArray).let { a -> List(a.length()) { i -> Memory.read(a.get(i) as JSONObject) } },
+            withdrawn = data.get("withdrawn") as Boolean
         ) }
     }
     enum class Notice(val wire: String) {
@@ -147,6 +313,26 @@ internal object LiveWire {
             notice = Notice.read(data.get("notice") as String)
         ) }
     }
+    data class Whereabouts(
+        val at: Int? = null,
+        val engine: Moved? = null,
+        val from: Int? = null,
+        val km: Double,
+        val leg: Int,
+        val to: Int? = null
+    ) {
+        companion object { fun read(data: JSONObject) = Whereabouts(
+            at = data.get("at").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            engine = data.get("engine").takeUnless { it === JSONObject.NULL }?.let { Moved.read(it as JSONObject) },
+            from = data.get("from").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
+            km = (data.get("km") as Number).toDouble(),
+            leg = (data.get("leg") as Number).toInt(),
+            to = data.get("to").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() }
+        ) }
+    }
+    fun advance(input: Advance): Moved? = Rules.ask(RuleName.LIVE, JSONObject().put("advance", input.write()))?.let { Moved.read(it as JSONObject) }
     fun news(input: News): Changes? = Rules.ask(RuleName.LIVE, JSONObject().put("news", input.write()))?.let { Changes.read(it as JSONObject) }
     fun poll(input: Poll): Schedule? = Rules.ask(RuleName.LIVE, JSONObject().put("poll", input.write()))?.let { Schedule.read(it as JSONObject) }
+    fun riding(input: Riding): Int? = Rules.ask(RuleName.LIVE, JSONObject().put("riding", input.write()))?.let { (it as Number).toInt() }
+    fun vehicle(input: Vehicle): Whereabouts? = Rules.ask(RuleName.LIVE, JSONObject().put("vehicle", input.write()))?.let { Whereabouts.read(it as JSONObject) }
 }

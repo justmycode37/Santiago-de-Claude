@@ -11,6 +11,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
+import { forgetPlace, noteForgotten, noteGranted, wasTaken } from '../place-kept.ts';
 
 export { CH_BOUNDS };
 export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, { clean: cleanLocation, default: () => null });
@@ -40,6 +41,9 @@ let epoch = 0;
 export const syncWatch = () => {
   if (geoCoreStarted) window.EARLY_GEO?.sync?.();
 };
+/** What wants good fixes though nothing on the screen does (`needs` of the location's plan in the rules). */
+let needs: () => string[] = () => [];
+export const wantFixes = (fn: typeof needs) => void (needs = fn);
 let hooks: GeoMapHooks | null = null,
   geoCoreStarted = false;
 
@@ -68,6 +72,9 @@ export function resetGeoCore() {
   release();
   clearPosition();
   fixListeners.clear();
+  forgetListeners.clear();
+  accessListeners.clear();
+  access = undefined;
   hooks = null;
   geoCoreStarted = false;
   Object.assign(geoS, initialState());
@@ -107,6 +114,11 @@ export const fixComing = () =>
   !geoS.failed &&
   !geoS.outside &&
   (userLngLat ? Date.now() - geoS.waitedOut > CHAIN_MS : !geoS.waitedOut && !!window.EARLY_GEO?.started);
+/** The position they had is not theirs to go by any more: `switched`, it was a simulated one, or is one from now on. */
+export type Forgotten = (switched: boolean) => void;
+const forgetListeners = new Set<Forgotten>();
+/** Whatever is worked out from positions goes with them, at once: a permission taken back, a place abroad, a simulation begun or ended. */
+export const onForgotten = (fn: Forgotten) => void forgetListeners.add(fn);
 export const inSwitzerland = (ll: LngLat) => !!cleanLocation(ll);
 export const onFix = (fn: FixListener): (() => void) => (
   fixListeners.add(fn),
@@ -114,6 +126,19 @@ export const onFix = (fn: FixListener): (() => void) => (
     fixListeners.delete(fn);
   }
 );
+/** What the browser says of the permission. 'here': a position came, whatever it says. */
+export type Access = PermissionState | 'here';
+const accessListeners = new Set<(access: Access) => void>();
+let access: Access | undefined;
+function sayAccess(now: Access | undefined) {
+  if (!now || now === access) return;
+  access = now;
+  for (const fn of [...accessListeners]) fn(now);
+}
+export const onAccess = (fn: (access: Access) => void) => {
+  accessListeners.add(fn);
+  if (access) fn(access);
+};
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 
 const release = () => geoS.waiting.splice(0).forEach((fn) => fn());
@@ -207,7 +232,7 @@ export function onceHere(go: () => void) {
 
 const restartWatch = () => void (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart?.());
 
-function clearPosition() {
+function clearPosition(switched = false) {
   userLngLat = null;
   userAccuracy = 0;
   filter.reset();
@@ -219,6 +244,13 @@ function clearPosition() {
     lastSimulated: false,
   });
   hooks?.onClear();
+  for (const fn of [...forgetListeners]) {
+    try {
+      fn(switched);
+    } catch (e) {
+      console.error('position forgotten', (e as Error).name); // (what went wrong may say where they were)
+    }
+  }
 }
 
 export function simulatePosition(position: PositionFix) {
@@ -233,7 +265,7 @@ export function simulatePosition(position: PositionFix) {
 export function restorePosition() {
   if (!geoS.simulating) return;
   geoS.simulating = false;
-  clearPosition();
+  clearPosition(true);
   if (geoS.lastRealPos && !geoS.permDenied) onPosition(geoS.lastRealPos);
   syncWatch();
 }
@@ -271,8 +303,9 @@ export function onPosition(pos: PositionFix) {
     },
   });
   if (!decision.follows) return;
-  if (changed) clearPosition();
+  if (changed) clearPosition(true);
   if (!simulated) {
+    if (access !== 'granted') sayAccess('here');
     const dead = geoS.permDenied;
     Object.assign(geoS, { failed: false, permDenied: false, silentProbe: false, lastRealPos: pos });
     if (dead) restartWatch();
@@ -332,11 +365,20 @@ export const recoverWatch = (silent = false) =>
     (Object.assign(geoS, { failed: false, permDenied: false, silentProbe: silent }), restartWatch())
   );
 
-function denied() {
+/** The page may not know the position any more: neither this page nor the next start goes by the last one. */
+function withdrawn(now: 'denied' | 'prompt') {
   epoch++;
-  geoS.permDenied = geoS.failed = true;
   geoS.lastRealPos = null;
+  geoS.lastSavedAt = 0;
   if (!geoS.lastSimulated) clearPosition();
+  LAST_LOCATION_KEY.remove();
+  forgetPlace();
+  sayAccess(now);
+  if (!navigator.serviceWorker) noteForgotten(); // (else once the worker was told: map-keep.ts)
+}
+function denied() {
+  withdrawn('denied');
+  geoS.permDenied = geoS.failed = true;
   located();
 }
 export function onPositionError(err: Pick<GeolocationPositionError, 'code'>) {
@@ -399,7 +441,8 @@ export function startGeoCore() {
         tracking: body.contains('following') ? 'precise' : 'off',
         hasFix: !!userLngLat,
         settled: !!userLngLat,
-        locked: body.contains('following-position'),
+        locked: body.contains('following-position') || body.contains('following-here'),
+        needs: needs(),
         covered: root.hasAttribute('data-busy'),
         picking: body.contains('pin-armed'),
         offscreen: !!userLngLat && hooks?.offscreen(userLngLat),
@@ -421,8 +464,12 @@ export function startGeoCore() {
   const update = () => {
     if (signal.aborted) return;
     ready = true;
-    if (permission?.state === 'denied') denied();
-    else if (permission?.state === 'granted' && geoS.permDenied) recoverWatch(true);
+    const state = permission?.state;
+    if (state === 'granted') noteGranted();
+    if (state === 'prompt' && wasTaken(state)) withdrawn(state);
+    sayAccess(state);
+    if (state === 'denied') denied();
+    else if (state === 'granted' && geoS.permDenied) recoverWatch(true);
     else sync();
   };
   async function checkPermission() {

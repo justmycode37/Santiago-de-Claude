@@ -1461,7 +1461,7 @@ await testAsync(
     await withMocks(
       [
         ['location.ts', { userLngLat: null }],
-        ['quick-line.ts', { lineDrawn: nothing }],
+        ['painted.ts', { painted: nothing }],
         ['live-vehicles.ts', { platformOf: (c: { quay: { label: string } }) => c.quay.label || '–' }],
         ['journey-steps.ts', { stopName: key, stopUic: key, viasAt: () => [] }],
         ['trip-ends.ts', { dateValue: String }],

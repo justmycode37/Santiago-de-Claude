@@ -18,9 +18,8 @@ import {
   type Program,
 } from './buildings.ts';
 import { LAYER as BRIDGES, bridgesGiveWay } from './bridge-layer.ts';
-import { LAYER as XRAY_LAYER } from './xray.ts';
+
 import { groundAt, view3D } from './vehicle-3d.ts';
-import { MeetingLayout } from './vehicle-meet.ts';
 import { level } from './map13-pace.ts';
 import { Fleet, type FleetCar, type FleetTable } from './fleet.ts';
 import {
@@ -34,7 +33,7 @@ import {
   type VehicleCar,
   type VehicleIndex,
 } from './model-format.ts';
-import { Rooms, Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
+import { Tunnels, coachesOf, drawnWidth, round, type Coach, type Traffic } from './traffic.ts';
 import type { Deck, ModelAnswer, ModelAsk } from './models-worker.ts';
 import * as GL from './model-shaders.ts';
 import { Reach, mixture } from './model-levels.ts';
@@ -1101,21 +1100,21 @@ const layers: maplibregl.CustomLayerInterface[] = [
 ];
 /** How much of their height vehicles have at this tilt. */
 export const riseAt = (pitch: number) => ramp(pitch, 3, 16);
-export { drawnLand, MeetingLayout, Rooms, Tunnels, coachesOf, drawnWidth, round };
+export { drawnLand, Tunnels, coachesOf, drawnWidth, round };
 /** Whether the vehicles are this layer's to draw. */
 export const canDraw = () => !S.broken && !!S.box && !!map.getLayer(VEHICLES);
 /** Names that lie on the ground (map-style.ts), the lowest ones: vehicles drive over them. */
 const GROUND_NAMES = ['tunnel-portals', 'contour_line_pt', 'spot_elevation', 'transportation_label'];
-/** The landmarks come before the bridges and houses (which move by themselves: buildings.ts, bridge-layer.ts), the vehicles after all that is solid, and after the lines seen through houses. */
+/** The landmarks come before the bridges and houses (which move by themselves: buildings.ts, bridge-layer.ts), the vehicles after all that is solid, and after a station's levels (levels/pit.ts asks for the same, or each would move its own on every picture). */
 function addLayers() {
   try {
-    if (!map.getSource('route')) return;
+    if (!map.style?._loaded) return;
     const order = map.getLayersOrder(),
       solid = order.find((id) => id === BRIDGES || id === HOUSES) ?? overDraped();
     if (!map.getLayer(LANDMARKS)) map.addLayer(layers[0], solid);
     else if (solid && order.indexOf(LANDMARKS) > order.indexOf(solid)) map.moveLayer(LANDMARKS, solid);
-    // (`next`: what is above the houses, the lines seen through them and the names on the ground)
-    const last = Math.max(...[XRAY_LAYER, HOUSES, BRIDGES, ...GROUND_NAMES].map((id) => order.indexOf(id))),
+    // (`next`: what is above the houses, the levels and the names on the ground)
+    const last = Math.max(...[HOUSES, BRIDGES, 'levels', ...GROUND_NAMES].map((id) => order.indexOf(id))),
       next = last < 0 ? overDraped() : order.slice(last + 1).find((id) => id !== VEHICLES);
     if (!map.getLayer(VEHICLES)) map.addLayer(layers[1], next);
     else if (order.indexOf(VEHICLES) < last || (next && order.indexOf(VEHICLES) > order.indexOf(next)))

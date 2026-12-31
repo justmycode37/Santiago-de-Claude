@@ -5,7 +5,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion } from './terrain.ts';
 import { digsWays } from './vehicle-3d.ts';
-import { ROUTE_FC, transitView } from './journey-map.ts';
+import { ROUTE, transitView } from './journey-map.ts';
 import { publicMap } from './search-map.ts';
 import {
   LAYER as HOUSES,
@@ -371,13 +371,12 @@ function onScreen({ m, box }: Square) {
 }
 /** Whether a line of the shown journey goes through a square. */
 function isCrossed(w: Square) {
-  if (w.route !== ROUTE_FC.features) {
-    w.route = ROUTE_FC.features;
+  if (w.route !== ROUTE.paths) {
+    w.route = ROUTE.paths;
     const [x0, y0, , x1, y1] = w.box;
-    w.crossed = ROUTE_FC.features.some(({ geometry: g }) => {
-      if (g.type !== 'LineString') return false;
+    w.crossed = ROUTE.paths.some((path) => {
       let [px, py] = [NaN, NaN];
-      return g.coordinates.some((c) => {
+      return path.some((c) => {
         const [x, y] = [(mercX(c[0]) - w.ox) / w.metre, (w.oy - mercY(c[1])) / w.metre],
           is = Math.max(x, px) >= x0 && Math.min(x, px) <= x1 && Math.max(y, py) >= y0 && Math.min(y, py) <= y1;
         [px, py] = [x, y];

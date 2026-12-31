@@ -1,30 +1,122 @@
 use super::fixes::{motion, Fix};
-use super::line::{distance, Foot, Line, Point};
+use super::line::{distance, km, Foot, Line, Point};
+use crate::live::vehicle::{timed, Due};
 use serde::{Deserialize, Serialize};
 
+/// A ride of the journey comes with its path and its stops along it, any other `trip` as the engine answers it.
 #[derive(Deserialize)]
-pub(super) struct Candidate {
-    pub key: String,
+struct Given {
+    key: String,
     #[serde(default)]
-    pub planned: bool,
+    planned: bool,
     #[serde(default)]
     live: bool,
+    #[serde(default)]
     path: Vec<Point>,
+    #[serde(default)]
     stops: Vec<Stop>,
+    trip: Option<Whole>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Whole {
+    line: String,
+    cancelled: bool,
+    /// Encoded, with the place in it of each call.
+    path: String,
+    path_at: Vec<i64>,
+    calls: Vec<Call>,
 }
 
 #[derive(Deserialize)]
-struct Stop {
+struct Call {
     seq: i32,
+    arr: Option<f64>,
+    dep: Option<f64>,
+    #[serde(default)]
+    skipped: bool,
+    #[serde(default)]
+    station: String,
+    ll: Option<Point>,
+}
+
+#[derive(Deserialize)]
+#[serde(from = "Given")]
+pub(super) struct Candidate {
+    pub key: String,
+    pub planned: bool,
+    live: bool,
+    pub path: Vec<Point>,
+    pub stops: Vec<Stop>,
+    pub line: String,
+    /// A trip nobody can be placed on. They may be on it all the same.
+    pub unknown: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Stop {
+    pub seq: i32,
     km: f64,
     arr: Option<f64>,
     dep: Option<f64>,
+    #[serde(default)]
+    pub station: String,
 }
 
-struct Time {
-    km: f64,
-    arr: f64,
-    dep: f64,
+impl From<Given> for Candidate {
+    fn from(g: Given) -> Self {
+        let Given { key, planned, live, path, stops, trip } = g;
+        let Some(trip) = trip else {
+            return Self { key, planned, live, path, stops, line: String::new(), unknown: false };
+        };
+        let line = trip.line.clone();
+        let (path, stops) = trip.along().unwrap_or_default();
+        Self { key, planned, live, unknown: stops.is_empty(), path, stops, line }
+    }
+}
+
+impl Whole {
+    /// Its way and the calls it makes today along it. A way that does not say where each call is in it is as good as
+    /// none: the trip then goes straight from call to call, and one without a position is where the one before it is.
+    fn along(self) -> Option<(Vec<Point>, Vec<Stop>)> {
+        if self.cancelled {
+            return None;
+        }
+        let mut path: Vec<Point> =
+            crate::geo::decode_at(&self.path, crate::geo::FINE).iter().map(|p| [p.lon, p.lat]).collect();
+        let mut at: Vec<_> = self.path_at.iter().map_while(|&i| usize::try_from(i).ok()).collect();
+        if path.len() < 2
+            || at.len() != self.calls.len()
+            || !at.is_sorted()
+            || at.last().is_some_and(|&i| i >= path.len())
+        {
+            path.clear();
+            at = self
+                .calls
+                .iter()
+                .map(|c| {
+                    path.extend(c.ll);
+                    path.len().saturating_sub(1)
+                })
+                .collect();
+        }
+        if path.len() < 2 {
+            return None;
+        }
+        let mut cum = vec![0.; path.len()];
+        for i in 1..path.len() {
+            cum[i] = cum[i - 1] + km(path[i - 1], path[i]);
+        }
+        let stops: Vec<_> = self
+            .calls
+            .into_iter()
+            .zip(at)
+            .filter(|(c, _)| !c.skipped)
+            .map(|(c, i)| Stop { seq: c.seq, km: cum[i], arr: c.arr, dep: c.dep, station: c.station })
+            .collect();
+        (stops.len() > 1).then_some((path, stops))
+    }
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -33,8 +125,8 @@ pub(super) struct Match<'a> {
     pub key: &'a str,
     pub score: f64,
     board_seq: i32,
-    last_seq: i32,
-    next_seq: Option<i32>,
+    pub last_seq: i32,
+    pub next_seq: Option<i32>,
     km: f64,
 }
 
@@ -60,7 +152,7 @@ pub(super) struct Details {
 pub(super) struct Trip<'a> {
     c: &'a Candidate,
     line: Line<'a>,
-    times: Vec<Time>,
+    times: Vec<Due>,
     median_limit: f64,
     gap_limit: f64,
 }
@@ -70,7 +162,7 @@ impl<'a> Trip<'a> {
         let times: Vec<_> = c
             .stops
             .iter()
-            .filter_map(|s| Some(Time { km: s.km, arr: s.arr.or(s.dep)?, dep: s.dep.or(s.arr)? }))
+            .filter_map(|s| Some(Due { km: s.km, arr: s.arr.or(s.dep)?, dep: s.dep.or(s.arr)? }))
             .collect();
         if c.path.len() < 2 || times.len() < 2 {
             return None;
@@ -96,14 +188,8 @@ impl<'a> Trip<'a> {
     }
 
     fn vehicle_km(&self, t: f64) -> Option<f64> {
-        for pair in self.times.windows(2) {
-            let (a, b) = (&pair[0], &pair[1]);
-            if t <= a.dep {
-                return Some(a.km);
-            }
-            if t < b.arr {
-                return Some(a.km + (b.km - a.km) * (t - a.dep) / (b.arr - a.dep).max(1.));
-            }
+        if let Some((_, _, km)) = timed(&self.times, t) {
+            return Some(km);
         }
         let end = self.times.last()?;
         (t <= end.arr + 120.).then_some(end.km)

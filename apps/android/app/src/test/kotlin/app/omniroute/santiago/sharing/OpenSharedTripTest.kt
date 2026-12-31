@@ -15,8 +15,10 @@ import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
+import app.omniroute.santiago.map.TripPin
 import com.google.protobuf.MessageLite
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,6 +33,7 @@ import kante.v1.Quay
 import kante.v1.ReverseRequest
 import kante.v1.RideLeg
 import kante.v1.StopCall
+import kante.v1.Via
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WantedChange
@@ -312,6 +315,45 @@ class OpenSharedTripTest {
         assertTrue("saved trip opened locally", asked.isEmpty())
         again()
         assertTrue("a saved trip must stay local when its walk is a guess", asked.isEmpty())
+    }
+
+    /**
+     * The pins of a journey are moved on the map: what goes there is planned here, and all else about the trip stays.
+     */
+    @Test
+    fun aViaMovedOnTheMapKeepsItsStayAndTheOthers() {
+        val thun = station(7100, "Thun")
+        fun via(place: Place, stay: Int) =
+            Via.newBuilder().setPlace(place.asRef().toBuilder().setName(place.name)).setStayS(stay).build()
+        val vias = listOf(via(olten, 600), via(thun, 1200))
+        val model = planner()
+        answer = offer(train("a").toBuilder().addAllVia(vias).build()).wanted("a")
+        model.openShared(buildShare(olten, bern, train("a"), vias = vias))
+        model.settle()
+        assertEquals(vias.map { it.stayS }, plans.last().viaList.map { it.stayS })
+        asked.clear()
+        // Nothing of Switzerland, and no such via.
+        val before = plans.size
+        model.movePin(TripPin.Via(1), coord(48.8, 9.0))
+        model.movePin(TripPin.Via(2), coord(46.9, 7.6))
+        assertEquals(before, plans.size)
+        val there = coord(46.9, 7.6)
+        answer = offer(train("b")).wanted(null)
+        model.movePin(TripPin.Via(1), there)
+        assertEquals(there, model.askedVias[1].place.pos)
+        model.settle()
+        fun last() = plans.last().viaList.map { Triple(it.place.id, it.place.pos.takeIf { p -> p == there }, it.stayS) }
+        assertEquals(listOf(Triple(olten.id, null, 600), Triple("", there, 1200)), last())
+        // (a start is asked for by where it is: the way to its platform is part of the journey)
+        assertEquals(olten.pos to bern.id, plans.last().from.pos to plans.last().to.id)
+        assertTrue("where the pin was put escaped: $asked", asked.isEmpty())
+        // The destination goes somewhere else, and the way there still leads through both.
+        model.movePin(TripPin.End, coord(46.95, 7.45))
+        model.settle()
+        assertEquals(listOf(600, 1200), plans.last().viaList.map { it.stayS })
+        assertEquals("Dropped pin", model.destination?.name)
+        assertEquals(coord(46.95, 7.45), plans.last().to.pos)
+        assertTrue(asked.isEmpty())
     }
 
     @Test

@@ -7,30 +7,23 @@ import Foundation
 nonisolated enum NearVehicles {
     /// Trips looked at while a journey is followed, and when they say they are on board.
     static let followed = 6, onboard = 12
-    static let followedM = 400.0, onboardM = 800.0, maxTurn = 100.0, crowdM = 150.0
-
-    /// Half the side of the box looked at while a journey is followed, m.
-    static func half(speed: Double) -> Double {
-        min(3000, max(900, speed * 120))
-    }
-
     struct Picks: Sendable { var vehicles: [Kante_V1_Vehicle]; var crowded: Bool }
 
-    private static func same(_ a: Kante_V1_Coord,
-                             _ b: Kante_V1_Coord) -> Bool
-    {
-        a.latE7 == b.latE7 && a.lonE7 == b.lonE7
-    }
     static func at(_ v: Kante_V1_Vehicle) -> CLLocationCoordinate2D {
         (v.hasPoint && !v.point.isZero ? v.point : v.from)
             .coordinate
     }
 
-    private static func distance(_ p: CLLocationCoordinate2D, from a: Kante_V1_Coord, to b: Kante_V1_Coord,
-                                 way: String) -> Double
-    {
-        let path = Polyline.decode(way), line = LiveLine(path.count > 1 ? path : [a.coordinate, b.coordinate])
-        return line.project(p)?.d ?? .infinity
+    struct Search: Encodable {
+        struct Vehicle: Encodable {
+            var key: String, extra: Bool, from: [Double], to: [Double], point: [Double]?, next: [Double]?
+            var heading: Double?, path: String, onward: String, behind: String
+        }
+        var here: [Double], heading: Double?, dest: [Double]?, wide: Double?, limit: Int, vehicles: [Vehicle]
+    }
+    private struct Selection: Decodable {
+        struct Pick: Decodable { var index: Int }
+        var picks: [Pick], crowded: Bool
     }
 
     /// Which of the vehicles they may be on, the likeliest first. While a journey is followed (`onboard` false) only those on
@@ -42,33 +35,21 @@ nonisolated enum NearVehicles {
         onboard: Bool = false,
         toward dest: CLLocationCoordinate2D? = nil
     ) -> Picks {
-        let toward = heading ?? (onboard ? dest.map { LiveGeo.bearing(p, $0) } : nil)
-        var seen = Set<String>()
-        let near = all.filter { !$0.extra && seen.insert($0.tripKey).inserted }.compactMap { v -> (
-            v: Kante_V1_Vehicle,
-            d: Double,
-            rank: Double
-        )? in
-            var d = distance(p, from: v.from, to: v.to, way: v.way.path)
-            if v.hasOnward { d = min(d, distance(p, from: v.to, to: v.onward.to, way: v.onward.way.path)) }
-            if v.hasBehind { d = min(d, distance(p, from: v.from, to: v.from, way: v.behind.path)) }
-            if v.hasPoint { d = min(d, LiveGeo.distM(p, v.point.coordinate)) }
-            let going: Double? = v.hasHeading ? Double(v.heading) : !same(v.from, v.to) ? LiveGeo.bearing(
-                v.from.coordinate,
-                v.to.coordinate
-            )
-                : v.hasOnward ? LiveGeo.bearing(v.to.coordinate, v.onward.to.coordinate) : nil
-            guard onboard else {
-                if d > followedM { return nil }
-                if let heading, let going, LiveGeo.turn(going, heading) > maxTurn { return nil }
-                return (v, d, d)
-            }
-            if d > onboardM { return nil }
-            let away = going.flatMap { g in toward.map { 300 * (1 - cos(LiveGeo.turn(g, $0) * LiveGeo.rad)) } } ?? 0
-            return (v, d, d + away + 0.25 * LiveGeo.distM(p, at(v)))
-        }.sorted { $0.rank < $1.rank }
-        let max = onboard ? self.onboard : followed
-        return Picks(vehicles: near.prefix(max).map(\.v), crowded: near.filter { $0.d <= crowdM }.count > max)
+        func ll(_ c: CLLocationCoordinate2D) -> [Double] {
+            [c.longitude, c.latitude]
+        }
+        let vehicles = all.map { v in
+            Search.Vehicle(key: v.tripKey, extra: v.extra, from: ll(v.from.coordinate), to: ll(v.to.coordinate),
+                           point: v.hasPoint && !v.point.isZero ? ll(v.point.coordinate) : nil,
+                           next: v.hasOnward ? ll(v.onward.to.coordinate) : nil,
+                           heading: v.hasHeading ? Double(v.heading) : nil, path: v.way.path,
+                           onward: v.onward.way.path, behind: v.behind.path)
+        }
+        let search = Search(here: ll(p), heading: heading, dest: onboard ? dest.map(ll) : nil,
+                            wide: onboard ? 800 : nil, limit: onboard ? self.onboard : followed, vehicles: vehicles)
+        guard let out: Selection = RideDetect.ask("pick", [], [], 0, pick: search)
+        else { return Picks(vehicles: [], crowded: false) }
+        return Picks(vehicles: out.picks.map { all[$0.index] }, crowded: out.crowded)
     }
 
     // MARK: A line's vehicles

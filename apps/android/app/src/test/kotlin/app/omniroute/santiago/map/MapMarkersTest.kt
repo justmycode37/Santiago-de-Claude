@@ -1,8 +1,6 @@
 package app.omniroute.santiago.map
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.PointF
 import android.os.Looper
 import androidx.compose.ui.unit.dp
@@ -35,11 +33,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -84,13 +82,6 @@ class MapMarkersTest {
     private val tram9Line: Line =
         Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
 
-    @Before
-    fun setUp() {
-        VehicleGlyphCache.configure(lowMemory = false)
-        VehicleGlyphCache.trim()
-        FollowMarkerSprites.trim()
-    }
-
     @After
     fun tearDown() {
         scope.cancel()
@@ -134,21 +125,6 @@ class MapMarkersTest {
             .setLive(LiveState.LIVE_STATE_OBSERVED)
             .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED))
             .build()
-
-    private fun planarProjector(
-        pxPerMetre: Float,
-        centerLat: Double = originLat,
-        centerLon: Double = originLon,
-        cx: Float = 320f,
-        cy: Float = 320f,
-    ): (DoubleArray, DoubleArray) -> Unit = { coords, out ->
-        for (i in coords.indices step 2) {
-            val eastM = (coords[i + 1] - centerLon) * kx
-            val northM = (coords[i] - centerLat) * ky
-            out[i] = cx + eastM * pxPerMetre
-            out[i + 1] = cy - northM * pxPerMetre
-        }
-    }
 
     private fun frameFor(
         vehicles: List<Vehicle>,
@@ -203,17 +179,21 @@ class MapMarkersTest {
             searchPins = searchPins,
         )
 
+    /** What the map was last told to show. (A tap finds what is there, at 2 pixels a metre.) */
+    private var picture = VehiclePicture(JSONObject())
+
     private fun createMarkers(): MapMarkers =
         MapMarkers(
                 context = context,
                 scope = scope,
-                allowMeshes = false,
                 work = workQueue,
                 clockMs = { nowMs },
                 engineClockS = { engineNowS },
                 // Keep both phases on the controlled worker instead of launching
                 // an unrelated real-time asset decode outside the test scheduler.
                 platforms = { null },
+                update = { channel, json -> if (channel == "vehicles") picture = VehiclePicture(JSONObject(json)) },
+                hit = { _, x, _ -> picture.hit((x - 320.0) / 2.0, originLat, originLon) },
             )
             .apply {
                 layout(0, 0, 640, 640)
@@ -247,9 +227,7 @@ class MapMarkersTest {
                 )
                 .build()
         val feed = listOf(pointVehicle("second", eastM = 20.0, northM = 0.0))
-        assertFalse(isTripSubstituteExpired(cached, nowMs, nowMs, 219.9))
         engineNowS = 220.0
-        assertTrue(isTripSubstituteExpired(cached, nowMs, nowMs, engineNowS))
         view.bind(frameFor(vehicles = feed, vehicleTime = 100, trip = cached))
         drainAll()
         assertTrue(view.activeKeysSnapshot.isEmpty())
@@ -270,12 +248,12 @@ class MapMarkersTest {
         view.bind(frameFor(vehicles = largeFeed, vehicleTime = 100))
 
         // Heavy resolution and motion construction happen off-main, not synchronously inside bind().
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
         assertEquals(1, workQueue.dispatched)
         drainAll()
-        assertEquals(FLEET_MAX_VEHICLES, view.activeDrawing.vehicleCount)
-        assertTrue(view.activeDrawing.containsKey(VehicleKey("west-1", "2026-12-17")))
-        assertFalse(view.activeDrawing.containsKey(VehicleKey("east-360", "2026-12-17")))
+        assertEquals(300, view.fleet.members.size)
+        assertTrue((VehicleKey("west-1", "2026-12-17") in view.fleet.keys))
+        assertFalse((VehicleKey("east-360", "2026-12-17") in view.fleet.keys))
 
         // First >800 m pan: step pass itself must NOT run or dispatch fleet build synchronously.
         val beforeFirstPan = workQueue.dispatched
@@ -286,7 +264,6 @@ class MapMarkersTest {
             pan1.lon,
             zoom = 15.2,
             pxPerMetre = 1.24f,
-            projectBulk = planarProjector(1.24f, pan1.lat, pan1.lon),
         )
         assertEquals("step pass must never schedule/build synchronously", beforeFirstPan, workQueue.dispatched)
 
@@ -306,7 +283,6 @@ class MapMarkersTest {
                 target.lon,
                 zoom = 15.2,
                 pxPerMetre = 1.24f,
-                projectBulk = planarProjector(1.24f, target.lat, target.lon),
             )
             shadowOf(Looper.getMainLooper()).idle()
         }
@@ -317,12 +293,12 @@ class MapMarkersTest {
         assertEquals("coalesced pan dispatches exactly one off-main reselect", beforeBurst + 1, workQueue.dispatched)
         drainAll()
 
-        assertEquals(FLEET_MAX_VEHICLES, view.activeDrawing.vehicleCount)
+        assertEquals(300, view.fleet.members.size)
         // The pan ends at 3,300 m. east-200 is centred, while east-1 is
         // 99.5 m away and outside the nearest 300 (a radius of about 75 m).
-        assertTrue(view.activeDrawing.containsKey(VehicleKey("east-200", "2026-12-17")))
-        assertFalse(view.activeDrawing.containsKey(VehicleKey("east-1", "2026-12-17")))
-        assertFalse(view.activeDrawing.containsKey(VehicleKey("west-1", "2026-12-17")))
+        assertTrue((VehicleKey("east-200", "2026-12-17") in view.fleet.keys))
+        assertFalse((VehicleKey("east-1", "2026-12-17") in view.fleet.keys))
+        assertFalse((VehicleKey("west-1", "2026-12-17") in view.fleet.keys))
     }
 
     @Test
@@ -384,17 +360,16 @@ class MapMarkersTest {
             originLon,
             zoom = 15.5,
             pxPerMetre = 1.5f,
-            projectBulk = planarProjector(1.5f),
         )
-        assertTrue(view.activeDrawing.placesInFocus)
+        assertTrue(view.fleet.placesInFocus)
 
-        // Answer 3 still omits v2 -> missed = 2 (still within FLEET_MISS_GRACE = 2).
+        // Answer 3 still omits v2 -> missed = 2 (still within two misses).
         nowMs = 40_000L
         view.bind(frameFor(vehicles = listOf(v1Moved.toBuilder().build()), vehicleTime = 130))
         drainAll()
         assertEquals(setOf(v1.key, v2.key), view.activeKeysSnapshot)
 
-        // Answer 4 still omits v2 -> missed = 3 > FLEET_MISS_GRACE -> dropped cleanly.
+        // Answer 4 still omits v2 -> missed = 3 > two -> dropped cleanly.
         nowMs = 55_000L
         view.bind(frameFor(vehicles = listOf(v1Moved.toBuilder().build()), vehicleTime = 145))
         drainAll()
@@ -411,37 +386,32 @@ class MapMarkersTest {
         assertEquals(1, workQueue.tasks.size)
 
         view.bind(frameFor(vehicles = emptyList(), vehicleTime = null, hiking = true))
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
         assertTrue(view.activeKeysSnapshot.isEmpty())
-        assertEquals(0, view.cachedMotionCount)
 
         // Let the cancelled worker block finish; stale result must never commit over disabled state.
         drainAll()
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
         assertTrue(view.activeKeysSnapshot.isEmpty())
-        assertEquals(0, view.cachedMotionCount)
 
         // Re-enable and commit, then queue another build and release() before worker finishes.
         view.bind(frameFor(vehicles = feed, vehicleTime = 210, hiking = false))
         drainAll()
-        assertEquals(FLEET_MAX_VEHICLES, view.activeDrawing.vehicleCount)
-        assertTrue(view.cachedMotionCount >= FLEET_MAX_VEHICLES)
+        assertEquals(300, view.fleet.members.size)
 
         val refreshed = feed.map { it.toBuilder().setHeading(85f).build() }
         view.bind(frameFor(vehicles = refreshed, vehicleTime = 220))
         assertEquals(1, workQueue.tasks.size)
         view.release()
-        assertEquals(0, view.activeDrawing.vehicleCount)
-        assertEquals(0, view.cachedMotionCount)
+        assertEquals(0, view.fleet.members.size)
 
         drainAll()
-        assertEquals(0, view.activeDrawing.vehicleCount)
-        assertEquals(0, view.cachedMotionCount)
+        assertEquals(0, view.fleet.members.size)
 
         // Further binds after release() remain no-ops.
         view.bind(frameFor(vehicles = refreshed, vehicleTime = 230))
         drainAll()
-        assertEquals(0, view.activeDrawing.vehicleCount)
+        assertEquals(0, view.fleet.members.size)
     }
 
     @Test
@@ -527,7 +497,6 @@ class MapMarkersTest {
                 originLon,
                 zoom = 16.2,
                 pxPerMetre = pxPerM,
-                projectBulk = planarProjector(pxPerM),
             )
         assertEquals(188L, normalDelay)
 
@@ -553,7 +522,6 @@ class MapMarkersTest {
                 originLon,
                 zoom = 16.2,
                 pxPerMetre = pxPerM,
-                projectBulk = planarProjector(pxPerM),
             )
         assertEquals("reduced motion must use 1000 ms low-rate cadence", 1000L, reducedDelay)
 
@@ -571,7 +539,6 @@ class MapMarkersTest {
             originLon,
             zoom = 16.2,
             pxPerMetre = pxPerM,
-            projectBulk = planarProjector(pxPerM),
         )
         val rearY = 320f - 60f * pxPerM
         // Find q-rear's geographic east offset at the start of the pan.
@@ -588,10 +555,9 @@ class MapMarkersTest {
                     panCenter.lon,
                     zoom = 16.2,
                     pxPerMetre = pxPerM,
-                    projectBulk = planarProjector(pxPerM, panCenter.lat, panCenter.lon),
                 )
             assertEquals(1000L, delay)
-            val rearScreenX = 320f + (expectedRearEastM - step * 15.0).toFloat() * pxPerM
+            val rearScreenX = 320f + expectedRearEastM.toFloat() * pxPerM
             tappedId = null
             assertTrue(
                 "queued rear tram must not shuffle while panning (step $step)",

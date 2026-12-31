@@ -2,7 +2,7 @@ import { rulesNow } from '../rules.ts';
 import { sparesData } from '../util.ts';
 import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
-import { lineDrawn } from './quick-line.ts';
+import { painted } from './painted.ts';
 import { stopName, stopUic, viasAt, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { transfer, type Endpoint, type Evidence } from '../station-wire.ts';
 import { dateValue } from './trip-ends.ts';
@@ -222,7 +222,7 @@ export function warmStations(points: LngLat[], date?: string, planned: Promise<u
         if (!m) return;
         await planned.catch(() => {});
         await new Promise((done) => setTimeout(done, 0)); // (the line is drawn as the plan arrives)
-        await lineDrawn();
+        await painted();
         idle(() => {
           try {
             stationRouter()?.warm(m, prefs);

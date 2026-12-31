@@ -1,6 +1,9 @@
-// LOGIC_TEST
+// LOGIC_TEST, and in the simulator (there it is not quite the same code)
 import CoreLocation
 import Testing
+#if canImport(UIKit)
+    import UIKit
+#endif
 @testable import Santiago
 
 struct JourneyMapPartsTests {
@@ -8,53 +11,35 @@ struct JourneyMapPartsTests {
         .init(latitude: lat, longitude: lon)
     }
 
-    /// apps/web/tests/test_infra.mts "stopZoom"
-    @Test func stopsAppearOnceTheyHaveRoom() {
-        let tram = [c(8.554, 47.377), c(8.552, 47.375), c(8.549, 47.377)], rail = [
-            c(8.54, 47.378),
-            c(8.05, 47.39),
-            c(7.44, 46.948)
-        ]
-        #expect(JourneyMapParts.stopZoom(rail, 0) <= 7)
-        #expect(JourneyMapParts.stopZoom(tram, 0) > 9)
-        #expect(JourneyMapParts.stopZoom(tram, 1) > JourneyMapParts.stopZoom(tram, 0))
-        #expect(JourneyMapParts.stopZoom(tram, 1) <= 14)
-        #expect(JourneyMapParts.stopZoom([tram[0], tram[0], tram[2]], 1).isFinite)
-        #expect(JourneyMapParts.stopZoom([tram[0]], 0) == 0)
-    }
-
-    /// apps/web/tests/test_infra.mts "rideStopLabel"
-    @Test(arguments: [
-        ("Zürich, ETH", "Zürich, Voltastrasse", "Zürich, Platte", "Platte"),
-        ("Zürich, ETH", "Zürich, Voltastrasse", "Zürich, Voltastrasse", "Voltastrasse"),
-        ("Bern, Bahnhof", "Zürich, Bahnhof", "Zürich, Bahnhof", "Zürich, Bahnhof"),
-        ("Bern, Bahnhof", "Bern, Bahnhof", "Muri, Bahnhof", "Muri, Bahnhof"),
-        ("Bern", "Zürich HB", "Olten", "Olten"),
-    ])
-    func theTownIsLeftOutWithinIt(from: String, to: String, name: String, want: String) {
-        #expect(JourneyMapParts.stopLabel(from: from, to: to, name: name) == want)
-    }
-
-    @Test func onlyALineThatWouldNotStandOutHasAnOutline() throws {
-        #expect(JourneyMapParts.edge(0x344D77, dark: false) == nil)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == nil)
-        // a colour near the ground's has a deeper tone of itself round it, or a lighter one
-        for (color, ground, dark) in [(0xFDC300, 0xFFFFFF, false), (0x1A1A1A, 0x151515, true)] as [(
-            UInt32,
-            UInt32,
-            Bool
-        )] {
-            let edge = try #require(JourneyMapParts.edge(color, dark: dark))
-            #expect(LineColors.contrast(edge, ground) > LineColors.contrast(color, ground))
+    #if canImport(UIKit) // (a shape of the map has UIKit's colours)
+        /// Which lines there are and how they look comes from the engine (`Laid` in engine/rust/crates/map/src/transit/route.rs, whose test
+        /// `a_host_with_a_ground_of_its_own_lays_the_same_lines` says what it chooses).
+        @Test @MainActor func theWorldGetsTheEnginesLines() throws {
+            let said = """
+            {"past":0.27,"lines":[
+                {"leg":1,"from":0,"to":2,"tunnels":[[0.25,0.5]],"looks":[
+                    {"part":"edge","colors":[11896320,null],"width":[[10.0,9.0],[17.0,10.5]],"round":true,"strength":0.4,"order":1},
+                    {"part":"line","colors":[16630528,16630528],"width":[[10.0,6.5],[17.0,8.0]],"round":true,"strength":0.4,"order":2}]},
+                {"leg":2,"from":0,"to":0,"join":[[7.44,46.95],[7.4401,46.95]],"tunnels":[],"looks":[
+                    {"part":"line","colors":[4473924,15066597],"width":[[10.0,3.5],[17.0,6.0]],"dash":[0.01,1.75],"round":true,
+                     "strength":1.0,"order":4}]}]}
+            """
+            let told = try JSONDecoder().decode(TransitLines.self, from: Data(said.utf8))
+            #expect(told.past == 0.27 && told.lines.map(\.leg) == [1, 2] && told.lines[0].tunnels == [[0.25, 0.5]])
+            #expect(told.lines.map { $0.join?.count } == [nil, 2])
+            let shapes = told.lines[0].looks.map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) }
+            #expect(shapes.map(\.isEdge) == [true, false] && shapes.map(\.order) == [1, 2] && shapes
+                .allSatisfy { $0.flows && $0.alpha == 0.4 })
+            #expect(shapes[0].width.value(at: 13.5) == 9.75 && shapes[0].dash == nil)
+            // yellow has an edge on the light map only
+            let night = UITraitCollection(userInterfaceStyle: .dark)
+            #expect(shapes[0].stroke?.resolvedColor(with: night).cgColor.alpha == 0)
+            #expect(shapes[1].stroke?.resolvedColor(with: night) == UIColor(hex: 0xFDC300))
+            // the same look is the same shape: nothing is drawn anew for it
+            #expect(shapes == told.lines[0].looks
+                .map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) })
         }
-    }
-
-    @Test func whatIsNotLookedAtFades() {
-        #expect(JourneyMapParts.strength(done: false, step: 1, focus: nil) == 1)
-        #expect(JourneyMapParts.strength(done: false, step: 1, focus: 1) == 1)
-        #expect(JourneyMapParts.strength(done: false, step: 1, focus: 2) == 0.4)
-        #expect(abs(JourneyMapParts.strength(done: true, step: 1, focus: 2, dim: 0.5) - 0.135) < 1e-9)
-    }
+    #endif
 
     @Test func theWayBehindIsAShareOfTheLine() {
         let line = [c(7.4, 46.9), c(7.41, 46.9), c(7.42, 46.9)], km = LiveGeo.cumKm(line)[2]
@@ -70,36 +55,7 @@ struct JourneyMapPartsTests {
         #expect(half < 0.5 && half > 0.48)
     }
 
-    @Test func aLineKeepsItsNameWhileTheTravellerGoesAlongIt() {
-        func parts(_ p: JourneyMapParts.Progress?) -> [JourneyMapParts.Line] {
-            walk(progress: p) { w in w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in
-                var f = Kante_V1_Floor(); f.level = l; return f
-            } }.lines
-        }
-        let ahead = parts(nil), on = parts(.init(step: 0, km: 0.010)), past = parts(.init(step: 1, km: 0))
-        #expect(ahead.map(\.id) == on.map(\.id) && ahead.map(\.id) == past.map(\.id) && Set(ahead.map(\.id)).count == 3)
-        #expect(ahead.allSatisfy { $0.passed == 0 } && past.allSatisfy { $0.passed == 1 })
-        // 10 m into a walk whose first piece is 7.6 m long
-        #expect(on[0].passed == 1 && on[1].passed > 0 && on[1].passed < 1 && on[2].passed == 0)
-    }
-
-    @Test func arrowsPointAlongTheWalk() {
-        let line = [c(7.44, 46.95), c(7.45, 46.95)] // about 760 m due east
-        let box = GeoBox(west: 7, south: 46, east: 8, north: 47)
-        let arrows = JourneyMapParts.arrows(line, every: 100, in: box)
-        #expect(arrows.count == 8)
-        #expect(arrows.allSatisfy { abs($0.bearing - 90) < 0.1 })
-        #expect(arrows.map(\.n) == Array(0 ..< 8))
-        // the same ones keep their number when the first are out of sight
-        let east = JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 7.445, south: 46, east: 8, north: 47))
-        #expect(east.map(\.n) == Array(4 ..< 8) && east.allSatisfy { $0.share > 0.5 && $0.share < 1 })
-        #expect(JourneyMapParts.arrows(line, every: 1, in: box, limit: 20).count == 20)
-        #expect(JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 8, south: 46, east: 9, north: 47)).isEmpty)
-    }
-
-    private func walk(progress: JourneyMapParts.Progress? = nil,
-                      _ change: (inout Kante_V1_Walk) -> Void) -> JourneyMapParts
-    {
+    private func walk(_ change: (inout Kante_V1_Walk) -> Void) -> JourneyMapParts {
         var w = Kante_V1_Walk()
         w.kind = .direct
         w.geometry = Self.encode([
@@ -112,30 +68,57 @@ struct JourneyMapPartsTests {
         change(&w)
         var parts = JourneyMapParts()
         parts.walk(w, step: 0, way: .init(Polyline.decode(w.geometry)))
-        parts.go(to: progress)
         return parts
     }
 
-    @Test func aWalkBelowGroundIsItsOwnPiece() {
-        let p = walk { w in
+    /// The dot goes down with them, where a level or a roof says so.
+    @Test func aWalkKnowsWhereItIsBelowTheGround() throws {
+        let levels = walk { w in
             w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in var f = Kante_V1_Floor(); f.level = l; return f }
         }
-        #expect(p.lines.map(\.kind) == [.walk, .under, .walk])
-    }
-
-    @Test func theGuessedEndsAreDrawnAsGuesses() {
-        let p = walk { w in w.approxStart = 1; w.approxEnd = 3 }
-        #expect(p.lines.map(\.kind) == [.guess, .walk, .guess])
-        #expect(p.lines.map { $0.coordinates.count } == [2, 3, 2])
-    }
-
-    @Test func aRoofIsLaidOverTheWalk() {
-        let p = walk { w in
-            var roof = Kante_V1_Covered()
-            roof.kind = .arcade; roof.from = 1; roof.to = 3
-            w.covered = [roof]
+        let roofs = walk { w in
+            w.covered = [
+                .with { ($0.kind, $0.from, $0.to) = (.arcade, 0, 2) },
+                .with { ($0.kind, $0.from, $0.to) = (.underpass, 2, 3) }
+            ]
         }
-        #expect(p.lines.map(\.kind) == [.walk, .walk, .covered, .walk])
+        let under = try [levels, roofs].map { p in
+            let line = try #require(p.lines.first)
+            return line.coordinates.indices.dropLast().map(line.isUnder)
+        }
+        #expect(under == [[false, true, true, false], [false, false, true, false]])
+        #expect(levels.lines.count == 1 && levels.lines[0].leg == 0 && levels.lines[0].coordinates.count == 5)
+    }
+
+    /// The engine gets the walk as the planner has it, and chooses itself what is dots, what a roof, and where the levels change.
+    @Test func theEngineGetsAWalkAsItsRecord() throws {
+        let p = walk { w in
+            w.levels = ([0, 0, -1, -1, -1] as [Float]).map { l in .with { $0.level = l } }
+            w.covered = [.with { ($0.kind, $0.from, $0.to) = (.underpass, 2, 4) }]
+            w.steps = [.with { ($0.kind, $0.from, $0.to, $0.level, $0.toLevel) = (.stairsDown, 1, 2, 0, -1) }]
+            w.approxEnd = 3
+        }
+        let leg = try #require(p.legs.first)
+        #expect(p.legs.count == 1 && leg.path.count == 5)
+        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(leg)) as? [String: Any])
+        #expect(json["kind"] as? String == "walk" && json["path"] == nil && json["floors"] == nil && json["mode"] ==
+            nil)
+        let bytes = try #require((json["walk"] as? String).flatMap { Data(base64Encoded: $0) })
+        let told = try Kante_V1_Walk(serializedBytes: bytes)
+        #expect(told.steps.map(\.toLevel) == [-1] && told.covered.count == 1 && told.approxEnd == 3)
+        // one that goes another way than its record says takes that along
+        var moved = JourneyMapParts()
+        let line = [c(7.44, 46.95), c(7.45, 46.95), c(7.46, 46.95)]
+        moved.walk(told, step: 0, way: .init(line), isMoved: true)
+        let own = try #require(JSONSerialization
+            .jsonObject(with: JSONEncoder().encode(#require(moved.legs.first))) as? [String: Any])
+        #expect((own["path"] as? [[Double]]) == line.map(\.pair) && own["walk"] != nil)
+    }
+
+    /// Its words come from the app, and the engine puts the way and the level into them.
+    @Test func theEngineGetsItsWords() {
+        let w = TransitWords()
+        #expect(w.up.contains("{way}") && w.up.contains("{level}") && w.down.contains("{level}") && w.up != w.down)
     }
 
     // MARK: - Followed
@@ -188,81 +171,15 @@ struct JourneyMapPartsTests {
         ]))
     }
 
-    /// Of one minute at 120 km/h, from 5 km into the ride: where they are every second, in steps of 10 m.
-    private let minute = (1 ... 60).map { JourneyMapParts.Progress(
-        step: 1,
-        km: ((5 + Double($0) / 30) * 100).rounded() / 100
-    ) }
-
-    /// The lines of which another part lies behind the traveller.
-    private func uploads(_ a: JourneyMapParts,
-                         _ b: JourneyMapParts) -> Int
-    {
-        zip(a.lines, b.lines).count { $0.passed != $1.passed }
-    }
-
-    @Test func aMinuteOfARideReadsNoWayAgain() throws {
-        let begin = JourneyMapParts.Progress(step: 1, km: 5)
-        // as it was: everything made anew each second
-        var ways = 0, sent = 0, last = JourneyMapParts(train(), progress: begin)
-        for p in minute {
-            var read = JourneyMapParts.Ways()
-            let new = JourneyMapParts(train(), progress: p, rerouted: [:], ways: &read)
-            (ways, sent, last) = (ways + read.reads, sent + uploads(last, new), new)
-        }
-        #expect(ways == 180 && sent == 60)
-
-        /// As it is, with live times that change every ten seconds.
-        func follow(metresPerPoint: Double) throws -> (reads: Int, builds: Int, uploads: Int, marks: Int) {
-            var d = JourneyMapDrawing(), sent = 0, marks = 0
-            d.show(train(), progress: begin)
-            for (n, p) in minute.enumerated() {
-                if n % 10 == 9 { d.show(train(late: UInt32(n)), progress: p) }
-                let was = try #require(d.parts), new = d.go(to: p, metresPerPoint: metresPerPoint),
-                    now = try #require(d.parts)
-                #expect(new.lines == (uploads(was, now) > 0))
-                (sent, marks) = (sent + uploads(was, now), marks + (new.marks ? 1 : 0))
-            }
-            return (d.reads, d.builds, sent, marks)
-        }
-        // near (zoom 15) each of its steps can be seen, on the flat map; from far away (zoom 9) one in six or seven
-        let near = try follow(metresPerPoint: 1.6), far = try follow(metresPerPoint: 104)
-        #expect(near.reads == 3 && near.builds == 1 && near.uploads == 60)
-        #expect(far.reads == 3 && far.builds == 1 && (8 ... 10).contains(far.uploads))
-        // and the stops, with their names, only where one is passed
-        #expect(near.marks == 1 && far.marks == 1)
-    }
-
-    @Test func goingAlongLooksAsIfMadeThere() {
-        func look(_ p: JourneyMapParts) -> [String] {
-            p.lines.map { "\($0.id) \($0.passed)" } + p.stops
-                .map { "\($0.step) \($0.done) \($0.next) \($0.name ?? "-")" } + p.signs.map(\.label)
-        }
-        var on = JourneyMapParts(train())
-        let places: [JourneyMapParts.Progress?] = [
-            nil,
-            .init(step: 0, km: 0),
-            .init(step: 0, km: 0.03),
-            .init(step: 1, km: 0),
-            .init(step: 1, km: 0.01),
-            .init(step: 1, km: 7),
-            .init(step: 1, km: 39.99),
-            .init(step: 2, km: 0),
-            .init(step: 1, km: 3),
-            nil
-        ]
-        for p in places {
-            on.go(to: p)
-            #expect(look(on) == look(JourneyMapParts(train(), progress: p)))
-        }
-        on.go(to: .init(step: 1, km: 7))
-        #expect(on.stops.map(\.done) == [true, true, false, false] && on.stops.map(\.next) == [
-            false,
-            false,
-            true,
-            false
-        ])
-        #expect(on.stops.map { $0.name != nil } == [true, false, true, true] && on.signs.isEmpty)
+    /// Its live times change every ten seconds: its ways are read once.
+    @Test func aRideWithLiveTimesReadsNoWayAgain() throws {
+        var d = JourneyMapDrawing()
+        for n in 0 ..< 6 { d.show(train(late: UInt32(n))) }
+        #expect(d.reads == 3 && d.builds == 1)
+        let legs = try #require(d.parts).legs
+        #expect(legs.map(\.kind) == ["walk", "ride", "walk"] && legs.map(\.step) == [0, 1, 2])
+        #expect(legs[1].calls.count == 4)
+        #expect(legs[1].calls.first?.platform == "7" && legs[1].path.count == 401)
     }
 
     @Test func aJourneyIsPutTogetherAgainWhenItLooksDifferent() {
@@ -272,19 +189,12 @@ struct JourneyMapPartsTests {
         #expect(d.builds == 1)
         // another platform: its sign, but the ways are the same
         d.show(train(platform: "8"))
-        #expect(d.builds == 2 && d.parts?.signs.first?.label == "8" && d.reads == 3)
+        #expect(d.builds == 2 && d.parts?.legs[1].calls.first?.platform == "8" && d.reads == 3)
         // a walk asked again, and once more the same
         let way = [c(7.4391, 46.951), c(7.44, 46.95)]
         d.show(train(platform: "8"), rerouted: [0: .init(line: way)])
         d.show(train(platform: "8"), rerouted: [0: .init(line: way)])
         #expect(d.builds == 3 && d.reads == 3 && d.parts?.lines.first?.coordinates.first?.latitude == 46.951)
-        // another language: a floor below ground is written otherwise from right to left, also where there is no ride
-        d.show(
-            train(platform: "8"),
-            rerouted: [0: .init(line: way)],
-            language: AppLanguage(code: "ar", englishName: "Arabic")
-        )
-        #expect(d.builds == 4 && d.reads == 3)
         d.show(nil)
         #expect(d.parts == nil)
     }
@@ -339,20 +249,17 @@ struct JourneyMapPartsTests {
         #expect(!hasWaited)
     }
 
-    /// Followed, the journey learns of another platform on the day: its train goes there, and its line with it. Its tunnels are shares of that line and looked for again.
+    /// Followed, the journey learns of another platform on the day: its train goes there, and its line with it. (Where that goes underground the engine finds for each way: `Known` in engine/rust/crates/map/src/transit/rails.rs.)
     @Test func theLineGoesToAnotherPlatform() throws {
         var d = JourneyMapDrawing(), journey = train()
         d.show(journey)
         let first = d.takeNew(), step = try #require(first.keys.first), ride = try #require(first[step]),
             way = JourneyGeometry.ridePath(ride)
-        var rides = d.takeRides().count, again = d.takeRides().count
-        #expect(rides == 1 && again == 0)
         var isNew = d.lay(
             [step: LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 20) }, cum: LiveGeo.cumKm(way))],
             of: first
         )
-        (rides, again) = (d.takeRides().count, d.takeRides().count)
-        #expect(isNew && rides == 1 && again == 0, "a way that is laid anew")
+        #expect(isNew, "a way that is laid anew")
         // (as the store has it: the ride's own stops change, the plan's legs stay)
         guard case .ride(var live) = journey.parts[step] else { Issue.record("no ride"); return }
         var calls = live.legs[0].calls
@@ -369,18 +276,6 @@ struct JourneyMapPartsTests {
             of: first
         )
         #expect(!isNew, "what was looked for with the platform before")
-    }
-
-    @Test func anotherStepIsDrawnAtOnce() {
-        var d = JourneyMapDrawing()
-        d.show(train(), progress: .init(step: 1, km: 39.95))
-        func go(_ p: JourneyMapParts.Progress?) -> [Bool] {
-            let new = d.go(to: p, metresPerPoint: 50)
-            return [new.lines, new.marks]
-        }
-        #expect(go(.init(step: 1, km: 39.99)) == [false, false])
-        #expect(go(.init(step: 2, km: 0)) == [true, true])
-        #expect(go(nil) == [true, true])
     }
 
     private static func encode(_ pts: [CLLocationCoordinate2D]) -> String {

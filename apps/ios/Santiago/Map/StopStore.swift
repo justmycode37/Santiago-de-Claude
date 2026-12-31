@@ -7,26 +7,23 @@ import Observation
 @Observable
 final class StopStore: StopDirectory {
     /// nil until the stops are read.
-    private(set) var index: StopIndex?
-    @ObservationIgnored private var loading: Task<StopIndex?, Never>?
+    private(set) var pack: PlatformPack?
+    @ObservationIgnored private var loading: Task<PlatformPack?, Never>?
 
     @discardableResult
-    func load() async -> StopIndex? {
-        if let index { return index }
-        let task = loading ?? Task.detached(priority: .userInitiated) {
-            guard let pack = await PlatformStore.shared.pack() else { return nil }
-            return StopIndex(pack)
-        }
+    func load() async -> PlatformPack? {
+        if let pack { return pack }
+        let task = loading ?? Task { await PlatformStore.shared.pack() }
         loading = task
         let read = await task.value
         loading = nil // (where it failed, the next call tries again)
-        if index == nil { index = read }
-        return index
+        if pack == nil { pack = read }
+        return pack
     }
 
     /// The nearest stops, by their nearest edge.
     func nearestStops(to c: CLLocationCoordinate2D, count: Int, within metres: Double) async -> [NearbyStop] {
-        guard let pack = await load()?.pack else { return [] }
+        guard let pack = await load() else { return [] }
         return pack.stops(near: c, within: metres).prefix(count).map { near in
             let e = near.stop.edges[near.edge]
             return NearbyStop(

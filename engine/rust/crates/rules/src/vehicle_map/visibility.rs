@@ -1,128 +1,64 @@
-//! Selection and persistence of visible vehicles. Results are source indices
-//! so the host retains the original protobuf, timestamp and renderer handles.
+//! Which vehicles a map has, how near they are to what is seen of it, and when it is worth drawing them again.
 use crate::geo::{xy, Place, M_PER_DEG};
 use serde::Deserialize;
 use std::collections::HashSet;
 
-#[derive(Deserialize)]
-pub struct Missed {
-    present: HashSet<String>,
-    previous: Vec<Previous>,
-    limit: i32,
+/// South, west, north, east.
+pub type Bounds = [f64; 4];
+
+pub struct Candidate<'a> {
+    pub id: &'a str,
+    pub at: Place,
+    /// The lower ones come first, whatever they are away; those at 0 are never left out.
+    pub tier: u8,
+    pub retained: bool,
 }
-#[derive(Deserialize)]
-struct Previous {
-    id: Option<String>,
-    missed: i32,
-    remaining: Option<f64>,
-}
-impl Missed {
-    pub fn kept(&self) -> Vec<[usize; 2]> {
-        self.previous
-            .iter()
-            .enumerate()
-            .filter_map(|(i, old)| {
-                let id = old.id.as_ref()?;
-                (!self.present.contains(id) && old.missed < self.limit && old.remaining.is_none_or(|r| r > 0.))
-                    .then_some([i, (old.missed + 1) as usize])
-            })
-            .collect()
+/// Which of them are shown: all, or the nearest ones where there are more than `limit`. Each only once.
+pub fn rank(at: Place, limit: usize, rows: &[Candidate]) -> Vec<usize> {
+    let mut seen = HashSet::new();
+    let mut order: Vec<usize> = (0..rows.len()).filter(|&i| seen.insert(rows[i].id)).collect();
+    if order.len() <= limit {
+        return order;
     }
+    let distance = |v: &Candidate| {
+        let (x, y) = xy(v.at, at);
+        x * x + y * y
+    };
+    order.sort_by(|&i, &j| {
+        let (a, b) = (&rows[i], &rows[j]);
+        (a.tier.cmp(&b.tier))
+            .then_with(|| distance(a).total_cmp(&distance(b)))
+            .then_with(|| b.retained.cmp(&a.retained))
+            .then_with(|| a.id.cmp(b.id))
+    });
+    order.truncate(limit.max(rows.iter().filter(|r| r.tier == 0).count()));
+    order
 }
 
-#[derive(Deserialize)]
-pub struct Rank {
-    at: Place,
-    limit: i32,
-    selected: Option<String>,
-    exclude: Option<String>,
-    #[serde(default)]
-    journey: HashSet<String>,
-    rows: Vec<Candidate>,
-}
-#[derive(Deserialize)]
-struct Candidate {
-    id: Option<String>,
-    at: Place,
-    #[serde(default)]
-    retained: bool,
-    #[serde(default)]
-    priority: bool,
-}
-impl Rank {
-    pub fn order(&self) -> Vec<usize> {
-        let mut seen = HashSet::new();
-        let mut indexes: Vec<_> = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, v)| {
-                if let Some(key) = &v.id {
-                    if self.exclude.as_ref() == Some(key) || !seen.insert(key) {
-                        return None;
-                    }
-                }
-                Some(i)
-            })
-            .collect();
-        let cap = self.limit.max(0) as usize;
-        if indexes.len() > cap {
-            let tier = |v: &Candidate| match &v.id {
-                _ if v.priority => 0,
-                Some(k) if self.selected.as_ref() == Some(k) => 0,
-                Some(k) if self.journey.contains(k) => 1,
-                _ => 2,
-            };
-            let distance = |v: &Candidate| {
-                if v.priority {
-                    return 0.;
-                }
-                let (x, y) = xy(v.at, self.at);
-                x * x + y * y
-            };
-            indexes.sort_by(|&i, &j| {
-                let a = &self.rows[i];
-                let b = &self.rows[j];
-                tier(a)
-                    .cmp(&tier(b))
-                    .then_with(|| distance(a).total_cmp(&distance(b)))
-                    .then_with(|| b.retained.cmp(&a.retained))
-                    .then_with(|| a.id.is_none().cmp(&b.id.is_none()))
-                    .then_with(|| a.id.cmp(&b.id))
-            });
-            indexes.truncate(cap)
-        }
-        indexes
+/// 0: far away, 1: as near as one goes in a moment, or as the view moves, 2: seen, `pad` metres round the view included.
+pub fn sight(view: &Bounds, at: Place, pad: f64) -> u8 {
+    let [south, west, north, east] = *view;
+    let kx = M_PER_DEG * ((south + north) / 2.).to_radians().cos().max(0.1);
+    let y = (south - at.lat).max(at.lat - north) * M_PER_DEG - pad;
+    let x = (west - at.lon).max(at.lon - east) * kx - pad;
+    // (however near one looks, a tram's length and the queue before it are near)
+    let near = |span: f64, least: f64| (span).max(least).max(260.);
+    if y <= 0. && x <= 0. {
+        2
+    } else if y <= near((north - south) * M_PER_DEG, 445.) && x <= near((east - west) * kx, 445.) {
+        1
+    } else {
+        0
     }
 }
-
-#[derive(Deserialize)]
-pub struct Viewport {
-    bounds: [f64; 4],
-    rows: Vec<(Place, f64, bool)>,
-}
-impl Viewport {
-    /// 0 outside, 1 in the queue or pan margin, 2 visible.
-    pub fn sight(&self) -> Vec<u8> {
-        let [south, west, north, east] = self.bounds;
-        let kx = M_PER_DEG * ((south + north) / 2.).to_radians().cos().max(0.1);
-        let lat = (north - south).max(0.004).max(260. / M_PER_DEG);
-        let lon = (east - west).max(0.006).max(260. / kx);
-        self.rows
-            .iter()
-            .map(|&(at, held, selected)| {
-                let y = (south - at.lat).max(at.lat - north) - held / M_PER_DEG;
-                let x = (west - at.lon).max(at.lon - east) - held / kx;
-                if selected || (y <= 160. / M_PER_DEG && x <= 160. / kx) {
-                    2
-                } else if y <= lat && x <= lon {
-                    1
-                } else {
-                    0
-                }
-            })
-            .collect()
+pub fn metres_outside(view: &Bounds, at: Place, cars: &[[Place; 2]]) -> f64 {
+    let [mut s, mut w, mut n, mut e] = [at.lat, at.lon, at.lat, at.lon];
+    for p in cars.iter().flatten() {
+        (s, w, n, e) = (s.min(p.lat), w.min(p.lon), n.max(p.lat), e.max(p.lon))
     }
+    let kx = ((view[0] + view[2]) / 2.).to_radians().cos().max(0.1);
+    let (y, x) = ((view[0] - n).max(s - view[2]), (view[1] - e).max(w - view[3]) * kx);
+    (y.max(x) * M_PER_DEG).max(0.)
 }
 
 #[derive(Deserialize)]
@@ -151,18 +87,17 @@ impl Repaint {
 }
 
 /// Time to the next scheduled frame (milliseconds), or -1 when idle.
-#[derive(Deserialize)]
 pub struct Delay {
-    running: bool,
-    reduced: bool,
-    active: bool,
-    visible: bool,
-    moving: bool,
-    speed: f64,
-    scale: f64,
-    event: i64,
-    follow: bool,
-    arrival: i64,
+    pub running: bool,
+    pub reduced: bool,
+    pub active: bool,
+    pub visible: bool,
+    pub moving: bool,
+    pub speed: f64,
+    pub scale: f64,
+    pub event: i64,
+    pub follow: bool,
+    pub arrival: i64,
 }
 impl Delay {
     pub fn ms(&self) -> i64 {

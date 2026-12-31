@@ -1,5 +1,5 @@
 //! One picture of the map, without a screen: `picture <style.json> <out.png> <lon> <lat> <zoom> [bearing pitch] [w h
-//! ratio] [cache folder]`. What it fetches it keeps in the folder, so a second run needs no network.
+//! ratio] [cache folder] [channel=data.json …]`. What it fetches it keeps in the folder, so a second run needs no network.
 use kante_map::{mercator, wanted, Answer, Ask, Camera, Gpu, Map};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -41,7 +41,12 @@ fn main() {
     let gpu = Gpu::new(device.clone(), queue.clone(), format);
     let mut map = Map::new(&style, camera, ratio, gpu).unwrap_or_else(|e| panic!("{e:?}"));
     if camera.pitch > 0. {
+        map.update("land", "true");
         map.touch.set_tilt(Some(kante_map::Tilt { chosen: camera.pitch, from: camera.zoom.min(14.) }));
+    }
+    for layer in args.iter().skip(11) {
+        let (channel, file) = layer.split_once('=').expect("channel=file");
+        assert!(map.update(channel, &std::fs::read_to_string(file).expect("the layer's data")), "{channel}");
     }
     let (mut now, mut built, mut tiles) = (0., 0., 0);
     for turn in 0.. {

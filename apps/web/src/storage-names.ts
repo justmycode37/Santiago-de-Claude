@@ -4,6 +4,7 @@ export const THEME = 'theme',
 export const LANGUAGE = 'app-language',
   LAST_LOCATION = 'lastLocation',
   MAP_PICTURE = 'map-picture',
+  MAP_GRANTED = 'map-granted-v1',
   LOOK = 'look';
 export const USED_BEFORE = [SETTINGS, LANGUAGE, LAST_LOCATION, THEME];
 export const RELOADED_FOR = 'reloaded-for ';

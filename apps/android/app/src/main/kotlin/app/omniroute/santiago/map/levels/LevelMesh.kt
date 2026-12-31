@@ -15,8 +15,8 @@ import kotlin.math.min
  * `LevelRim.swift`.
  *
  * Vertices use the same [StationFrame] Mercator-offset X/Y and true-metre Z (relative to street level 0) as
- * [app.omniroute.santiago.map.StationMesh], so the open pit aligns to the centimetre with MapLibre streets,
- * `CityBuildingsRenderer`, and `MarkerScene`.
+ * [app.omniroute.santiago.map.StationMesh], so the open pit aligns to the centimetre with the streets and
+ * `CityBuildingsRenderer`.
  *
  * Interleaved vertex layout ([STRIDE] = 10 floats = 40 bytes): `[x, y, z, nx, ny, nz, u, v, kind, shade]`
  * - `x, y`: Mercator-offset metres from `StationFrame` origin

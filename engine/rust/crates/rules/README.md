@@ -24,9 +24,10 @@ and [the local query session](../../../client/README.md).
 | `reminders` | Store reminder state. Deliver, cancel or replace alarms using the platform scheduler. |
 | `tracking` | Keep journey progress and position evidence in memory. Give Rust fresh clock and accuracy samples for arrivals, off-route checks and revised walks. |
 | `vehicle-feed` | Report viewport eligibility, transport readiness, failures and elapsed milliseconds. Execute selected polls and retry delays. |
-| `vehicle-map` | Batch vehicle samples and index the original frame using the returned positions and nearest choices. |
+| `vehicle-map` | Open one `fleet` for each map, tell it every answer and its own clock, and hand its rows to the map's engine: [the vehicles of a map](../../../../docs/shared-logic.md#the-vehicles-of-a-map). |
 | `trails` | Send profiles, lifts, ways and current waits. Use the returned route legs, times, reachability or eligible stations. A null lift wait means closed. |
 | `privacy` | Check the final plan or reverse lookup before downloading geographic files. Hosts attest fresh directory and incoming link provenance. Every page and retry needs a new decision. Keep the request local if the rules are unavailable. |
+| `map-files` | Ask `file` for the name and shelf of each address before loading it; null passes through and is not kept. Ask `place` with every fix, `journey` with the followed ways, `ended`, `online` and `forget` when that happens: keep the returned `ahead` in memory, cancel `cancel`, then begin `start`. Without the permission for the position, `policy` names the shelves to delete at once. [Offline](../../../../docs/map-engine.md#offline) |
 | `motion` | Keep independent opaque `filter` and `measure` state per sensor source in memory. Send positions as [latitude, longitude], milliseconds, horizontal accuracy in metres and optional m/s and degrees. A missing measurement fix ends a walk. Persist only the `record` summaries. |
 | `hours` | Supply raw hours and Swiss wall time. Unknown, closed and uncertain public-holiday schedules differ. |
 | `explore` | Send raw `hours` per trip row, civil days since 1970 and travel estimates. Rust checks seasonal schedules, visit duration and daylight before ranking. |

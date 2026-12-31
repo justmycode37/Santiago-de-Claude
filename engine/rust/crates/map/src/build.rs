@@ -1,7 +1,7 @@
 //! From the files of a tile to what is drawn of it. It needs nothing but the style, so it runs wherever there is time: on
 //! threads of the phone, in a worker of the browser.
 use crate::camera::TileId;
-use crate::look::{Look, LookKind};
+use crate::look::{Look, LookKind, Solid};
 use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Asked, Bits, Rule, Value};
 use crate::style::{Paint, Placement, SignLook, Style};
@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub struct Run {
     pub least: f32,
     pub most: f32,
+    /// It lies over the land's relief, not under it.
+    pub over: bool,
     pub from: u32,
     pub to: u32,
 }
@@ -46,14 +48,57 @@ pub struct SignKind {
     pub look: SignLook,
 }
 
+/// What of a tile a job makes: its areas, lines and signs; the pixels of a picture from the air; the metres of its land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum What {
+    Ground,
+    Photo,
+    Land,
+}
+impl From<u8> for What {
+    fn from(n: u8) -> Self {
+        [Self::Ground, Self::Photo, Self::Land][usize::from(n.min(2))]
+    }
+}
+
+/// The plan of a house: its outlines and courtyards, in units of the tile. A roof on pillars is none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct House {
+    low: Spot,
+    high: Spot,
+    rings: Vec<Vec<Spot>>,
+}
+impl House {
+    fn new(rings: Vec<Vec<Spot>>) -> Self {
+        let all = || rings.iter().flatten();
+        let low = all().fold([f32::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+        let high = all().fold([f32::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+        Self { low, high, rings }
+    }
+    pub fn holds(&self, [x, y]: Spot) -> bool {
+        if x < self.low[0] || y < self.low[1] || x > self.high[0] || y > self.high[1] {
+            return false;
+        }
+        let crosses =
+            |a: Spot, b: Spot| (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+        let edges = |r: &Vec<Spot>| (0..r.len()).filter(|i| crosses(r[*i], r[(i + 1) % r.len()])).count();
+        self.rings.iter().map(edges).sum::<usize>() % 2 == 1
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Built {
+    /// Of a photo or the land; empty: the file could not be read.
+    pub raw: Option<(What, Vec<u8>)>,
     #[serde(skip)]
     pub vertices: Vec<Vertex>,
     #[serde(skip)]
     pub indices: Vec<u32>,
     pub runs: Vec<Run>,
     pub looks: Vec<Look>,
+    /// Where houses stand, for what goes under them.
+    pub houses: Vec<House>,
     pub signs: Vec<Sign>,
     pub sign_kinds: Vec<SignKind>,
 }
@@ -94,6 +139,18 @@ impl<T: Eq + std::hash::Hash + Clone> Numbers<T> {
     }
 }
 
+/// - `files`: of the ground one for each source, else the one there is
+pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
+    let file = files.first().and_then(Option::as_deref);
+    let raw = match what {
+        What::Ground => return build(style, id, files),
+        What::Photo => file.and_then(crate::photo::decode),
+        What::Land => file.and_then(|f| crate::land::decode(f, id)),
+    };
+    let raw = raw.unwrap_or_default();
+    Built { raw: Some((what, raw)), ..Default::default() }
+}
+
 /// - `files`: one for each source of the style, `None` where it has nothing there. A damaged one counts as none.
 pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
     let sources: Vec<Vec<tile::Layer>> = files
@@ -112,6 +169,12 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
     let mut mesh = Mesh::default();
     let (mut looks, mut kinds) = (Numbers::new(), Numbers::new());
     let (mut runs, mut signs): (Vec<Run>, Vec<Sign>) = (vec![], vec![]);
+    let houses = sources.iter().flatten().filter(|l| l.name == "building").flat_map(|l| {
+        let is_house =
+            |f: &&tile::Feature| f.kind == Kind::Area && l.value(f, "class").and_then(Value::as_text) != Some("roof");
+        l.features.iter().filter(is_house).map(|f| House::new(l.shape(f)))
+    });
+    let houses = houses.collect();
     for (number, layer) in style.layers.iter().enumerate() {
         if layer.least >= high || layer.most <= low {
             continue;
@@ -131,8 +194,12 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
                 continue;
             }
             let s = |r: &Rule| r.settle(&seen);
+            let is_line = matches!(layer.paint, Paint::Line { .. });
+            let solid = Solid::of(&layer.from, is_line, |key| seen.value(key));
+            let aside = crate::look::is_aside(&layer.name);
             let mut look = |colour, opacity, kind| {
-                let look = Look { least: Bits(layer.least), most: Bits(layer.most), colour, opacity, kind };
+                let (least, most) = (Bits(layer.least), Bits(layer.most));
+                let look = Look { least, most, colour, opacity, kind, solid, aside };
                 if look.is_never_seen() {
                     None
                 } else {
@@ -219,10 +286,20 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         }
         let to = mesh.indices.len() as u32;
         if to > first {
-            runs.push(Run { least: layer.least as f32, most: layer.most as f32, from: first, to });
+            let over = number >= style.relief;
+            runs.push(Run { least: layer.least as f32, most: layer.most as f32, over, from: first, to });
         }
     }
-    Built { vertices: mesh.vertices, indices: mesh.indices, runs, looks: looks.all(), signs, sign_kinds: kinds.all() }
+    Built {
+        raw: None,
+        vertices: mesh.vertices,
+        indices: mesh.indices,
+        runs,
+        looks: looks.all(),
+        houses,
+        signs,
+        sign_kinds: kinds.all(),
+    }
 }
 
 fn middle(line: &[Spot]) -> Option<Spot> {
@@ -319,5 +396,13 @@ mod tests {
     #[test]
     fn the_middle_of_a_line() {
         assert_eq!(middle(&[[0., 0.], [2., 0.], [10., 0.]]), Some([5., 0.]));
+    }
+
+    #[test]
+    fn a_house_holds_what_is_inside_its_walls_and_not_its_courtyard() {
+        let square = |a: f32, b: f32| vec![[a, a], [b, a], [b, b], [a, b]];
+        let h = House::new(vec![square(0., 10.), square(4., 6.)]);
+        assert!(h.holds([2., 2.]) && h.holds([5., 8.]));
+        assert!(!h.holds([5., 5.]) && !h.holds([11., 5.]) && !h.holds([5., -1.]));
     }
 }

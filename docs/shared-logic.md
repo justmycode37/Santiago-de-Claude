@@ -9,8 +9,11 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Application state](../engine/rust/crates/rules/src/application.rs) | Navigation stacks, journey ownership, back actions, browser history effects, GPS demand and fix admission | Window state, IDs of views, browser history payloads, device events and effects |
 | [Incoming links](../engine/rust/crates/rules/src/incoming.rs) and [identity](../engine/rust/crates/rules/src/identity.rs) | Parsed actions, canonical station and platform keys, labels and sectors | URL handoff, permission prompts and translated strings |
 | [Planning](../engine/rust/crates/rules/src/plan_flow.rs) | Request construction, retry, restore, pagination, cancellation, response reconciliation and loss of file permissions | User selections, source evidence, opaque cursors, cancellation handles, storage and rendering |
+| [The map's files](../engine/rust/crates/rules/src/map_files.rs) | Which files are kept and on which shelf, what is loaded ahead, what is trimmed, and what goes with the permission for the position | Folders or caches and their protection, the network, the permission, positions and the ways of the followed journey |
 | [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
+| [Following](../engine/rust/crates/rules/src/tracking/follow.rs), [walk rerouting](../engine/rust/crates/rules/src/guidance.rs) and [other vehicles](../engine/rust/crates/rules/src/ride/watch.rs) | Fix history that matters (last place on the way, or off it), when to look around, reroute or plan on, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one | Fixes in order, facts of the trips and journeys, the opaque state, local queries, storage of the trip itself, wording |
 | [Query session](../engine/rust/crates/client/src/session.rs) | Release activation, private file restrictions, search stages, live data freshness, estimates and memory pressure | Timers, cancellation, file IO and resource limits |
+| [Journey timeline](../engine/rust/crates/rules/src/timeline.rs) | Through rides, display steps, where each via is and whose row says it, live calls and restored stops, step times, stays, changes, the walks between refreshed rides, the walks a moved platform leaves to be routed again, whether the answer for a walk asked for earlier still fits, another vehicle of the line, the part of a trip a leg covers, where a plan from on board begins | Protobuf legs, trips and coordinates in; the returned indexes applied to those records, observed times and GPS place, drawing and words |
 | [Journey](../engine/rust/crates/rules/src/journey.rs) and [station changes](../engine/rust/crates/rules/src/ways/transfer.rs) | Plan answers, row warnings, countdowns, next stop, platform replacement, path selection and access evidence | Protobuf rows, selected graph revision, map drawing, translations and screen reader output |
 | [Board](../engine/rust/crates/rules/src/board.rs) and [formation](../engine/rust/crates/rules/src/formation.rs) | Departure order, cancellation memory, refresh timing, six-row pages, expiry, coach placement, doors and transfer ranking | Board and formation transport, train and platform drawing, widgets |
 | [Search](../engine/rust/crates/rules/src/search_intent.rs) and [Now](../engine/rust/crates/rules/src/now.rs) | Aliases, intent, ordered queries, categories, result ranking, pins and return-trip suggestions | Search field, Swiss clock, platform index and per-user data |
@@ -23,10 +26,63 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [3D station viewer](../engine/rust/crates/rules/src/architecture/viewer/mod.rs) | The whole scene at overview and eye level, trains, lift car, the drawn way, labels, which of them are shown and where, camera framing, cutaways and walk playback | Colours, materials, translated label text and its size, gestures, animation clock and upload to the renderer |
 | [Reminders](../engine/rust/crates/rules/src/reminders.rs), [motion](../engine/rust/crates/rules/src/motion.rs) and [tracking](../engine/rust/crates/rules/src/tracking.rs) | When to alert, snooze, move or cancel, GPS filtering, jumps, arrival, off-route recovery and revised walking time | Sensors, live snapshots, background grants, alarms, notification delivery |
 | [Vehicles](../engine/rust/crates/rules/src/vehicle_map.rs) and [camera](../engine/rust/crates/sight/src/) | Position sampling, interpolation, nearest vehicles, per-camera sign history, side-of-road evidence and boarding decisions | Capture, OCR, native rendering, surveyed runs, display cadence |
+| [The vehicle someone sits in](own-vehicle.md) | Which vehicle it is, its place and their seat in it, its times, when they are off it, the ride of the journey it belongs to and "Get off now" | Fixes, steps, both clocks, vehicles and trips from the local engine, surveyed tracks, drawing and notices |
 | [Indoor navigation](../engine/rust/crates/rules/src/indoor.rs) and [signs](../engine/rust/crates/rules/src/sign_match.rs) | Position and floor probabilities, motion, pressure and GPS evidence, station sign interpretation and confidence | Station geometry, coordinates, sensor readings, OCR, confirmation and display |
 | [Outdoor trips](../engine/rust/crates/rules/src/trails.rs) and [Explore](../engine/rust/crates/rules/src/explore.rs) | Profiles, network construction, lift availability, travel times, grade limits, graph search, opening hours, holiday uncertainty, daylight and visit ranking | Area data, local GPX reading, location and map overlays |
 
 The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](../engine/rust/crates/rules/src/transport.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) supply names, local-only method lists, deadlines and defaults. Run `node tools/shared.mts` to regenerate the clients. `npm run check` fails on stale output.
+
+### Following on another platform
+
+A host keeps two opaque states per journey followed, the follower's and the ride watch's, and drops both with the journey.
+
+1. Send each fix, or none, to `tracking.follow`. Draw its view and carry out its effects. `walk.budget` asks for a walk. Return the reply as `answer` with its ID, whatever came of it. An `anchor` means the walk is to be drawn.
+2. Send the same fixes to `ride.watch` as `observe`, with the rides planned and the trips last found. Send each trip whole, as the engine answered it (`trip`: its line, whether it is cancelled, its path, where its calls lie on it and the calls). Which stretch they may be on, what it does not serve and what cannot be placed is decided here. `look` asks for the vehicles in a box, which `ride.pick` narrows down to the trips to read. `plan` asks for the way on from a trip. `replace` puts that trip in place of a planned ride.
+3. Return `looked` and `planned` with the ID given. Show an offer only while `offer` names it.
+4. When it is accepted send `take`. `switch` installs the journey offered. Otherwise ask what must be asked, send `refresh`, plan again and return that as `planned`. Then `switch` installs it and `rejected` says that it no longer helps.
+5. Tell the ride watch what happens to it:
+
+   | Event | When |
+   | --- | --- |
+   | `dismiss` | The offer is declined. That vehicle is left alone for the rest of the trip. |
+   | `replan` | The trip goes on by another journey to the same place. What was declined stays so. |
+   | `cancel` | Another way is being planned, so a plan under way must not come on top of it. |
+   | `routing` | The settings plans are made with changed. Offers and failures from before no longer count. |
+   | `clock` | The app's clock was put right. Fixes and offers judged by the old one no longer count. |
+   | `suspend` | Lookups stop without an answer, as the app goes out of sight or its service ends. An offer already accepted goes on. |
+
+6. On `routing` and `clock`, also drop the walk being asked for and the `reroute` state. On `clock`, start the follower's state anew with `restore` and move the moments the host keeps by the same amount.
+7. Keep what the reply knows of the rides (`permanent`, `riding`, `early`, `gone`, `passed`) with the journey, on disk where the app may be ended. Return it as `restore` whenever there is no state: after a restart and after `clock`.
+8. Where the app can notify in the background, ask `live.news` with the `state` it returned last time, `unseen` while nobody sees the journey, and for each ride whether they are in it (`aboard`) or past it (`behind`). Show `alerts` anew when `alerted` or `withdrawn` is set, with a sound only for `alerted`, take the notice away when none is left, and drop each at its `until`.
+
+`observe` is `active` only while the follower's view says `watch`. That needs `startsElsewhere`: whether the start was picked instead of being where the traveller is.
+
+Another way to the destination begins where the follower's `onward.start` says: `vehicle` is on from the one in `aboard`, `position` where they are, `stop` at the one in `last`, `restart` where `restart` says. `null` means that nothing is known yet: wait for a position. That needs each ride's `sequences` (its calls by their numbers in the trip) and the traveller's `pace` (m/s).
+
+All of these queries, and what is asked again after a failure, stay on the device.
+
+### The vehicles of a map
+
+Which vehicles are on a map, where each of them is and how it lies there is one [fleet](../engine/rust/crates/rules/src/vehicle_map/fleet.rs) for each map. `{"fleet": [0, "open"]}` gives its number, and every later question has that in front. What it answers with are rows for the `vehicles` channel of [the map's engine](map-engine.md#vehicles), which draws them, gives their badges room and says which one a finger means.
+
+| Ask | |
+| --- | --- |
+| `answer` | The vehicles of an answer of the local engine, by their ids and places, with what was asked for (`scope`) and both clocks. It says which are shown (`show`, 300 at most), who stays though the answer left them out (`keep`) and which it has never heard of (`new`). `null`: a later answer was here before |
+| `put` | How those go: stops, times, the ways laid with `register`, sizes (`formation`) and looks. Only once for each answer |
+| `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
+| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
+| `seat` | Where a camera or a dot is that goes along with one |
+| `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
+
+Two that meet may be at different heights. A host that knows says `check`; then the answer has `checks` in place of rows, and the host asks once more with `levels`. `once` places a vehicle that is on no map, `cover` says which box to ask the local engine for, and when that is due again.
+
+For a new platform this leaves:
+
+- **Asking the local engine**, at the times `vehicle-feed` gives, and handing on the answers.
+- **Laying a way on tracks and roads**, where it has a survey of them. Without one the engine's own ways do (`raw`).
+- **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
+- **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
+- **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)).
 
 ### Station files and transfers
 
@@ -44,7 +100,7 @@ A new platform needs a file reader, the generated `StationWire` client and drawi
 
 Each window supplies its own state to the [application reducer](../engine/rust/crates/rules/src/application.rs). It returns the new state and ordered actions to execute. Rust decides whether to close a screen or restore a viewport. The host maps an ID to a real screen or camera and performs the action. Only the host knows which native views still exist. The same user can have several windows.
 
-The [application generator](../tools/application-bindings.mts) reads Rust schemas for navigation, location and history. The [workflow generator](../tools/workflow-bindings.mts) produces typed Swift, Kotlin and TypeScript clients for planning, joining a trip, live journeys, station identity and vehicle feeds. Rust chooses the exact journey version when older and incoming rows have the same ID. The clients apply those indexes to their original payloads.
+The [application generator](../tools/application-bindings.mts) reads Rust schemas for navigation, location and history. The [workflow generator](../tools/workflow-bindings.mts) produces typed Swift, Kotlin and TypeScript clients for planning, joining a trip, journey timelines, live journeys, station identity and vehicle feeds. A new client builds a journey from `assemble` and `layout`, writes a refreshed trip in with `update`, and asks `itinerary` as its clock or position moves. That one answer has the time of each leg, the time left at each change, and where each via is. A host that keeps rows of its own asks `retime`, `connection` and `locate` for the same rules one by one. When a platform moves, `moved` returns the ride ends to draw anew and the walks to route again, and says whether the old directions must go. `late` weighs the answer when it comes: keep it, keep it and ask again, or drop it. For a plan from on board, `aboard` returns the part of the trip its first ride covers and when the journey sets out. Rust chooses the exact journey version when older and incoming rows have the same ID. The clients apply those indexes to their original payloads.
 
 The engine uses protobuf. A clean `npm ci` generates the web protobuf client and the Apple build generates its own Swift client. Mesh batches use a packed binary interface. Many other rules still use handwritten JSON adapters. Hosts decode the transport and act on Rust decisions. External records, unavailable libraries, cancelled requests and storage failures need explicit handling.
 

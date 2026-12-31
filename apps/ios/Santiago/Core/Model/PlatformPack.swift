@@ -308,13 +308,17 @@ actor PlatformStore {
     func pack() async -> PlatformPack? {
         if let task { return await task.value }
         let t = Task.detached(priority: .userInitiated) { () -> PlatformPack? in
-            guard let url = Bundle.main.url(forResource: "platforms", withExtension: "bin")
-                ?? Bundle.main.url(forResource: "platforms", withExtension: "bin", subdirectory: "Data/Stops"),
-                let zipped = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
-            return Self.unpack(zipped)
+            Self.file().flatMap(Self.unpack)
         }
         task = t
         return await t.value
+    }
+
+    /// The file as it is, for the map's engine.
+    nonisolated static func file() -> Data? {
+        (Bundle.main.url(forResource: "platforms", withExtension: "bin")
+            ?? Bundle.main.url(forResource: "platforms", withExtension: "bin", subdirectory: "Data/Stops"))
+            .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }
     }
 
     /// The gzipped file → the pack.

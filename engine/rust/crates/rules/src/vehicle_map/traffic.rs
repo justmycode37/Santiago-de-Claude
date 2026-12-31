@@ -1,42 +1,33 @@
-//! One independent snapshot per map. Only intersections need platform height
-//! samples, so the renderer can answer those in a second, sparse pass.
+//! How the vehicles of one map keep out of each other's way. Only intersections need
+//! the host's heights and tunnels, so it answers for those in a second, sparse pass.
 use super::body::{look, Body, Plan, Ride};
 use super::contact::{separation, Contact, Meeting, Path, Track};
 use crate::geo::{dist_m, xy, Place};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-#[derive(Deserialize)]
 pub struct Arrangement {
-    clock: f64,
-    items: Vec<Item>,
-    state: Option<String>,
-    clearance: Option<f64>,
-    levels: Option<Vec<[Level; 2]>>,
-    #[serde(default)]
-    check: bool,
-    #[serde(default)]
-    snap: bool,
-    #[serde(default)]
-    draw: bool,
+    pub clock: f64,
+    pub items: Vec<Item>,
+    pub levels: Option<Vec<[Level; 2]>>,
+    /// The host can tell which of two that cross is over the other.
+    pub check: bool,
+    /// Nothing glides: each is where it would come to rest.
+    pub snap: bool,
 }
-#[derive(Deserialize)]
-struct Item {
-    id: String,
-    plan: Plan,
-    at: Place,
-    speed: f64,
-    width: f64,
-    dep: f64,
-    onward: Option<f64>,
-    change: Option<f64>,
-    #[serde(default)]
-    own: bool,
-    #[serde(default)]
-    near: bool,
+pub struct Item {
+    pub id: String,
+    pub plan: Plan,
+    pub at: Place,
+    pub speed: f64,
+    pub width: f64,
+    pub dep: f64,
+    pub onward: Option<f64>,
+    pub change: Option<f64>,
+    pub own: bool,
+    pub draw: bool,
     // A bridge deck can move a lane sideways.
-    deck: Option<Vec<Place>>,
+    pub deck: Option<Vec<Place>>,
 }
 impl Item {
     fn kind(&self) -> i32 {
@@ -58,14 +49,14 @@ impl Item {
         }
     }
 }
-#[derive(Deserialize)]
-struct Level {
+#[derive(Clone, Deserialize)]
+pub struct Level {
     sea: Option<f64>,
     under: bool,
 }
 #[derive(Serialize)]
-struct Probe {
-    i: usize,
+pub struct Probe {
+    id: String,
     ride: Option<Ride>,
     at: Place,
     toward: Place,
@@ -135,9 +126,9 @@ struct Course {
     rear: f64,
 }
 impl Course {
-    fn probe(&self, i: usize, s: f64, zero: Place) -> Probe {
+    fn probe(&self, id: &str, s: f64, zero: Place) -> Probe {
         Probe {
-            i,
+            id: id.to_owned(),
             ride: self.ride,
             at: self.track.place(s, zero),
             toward: self.track.place(s + 10., zero),
@@ -146,47 +137,41 @@ impl Course {
         }
     }
 }
-#[derive(Serialize, Deserialize, Default)]
-struct State {
+#[derive(Default)]
+pub struct State {
     clock: Option<f64>,
     met: Option<f64>,
-    held: BTreeMap<String, Held>,
+    pub held: BTreeMap<String, Held>,
     order: BTreeMap<String, String>,
 }
-#[derive(Serialize, Deserialize, Default, Clone)]
-struct Held {
-    back: f64,
-    speed: f64,
-    inset: f64,
-    aside: f64,
+#[derive(Default, Clone)]
+pub struct Held {
+    pub back: f64,
+    pub speed: f64,
+    pub inset: f64,
+    pub aside: f64,
     want: f64,
     passing: Option<f64>,
     wait: Option<Wait>,
-    cut: Option<Cut>,
+    pub cut: Option<Cut>,
 }
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Clone)]
 struct Wait {
     room: f64,
     speed: f64,
     front: String,
 }
-#[derive(Serialize, Deserialize, Clone)]
-struct Cut {
-    rear: f64,
-    front: f64,
+/// Metres of a long train that would lie in another one, left out at either end.
+#[derive(Clone)]
+pub struct Cut {
+    pub rear: f64,
+    pub front: f64,
     at: f64,
-    by: String,
 }
-#[derive(Serialize)]
-struct Position {
-    back: f64,
-    speed: f64,
-    inset: f64,
-    aside: f64,
-    change: Option<f64>,
-    moving: bool,
-    cut: Option<Cut>,
-    body: Option<Body>,
+pub struct Position {
+    pub change: Option<f64>,
+    pub moving: bool,
+    pub body: Option<Body>,
 }
 struct Fleet<'a> {
     items: &'a [Item],
@@ -212,7 +197,7 @@ impl Fleet<'_> {
             self.held[i].wait = Some(Wait { room, speed, front: self.items[j].id.clone() })
         }
     }
-    fn shorten(&mut self, candidates: &[(usize, Option<Contact>)], by: &str) {
+    fn shorten(&mut self, candidates: &[(usize, Option<Contact>)]) {
         if candidates.iter().any(|(i, _)| self.items[*i].plan.raw) {
             return;
         }
@@ -232,14 +217,13 @@ impl Fleet<'_> {
             }
         }
         if let Some((i, front, rear)) = best {
-            let c = self.held[i].cut.get_or_insert(Cut { front: 0., rear: 0., at: self.clock, by: String::new() });
+            let c = self.held[i].cut.get_or_insert(Cut { front: 0., rear: 0., at: self.clock });
             if front <= rear {
                 c.front = c.front.max(front)
             } else {
                 c.rear = c.rear.max(rear)
             }
             c.at = self.clock;
-            c.by = by.to_owned();
         }
     }
     fn pass(&mut self, i: usize, j: usize) {
@@ -329,7 +313,7 @@ impl Fleet<'_> {
                     }
                 }
             } else if !m.ahead {
-                self.shorten(&[(i, m.a), (j, m.b)], &format!("{} {}", a.id, b.id))
+                self.shorten(&[(i, m.a), (j, m.b)])
             }
             return;
         }
@@ -358,15 +342,15 @@ impl Fleet<'_> {
             }
             _ => return,
         };
-        if let Some(n) = own.filter(|&n| n != front) {
-            self.shorten(&[(front, if front == i { m.a } else { m.b })], &self.items[n].id)
+        if own.is_some_and(|n| n != front) {
+            self.shorten(&[(front, if front == i { m.a } else { m.b })])
         }
         let front = own.unwrap_or(front);
         self.order.insert(key, self.items[front].id.clone());
         let (rear, gap, contact) = if front == j { (i, x, m.a) } else { (j, y, m.b) };
         if let Some(gap) = gap {
             self.wait(rear, front, gap, c.turn);
-            self.shorten(&[(rear, contact)], &self.items[front].id)
+            self.shorten(&[(rear, contact)])
         }
     }
 
@@ -446,7 +430,7 @@ impl Fleet<'_> {
                             let c = m.b.unwrap();
                             (c.there, c.from)
                         };
-                        checks.push([a.probe(i, s, zero), b.probe(j, t, zero)]);
+                        checks.push([a.probe(&self.items[i].id, s, zero), b.probe(&self.items[j].id, t, zero)]);
                         continue;
                     }
                 }
@@ -481,20 +465,19 @@ impl Fleet<'_> {
     }
 }
 impl Arrangement {
-    pub fn answer(self) -> Value {
-        let was: State = if self.snap {
-            State::default()
-        } else {
-            self.state.as_ref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
-        };
+    /// How each lies, and what the next picture goes on from; or the crossings whose levels the host is to tell first.
+    pub fn solve(self, was: &State) -> Result<(Vec<Position>, State), Vec<[Probe; 2]>> {
+        let none = State::default();
+        let was = if self.snap { &none } else { was };
         let dt = (self.clock - was.clock.unwrap_or(self.clock)).clamp(0., 1.);
         let meet = was.met.is_none_or(|t| self.clock < t || self.clock - t >= 0.1)
             || self.items.iter().any(|p| !was.held.contains_key(&p.id));
         let mut fleet = Fleet {
             items: &self.items,
-            clearance: self.clearance.unwrap_or(3.),
+            // (a surveyed track tells better than a raw one where the other's end is)
+            clearance: if self.items.iter().all(|p| p.plan.raw) { 2. } else { 3. },
             clock: self.clock,
-            was: &was,
+            was,
             order: BTreeMap::new(),
             pairs: vec![],
             held: self
@@ -506,7 +489,7 @@ impl Arrangement {
         if meet {
             let probes = fleet.meet(&self);
             if !probes.is_empty() {
-                return json!({"checks":probes});
+                return Err(probes);
             }
         }
         let mut next = State {
@@ -562,23 +545,14 @@ impl Arrangement {
                 h.passing = None
             }
             let back = if h.back > 0.01 { h.back } else { 0. };
-            let body = if self.draw && !p.near {
+            let body = if p.draw {
                 p.plan.body(back, 0., h.aside, h.cut.as_ref().map(|c| [c.rear, c.front]), true)
             } else {
                 None
             };
-            rows.push(Position {
-                back: h.back,
-                speed: h.speed,
-                inset,
-                aside: h.aside,
-                change,
-                moving,
-                cut: h.cut.clone(),
-                body,
-            });
+            rows.push(Position { change, moving, body });
             next.held.insert(p.id.clone(), h);
         }
-        json!({"state":serde_json::to_string(&next).ok(),"rows":rows})
+        Ok((rows, next))
     }
 }

@@ -702,9 +702,11 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
   let manual = false;
   const destinations: LngLat[] = [];
   const fetched: string[] = [];
+  const taps = {} as { place(hit: { id: string }): void };
   await withMocks(
     [
       ['map.ts', { map: {} }],
+      ['transit.ts', { transitTaps: taps }],
       ['search-map.ts', { publicMap: () => manual }],
       ['trip-ends.ts', { showDestinationJourney: (p: { lngLat: LngLat }) => destinations.push(p.lngLat) }],
       ['platforms.ts', { platformPopup: popupFake }],
@@ -729,7 +731,7 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
           manual = false;
           eq(await request(), ['t']);
           eq(fetched, ['map-places/index.json', 'map-places/t.c.json']);
-          hours.forEach((_, i) => mod.openPlace(i));
+          hours.forEach((_, i) => taps.place({ id: String(i) }));
           shown[0].querySelector('.pl-go')!.click();
           assert(publicRoute(publicPoint([8, 47]), destinations[0]), 'the directory POI is public');
           assert(!publicRoute([8, 47], destinations[0]), 'the same destination cannot make a GPS origin public');

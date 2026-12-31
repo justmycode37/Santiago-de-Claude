@@ -12,7 +12,7 @@ Trains, trams, buses, boats and cabins on the map look like the real ones: their
 | `Map/Model/VehicleMake.swift` | `VehicleMakes`: the make of a trip. `VehicleMake.looks`: which model each part is |
 | `World/Traffic/TrafficModels.swift` | Brings models to the graphics chip when one is first seen, and gives them back |
 | `World/Traffic/ModelShader.swift` | How they are lit |
-| `Map/VehicleTops.swift`, `VehicleArt.swift` | Their pictures from above, for the flat map |
+| [`fleet.rs`](../../../engine/rust/crates/map/src/vehicles/fleet.rs) | Their pictures from above, for the flat map |
 
 ## Which vehicle a trip gets
 
@@ -41,8 +41,7 @@ An operator that is not in the table gets a neutral, light grey vehicle of its k
 - **A funicular's car** has its front uphill, whichever way it goes (`VehicleMake.facesUp`): the Polybahn's open platform is always at the upper end. In the world its heights say which way that is, on the flat map the survey does (`FunicularTracks.climbs`).
 - **On a slope** nothing is drawn out: the map says where a part begins and ends as seen from above, and `Traffic.closeUp` gives each part and each gap its real length along the slope, from the middle one on. A gap is as steep as the cars it joins; where the heights have a step the next car still stands on its own. What hangs on a rope is level, over the higher one of its ends (`VehicleMake.hangs`).
   The drums of the Stoosbahn turn on their frame: a corner may belong to one of at most four axles about which it stays level (`turns`), worked out in the shader from how steep the car lies.
-- **The flat map** shows the cars from straight above (`top` in the file, a PNG of about 1 kB). Tilted without the world (it is loading, or was given up in the background) the same layers get the sides and ends out of the painted pages as well (`VehicleTops.Walls`): the roof of a model never stands on plain walls. They are read two files at a time, unpacked in the background, and those that are not in the picture go when all are more than 12 MB, with a memory warning and in the background (`VehicleTops`); what is drawn already stays (`VehicleArt`). They are drawn a few in each
-  frame, and the whole vehicle goes over to them at once. While they are read only the badge of a new one is there, for 0.6 s at most, then a plain one; one that is seen already stays what it is. On a map that is just being tilted it lies flat until its walls are read, too. Those of the vehicle that is followed or open are kept while 3D draws it.
+- **The flat map** is drawn by [the map's engine](../../../docs/map-engine.md#vehicles). It shows the cars from straight above (`top` in the file, a PNG of about 1 kB), and asks for the files itself (`MapEngineView`). Until all of a train's are there it is a plain shape in its line's colour. Tilted without the world (it is loading, or was given up in the background) the same roofs stand on plain walls.
 
 ## The file
 

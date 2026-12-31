@@ -5,9 +5,11 @@ import app.omniroute.santiago.bridges.DeckProfile
 import app.omniroute.santiago.bridges.RealBridge
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.TransportLine
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleGlyph
+import app.omniroute.santiago.map.VehicleKey
 import app.omniroute.santiago.map.contains
 import app.omniroute.santiago.map.vehicleWindow
 import kante.v1.Line
@@ -159,6 +161,30 @@ class TerrainFleetTest {
         assertEquals(3.1, (maxZ - minZ) / stretch, 0.05)
         // After arrival it stands still: no more frame-rate redraws.
         assertFalse(mesh.build(entries(vehicle(Mode.MODE_BUS)), frame, cam, matrix(cam), flat, 200.0, 1000L))
+    }
+
+    @Test
+    fun theVehicleTheySitInStandsWhereItsPhoneIsAndTheOthersByTheirTimes() {
+        val cam = camera()
+        val mesh = TerrainFleetGeometry()
+        val list = entries(vehicle(Mode.MODE_BUS, tripId = "a"), vehicle(Mode.MODE_BUS, lon = 8.541, tripId = "b"))
+        fun anchors() =
+            (0 until mesh.vehicles).associate { mesh.drawnEntry(it)!!.motion.vehicle.tripId to mesh.drawnAnchorY(it) }
+        mesh.build(list, frame, cam, matrix(cam), flat, 130.0, 1000L)
+        val before = anchors()
+        // (the same bus, 0.0005 degrees further north)
+        val body =
+            list
+                .first { it.motion.vehicle.tripId == "a" }
+                .joints
+                .mapIndexed { i, x -> if (i % 2 == 0) x + 0.0005 else x }
+        fun own(id: String) = OwnInTerrain.Frame(VehicleKey(id, ""), body.toDoubleArray(), moving = false, dot = null)
+        mesh.build(list, frame, cam, matrix(cam), flat, 130.0, 1000L, own = own("a"))
+        val mine = anchors()
+        assertEquals(frame.y(47.3705) - frame.y(47.37), mine.getValue("a") - before.getValue("a"), 0.5)
+        assertEquals(before.getValue("b"), mine.getValue("b"), 0.0)
+        mesh.build(list, frame, cam, matrix(cam), flat, 130.0, 1000L, own = own("c"))
+        assertEquals("none of those here: all as without it", before, anchors())
     }
 
     @Test

@@ -7,6 +7,7 @@ import { setAppLoader, visit } from './app/app-bridge.ts';
 import { askedFor } from './extensions/start-time.ts';
 import { bootNow, type BootHandle } from './shell/boot-now.ts';
 import { h, kBtn } from './dom.ts';
+import { placeSettled } from './place-kept.ts';
 
 const root = document.documentElement;
 
@@ -187,16 +188,21 @@ function handleBootFailure(e: unknown) {
 }
 
 function loadMapOnly(): Promise<unknown> {
-  return (mapP ??= load(import.meta.url, () => import('./app/map.ts')).catch(() => {
-    mapP = null;
-  }));
+  if (mapP) return mapP;
+  fetchAhead(import.meta.url, () => import('./app/map.ts'));
+  // (it opens at the last place as soon as it is read)
+  return (mapP = placeSettled()
+    .then(() => load(import.meta.url, () => import('./app/map.ts')))
+    .catch(() => {
+      mapP = null;
+    }));
 }
 
 // Download the UI in parallel with Rust. Evaluate it only after the client can
 // resolve preferences, keeping startup synchronous and a failed load retryable.
 async function loadClient() {
   try {
-    await loadRules();
+    await Promise.all([loadRules(), placeSettled()]);
   } catch (e) {
     const retry = e instanceof TypeError || (e instanceof Error && e.name === 'TimeoutError');
     throw new LoadError('Could not load the local client', retry ? 'offline' : 'stuck');

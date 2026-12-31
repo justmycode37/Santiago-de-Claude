@@ -1,6 +1,6 @@
 // Tilted 3D terrain, lean drapes, warm-up and shader precompilation (docs/map-terrain.md)
 import type * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { engine, map } from './map.ts';
 import { load } from '../lazy.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { is3dWanted, when3dWanted } from './map13-pace.ts';
@@ -27,18 +27,10 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   maxzoom: 13,
   attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a> · swissALTI3D © swisstopo',
 };
-/** The new look has true heights, and shades the land in greys without a colour (its relief from the iPhone's: `RELIEF13`). */
 const look13 = lookIs13();
-export const EXAGGERATION = look13 ? 1 : 1.3;
-const RELIEF13 = {
-  light: { much: 0.3, shadow: '#5B5F61', highlight: '#FFFFFF', accent: '#6E7274' },
-  dark: { much: 0.42, shadow: '#000000', highlight: '#77797B', accent: '#0A0A0A' },
-};
-/** Near by the relief steps back: in the land's model a cutting or an underpass is a pit, which a strong relief makes a black smudge among the houses. */
-const relief13 = (much: number) =>
-  ['interpolate', ['linear'], ['zoom'], 13, much, 15, much * 0.55, 16.5, much * 0.22] as unknown as number;
-let tiltedRelief = 0.38,
-  demWarm = false,
+/** The heights the engine's ground has (engine/rust/crates/map/src/land.rs). */
+export const EXAGGERATION = 1;
+let demWarm = false,
   lastIndex: WeakRef<object> | null = null,
   lastMesh = 0,
   landVersion = 0,
@@ -50,28 +42,18 @@ const safely = (fn: () => void) => {
 };
 export const ramp = (value: number, from: number, to: number, t = clamp((value - from) / (to - from), 0, 1)) =>
   t * t * (3 - 2 * t);
-export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean, satellite: boolean) {
+export function terrainStyle(style: maplibregl.StyleSpecification) {
   const tilted = map.getPitch() > 0;
   demWarm ||= tilted;
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
-  style.layers = style.layers.filter((l) => !/^hillshade_(grey|yellow)$/.test(l.id));
-  const own = look13 ? RELIEF13[dark ? 'dark' : 'light'] : null;
-  tiltedRelief = satellite ? 0 : own ? relief13(own.much) : 0.38;
-  const before = style.layers.findIndex((l) => l.id === 'landuse_outline' || l.type === 'symbol');
-  style.layers.splice(before < 0 ? style.layers.length : before, 0, {
+  // (it keeps the heights loaded for the next tilt, and is not seen: the engine shades the land)
+  style.layers.unshift({
     id: SHADE,
     type: 'hillshade',
     source: DEM,
     layout: { visibility: demWarm ? 'visible' : 'none' },
-    paint: {
-      'hillshade-exaggeration': tilted ? tiltedRelief : 0,
-      'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
-      'hillshade-shadow-color': own?.shadow ?? (dark ? '#000006' : '#554e49'),
-      'hillshade-highlight-color': own?.highlight ?? (dark ? '#55627e' : '#ffffff'),
-      'hillshade-accent-color': own?.accent ?? (dark ? '#0b0f18' : '#625c52'),
-      'hillshade-illumination-anchor': 'map',
-    },
+    paint: { 'hillshade-exaggeration': 0 },
   });
   style.layers = [
     ...style.layers.filter((l) => DRAPED.has(l.type)),
@@ -275,7 +257,6 @@ function syncTerrain() {
   try {
     if (tiles && reload && tiles.getIds().length) tiles.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
-    if (tiltedRelief) map.setPaintProperty(SHADE, 'hillshade-exaggeration', on ? tiltedRelief : 0);
     if (on) xray();
   } catch {
   } finally {
@@ -409,7 +390,9 @@ export function start() {
     ['style.load', () => (demHeld && holdDem(false), fewerTiles(), syncTerrain())],
   ] as const)
     map.on(ev as never, fn as never);
-  if (!is3dWanted()) when3dWanted(() => map.getSource(DEM) && (syncTerrain(), map.triggerRepaint()));
+  const lands = () => engine.update('land', 'true');
+  if (is3dWanted()) lands();
+  else when3dWanted(() => (lands(), map.getSource(DEM) && (syncTerrain(), map.triggerRepaint())));
   leanPainter();
   watchShaders();
   const settle = () =>

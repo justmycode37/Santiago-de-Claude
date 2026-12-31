@@ -1,5 +1,6 @@
 //! Walking guidance. One caller-owned state per follower, in memory on the device only.
 //! Positions are [longitude, latitude]. Fix and clock times are milliseconds on the same clock.
+use crate::geo::{off_segment, Line, Place};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -15,7 +16,10 @@ pub(super) struct Question {
 #[serde(rename_all = "camelCase")]
 pub(super) enum Event {
     Fix(Fix),
-    Reply(Reply),
+    Answer(Box<Answer>),
+    // A missing fix still allows a refusal to settle. A new step or an
+    // independent station route invalidates even a successful reply.
+    Idle { reset: bool },
 }
 
 type Point = [f64; 2];
@@ -38,8 +42,74 @@ pub(super) struct Fix {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Reply {
+#[serde(rename_all = "camelCase")]
+pub(super) struct Answer {
     id: u32,
+    current: Option<i32>,
+    #[serde(default)]
+    superseded: bool,
+    #[serde(default)]
+    arrived: bool,
+    #[serde(default)]
+    missed: bool,
+    #[serde(default)]
+    refused: bool,
+    #[serde(default)]
+    approximate: bool,
+    start: Option<f64>,
+    // An absent line means the query failed. An empty one is a bad answer.
+    line: Option<Vec<Place>>,
+    point: Option<Place>,
+    at: Option<f64>,
+    acc: Option<f64>,
+    done_km: Option<f64>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Anchor {
+    d: f64,
+    on_km: f64,
+    km_in: f64,
+}
+
+impl Answer {
+    fn settle(self, step: i32) -> (Reply, Option<Anchor>) {
+        let mut r = Reply { result: ResultKind::Drop, at: self.at, acc: self.acc, d: None, km: None };
+        if self.superseded || self.arrived || self.missed || self.current.is_some_and(|i| i != step) {
+            return (r, None);
+        }
+        let Some(points) = self.line else {
+            r.result = if self.refused { ResultKind::Refused } else { ResultKind::Down };
+            return (r, None);
+        };
+        if points.len() < 2 || self.approximate || self.start.unwrap_or_default() > 0. {
+            r.result = ResultKind::Refused;
+            return (r, None);
+        }
+        let (Some(p), Some(done), Some(_)) = (self.point, self.done_km, self.current) else { return (r, None) };
+        let line = Line::new(points);
+        let near = line
+            .points
+            .windows(2)
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let q = off_segment(p, w[0], w[1])?;
+                Some((q.d, line.cum[i] + q.t * (line.cum[i + 1] - line.cum[i])))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((d, on_km)) = near else {
+            r.result = ResultKind::Refused;
+            return (r, None);
+        };
+        let km_in = done + on_km;
+        r.d = Some(d);
+        r.km = Some(km_in);
+        r.result = ResultKind::Way;
+        (r, Some(Anchor { d, on_km, km_in }))
+    }
+}
+
+struct Reply {
     result: ResultKind,
     // Only a proposed way needs the latest fix, its distance and position on the redrawn step.
     at: Option<f64>,
@@ -48,9 +118,7 @@ pub(super) struct Reply {
     km: Option<f64>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum ResultKind {
+enum ResultKind {
     Way,
     Refused,
     Down,
@@ -104,6 +172,8 @@ pub(super) struct Decision {
     pub(super) id: u32,
     pub(super) from_km: Option<f64>,
     pub(super) take: bool,
+    pub(super) anchor: Option<Anchor>,
+    pub(super) budget: Option<serde_json::Value>,
 }
 
 fn metres([x, y]: Point, [lon, lat]: Point) -> f64 {
@@ -127,13 +197,20 @@ impl Question {
                 }
                 s.fix(f, self.now, &mut out);
             }
-            Event::Reply(r) if r.id == s.sequence && s.flight.is_some() => {
-                let flight = s.flight.take().unwrap();
-                if self.step == s.step && self.version == s.version {
-                    out.take = s.reply(r, flight.from, self.now);
+            Event::Idle { reset } => {
+                if reset || self.version != s.version {
+                    s = State { sequence: s.sequence, ..State::default() };
                 }
             }
-            Event::Reply(_) => {}
+            Event::Answer(a) => {
+                if a.id == s.sequence && s.flight.is_some() {
+                    let (reply, anchor) = a.settle(self.step);
+                    out.take = s.settle(reply, self.step, self.version, self.now);
+                    if out.take {
+                        out.anchor = anchor
+                    }
+                }
+            }
         }
         out.id = s.sequence;
         out.asking = s.flight.is_some();
@@ -143,6 +220,10 @@ impl Question {
 }
 
 impl State {
+    fn settle(&mut self, r: Reply, step: i32, version: i64, now: f64) -> bool {
+        let Some(flight) = self.flight.take() else { return false };
+        step == self.step && version == self.version && self.reply(r, flight.from, now)
+    }
     fn accurate(&self, acc: f64) -> bool {
         acc > 0. && acc <= if self.under { 15. } else { 60. }
     }
@@ -281,7 +362,13 @@ mod tests {
     }
 
     fn reply(at: i32, result: &str) -> Value {
-        json!({"reply":{"id":1,"at":at,"acc":10,"result":result,"d":32,"km":0.3}})
+        let mut a = json!({"id":1,"current":0,"at":at,"acc":10,"refused":result=="refused"});
+        if result == "way" {
+            a["line"] = json!([[47., 7.], [47.001, 7.]]);
+            a["point"] = json!([47., 7.]);
+            a["doneKm"] = json!(0.3);
+        }
+        json!({"answer":a})
     }
 
     impl Walk {
@@ -303,6 +390,34 @@ mod tests {
             assert_eq!(w.away(2000)["fromKm"], 0.2);
             w
         }
+    }
+
+    #[test]
+    fn losing_position_still_records_a_refusal_but_station_routing_invalidates_the_ticket() {
+        let mut w = Walk::asking();
+        assert_eq!(w.send(3000, json!({"idle":{"reset":false}}))["asking"], true);
+        w.send(4000, json!({"answer":{"id":1,"refused":true}}));
+        w.away(5000);
+        assert_eq!(w.away(7000)["asking"], false);
+        let mut w = Walk::asking();
+        assert_eq!(w.send(3000, json!({"idle":{"reset":true}}))["asking"], false);
+        w.away(4000);
+        assert_eq!(w.away(6000)["id"], 2);
+        let stale = w.send(6100, reply(6100, "way"));
+        assert_eq!(stale["asking"], true);
+        assert_eq!(stale["take"], false);
+    }
+
+    #[test]
+    fn projects_latest_position_onto_the_returned_line_after_the_walked_prefix() {
+        let mut w = Walk::asking();
+        let mut r = reply(3000, "way");
+        r["answer"]["point"] = json!([47.0005, 7.0001]);
+        let out = w.send(3000, r);
+        assert_eq!(out["take"], true);
+        let anchor = &out["anchor"];
+        assert!((anchor["kmIn"].as_f64().unwrap() - 0.3556).abs() < 0.0001);
+        assert!((anchor["d"].as_f64().unwrap() - 7.6).abs() < 0.1);
     }
 
     #[test]
@@ -333,7 +448,7 @@ mod tests {
                 f["fix"]["acc"] = json!(acc);
                 assert_eq!(w.send(now, f)["asking"], true);
                 let mut r = reply(at, result);
-                r["reply"]["acc"] = json!(acc);
+                r["answer"]["acc"] = json!(acc);
                 assert_eq!(w.send(now, r)["asking"], false);
                 for t in [1000, 3000, wait - 3000, wait - 1, wait] {
                     assert_eq!(w.away(now + t)["asking"], t == wait, "{result} acc={acc} t={t}");
@@ -352,7 +467,7 @@ mod tests {
         assert_eq!(w.send(6100, reply(6100, "down"))["asking"], true);
         w.version += 1;
         let mut r = reply(6500, "refused");
-        r["reply"]["id"] = json!(2);
+        r["answer"]["id"] = json!(2);
         assert_eq!(w.send(6500, r)["asking"], false);
         w.away(7000);
         assert_eq!(w.away(9000)["id"], 3);
@@ -382,7 +497,7 @@ mod tests {
         assert_eq!(late["asking"], true);
         assert_eq!(w.send(6000, fix(6000, 5))["asking"], false);
         let mut r = reply(6000, "way");
-        r["reply"]["id"] = json!(2);
+        r["answer"]["id"] = json!(2);
         assert_eq!(w.send(6000, r)["take"], false);
     }
 
@@ -402,7 +517,7 @@ mod tests {
             assert_eq!(w.send(t, f)["asking"], t == 11000);
         }
         let mut r = reply(12000, "way");
-        r["reply"]["acc"] = json!(16);
+        r["answer"]["acc"] = json!(16);
         assert_eq!(w.send(12000, r)["take"], false);
 
         for (distance, moves, asks) in [(67, true, false), (68, false, false), (68, true, true)] {
@@ -463,7 +578,7 @@ mod tests {
     fn a_way_away_from_the_latest_fix_is_dropped_without_backoff() {
         let mut w = Walk::asking();
         let mut r = reply(3000, "way");
-        r["reply"]["d"] = json!(33);
+        r["answer"]["point"] = json!([47., 7.001]);
         assert_eq!(w.send(3000, r)["take"], false);
         w.away(4000);
         let mut f = fix(6000, 80);

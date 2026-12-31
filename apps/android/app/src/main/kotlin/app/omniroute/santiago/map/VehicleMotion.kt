@@ -1,5 +1,6 @@
 package app.omniroute.santiago.map
 
+import android.graphics.Color
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.lineColors
@@ -10,9 +11,9 @@ import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kante.v1.HopWay
+import kante.v1.LiveState
 import kante.v1.Mode
 import kante.v1.Motion
 import kante.v1.Onward
@@ -23,24 +24,18 @@ import kotlin.math.max
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun Motion.profile() =
+internal fun Motion.wire(): JSONObject? =
     if (lenM > 0f && lenM.isFinite() && accel.isFinite() && brake.isFinite() && cruise.isFinite())
-        JSONArray().put(accel.toDouble()).put(brake.toDouble()).put(cruise.toDouble()).put(lenM.toDouble())
-    else JSONObject.NULL
-
-private fun sampleSchedule(time: JSONArray) =
-    Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("sample", time)) as? JSONArray
-
-internal fun wayShare(m: Motion, duration: Double, fraction: Double): Double {
-    val f = if (fraction.isFinite()) fraction.coerceIn(0.0, 1.0) else 0.0
-    val time =
-        JSONArray().put(0).put(0).put(duration).put(JSONArray().put(0).put(f)).put(m.profile()).put(JSONObject.NULL)
-    return sampleSchedule(time)?.getDouble(1) ?: f
-}
+        JSONObject()
+            .put("accel", accel.toDouble())
+            .put("brake", brake.toDouble())
+            .put("cruise", cruise.toDouble())
+            .put("lenM", lenM.toDouble())
+    else null
 
 internal const val METRES_PER_DEG = 111195.0
 
-private fun Coord.mapPoint() = JSONArray().put(lat).put(lon)
+internal fun Coord.mapPoint() = JSONArray().put(lat).put(lon)
 
 /** A measured local way. Rust keeps a bounded, process-local cache of geometry. */
 internal class Track(val points: List<Coord>, val way: HopWay) {
@@ -61,9 +56,6 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
     }
 
     private val measured = register()
-    val length
-        get() = checkNotNull(measured)
-
     val valid
         get() = measured != null
 
@@ -79,106 +71,16 @@ internal class Track(val points: List<Coord>, val way: HopWay) {
     val endsAtStop
         get() = spanEnd >= 1
 
-    val endPoint
-        get() = points.last()
+    /** The handle is one the shared cache has let go of. */
+    val isGone
+        get() = id < oldest
 
     fun reference(): JSONObject {
-        if (id < oldest) register()
-        return JSONObject().put("id", id).put("start", spanStart).put("end", spanEnd)
-    }
-}
-
-internal class FleetHop(
-    val owner: VehicleMotion,
-    val hasHop: Boolean,
-    val standing: Boolean,
-    val from: Coord,
-    val to: Coord,
-    val nextSeq: Int,
-    val dep: Double,
-    val arr: Double,
-    val hasFrac: Boolean,
-    val frac: Double,
-    val t: Double?,
-    val track: Track?,
-    val motionModel: Motion,
-    val behind: Track?,
-    val ahead: Track?,
-    val fromMark: Coord?,
-    val toMark: Coord?,
-    val point: Coord,
-    val hasPoint: Boolean,
-    val goesOn: Boolean,
-    val onwardPhase: Boolean,
-) {
-    val wayPath: String
-        get() = track?.way?.path.orEmpty()
-
-    val wayLenM: Double = run {
-        val mLen = motionModel.lenM.toDouble()
-        when {
-            mLen > 0.0 && mLen.isFinite() -> mLen
-            track != null -> track.length / max(1e-6, track.spanEnd - track.spanStart)
-            hasHop && from != to -> max(1.0, metres(from, to))
-            else -> 0.0
-        }
-    }
-
-    private var cachedKeptSource: Track? = null
-    private var cachedKeptHop: FleetHop? = null
-
-    // Compact sequence forms of Hop and Schedule in vehicle_map.rs.
-    // Track references are resolved by the local geometry cache.
-    val descriptor: JSONArray by
-        lazy(LazyThreadSafetyMode.NONE) {
-            JSONArray()
-                .put(JSONArray().put(from.lat).put(from.lon))
-                .put(JSONArray().put(to.lat).put(to.lon))
-                .put(nextSeq)
-                .put(wayLenM)
-                .put(arr - dep)
-        }
-    private val anchor =
-        if (hasFrac && t != null && t.isFinite() && frac.isFinite()) JSONArray().put(t).put(frac) else JSONObject.NULL
-    private val profile = motionModel.profile()
-
-    fun schedule(now: Double): JSONArray =
-        JSONArray().put(now).put(dep).put(arr).put(anchor).put(profile).put(JSONObject.NULL)
-
-    /**
-     * Keep an earlier answer's way geometry while adopting this answer's times, motion and onward hop
-     * (apps/web/src/live.ts keepWay).
-     */
-    fun withKeptTrack(kept: Track): FleetHop {
-        if (kept === track) return this
-        if (cachedKeptSource === kept) return requireNotNull(cachedKeptHop)
-        return FleetHop(
-                owner = owner,
-                hasHop = hasHop,
-                standing = standing,
-                from = from,
-                to = to,
-                nextSeq = nextSeq,
-                dep = dep,
-                arr = arr,
-                hasFrac = hasFrac,
-                frac = frac,
-                t = t,
-                track = kept,
-                motionModel = motionModel,
-                behind = behind,
-                ahead = ahead,
-                fromMark = fromMark,
-                toMark = toMark,
-                point = point,
-                hasPoint = hasPoint,
-                goesOn = goesOn,
-                onwardPhase = onwardPhase,
-            )
-            .also {
-                cachedKeptSource = kept
-                cachedKeptHop = it
-            }
+        if (isGone) register()
+        // (the same path is the same way, whichever answer it came with)
+        val key =
+            if (way.path.isEmpty()) null else (way.path.hashCode().toLong() and 0xffffffffL) * 65_536 + way.path.length
+        return JSONObject().put("id", id).put("start", spanStart).put("end", spanEnd).put("key", key)
     }
 }
 
@@ -206,16 +108,6 @@ private fun track(
     return null
 }
 
-internal fun JSONObject.writeBody(out: DoubleArray, start: Int) {
-    fun write(pair: JSONArray, i: Int) {
-        out[i] = pair.getDouble(0)
-        out[i + 1] = pair.getDouble(1)
-    }
-    write(getJSONArray("middle"), start)
-    val joints = getJSONArray("joints")
-    for (i in 0 until joints.length()) write(joints.getJSONArray(i), start + 2 + i * 2)
-}
-
 /** For a trip outside the live viewport the path is precision 7 and indexed by calls, not stop IDs. */
 private class TripTracks(trip: Trip, vehicle: Vehicle) {
     private val path = decodePath(trip.path)
@@ -237,30 +129,54 @@ private class TripTracks(trip: Trip, vehicle: Vehicle) {
     val onward = if (vehicle.hasOnward()) segment(to, calls.indexOfFirst { it.seq == vehicle.onward.nextSeq }) else null
 }
 
-/** Precompute the three neighbouring hops once per stream update. Frame samples allocate no coordinates. */
+/** One way a vehicle drives, between two of its stops. */
+internal class WayTo(
+    val seq: Int,
+    val from: Coord,
+    val to: Coord,
+    val dep: Double,
+    val arr: Double,
+    val track: Track,
+    val motion: Motion,
+) {
+    /** As the hop after another one. */
+    fun onward(): JSONObject =
+        JSONObject()
+            .put("to", to.mapPoint())
+            .put("seq", seq)
+            .put("dep", dep)
+            .put("arr", arr)
+            .put("motion", motion.wire())
+            .put("way", track.reference())
+}
+
+/** A vehicle as an answer tells of it, its paths decoded and measured once: a record for the shared fleet. */
 internal class VehicleMotion(
     val vehicle: Vehicle,
-    private val engineTime: Int?,
-    val selected: Boolean = false,
+    val engineTime: Int?,
     internal val sourceTrip: Trip? = null,
-    val receivedAt: Long? = null,
-    details: PlatformDetails? = null,
+    val receivedAt: Long = 0L,
+    val details: PlatformDetails? = null,
+    val body: Body = VehicleBodies.forLine(vehicle.line),
 ) {
-    val body = VehicleBodies.forLine(vehicle.line)
     val len = 2 * (body.cars + 2)
     val label = lineLabel(vehicle.line)
     val colors = lineColors(vehicle.line, vehicle.headsign)
     val estimate = sourceTrip != null
+    val rail = vehicle.line.mode.onRails()
+    val live: Boolean = run {
+        val state =
+            if (vehicle.hasLiveInfo() && vehicle.liveInfo.state != LiveState.LIVE_STATE_UNSPECIFIED) {
+                vehicle.liveInfo.state
+            } else {
+                vehicle.live
+            }
+        state != LiveState.LIVE_STATE_STALE && state != LiveState.LIVE_STATE_TIMETABLE
+    }
     private val previous: Track?
     private val current: Track?
     private val next: Track?
-    private val atStop = vehicle.from == vehicle.to
     private val hasEndpoints = vehicle.from.usable() && vehicle.to.usable()
-    internal val road = vehicle.line.mode == Mode.MODE_BUS || vehicle.line.mode == Mode.MODE_ON_DEMAND
-    internal val rail = vehicle.line.mode.onRails()
-    private val originBar = details?.cabMark(vehicle.line, vehicle.from)
-    private val targetBar = details?.cabMark(vehicle.line, vehicle.to)
-    private val onwardBar = details?.cabMark(vehicle.line, vehicle.onward.to)
 
     init {
         val trip = sourceTrip?.takeIf { it.path.isNotBlank() }?.let { TripTracks(it, vehicle) }
@@ -269,211 +185,85 @@ internal class VehicleMotion(
         next = if (vehicle.hasOnward()) track(vehicle.onward.way, vehicle.to, vehicle.onward.to, trip?.onward) else null
     }
 
-    private val hasPoint = vehicle.hasPoint() && vehicle.point.usable()
-    private val initial = if (hasPoint) vehicle.point else vehicle.from
-    private val fallbackBearing = Math.toRadians(vehicle.heading.toDouble().takeIf { it.isFinite() } ?: 0.0)
+    private val hasHeading = vehicle.hasHeading() && vehicle.heading.isFinite()
     private val departure = vehicle.dep.toUInt().toDouble()
     private val arrival = vehicle.arr.toUInt().toDouble()
-    private val span = arrival - departure
+    private val frac = vehicle.frac.toDouble().takeIf { it.isFinite() } ?: 0.0
     private val answer =
-        engineTime?.takeIf { it != 0 }?.toUInt()?.toDouble()
-            ?: (departure + max(span, 0.0) * (vehicle.frac.takeIf { it.isFinite() } ?: 0f))
-    internal val answerTime: Double
-        get() = answer
+        engineTime?.takeIf { it != 0 }?.toUInt()?.toDouble() ?: (departure + max(arrival - departure, 0.0) * frac)
 
-    private val here = approach(vehicle.to, details)
-    private val there = if (next == null) null else approach(vehicle.onward.to, details)
     // With neither a direction nor a way the line badge can still be shown at the reported point.
-    val hasDirection =
-        current != null || previous != null || next != null || (vehicle.hasHeading() && vehicle.heading.isFinite())
+    val hasDirection = current != null || previous != null || next != null || hasHeading
 
-    private val initialHop: FleetHop
-    private val dwellHop: FleetHop?
-    private val onwardHop: FleetHop?
-
-    init {
-        val leaving = next?.takeIf { it.startsAtStop }
-        initialHop =
-            FleetHop(
-                owner = this,
-                hasHop = hasEndpoints,
-                standing = !hasEndpoints || atStop,
-                from = vehicle.from,
-                to = vehicle.to,
-                nextSeq = vehicle.nextSeq,
-                dep = departure,
-                arr = arrival,
-                hasFrac = true,
-                frac = vehicle.frac.toDouble(),
-                t = answer,
-                track = if (!atStop) current else null,
-                motionModel = if (!atStop && current != null) current.way.motion else Motion.getDefaultInstance(),
-                behind = if (atStop || current?.startsAtStop == true) previous else null,
-                ahead = if (atStop || current?.endsAtStop == true) leaving else null,
-                fromMark = originBar,
-                toMark = targetBar,
-                point = initial,
-                hasPoint = hasPoint,
-                goesOn = false,
-                onwardPhase = false,
+    private val onward =
+        if (next != null && hasEndpoints)
+            WayTo(
+                seq = vehicle.onward.nextSeq,
+                from = vehicle.to,
+                to = vehicle.onward.to,
+                dep = vehicle.onward.dep.toUInt().toDouble(),
+                arr = vehicle.onward.arr.toUInt().toDouble(),
+                track = next,
+                motion = next.way.motion,
             )
-        if (hasEndpoints && vehicle.hasOnward() && next != null) {
-            val stop = if (atStop) vehicle.from else vehicle.to
-            val onwardDep = vehicle.onward.dep.toUInt().toDouble()
-            val onwardArr = vehicle.onward.arr.toUInt().toDouble()
-            val onwardSeq =
-                when {
-                    vehicle.onward.nextSeq > vehicle.nextSeq -> vehicle.onward.nextSeq
-                    vehicle.onward.nextSeq != 0 -> vehicle.onward.nextSeq
-                    else -> vehicle.nextSeq + 1
-                }
-            dwellHop =
-                if (atStop) {
-                    FleetHop(
-                        owner = this,
-                        hasHop = true,
-                        standing = true,
-                        from = stop,
-                        to = stop,
-                        nextSeq = vehicle.nextSeq,
-                        dep = onwardDep,
-                        arr = arrival,
-                        hasFrac = false,
-                        frac = 0.0,
-                        t = null,
-                        track = null,
-                        motionModel = Motion.getDefaultInstance(),
-                        behind = previous,
-                        ahead = leaving,
-                        fromMark = targetBar,
-                        toMark = targetBar,
-                        point = initial,
-                        hasPoint = hasPoint,
-                        goesOn = false,
-                        onwardPhase = false,
-                    )
-                } else {
-                    val arrivedEnd = current?.takeIf { it.endsAtStop }
-                    FleetHop(
-                        owner = this,
-                        hasHop = true,
-                        standing = true,
-                        from = stop,
-                        to = stop,
-                        nextSeq = vehicle.nextSeq,
-                        dep = onwardDep,
-                        arr = arrival,
-                        hasFrac = false,
-                        frac = 0.0,
-                        t = null,
-                        track = null,
-                        motionModel = Motion.getDefaultInstance(),
-                        behind = arrivedEnd ?: previous,
-                        ahead = leaving,
-                        fromMark = targetBar,
-                        toMark = targetBar,
-                        point = arrivedEnd?.endPoint ?: stop,
-                        hasPoint = false,
-                        goesOn = false,
-                        onwardPhase = false,
-                    )
-                }
-            val onwardTo = vehicle.onward.to
-            onwardHop =
-                FleetHop(
-                    owner = this,
-                    hasHop = stop.usable() && onwardTo.usable(),
-                    standing = stop == onwardTo,
-                    from = stop,
-                    to = onwardTo,
-                    nextSeq = onwardSeq,
-                    dep = onwardDep,
-                    arr = onwardArr,
-                    hasFrac = false,
-                    frac = 0.0,
-                    t = null,
-                    track = if (stop == onwardTo) null else next,
-                    motionModel = next.way.motion,
-                    behind =
-                        if (next.startsAtStop)
-                            (if (atStop) previous else (current?.takeIf { it.endsAtStop } ?: previous))
-                        else null,
-                    ahead = null,
-                    fromMark = targetBar,
-                    toMark = onwardBar,
-                    point = stop,
-                    hasPoint = false,
-                    goesOn = true,
-                    onwardPhase = true,
-                )
-        } else {
-            dwellHop = null
-            onwardHop = null
-        }
-    }
+        else null
 
-    /** The ways this answer knows, as far as they lead to a stop. */
-    internal fun ways(): List<FleetHop> = listOfNotNull(initialHop, onwardHop).filter { it.hasHop && it.track != null }
+    /** The ways this answer knows. */
+    internal fun ways(): List<WayTo> =
+        listOfNotNull(
+            current
+                ?.takeIf { hasEndpoints && vehicle.from != vehicle.to }
+                ?.let { WayTo(vehicle.nextSeq, vehicle.from, vehicle.to, departure, arrival, it, it.way.motion) },
+            onward,
+        )
 
-    private fun approach(point: Coord, details: PlatformDetails?): PlatformApproach? {
-        if (!selected || vehicle.line.mode != Mode.MODE_RAIL || !point.usable()) return null
-        return details?.signsAt(point)?.let { PlatformApproach(point, it) }
-    }
+    private var record: JSONObject? = null
 
-    fun approachAt(seconds: Double): PlatformApproach? = approachFor(hopAt(answer + seconds))
-
-    internal fun approachFor(hop: FleetHop): PlatformApproach? = if (hop.onwardPhase) there else here
-
-    fun phase(tNow: Double): JSONObject =
-        JSONObject().put("standing", atStop).put("now", tNow).put("arr", arrival).put("onward", onwardHop?.dep)
-
-    fun resolve(phase: Int): FleetHop =
-        when (phase) {
-            2 -> checkNotNull(onwardHop)
-            1 -> checkNotNull(dwellHop)
-            else -> initialHop
-        }
-
-    internal fun hopAt(tNow: Double): FleetHop {
-        val query = JSONObject().put("phase", JSONArray().put(phase(tNow)))
-        return resolve((Rules.ask(RuleName.VEHICLE_MAP, query) as JSONArray).getInt(0))
-    }
-
-    internal fun plan(hop: FleetHop, share: Double, prevTrack: Track?, make: Body = body): JSONObject =
-        JSONObject()
+    /** What the shared fleet is told of it (engine/rust/crates/rules, vehicle_map/fleet.rs `Record`), as [id]. */
+    @Synchronized
+    fun record(id: String): JSONObject {
+        val stale = listOfNotNull(previous, current, next).any { it.isGone }
+        record
+            ?.takeIf { !stale && it.getString("id") == id }
+            ?.let {
+                return it
+            }
+        val colors = listOf(colors.bg, colors.fg, colors.line, colors.dline).map { Color.parseColor(it) and 0xffffff }
+        val look =
+            JSONObject()
+                .put("label", label)
+                .put("headsign", vehicle.headsign)
+                .put("colors", JSONArray(colors))
+                .put("live", live && !estimate)
+                .put("extra", vehicle.extra)
+                .put("make", body.appearance)
+        fun mark(at: Coord) = details?.cabMark(vehicle.line, at)?.mapPoint() ?: JSONObject.NULL
+        return JSONObject()
+            .put("id", id)
             .put("mode", vehicle.line.modeValue)
-            .put("from", hop.from.mapPoint())
-            .put("to", hop.to.mapPoint())
-            .put("point", hop.point.mapPoint())
-            .put("reported", hop.hasPoint)
             .put("raw", true)
-            .put("bearing", fallbackBearing)
-            .put("way", hop.track?.reference())
-            .put("behind", (prevTrack?.takeIf { it.endsAtStop } ?: hop.behind)?.reference())
-            .put("ahead", hop.ahead?.reference())
-            .put("goesOn", hop.goesOn)
-            .put("startMark", hop.fromMark?.mapPoint())
-            .put("endMark", hop.toMark?.mapPoint())
-            .put("f", share)
-            .put("len", make.length)
-            .put("wayLen", hop.wayLenM)
-            .put("parts", make.parts)
-            .put("gap", make.gap)
-
-    internal fun sampleBody(
-        hop: FleetHop,
-        share: Double,
-        prevTrack: Track?,
-        backM: Double,
-        out: DoubleArray,
-        start: Int,
-        aside: Double = 0.0,
-    ) {
-        val row = JSONObject().put("plan", plan(hop, share, prevTrack)).put("back", backM).put("aside", aside)
-        val query = JSONObject().put("bodies", JSONArray().put(row))
-        val answer = Rules.ask(RuleName.VEHICLE_MAP, query) as JSONArray
-        answer.getJSONObject(0).writeBody(out, start)
+            .put("bearing", if (hasHeading) Math.toRadians(vehicle.heading.toDouble()) else null)
+            .put("from", if (hasEndpoints) vehicle.from.mapPoint() else null)
+            .put("to", if (hasEndpoints) vehicle.to.mapPoint() else null)
+            .put("point", vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.mapPoint())
+            .put("seq", vehicle.nextSeq)
+            .put("dep", departure)
+            .put("arr", arrival)
+            .put("anchor", JSONArray().put(answer).put(frac))
+            .put("motion", current?.way?.motion?.wire())
+            .put("way", current?.reference())
+            .put("behind", previous?.reference())
+            .put("onward", onward?.onward())
+            .put("marks", JSONArray().put(mark(vehicle.from)).put(mark(vehicle.to)).put(mark(vehicle.onward.to)))
+            .put("make", body.appearance)
+            .put("look", look)
+            .also { record = it }
     }
+
+    /** The signs of the platform at [stop], for a train that comes to it. */
+    fun approachAt(stop: Coord): PlatformApproach? =
+        if (vehicle.line.mode != Mode.MODE_RAIL || !stop.usable()) null
+        else details?.signsAt(stop)?.let { PlatformApproach(stop, it) }
 
     /**
      * A board trip and the live fleet have independent answer times. Account for time in transit on the engine's clock,
@@ -483,13 +273,29 @@ internal class VehicleMotion(
         if (engineTime != null && engineTime != 0 && engineNow.isFinite()) (engineNow - answer).coerceAtLeast(0.0)
         else ageMs.coerceAtLeast(0L) / 1000.0
 
-    /** Single preview, using the same active hop and body as the fleet. */
-    fun sample(seconds: Double, out: DoubleArray, start: Int): Boolean {
-        val now = answer + seconds
-        val hop = hopAt(now)
-        val sample = if (hop.standing) null else sampleSchedule(hop.schedule(now))
-        sampleBody(hop, sample?.getDouble(1) ?: hop.frac, null, 0.0, out, start)
-        return sample != null && hop.arr > hop.dep && sample.getDouble(0) < 1.0
+    /** By its own times alone, as on the terrain: its middle and then its joints, front first. Whether it moves. */
+    fun sample(seconds: Double, out: DoubleArray, start: Int): Boolean =
+        once(JSONObject().put("row", record("")).put("now", answer + seconds), out, start)
+
+    /** The same where a phone has it. */
+    fun sampleAt(placed: OwnPlaced, out: DoubleArray, start: Int): Boolean =
+        once(JSONObject().put("row", placed.record).put("f", placed.share), out, start)
+
+    private fun once(what: JSONObject, out: DoubleArray, start: Int): Boolean {
+        val found = Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("once", what)) as? JSONObject ?: return false
+        fun write(pair: JSONArray, i: Int) {
+            out[start + i] = pair.getDouble(0)
+            out[start + i + 1] = pair.getDouble(1)
+        }
+        val body = found.optJSONObject("body")
+        if (body == null) {
+            for (i in 0 until len step 2) write(found.getJSONObject("mark").getJSONArray("at"), i)
+        } else {
+            write(body.getJSONArray("middle"), 0)
+            val joints = body.getJSONArray("joints")
+            for (i in 0 until joints.length()) write(joints.getJSONArray(i), 2 + i * 2)
+        }
+        return found.getBoolean("moving")
     }
 }
 

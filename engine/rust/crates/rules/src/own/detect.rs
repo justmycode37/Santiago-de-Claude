@@ -278,6 +278,20 @@ impl Detect {
         on.last()
             .is_some_and(|a| z.time - a.time >= seconds * 1000.0 && dist_m(a.at, z.at) > (z.accuracy / 2.0).max(6.0))
     }
+    /// It has gone along this way for twenty seconds, faster than anybody walks and no further beside it than the fixes hop.
+    pub fn is_riding(&self, way: &Way, run: usize) -> bool {
+        let Some(last) = self.fixes.last() else { return false };
+        self.fixes
+            .iter()
+            .rev()
+            .take_while(|f| {
+                f.accuracy <= 20.0
+                    && f.speed.is_some_and(|v| v > 3.0)
+                    && way.project(f.at, run, super::way::ANYWHERE).is_some_and(|h| h.right.abs() < f.accuracy)
+            })
+            .any(|f| last.t() - f.t() >= 20.0)
+    }
+
     /// …and away from this way, further beside it than they were by more than the fixes hop: through a carriage nobody gets there.
     pub fn is_walking_away(&self, way: &Way, t: f64) -> bool {
         let walks = |f: &&Fix| f.t() > t && f.accuracy <= 20.0 && f.speed.is_some_and(|v| WALKS.contains(&v));

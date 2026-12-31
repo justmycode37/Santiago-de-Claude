@@ -97,7 +97,7 @@ impl Golden {
                 let at = Place { lat: *lat, lon: *lon };
                 let (speed, course, speed_accuracy) = (*speed, *course, *speed_accuracy);
                 let fix = Fix { at, accuracy: *accuracy, time: *time, speed, course, speed_accuracy };
-                tracker.take(&fix, &Drawn { shown: shown.clone(), dot: *dot });
+                tracker.take(&fix, &Drawn { shown: shown.clone(), dot: *dot, ..Default::default() });
                 if tracker.ride.is_none() {
                     *dot = Some(at);
                 }

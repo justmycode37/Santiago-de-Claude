@@ -98,9 +98,6 @@ extension MapIcon {
             theme.onAccent
         ) }
     }
-    static let end = drop(key: "|end", height: 36) { g, c, r, theme in
-        MapDraw.disc(g, c, r * 0.375, theme.onAccent)
-    }
     static let start = drop(key: "|start", height: 30, outlined: true) { g, c, r, theme in
         MapDraw.ring(g, c, r * 0.36, 2, theme.accent)
     }
@@ -189,14 +186,6 @@ extension MapIcon {
         }
     }
 
-    /// A station: a small square.
-    static func station(_ size: CGFloat) -> MapIcon {
-        MapIcon(key: "station", size: CGSize(width: size, height: size), bleed: 2) { g, r, theme in
-            MapDraw.shadow(g, blur: 1.5, y: 0, alpha: 0.2) { MapDraw.pill(g, r, radius: 2.5, theme.sign) }
-            MapDraw.pill(g, r.insetBy(dx: 1.5, dy: 1.5), radius: 1, theme.accent)
-        }
-    }
-
     /// A platform, bay or pier: its number; without one a dot.
     static func edge(_ ref: String, radius: CGFloat) -> MapIcon {
         if ref.isEmpty { return stopDot(radius * 2) }
@@ -208,85 +197,4 @@ extension MapIcon {
             MapDraw.text(ref, at: CGPoint(x: r.midX, y: r.midY), f, theme.accent, centred: true)
         }
     }
-
-    // MARK: The journey
-
-    /// A stop of a ride: a white dot in its line.
-    static func rideStop(_ color: LineColor, radius: CGFloat, stroke: CGFloat) -> MapIcon {
-        let side = 2 * (radius + stroke)
-        return MapIcon(key: "stop|\(color.bg)|\(radius)|\(stroke)", size: CGSize(
-            width: side,
-            height: side
-        )) { g, r, theme in
-            let c = CGPoint(x: r.midX, y: r.midY)
-            MapDraw.disc(g, c, r.width / 2, UIColor(hex: color.bg))
-            MapDraw.disc(
-                g,
-                c,
-                radius,
-                UIColor(hex: LineColors.contrast(color.bg, 0xFFFFFF) < 1.3 ? 0x444444 : 0xFFFFFF)
-            )
-        }
-    }
-
-    /// Where a ride is boarded: "Platform 7", on a small dark plate as at the station.
-    static func board(_ label: String, noun: String) -> MapIcon {
-        let big = MapDraw.font(17, .bold), small = MapDraw.font(12, .semibold), h: CGFloat = 28
-        let lw = MapDraw.width(label, big), nw = noun.isEmpty ? 0 : MapDraw.width(noun, small) + 6
-        return MapIcon(key: "board|\(label)|\(noun)", size: CGSize(width: max(h, lw + nw + 18), height: h),
-                       bleed: 6)
-        { g, r, theme in
-            MapDraw.shadow(g, blur: 3, y: 1, alpha: 0.25) { MapDraw.pill(
-                g,
-                r,
-                radius: 6,
-                theme.dark ? theme.edge : theme.sign
-            ) }
-            MapDraw.pill(g, r.insetBy(dx: 1, dy: 1), radius: 5, UIColor(hex: 0x151515))
-            let x = r.midX - (lw + nw) / 2
-            if !noun.isEmpty { MapDraw.text(noun, at: CGPoint(x: x, y: r.midY + 1), small, .white) }
-            MapDraw.text(label, at: CGPoint(x: x + nw, y: r.midY), big, .white)
-        }
-    }
-
-    /// Up or down to another level, by stairs, lift …
-    static func level(_ l: JourneyMapParts.Level) -> MapIcon {
-        let f = MapDraw.font(12, .semibold), w = MapDraw.width(l.level, f) + 41
-        let glyph = switch l
-            .way
-        {
-        case .stairs: "figure.stairs"; case .escalator: "arrow.up.right"; case .lift: "arrow.up.arrow.down.square"; case .ramp: "figure.walk"
-        }
-        return MapIcon(
-            key: "level|\(l.up)|\(l.level)|\(l.way)",
-            size: CGSize(width: w, height: 20),
-            bleed: 4,
-            anchor: CGPoint(x: -5 / w, y: 0.5)
-        ) { g, r, theme in
-            MapDraw.sheet(g, r, radius: 6, theme)
-            MapDraw.symbol(glyph, at: CGPoint(x: r.minX + 12, y: r.midY), size: 10, theme.ink)
-            MapDraw.symbol(l.up ? "arrow.up" : "arrow.down", at: CGPoint(x: r.minX + 25, y: r.midY), size: 9, theme.ink)
-            MapDraw.text(l.level, at: CGPoint(x: r.minX + 33, y: r.midY), f, theme.ink)
-        }
-    }
-
-    /// Which way a walk goes, between its dots; it points north.
-    static let chevron = MapIcon(key: "chevron", size: CGSize(width: 14, height: 14)) { g, r, theme in
-        let p = CGMutablePath()
-        p.addLines(between: [
-            CGPoint(x: r.midX - 3.5, y: r.midY + 2),
-            CGPoint(x: r.midX, y: r.midY - 2),
-            CGPoint(x: r.midX + 3.5, y: r.midY + 2)
-        ])
-        g.setLineCap(.round)
-        g.setLineJoin(.round)
-        MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), 6.5, theme.sign)
-        g.addPath(p)
-        g.setLineWidth(2)
-        g.setStrokeColor(theme.ink.cgColor)
-        g.strokePath()
-    }
-
-    /// The door the journey ends at.
-    static let door = stopDot(10)
 }

@@ -83,6 +83,7 @@ import kante.v1.Journey
 import kante.v1.Place
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kante.v1.Via
 
 /** Give each camera operation a new id. New GPS fixes, trip data and recompositions never reset a pan. */
 data class MapCamera(
@@ -196,7 +197,7 @@ fun rememberSantiagoMapState(): SantiagoMapState = rememberSaveable(saver = came
 /**
  * Native swisstopo map. The caller owns observation and permissions, including the vehicle stream for the box returned
  * by onViewport. Insets are the space covered by the planner and sheet; pins and route fits target the remaining area.
- * onPinMove receives true for the start.
+ * [vias] are the places a journey was asked to go through, for as long as none is shown.
  */
 @Composable
 fun SantiagoMap(
@@ -225,7 +226,7 @@ fun SantiagoMap(
     onCameraChanged: (Coord, Double, Double, Double) -> Unit = { _, _, _, _ -> },
     trails: List<MapTrail> = emptyList(),
     onPlatform: (Place, String) -> Unit = { stop, _ -> onPlace(stop) },
-    onPinMove: ((Boolean, Coord) -> Unit)? = null,
+    onPinMove: ((TripPin, Coord) -> Unit)? = null,
     vehicleTime: Int? = null,
     rotateGestures: Boolean = true,
     activeLeg: Int? = null,
@@ -252,10 +253,24 @@ fun SantiagoMap(
     renderAttribution: Boolean = showAttribution,
     sheetHeight: Dp = 0.dp,
     friend: Journey? = null,
+    vias: List<Via> = emptyList(),
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
-    val labels = SignText(tr("Platform"), tr("Bay"), tr("Pier"), tr("Stop"))
+    val labels =
+        SignText(
+            platform = tr("Platform"),
+            bay = tr("Bay"),
+            pier = tr("Pier"),
+            stairs = tr("Stairs"),
+            escalator = tr("Escalator"),
+            lift = tr("Lift"),
+            ramp = tr("Ramp"),
+            up = tr("up to level {1}"),
+            down = tr("down to level {1}"),
+            start = tr("Starting point"),
+            destination = tr("Destination"),
+        )
     val reducedMotion = LocalReducedMotion.current
     val followText =
         FollowMarkerText(
@@ -323,6 +338,7 @@ fun SantiagoMap(
             explorer,
             overlay,
             hikePins,
+            vias,
             state.popup,
             foreground,
             communityPins,
@@ -689,11 +705,13 @@ internal class MapFrame(
     val onMapReady: () -> Unit,
     val onCameraChanged: (Coord, Double, Double, Double) -> Unit,
     val onPlatform: (Place, String) -> Unit,
-    val onPinMove: ((Boolean, Coord) -> Unit)?,
+    val onPinMove: ((TripPin, Coord) -> Unit)?,
     val onStationCredits: (List<String>) -> Unit,
     val explorer: VehicleExplorer?,
     val overlay: VehicleOverlay?,
     val hikePins: HikePins? = null,
+    /** The places on the way that were asked for, while no journey is shown. */
+    val vias: List<Via> = emptyList(),
     val popup: MapPopup = MapPopup(),
     val foreground: Boolean = true,
     val communityPins: List<Place> = emptyList(),

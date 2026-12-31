@@ -51,6 +51,19 @@ internal class LevelField(
     val heightM: Double
         get() = ny * cell
 
+    /** The middles of squares, [side] metres long, that together lie over the cut region. */
+    fun squares(side: Double): List<XY> {
+        val across = ceil(widthM / side).toInt()
+        val held = BooleanArray(across * ceil(heightM / side).toInt())
+        for (k in mask.indices) {
+            if (mask[k].toInt() != 0)
+                held[(k / nx * cell / side).toInt() * across + (k % nx * cell / side).toInt()] = true
+        }
+        return held.indices
+            .filter { held[it] }
+            .map { XY(x0 + (it % across + 0.5) * side, y0 + (it / across + 0.5) * side) }
+    }
+
     /** True if local point ([x], [y]) falls inside the level's cut region (with optional [padM] margin). */
     fun contains(x: Double, y: Double, padM: Double = 0.0): Boolean {
         if (x < minX - padM - MARGIN_M || x > maxX + padM + MARGIN_M) return false
