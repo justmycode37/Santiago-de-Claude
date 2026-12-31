@@ -105,7 +105,6 @@ fakeModule('vehicle-3d.ts', {
   TILTED: 3,
   groundAt: () => 0,
   view3D: () => null,
-  wayDown: () => null,
   wayHeight: () => 0,
 });
 fakeModule('map13-pace.ts', {
@@ -113,7 +112,6 @@ fakeModule('map13-pace.ts', {
   isCovered: () => false,
   when3dWanted: (fn: () => void) => fn(),
 });
-fakeModule('model-layer.ts', { landmarkDeck: () => null, start: nothing });
 fakeModule('../shell/look.ts', { lookIs13: () => true });
 fakeModule('../layers.ts', { LAYERS: new Proxy({}, { get: () => nothing }), popupLayer: nothing });
 fakeModule('../toast.ts', { reloadAction: nothing, showToast: nothing });

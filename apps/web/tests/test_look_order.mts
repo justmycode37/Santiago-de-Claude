@@ -1,4 +1,4 @@
-// The order of the map's layers in 3D: the levels of a station (levels/pit.ts) and the landmarks (model-layer.ts) each keep their own place.
+// The order of the map's layers in 3D: the levels of a station (levels/pit.ts) keep their own place.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_order.mts
 import type { Scene } from '../src/app/levels/scene.ts';
 import { deepEq, eq, fakeModule, fakePkg, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
@@ -46,13 +46,13 @@ Object.assign(globalThis, {
 fakePkg('maplibre-gl', { MercatorCoordinate: class {} });
 fakeModule('map.ts', { map });
 fakeModule('terrain.ts', {
-  MODEL_LAYERS: ['landmarks'],
+  MODEL_LAYERS: [],
   drawnLand: () => null,
   drawnLandVersion: () => 0,
   overDraped: () => 'names',
   ramp: () => 1,
 });
-fakeModule('scenery.ts', { LAYER: 'buildings', replaceHouses: nothing });
+fakeModule('scenery.ts', { LAYER: 'buildings' });
 fakeModule('gl-layer.ts', {
   ON_PHOTO: {},
   ease: (x: number) => x,
@@ -64,18 +64,16 @@ fakeModule('gl-layer.ts', {
   program: () => ({ p: {}, u: {} }),
   setUniforms: nothing,
 });
-fakeModule('bridge-layer.ts', { LAYER: 'bridges', bridgesGiveWay: nothing });
+fakeModule('bridge-layer.ts', { LAYER: 'bridges' });
 fakeModule('vehicle-3d.ts', { groundAt: () => 0, view3D: () => null });
 fakeModule('../theme.ts', { currentTheme: () => 'light' });
-const models = await loadMod('model-layer.ts'),
-  pit = await loadMod('levels/pit.ts');
+const pit = await loadMod('levels/pit.ts');
 
 group('The layers of the map in 3D');
-await testAsync('a level of a station and the landmarks find their places, and stay there', async () => {
+await testAsync('a level of a station finds its place, and stays there', async () => {
   const ground = ['land', 'bridges', 'buildings', 'tunnel-portals', 'names'],
-    right = [...['land', 'landmarks', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
+    right = [...['land', 'bridges', 'buildings', 'levels', 'levels-front'], 'names'];
   layers = ground.map((id) => ({ id }));
-  models.start();
   pit.start();
   pit.stand({ key: 'Bern' } as Scene);
   const solid = () => order().filter((id) => id !== 'levels-land' && id !== 'tunnel-portals');

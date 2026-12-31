@@ -9,6 +9,7 @@ use crate::gpu::{samples, start};
 use crate::land::Eye;
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
+use kante_scenery::landmark::Footprint;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::cell::{Cell, OnceCell};
 use std::hash::{Hash, Hasher};
@@ -111,9 +112,39 @@ pub struct World<'a> {
     pub(crate) files: &'a mut Vec<String>,
     pub(crate) makes: &'a mut Vec<Make>,
 }
-/// swisstopo's buildings (`kante_house::tile::key`) in whose place something else stands, and which layers have that: a bit
-/// for each.
-pub(crate) type Replaced = FxHashMap<u64, u32>;
+/// In whose place something else stands.
+#[derive(Clone, Default)]
+pub(crate) struct Replaced {
+    /// swisstopo's buildings (`kante_house::tile::key`), and which layers have that: a bit for each.
+    keys: FxHashMap<u64, u32>,
+    places: Vec<Arc<Covered>>,
+}
+/// All that stands at a place, whatever number it has.
+pub struct Covered {
+    pub place: DVec2,
+    /// Metres east and north of there.
+    pub footprint: Footprint,
+}
+impl PartialEq for Replaced {
+    fn eq(&self, other: &Self) -> bool {
+        let same = || self.places.iter().zip(&other.places).all(|(a, b)| Arc::ptr_eq(a, b));
+        self.keys == other.keys && self.places.len() == other.places.len() && same()
+    }
+}
+impl Replaced {
+    pub fn clear(&mut self) {
+        self.keys.clear();
+        self.places.clear();
+    }
+    /// - `middle`: the building's
+    pub fn has(&self, key: u64, middle: DVec2) -> bool {
+        let holds = |c: &Arc<Covered>| {
+            let p = (middle - c.place) * DVec2::new(1., -1.) * metres_round(c.place);
+            c.footprint.holds(p)
+        };
+        self.keys.contains_key(&key) || self.places.iter().any(holds)
+    }
+}
 /// What is to be made, for which place, of which files, and what is needed for it besides.
 pub(crate) type Make = (What, TileId, Vec<String>, Option<Vec<u8>>);
 
@@ -138,12 +169,16 @@ impl<'a> World<'a> {
     /// Something of the layer stands in the place of these buildings in this frame.
     pub fn replace(&mut self, keys: impl IntoIterator<Item = u64>) {
         for key in keys {
-            *self.replaces.entry(key).or_default() |= self.layer;
+            *self.replaces.keys.entry(key).or_default() |= self.layer;
         }
+    }
+    /// The same of all buildings there.
+    pub fn cover(&mut self, there: &Arc<Covered>) {
+        self.replaces.places.push(there.clone());
     }
     /// Whether another layer had something in the place of a building in the last frame.
     pub fn is_replaced(&self, key: u64) -> bool {
-        self.replaced.get(&key).is_some_and(|layers| layers & !self.layer != 0)
+        self.replaced.keys.get(&key).is_some_and(|layers| layers & !self.layer != 0)
     }
     /// Four numbers of the layer's own for what is drawn at a place, `place.own` in its shader.
     pub fn own(&mut self, at: u32, numbers: [f32; 4]) {

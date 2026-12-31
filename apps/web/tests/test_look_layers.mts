@@ -1,8 +1,7 @@
-// What may fail in the new look's 3D without taking the map with it: a chunk that is gone, a file that never comes, an error while the landmarks are drawn.
+// What may fail in the new look's 3D without taking the map with it: a chunk that is gone.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_layers.mts
-import fs from 'node:fs';
 import { LoadError, orWithout } from '../src/lazy.ts';
-import { assert, deepEq, eq, fakeModule, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
+import { assert, deepEq, finish, group, testAsync } from './test-util.mts';
 
 group('The new look without its part of the map');
 await testAsync(
@@ -24,108 +23,5 @@ await testAsync(
     deepEq(said, ['updated', 'stuck']);
   },
 );
-
-group('Landmarks');
-await testAsync('a file that never comes is given up, so that the next has its turn', async () => {
-  const signals: (AbortSignal | undefined)[] = [],
-    page = globalThis as unknown as { postMessage: unknown; onmessage: ((e: object) => void) | null };
-  const answers: { kind: string }[] = [],
-    limit = AbortSignal.timeout,
-    had = globalThis.fetch;
-  let ms = 0;
-  page.postMessage = (m: { kind: string }) => answers.push(m);
-  AbortSignal.timeout = (t) => ((ms = t), limit.call(AbortSignal, 5));
-  globalThis.fetch = ((_url: string, o?: RequestInit) => (
-    signals.push(o?.signal ?? undefined),
-    new Promise((_, no) => o?.signal?.addEventListener('abort', () => no(new Error('too long'))))
-  )) as typeof fetch;
-  await loadMod('models-worker.ts');
-  page.onmessage!({ data: { id: 1, kind: 'landmark', url: 'x', level: 0, ways: [] } });
-  await new Promise((done) => setTimeout(done, 40));
-  [AbortSignal.timeout, globalThis.fetch] = [limit, had];
-  assert(!!signals[0], 'has a limit');
-  assert(ms >= 10_000 && ms <= 30_000, `${ms} ms`);
-  deepEq(
-    answers.map((a) => a.kind),
-    ['error'],
-  );
-});
-type Layer = {
-  id: string;
-  prerender(g: unknown, a: unknown): void;
-  render(g: unknown, a: unknown): void;
-  onAdd(m: unknown, g: unknown): void;
-};
-await testAsync('an error among them costs the map no picture: they are off, said once', async () => {
-  const layers: Layer[] = [],
-    warned: unknown[] = [];
-  let again = 0,
-    isOdd = false;
-  // (a graphics chip that says yes to all)
-  const gl = new Proxy(
-    {},
-    {
-      get: (_t, k) =>
-        k === 'isContextLost'
-          ? () => false
-          : k === 'drawingBufferHeight'
-            ? 800
-            : /^[A-Z]/.test(String(k))
-              ? 1
-              : () => ({}),
-    },
-  );
-  Object.assign(globalThis, {
-    window: { innerWidth: 400, innerHeight: 800 },
-    document: { baseURI: 'http://x/' },
-    fetch: () => new Promise(nothing),
-  });
-  fakeModule('map.ts', {
-    map: {
-      on: nothing,
-      style: { _loaded: true },
-      getLayersOrder: () => layers.map((l) => l.id),
-      getLayer: (id: string) => layers.find((l) => l.id === id),
-      addLayer: (l: Layer) => layers.push(l),
-      moveLayer: nothing,
-      get terrain() {
-        if (isOdd) throw new Error('an odd record');
-        return null;
-      },
-      triggerRepaint: () => again++,
-    },
-  });
-  fakeModule('terrain.ts', {
-    MODEL_LAYERS: ['landmarks'],
-    drawnLand: () => null,
-    overDraped: () => undefined,
-    ramp: () => 1,
-  });
-  fakeModule('scenery.ts', { LAYER: 'buildings', replaceHouses: nothing });
-  fakeModule('gl-layer.ts', {
-    ON_PHOTO: {},
-    lookNow: () => ({}),
-    makeBuf: () => ({}),
-    program: () => ({ p: {}, u: {} }),
-    setUniforms: nothing,
-  });
-  fakeModule('bridge-layer.ts', { LAYER: 'bridges', bridgesGiveWay: nothing });
-  fakeModule('xray.ts', { LAYER: 'xray' });
-  fakeModule('vehicle-3d.ts', { groundAt: () => 0, view3D: () => null });
-  fakeModule('../theme.ts', { currentTheme: () => 'light' });
-  const { start } = await loadMod('model-layer.ts'),
-    warn = console.warn,
-    args = { defaultProjectionData: { mainMatrix: new Float32Array(16) } };
-  start();
-  const [landmarks] = layers;
-  landmarks.onAdd(null, gl);
-  landmarks.prerender(gl, args);
-  isOdd = true;
-  console.warn = (...a) => warned.push(a);
-  again = 0;
-  for (let i = 0; i < 3; i++) landmarks.prerender(gl, args), landmarks.render(gl, args);
-  console.warn = warn;
-  deepEq([warned.length, again], [1, 1]);
-});
 
 finish('look_layers');

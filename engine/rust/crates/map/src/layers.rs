@@ -50,6 +50,7 @@ pub fn standard() -> Layers {
     vec![
         ("scenery", Box::<crate::houses::Houses>::default()),
         ("scenery", Box::<crate::trees::Trees>::default()),
+        ("scenery", Box::<crate::landmarks::Landmarks>::default()),
         ("stations", Box::<crate::stations::Stations>::default()),
         ("levels", Box::<crate::levels::Levels>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
