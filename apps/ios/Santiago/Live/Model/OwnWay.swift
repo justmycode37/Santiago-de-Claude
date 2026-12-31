@@ -70,7 +70,8 @@ nonisolated extension OwnWire {
         let behind = v.behind.map { way($0, &known) }
         let marks = v.marks.count == 3 ? v.marks.map { $0.map(VehicleBodies.point) } : [nil, nil, nil]
         return Hop(arr: v.arr, behind: behind, dep: v.dep, from: VehicleBodies.point(v.from),
-                   marks: Marks(from: marks[0], onward: marks[2], to: marks[1]), mode: mode(v.mode), name: v.lineName, onRequest: v.onRequest, onward: onward,
+                   marks: Marks(from: marks[0], onward: marks[2], to: marks[1]), mode: mode(v.mode), name: v.lineName,
+                   onRequest: v.onRequest, onward: onward,
                    seq: v.nextSeq, to: VehicleBodies.point(v.to), way: v.way.map { way($0, &known) } ?? .init())
     }
 

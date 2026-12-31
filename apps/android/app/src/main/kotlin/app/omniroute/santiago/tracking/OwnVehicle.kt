@@ -293,9 +293,9 @@ internal class OwnVehicle(
     private var planning: Job? = null
 
     /**
-     * The rules measure along the tracks that the map draws the vehicle on, and have a tram halt at its mark there. Those
-     * are looked for off the main thread; without them the rules are told at once of the ways as they were sent. [rides]:
-     * hops with the vehicle of each.
+     * The rules measure along the tracks that the map draws the vehicle on, and have a tram halt at its mark there.
+     * Those are looked for off the main thread; without them the rules are told at once of the ways as they were sent.
+     * [rides]: hops with the vehicle of each.
      */
     private fun onTracks(
         rides: List<OwnWire.Trip>,

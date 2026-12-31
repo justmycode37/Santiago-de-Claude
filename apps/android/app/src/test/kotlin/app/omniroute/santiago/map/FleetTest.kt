@@ -130,7 +130,9 @@ class FleetTest {
         // The other one is taken into the journey: its times are those of all that is said of it.
         fleet.told(trains, 100, 2_000L, journey = trains.map { it.key.id }.toSet())
         fleet.at(nowMs = 2_001L, engineNowS = 110.0)
-        assertTrue(fleet.at(nowMs = 62_000L, engineNowS = 170.0).let { it.east("other") - it.east("mine") } in -1.0..1.0)
+        assertTrue(
+            fleet.at(nowMs = 62_000L, engineNowS = 170.0).let { it.east("other") - it.east("mine") } in -1.0..1.0,
+        )
     }
 
     @Test
