@@ -261,7 +261,7 @@ class OtherVehicleDetectorTest {
     @Test
     fun anotherJourneyOfTheTripKeepsWhatWasDeclinedAndNoPlanOutlivesOne() {
         val det = OtherVehicleDetector()
-        assertTrue(offered(det))
+        offered(det)
         det.dismiss(cand.getString("key"))
         det.replanned()
         det.check(FastBus.fixes(dep, 10, 90), planned, listOf(cand), true, false, now(dep + 91))
@@ -296,21 +296,22 @@ class OtherVehicleDetectorTest {
         Journey.newBuilder().setArr(arrives.toInt()).addLegs(Leg.newBuilder().setRide(other)).build()
 
     /** An offer from the fixes up to 80 s after the departure. */
-    private fun offered(det: OtherVehicleDetector): Boolean {
+    private fun offered(det: OtherVehicleDetector): Long {
         det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
         val p = det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81)).proposal!!
-        return det.planned(p.id, onward(dep + 900), now(dep + 990), now(dep + 81), active = true, down = false)
+        assertTrue(det.planned(p.id, onward(dep + 900), now(dep + 990), now(dep + 81), active = true, down = false))
+        return p.id
     }
 
     @Test
     fun anOfferIsTakenOnceAndOnlyWhileTheFixesSpeakForIt() {
         val det = OtherVehicleDetector()
-        assertTrue(offered(det))
+        val id = offered(det)
         assertEquals(now(dep + 81), det.held)
-        assertTrue(det.take(now(dep + 90)))
-        assertFalse(det.take(now(dep + 90)))
+        assertEquals(RideTaken.TAKEN, det.take(id, now(dep + 90)))
+        assertEquals(RideTaken.GONE, det.take(id, now(dep + 90)))
         val late = OtherVehicleDetector()
-        assertTrue(offered(late))
+        val old = offered(late)
         assertTrue(
             "90 s",
             late.run {
@@ -318,7 +319,35 @@ class OtherVehicleDetectorTest {
                 held != null
             },
         )
-        assertFalse(late.take(now(dep + 172)))
+        assertEquals(RideTaken.GONE, late.take(old, now(dep + 172)))
+    }
+
+    @Test
+    fun aWayPlannedAgainIsTakenOnlyIfItIsInTime() {
+        val det = OtherVehicleDetector()
+        val id = offered(det)
+        val end = now(dep + 990)
+        assertEquals(RideTaken.TOO_LATE, det.take(id, now(dep + 90), onward(dep + 990 + 31 * 60), end))
+        assertEquals("still on offer", now(dep + 81), det.held)
+        assertEquals(RideTaken.TAKEN, det.take(id, now(dep + 90), onward(dep + 990 + 30 * 60), end))
+        assertNull(det.held)
+    }
+
+    /** While they are asked something about the first vehicle, the fixes come to speak for another one. */
+    @Test
+    fun onlyTheOfferTheyTappedIsTaken() {
+        val det = OtherVehicleDetector()
+        val tapped = offered(det)
+        val next = NearbyTrips.candidateOf(FastBus.trip(FastBus.ride("trip-33", dep, name = "33")))
+        fun look(to: Long) =
+            det.check(FastBus.fixes(dep, 10, to), planned, listOf(next), true, false, now(dep + to + 1)).proposal
+        val p = look(100) ?: look(120)!!
+        assertEquals("trip-33|2027-01-15", p.match.key)
+        assertTrue(det.planned(p.id, onward(dep + 900), now(dep + 990), now(dep + 121), active = true, down = false))
+        assertEquals(RideTaken.GONE, det.take(tapped, now(dep + 122)))
+        assertEquals(RideTaken.GONE, det.take(tapped, now(dep + 122), onward(dep + 900), now(dep + 990)))
+        assertNotNull("the other one is still on offer", det.held)
+        assertEquals(RideTaken.TAKEN, det.take(p.id, now(dep + 122)))
     }
 
     @Test
@@ -487,6 +516,7 @@ class RideOfferStateTest {
             nextStop = "Beta",
             journey = TestTrips.journey(),
             heldAtMs = at,
+            id = 1,
         )
 
     @Test
