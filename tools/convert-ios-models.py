@@ -3,24 +3,21 @@
 # requires-python = ">=3.11"
 # dependencies = ["astc-encoder-py==0.1.12", "pillow==13.0.0"]
 # ///
-"""Turns the iPhone app's vehicles (.svm) into files a browser reads: data/vehicles3d/ (docs/models-3d.md).
+"""Turns the vehicles as they are made (apps/ios/scripts/vehicles/made/*.svm) into the files the map's engine reads: data/vehicles3d/ (docs/models-3d.md).
 
-  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out data] [--only sbb-rabe501]
+  uv run tools/convert-ios-models.py [--out data] [--only sbb-rabe501]
 
-The models are read from git at --ref, or from the folder --from (one that holds Vehicles/). The same input gives the same bytes. Of the shapes nothing changes: they are only
+The same input gives the same bytes. Of the shapes nothing changes: they are only
 packed anew, deflate for LZMA, each level for itself. The painted pages are unpacked from ASTC and packed as WebP without loss."""
 
-import argparse, hashlib, io, json, lzma, struct, subprocess, sys, tarfile, zlib
+import argparse, hashlib, io, json, lzma, struct, zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import astc_encoder as astc
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-RESOURCES = (
-    'apps/ios/Santiago/Resources',
-    'ios/Santiago/Resources',
-)  # (the second: where they were before the new folder layout, for an older --ref)
+MADE = ROOT / 'apps/ios/scripts/vehicles/made'
 PAGE = 1024
 VEHICLE = b'SWV1'
 # What a car's head keeps; its doors, cabs and colour are in vehicles.json.
@@ -113,42 +110,19 @@ def vehicle(data):
     return container(VEHICLE, {'id': head['id'], 'cars': cars}, streams), pages
 
 
-def source(args):
-    """name -> bytes, of Vehicles/."""
-    if args.folder:
-        return {str(p.relative_to(args.folder)): p.read_bytes() for p in sorted((args.folder / 'Vehicles').iterdir())}
-    for k, folder in enumerate(RESOURCES):
-        made = subprocess.run(
-            ['git', '-C', str(ROOT), 'archive', f'{args.ref}:{folder}', 'Vehicles'],
-            capture_output=True,
-            check=k == len(RESOURCES) - 1,
-        )
-        if made.returncode == 0:
-            break
-    tar = made.stdout
-    with tarfile.open(fileobj=io.BytesIO(tar)) as files:
-        return {m.name: files.extractfile(m).read() for m in files if m.isfile()}
-
-
 def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    cli.add_argument('--ref', default='origin/native-ios-dev')
-    cli.add_argument('--from', dest='folder', type=Path)
+    cli.add_argument('--from', dest='folder', type=Path, default=MADE)
     cli.add_argument('--out', type=Path, default=ROOT / 'data')
     cli.add_argument('--only', help='models with this in their name, without the lists: to try something out')
     cli.add_argument('--jobs', type=int, default=4)
     args = cli.parse_args()
-    files, written = source(args), {}
-    chosen = lambda folder, end: [
-        n for n in sorted(files) if n.startswith(folder) and n.endswith(end) and (not args.only or args.only in n)
-    ]
-
-    names = chosen('Vehicles/', '.svm')
+    written, names = {}, [p for p in sorted(args.folder.glob('*.svm')) if not args.only or args.only in p.name]
     models = {}
     with ThreadPoolExecutor(args.jobs) as pool:
-        made = list(pool.map(lambda n: vehicle(files[n]), names))
+        made = list(pool.map(lambda p: vehicle(p.read_bytes()), names))
     for name, (shapes, pages) in zip(names, made):
-        name = Path(name).stem
+        name = name.stem
         written[f'vehicles3d/{name}.bin'] = shapes
         for i, page in enumerate(pages):
             written[f'vehicles3d/{name}-{i}.webp'] = page
@@ -160,12 +134,12 @@ def main():
 
     if not args.only:
         for name in ('vehicles.json', 'fleet.json'):
-            written[f'vehicles3d/{name}'] = files[f'Vehicles/{name}']
+            written[f'vehicles3d/{name}'] = (args.folder / name).read_bytes()
         written['vehicles3d/index.json'] = compact(
             {
                 'version': 1,
                 'models': models,
-                'lists': {n: digest(files[f'Vehicles/{n}']) for n in ('vehicles.json', 'fleet.json')},
+                'lists': {n: digest(written[f'vehicles3d/{n}']) for n in ('vehicles.json', 'fleet.json')},
             }
         )
     folder = args.out / 'vehicles3d'

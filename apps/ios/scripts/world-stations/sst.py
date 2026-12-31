@@ -1,4 +1,4 @@
-"""The file of all stations, `stations.bin`: written here, read by `World/Model/Stations/StationFile.swift`. The format is in `apps/ios/docs/world-stations.md`."""
+"""The file of all stations, `stations.bin`: written here, read by the map engine (`engine/rust/crates/map`). The format is in `apps/ios/docs/world-stations.md`."""
 
 import math, struct, zlib
 import numpy as np

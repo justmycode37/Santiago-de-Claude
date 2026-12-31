@@ -3,13 +3,10 @@
 import { announce } from '../../announce.ts';
 import { lengthKm } from '../../geo.ts';
 import { rideLegs } from '../../engine-journey.ts';
-import { platformKey } from '../../station-identity.ts';
 import { showToast } from '../../toast.ts';
 import { pauseFollowCam } from '../follow-cam.ts';
 import { modeOf } from '../journey-steps.ts';
-import { map, type Point } from '../map.ts';
-import { PLATFORMS } from '../platform-store.ts';
-import { addMapTap, openPlatform } from '../platforms.ts';
+import { map } from '../map.ts';
 import { journey, tracking } from '../state.ts';
 import { aboardNow, journeyProgress } from '../tracking.ts';
 import { stopFollowing } from '../vehicle-follow.ts';
@@ -138,20 +135,10 @@ function playNow() {
 const follow = () => {
   if (state.station) map.update('levels.play', JSON.stringify({ play: playNow() }));
 };
-/** A platform's sign opens its departures, as it does on the map from above. */
-function tap({ x, y }: Point) {
-  const hit = state.level !== null && map.hit('levels', x, y);
-  if (!hit) return null;
-  const { stop, platform } = JSON.parse(hit) as { stop: string; platform: string | null },
-    i = platform ? (PLATFORMS.get(stop)?.edges.findIndex((e) => e.key === platformKey(platform)) ?? -1) : -1;
-  return { d: 0, open: () => void openPlatform({ properties: { id: stop, i: i < 0 ? null : i } }) };
-}
-
 export function start() {
   if (started) return;
   started = true;
   button.start();
-  addMapTap(tap);
   map.hear('drawn', look);
   onLevels(follow);
   setInterval(follow, 1000);

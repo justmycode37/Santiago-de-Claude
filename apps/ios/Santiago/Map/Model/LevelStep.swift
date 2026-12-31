@@ -18,8 +18,16 @@ nonisolated extension JourneyTimeline {
 
 /// What a journey's step does at a station, for the levels of the map's engine (`levels.play`, docs/map-engine.md): a walk by its levels, or the platform they wait at.
 nonisolated struct LevelStep: Encodable, Equatable, Sendable {
-    struct Line: Encodable, Equatable, Sendable { var line: [[Double]], levels: [Double?] }
-    struct Ride: Encodable, Equatable, Sendable { var mode: LineMode?, platform: String, at: [Double] }
+    struct Line: Encodable, Equatable, Sendable {
+        var line: [[Double]]
+        var levels: [Double?]
+    }
+
+    struct Ride: Encodable, Equatable, Sendable {
+        var mode: LineMode?
+        var platform: String
+        var at: [Double]
+    }
 
     let step: String
     /// The traveller is on it; else it is only looked at.

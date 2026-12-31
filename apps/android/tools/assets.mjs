@@ -63,7 +63,7 @@ fs.mkdirSync(vehicles);
 for (const name of ['vehicles.json', 'fleet.json']) {
   fs.copyFileSync(path.join(data, 'vehicles3d', name), path.join(vehicles, name));
 }
-const vehicleModels = path.join(root, 'apps/ios/Santiago/Resources/Vehicles');
+const vehicleModels = path.join(root, 'apps/ios/scripts/vehicles/made');
 for (const name of fs.globSync('*.svm', { cwd: vehicleModels })) {
   fs.writeFileSync(path.join(vehicles, name), vehicleTops(fs.readFileSync(path.join(vehicleModels, name))));
 }

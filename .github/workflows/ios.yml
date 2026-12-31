@@ -252,7 +252,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
 
-  # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/Santiago/Resources/Vehicles`
+  # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/scripts/vehicles/made`
   vehicles:
     name: Vehicles
     if: ${{ inputs.only == 'vehicles' }}
@@ -263,10 +263,10 @@ jobs:
       - name: Build
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
-          python="$(apps/ios/scripts/vehicles/setup.sh)"; rm -f apps/ios/Santiago/Resources/Vehicles/*.svm
+          python="$(apps/ios/scripts/vehicles/setup.sh)"; rm -f apps/ios/scripts/vehicles/made/*.svm
           "$python" apps/ios/scripts/vehicles/make.py --jobs "$(nproc)" | tee vehicles.txt; ok=${PIPESTATUS[0]}
           { echo '### Vehicles'; echo '```'; tail -40 vehicles.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$ok"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: vehicles, path: apps/ios/Santiago/Resources/Vehicles, retention-days: 5 }
+        with: { name: vehicles, path: apps/ios/scripts/vehicles/made, retention-days: 5 }

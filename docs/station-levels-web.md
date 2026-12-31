@@ -16,7 +16,7 @@ The map itself reads the part of `stations/stations.bin` a station needs, by byt
 ## The files in `apps/web/src/app/levels/`
 
 - `places.ts` starts it all and knows the stations by key, for the list and for a station's page.
-- `index.ts` reads what the map says of the station that is looked at (`levels.state`), sends the choice (`levels.choice`) and where the journey's walk is (`levels.play`), and opens the departures of a tapped platform.
+- `index.ts` reads what the map says of the station that is looked at (`levels.state`), sends the choice (`levels.choice`) and where the journey's walk is (`levels.play`). A platform's sign is tapped like every stop on the map (`transit.ts`).
 - `button.ts` is the picker, `list.ts` the list, `matching.ts` its search.
 - `words.ts` says which words of a level's name are ours, to be translated (`shared/i18n`), and which are names. A new model with a new word: `test_look_levels.mts` names it.
 

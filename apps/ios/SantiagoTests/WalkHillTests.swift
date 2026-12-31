@@ -16,27 +16,25 @@ final class WalkHillTests: XCTestCase {
         change(&leg.walk)
         return try XCTUnwrap(WalkParts(leg.walk))
     }
-    private func street(_ a: (Double, Double), _ b: (Double, Double), isSeparated: Bool = false) -> WalkCues
-        .Street
-    {
-        .init(
-            a: Town.at(a.0, a.1),
-            b: Town.at(b.0, b.1),
-            isSeparated: isSeparated
-        )
+    /// What the map's engine tells of the walk: the land by a rule, and the street it goes along.
+    private func ground(_ plan: WalkCues.HillSamples, _ height: (Double) -> Double?) -> WalkCues.HillGround {
+        let ends = [Town.at(0, -50), Town.at(0, 250)].map { [$0.longitude, $0.latitude] }
+        return .init(heights: plan.points.map { height(north($0)) },
+                     streets: [.init(a: ends[0], b: ends[1], separated: false)])
     }
-    private var along: WalkCues.Street { street((0, -50), (0, 250)) }
+    private func north(_ p: [Double]) -> Double {
+        Town.en(.init(latitude: p[1], longitude: p[0])).n
+    }
     override func setUpWithError() throws {
         try RulesDoor.open()
     }
 
     func testSamplingTheMap() throws {
         let plan = try XCTUnwrap(WalkCues.hillSamples(way()))
-        let north = plan.coverage.map { Town.en($0).n.rounded() }
-        XCTAssertEqual(north, [-18, 0, 15, 30, 48, 65])
-        XCTAssertEqual(WalkCues.hill(plan, height: { 500 + 0.1 * Town.en($0).n }) { [self.along] }, .up)
-        XCTAssertEqual(WalkCues.hill(plan, height: { 500 - 0.1 * Town.en($0).n }) { [self.along] }, .down)
-        XCTAssertNil(WalkCues.hill(plan, height: { _ in nil }) { XCTFail("no land"); return [] })
+        XCTAssertEqual((plan.points + plan.bounds).map { north($0).rounded() }.sorted(), [-18, 0, 15, 30, 48, 65])
+        XCTAssertEqual(WalkCues.hill(plan, on: ground(plan) { 500 + 0.1 * $0 }), .up)
+        XCTAssertEqual(WalkCues.hill(plan, on: ground(plan) { 500 - 0.1 * $0 }), .down)
+        XCTAssertNil(WalkCues.hill(plan, on: ground(plan) { _ in nil }))
         XCTAssertNil(WalkCues.hillSamples(try way { $0.stairsUp = 12 }))
         XCTAssertNil(WalkCues.hillSamples(try way { $0.approximate = true }))
     }

@@ -1,13 +1,13 @@
-# Vehicles for the browser
+# Vehicles for the map
 
-`data/vehicles3d/` holds the iPhone app's 326 vehicles in files a browser reads. They are made, never edited. The landmarks need none: the website serves the app's own files (`app:landmarks/`, [map-engine.md](map-engine.md#trees-landmarks-and-cableways)).
+`data/vehicles3d/` holds the 326 vehicles in files the map's engine reads, in every app. They are made, never edited: from `apps/ios/scripts/vehicles/made/<id>.svm`, which the [scripts](../apps/ios/scripts/vehicles/README.md) draw. The landmarks need none: the website serves the app's own files (`app:landmarks/`, [map-engine.md](map-engine.md#trees-landmarks-and-cableways)).
 
 ```
-uv run tools/convert-ios-models.py            # from origin/native-ios-dev (--ref), about 20 seconds; the same input gives the same bytes
+uv run tools/convert-ios-models.py            # about 20 seconds; the same input gives the same bytes
 cd engine/rust && cargo test -p kante-map model   # reads the vehicles
 ```
 
-How the models are drawn by hand, and what every number means, is in the app's own `apps/ios/docs/vehicles.md`. Of the shapes nothing changes on the way here.
+How the models are drawn by hand, and what every number means, is in `apps/ios/docs/vehicles.md`. Of the shapes nothing changes on the way here.
 
 | File | What it is |
 | --- | --- |

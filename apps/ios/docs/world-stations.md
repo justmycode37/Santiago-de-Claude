@@ -5,8 +5,8 @@ columns, stairs one can look into, signs. In the drawn map's whites and greys, n
 soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: the houses' own, with a breath of petrol on the walls (times (0.97, 1.01, 1.03) dark, (0.97, 0.99, 0.995) light) and none on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
 the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below. They, the stairs, the letters and the glass may lie beside every platform (Bern's Baldachin on Bubenbergplatz): they have a box of their own (`aside`) and are drawn when that is in view, too.
 
-A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
-the meshes off the main thread when a station comes near. What lies under a big station, and its levels one by one: [world-levels.md](world-levels.md).
+A script bakes each station once into a short description (outlines, lines, heights). The app carries all of them, and the map's engine draws the ones near by, for every app: levels of detail, budgets and what hides what
+are in [map-engine.md](../../../docs/map-engine.md). What lies under a big station, and its levels one by one: [world-levels.md](world-levels.md).
 
 ## Where each thing comes from
 
@@ -27,51 +27,10 @@ the meshes off the main thread when a station comes near. What lies under a big 
 `Resources/Stations/stations.bin` (version 2), 5.6 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
 station deflated by itself, so one is read without the others. Numbers are metres round the station's middle in steps of 2 cm, heights above its `level`.
 A station is a list of records: platforms (ring, holes, heights, kerb, which sides have a track), tracks (line, gauge, bridge), roofs and buildings (corners,
-triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text), the ballast between tracks, piers. Each track says where its wire hangs, each platform how deep its walls go. `StationFile` reads it, and
-refuses what is damaged.
+triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text), the ballast between tracks, piers. Each track says where its wire hangs, each platform how deep its walls go. The engine reads it, and refuses what is damaged.
 
-## From description to picture
-
-- `WorldStationMesh` (Model, pure) builds vertices of 16 bytes in one go for three levels. A long station is cut into pieces of some 100 m, so that its far end is drawn coarsely
-  while one stands at the near end.
-
-| Level | From | What |
-|---|---|---|
-| near | 0–350 m | all: rails, treads, signs with their text, clocks, benches, masts, railings |
-| middle | –1,200 m | platforms, tracks as painted ribbons, roofs with columns, buildings, flights as ramps |
-| far | –4,000 m | platforms as slabs, roofs, buildings |
-
-- **Painted, not built**: sleepers, ballast, rails far away and the safety line are drawn by the shader along a ribbon, softened by
-  the pixel's size. They cost no triangles, do not flicker and never pop; only near by real rails lie on top.
-- **Short pieces** between two switches (under 3 m) are kept: without them a track ends there, as at 18 stations until version 12 (Thayngen, Göschenen's last metres to the Gotthard).
-- **Ballast** lies right across between neighbouring tracks and up to the kerbs (`beds` in `shape.py`), so no strip of land shows between them.
-- **Wires** end where a roof lies below them (`open_sky`), and fade out by 180 m, before they turn into a haze.
-- **Above the land** (rebuilt after the scan, or on a bridge the terrain does not know) platforms get walls down to it, tracks piers (`supports`): nothing floats.
-- **Looking into a stairwell**: the land has no holes. A well is drawn at the depth of its mouth: each corner is moved along the ray from the eye onto the mouth's plane for its depth
-  only, and pixels whose ray does not pass the mouth are dropped. So the steps are seen in front of the land and never beside it.
-- **On the land**: heights come from the raster swisstopo's terrain is made from, and bodies go 1.5 m into the ground. For what hides what, all of a station counts as 1.25 m higher
-  (`StationPart.before`, `forward` in `StationShader`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
-  alone, so a station's own things keep their order. The journey's line on its tracks does the same, and lies on the rails' own height (`StationRails`, asked by `WorldContext.way`), not on the drawn land.
-- **The ends** of the tracks fade into the lines the ground pages draw.
-- Text on signs is quads from one picture of letters made at launch.
-
-## With the others
-
-- **Buildings**: the roofs and buildings a station has itself are hidden in `BuildingPart` by their ids (`WorldContext.replace(station:)`), in the same frame, and are back when the station goes.
-- **Landmarks**: a building one in the app `replaces` is a piece of its own in the station's mesh, left out while the landmark stands and drawn when it does not.
-- **Underground**: tracks and platforms in tunnels are not drawn, only what comes up to the street.
-
-## Budgets
-
-The station in view: at most 120,000 triangles and 25 draw calls, 0.2 ms in `prepare`, nothing allocated per frame. At most 28 MB of meshes at once.
-
-Measured on 23 December 2026 on a busy Mac (release build, a flight round each station from zoom 16.2 to 19.2 at 1206 × 2622 pixels, `STATION_COST`); on a phone still to be done with `world-meter`:
-
-| | Mesh made in | Its size | Triangles in view, at most | Draw calls, at most | `prepare`, half / 99 % |
-|---|---|---|---|---|---|
-| Uster | 0.9 ms | 0.4 MB | 9,938 | 11 | 0.010 / 0.075 ms |
-| Olten | 3.4 ms | 1.4 MB | 32,818 | 14 | 0.007 / 0.017 ms |
-| Zürich HB | 5.9 ms | 3.2 MB | 74,172 | 14 | 0.009 / 0.030 ms |
+Two things the baker sees to for the picture's sake: **short pieces** between two switches (under 3 m) are kept, since without them a track ends there (Thayngen, Göschenen's last metres to the Gotthard), and
+**ballast** lies right across between neighbouring tracks and up to the kerbs (`beds` in `shape.py`), so no strip of land shows between them. Tracks and platforms in tunnels are not in it, only what comes up to the street.
 
 ## Checks
 
@@ -90,7 +49,6 @@ No track runs through a platform, and no funicular platform has a step where the
 between the two surveys), 72 platforms over the scan's land (most on bridges, which the scan leaves out) and 23 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
 52 stations wholly underground, 18 without a platform in any source or with one that is not seen.
 A platform for buses is none of the railway's, as the one in the street below the Polybahn at Central. Where no source has a platform, stairs beside a funicular's track are only a guess: they are left out where they would hang more than 2.5 m over the ground.
-`look.sh` draws a station from anywhere with the world's renderer on the Mac, in a release build; it compiles only when something changed.
 
 ## Making the files anew
 

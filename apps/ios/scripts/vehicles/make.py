@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds vehicles into the app: make.py <id or part of it> ... (none: all). Writes Resources/Vehicles/<id>.svm and, from all that are there, the list `vehicles.json`.
---fleet   only the list and the lines' table (fleet/*.json -> Resources/Vehicles/fleet.json), checked against the timetable's operators
+"""Builds the vehicles: make.py <id or part of it> ... (none: all). Writes made/<id>.svm and, from all that are there, the list `vehicles.json`.
+--fleet   only the list and the lines' table (fleet/*.json -> made/fleet.json), checked against the timetable's operators
 --quick   pictures packed fast and roughly, to look at
 --jobs N  so many at a time (default 1: the Mac is shared)"""
 
@@ -9,7 +9,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE.parents[1] / 'Santiago/Resources/Vehicles'
+OUT = HERE / 'made'
 sys.path.insert(0, str(HERE))
 NEAR, MIDDLE = 3000, 520
 

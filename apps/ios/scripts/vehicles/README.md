@@ -1,23 +1,19 @@
 # Vehicles
 
 The trains, trams, buses and the rest that the app's map shows, drawn by hand from published data: real lengths, the shape of the front, windows and doors where they are, and the operator's colours.
-Python builds one file per type (`Santiago/Resources/Vehicles/<id>.svm`) and two lists: `vehicles.json` (all cars) and `fleet.json` (which run where). How the app draws them: `apps/ios/docs/vehicles.md`.
+Python builds one file per type (`made/<id>.svm`) and two lists: `vehicles.json` (all cars) and `fleet.json` (which run where). `uv run tools/convert-ios-models.py` turns them into `data/vehicles3d`, which every app shows.
 
 ```
 PY=$(apps/ios/scripts/vehicles/setup.sh)
 $PY apps/ios/scripts/vehicles/make.py sbb-rabe511 --quick      # builds what has this in its name, and the lists
-$PY apps/ios/scripts/vehicles/look.py rabe511-6 --out /tmp/a.png    # draws it with the app's own shaders
-$PY apps/ios/scripts/vehicles/look.py rabe511-6 --side --out /tmp/b.png   # only the side, long
-$PY apps/ios/scripts/vehicles/look.py others-stoos/car --slope 90 --out /tmp/d.png   # on a track that climbs by 90 in 100
-$PY apps/ios/scripts/vehicles/look.py zvb-solo post-solo --row --out /tmp/c.png   # several beside each other
 $PY apps/ios/scripts/vehicles/make.py --fleet                  # only the lists, checked against the timetable
 ```
 
-Both take turns: only one of them runs on a Mac at a time ("waiting for its turn" is no error). What is committed is made without `--quick`, all of it at once on GitHub (about 10 minutes):
+What is committed is made without `--quick`, all of it at once on GitHub (about 10 minutes):
 
 ```
 gh workflow run iOS --ref <branch> -f only=vehicles       # then, with the run's number:
-rm apps/ios/Santiago/Resources/Vehicles/*; gh run download <number> -n vehicles -D apps/ios/Santiago/Resources/Vehicles
+rm apps/ios/scripts/vehicles/made/*; gh run download <number> -n vehicles -D apps/ios/scripts/vehicles/made
 ```
 
 ## A vehicle

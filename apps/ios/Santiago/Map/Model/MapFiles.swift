@@ -334,7 +334,7 @@ extension MapFiles {
         #endif
         return try await load(url, since: since)
     }
-    /// What versions before this one kept of the map in folders of their own: the world in 3D its tiles, and MapLibre its cache and packs.
+    /// What versions before this one kept of the map in folders of their own: the world in 3D its tiles, and the map library its cache and packs.
     nonisolated static let before: [URL] = [
         .cachesDirectory.appending(path: "World"),
         .applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "").appending(path: ".mapbox")
