@@ -68,6 +68,8 @@ pub enum What {
     Trees,
     /// A level of detail of one.
     Landmark,
+    /// Those of a neighbourhood.
+    Cableways,
     /// The land and the streets at the start of a walk (src/hill.rs).
     Hill,
     /// Where the country's bridges are, and the floors of its tunnels (src/ways.rs).
@@ -75,9 +77,9 @@ pub enum What {
 }
 impl What {
     /// By their numbers, by which a browser's workers are told of them.
-    const ALL: [Self; 12] = {
+    const ALL: [Self; 13] = {
         use What::*;
-        [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Hill, Ways]
+        [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Ways]
     };
     /// It is for a layer or an overlay, and the same in every style.
     pub fn is_of_layers(self) -> bool {
@@ -187,6 +189,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
         What::Levels => crate::levels::read(files),
         What::Overlay => file.and_then(crate::photo::decode_overlay),
+        What::Cableways => crate::cableways::read(id, files),
         What::Ways => crate::ways::read(id, files),
         What::Hill => crate::hill::read(style, files),
     };

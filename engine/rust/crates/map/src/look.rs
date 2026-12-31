@@ -43,6 +43,8 @@ pub enum Solid {
     Bridge,
     /// The edge of a house's plan.
     House,
+    /// The line of a cableway.
+    Rope,
 }
 impl Solid {
     /// The classes of roads and railways whose bridges are built in 3D.
@@ -52,13 +54,15 @@ impl Solid {
         match from {
             "building" if is_line => Self::House,
             "transportation" if is("brunnel", &["bridge"]) && is("class", &CLASSES) => Self::Bridge,
+            "transportation" if is("class", &["cable_car", "chair_lift", "gondola"]) => Self::Rope,
             _ => Self::Never,
         }
     }
-    /// How much of it is left. - `bridges`: they stand there; `land`: the map lies on it, with its houses
-    fn left(self, zoom: f64, bridges: bool, land: bool) -> f32 {
+    /// How much of it is left. - `bridges`, `ropes`: they stand there; `land`: the map lies on it, with its houses
+    fn left(self, zoom: f64, [bridges, ropes, land]: [bool; 3]) -> f32 {
         match self {
             Self::Bridge if bridges => 0.,
+            Self::Rope if ropes => 0.,
             Self::House if land => ((15.5 - zoom) * 2.).clamp(0., 1.) as f32,
             _ => 1.,
         }
@@ -112,12 +116,13 @@ impl Look {
             }
     }
 
-    pub fn row(&self, zoom: f64, sprite: &Sprite, bridges: bool, land: bool, quiet: bool) -> Row {
+    /// - `stands`: whether bridges, cableways and the land do in 3D
+    pub fn row(&self, zoom: f64, sprite: &Sprite, stands: [bool; 3], quiet: bool) -> Row {
         let mut row = Row::default();
         if quiet && self.aside || zoom < self.least.0 || zoom >= self.most.0 {
             return row;
         }
-        let opacity = number(&self.opacity, zoom).clamp(0., 1.) * self.solid.left(zoom, bridges, land);
+        let opacity = number(&self.opacity, zoom).clamp(0., 1.) * self.solid.left(zoom, stands);
         let colour = self.colour.at(zoom).as_colour().unwrap_or([0.; 4]);
         row[0] = colour.map(|c| c * opacity);
         // How much larger the ground is than at the whole zoom below: what lies on it as a pattern grows along.
