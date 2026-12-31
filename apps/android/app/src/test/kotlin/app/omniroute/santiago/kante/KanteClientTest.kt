@@ -126,8 +126,6 @@ class KanteClientTest {
         for (i in 0 until steps.length()) {
             val step = steps.getJSONObject(i)
             val event = step.getString("event")
-            // The app refreshes the times of a journey, not its plan.
-            if (event == "refresh") continue
             val outcome =
                 when (event) {
                     "start",

@@ -5,7 +5,7 @@ nonisolated enum PlanWire {
         var later: String? = nil
     }
     enum Direction: String, Codable, Sendable { case earlier, later }
-    enum Event: String, Codable, Sendable { case decide, complete, begin, reconcile, current, start, restore, retry, earlier, later, success, failure, cancel, refresh }
+    enum Event: String, Codable, Sendable { case decide, complete, begin, reconcile, current, start, restore, retry, earlier, later, success, failure, cancel }
     enum Phase: String, Codable, Sendable { case idle, planning, ready, replacing, earlier, later, failed }
     struct Results: Codable, Sendable {
         var aboard: Bool = false
@@ -213,7 +213,7 @@ nonisolated enum PlanWire {
         var to: Point = .init()
         var via: [Point] = []
     }
-    enum Effect: String, Codable, Sendable { case ignore, planLocal, publish, retain, fail, clear, refreshLocal, current, coverage }
+    enum Effect: String, Codable, Sendable { case ignore, planLocal, publish, retain, fail, clear, current, coverage }
     struct Reconciled: Codable, Sendable {
         var added: Int
         var aliases: [String: String]

@@ -201,8 +201,7 @@ final class JourneyStoreTests: XCTestCase {
         let steps = try RepoFiles.json("shared/plan-flow.json", as: [Step].self)
         var flow = PlanFlow()
         var tickets = [String: PlanFlow.Ticket]()
-        // (the app refreshes the times of a journey, not its plan)
-        for (index, step) in steps.enumerated() where step.event != "refresh" {
+        for (index, step) in steps.enumerated() {
             func run() throws -> String {
                 let outcome: String
                 switch step.event {

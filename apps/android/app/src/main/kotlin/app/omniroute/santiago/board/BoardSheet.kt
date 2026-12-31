@@ -203,7 +203,7 @@ internal fun internalBoardSheet(
     LifecycleStartEffect(controller) { onStopOrDispose { controller.cancelAll() } }
 
     val uiState = controller.uiState
-    // Private boards have no widget action. A failed refresh must preserve the existing snapshot and its timestamp.
+    // A failed refresh must preserve the existing snapshot and its timestamp.
     LaunchedEffect(station.id, onWidget != null, uiState.lastLoadedMs) {
         if (onWidget != null && uiState.lastLoadedMs != null && uiState.staleSinceMs == null)
             context.widgetStop(station, uiState)

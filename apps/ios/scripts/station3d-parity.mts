@@ -233,7 +233,6 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
     mode: 'train',
     role: 'board',
     through: true,
-    publicTrip: true,
     number: String(1000 * k + i),
     operator: 'SBB',
     category: 'IC',
@@ -266,7 +265,7 @@ for (let i = 0; i < (PER > 5 ? 30 : 8); i++) {
   if (![solo, ...both].every((p) => p && !p.lay)) throw new Error(`Ride ${i}: no plan, was its formation refused?`);
   // (without its formation: the nearest door, by the sectors of the timetable or where the way reaches the platform)
   const unknown = (id: string, sectors: string[]) =>
-    planCoach({ ...one, id: one.id + id, publicTrip: false, board: { ...one.board, sectors: sectors.join() } }, ask);
+    planCoach({ ...one, id: one.id + id, operator: '', board: { ...one.board, sectors: sectors.join() } }, ask);
   const near = await unknown('n', names(a.m, refs[0]).slice(0, 2)),
     byArrival = await unknown('a', []);
   rides.push({

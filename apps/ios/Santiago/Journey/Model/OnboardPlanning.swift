@@ -71,7 +71,8 @@ nonisolated extension JourneyPlanning {
             nextAt: (next?.expectedArr ?? next?.expectedDep).map(Double.init),
             nextSeq: next?.seq,
             now: now.timeIntervalSince1970,
-            onboard: true
+            onboard: true,
+            to: PlanWire.Point(id: to.kanteID, positioned: true)
         )
         let recipe = PlanWire.prepare(input)
         if let seq = recipe?.nextSeq { on.nextSeq = seq }

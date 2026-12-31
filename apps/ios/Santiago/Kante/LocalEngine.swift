@@ -381,8 +381,7 @@ actor LocalEngine {
                 came: came.withLock { $0 }
             )
         } catch {
-            // (not which file: that tells where one is)
-            parts.log("A file did not come: \((error as? URLError)?.code.rawValue ?? 0)")
+            parts.log("\(r.url?.path() ?? "") did not come: \((error as? URLError)?.code.rawValue ?? 0)")
             return EngineFile(
                 code: 0,
                 data: Data(),

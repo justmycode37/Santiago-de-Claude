@@ -2,7 +2,7 @@
 import type { Rules } from './rules-door.ts';
 export type Cursors = { earlier: string | null; later: string | null };
 export type Direction = "earlier" | "later";
-export type Event = "decide" | "complete" | "begin" | "reconcile" | "current" | "start" | "restore" | "retry" | "earlier" | "later" | "success" | "failure" | "cancel" | "refresh";
+export type Event = "decide" | "complete" | "begin" | "reconcile" | "current" | "start" | "restore" | "retry" | "earlier" | "later" | "success" | "failure" | "cancel";
 export type Phase = "idle" | "planning" | "ready" | "replacing" | "earlier" | "later" | "failed";
 export type Results = { aboard?: boolean; aliases?: { [key: string]: string }; arriveBy?: boolean; best?: string | null; cursors?: Partial<Cursors>; direction?: Direction | null; followWanted?: boolean; incoming?: Array<Row>; lookupCoverage?: boolean; offers?: Array<string> | null; previous?: Array<Row>; previousBest?: string | null; previousCursors?: Partial<Cursors>; previousWanted?: string | null; realtime?: boolean; requireLive?: boolean; selected?: Row | null; shown?: Array<string>; validFrom?: string | null; validTo?: string | null; wanted?: string | null };
 export type Row = { arr?: number; cancelled?: boolean; day?: string | null; dep: number; id: string; missed?: boolean; rides?: string; transfers?: number; walk?: boolean };
@@ -23,7 +23,7 @@ export type Replan = { aboard?: boolean; approximate?: boolean; blocked?: boolea
 export type Review = { error?: string | null; outside?: boolean; preferences?: Partial<Preferences>; ranked?: boolean; refused?: boolean; viaCount?: number };
 export type Snapshot = { index?: number | null; list?: Array<string>; selected?: string | null; walk?: string | null };
 export type Trip = { arriveBy?: boolean; from?: Point | null; nextAt?: number | null; nextSeq?: number | null; now?: number | null; onboard?: boolean; time?: number | null; to?: Partial<Point>; via?: Array<Point> };
-export type Effect = "ignore" | "planLocal" | "publish" | "retain" | "fail" | "clear" | "refreshLocal" | "current" | "coverage";
+export type Effect = "ignore" | "planLocal" | "publish" | "retain" | "fail" | "clear" | "current" | "coverage";
 export type Reconciled = { added: number; aliases: { [key: string]: string }; boundary: string | null; checkBoundary: boolean; cursors: Cursors; kept: string | null; moved: { [key: string]: string }; selected: string | null; sources: Sources; usable: boolean; useIncomingChoice: boolean };
 export type Sources = { best: number | null; kept: number | null; list: Array<number>; selected: number | null; shared: number | null; walk: number | null };
 export type Reply = { accepted: boolean; cancel: number | null; effect: Effect; release: boolean; rows: Reconciled | null; state: State };

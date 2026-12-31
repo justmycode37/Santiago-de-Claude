@@ -124,8 +124,7 @@ await testAsync('one local batch keeps fix and trip indices', async () => {
 group('Local vehicle feed');
 await testAsync('views use snapshots, and hidden or offline ones stop', async () => {
   const rules = await loadRules();
-  const select = (connected = true, active = true) =>
-    Feed.select(rules, { connected, active, current: 'poll' });
+  const select = (connected = true, active = true) => Feed.select(rules, { connected, active, current: 'poll' });
   deepEq(select(), { mode: 'poll', cancel: false });
   deepEq(select(false), { mode: 'stop', cancel: true });
   deepEq(select(true, false), { mode: 'stop', cancel: true });
@@ -474,29 +473,25 @@ await testAsync(
     eq([...new Set(page.timers.map((t) => t.ms))], [20000]);
   },
 );
-for (const [n, why, limits] of [
-  [1, 'while the map may tell where somebody is', { public: false }],
-  [2, 'offline, or when data is to be saved', { dear: true }],
-] as const)
-  await testAsync(`${why}, only the tiles the map has itself are read`, async () => {
-    const { tile, file, bus, view, south } = street(),
-      path = bus.way!.path + '????'.repeat(n),
-      third = { ...bus, tripId: `third ${n}`, way: { ...bus.way!, path } } as LayoutVehicle,
-      page = roadPage({ ...view, ...limits }, () => file, await loadRules());
-    const has = {
-      match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
-    };
-    page.drop();
-    await withGlobals({ caches: has }, async () => {
-      page.look();
-      page.see([third], 3000);
-      for (let i = 0; i < 20; i++) await tick();
-      page.see([third], 3000.1);
-      for (let i = 0; i < 5; i++) await tick();
-    });
-    near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
-    eq(page.asked, [], 'nothing from the network');
+await testAsync('offline, or when data is to be saved, only the tiles the map has itself are read', async () => {
+  const { tile, file, bus, view, south } = street(),
+    path = bus.way!.path + '????'.repeat(2),
+    third = { ...bus, tripId: 'third', way: { ...bus.way!, path } } as LayoutVehicle,
+    page = roadPage({ ...view, dear: true }, () => file, await loadRules());
+  const has = {
+    match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
+  };
+  page.drop();
+  await withGlobals({ caches: has }, async () => {
+    page.look();
+    page.see([third], 3000);
+    for (let i = 0; i < 20; i++) await tick();
+    page.see([third], 3000.1);
+    for (let i = 0; i < 5; i++) await tick();
   });
+  near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
+  eq(page.asked, [], 'nothing from the network');
+});
 
 test('how often the vehicles are drawn: every frame while it shows, less often when it does not', () => {
   const fps = (hz: number, view: Partial<Parameters<typeof repaintDue>[1]>) => {

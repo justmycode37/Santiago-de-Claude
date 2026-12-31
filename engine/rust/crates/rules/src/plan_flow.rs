@@ -49,7 +49,6 @@ enum Event {
     Success,
     Failure,
     Cancel,
-    Refresh,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -90,7 +89,6 @@ enum Effect {
     Retain,
     Fail,
     Clear,
-    RefreshLocal,
     Current,
     Coverage,
 }
@@ -168,7 +166,6 @@ impl Question {
             Event::Failure if s.phase == Phase::Ready => Effect::Retain,
             Event::Failure => Effect::Fail,
             Event::Cancel => Effect::Clear,
-            Event::Refresh => Effect::RefreshLocal,
             _ => Effect::Current,
         };
         let cancel = (accepted && before.pending() && s.id != before.id).then_some(before.id);
@@ -230,7 +227,6 @@ impl Question {
                     s.phase = if s.phase == Planning { Failed } else { Ready };
                 }
             }
-            Event::Refresh => return matches!(s.phase, Ready | Earlier | Later),
         }
         true
     }
@@ -561,8 +557,6 @@ mod tests {
         }
         t.step(json!({"event":"success","id":next}), true);
         t.step(json!({"event":"success","id":next}), false);
-        t.step(json!({"event":"refresh"}), true);
-        t.step(json!({"event":"refresh"}), true);
     }
 
     #[test]
@@ -579,7 +573,6 @@ mod tests {
         let retry = t.step(json!({"event":"retry"}), true);
         t.step(json!({"event":"success","id":later}), false);
         t.step(json!({"event":"failure","id":retry}), true);
-        t.step(json!({"event":"refresh"}), true);
         t.step(json!({"event":"later"}), true);
     }
 

@@ -781,7 +781,6 @@ group('A delayed plan, overlapping pages and a retry');
     const plan = { earlier: 'earlier', later: 'later' };
     const tickets = new Map<string, ReturnType<typeof flow.begin>>();
     for (const [i, { event, ticket, expect }] of planSteps.entries()) {
-      if (event === 'refresh') continue; // (the page asks for one without its flow)
       let outcome: string;
       switch (event) {
         case 'start':

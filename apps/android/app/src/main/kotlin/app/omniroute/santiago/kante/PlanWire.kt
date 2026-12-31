@@ -35,8 +35,7 @@ internal object PlanWire {
         LATER("later"),
         SUCCESS("success"),
         FAILURE("failure"),
-        CANCEL("cancel"),
-        REFRESH("refresh");
+        CANCEL("cancel");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
     enum class Phase(val wire: String) {
@@ -481,7 +480,6 @@ internal object PlanWire {
         RETAIN("retain"),
         FAIL("fail"),
         CLEAR("clear"),
-        REFRESH_LOCAL("refreshLocal"),
         CURRENT("current"),
         COVERAGE("coverage");
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
