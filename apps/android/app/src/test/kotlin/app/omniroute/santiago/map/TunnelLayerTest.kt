@@ -47,7 +47,6 @@ class TunnelLayerTest {
             line("footway", "tunnel", 46.947, 7.436, 7.444),
         )
 
-    /** As MapLibre Native 13.8 answers (render_orchestrator.cpp): only layers that are drawn have tiles to look in. */
     private class DrawnMap(private val style: JSONObject, private val zoom: Double, private val tile: List<Feature>) {
         val asked = mutableListOf<String>()
 
@@ -57,9 +56,7 @@ class TunnelLayerTest {
             val found =
                 (0 until layers.length()).map(layers::getJSONObject).find { it.getString("id") == layer }
                     ?: return emptyList()
-            val opacity = found.optJSONObject("paint")?.optDouble("line-opacity", 1.0) ?: 1.0
-            val hidden = found.optJSONObject("layout")?.optString("visibility") == "none"
-            if (opacity <= 0 || hidden || zoom < found.optDouble("minzoom", 0.0)) return emptyList()
+            if (!isDrawn(found, zoom)) return emptyList()
             assertEquals("transportation", found.getString("source-layer"))
             assertTrue(style.getJSONObject("sources").has(found.getString("source")))
             return tile.filter { value(filter.toArray(), it) == true }
@@ -78,6 +75,19 @@ class TunnelLayerTest {
                 }
                 else -> error("no such expression: ${a[0]}")
             }
+        }
+    }
+
+    @Test
+    fun aHillsStreetsComeWithALayerThatIsDrawn() {
+        // (HillSnapshot reads the source itself, from zoom 16 on)
+        for (theme in BaseMap.entries) {
+            val layers = JSONObject(MapStyles.prepare(shipped, theme)).getJSONArray("layers")
+            val streets =
+                (0 until layers.length()).map(layers::getJSONObject).filter {
+                    it.optString("source") == HillSnapshot.BASE && it.optString("source-layer") == "transportation"
+                }
+            assertTrue("no tiles with streets in $theme", streets.any { isDrawn(it, 16.0) })
         }
     }
 
@@ -135,4 +145,11 @@ class TunnelLayerTest {
         layer.update(box, 13.0, trains = false, map::read)
         assertTrue(map.asked.isEmpty())
     }
+}
+
+/** As in MapLibre Native 13.8 (render_orchestrator.cpp): only a layer that is drawn has its source's tiles loaded. */
+private fun isDrawn(layer: JSONObject, zoom: Double): Boolean {
+    val opacity = layer.optJSONObject("paint")?.optDouble("line-opacity", 1.0) ?: 1.0
+    val hidden = layer.optJSONObject("layout")?.optString("visibility") == "none"
+    return opacity > 0 && !hidden && zoom >= layer.optDouble("minzoom", 0.0)
 }
