@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -163,7 +164,11 @@ class FollowRideTest {
             },
         )
         shadowOf(Looper.getMainLooper()).idle()
-        assertTrue(engine.localMethods.none { it == "CachedVehicles" })
+        // (which vehicle they sit in is looked for all the same, on this phone: that is no matter of the trip)
+        assertTrue("no trip is looked at", engine.localMethods.none { it == "CachedGetTrip" })
+        assertNull(Follow.state.value!!.rideOffer)
+        assertFalse(FollowNotice.OTHER_VEHICLE in Follow.state.value!!.notices)
+        assertEquals(emptyList<String>(), said)
     }
 
     @Test
