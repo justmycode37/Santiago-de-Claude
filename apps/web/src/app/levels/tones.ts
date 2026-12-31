@@ -4,7 +4,7 @@
  *  across; of all else v is the height over the floor, 1/32 m. */
 export const STEP = 1 / 32;
 export const STRIDE = 16;
-/** What a face is made of, in the order of the rules' (engine/rust/crates/rules/src/architecture/levels/mesh.rs): light, dark. */
+/** What a face is made of, in the order of the rules' (engine/rust/crates/station/src/architecture/levels/mesh.rs): light, dark. */
 const COLOURS = {
   floor: [0xffffff, 0x55585a],
   platform: [0xfbfbfb, 0x505355],

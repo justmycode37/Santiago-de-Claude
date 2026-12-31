@@ -1,8 +1,13 @@
-//! The country's stations and stops as solid things on the map: from the files of apps/ios/Santiago/Resources/Stations
-//! (their format is in apps/ios/docs/world-stations.md) to triangles. How they are drawn is in crates/map/src/stations.rs.
+//! Stations as they are drawn.
+//!
+//! - The country's stations and stops as solid things on the map: from the files of apps/ios/Santiago/Resources/Stations
+//!   (their format is in apps/ios/docs/world-stations.md) to triangles. How they are drawn is in crates/map/src/stations.rs.
+//! - `architecture`: the inside of a station from its survey (data/stations3d), for the viewer and for its levels on a map.
+pub mod architecture;
 pub mod detail;
 pub mod file;
 pub mod land;
+pub mod library;
 pub mod mesh;
 pub mod rails;
 
