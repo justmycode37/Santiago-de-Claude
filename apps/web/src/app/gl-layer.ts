@@ -1,8 +1,8 @@
-// What the layers in 3D share that MapLibre still draws (bridges, what is dug, the levels of a station): WebGL's own words, the light,
+// What the layers in 3D share that MapLibre still draws (bridges, the levels of a station): WebGL's own words, the light,
 // and where one stands. It goes with the last of them (docs/map-3d-plan.md).
 import * as maplibregl from 'maplibre-gl';
 import { overlay as map } from './overlay.ts';
-import { orderButModels, ramp } from './terrain.ts';
+import { ramp } from './terrain.ts';
 import { currentTheme } from '../theme.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { metresPerPixel } from '../geo.ts';
@@ -190,7 +190,9 @@ export function ensureLayer(
     if (!map.style?._loaded) return false;
     !map.getLayer(id)
       ? map.addLayer(layerSpec, before)
-      : before && ((order) => order[order.indexOf(before) - 1] !== id)(orderButModels(id)) && map.moveLayer(id, before);
+      : before &&
+        ((order) => order[order.indexOf(before) - 1] !== id)(map.getLayersOrder()) &&
+        map.moveLayer(id, before);
     return true;
   } catch {
     return false;

@@ -54,6 +54,9 @@ wgsl vehicles \
   -entry boxVertex -stage vertex -entry boxFragment -stage fragment -entry boxDistance -stage fragment \
   -entry shadeVertex -stage vertex -entry shadeFragment -stage fragment \
   -entry markVertex -stage vertex -entry markFragment -stage fragment
+wgsl dug \
+  -entry dugVertex -stage vertex -entry dugFragment -stage fragment -entry dugDistance -stage fragment \
+  -entry laidFragment -stage fragment -entry laidDistance -stage fragment
 wgsl viewer \
   -entry viewerVertex -stage vertex -entry viewerFragment -stage fragment -entry viewerDistance -stage fragment \
   -entry paneFragment -stage fragment -entry trainFragment -stage fragment \

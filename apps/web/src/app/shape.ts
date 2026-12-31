@@ -10,6 +10,8 @@ interface Look {
   /** On and off, in widths of the line. */
   dash?: number[];
   butt?: boolean;
+  /** Its line is that of a lift: from near its ropes take the line's place. */
+  lift?: 'open' | 'closed';
   zooms?: [from: number, to: number];
   /** The higher lies over the lower, in all sets. */
   order?: number;

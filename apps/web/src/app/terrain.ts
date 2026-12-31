@@ -63,11 +63,9 @@ export function terrainStyle(style: maplibregl.StyleSpecification) {
   ];
   tilted ? (style.terrain = { source: DEM, exaggeration: EXAGGERATION }) : delete style.terrain;
 }
-/** What the new look has dug into the ground (map13-dug.ts) finds its own place among the others, which go by an order without it. */
-export const orderButModels = (own = '') => map.getLayersOrder().filter((id) => id === own || id !== 'dug');
 export const overDraped = (...skip: string[]): string | undefined =>
   ((rest) => rest[rest.findLastIndex((id) => DRAPED.has(map.getLayer(id)?.type ?? '')) + 1])(
-    orderButModels().filter((id) => !skip.includes(id)),
+    map.getLayersOrder().filter((id) => !skip.includes(id)),
   );
 type Sampler = (x: number, y: number, extent: number) => number;
 type ProgramVariant = {
