@@ -257,6 +257,10 @@ A new platform needs a folder, a door to the network, a timer for each `Step`, a
 
 Until there is a live map `hit` answers nothing.
 
+**When memory is short.** The engine keeps tiles, photos, heights and pictures of the land that are out of sight, so that the way back is there at once. `kante_map_trim` gives back all of it that the last picture was not drawn from; what is seen stays, so the next picture is whole, and the rest is read again from the files the device has. The iPhone calls it at a memory warning and when the app goes to the background, Android with `onLowMemory` and `onTrimMemory` (also as the app is left). On every platform at most this much is kept out of sight, also without being told: 48 tiles (one of a town about 1.2 MB), 48 photos (0.25 MB each), 24 tiles of heights (2 MB) and 8 pictures of the land (4 MB), together some 150 MB. A browser tells a page nothing of its memory, so on the web that is the limit. [`tests/trim.rs`](../engine/rust/crates/map/tests/trim.rs) has the figures.
+
+**When something fails** the host's log says "the map has panicked", with the call, the texture and its size where the graphics chip refused one. wgpu's "Out of Memory" means that Metal or Vulkan gave none, whatever the reason.
+
 ### A fourth platform
 
 It needs a surface wgpu can draw on, a clock, files by address and the fingers: [`kante_map.h`](../apps/ios/KanteEngine/include/kante_map.h) is all of it, and no MapLibre. [`tests/host.rs`](../engine/rust/crates/map/tests/host.rs) is such a host without a screen. It moves, fits, follows and turns the map, and loses its surface, through these functions alone.

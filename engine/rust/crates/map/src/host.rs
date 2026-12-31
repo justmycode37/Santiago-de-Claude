@@ -334,6 +334,12 @@ impl Host {
         }
         true
     }
+    /// `Map::trim`.
+    pub fn trim(&mut self) {
+        if let Some(live) = &mut self.live {
+            live.map.trim();
+        }
+    }
     pub fn hit(&mut self, channel: &str, at: DVec2) -> Option<String> {
         self.live.as_mut()?.map.hit(channel, at)
     }
@@ -501,8 +507,12 @@ mod tests {
         assert!(h.live.is_some());
         assert_eq!((h.now().zoom, h.now().bottom), (13., 200.));
         assert_eq!(h.live.as_ref().unwrap().map.numbers()[3], 0);
+        h.trim();
         assert_eq!(h.safely(7, |_| panic!("as in a test")), 7);
         assert!(h.error.ends_with("as in a test"), "{}", h.error);
+        assert_eq!(h.state(), State::Lost);
+        // (memory may be short at any time)
+        h.trim();
         assert_eq!(h.state(), State::Lost);
         h.frame(100.);
         assert!(h.live.is_some() && h.deaths.len() == 2);

@@ -112,6 +112,8 @@ final class JourneyStoreTests: XCTestCase {
     }
     override func tearDown() async throws {
         store.clear()
+        // (XCTest keeps this object, and with it the apps, to the end of the run)
+        apps.forEach { $0.map.end() }
         defaults.removePersistentDomain(forName: suite)
     }
 

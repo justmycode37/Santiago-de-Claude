@@ -28,6 +28,8 @@ bool kante_map_style(KanteMap *map, const char *style);
 // A complete snapshot of one data stream; the map keeps the last of each. Hit returns JSON or null. Copy it before calling the map again.
 bool kante_map_update(KanteMap *map, const char *channel, const char *json);
 const char *kante_map_hit(KanteMap *map, const char *channel, double x, double y);
+// The device is short of memory, or the app is not seen any more: the map gives back what its last picture does not need.
+void kante_map_trim(KanteMap *map);
 
 // ---- After each frame ----
 

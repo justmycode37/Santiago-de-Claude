@@ -39,6 +39,9 @@ internal object MapEngineLibrary {
 
     external fun frame(map: Long, now: Double): Boolean
 
+    /** The map keeps what its last picture needs, and gives back the rest. */
+    external fun trim(map: Long)
+
     /** After [frame]: not only the signs look unlike those of the frame before. */
     external fun groundChanged(map: Long): Boolean
 

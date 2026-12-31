@@ -1193,6 +1193,7 @@ internal class MapSurface(
             replay.trim()
             glass.trimMemory()
             tunnels?.clear()
+            engine.trim()
             mapView.onLowMemory()
         }
     }

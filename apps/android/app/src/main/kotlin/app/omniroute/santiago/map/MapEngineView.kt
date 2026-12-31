@@ -452,6 +452,11 @@ class MapEngineView(
         }
     }
 
+    /** The phone is short of memory, or the app is not seen any more. */
+    fun trim() {
+        draws.post { if (map != 0L) MapEngineLibrary.trim(map) }
+    }
+
     fun show(style: String) = draws.post {
         if (this.style == style) return@post
         this.style = style

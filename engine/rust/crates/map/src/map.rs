@@ -157,6 +157,8 @@ pub struct Map {
     ground: Option<u64>,
     ground_changed: bool,
     frame: u64,
+    /// The last one that was drawn.
+    drawn: u64,
     now: f64,
 }
 
@@ -233,6 +235,7 @@ impl Map {
             ground: None,
             ground_changed: true,
             frame: 0,
+            drawn: 0,
             now: 0.,
         }
     }
@@ -639,6 +642,7 @@ impl Map {
 
     /// Draws the map as it is now into `to`. - Returns: whether another frame has to follow.
     pub fn draw(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) -> bool {
+        self.drawn = self.frame;
         let camera = self.camera;
         let deepest = self.deepest();
         let is_on_land = self.is_on_land();
@@ -731,6 +735,7 @@ impl Map {
         }
         let is_hidden = self.hides[0];
         let anew = if is_on_land && !is_hidden { self.lay(&camera) } else { vec![] };
+        self.forget_land();
         self.stale &= is_on_land && !is_hidden;
         moves |= self.stale;
 
@@ -889,15 +894,10 @@ impl Map {
                 anew.push(c);
             }
         }
-        let frame = self.frame;
-        let old = self.laid.iter().filter(|(_, l)| l.used < frame).map(|(c, l)| (l.used, *c)).collect();
-        for c in oldest(old, KEPT_CELLS) {
-            self.laid.remove(&c);
-        }
         anew
     }
 
-    /// Between which heights the land in sight lies; elevation tiles that are not seen go.
+    /// Between which heights the land in sight lies.
     fn keep_land(&mut self) {
         let mut span = None::<[f64; 2]>;
         for c in &self.cells {
@@ -912,7 +912,15 @@ impl Map {
                 h.used = self.frame;
             }
         }
+    }
+
+    /// Heights and pictures of cells that are not seen go: also while the map is flat, or the host has a land of its own.
+    fn forget_land(&mut self) {
         let frame = self.frame;
+        let old = self.laid.iter().filter(|(_, l)| l.used < frame).map(|(c, l)| (l.used, *c)).collect();
+        for c in oldest(old, KEPT_CELLS) {
+            self.laid.remove(&c);
+        }
         let old = (self.land.tiles.iter())
             .filter_map(|(t, h)| h.as_ref().filter(|h| h.used < frame).map(|h| (h.used, *t)))
             .collect();
@@ -967,6 +975,22 @@ impl Map {
         }
     }
 
+    /// The device is short of memory, or nobody sees the map: what the last picture was not drawn from goes, and what
+    /// each frame is drawn on. All of it is made or asked for again when it is needed.
+    pub fn trim(&mut self) {
+        let last = self.drawn;
+        self.tiles.retain(|_, s| !matches!(s, Slot::Here(r) if r.used < last));
+        self.photos.retain(|_, (seen, _)| *seen >= last);
+        self.laid.retain(|_, l| l.used >= last);
+        // (heights are farther than their cell where the nearer ones are not there yet)
+        let under: FxHashSet<_> = self.cells.iter().filter_map(|c| self.land.under(*c)).map(|(t, _)| t).collect();
+        self.land.tiles.retain(|t, h| h.is_none() || under.contains(t));
+        self.gpu.trim();
+        if let Some(upper) = &mut self.upper {
+            upper.trim();
+        }
+    }
+
     /// Nothing is on its way, and all that can be drawn is.
     pub fn is_whole(&self) -> bool {
         self.waiting.is_empty()
@@ -978,6 +1002,12 @@ impl Map {
             && !self.stale
             && !self.held_up
             && self.tiles.values().all(|s| matches!(s, Slot::Here(_)))
+    }
+
+    /// For measuring: how many tiles, photos, heights and pictures of cells there are, seen or not.
+    pub fn held(&self) -> [usize; 4] {
+        let photos = self.photos.values().filter(|(_, image)| image.is_some()).count();
+        [self.numbers()[0], photos, self.land.tiles.values().flatten().count(), self.laid.len()]
     }
 
     /// For measuring: tiles drawn from, corners and looks there are, signs in sight, quads of the last frame.
