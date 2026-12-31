@@ -15,16 +15,15 @@ const frames = new Map<number, (t: number) => void>(),
   on = new Map<string, (() => void)[]>(),
   drawn: { rows?: { id: string; at: [number, number] }[]; terrain?: number }[] = [],
   look = { zoom: 16, solid: true };
+let asked = 0;
+const nextFrame = (fn: (t: number) => void) => (frames.set(++asked, fn), asked);
 Date.now = () => T0 + ms;
 performance.now = () => ms;
 Object.assign(globalThis, {
   window: globalThis,
   addEventListener: nothing,
   matchMedia: () => ({ matches: false, addEventListener: nothing }),
-  requestAnimationFrame: (
-    (n) => (fn: (t: number) => void) =>
-      frames.set(++n, fn) && n
-  )(0),
+  requestAnimationFrame: nextFrame,
   cancelAnimationFrame: (n: number) => frames.delete(n),
   document: {
     hidden: false,
@@ -45,7 +44,7 @@ Object.assign(globalThis, {
 const map = {
   _frameRequest: null as number | null,
   triggerRepaint() {
-    this._frameRequest ??= requestAnimationFrame(() => {
+    this._frameRequest ??= nextFrame(() => {
       this._frameRequest = null;
       repaints++;
       if (look.solid) assert(drive(), 'the layer has vehicles');
