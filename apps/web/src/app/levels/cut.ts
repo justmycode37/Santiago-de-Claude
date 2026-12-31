@@ -1,4 +1,4 @@
-// What stands on the map leaves out while a level of a station is looked at (pit.ts): all that is within the outline of the place one looks into, at any height. Houses, bridges, trees and landmarks draw themselves;
+// What stands on the map leaves out while a level of a station is looked at (pit.ts): all that is within the outline of the place one looks into, at any height. The engine, bridges and landmarks draw themselves;
 // each has here a twin of its program that asks a picture of the outlines. It is made once such a station is near, and used only while a level is open: nobody else pays for it.
 import { mercX, mercY } from '../../geo.ts';
 import type { Program } from '../gl-layer.ts';

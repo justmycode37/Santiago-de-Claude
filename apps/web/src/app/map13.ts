@@ -14,21 +14,16 @@ export function start() {
   credit.start();
   pace.start(map);
   map.on('style.load', ownNames);
-  map.on('idle', trees);
+  map.on('idle', dug);
   levelPlaces.start(map);
 }
-/** Trees come last, once the map and its first houses stand. */
-function trees() {
+/** Comes last, once the map and its first houses stand. */
+function dug() {
   if (!map.getTerrain() || !map.getLayer('buildings')) return;
-  map.off('idle', trees);
-  const start = (m: { start(): void }) => m.start(),
-    failed = (e: unknown) => console.warn(e);
+  map.off('idle', dug);
   load(import.meta.url, () => import('./map13-dug.ts'))
-    .then(start)
-    .catch(failed);
-  load(import.meta.url, () => import('./map13-trees.ts'))
-    .then(start)
-    .catch(failed);
+    .then((m) => m.start())
+    .catch((e: unknown) => console.warn(e));
 }
 type Glyphs = {
   entries: Record<string, { glyphs: Record<string, Record<string, unknown>> } | undefined>;

@@ -89,7 +89,7 @@ async function visit(ctx, look, size, first) {
     out.housesMB = await page.evaluate(() => Math.round((window.scenery?.()?.bytes ?? 0) / 1e6));
     [out.triangles, out['tree triangles']] = await page.evaluate(() => [
       window.scenery?.()?.triangles,
-      window.trees3d?.triangles ?? 0,
+      window.trees3d?.().triangles ?? 0,
     ]);
   }
   await page.close();
