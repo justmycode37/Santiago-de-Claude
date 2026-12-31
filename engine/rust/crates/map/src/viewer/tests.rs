@@ -220,7 +220,11 @@ fn trains_stand_at_their_platforms() {
     let route = way("olten", "2", "7", json!({}));
     view.way(&route);
     let empty = view.see(json!("whole"));
+    // (the picture makes room for it by itself, but not for whoever goes on at that moment)
+    view.act(json!({"step": 1}));
     view.say("station.trains", json!({"trains": [train("olten", "7")]}));
+    view.0.frame();
+    assert_eq!(view.state()["step"], json!(1));
     view.act(json!("whole"));
     // (it shimmers, so it is never at rest)
     for _ in 0..20 {

@@ -346,24 +346,20 @@ final class Station3DStore {
         let doors = Doors(from: ride(.alight)?.doorStop, to: ride(.board)?.doorStop)
         // (no coach of your class any more: back to the platform)
         guard doors != aimed ?? Doors(), picked == nil, !exploring, !isLayout, let from = request.from,
-              let to = request.to else { return overviewAgain() }
+              let to = request.to else { return }
         aimed = doors
         func end(_ p: Station3DPoint, _ d: StationRouter.StopRef?) -> Endpoint {
             d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level, number: p.number) } ?? p
                 .endpoint(in: model)
         }
         guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed,
-              picked == nil, !exploring else { return overviewAgain() }
+              picked == nil, !exploring else { return }
         go(r, stays: true)
     }
     private func showTrains() {
         guard let model else { return }
         let all = rides.compactMap(\.vehicle)
         scene?.show(all + StationVehicle.usual(model, route, shown: all))
-    }
-    private func overviewAgain() {
-        if !state.moved, route != nil, isWhole, !isBusy, !following,
-           rides.contains(where: { $0.layout?.cars.isEmpty == false }) { act(.whole) }
     }
 
     func choose(travelClass k: Int) {

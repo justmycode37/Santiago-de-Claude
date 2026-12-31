@@ -17,14 +17,12 @@ final class StationScene {
         var playing = false
         var firstPerson = false
         var following = false
-        /// The camera was moved away from what was shown.
-        var moved = false
         var lift: Lift?
         var hasBuildings = false
         var you = StationYou.Place()
 
         private enum CodingKeys: String, CodingKey {
-            case ready, failed, way, step, floor, playing, firstPerson = "eye", following, moved, lift, hasBuildings, you
+            case ready, failed, way, step, floor, playing, firstPerson = "eye", following, lift, hasBuildings, you
         }
     }
     enum Deed: Encodable {

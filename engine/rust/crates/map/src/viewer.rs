@@ -189,6 +189,8 @@ pub struct Viewer {
     platform: Option<String>,
     how: How,
     trains: Vec<Vehicle>,
+    /// Trains came since the last frame.
+    have_come: bool,
     /// The phone has said where one is since the last frame.
     has_moved: bool,
     words: Words,
@@ -417,6 +419,9 @@ impl Viewer {
         }
         // (what is asked of another way or height waits for it)
         let is_there = self.wrong.is_some() || self.way.0 == self.way_here && walk.wants_eye == scene.eye;
+        if is_there && std::mem::take(&mut self.have_come) {
+            walk.trains_came(here);
+        }
         if is_there && !self.todo.is_empty() {
             walk.act(self.todo.remove(0), here);
             is_asked = walk.wants_eye != scene.eye;
@@ -497,6 +502,7 @@ impl Layer for Viewer {
                     (v.targets, v.sector, v.door) = (vec![], None, None);
                 }
                 self.trains = all;
+                self.have_come = true;
                 (self.stale.trains, self.stale.way) = (true, true);
                 self.relabel();
             }

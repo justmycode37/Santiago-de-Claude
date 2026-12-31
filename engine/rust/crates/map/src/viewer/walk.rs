@@ -342,6 +342,14 @@ impl Walk {
         }
         self.frame(&points, Aim { elev: 55., around: Some(0.), most: 75., pad: 1. });
     }
+    /// A train has come: who still looks at the whole way sees where one gets on it, too.
+    pub fn trains_came(&mut self, here: Here) {
+        let is_whole = self.step.is_none() && self.floor.is_none() && here.scene.trip().is_some();
+        let is_left = !self.moved && !self.eye && !self.is_playing() && !self.following;
+        if is_whole && is_left && here.trains.iter().any(|v| !v.usual) {
+            self.whole(here);
+        }
+    }
     fn reframe(&mut self, here: Here) {
         match (self.step, self.floor) {
             (Some(i), _) => self.show_step(here.scene, i),

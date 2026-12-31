@@ -1252,7 +1252,6 @@ function startTrains(v: StationScene, opts: Station3DOpenOptions, id: number) {
     bo = trainStates.find((x) => x.train.role === 'board');
   if (al && bo && sameBerth(al.train, bo.train)) trainStates[0].hidden = true;
   for (const st of trainStates) draw(v, st);
-  overviewAgain(v);
   renderTrain();
   for (const st of trainStates)
     if (st.train.mode === 'train') {
@@ -1320,14 +1319,9 @@ function applyTrains() {
     v[busy ? 'reaim' : 'plan'](aim(from, fromDoor), aim(to, toDoor), prefs());
     floorsRail();
     syncFloors();
-    if (!busy) overviewAgain(v);
-  } else overviewAgain(v);
+  }
   renderTrain();
 }
-const overviewAgain = (v: StationScene) => {
-  if (trainStates.some((s) => s.layout?.cars.length) && v.route && lastChange.step < 0 && lastChange.focusLevel == null)
-    v.whole();
-};
 const coachName = (c: TrainCoach) =>
   COACH_KIND[c.kind] || (c.cls === 12 ? '1st and 2nd class' : c.cls === 1 ? '1st class' : '2nd class');
 const classSwitch = () =>
