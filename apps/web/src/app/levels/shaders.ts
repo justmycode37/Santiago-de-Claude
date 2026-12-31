@@ -1,10 +1,13 @@
 // How the levels of a station are drawn, after the iPhone's LevelShader.swift: one even tone a face, as all of the drawn world, the light from where it comes for the houses.
 import { BAYER, CUT_EDGE } from './cut.ts';
 import { REACH } from './field.ts';
-import { STEP, TONES } from './mesh.ts';
 
-/** `TONES`' order: light, dark. */
-const COLOURS: Record<(typeof TONES)[number], [number, number]> = {
+/** A corner of the rules' has 16 bytes: x, y, z in steps of so many metres (int16), its tone, nothing, its normal (int8), nothing, and u, v (int16): of a track 1/32 m along and 1/512 of half the gauge
+ *  across; of all else v is the height over the floor, 1/32 m. */
+const STEP = 1 / 32;
+export const STRIDE = 16;
+/** What a face is made of, in the order of the rules' (engine/rust/crates/rules/src/architecture/levels/mesh.rs): light, dark. */
+const COLOURS = {
   floor: [0xffffff, 0x55585a],
   platform: [0xfbfbfb, 0x505355],
   side: [0xc9ccce, 0x303234],
@@ -27,6 +30,7 @@ const COLOURS: Record<(typeof TONES)[number], [number, number]> = {
   earth: [0xd0d1d2, 0x2a2c2d],
   lip: [0xfafafa, 0x56595b],
 };
+export const TONES = Object.keys(COLOURS) as (keyof typeof COLOURS)[];
 export const toneColours = (dark: boolean) =>
   new Float32Array(
     TONES.flatMap((t) => ((c) => [(c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255])(COLOURS[t][+dark])),

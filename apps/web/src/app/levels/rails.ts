@@ -1,13 +1,9 @@
 // The tracks of a station, to tell which of its levels a vehicle is on, after the iPhone's LevelRails.swift: two stations lie one below the other at Zürich HB.
 // Places are metres round the station, heights metres over its level 0.
-import { distance } from './plan.ts';
+import { segDist } from '../../geom2d.ts';
 import type { P } from './field.ts';
+import type { Rail } from './scene.ts';
 
-export interface Rail {
-  line: P[];
-  up: number;
-  floor: number;
-}
 type Boxed = Rail & { low: P; high: P };
 /** Metres a vehicle may be beside its track, and over or under it. */
 export const BESIDE = 4,
@@ -23,28 +19,11 @@ const boxed = (r: Rail): Boxed => {
 };
 const away = (r: Rail, p: P) => {
   let d = Infinity;
-  for (let i = 1; i < r.line.length; i++) d = Math.min(d, distance(p, r.line[i - 1], r.line[i]));
+  for (let i = 1; i < r.line.length; i++) d = Math.min(d, segDist(...p, ...r.line[i - 1], ...r.line[i]));
   return d;
 };
 const isIn = (r: Boxed, p: P) => p[0] > r.low[0] && p[1] > r.low[1] && p[0] < r.high[0] && p[1] < r.high[1];
 const smooth = (t: number) => t * t * (3 - 2 * t);
-
-/** From where a track ends straight on to where the land is closed again: the station's plan ends before its pit does. */
-export function leadOut(rails: readonly Rail[], isOpen: (floor: number, p: P) => boolean): Rail[] {
-  return rails.flatMap((r) =>
-    [
-      [r.line[0], r.line[1]],
-      [r.line.at(-1)!, r.line.at(-2)!],
-    ].flatMap(([end, before]) => {
-      const l = Math.hypot(end[0] - before[0], end[1] - before[1]);
-      if (!l || !isOpen(r.floor, end)) return [];
-      const at = (d: number): P => [end[0] + ((end[0] - before[0]) / l) * d, end[1] + ((end[1] - before[1]) / l) * d];
-      for (let d = 5; d <= 200; d += 5)
-        if (!isOpen(r.floor, at(d))) return [{ line: [end, at(d)], up: r.up, floor: r.floor }];
-      return [];
-    }),
-  );
-}
 
 export class Rails {
   private readonly rails: Boxed[];

@@ -25,10 +25,7 @@ own.onmessage = async ({ data }) => {
   try {
     const { model, solid } = await read(data),
       scene = sceneOf(model, solid);
-    own.postMessage(
-      { id: data.id, scene },
-      scene ? [scene.vertices, scene.indices.buffer as ArrayBuffer, scene.masks.buffer as ArrayBuffer] : [],
-    );
+    own.postMessage({ id: data.id, scene }, scene ? [scene.vertices.buffer] : []);
   } catch (e) {
     own.postMessage({ id: data.id, error: String(e) }, []);
   }

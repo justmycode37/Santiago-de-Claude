@@ -2,10 +2,13 @@
 import type { Map as MapLibre } from 'maplibre-gl';
 import { distM } from '../../geo.ts';
 import { load } from '../../lazy.ts';
+import { scenePacket } from '../../rules-door.ts';
 import type { Place } from './matching.ts';
 
-/** From which zoom a station's levels are fetched, are there, and are not any more. */
-export const ZOOM = { asks: 15.5, comes: 16, goes: 15.7 };
+/** `standing`: metres from the middle of the map to the station whose levels are there, `other`: to one that is ready.
+ *  @returns whether the one there is to be made ready, whether the one that is there stays, and whether the other takes its place */
+export const near = (at: { zoom: number; standing?: number; other?: number }) =>
+  scenePacket<{ asks: boolean; stays: boolean; comes: boolean }>(131, { near: at }).result;
 /** Metres beside a station within which it is looked for. */
 const ROOM = 120,
   AGAIN_MS = 10_000;
@@ -42,7 +45,7 @@ export function start(map: MapLibre) {
   let isAsking = false,
     next = 0;
   const look = async () => {
-    if (isAsking || map.getZoom() < ZOOM.asks || Date.now() < next) return;
+    if (isAsking || Date.now() < next || !near({ zoom: map.getZoom() }).asks) return;
     isAsking = true;
     try {
       if (!known.length) await stations();

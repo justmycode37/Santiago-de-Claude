@@ -9,8 +9,7 @@ import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
 import { ease, eye, makeBuf, makeVao, placeAt, program, setUniforms, type Program } from '../buildings.ts';
 import { EARTH_M, setCut, type Cut } from './cut.ts';
-import { Field } from './field.ts';
-import { STRIDE, TONES } from './mesh.ts';
+import { fieldsOf, type Field } from './field.ts';
 import { Rails, type Sighted } from './rails.ts';
 import { isOff, rimOf, type Rim } from './rim.ts';
 import { seaOf, type Scene } from './scene.ts';
@@ -29,7 +28,8 @@ const TAKES = 450,
     light: { haze: [0xed / 255, 0xf1 / 255, 0xf3 / 255, 38_000], shade: 0.19, sun: 0.29 },
     dark: { haze: [0x16 / 255, 0x17 / 255, 0x17 / 255, 30_000], shade: 0.4, sun: 0.44 },
   };
-const [SOIL, EARTH] = [TONES.indexOf('soil'), TONES.indexOf('earth')];
+const { STRIDE, TONES } = GL,
+  [SOIL, EARTH] = [TONES.indexOf('soil'), TONES.indexOf('earth')];
 
 type Mesh = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
 type Around = { rim: Rim; edge: Mesh | null; land: Mesh | null; version: string };
@@ -203,7 +203,7 @@ function meshOf(
     ib = makeBuf(g, indices as Uint32Array<ArrayBuffer>, g.ELEMENT_ARRAY_BUFFER);
   return { vb, ib, vao: makeVao(g, specs(vb), ib), count: indices.length };
 }
-const corners = (g: WebGL2RenderingContext, data: ArrayBuffer, indices: Uint32Array) =>
+const corners = (g: WebGL2RenderingContext, data: Uint8Array<ArrayBuffer>, indices: Uint32Array) =>
   meshOf(g, data, indices, (vb) => [
     [vb, 0, 3, g.SHORT, STRIDE, 0],
     [vb, 1, 1, g.UNSIGNED_BYTE, STRIDE, 6],
@@ -214,9 +214,6 @@ function drop(g: WebGL2RenderingContext | null, ...some: (Mesh | null | undefine
   if (!g || g.isContextLost()) return;
   for (const m of some) if (m) g.deleteVertexArray(m.vao), g.deleteBuffer(m.vb), g.deleteBuffer(m.ib);
 }
-/** The outline a level is seen in, as the pictures of `masks` have it. */
-export const fieldOf = (s: Scene, floor: number) =>
-  S.standing?.scene === s ? S.standing.fields[s.floors[floor].field] : null;
 function setup(g: WebGL2RenderingContext): boolean {
   if (S.prog || S.broken || g.isContextLost()) return !!S.prog;
   const p = (vs: string, fs: string) => program(g, vs, fs, GL.UNIFORMS);
@@ -250,12 +247,8 @@ function bring(g: WebGL2RenderingContext, s: Standing) {
   stats.bytes = s.scene.vertices.byteLength + s.scene.indices.byteLength + masks.length;
 }
 function standingOf(scene: Scene): Standing {
-  const size = scene.grid.width * scene.grid.height,
-    fields = Array.from(
-      { length: scene.masks.length / size },
-      (_, n) => new Field(scene.grid, scene.masks.subarray(n * size, (n + 1) * size)),
-    );
-  const sight = {
+  const fields = fieldsOf(scene.grid, scene.masks),
+    sight = {
     rails: new Rails(scene.rails, scene.onward),
     floors: scene.floors.map(({ id, z, top, field }) => ({
       ...{ id, z, top },
