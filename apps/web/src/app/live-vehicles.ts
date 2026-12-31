@@ -41,8 +41,7 @@ import { RAIL_MODES, RailLay } from './rail-lay.ts';
 import { RAIL_TILE_Z } from '../rail-tracks.ts';
 import { SETTINGS } from '../settings.ts';
 import { onThemeChange } from '../theme.ts';
-import { BRIDGE_ZOOM, TILTED, view3D, wayDown, wayHeight, type View3D } from './vehicle-3d.ts';
-import type { TunnelSpot } from '../bridge-decks.ts';
+import { BRIDGE_ZOOM, TILTED, view3D, wayHeight, type View3D } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { engineNow as vehNow, nowMs } from '../now.ts';
 import { lookIs13 } from '../shell/look.ts';
@@ -52,7 +51,6 @@ import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import { OwnRails } from './own-rails.ts';
 import { isDear } from './map-keep.ts';
 import { fleetNow } from './fleet.ts';
-import type { landmarkDeck } from './model-layer.ts';
 
 export interface LiveVehicle extends Omit<Vehicle, 'way' | 'behind' | 'onward'> {
   way?: LaidHopWay;
@@ -104,8 +102,6 @@ let followHandler: ((v: LiveVehicle) => void) | null = null,
 let drawnAny = false,
   boardingPointsReady = false,
   mapDrewAt: CSSNumberish | null = null;
-/** (once the landmarks are drawn: over a bridge among them a way is as high as its own) */
-let deckOver: typeof landmarkDeck = () => null;
 let tramStops: Map<string, { uic: string; ref: string }> | undefined;
 try {
   if (typeof __LINES_WORKER__ === 'string' && window.Worker)
@@ -513,13 +509,11 @@ function paint() {
   const v3 = view3D(),
     placed = moved(now, v3),
     plane = v3 ? map.getCenterElevation() : 0,
-    over = (pair: number[]) => pair.map((z) => z - plane),
-    heights = placed.map((P) => (v3 ? heightsOf(v3, P) : undefined)),
-    looked = lookedInto(placed, heights, v3);
+    looked = lookedInto(placed, v3);
   isChanging = placed.some((P, i) => P.row.change != null || !!looked?.[i]?.isComing);
   drawnAny = true;
   const rows = placed.map((P, n) => {
-    const { k, row, at, make, cars, tunnel, ends } = P,
+    const { k, row, make, cars, tunnel } = P,
       seen = looked?.[n];
     drawnTrips.add(k);
     return {
@@ -528,8 +522,7 @@ function paint() {
       cars: cars?.map((pair) => pair.map(geographic)),
       seen: undefined,
       tunnel: seen?.tunnel ?? tunnel,
-      heights: (seen?.heights ?? heights[n])?.map(over),
-      z: v3 && !cars && ends ? wayHeight(v3, at, ends[0]) - plane : undefined,
+      heights: seen?.heights.map((pair) => pair.map((z) => z - plane)),
       hidden: seen?.gone,
       strength: row.strength * (seen?.badge ?? 1),
       platform: (focusKey ? focusKey === k : trips?.has(k)) ? platformOfVehicle(P) : undefined,
@@ -580,32 +573,16 @@ type Look = {
 /** (levels/vehicles.ts) */
 let look: Look | null = null;
 export const looksInto = (how: Look) => void (look = how);
-/** How high the ends of its parts are, metres above the sea; undefined: all of it lies on the land, which the engine knows better than this page. */
-function heightsOf(view: View3D, { v, cars, ends }: Placed<LiveVehicle>): [number, number][] | undefined {
-  const rail = RAIL_MODES.has(v.line.mode),
-    by = { rail, road: !rail || v.line.mode === Mode.TRAM };
-  let isOff = false;
-  const high = (p: LngLat, to: LngLat, spot?: TunnelSpot | null) => {
-    const own = (spot?.bridge ? deckOver(p) : null) ?? wayHeight(view, p, spot),
-      down = spot?.bridge ? undefined : wayDown(p, to, !!spot, by);
-    isOff ||= !!spot || !!down;
-    return down ? own + (down.z - own) * down.share : own;
-  };
-  const all = cars?.map(([p, q], j): [number, number] => [high(p, q, ends?.[2 * j]), high(q, p, ends?.[2 * j + 1])]);
-  return isOff ? all : undefined;
-}
 /** What is seen of them while a level of a station is open; null: none is. */
-function lookedInto(placed: Placed<LiveVehicle>[], heights: ([number, number][] | undefined)[], v3: View3D | null) {
+function lookedInto(placed: Placed<LiveVehicle>[], v3: View3D | null) {
   if (!v3 || !look?.isOpen()) return null;
   const zero = map.getCenter().toArray() as LngLat,
     zoom = map.getZoom(),
-    onLand = (P: Placed<LiveVehicle>) =>
-      (P.cars ?? [[P.at, P.at] as [LngLat, LngLat]]).map((pair) => pair.map((p) => wayHeight(v3, p, null))),
-    stood = fleet.coaches(
-      placed,
-      { zero, zoom, scale: 1 / metresPerPixel(zero[1], zoom) },
-      placed.map((P, i) => heights[i] ?? (onLand(P) as [number, number][])),
-    );
+    high = ({ at, cars, ends }: Placed<LiveVehicle>) =>
+      (cars ?? [[at, at] as [LngLat, LngLat]]).map((pair, i) =>
+        pair.map((p, j) => wayHeight(v3, p, ends?.[2 * i + j])),
+      ) as [number, number][],
+    stood = fleet.coaches(placed, { zero, zoom, scale: 1 / metresPerPixel(zero[1], zoom) }, placed.map(high));
   return placed.map((P, i) =>
     P.cars ? look!.into(stood[i], P.tunnel, zero, P.k, P.k === focusKey || P.k === openKey) : null,
   );
@@ -656,10 +633,7 @@ export function start() {
     when3dWanted(
       () =>
         void load(import.meta.url, () => import('./model-layer.ts'))
-          .then((layer) => {
-            deckOver = layer.landmarkDeck;
-            layer.start();
-          })
+          .then((layer) => layer.start())
           .catch((e: unknown) => console.warn(e)),
     );
   platformsReady.then(() => {
