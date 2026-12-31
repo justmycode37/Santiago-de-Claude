@@ -199,12 +199,12 @@ fn a_mast_stands_in_the_ground_under_its_ropes() {
     let mut line = slope();
     let m = mesh(&file(&[(Kind::Gondola, 5., 1, &line), (Kind::Tram, 8., 2, &tram())]));
     // (the tram has no wheels at its ends)
-    assert!(m.masts.len() == 5 && m.base == 500.);
+    assert!(m.masts.len() == 5);
     let shaft = |m: &Mesh, i: usize| m.beams[m.masts[i].rounds.start];
     let [a, b] = ends(&shaft(&m, 2));
-    assert!(a.xy().distance(b.xy()) < 0.01 && (a.x - 500.).abs() < 0.3 && a.z < 100. && b.z > 118.5 && b.z < 120.);
+    assert!(a.xy().distance(b.xy()) < 0.01 && (a.x - 500.).abs() < 0.3 && a.z < 600. && b.z > 618.5 && b.z < 620.);
     let foot = ends(&m.beams[m.masts[2].boxes.start]);
-    assert!(foot[0].z < 93. && foot[1].z > 100.);
+    assert!(foot[0].z < 593. && foot[1].z > 600.);
     // (the crossarm halves the angle of the line; from near it is two bars, from far one as long as both)
     let arms = |r: std::ops::Range<usize>| -> Vec<Beam> {
         m.beams[r].iter().filter(|b| b.look & Beam::NEAR == 0 && wide(b) > 2.).copied().collect()
@@ -226,7 +226,7 @@ fn a_mast_stands_in_the_ground_under_its_ropes() {
     let m = mesh(&file(&[(Kind::Gondola, 5., 1, &line)]));
     let [a, b] = ends(&shaft(&m, 2)).map(|p| (p.xy() - DVec2::new(500., 0.)).dot(DVec2::from_angle(turn)).abs());
     let [low, high] = ends(&shaft(&m, 2)).map(|p| p.z);
-    assert!(((a - b) / (high - low) - 4. / 18.).abs() < 0.01 && b < 0.4 && low > 100. && low < 102.);
+    assert!(((a - b) / (high - low) - 4. / 18.).abs() < 0.01 && b < 0.4 && low > 600. && low < 602.);
 }
 
 /// Of all masts of the file: every leg of a tower stands on its own land, a bar is wide across itself, or it would have no shape
@@ -239,7 +239,7 @@ fn every_mast_of_the_file_has_its_shape() {
     let m = Mesh::new(&all, &[], halls.iter(), &FEET, there());
     assert!(m.masts.len() > 14_000 && m.sets.len() == all.len() + 13, "{} {}", m.masts.len(), m.sets.len());
     let mut towers = 0;
-    for s in &m.sets {
+    for (n, s) in m.sets.iter().enumerate() {
         for t in &m.masts[s.masts.clone()] {
             // (from this far away a place is only known to a few centimetres)
             assert!((t.low - s.low).min_element() > -0.05 && (s.high - t.high).min_element() > -0.05);
@@ -255,7 +255,7 @@ fn every_mast_of_the_file_has_its_shape() {
                 continue;
             }
             towers += 1;
-            let c = all.iter().find(|c| c.id == s.id).unwrap();
+            let c = all[n];
             let place = |p: DVec2| (c.rope.frame.mercator(p) - m.frame.at) / m.frame.metre * DVec2::new(1., -1.);
             let middle = ((t.low + t.high) / 2.).as_dvec3().xy();
             let away = |s: &rope::Stay| place(s.p).distance(middle);
@@ -264,7 +264,7 @@ fn every_mast_of_the_file_has_its_shape() {
             let blocks: Vec<_> = beams.iter().filter(|b| b.look & 15 == mast::CONCRETE).map(ends).collect();
             assert_eq!(blocks.len(), 4);
             for (up, [a, b]) in under.iter().zip(blocks) {
-                let land = (stay.foot + up).min(stay.rope - 1.6) - m.base;
+                let land = (stay.foot + up).min(stay.rope - 1.6);
                 assert!((b.z - land - 0.5).abs() < 0.01 && (a.z - land + mast::FOOTING).abs() < 0.01);
             }
         }
@@ -277,7 +277,7 @@ fn ropes_are_drawn_where_they_are_said_to_be() {
     let f = file(&[(Kind::Gondola, 5., 1, &slope()), (Kind::Drag, 5., 1, &slope()), (Kind::Goods, 5., 1, &slope())]);
     let m = mesh(&f);
     let index = Index::new(&f);
-    assert!(!m.sets[0].mark.is_empty() && !m.sets[1].mark.is_empty() && m.sets[2].mark.is_empty());
+    assert!(!m.sets[0].mark.is_empty() && m.sets[1..].iter().all(|s| s.mark.is_empty()));
     for (s, c) in m.sets.iter().zip(&index.0) {
         for (groups, is_mark) in [(s.ropes.clone(), false), (s.mark.clone(), true)] {
             for g in &m.groups[groups] {
@@ -287,7 +287,7 @@ fn ropes_are_drawn_where_they_are_said_to_be() {
                     let q = Vec3::from(p.a).as_dvec3();
                     let [along, away] = c.rope.project(c.rope.frame.metres(m.frame.degrees(q.xy())));
                     assert!(away < if is_mark { 0.5 } else { 3.2 }, "{away}");
-                    let off = q.z + m.base - c.rope.at(along, 0.).z;
+                    let off = q.z - c.rope.at(along, 0.).z;
                     assert!(off.abs() < 0.5, "{off}");
                 }
             }
@@ -305,5 +305,5 @@ fn ropes_are_drawn_where_they_are_said_to_be() {
     let round = |y| Mesh::round(&index, &[], &Feet::default(), there().mercator(DVec2::new(0., y)));
     assert!(round(0.).sets.len() == 3 && round(0.).masts.len() == 10);
     let far = round(-12_000.);
-    assert!(far.masts.is_empty() && far.sets.len() == 2 && round(-20_000.).sets.is_empty());
+    assert!(far.masts.is_empty() && far.sets.len() == 1 && round(-20_000.).sets.is_empty());
 }

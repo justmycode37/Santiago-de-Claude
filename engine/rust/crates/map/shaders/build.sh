@@ -32,6 +32,11 @@ wgsl trees \
   -entry treeVertex -stage vertex -entry treeFarVertex -stage vertex \
   -entry treeFragment -stage fragment -entry treeDistance -stage fragment \
   -entry treeShadeVertex -stage vertex -entry treeShadeFragment -stage fragment
+wgsl cableways \
+  -entry boxVertex -stage vertex -entry tubeVertex -stage vertex \
+  -entry beamFragment -stage fragment -entry beamDistance -stage fragment \
+  -entry fadingFragment -stage fragment -entry fadingDistance -stage fragment \
+  -entry ropeVertex -stage vertex -entry ropeFragment -stage fragment
 wgsl stations \
   -entry stationVertex -stage vertex -entry stationFragment -stage fragment -entry stationDistance -stage fragment \
   -entry photoStationFragment -stage fragment -entry paneFragment -stage fragment -entry tailFragment -stage fragment -entry glassFragment -stage fragment \

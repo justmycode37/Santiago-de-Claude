@@ -112,9 +112,9 @@ impl Works {
     fn ask(world: &World, square: TileId) -> Option<Vec<u8>> {
         let (corner, side) = square.square();
         let middle = corner + side / 2.;
-        let (_, tunnels, _, shores) = world.eye.ways()?.at(middle)?;
+        let works = world.eye.ways()?.at(middle)?;
         let room = side / 2. / kante_works::metre(middle.y) + ROOM;
-        let (tunnels, shores) = (tunnels.round(middle, room), shores.round(middle, room));
+        let (tunnels, shores) = (works.tunnels.round(middle, room), works.shores.round(middle, room));
         if tunnels.file.fronts.is_empty() && tunnels.file.roofs.is_empty() && shores.walls.is_empty() {
             return None;
         }

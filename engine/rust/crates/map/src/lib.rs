@@ -1,5 +1,6 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
 mod build;
+mod cableways;
 mod camera;
 mod cut;
 mod drawn;
