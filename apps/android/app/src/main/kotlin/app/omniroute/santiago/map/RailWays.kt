@@ -25,7 +25,7 @@ internal class RailWays(
     private val idleMs: Long = 90_000L,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
-    private class Survey(val id: Int, val platforms: Int?)
+    private class Survey(val id: Int, val platforms: Int?, val speeds: Int?)
 
     @Volatile private var open: ((String) -> InputStream)? = null
     private var survey: Survey? = null
@@ -70,7 +70,11 @@ internal class RailWays(
                 val tracks = opened() ?: return null
                 idle?.cancel()
                 users++
-                JSONObject().put("id", tracks.id).put("session", session).put("platforms", tracks.platforms)
+                JSONObject()
+                    .put("id", tracks.id)
+                    .put("session", session)
+                    .put("platforms", tracks.platforms)
+                    .put("speeds", tracks.speeds)
             }
         try {
             return rule(what, fill(question))
@@ -104,7 +108,12 @@ internal class RailWays(
                         .put("lines", graph.getInt("count"))
                 (rule("platforms", table) as? Number)?.toInt()
             }
-        return Survey(graph.getInt("id"), platforms).also { survey = it }
+        // How fast trains may go on them: without it they run as on most lines.
+        val speeds =
+            read("rail-speeds")?.let {
+                (rule("speeds", JSONObject().put("file", it).put("points", graph.getInt("points"))) as? Number)?.toInt()
+            }
+        return Survey(graph.getInt("id"), platforms, speeds).also { survey = it }
     }
 
     private fun read(name: String): String? =
@@ -128,7 +137,7 @@ internal class RailWays(
         if (users > 0) return
         val gone = survey ?: return
         survey = null
-        for (id in listOfNotNull(gone.id, gone.platforms)) rule("release", id)
+        for (id in listOfNotNull(gone.id, gone.platforms, gone.speeds)) rule("release", id)
     }
 
     companion object {

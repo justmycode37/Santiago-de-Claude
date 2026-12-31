@@ -277,7 +277,7 @@ The rules are [in Rust](../../../docs/own-vehicle.md), the same for all apps, an
 | --- | --- |
 | `OwnTracker`, `OwnRide` | What the rules are told, and what they thought last. One tracker is one session in Rust: a copy of it is the same one |
 | `OwnWay` | The app's hops as the rules read them, with the survey of the tracks, and back. The pieces that are drawn are kept until the way is laid anew |
-| `OwnPlan`, `OwnPlace` | The followed journey's ride for the map, and its times put right; where one of a length is drawn at its stops |
+| `OwnPlan` | The followed journey's ride for the map, and its times put right |
 | `OwnClock` | The engine's clock without its jumps: each answer has it up to two seconds elsewhere, which is 80 m of a fast train. It goes over into the new one within 40 s, and never back |
 
 - **Vehicle data** comes from local snapshots. Shared Rust rules select public or cache-only queries and set the next poll time. The app cancels superseded requests and discards replies from earlier generations.

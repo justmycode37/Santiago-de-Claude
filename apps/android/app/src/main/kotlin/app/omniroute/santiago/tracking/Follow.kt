@@ -24,6 +24,7 @@ import app.omniroute.santiago.live.lowPower
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.withFirstWalkMoved
 import app.omniroute.santiago.map.RailWays
+import app.omniroute.santiago.map.platformIndex
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.refineTransfers
 import java.util.UUID
@@ -108,7 +109,7 @@ object Follow {
      * The vehicle you sit in, by this phone's own movement (docs/own-vehicle.md). The map tells it of the vehicles
      * around and draws it where it is; the followed trip goes by its times.
      */
-    internal val own = OwnVehicle()
+    internal val own = OwnVehicle(details = { appCtx?.let { platformIndex(it) }?.details })
 
     /** They go in a vehicle: which one it is shows only in good fixes. */
     internal val wantsGps = MutableStateFlow(false)

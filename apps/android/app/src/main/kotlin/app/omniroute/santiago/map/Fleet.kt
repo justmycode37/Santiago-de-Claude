@@ -193,15 +193,18 @@ internal class Fleet(private val rails: RailWays = RailWays.app) {
         val next = LinkedHashMap<String, VehicleMotion>(shown.size * 2)
         class New(val id: String, val motion: VehicleMotion)
         fun add(id: String, v: Vehicle, time: Int?, received: Long, new: MutableList<New>, from: TimedVehicle? = null) {
+            // (all that is said of the journey under way goes by the times as they were told, and so do its trains)
+            val isLikely = from == null && id != want.hold && id !in want.journey
             val old =
                 had[id]?.takeIf {
                     it.vehicle == v &&
                         it.engineTime == time &&
                         it.receivedAt == received &&
                         it.details === marks &&
+                        it.isLikely == isLikely &&
                         it.sourceTrip == from?.trip
                 }
-            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v))
+            val motion = old ?: VehicleMotion(v, time, from?.trip, received, marks, VehicleBodies.of(v), isLikely)
             next[id] = motion
             if (old == null || id in unknown) new.add(New(id, motion))
         }

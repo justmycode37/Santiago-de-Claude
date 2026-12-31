@@ -7,6 +7,7 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.map.Fleet
 import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnOnMap
+import app.omniroute.santiago.map.PlatformDetails
 import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.told
 import app.omniroute.santiago.terrain.at
@@ -28,8 +29,12 @@ import kante.v1.Vehicle
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -162,6 +167,35 @@ class OwnVehicleTest {
         assertFalse(fleet.hasOwn)
         assertNull(map.dot)
         assertNull(o.onMap)
+    }
+
+    @Test
+    fun aTramHaltsWithItsCabAtTheMarkOfItsLine() {
+        fun e5(p: LL) = listOf(p.lon, p.lat).map { (it * 100_000).roundToInt() }
+        val mark = east(904.0)
+        val marks = JSONObject().put(e5(stops[1]).joinToString(","), JSONObject().put("9", JSONArray(e5(mark))))
+        val details = PlatformDetails.read(JSONObject().put("tramMarks", marks))
+        val o =
+            OwnVehicle(
+                { device + 3600.0 },
+                { device.toDouble() },
+                { 0L },
+                main = { CoroutineScope(Dispatchers.Unconfined) },
+                work = Dispatchers.Unconfined,
+                details = { details },
+            )
+        // Of the vehicles around, and of the ride of the journey.
+        for (isPlanned in listOf(false, true)) {
+            o.reset()
+            o.follow(if (isPlanned) plan else null)
+            go(o, 60) { if (device % 20 == 0) o.know(listOf(vehicle("a", 1))) }
+            assertEquals(key, o.key)
+            val hop = requireNotNull(o.piece(requireNotNull(o.show()).middle))
+            val at = requireNotNull(hop.marks.to)
+            assertEquals(mark.lat, at[0], 2e-5)
+            assertEquals(mark.lon, at[1], 2e-5)
+            assertNull(hop.marks.from)
+        }
     }
 
     @Test

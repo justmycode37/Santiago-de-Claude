@@ -69,9 +69,9 @@ Which vehicles are on a map, where each of them is and how it lies there is one 
 | Ask | |
 | --- | --- |
 | `answer` | The vehicles of an answer of the local engine, by their ids and places, with what was asked for (`scope`) and both clocks. It says which are shown (`show`, 300 at most), who stays though the answer left them out (`keep`) and which it has never heard of (`new`). `null`: a later answer was here before |
-| `put` | How those go: stops, times, the ways laid with `register`, sizes (`formation`) and looks. Only once for each answer |
+| `put` | How those go: stops, times, the ways laid with `register` (with the `limits` of a railway, if known), sizes (`formation`), looks, `marks` of trams and `likely` of trains ([below](#how-they-go)). Only once for each answer |
 | `step`, `place` or both as `frame` | The clocks, the view and what is followed; then the rows. With `pace` it also says when the next step is worth it (`wait`, ms) |
-| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says |
+| `own` in `step` | The vehicle the phone is in, on the way and at the share that [`own`](own-vehicle.md) says: its middle is drawn there |
 | `seat` | Where a camera or a dot is that goes along with one |
 | `coaches` | The parts of some in space, for a host that draws them itself ([below](#coaches-in-space)) |
 | `shown`, `spots`, `body` | Where they are without anything laid; for picking a way, for a host that finds out by itself what is in view, and for tests |
@@ -85,6 +85,15 @@ For a new platform this leaves:
 - **Tunnels, bridges and the land** at a metre of a way, if it draws them itself, and an open station's floors.
 - **Frames**: a step when `wait` is over or its display asks, and the rows to the engine.
 - **3D bodies**, for as long as the engine draws none ([map-engine.md](map-engine.md)): the models, their shaders and what each is lit by. What to draw where is [answered](#coaches-in-space).
+
+#### How they go
+
+A host tells what its files and the engine's answer say. The fleet works out the rest, the same on each platform:
+
+- **How a train runs between two stops** (`vehicle_map/run.rs`): as fast as the line allows, by the `motion` of the engine's hop and the `limits` of its way, a number for every 40 m in steps of 5 km/h (0: not known). Without limits it runs as on most lines, without `motion` by the engine's plain formula.
+- **When it most likely leaves and comes** (`vehicle_map/likely.rs`): forecasts lean to one side. `likely` has the line's `category`, and `basis`, `observedSeq`, `observedKind`, `dep` and `onward` (`forecast_dep` of the vehicle and of its next hop) by the names of the engine's `Vehicle`. Leave it out for the trains of the
+  journey under way: their times are the ones that all else says of that journey.
+- **Where it stands**: a train with its middle at the stop, a tram with its cab at its mark (`marks`: at `from`, `to` and the stop after it).
 
 #### Coaches in space
 
@@ -117,7 +126,7 @@ The host still has: the heights themselves, how soft one goes into a tunnel (`go
 
 ### Trains on their tracks
 
-A host with the survey (`rails.bin` and `platform-tracks.bin`) opens it with `{"railway": {"open": …}}`, `session` and `platforms`, and keeps the three numbers. The session outlives the survey, which may be released while nobody looks. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs):
+A host with the survey (`rails.bin`, `platform-tracks.bin` and `rail-speeds.bin`) opens it with `{"railway": {"open": …}}`, `session`, `platforms` and `speeds`, and keeps the four numbers. `speeds` may be left out: a tile of the website has them in it, and without any a train runs as on most lines. The session outlives the survey, which may be released while nobody looks. All else is [one rule](../engine/rust/crates/rules/src/railway/placement.rs):
 
 | Ask | |
 | --- | --- |

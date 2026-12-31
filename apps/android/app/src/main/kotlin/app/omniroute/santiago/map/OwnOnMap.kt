@@ -90,6 +90,7 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
                 val end = LL(o.to[0], o.to[1]).coord()
                 WayTo(o.seq.toInt(), to, end, o.dep, o.arr, track, Motion.getDefaultInstance())
             }
+        val marks = listOf(h.marks.from, h.marks.to, h.marks.onward)
         val record =
             JSONObject()
                 .put("raw", true)
@@ -102,6 +103,7 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
                 .put("behind", behind?.reference())
                 .put("onward", onward?.onward())
                 .put("goesOn", onward != null)
+                .put("marks", JSONArray(marks.map { it?.let(::JSONArray) ?: JSONObject.NULL }))
         val handles = listOfNotNull(here, behind, onward?.track).map { it.reference().getInt("id") }
         return Piece(h.seq, record, here.spanStart..here.spanEnd, handles.min())
     }
@@ -109,7 +111,6 @@ internal class OwnPlace(private val vehicle: OwnVehicle) {
     /** As the shared fleet is told of a vehicle. */
     private fun record(id: String, motion: VehicleMotion, p: Piece): JSONObject {
         val told = motion.record(id)
-        // (no mark of a cab: where the phone has it is where it is)
         return p.record
             .put("id", id)
             .put("mode", motion.vehicle.line.modeValue)

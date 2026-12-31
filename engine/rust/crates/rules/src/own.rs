@@ -400,7 +400,7 @@ mod tests {
             assert_eq!(off(id + 2, false, how), None, "{how}: they sit on");
             off(id, true, how).unwrap()
         });
-        assert!((counted - felt).abs() <= 2 && felt < 1115, "{counted} {felt}");
+        assert!(i32::abs(counted - felt) <= 2 && felt < 1115, "{counted} {felt}");
     }
 
     /// Motion comes in pieces, some twice, and stops while a page is hidden: every step counts once, and a pause is none.

@@ -157,7 +157,8 @@ impl Track {
     }
     fn limited(&self, on: Survey) -> Limits {
         let pts = self.line.points.iter().map(|&p| point(p)).collect();
-        let (_, limits) = Profile::survey(Line { pts, cum: self.line.cum.clone() }, on.g, on.speeds?, run::STEP)?;
+        let line = Line { pts, cum: self.line.cum.clone(), tunnel: None };
+        let (_, limits) = Profile::survey(line, on.g, on.speeds?, run::STEP)?;
         limits.iter().any(|&v| v > 0).then(|| limits.into())
     }
     /// A number for where it lies, by the centimetre.
@@ -439,6 +440,7 @@ pub(super) fn ridden(v: &Hop) -> Option<Value> {
     });
     Some(json!({
         "oldest":body::oldest(),"from":v.from,"to":v.to,"seq":v.seq,"dep":v.dep,"arr":v.arr,
-        "way":way,"behind":behind,"goesOn":onward.is_some(),"onward":onward
+        "way":way,"behind":behind,"goesOn":onward.is_some(),"onward":onward,
+        "marks":[v.marks.from,v.marks.to,v.marks.onward]
     }))
 }
