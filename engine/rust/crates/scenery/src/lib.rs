@@ -1,5 +1,6 @@
 //! What stands on the map besides plain houses: swisstopo's trees, the landmarks made by hand, and the cableways. Their files
 //! are read here and made into what can be drawn; what of it is drawn, and how, is in crates/map.
+pub mod cable;
 pub mod landmark;
 pub mod tree;
 pub mod tree_shape;
