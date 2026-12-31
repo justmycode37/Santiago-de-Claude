@@ -467,14 +467,15 @@ internal class StationViewState(
                             val r = planned?.let { l.route(it, ((b ?: a) as? StationPoint.Platform)?.ref) }
                             return@withContext Triple(r, null, r?.let { StationWalk.through(m, it) })
                         }
-                        goal = atDoor(m, a, b, doors, p) ?: b
-                        val r = routeBetween(l, a, goal, p)
+                        val door = atDoor(m, a, b, doors, p) ?: b
+                        goal = door
+                        val r = routeBetween(l, a, door, p)
                         val st =
                             if (a is StationPoint.Platform && a.sector == null && r != null) {
-                                runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, goal, true), p) }
+                                runCatching { m.rules.sectors(endpoint(m, a, true), endpoint(m, door, true), p) }
                                     .getOrNull()
                                     ?: runCatching {
-                                        m.rules.sectors(endpoint(m, a, false), endpoint(m, goal, false), p)
+                                        m.rules.sectors(endpoint(m, a, false), endpoint(m, door, false), p)
                                     }
                                         .getOrNull()
                             } else null
@@ -490,7 +491,7 @@ internal class StationViewState(
                 }
             if (gen != generation) return@launch
             routing = false
-            aimed = goal?.let { door -> b?.let { Pair(door, it) } }
+            aimed = goal?.let { end -> b?.let { Pair(end, it) } }
             to = goal
             route = r
             hereTracker.reset()

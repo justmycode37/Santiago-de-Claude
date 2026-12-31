@@ -65,7 +65,7 @@ class StationJourneyWalkTest {
 
     @Test
     fun theWalkIsDrawnWhereItLiesInTheLayoutWithItsOwnDirections() {
-        val r = station.route(StationJourneyWalk(listOf(way()), boarding = true), "1")!!
+        val r = station.route(StationJourneyWalk(listOf(way().walk), boarding = true), "1")!!
         assertEquals(
             listOf("Walk along the road", "Take the stairs up", "Walk to the platform"),
             r.steps.dropLast(1).map { it.text },
@@ -84,7 +84,7 @@ class StationJourneyWalkTest {
     @Test
     fun straightLinesAreNoWays() {
         fun route(change: Walk.Builder.() -> Unit) =
-            station.route(StationJourneyWalk(listOf(way(change)), boarding = true), "1")
+            station.route(StationJourneyWalk(listOf(way(change).walk), boarding = true), "1")
         assertNull(route { setApproximate(true) })
         assertNull(route { setApproxStart(3) })
         val known = route { setApproxStart(1) }!!
@@ -110,7 +110,7 @@ class StationJourneyWalkTest {
             while (s.routing) kotlinx.coroutines.delay(5)
             return s
         }
-        assertNotNull(shown(StationJourneyWalk(listOf(way()), boarding = true)).route)
+        assertNotNull(shown(StationJourneyWalk(listOf(way().walk), boarding = true)).route)
         for (none in listOf(null, StationJourneyWalk(emptyList(), boarding = true))) {
             val s = shown(none)
             assertNull(s.route)
