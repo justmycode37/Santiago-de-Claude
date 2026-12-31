@@ -74,6 +74,11 @@ pub enum What {
     Ways,
 }
 impl What {
+    /// By their numbers, by which a browser's workers are told of them.
+    const ALL: [Self; 12] = {
+        use What::*;
+        [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Hill, Ways]
+    };
     /// It is for a layer or an overlay, and the same in every style.
     pub fn is_of_layers(self) -> bool {
         !matches!(self, Self::Ground | Self::Photo | Self::Land)
@@ -87,9 +92,7 @@ impl Built {
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        use What::*;
-        let all = [Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Hill, Ways];
-        all.get(usize::from(n)).copied().unwrap_or(Ground)
+        Self::ALL.get(usize::from(n)).copied().unwrap_or(Self::Ground)
     }
 }
 
@@ -425,6 +428,13 @@ impl Built {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_makes_what_was_asked_for() {
+        for (n, what) in What::ALL.into_iter().enumerate() {
+            assert_eq!((what as usize, What::from(n as u8)), (n, what));
+        }
+    }
 
     #[test]
     fn pieces_of_a_street_are_one_line() {
