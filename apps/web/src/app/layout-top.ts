@@ -1,4 +1,4 @@
-// Tracks the bottom edge of top-anchored UI cards into --top-ui (MapLibre-free).
+// Tracks the bottom edge of top-anchored UI cards into --top-ui (without the map).
 import { root } from '../theme.ts';
 
 let lastTopUi = -1;

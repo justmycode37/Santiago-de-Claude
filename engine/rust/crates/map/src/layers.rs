@@ -173,6 +173,41 @@ impl Frame<'_> {
         )
     }
 
+    /// Writes along a line of the world, with the middle at `share` of its length, if it is long and straight enough
+    /// there and nothing else is written or stands there. - Returns: whether it did.
+    pub fn along(
+        &mut self,
+        (line, share): (&[DVec2], f64),
+        text: &str,
+        size: f32,
+        colour: [u8; 4],
+        halo: [u8; 4],
+        width: f32,
+    ) -> bool {
+        self.prepare(text);
+        let Some(block) = self.scene.blocks.get(text) else { return false };
+        let scale = size / EM;
+        let Some(places) = crate::names::follow(line, share, block, scale, &self.eye) else { return false };
+        let r = f64::from(size) * 0.6;
+        let rooms: Vec<[f64; 4]> = places.iter().map(|(p, _)| [p.x - r, p.y - r, p.x + r, p.y + r]).collect();
+        let meets = |a: &[f64; 4], b: &[f64; 4]| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+        if rooms.iter().any(|a| self.scene.taken.iter().any(|b| meets(a, b))) {
+            return false;
+        }
+        let letters: Vec<_> = places
+            .into_iter()
+            .zip(&block.letters)
+            .map(|((p, angle), l)| {
+                let off = [-l.letter.wide * l.scale / 2., l.y - block.size[1] / 2.].map(|v| f64::from(v * scale));
+                (p + DVec2::from_angle(angle).rotate(off.into()), angle, l)
+            })
+            .collect();
+        let out = if self.below { &mut self.scene.below } else { &mut self.scene.quads };
+        crate::names::write_letters(out, &letters, scale, self.ratio, colour, halo, width, 0.);
+        self.scene.taken.extend(rooms);
+        true
+    }
+
     pub fn text(&mut self, center: [f32; 2], text: &str, size: f32, colour: [u8; 4], halo: [u8; 4], width: f32) {
         if size <= 0. || text.is_empty() {
             return;

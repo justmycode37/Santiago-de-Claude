@@ -1,4 +1,5 @@
-import * as maplibregl from 'maplibre-gl';
+import { Mark } from '../map-engine/marks.ts';
+import { hillOf } from './hill.ts';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { startPin } from './journey-map.ts';
@@ -45,7 +46,7 @@ import {
 import type { Fix } from '../gps-filter.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { journeyRules } from '../plan-flow.ts';
-import { hillStart, type HillCue, type StreetSegment } from '../walk-start.ts';
+import type { HillCue } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, searchState, tracking, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { rideTrouble, ridden } from './ride-trouble.ts';
@@ -92,10 +93,7 @@ type VehicleState = { km: number; at?: string | null; from?: string | null; to?:
   | { engine: LiveWire.Moved; tNow: number; trip: Trip }
   | { engine?: undefined; tNow?: undefined; trip?: undefined }
 );
-type MapTile = NonNullable<ReturnType<(typeof map.style.tileManagers)[string]['getTileByID']>>;
 const ASK_MS = 10000;
-const streetCache = new WeakMap<MapTile, StreetSegment[]>(),
-  resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
 const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumOf(cs), km) : null);
 export const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
 const activeTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
@@ -437,7 +435,7 @@ export const boarded = (t: TrackState, now: number): boolean => t === tracking.t
 export function placeUserDot() {
   if (!userLngLat) return;
   const dot = session()?.view.dot;
-  userMarker.setLngLat(ownDot() || (dot ? [dot[1], dot[0]] : userLngLat));
+  userMarker.move(ownDot() || (dot ? [dot[1], dot[0]] : userLngLat));
   startPin(userLngLat);
 }
 let hereFor: { t: TrackState; v: number; here: { onRide: boolean; bearing: number | null } } | null = null;
@@ -456,8 +454,8 @@ export function tripHere(): { onRide: boolean; bearing: number | null } | null {
   return (hereFor = { t, v: tracking.geoVersion, here }).here;
 }
 // (the dot goes with the vehicle, frame by frame)
-ownMap.dot = () => (userMarker._map ? (userMarker.getLngLat().toArray() as LngLat) : null);
-ownMap.moved = (at) => userMarker._map && void userMarker.setLngLat(at);
+ownMap.dot = () => (userMarker.isOn ? userMarker.at : null);
+ownMap.moved = (at) => userMarker.isOn && void userMarker.move(at);
 /** The clock was put right by `by` ms: the moments kept move with it, and the fixes are judged afresh. */
 export function clockMoved(by: number) {
   const last = session();
@@ -634,7 +632,7 @@ export function progressTime() {
   };
 }
 const mkMarker = (cls: string, k: string, v: string, el = mk('div', cls)) => (
-  el.setAttribute(k, v), [el, new maplibregl.Marker({ element: el })] as const
+  el.setAttribute(k, v), [el, new Mark(el)] as const
 );
 const [nowEl, nowMarker] = mkMarker('route-now', 'aria-hidden', 'true'),
   [vehEl, vehMarker] = mkMarker('route-veh', 'role', 'img');
@@ -679,20 +677,20 @@ let vehShown: { st: JourneyRideStep; path: LngLat[]; km: number; at: number } | 
   vehAnim = 0,
   vehAnimAt = 0,
   vehDrawnKm = NaN;
-export const vehMarkerShows = (ride: JourneyRide) => !!vehMarker._map && vehShown?.st.s === ride;
+export const vehMarkerShows = (ride: JourneyRide) => !!vehMarker.isOn && vehShown?.st.s === ride;
 function moveVehMarker(st: JourneyRideStep, km: number, now: number) {
   const s = vehShown?.st === st && vehShown.path === st.path ? vehShown : null;
   const ahead = vehicleState(st, now + 1000),
     rate = ahead ? Math.max(0, ahead.km - km) : 0;
   const k = s ? KANTE_LIVE.glide(s.km, km, rate, (now - s.at) / 1000, Math.max(0.5, 60 * rate)) : km;
   vehShown = { st, path: st.path, km: k, at: now };
-  if (Math.abs(k - vehDrawnKm) < 0.0005 && vehMarker._map) return;
+  if (Math.abs(k - vehDrawnKm) < 0.0005 && vehMarker.isOn) return;
   vehDrawnKm = k;
-  vehMarker.setLngLat(pointAlong(st.path, k)!);
+  vehMarker.move(pointAlong(st.path, k)!);
 }
 function animateVehMarker(t: number) {
   vehAnim = 0;
-  if (!vehMarker._map || !vehShown || document.hidden) return;
+  if (!vehMarker.isOn || !vehShown || document.hidden) return;
   vehAnim = requestAnimationFrame(animateVehMarker);
   if (t - vehAnimAt < 50) return;
   vehAnimAt = t;
@@ -725,7 +723,7 @@ export function updateNowMarker() {
     );
     vehEl.classList.toggle('dim', how.dim);
     moveVehMarker(ride!, v.km, now);
-    if (!vehMarker._map) vehMarker.addTo(map);
+    if (!vehMarker.isOn) vehMarker.show(map);
     vehAnim ||= requestAnimationFrame(animateVehMarker);
   } else {
     vehMarker.remove();
@@ -735,73 +733,13 @@ export function updateNowMarker() {
   const pos = tp && !tp.ended ? pointAlong(stepLine(journey.steps[tp.i]), tp.kmIn) : null;
   if (!journey.list)
     nowEl.title = developerMode() ? 'Estimated from the live timetable (no GPS)' : 'Estimated position';
-  if (pos && !nowMarker.setLngLat(pos)._map) nowMarker.addTo(map);
+  if (pos) nowMarker.show(map, pos);
   else if (!pos) nowMarker.remove();
 }
-function streets(tile: MapTile): StreetSegment[] {
-  if (streetCache.has(tile)) return streetCache.get(tile)!;
-  const features: maplibregl.GeoJSONFeature[] = [];
-  tile.querySourceFeatures(features, {
-    sourceLayer: 'transportation',
-    worldCoordinateHelper: map.style.projection!.worldCoordinateHelper,
-  });
-  const result = features.flatMap(({ geometry: g, properties: p }) =>
-    p.class === 'rail' || p.class === 'transit'
-      ? []
-      : (g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []).flatMap(
-          (line) =>
-            line.slice(1).map((b, i) => ({
-              a: line[i] as LngLat,
-              b: b as LngLat,
-              separated: !!p.brunnel || p.subclass === 'steps' || !!Number(p.layer),
-            })),
-        ),
-  );
-  return streetCache.set(tile, result).get(tile)!;
-}
-/** (`minZ`: the zoom it was made for; one of the last zoom the source has serves every zoom above it too) */
-const loadedAt = (src: string, origin: LngLat, minZ: number) =>
-  map.style?.tileManagers[src]
-    ?.getRenderableIds()
-    .map((id) => map.style.tileManagers[src].getTileByID(id))
-    .find(
-      (t) =>
-        !!t &&
-        t.tileID.overscaledZ >= minZ &&
-        Math.floor(mercX(origin[0]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.x &&
-        Math.floor(mercY(origin[1]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.y,
-    );
 export function walkingGrade(path: RoutedWalk, fix: Fix | null, now: number, metres: number): HillCue | null {
   const origin = path.coords[0],
     ask = rulesNow();
   if (!origin || !fix || !ask) return null;
-  try {
-    if (!ask<boolean>('slope', { at: { origin, p: fix.ll, acc: fix.acc, age: now - fix.t, metres } })) return null;
-    return gradeAt(path, origin);
-  } catch {
-    // Missing or unreadable map data must leave the rest of the directions usable.
-    return null;
-  }
-}
-function gradeAt(path: RoutedWalk, origin: LngLat): HillCue | null {
-  if (resolvedGrade.has(path)) return resolvedGrade.get(path)!;
-  const terrain = loadedAt('terrain-dem', origin, 13),
-    base = loadedAt('base_v1.0.0', origin, 16);
-  if (!terrain?.dem || !base || !map.style.projection) return null;
-  const [w, s, e, n] = boxAround(origin, 42),
-    zoom = base.tileID.canonical.z,
-    { x, y, z } = terrain.tileID.canonical,
-    dem = terrain.dem;
-  if (tileKey([w, s], zoom) !== tileKey([e, n], zoom)) return null;
-  const height = (
-    [lng, lat]: LngLat,
-    u = (mercX(lng) * 2 ** z - x) * dem.dim - 0.5,
-    v = (mercY(lat) * 2 ** z - y) * dem.dim - 0.5,
-  ) => (u >= 0 && v >= 0 && u < dem.dim - 1 && v < dem.dim - 1 ? dem.sampleBilinear(u, v) : NaN);
-  return resolvedGrade
-    .set(
-      path,
-      hillStart(path, height, () => streets(base)),
-    )
-    .get(path)!;
+  const isThere = ask<boolean>('slope', { at: { origin, p: fix.ll, acc: fix.acc, age: now - fix.t, metres } });
+  return isThere ? hillOf(path) : null;
 }

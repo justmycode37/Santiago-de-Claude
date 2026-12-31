@@ -432,8 +432,15 @@ for (const href of [...REAL, new URL('live-engine.ts', APP_URL).href])
     wanted.set(to, new Set([...(wanted.get(to) || []), ...names]));
   }
 for (const [href, names] of wanted) {
+  if (/\/(marks|overlay)\.ts$/.test(href)) continue; // (come with map.ts)
   const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
-  fakeModule(href, Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])), SRC_URL);
+  fakeModule(
+    href,
+    href === new URL('map.ts', APP_URL).href
+      ? own
+      : Object.fromEntries([...names].map((n) => [n, n in own ? own[n] : any])),
+    SRC_URL,
+  );
 }
 class Marker {
   _map: object | null = null;
@@ -1809,7 +1816,7 @@ group('26: a "Leave now" list whose departures have all left');
 
 group('27: The camera leaves for the journey only once the home sheet has kept its view');
 {
-  const map = given['map.ts'].map as { fitBounds: () => void },
+  const map = given['map.ts'].map as { fly: () => void },
     list = page.body.classList,
     order: string[] = [],
     add = list.add;
@@ -1818,11 +1825,12 @@ group('27: The camera leaves for the journey only once the home sheet has kept i
   list.add = (...c: string[]) => (
     add.apply(list, c as never), void (c.includes('journey-mode') && queueMicrotask(() => order.push('home')))
   ); // as its MutationObserver hears of it
-  map.fitBounds = () => void order.push('camera');
+  const { fly } = map;
+  map.fly = () => void order.push('camera');
   answer = fromHere(O, [nowSec() + 60]);
   await PILL.startJourney(DEST, false, { ll: O, label: 'Map centre' });
   await settle();
-  [list.add, map.fitBounds] = [add, nothing];
+  [list.add, map.fly] = [add, fly];
   deepEq(
     order.slice(0, 2),
     ['home', 'camera'],

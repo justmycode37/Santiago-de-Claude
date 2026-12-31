@@ -1,5 +1,5 @@
-import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
-import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, STYLE_URL, cleanLocation } from '../map-style.ts';
+import { firstTiles, prefetch } from '../first-tiles.ts';
+import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-style.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { placeSettled } from '../place-kept.ts';
 import { askedFor } from '../extensions/start-time.ts';
@@ -39,16 +39,6 @@ const overMap =
   !noMap &&
   !html.dataset.onboarding &&
   !askedFor(location.hash, location.search, history.state);
-const afterPaint = (fn: () => void) => {
-  const go = () => requestAnimationFrame(() => setTimeout(fn, 0));
-  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go, { once: true }) : go();
-};
-window.EARLY_STYLE = noMap
-  ? new Promise(() => {})
-  : overMap
-    ? new Promise((res, rej) => afterPaint(() => fetchStyleWithTiles(STYLE_URL).then(res, rej)))
-    : fetchStyleWithTiles(STYLE_URL);
-window.EARLY_STYLE.catch(() => {});
 let satellite = false;
 try {
   satellite = localStorage.getItem('mapView') === 'satellite';
@@ -61,43 +51,13 @@ const firstView = () => {
   } catch {}
   return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
 };
-const mapLibreLoaded = () =>
-  new Promise<void>((done) => {
-    try {
-      const seen = new PerformanceObserver((list) => {
-        if (!list.getEntries().some((e) => /\/maplibre-gl\.mjs$/.test(e.name))) return;
-        seen.disconnect();
-        done();
-      });
-      seen.observe({ type: 'resource', buffered: true });
-    } catch {
-      done();
-    }
-    setTimeout(done, 4000);
-  });
-const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-const shared = !/AppleWebKit\//.test(navigator.userAgent) || /(Chrome|Chromium)\//.test(navigator.userAgent);
 const mapFiles: Promise<boolean> =
-  overMap || navigator.serviceWorker?.controller
+  noMap || overMap || navigator.serviceWorker?.controller
     ? Promise.resolve(false)
-    : Promise.all([window.EARLY_STYLE, mapLibreLoaded(), placeSettled()])
-        .then(([style]) => {
-          const view = firstView();
-          const tiles =
-            view && !satellite && shared
-              ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, undefined)
-              : [];
-          return prefetch([
-            ...tiles,
-            ...styleFiles(style, {
-              from: view?.zoom ?? FALLBACK_ZOOM,
-              to: view?.zoom ?? SAVED_ZOOM,
-              pixelRatio,
-              sprite: !satellite && shared,
-            }),
-          ]).then(() => tiles.length > 0);
-        })
-        .catch(() => false);
+    : placeSettled().then(() => {
+        const view = satellite ? null : firstView();
+        return !!view && prefetch(firstTiles(view.center, view.zoom, innerWidth, innerHeight)).then(() => true);
+      });
 const scriptRun = new Promise<void>((done) =>
   document.readyState === 'loading'
     ? document.addEventListener('DOMContentLoaded', () => done(), { once: true })

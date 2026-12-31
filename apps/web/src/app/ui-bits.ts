@@ -1,4 +1,4 @@
-// Lightweight UI primitives, icons, badges, and text helpers shared across shell & app (MapLibre-free).
+// Lightweight UI primitives, icons, badges, and text helpers shared across shell & app (without the map).
 import { mk, type HChild } from '../dom.ts';
 import { lineLabel, lineVars, modeOf, type LineLike, type LineMode } from './line-ui.ts';
 import { KICON, kIcon, type KIconName } from './kicon.ts';

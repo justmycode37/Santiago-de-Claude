@@ -1,6 +1,6 @@
 // Keeps a picture of the map where the app opens, shown by src/inline/map-picture.ts at the next start, and takes that one away
 // once the map is drawn (docs/map-performance.md)
-import { engine, map } from './map.ts';
+import { map } from './map.ts';
 import { defineKey } from '../store.ts';
 import { MAP_PICTURE } from '../storage-names.ts';
 import { readPicture, type MapPicture } from '../map-picture-format.ts';
@@ -23,44 +23,40 @@ const KEY = defineKey<Kept | null>(MAP_PICTURE, {
 /** (once the last place is forgotten, no picture tells of it: the map may still be there) */
 const atStart = placesForgotten(),
   isForgotten = () => placesForgotten() !== atStart;
-const plain = () => map.getPitch() === 0 && map.getBearing() === 0;
-const groundDrawn = () => engine.covered;
-/** The picture of the start, now in the map: it moves with it, under the markers, until the map, once `styled`, has drawn itself. */
-export function followPicture(styled: () => boolean): void {
+const plain = () => map.pitch === 0 && map.bearing === 0;
+/** The picture of the start, now in the map: it moves with it, under the markers, until the map has drawn itself. */
+export function followPicture(): void {
   const img = document.getElementById('mapPicture') as HTMLImageElement | null,
     pic = img && KEY.get();
   if (!img || !pic) return void img?.remove();
   const since = performance.now(),
     { centre, zoom, w, h } = pic;
   const end = (fade: boolean) => {
-    map.off('render', place);
+    off();
     clearTimeout(timer);
     if (!fade || !img.animate) return img.remove();
     img.animate({ opacity: [1, 0] }, { duration: 150, fill: 'forwards' }).onfinish = () => img.remove();
   };
   let now = '';
   const place = () => {
-    const at = map.project(centre),
-      scale = 2 ** (map.getZoom() - zoom);
-    if (!plain() || Math.abs(map.getZoom() - zoom) > 1) return end(false);
+    const at = map.spot(centre),
+      scale = 2 ** (map.zoom - zoom);
+    if (!plain() || Math.abs(map.zoom - zoom) > 1) return end(false);
     const to = `translate(${Math.round(at.x - w / 2)}px,${Math.round(at.y - h / 2)}px) scale(${scale})`;
     if (to !== now) img.style.transform = now = to;
-    if (styled() && groundDrawn() && map.isStyleLoaded() && map.areTilesLoaded()) end(true);
+    if (map.covered) end(true);
   };
   const timer = setTimeout(() => end(true), GIVE_UP_MS - Math.min(since, GIVE_UP_MS / 2));
-  map.getCanvas().after(img);
-  map.on('render', place);
+  map.face.append(img);
+  const off = map.hear('drawn', place);
 }
 /** At the first map drawn, before the vehicles and places are: a picture of it, unless the one kept is as good. */
 export async function keepPicture(theme: string, view: string): Promise<void> {
-  const box = map.getContainer(),
-    [w, h] = [box.clientWidth, box.clientHeight],
-    zoom = map.getZoom();
-  if (isForgotten() || !plain() || !w || !h || document.body.classList.contains('journey-mode') || !groundDrawn())
-    return;
+  const { width: w, height: h, zoom } = map;
+  if (isForgotten() || !plain() || !w || !h || document.body.classList.contains('journey-mode') || !map.covered) return;
   if (w < 700 && document.querySelector<HTMLElement>('.search-wrap')?.dataset.detent !== 'mid') return; // the home sheet moved already: the map opens with it half up
-  const centre = map.unproject([w / 2, h / 2]).toArray() as LngLat,
-    open = map.project(map.getCenter()),
+  const centre = map.place({ x: w / 2, y: h / 2 }),
+    open = map.spot(map.center),
     old = KEY.get();
   if (
     old &&
@@ -78,11 +74,7 @@ export async function keepPicture(theme: string, view: string): Promise<void> {
       width: Math.round(w * scale),
       height: Math.round(h * scale),
     });
-  const ctx = out.getContext('2d')!;
-  engine.copy(ctx, () => {
-    map.redraw(); // (its canvas is empty again after each frame)
-    ctx.drawImage(map.getCanvas(), 0, 0, out.width, out.height);
-  });
+  map.copy(out.getContext('2d')!);
   const as = (type: string) => new Promise<Blob | null>((done) => out.toBlob(done, type, QUALITY));
   let blob = await as('image/webp');
   if (blob?.type !== 'image/webp') blob = await as('image/jpeg'); // Safari writes no WebP

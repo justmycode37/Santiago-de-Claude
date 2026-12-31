@@ -2,7 +2,8 @@
 import { sceneBatch, InvalidScene } from '../rules-door.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import * as maplibregl from 'maplibre-gl';
-import { engine, map, transportSource } from './map.ts';
+import { map as engine } from './map.ts';
+import { overlay as map, transportSource } from './overlay.ts';
 import { overDraped } from './terrain.ts';
 
 import { LIT, RISE_MS, ease, eye, lookNow, mul, program, risen, type Program } from './gl-layer.ts';

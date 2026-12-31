@@ -3,7 +3,7 @@
 // them, and the cut through the land. `levels-front`, after the vehicles, draws the land before it, through which the floor shines; `levels-land` comes before all that stands on the land, and keeps the land's
 // picture for that.
 import * as maplibregl from 'maplibre-gl';
-import { map } from '../map.ts';
+import { overlay as map } from '../overlay.ts';
 import { mercX, mercY, mercatorLngLat, type LngLat } from '../../geo.ts';
 import { currentTheme } from '../../theme.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from '../terrain.ts';
