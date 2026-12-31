@@ -68,21 +68,6 @@ extension WorldLook {
     }
 }
 
-/// Right above the ground of the flat map: the world takes a picture of it there (`FlatSight`).
-final class SightLayer: MLNCustomStyleLayer {
-    weak var renderer: WorldRenderer?
-    /// What it lies on (`WorldLook.ground`).
-    var ground = 0
-
-    nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        MainActor.assumeIsolated {
-            guard let renderer, let e = self.renderEncoder,
-                  let size = mapView.backendResource().mtkView?.drawableSize else { return }
-            renderer.take(e, pixels: SIMD2(Int(size.width), Int(size.height)), ground: ground)
-        }
-    }
-}
-
 /// How often the screen takes a new picture just now: not what it could do, but what the system grants (60 in Low Power Mode, on a warm phone, or
 /// as it pleases). It listens only while the map is drawn.
 @MainActor final class WorldBeat {
@@ -325,24 +310,6 @@ final class SightLayer: MLNCustomStyleLayer {
         return l
     }
 
-    func ground() -> MLNStyleLayer? {
-        let l = SightLayer(identifier: identifier + "-sight")
-        l.renderer = renderer
-        if let host { l.ground = WorldLook(host.theme).ground }
-        #if DEBUG && targetEnvironment(simulator)
-            if let host { standIn = SightStandIn(
-                beside: host.view.map,
-                style: MapStyle(host.theme).json,
-                ground: l.ground,
-                sight: renderer.context.sight
-            ) { [weak renderer] in renderer?.wantsFrame() } }
-            renderer.takes = { [weak self] in self?.standIn?.follow() }
-        #endif
-        return l
-    }
-    #if DEBUG && targetEnvironment(simulator)
-        private var standIn: SightStandIn?
-    #endif
     func drawn(whole: Bool) {
         renderer.drawn(whole: whole)
     }
