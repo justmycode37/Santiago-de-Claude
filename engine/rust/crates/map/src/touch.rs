@@ -532,9 +532,9 @@ impl Touch {
     pub fn is_held(&self) -> bool {
         !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. })
     }
-    /// It moves, or a hand has it; also before the first frame of that.
+    /// It moves, or a hand has it; also before the first frame of that. What was put elsewhere at once does not, though it glided before.
     pub fn is_moving(&self) -> bool {
-        self.is_told || self.glide.is_some() || self.flight.is_some()
+        (self.is_told && !self.has_jumped) || self.glide.is_some() || self.flight.is_some()
     }
 
     pub fn events(&mut self) -> Vec<Event> {
@@ -1257,6 +1257,14 @@ mod tests {
         assert!(!t.is_moving());
         assert_eq!(told(&mut t), [Event::Rests]);
         assert!(crate::flight::is_same(&c, &to), "{c:?}");
+        // Put elsewhere on its way.
+        assert!(matches!(t.travel(&mut c, Camera { bearing: 90., ..to }, How::Glide(1.)), Way::Glides(_)));
+        t.step(&mut c, 9.);
+        assert!(t.is_moving());
+        t.travel(&mut c, to, How::AtOnce);
+        assert!(!t.is_moving());
+        rest(&mut t, &mut c, 10.);
+        assert_eq!(told(&mut t), [Event::Starts, Event::Rests]);
         // At once: both, though nothing moves.
         let from = Camera { zoom: 16., ..c };
         t.travel(&mut c, from, How::AtOnce);
