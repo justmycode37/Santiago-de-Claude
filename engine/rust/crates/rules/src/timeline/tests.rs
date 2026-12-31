@@ -156,6 +156,19 @@ fn the_walk_on_from_a_via_waits_for_the_stay_and_a_late_ride() {
     assert_eq!(course(280)["changes"][0]["level"], "tight");
 }
 
+/// As PlanLiveTest.kt has it: the journey names no via, so only the engine knows of the stay.
+#[test]
+fn the_last_walk_after_a_stay_nobody_told_of_begins_when_the_engine_says() {
+    for to_via in [vec![], vec![foot(5, 600., 60.)]] {
+        let mut legs = vec![ride(60, 860, ["st:a", "st:b"])];
+        legs.extend(to_via);
+        legs.push(foot(6, 2400., 200.));
+        let course = ask(json!({"itinerary":{"legs":legs,"freeAt":2660}}));
+        let walk = course["legs"].as_array().unwrap().last().unwrap();
+        assert_eq!((&walk["start"], &walk["finish"]), (&json!(2660.), &json!(2860.)));
+    }
+}
+
 /// The same on every client: test_via_plan.mts, SeveralViasTests.swift and TimelineTest.kt.
 #[test]
 fn a_stay_at_a_place_is_not_cut_short_for_the_ride_on() {
