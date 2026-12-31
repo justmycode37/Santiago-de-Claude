@@ -62,6 +62,7 @@ import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleBodies
 import app.omniroute.santiago.map.platformIndex
+import app.omniroute.santiago.map.vehicleIds
 import app.omniroute.santiago.map.vehicleReceipt
 import app.omniroute.santiago.rendering.Es3FallbackContextFactory
 import app.omniroute.santiago.tracking.Follow
@@ -275,6 +276,7 @@ internal fun TerrainScreen(
     val latestTraffic by rememberUpdatedState(traffic)
     val latestTunnels by rememberUpdatedState(tunnels)
     val latestFocus by rememberUpdatedState(focusTripId)
+    val latestRides by rememberUpdatedState(journey?.vehicleIds.orEmpty())
     val latestReduced by rememberUpdatedState(reducedMotion)
     val latestUser by rememberUpdatedState(userLocation)
     val latestPublic by rememberUpdatedState(publicView)
@@ -297,11 +299,16 @@ internal fun TerrainScreen(
                 launch {
                     RailWays.app.learn(app.assets::open)
                     withContext(Dispatchers.Default) { VehicleBodies.learn(app.assets::open) }
-                    snapshotFlow { Triple(latestTraffic, TerrainFleetRules.area(latestCamera, frame), latestFocus) }
-                        .collect { (answer, _, focus) ->
+                    snapshotFlow {
+                        Triple(latestTraffic, TerrainFleetRules.area(latestCamera, frame), latestFocus to latestRides)
+                    }
+                        .collect { (answer, _, theirs) ->
                             answer ?: return@collect
                             val at = coord(frame.lat(latestCamera.targetY), frame.lon(latestCamera.targetX))
-                            vehicles.take(answer, vehicleReceipt(answer.t), at, focus) { platformIndex(app)?.details }
+                            val (focus, rides) = theirs
+                            vehicles.take(answer, vehicleReceipt(answer.t), at, focus, rides) {
+                                platformIndex(app)?.details
+                            }
                         }
                 }
                 var due = 0L

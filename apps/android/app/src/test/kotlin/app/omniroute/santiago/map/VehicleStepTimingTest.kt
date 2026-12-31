@@ -267,7 +267,8 @@ class VehicleStepTimingTest {
     /** How long the next step may wait, at 4 pixels a metre. */
     private fun waitOf(vehicles: List<Vehicle>, view: BBox, edgeMarginM: Double, open: BBox? = view): Long =
         Fleet()
-            .told(vehicles, 1_000, nowMs)
+            // (as told, not at the times a train most likely runs at)
+            .told(vehicles, 1_000, nowMs, journey = vehicles.map { it.key.id }.toSet())
             .step(FleetView(view, 17.5, nowMs, 1_000.0, 4f, edgeMarginM = edgeMarginM, open = open))
 
     @Test
