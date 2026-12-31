@@ -82,15 +82,16 @@ internal fun RideLeg.updated(trip: Trip): RideLeg {
             ),
         ) ?: return this
     val calls = result.stops.map { row -> (row.old?.let { stops[it] } ?: trip.getCalls(row.call)).timed(row) }
+    // (a stop it makes after all is only on the live trip's path)
+    val part = if (result.inserted.isNotEmpty()) Wire.cut(trip.part(from.seq, to.seq)) else null
     return toBuilder()
+        .apply { part?.track?.let { setTrack(trip, it) } }
         .setFrom(calls.first())
         .setTo(calls.last())
         .clearIntermediate()
         .addAllIntermediate(calls.drop(1).dropLast(1))
         .setCancelled(trip.cancelled)
         .setLive(trip.live)
-        // (a stop it makes after all is only on the live trip's path)
-        .apply { if (result.inserted.isNotEmpty()) along(trip, from, to) }
         .build()
 }
 
@@ -107,28 +108,45 @@ internal fun List<RideLeg>.displayCalls(part: Wire.Part? = null): List<StopCall>
 internal fun Part.Ride.turns(): List<Int> =
     Wire.turns(Wire.Turns(legs.map { Wire.Shown(headsign = it.headsign, label = lineLabel(it.line)) })).orEmpty()
 
-/** Takes the part of the trip's path between two of its calls, where it has a usable one. */
-internal fun RideLeg.Builder.along(trip: Trip, from: StopCall, to: StopCall): RideLeg.Builder {
-    if (trip.path.isEmpty()) return this
-    val path = runCatching { decodePath(trip.path) }.getOrNull() ?: return this
-    val cut =
-        Wire.cut(
-            Wire.Cut(
-                calls = trip.callsList.map { it.seq.toUInt().toLong() },
-                from = from.seq.toUInt().toLong(),
-                pathAt = trip.pathAtList.map { it.toUInt().toLong() },
-                points = path.size,
-                straightHops = trip.straightHopsList.map { it.toUInt().toLong() },
-                to = to.seq.toUInt().toLong(),
-            ),
-        )
-    val track = cut?.track ?: return this
-    return setPath(encodePath(path.subList(track.first, track.last + 1)))
+/** The part of the trip to ask the shared rules for, between two of its calls. */
+internal fun Trip.part(from: Int, to: Int) =
+    Wire.Cut(
+        calls = callsList.map { it.seq.toUInt().toLong() },
+        from = from.toUInt().toLong(),
+        pathAt = pathAtList.map { it.toUInt().toLong() },
+        places = callsList.map { c -> if (c.quay.hasPos()) c.quay.pos.point() else null },
+        points = way().size,
+        straightHops = straightHopsList.map { it.toUInt().toLong() },
+        to = to.toUInt().toLong(),
+    )
+
+private fun Trip.way() = runCatching { decodePath(path) }.getOrDefault(emptyList())
+
+/** The ride along that part of [trip], with its track where it has a usable one. */
+internal fun RideLeg.along(trip: Trip, part: Wire.Piece): RideLeg.Builder {
+    val calls = trip.callsList.subList(part.first, part.last + 1)
+    return toBuilder()
+        .clearBearing()
+        .setFrom(calls.first())
+        .setTo(calls.last())
+        .clearIntermediate()
+        .addAllIntermediate(calls.subList(1, calls.lastIndex))
+        .setGeometry(encodePath(calls.mapNotNull { c -> c.quay.pos.takeIf { c.quay.hasPos() } }))
+        .clearPath()
+        .clearPathAt()
+        .clearStraightHops()
+        .apply {
+            part.bearing?.let { setBearing(it.toFloat()) }
+            part.track?.let { setTrack(trip, it) }
+        }
+}
+
+private fun RideLeg.Builder.setTrack(trip: Trip, track: Wire.Track): RideLeg.Builder =
+    setPath(encodePath(trip.way().subList(track.first, track.last + 1)))
         .clearPathAt()
         .addAllPathAt(track.pathAt)
         .clearStraightHops()
         .addAllStraightHops(track.straightHops)
-}
 
 private fun StopCall.station() = Wire.Station(quay.stationId, skipped)
 

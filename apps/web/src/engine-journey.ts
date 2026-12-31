@@ -106,6 +106,11 @@ export function walkQuay(stop: StopCall) {
   const pos = q.precision === QuayPrecision.EDGE && q.pos ? [q.pos.latE7 / 1e7, q.pos.lonE7 / 1e7] : undefined;
   return { label, stationId, id, sloid, sectors, level, pos };
 }
+export const timelinePoint = (p: LngLat | null | undefined) => (p ? { lat: p[1], lon: p[0] } : null);
+export const timelinePlatform = (e: ReturnType<typeof walkQuay>) => ({
+  ...e,
+  pos: e?.pos ? { lat: e.pos[0], lon: e.pos[1] } : null,
+});
 export interface JourneyPlatformAt {
   endpoint: ReturnType<typeof walkQuay>;
   ll: LngLat;
@@ -693,47 +698,56 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   const result = await execute(flow, ticket, r, o.via, { old: o, cursor, selection });
   return result ? { selected: result.selected, boundary: result.boundary } : false;
 }
-/** The ride `leg` of `trip`, boarded at its call `fromSeq` instead. */
-export function rideFrom(leg: RideLeg, trip: Trip, fromSeq: number): RideLeg {
-  const calls = trip.calls || [],
-    way = lls(trip.path);
-  if (fromSeq === leg.from?.seq) return leg;
-  const cut = Timeline.cut(timelineRules(), {
-    calls: calls.map((c) => c.seq),
-    from: fromSeq,
-    to: leg.to!.seq,
-    pathAt: trip.pathAt,
-    straightHops: trip.straightHops,
-    points: way.length,
-  });
-  if (!cut) return leg;
-  const own = calls.slice(cut.first, cut.last + 1),
-    line = own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos)),
-    track = cut.track;
+/** The part of `trip` to ask the shared rules for. */
+const partOf = (trip: Trip, from: number, to: number) => ({
+  calls: trip.calls.map((c) => c.seq),
+  from,
+  to,
+  pathAt: trip.pathAt,
+  straightHops: trip.straightHops,
+  points: lls(trip.path).length,
+  places: trip.calls.map((c) => timelinePoint(c.quay?.pos && ll(c.quay.pos))),
+});
+/** The ride `leg` along that part of `trip`. */
+function rideAlong(leg: RideLeg, trip: Trip, { first, last, track, bearing }: Timeline.Piece): RideLeg {
+  const own = trip.calls.slice(first, last + 1);
   return {
     ...leg,
     from: own[0],
     intermediate: own.slice(1, -1),
     to: own.at(-1)!,
-    geometry: pathOf(line),
-    path: track ? pathOf(way.slice(track.first, track.last + 1)) : '',
+    geometry: pathOf(own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos))),
+    path: track ? pathOf(lls(trip.path).slice(track.first, track.last + 1)) : '',
     pathAt: track?.pathAt ?? [],
     straightHops: track?.straightHops ?? [],
-    ...(line[0] && line[1] ? { bearing: Math.round(bearingDeg(line[0], line[1])) } : {}),
+    bearing: bearing ?? undefined,
   };
 }
-function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
+/** The ride `leg` of `trip`, boarded at its call `fromSeq` instead. */
+export function rideFrom(leg: RideLeg, trip: Trip, fromSeq: number): RideLeg {
+  if (fromSeq === leg.from?.seq) return leg;
+  const cut = Timeline.cut(timelineRules(), partOf(trip, fromSeq, leg.to!.seq));
+  return cut ? rideAlong(leg, trip, cut) : leg;
+}
+/** The plan from on board `trip`, drawn from the call passed last. */
+function fromStop(j: ApiJourney, trip: Trip, lastSeq: number): ApiJourney {
   const leg = rideLeg(j.legs[0]);
-  if (!leg?.from || !leg.to || fromSeq >= leg.from.seq) return j;
-  const ride = rideFrom(leg, trip, fromSeq);
-  if (ride === leg) return j;
-  const dep = Math.min(ride.from!.dep ?? ride.from!.arr ?? j.dep, j.dep);
+  if (!leg?.from || !leg.to) return j;
+  const under = Timeline.aboard(timelineRules(), {
+    trip: partOf(trip, lastSeq, leg.to.seq),
+    times: trip.calls.map(({ arr, dep }) => ({ arr, dep })),
+    board: leg.from.seq,
+    dep: j.dep,
+    arr: j.arr,
+  });
+  if (!under) return j;
+  const { ride, dep, durationS } = under;
   return {
     ...j,
     dep,
-    durationS: j.arr - dep,
+    durationS,
     said: j.said && { ...j.said, leave: dep },
-    legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)],
+    legs: [{ ...j.legs[0], kind: { case: 'ride', value: rideAlong(leg, trip, ride) } }, ...j.legs.slice(1)],
   };
 }
 async function onboard(
@@ -782,13 +796,15 @@ function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
 function requay(steps: JourneyStep[], changed: () => void) {
   const rules = rulesNow();
   if (!rules) return; // (nothing is taken over: it is looked at again)
-  const point = (p: LngLat | null | undefined) => (p ? { lat: p[1], lon: p[0] } : null),
-    platform = (e: JourneyPlatformAt['endpoint']) => ({ ...e, pos: e?.pos ? { lat: e.pos[0], lon: e.pos[1] } : null }),
-    halt = (was: JourneyPlatformAt | null | undefined, wasAt: LngLat | null | undefined, now: JourneyPlatformAt) => ({
-      was: platform(was?.endpoint),
-      now: platform(now.endpoint),
-      wasAt: point(wasAt),
-      nowAt: point(now.ll),
+  const halt = (
+      was: JourneyPlatformAt | null | undefined,
+      wasAt: LngLat | null | undefined,
+      now: JourneyPlatformAt,
+    ) => ({
+      was: timelinePlatform(was?.endpoint),
+      now: timelinePlatform(now.endpoint),
+      wasAt: timelinePoint(wasAt),
+      nowAt: timelinePoint(now.ll),
       floor: now.edge?.level || 0,
     }),
     endsOf = (s: JourneyRide) => [at(s, 0), at(s, s.stops.length - 1)] as const;
@@ -802,16 +818,16 @@ function requay(steps: JourneyStep[], changed: () => void) {
         const line = st.lines.at(-1);
         return {
           kind: st.type,
-          from: point(st.lines[0]?.[0]),
-          to: point(st.toLL || line?.at(-1)),
+          from: timelinePoint(st.lines[0]?.[0]),
+          to: timelinePoint(st.toLL || line?.at(-1)),
           walked: !!st.walked,
         };
       }
       if (st.type !== 'change') return { kind: st.type };
       return {
         kind: st.type,
-        from: point(st.walked ? st.lines[0]?.[0] : st.points[0]),
-        to: point(st.points[1]),
+        from: timelinePoint(st.walked ? st.lines[0]?.[0] : st.points[0]),
+        to: timelinePoint(st.points[1]),
         walked: !!st.walked,
         unknown: !!st.newWay && !!st.walkEst,
       };

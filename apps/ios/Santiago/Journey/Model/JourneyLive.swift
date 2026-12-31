@@ -187,6 +187,29 @@ nonisolated extension JourneyTimeline {
         return r
     }
 
+    /// What the answer to `asked` is worth by now, a walk `i` of the journey as it was in `before`. `now`: as it would be asked for now.
+    func fit(_ i: Int, asked: Kante_V1_WalkRequest, in before: Self, now: Kante_V1_WalkRequest?,
+             gone: Bool = false) -> TimelineWire.Fit
+    {
+        guard let now, !gone, steps.indices.contains(i), before.steps.indices.contains(i) else { return .drop }
+        func platforms(_ t: Self) -> [WalkEndpoint?] {
+            [t.steps[i].prevRide.map { WalkEndpoint(t.rides[$0].to.quay) },
+             t.steps[i].nextRide.map { WalkEndpoint(t.rides[$0].from.quay) }]
+        }
+        let was = platforms(before), new = platforms(self)
+        func end(_ k: Int, _ a: Kante_V1_PlaceRef, _ b: Kante_V1_PlaceRef) -> TimelineWire.Halt {
+            .init(now: new[k]?.platform ?? .init(), nowAt: b.pos.coordinate.timelinePoint,
+                  was: was[k]?.platform ?? .init(), wasAt: a.pos.coordinate.timelinePoint)
+        }
+        // (from where they are the seconds left go down with the clock)
+        let walked = steps[i].reroute != nil
+        func room(_ r: Kante_V1_WalkRequest) -> Double? {
+            !walked && r.hasLimitS ? Double(r.limitS) : nil
+        }
+        return TimelineWire.late(.init(from: end(0, asked.from, now.from), roomNow: room(now), roomWas: room(asked),
+                                       to: end(1, asked.to, now.to), walked: walked)) ?? .drop
+    }
+
     /// "Go up to street level", where a walk ends on another floor than it starts and its line does not say so.
     func levelChange(_ i: Int) -> (from: Double, to: Double, text: String, short: String)? {
         let st = steps[i]

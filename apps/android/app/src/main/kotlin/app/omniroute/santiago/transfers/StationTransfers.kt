@@ -236,8 +236,7 @@ internal fun Walk.movedBy(before: StopCall?, after: StopCall?): Wire.Rewalk? {
     val foot =
         Wire.Link(
             kind = if (kind == WalkKind.WALK_KIND_TRANSFER) Wire.Kind.CHANGE else Wire.Kind.WALK,
-            // The GPS rerouter replaces the platform it began at by a place on the way.
-            walked = before != null && from.hasPos() && !from.hasQuay(),
+            walked = before != null && isUnderway,
         )
     val steps =
         listOf(
@@ -247,6 +246,18 @@ internal fun Walk.movedBy(before: StopCall?, after: StopCall?): Wire.Rewalk? {
         )
     return Wire.moved(Wire.Moved(steps))?.walks?.firstOrNull()
 }
+
+// The GPS rerouter replaces the platform it began at by a place on the way.
+private val Walk.isUnderway: Boolean
+    get() = from.hasPos() && !from.hasQuay()
+
+/**
+ * An answer that comes now, where the rides beside it stop at [before] and [after]: does it lead to the right places?
+ */
+internal fun Walk.stillFits(before: StopCall?, after: StopCall?): Boolean =
+    Wire.late(
+        Wire.Late(from = before?.let(from::halt), to = after?.let(to::halt), walked = before != null && isUnderway),
+    ) == Wire.Fit.KEEP
 
 /** Does it lead to another place than the one [call] is at now? */
 internal fun WalkPoint.changed(call: StopCall?): Boolean {

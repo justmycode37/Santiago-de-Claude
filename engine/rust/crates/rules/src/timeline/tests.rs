@@ -151,8 +151,11 @@ fn the_walk_on_from_a_via_waits_for_the_stay_and_a_late_ride() {
     assert_eq!(late["legs"][1]["start"], 300.);
     assert_eq!(late["legs"][2]["start"], 380.);
     assert_eq!(late["changes"][0]["spare"], -10.);
-    assert_eq!(late["changes"][0]["level"], "missed");
-    assert_eq!(late["legs"][1]["missed"], true);
+    assert_eq!(late["changes"][0]["level"], "tight", "they can still leave the via sooner");
+    assert_eq!(late["legs"][1]["missed"], false);
+    let gone = course(410);
+    assert_eq!(gone["changes"][0]["level"], "missed");
+    assert_eq!(gone["legs"][1]["missed"], true);
 }
 
 #[test]
@@ -291,7 +294,7 @@ fn a_part_of_a_trip_keeps_its_path_only_where_every_stop_is_on_it() {
         "stops":[2,4]});
     assert_eq!(
         ask(json!({"cut":q})),
-        json!({"first":1,"last":3,"track":{"first":3,"last":9,"pathAt":[0,2,6],"straightHops":[1]}})
+        json!({"first":1,"last":3,"track":{"first":3,"last":9,"pathAt":[0,2,6],"straightHops":[1]},"bearing":null})
     );
     q["stops"] = json!([2, 7]);
     assert!(ask(json!({"cut":q}))["track"].is_null());
@@ -345,4 +348,52 @@ fn a_moved_platform_leaves_its_walks_to_be_routed_again() {
     assert!(moved(last.clone())["walks"].as_array().unwrap().is_empty());
     last["steps"][2]["alight"] = halt("5", "7", 900., 950.);
     assert_eq!(moved(last)["walks"][0]["from"], at(950.));
+}
+
+#[test]
+fn a_plan_from_on_board_begins_at_the_stop_passed_last() {
+    let q = json!({"trip":{"calls":[1,2,3,4],"from":2,"to":4,"pathAt":[0,3,5,9],"straightHops":[0,1],"points":10,
+            "places":[{"lat":47.,"lon":8.},{"lat":47.1,"lon":8.},null,{"lat":47.1,"lon":8.2}]},
+        "times":[{"dep":0.},{"arr":90.,"dep":100.},{"arr":200.},{"arr":300.}],"board":3,"dep":210.,"arr":400.});
+    let ask_with = |change: &dyn Fn(&mut Value)| {
+        let mut q = q.clone();
+        change(&mut q);
+        ask(json!({"aboard":q}))
+    };
+    assert_eq!(
+        ask_with(&|_| ()),
+        json!({"ride":{"first":1,"last":3,"track":{"first":3,"last":9,"pathAt":[0,2,6],"straightHops":[0]},
+            "bearing":90.0},"dep":100.0,"durationS":300.0})
+    );
+    assert_eq!(ask_with(&|q| q["times"][1] = json!({"arr":90.}))["dep"], json!(90.0), "it ends there");
+    assert_eq!(ask_with(&|q| q["times"] = json!([]))["dep"], json!(210.0), "nobody knows when");
+    assert_eq!(ask_with(&|q| q["dep"] = json!(50.))["dep"], json!(50.0), "never later than planned");
+    assert_eq!(ask_with(&|q| q["trip"]["places"] = json!([]))["ride"]["bearing"], Value::Null);
+    assert!(ask_with(&|q| q["trip"]["points"] = json!(5))["ride"]["track"].is_null(), "from stop to stop");
+    assert!(ask_with(&|q| q["board"] = json!(2)).is_null(), "it begins there already");
+    assert!(ask_with(&|q| q["trip"]["from"] = json!(0)).is_null(), "the trip has no such call");
+    assert!(ask_with(&|q| q["trip"]["to"] = json!(9)).is_null());
+}
+
+#[test]
+fn a_late_walk_counts_where_it_still_leads_to_the_same_places() {
+    let halt = |was: &str, now: &str| json!({"was":{"label":was},"now":{"label":now}});
+    let moved = json!({"wasAt":{"lat":47.,"lon":8.},"nowAt":{"lat":47.,"lon":8.00001}});
+    let late = |q: Value| ask(json!({"late":q}));
+    let walk = |from: Value, to: Value| json!({"from":from,"to":to,"roomWas":300.2,"roomNow":299.9});
+    assert_eq!(late(walk(halt("1", "1"), halt("6", "6"))), "keep");
+    assert_eq!(late(walk(halt("1", "1"), halt("6", "8"))), "drop");
+    assert_eq!(late(walk(halt("1", "1"), halt("6A", "6 CD"))), "drop", "another sector is another way");
+    assert_eq!(late(walk(moved.clone(), Value::Null)), "drop");
+    assert_eq!(late(json!({"to":{"wasAt":{"lat":47.,"lon":8.}}})), "keep", "the place is not known now");
+    let mut behind = walk(halt("1", "2"), halt("6", "6"));
+    assert_eq!(late(behind.clone()), "drop");
+    behind["walked"] = json!(true);
+    assert_eq!(late(behind.clone()), "keep");
+    behind["roomNow"] = json!(240.);
+    assert_eq!(late(behind.clone()), "again");
+    behind["roomNow"] = Value::Null;
+    assert_eq!(late(behind.clone()), "again");
+    behind["gone"] = json!(true);
+    assert_eq!(late(behind), "drop");
 }
