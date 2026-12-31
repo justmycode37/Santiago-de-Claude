@@ -21,7 +21,7 @@ pub enum Question {
 impl Question {
     pub fn answer(self) -> Value {
         match self {
-            Self::BuildingKey(id) => Value::from(buildings::key(&id)),
+            Self::BuildingKey(id) => Value::from(kante_house::tile::key(&id)),
             Self::MeshSize { zoom } => Value::from(if zoom >= 15. { 16 } else { 32 }),
             Self::Drape { zoom, position, bearing, sources } => terrain::drape(zoom, position, bearing, sources),
             Self::Buffer(data) => STANDARD

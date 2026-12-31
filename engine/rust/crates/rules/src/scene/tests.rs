@@ -130,7 +130,7 @@ fn stable_spatial_ranges_for_decks_and_land() {
 
 #[test]
 fn projected_tiles_preserve_owners_and_remove_duplicate_faces() {
-    for mode in [0, 1, 2] {
+    for mode in [0, 2] {
         let mut q = batch(6);
         q.u32(mode);
         doubles(&mut q, &[0., 0., 6378137., 0., 0.]);
@@ -140,7 +140,7 @@ fn projected_tiles_preserve_owners_and_remove_duplicate_faces() {
         }
         q.u32(3);
         q.u32(6);
-        q.u32([6, 3, 0][mode as usize]);
+        q.u32(if mode == 0 { 6 } else { 0 });
         for v in [0., 0., 0., 0., 0., -5., 8., 0., 0.] {
             q.f32(v);
         }
@@ -153,12 +153,6 @@ fn projected_tiles_preserve_owners_and_remove_duplicate_faces() {
                     q.u32(3);
                 }
                 q.0.extend(br#"{"ground":[null,null,null,340],"top":[],"kind":[null,null,null,"Flugdach"],"name":[null,null,null,"ID_{0A1B2C3D-4E5F-6789}"]}"#);
-            }
-            1 => {
-                for _ in 0..3 {
-                    q.f32(0.);
-                }
-                q.0.extend(br#"{"keys":[12]}"#);
             }
             _ => {}
         }
@@ -176,11 +170,6 @@ fn projected_tiles_preserve_owners_and_remove_duplicate_faces() {
                 assert!(r.f64().unwrap().is_nan());
                 assert_eq!(r.f64(), Some(340.));
                 assert_eq!([r.u32(), r.u32()], [Some(0), Some(1)]);
-            }
-            1 => {
-                assert_eq!([r.u32(), r.u32()], [Some(1), Some(1)]);
-                assert_eq!(r.f64(), Some(8.));
-                assert_eq!([r.u32(), r.u32(), r.u32()], [Some(3), Some(3), Some(1)]);
             }
             _ => assert_eq!([r.u32(), r.u32(), r.u32()], [Some(3), Some(3), Some(1)]),
         }

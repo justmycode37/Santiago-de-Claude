@@ -1,0 +1,87 @@
+// What all shaders of things that stand on the map share: the light, where a thing stands, and how far away it goes over
+// into the ground (src/world.rs).
+module world;
+
+public struct Light
+{
+    /// Which way the sun is, and how much darker what it does not reach is.
+    public float4 sun;
+    /// Colours of walls and roofs, and how much darker a wall is at its foot.
+    public float4 wall;
+    /// With how much of it a thing covers what is behind it.
+    public float4 roof;
+    /// The bare ground, and how much of it there is in what is furthest away.
+    public float4 ground;
+};
+
+/// Metres east, north and up round a place of its own.
+public struct Place
+{
+    public float4x4 clip;
+    public float3 eye;
+    /// How much of its height it has: things grow out of the flat map.
+    public float lift;
+    /// The middle of the map, and how far from there things are drawn.
+    public float2 middle;
+    public float reach;
+    public float pad;
+};
+
+[[vk::binding(0, 0)]] public ConstantBuffer<Light> light;
+[[vk::binding(1, 0)]] public ConstantBuffer<Place> place;
+
+public struct Pixel
+{
+    public float4 position : SV_Position;
+    [[vk::location(0)]] public float3 at;
+    /// Metres over the ground it stands on.
+    [[vk::location(1)]] public float height;
+    /// Points from the eye along the way it looks.
+    [[vk::location(2)]] public float far;
+};
+
+public Pixel stand(float3 at, float height)
+{
+    Pixel p;
+    p.position = mul(place.clip, float4(at, 1));
+    p.at = at;
+    p.height = height;
+    p.far = p.position.w;
+    return p;
+}
+
+/// The way a face looks, on the side it is seen from.
+public float3 facing(Pixel p)
+{
+    float3 n = cross(ddx(p.at), ddy(p.at));
+    float size = length(n);
+    n = size > 1e-10 ? n / size : float3(0, 0, 1);
+    return dot(n, place.eye - p.at) < 0 ? -n : n;
+}
+
+/// As if of clay: one calm tone for walls and one for roofs, light from all of the sky and more from the sun's side, and
+/// darker where a wall meets the ground. Far away, where houses of a few pixels would flicker, the tones come together.
+public float3 clay(Pixel p)
+{
+    float3 n = facing(p);
+    float roof = smoothstep(0.2, 0.7, n.z), lit = 0.5 + 0.5 * dot(n, light.sun.xyz);
+    float calm = 0.6 * smoothstep(0.5, 2.0, length(place.eye - p.at) / 1300);
+    roof = lerp(roof, 0.6, calm);
+    lit = lerp(lit, 0.5 + 0.5 * light.sun.z, calm);
+    float foot = light.wall.w * (1 - roof) * exp(-max(p.height, 0) / 5);
+    return lerp(light.wall.rgb, light.roof.rgb, roof) * (1 - light.sun.w * (1 - lit)) * (1 - foot);
+}
+
+/// The last of what is drawn goes over into the ground.
+public float4 hazed(Pixel p, float3 colour)
+{
+    float haze = light.ground.w * smoothstep(0.5, 1.0, length(p.at.xy - place.middle) / place.reach);
+    return float4(lerp(colour, light.ground.rgb, haze), 1) * light.roof.w;
+}
+
+/// How far away it is, in three colours: the nearest there can be as a share of it, for what draws over the map without its depth.
+public float4 distance(Pixel p, float nearest)
+{
+    uint n = uint(saturate(nearest / p.far) * 16777215.0);
+    return float4(float3(uint3(n >> 16, n >> 8, n) & 255u) / 255.0, 1);
+}

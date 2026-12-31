@@ -1140,6 +1140,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kante-house"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kante-line"
 version = "0.1.0"
 dependencies = [
@@ -1243,6 +1253,7 @@ dependencies = [
  "form_urlencoded",
  "kante-coach",
  "kante-fares",
+ "kante-house",
  "kante-line",
  "kante-share",
  "kante-sight",

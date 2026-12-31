@@ -13,6 +13,7 @@ kante-coach = { path = "crates/coach" }
 kante-core = { path = "crates/core" }
 kante-fares = { path = "crates/fares" }
 kante-gtfs = { path = "crates/gtfs" }
+kante-house = { path = "crates/house" }
 kante-rules = { path = "crates/rules" }
 kante-raptor = { path = "crates/raptor" }
 kante-osm = { path = "crates/osm" }
