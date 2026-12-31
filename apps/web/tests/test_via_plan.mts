@@ -2898,7 +2898,7 @@ group(
     rideStep = () =>
       S.journey.steps.find((st) => st.type === 'ride') as unknown as {
         t1: number;
-        s: { legs: { tripId: string }[]; stops: { arr?: number }[] };
+        s: { legs: { tripId: string }[]; stops: { arr?: number }[]; live: { trip: object | null }[] };
       };
   /** Planned `late` s after the one they ride, 10 m/s to the south. */
   const go = async (
@@ -2906,8 +2906,12 @@ group(
     on: (t: number) => Leg[],
     ridden: (t: number) => object,
     best: (t: number) => object | null = () => null,
+    /** Whether the planned one is cancelled, by the plan and by its live trip. */
+    off: { plan?: boolean; live?: boolean } = {},
   ) => {
-    const t = fresh(null) + 1200;
+    const t = fresh(null) + 1200,
+      planned = leg('12-plan', t + late);
+    (planned.kind.value as RideLeg).cancelled = !!off.plan;
     answer = create(PlanResponseSchema, {
       journeys: [
         {
@@ -2915,15 +2919,12 @@ group(
           dep: t + late - 300,
           arr: t + late + 120,
           durationS: 420,
-          legs: [
-            walkLeg(WalkKind.ACCESS, [O, at(400, -100)], t + late - 300, 280, qA),
-            leg('12-plan', t + late),
-            ...on(t + late),
-          ],
+          legs: [walkLeg(WalkKind.ACCESS, [O, at(400, -100)], t + late - 300, 280, qA), planned, ...on(t + late)],
         },
       ],
     } as MessageInitShape<typeof PlanResponseSchema>);
     await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
+    if (off.live != null) rideStep().s.live[0].trip = { ...tripOf('12-plan', t + late), cancelled: off.live };
     trip = ridden(t);
     around = {
       vehicles: [
@@ -3079,6 +3080,22 @@ group(
   ] as const) {
     await go(600, () => [], ridden);
     eq(rideStep().s.legs[0].tripId, '12-plan', `32h. ${what}: left as planned`);
+  }
+  // Cancelled, it is not the one they sit in: the one that comes in its place at its time is found
+  for (const [what, off, is] of [
+    ['running', {}, '12-plan'],
+    ['cancelled in the plan', { plan: true }, '12-own'],
+    ['cancelled since', { plan: false, live: true }, '12-own'],
+    ['running after all', { plan: true, live: false }, '12-plan'],
+  ] as const) {
+    await go(
+      0,
+      () => [],
+      (t) => tripOf('12-own', t),
+      undefined,
+      off,
+    );
+    eq(rideStep().s.legs[0].tripId, is, `32k. the planned one ${what}`);
   }
   // The clock, the settings and whether anyone sees it (docs/shared-logic.md "Following on another platform")
   const own = (t0: number) => tripOf('12-own', t0),

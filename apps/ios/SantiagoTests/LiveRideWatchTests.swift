@@ -99,7 +99,7 @@ final class LiveRideWatchTests: XCTestCase {
     }
 
     /// Planned: the 12 to the north, ten minutes later than the one they are on, and there either the walk to the end or a change to the 20.
-    private func townOfThe12(_ late: Double = 600, change: Bool = false) -> Traveller {
+    private func townOfThe12(_ late: Double = 600, change: Bool = false, cancelled: Bool = false) -> Traveller {
         func n(_ k: Double, id: String? = nil) -> Kante_V1_StopCall {
             T.stop(
                 UInt32(k) + 10,
@@ -111,6 +111,7 @@ final class LiveRideWatchTests: XCTestCase {
         }
         let last = change ? 3.0 : 4.0, north = (last - 1) * 1200, end = dep + late + (last - 1) * 120
         var legs = [T.ride("12", n(1), n(last), via: last == 4 ? [n(2), n(3)] : [n(2)])]
+        legs[0].ride.cancelled = cancelled
         if change {
             legs.append(T.walk(.transfer, [at(0, north), at(20, north)], dep: end, seconds: 30))
             legs.append(T.ride(
@@ -330,6 +331,32 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertEqual(w.taken?.title, "Looks like you’re on a later 12")
         XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 360)
         XCTAssertNil(m.f.track?.missed)
+    }
+
+    /// Cancelled, it is not the one they sit in: the one that comes in its place at its time is found. What is heard live counts, else the plan.
+    func testTheOneInPlaceOfACancelledOneIsFound() {
+        let cases: [(plan: Bool, live: Bool?, isOff: Bool)] = [
+            (false, nil, false), (true, nil, true), (false, true, true), (true, false, false),
+        ]
+        for c in cases {
+            var m = townOfThe12(0, cancelled: c.plan), w = RideWatch()
+            if let live = c.live {
+                let asked = m.f.trip.journey.asked()
+                var trip = other(id: "trip-12")
+                trip.calls = m.f.trip.rides[0].legs[0].calls
+                trip.cancelled = live
+                _ = m.f.took(
+                    SaidStandIn.refresh([asked], [trip]),
+                    to: .init(journey: asked, asks: [.init(ride: 0, leg: 0, trip: "trip-12", date: "2026-12-08")]),
+                    now: dep
+                )
+                XCTAssertEqual(m.f.trip.rides[0].live[0].trip?.cancelled, live, "\(c)")
+            }
+            XCTAssertEqual(RideWatch.planned(m.f, now: dep).map(\.cancelled), [c.isOff], "\(c)")
+            let run = ride(&m, &w, to: 50, found: [other(id: "trip-12b")], journey: nil)
+            XCTAssertEqual(run.taken, c.isOff ? ["trip-12b|2026-12-08"] : [], "\(c)")
+            XCTAssertEqual(m.f.trip.rides[0].legs[0].tripID, c.isOff ? "trip-12b" : "trip-12", "\(c)")
+        }
     }
 
     func testAnEarlierConnectionFromItIsStillOffered() throws {
