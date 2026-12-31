@@ -15,8 +15,8 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Hosts the data builds call besides opentransportdata.swiss, Geofabrik and swisstopo | Overpass (4), OSM API, Hugging Face, ckan.opendata.swiss, 29 official sources, Scan's photo sources | official sources 19, Scan's photo sources (Commons, Wikidata, Mapillary, Panoramax) |
 
 The browser runs search, journey planning, departures and vehicle queries in Rust on the device.
-It can download parts of a public index or map. File names may reveal an area or part of a search.
-A private request reads geographic files only from storage. When data are missing, the page shows
+It downloads the parts of the index and the map that a question needs. File names may reveal an area or part
+of a search, also around the traveller. When data are missing, the page shows
 available information and leaves missing fields empty. The measurements below describe historical
 comparisons, including services the app has since stopped using.
 
@@ -56,7 +56,7 @@ Whoever changes what is sent changes that page too.
 | Ski lift companies' and resorts' own sites, and Switzerland Tourism's snow report (`static.stnet.ch`, `img.myswitzerland.com`: 29 pictures): the 49 hosts of the 77 pictures in `data/ski/maps.json` (e.g. `cdn.media.amplience.net` for Zermatt, `www.datocms-assets.com` for Corviglia); its link-only entries (PDFs, map pages) are links, not calls | Ski areas add-on: the area's official piste map, one picture, only when **Piste map** is tapped, sent without a referrer | `data/ski/maps.json`, `apps/web/src/extensions/ski/index.ts` | **Keep**, linked to and not copied (the maps are the companies' artwork); a picture that does not load says so and links to it ([ski.md](ski.md#the-piste-maps-dataskimapsjson)) |
 | Tesseract.js (second OCR engine) | Scan: reading stop signs | (removed) | **Done**: consolidated onto PP-OCR. On 162 stop-sign photos (`tools/scan-ocr-bench/`) Scan found the stop on 106 with PP-OCR against 77 with Tesseract, in each of de/fr/it, no wrong stop with either, in about the same time. PP-OCR reads in a worker as Tesseract.js did (`apps/web/src/ppocr-worker.ts`): a reading no longer holds up the page's thread (0.6–1 s on a desktop, seconds on a phone, before) |
 | Google Places + Maps Embed | optional richer place search | `apps/web/src/places.ts` | **Removed** (December 2026): it was off on the live site (no `config.js` is deployed) and a billing risk; the place search and cards are OpenStreetMap's, unchanged (search-eval the same before and after) |
-| opentransportdata.swiss formation, direct from the browser | Former developer-only key | `apps/web/src/train-formation.ts` | Removed. A public journey can use `GetFormation` only. The app shows no coach order if it is unavailable. |
+| opentransportdata.swiss formation, direct from the browser | Former developer-only key | `apps/web/src/train-formation.ts` | Removed. `GetFormation` is the only source. The app shows no coach order if it is unavailable. |
 
 Outbound links (sbb.ch ticket pages, organiser sites, Mapillary/Panoramax photo pages) are links only, not data
 calls, and are out of scope.

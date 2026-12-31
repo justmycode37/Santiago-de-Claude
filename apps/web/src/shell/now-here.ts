@@ -115,7 +115,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
       era = kept.era();
     const got = await boards.ask(
       s.id,
-      (signal) => KANTE_BOARD.nearby(s.id, PLATFORMS.get(s.id)!, signal),
+      (signal) => KANTE_BOARD.load(s.id, PLATFORMS.get(s.id)!, null, signal),
       () => kept.era() === era && SEARCH_HISTORY.isOn() && !ownClock(),
     );
     if (!request || request.aborted) return;

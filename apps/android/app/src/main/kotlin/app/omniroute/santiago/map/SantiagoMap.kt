@@ -252,8 +252,6 @@ fun SantiagoMap(
     sheetHeight: Dp = 0.dp,
     friend: Journey? = null,
     vias: List<Via> = emptyList(),
-    /** The view tells nothing of where somebody is: more files of the map may be loaded for it. */
-    publicView: Boolean = false,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
@@ -354,7 +352,6 @@ fun SantiagoMap(
             glass = glass,
             covered = covered,
             sheetHeight = sheetHeight,
-            publicView = publicView,
             onLevels = { next -> if (state.levels != next) state.levels = next },
         )
     Box(modifier) {
@@ -733,8 +730,6 @@ internal class MapFrame(
     val covered: Boolean = false,
     /** How much of the map's lower part a sheet stands over, as good as opaque: what moves under it is not seen. */
     val sheetHeight: Dp = 0.dp,
-    /** What is in view tells nothing of where somebody is. */
-    val publicView: Boolean = false,
     /** Discrete updates to the active multi-level station picker state. */
     val onLevels: (LevelPickerState?) -> Unit = {},
 ) {

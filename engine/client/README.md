@@ -6,33 +6,27 @@ Build the browser program with `engine/client/build.sh` before building the site
 
 ## Who answers
 
-The host supplies file reads, timers and cancellation. Rust checks the release, opens the timetable, queues requests and applies the live feed. If startup fails, the UI reports a local loading or availability error. A plan has a longer opening and computation budget than an ordinary query. The [shared limits](../rust/crates/rules/src/transport.rs) also define which methods support restricted file reads.
+The host supplies file reads, timers and cancellation. Rust checks the release, opens the timetable, queues requests and applies the live feed. If startup fails, the UI reports a local loading or availability error. A plan has a longer opening and computation budget than an ordinary query. The [limits](../rust/crates/rules/src/transport.rs) are shared.
 
 The [vehicle rule](../rust/crates/rules/src/vehicle_feed.rs) schedules snapshot queries. Vehicle views and ride refreshes require live data. The planner uses the station graphs embedded in the client when checking transfer times.
 
-Personal questions use the local session. It can reopen the stored timetable and ask for the same live feed and
-profiles as everyone else. It reads geographic files only from storage, and what is missing there changes nothing in what
-is fetched. A plan is then [estimated](#without-the-map), any other question ends. It omits unloaded occupancy forecasts because those requests would identify the travel date.
+A question loads the pieces of the map that it misses, and none that it does not need. A piece that cannot be had leaves a plan
+[estimated](#without-the-map) and ends any other question. The lines are only drawn: without them a ride goes straight from stop to stop.
 
 A phone releases the engine when the app leaves the screen. While the operating system lets guidance run,
-a private ride refresh can briefly reopen a previously active timetable. Concurrent refreshes share it.
+a ride refresh can briefly reopen a previously active timetable. Concurrent refreshes share it.
 The session closes as soon as the last one finishes. A missing timetable or repeated memory warnings
-stop background updates until the app returns. Other private questions cannot wake it in the background.
+stop background updates until the app returns. Nothing else wakes it in the background, and it loads no pieces of the map then: they cannot be written while the phone is locked.
 
 ### Not ready yet
 
-A personal question (`Cached…`) that is asked while the release is checked or the timetable is on its way waits for it: a plan
-55 s at most, any other 8 s. It also waits for the footpaths without stairs if it needs them, and never for lines. Then it ends in one of these ways:
+A question that is asked while the release is checked or the timetable is on its way waits for it: a plan
+55 s at most, any other 8 s. Then it ends in one of these ways:
 
 | | Meaning | Library (`kante_next`, `KANTE_NOT_NOW`) | WebAssembly (`Task`, `kind` "none") |
 | --- | --- | --- | --- |
 | cannot be had | asking again changes nothing by itself | `code` 0 | `code` "" |
 | not ready yet | the timetable is still on its way or could not be reached so far: ask again in a moment | `code` 1 | `code` "Later" |
-| footpaths on their way | all that is missing are the two files for few stairs and none: ask again in a moment | `code` 2 | `code` "PathsLater" |
-| footpaths missing | the same, but they are not being loaded now: that failed, or there is no room | `code` 3 | `code` "PathsHeld" |
-
-While it is open or asleep the session also says how those two files stand, each time that it changes: kind 14 (`KANTE_PATHS`, `code` 0 held, 1 loading, 2 there), as
-`Task` "paths" with "Held", "Loading" or "There". With "there" a trip is worth asking for again.
 
 The website asks a plan again by itself for up to a minute, then says what is still loading.
 
@@ -45,7 +39,7 @@ over. The app is not told "closed" then, only "open" once more. Otherwise it is 
 
 ### Live data
 
-`CachedDepartures`, `CachedGetTrip` and `CachedRefresh` wait up to 4.5 s for live data that is on its way, and renew what is older than 25 s. Only departure boards and trip details may then use the timetable alone. These answers identify their source (`KANTE_SAID`, `Task` "done"):
+`Departures`, `GetTrip` and `Refresh` wait up to 4.5 s for live data that is on its way, and renew what is older than 25 s. Only departure boards and trip details may then use the timetable alone. These answers identify their source (`KANTE_SAID`, `Task` "done"):
 
 | | Library, `code` | WebAssembly |
 | --- | --- | --- |
@@ -55,9 +49,8 @@ over. The app is not told "closed" then, only "open" once more. Otherwise it is 
 
 ### Files that are slow or cannot be kept
 
-The timetable and the set have no limit in all: they fail once nothing has come for as long as `Do::Get` says (`pause`), which the app looks after. A file that came
-but could not be written is told with status 507, with its content. Of the timetable or a square that means it is used now and loaded again another time. One of the
-set counts as not loaded: the rest waits until the app is in front again, or half an hour.
+The timetable has no limit in all: it fails once nothing has come for as long as `Do::Get` says (`pause`), which the app looks after. A file that came
+but could not be written is told with status 507, with its content. Of the timetable or a square that means it is used now and loaded again another time.
 
 ### Without the map
 
@@ -69,7 +62,7 @@ the timetable (`Engine::estimate`):
 - Such a walk has `Walk.approximate`, a straight line and `step_free` false. With "no stairs" or "few stairs" that also means: nobody checked it for stairs. The
   apps have to say so.
 - The changes between stops without stairs come from their files. Without these files there is no such answer, never a guessed one.
-- It fetches nothing. Once the squares are there for another reason, the same question gets the exact answer.
+- Once the squares can be had, the same question gets the exact answer.
 
 ## How it works
 
@@ -80,8 +73,8 @@ shared decision through `rules.ts` and handles transport in `engine-rpc.ts`.
 
 `ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
 (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
-asked again, so an answer never rests on a piece that is not there. (But for one: a trip known by its rides, where the server is away and a
-piece cannot be had, [is told without the map](../../docs/shared-trips.md#without-the-map).) Searches in the timetable are kept from one round to
+asked again, so an answer never rests on a piece that is not there. (Where a
+piece cannot be had, a plan [does without the map](#without-the-map).) Searches in the timetable are kept from one round to
 the next (`raptor/src/memo.rs`), and walks round a place for later questions (`ReachCache::move_to`).
 
 Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the
@@ -95,11 +88,6 @@ first place in the list of a search (`apps/web/src/app/ahead.ts`).
 | `<release>/kinds/{y}_{x}.bin` | optional category squares on newer releases, fetched on demand |
 | `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | from the running server: delays, learned times, forecast |
 
-One set of files is the same for everybody (`Engine::set`: 68 files, 17 MB): the footpaths without stairs and with few, then the lines
-(`shapes/…`, 66 pieces). It begins by itself once the timetable is open in front, four at a time and always in the same order, whatever is asked, and stays
-until the next release. When all of it is there the note says `"set":true` and it is not looked at again. Where one of these files is
-gone after all (the system clears what apps keep), all of the set is asked for once more in a session, and the app takes from its storage what is still there.
-
 [Suggestion pages](../rust/crates/client/src/suggest.rs) are optional. The packer uses station names and
 weights to select up to 16,384 names and prefixes, without using passenger history. It asks the full search
 index for the exact 10 and 18 result lists separately. Pages hold up to 64 keys. The client keeps four decoded
@@ -107,9 +95,8 @@ pages and reuses resident answers when offline. A request with a location bias, 
 limit cannot use these pages. A missing page causes a local shard lookup. Requests for numbered pages omit raw search text, but
 a party with the catalog could infer a group of possible prefixes.
 
-The [category tiles](../rust/crates/search/src/near/kinds.rs) are separate from that automatic download.
-They include secondary tags, unnamed places and searchable words. Their URLs reveal a geographic square. They
-carry no query text or selected tag. Only a public map selection may initiate this lookup. At most 12 catalog
+The [category tiles](../rust/crates/search/src/near/kinds.rs) include secondary tags, unnamed places and searchable words. Their URLs reveal a geographic square. They
+carry no query text or selected tag. At most 12 catalog
 squares may be involved. Every required square must be present before the device can answer, even an empty one.
 A missing file or larger area ends the query without returning a partial list.
 

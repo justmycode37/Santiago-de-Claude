@@ -47,8 +47,6 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.kante.CachedPlanSession
-import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.tracking.Follow
@@ -90,9 +88,6 @@ class PhoneExperienceTest {
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
-    private val cache = CachedPlanSession {
-        LocalEngine.Answer.Done(PhoneExperienceFixtures.planResponse().toByteArray(), false)
-    }
     private val planRequests = CopyOnWriteArrayList<PlanRequest>()
 
     @Before
@@ -107,7 +102,7 @@ class PhoneExperienceTest {
         model =
             Planner(
                 activity.application,
-                PhoneExperienceFixtures.offlineClient(planRequests, cache),
+                PhoneExperienceFixtures.offlineClient(planRequests),
             )
         model.ready = true
         model.settings.completeIntro()
@@ -193,8 +188,7 @@ class PhoneExperienceTest {
             model.choose(PhoneExperienceFixtures.zurich)
         }
         awaitPlan()
-        assertTrue("Saved Home must stay on the device", planRequests.isEmpty())
-        assertEquals(1, cache.queries.size)
+        assertEquals(1, planRequests.size)
 
         val closeResultsBounds =
             ui.onNodeWithContentDescription(label("Close journey"))

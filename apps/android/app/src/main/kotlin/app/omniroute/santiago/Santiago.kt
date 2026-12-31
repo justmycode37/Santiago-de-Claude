@@ -472,12 +472,12 @@ internal fun Santiago(
                                     model.heading,
                                     onStop = {
                                         model.back()
-                                        model.show(it, localOnly = true)
+                                        model.show(it)
                                     },
                                     onTrip = {
                                         model.back()
                                         model.trip = null
-                                        model.push(Panel.TripInfo(it, localOnly = true))
+                                        model.push(Panel.TripInfo(it))
                                     },
                                     onBack = { model.back() },
                                     modifier = Modifier.fillMaxSize(),
@@ -957,14 +957,13 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         }
     }
     val board = remember(panel, sign) { app.omniroute.santiago.board.cachedSignDepartures(panel.id) }
-    val localOnly = panel.localOnly || model.localSelection
     val day = model.active?.let { formatSwissDate(it.dep, "yyyy-MM-dd", "en") }
     val plans =
         rememberStationPlans(
             panel.boarding,
             panel.journey,
             panel.rides,
-            rememberBoardingFormationSource(model.client, localOnly, wheelchair = prefs.wheelchair),
+            rememberBoardingFormationSource(model.client, wheelchair = prefs.wheelchair),
             StationRouter.Prefs(
                 stepFree = prefs.needsStepFree,
                 fewerStairs = prefs.fewerStairs,
@@ -1003,7 +1002,7 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
         signText = sign,
         onSignConsumed = { sign = null },
         boarding = plans.boarding,
-        rides = rememberFormedRides(panel.rides, model.client, localOnly),
+        rides = rememberFormedRides(panel.rides, model.client),
         boardPlan = plans.board,
         alightPlan = plans.alight,
         journeyWalk = journeyWalk,
@@ -1197,8 +1196,7 @@ private fun MapWorkspace(
         if (sheetHides) delay(10_000)
         reading = sheetHides
     }
-    val localOnly = model.privateViewport || fix != null || follow != null || join != null
-    LaunchedEffect(live, fixedArea, lifecycle, covered || reading, localOnly) {
+    LaunchedEffect(live, fixedArea, lifecycle, covered || reading) {
         if (covered || reading) return@LaunchedEffect
         if (!live) {
             model.live = null
@@ -1216,7 +1214,7 @@ private fun MapWorkspace(
                         model.liveError = false
                     } else {
                         delay(300)
-                        model.vehicles(box, localOnly = localOnly)
+                        model.vehicles(box)
                     }
                 }
         }
@@ -1374,7 +1372,6 @@ private fun MapWorkspace(
                     }
                 SantiagoMap(
                     state = mapState,
-                    publicView = !localOnly,
                     explorer = model.explorer,
                     selectedPlace = (panel as? Panel.Addon)?.selected ?: (panel as? Panel.Info)?.place,
                     platformStationId = (panel as? Panel.Board)?.station?.id,
@@ -1561,7 +1558,6 @@ private fun MapWorkspace(
                     .fillMaxWidth()
                     .then(reportBar)
             if (exploring) {
-                val localTrip = if (panel is Panel.Board || panel is Panel.TripInfo) model.localSelection else localOnly
                 VehicleExplorerCard(
                     model.explorer,
                     model.client,
@@ -1569,10 +1565,9 @@ private fun MapWorkspace(
                     model.center,
                     model.bounds,
                     fix?.takeIf { it.current }?.point,
-                    { id, date -> model.ride(id, date, localOnly = localTrip) },
-                    { model.show(it, localOnly = localTrip) },
+                    { id, date -> model.ride(id, date) },
+                    { model.show(it) },
                     bar,
-                    localOnly = localTrip,
                 )
             } else if (guidance != null)
                 JourneyProgressPill(
@@ -1920,7 +1915,6 @@ private fun MapWorkspace(
                         },
                     onStation = { station -> model.show(station) },
                     onTrafficBounds = if (prefs.liveVehicles) { area -> terrainBounds = area } else null,
-                    publicView = !localOnly,
                     onSatelliteChange = model::selectMap,
                     onCameraChange = { point, zoom, heading ->
                         model.move(point, zoom, heading, model.tilt, animate = false)

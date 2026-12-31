@@ -4,7 +4,6 @@ import { loadRules, rulesNow } from './rules.ts';
 import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { KANTE } from './engine.ts';
-import { publicPoint } from './public-points.ts';
 import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
 export type PlaceKind =
   | 'food'
@@ -25,7 +24,6 @@ export type PlaceKind =
 export type PlaceBbox = [west: number, south: number, east: number, north: number];
 interface PlaceSearchOptions {
   center?: LngLat;
-  publicMap?: boolean; // Only for a category around a public map centre, never the search origin.
   origin?: LngLat | null;
   radiusKm?: number;
   bbox?: PlaceBbox | null;
@@ -178,7 +176,7 @@ export function describePlaces(places: Place[], filterCategory?: string | null) 
   return flow<Feature[]>({ features })!;
 }
 function fromEngine(p: Place, f: Feature, origin: Origin): Found {
-  const lngLat = publicPoint(ll(p.pos));
+  const lngLat = ll(p.pos);
   const info = placeInfo(p.info) || {},
     hours = info.openingHours || '',
     open = openState(hours);
@@ -247,7 +245,7 @@ export const openFirst = <T extends { openNow?: boolean | null }>(list: T[]): T[
   ordered(list, 'open', (r) => ({ open: r.openNow }));
 async function search(
   text: string,
-  { center, origin, radiusKm = 1.5, bbox, publicMap }: PlaceSearchOptions = {},
+  { center, origin, radiusKm = 1.5, bbox }: PlaceSearchOptions = {},
 ): Promise<PlaceSearchAnswer> {
   // Resolve category intent before allowing an area search.
   if (!rulesNow()) await loadRules();
@@ -266,7 +264,7 @@ async function search(
   }
   const plan = (named?: number) =>
     flow<Plan>({
-      places: { text, publicMap: !!publicMap, radiusKm, area: !!bbox, named },
+      places: { text, radiusKm, area: !!bbox, named },
     });
   const initial = plan();
   if (!initial) throw new Error('Search unavailable');

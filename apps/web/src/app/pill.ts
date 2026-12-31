@@ -121,7 +121,6 @@ import {
 } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
-import { linkedStation, publicRoute } from '../public-points.ts';
 import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
@@ -166,7 +165,7 @@ async function tripOf(v: { tripId: string; serviceDate: string }): Promise<Trip 
   const k = tripKey(v),
     had = tripCache.get(k);
   if (had && Date.now() - had.at <= 60000) return had.trip;
-  const trip = KANTE ? await KANTE.cached.trip(v.tripId, v.serviceDate).catch(() => null) : null;
+  const trip = KANTE ? await KANTE.trip(v.tripId, v.serviceDate).catch(() => null) : null;
   if (trip) {
     tripCache.set(k, { trip, at: Date.now() });
     if (tripCache.size > 30) tripCache.delete(tripCache.keys().next().value!);
@@ -456,7 +455,7 @@ async function take(o: RideOffer, been: number, changes: number) {
     down = false,
     trip = o.trip;
   let at = o.tripAt;
-  const fresh = await KANTE.cached.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
+  const fresh = await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null);
   if (fresh) tripCache.set(o.key, { trip: (trip = fresh), at: (at = Date.now()) });
   try {
     opts = await planOnboard(trip, at, o.match, o.dest, journey.via);
@@ -896,21 +895,7 @@ export function keepShown() {
   const start = searchState.tripStart,
     opened = tripLayer.isOpen();
   return () => {
-    if (options?.request) {
-      const snapshot =
-        rulesNow() &&
-        planDecision({
-          restore: {
-            list: options.list.map((j) => j.id),
-            walk: options.walk?.id,
-            selected: conn?.id,
-            allowed: foregroundPlan.publicTrip,
-            recorded: !!options.request.publicTrip,
-          },
-        });
-      foregroundPlan.restore(options.request, snapshot?.allowed ?? false);
-      options.request.publicTrip &&= foregroundPlan.publicTrip;
-    }
+    if (options?.request) foregroundPlan.restore(options.request);
     Object.assign(journey, {
       conn,
       steps,
@@ -1192,27 +1177,15 @@ export async function startJourney(
   if (join) joinPlanned();
   const from = journey.origin.ll,
     asked = journey.origin.query || journey.query,
-    via = journey.via,
-    station = restore ? undefined : linkedStation(from, r, via),
-    publicPoints = !shared && !restore && publicRoute(from, r.lngLat, viasOf(via));
+    via = journey.via;
   try {
     startPlatforms();
     const planned = join
       ? joinPlans(from, r, join.friend)
       : on
         ? planAboard(on, r, via)
-        : KanteJourney.plans(
-            station ?? from,
-            r,
-            { ...asked, strictWalk: true },
-            shared,
-            via,
-            !!station || publicPoints,
-            foregroundPlan,
-            retry,
-          );
-    if (publicPoints && !join && !on)
-      warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
+        : KanteJourney.plans(from, r, { ...asked, strictWalk: true }, shared, via, foregroundPlan, retry);
+    if (!join && !on) warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
     const opts = await planned;
     if (stale()) return;
     if (!opts && back) return back();
@@ -1285,15 +1258,8 @@ export async function startJourney(
     livePoll();
   } catch (e) {
     if (stale()) return;
-    if (KANTE?.failure(e) === 'private') {
-      const isSoon = KANTE?.isSoon(e);
-      const msg = KANTE?.noPaths(e)
-        ? isSoon
-          ? 'The paths with few or no stairs are still loading on this device. Try again in a moment.'
-          : 'The paths with few or no stairs could not be loaded on this device. Check the connection and free storage.'
-        : isSoon
-          ? 'The timetable is still loading on this device. Try again in a moment.'
-          : 'This trip needs data that is not available on this device. Try choosing two stops in search.';
+    if (KANTE?.isSoon(e)) {
+      const msg = 'The timetable is still loading on this device. Try again in a moment.';
       if (back) return (back(), void showToast(msg, 8000));
       return showPlanFail(msg, true, restore, true);
     }

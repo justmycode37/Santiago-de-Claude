@@ -17,7 +17,7 @@ import okhttp3.Request
  */
 internal class MapRoads(
     private val worker: Executor,
-    /** The map on screen loads these files itself. Else a few are loaded for the buses in view, if they may be. */
+    /** The map on screen loads these files itself. Else a few are loaded for the buses in view. */
     private val loads: Boolean,
     /** Offline, or data is to be saved: nothing is loaded for the buses. */
     private val isDear: () -> Boolean,
@@ -51,9 +51,8 @@ internal class MapRoads(
             RoadsWire.View(
                 at = at,
                 clock = view.nowMs / 1000.0,
-                dear = !loads && view.isPublic && isDear(),
+                dear = !loads && isDear(),
                 loads = loads,
-                public = view.isPublic,
                 tilted = view.tilted,
                 view = with(bounds) { listOf(southWest.lat, southWest.lon, northEast.lat, northEast.lon) },
                 zoom = view.zoom,

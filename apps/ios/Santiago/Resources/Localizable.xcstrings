@@ -19285,24 +19285,24 @@
         }
       }
     },
-    "For ticket prices, it receives stations and times for journeys you plan between public stops.": {
+    "For ticket prices, it receives the stations and times of the journeys you open.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für die Billettpreise erhält der Dienst die Haltestellen und Zeiten von Fahrten, die Sie zwischen öffentlichen Haltestellen planen."
+            "value": "Für die Billettpreise erhält der Dienst die Haltestellen und Zeiten der Fahrten, die Sie öffnen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour calculer le prix du billet, ce service reçoit les arrêts et les horaires des trajets que vous planifiez entre des arrêts publics."
+            "value": "Pour calculer le prix du billet, ce service reçoit les arrêts et les horaires des trajets que vous ouvrez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Per calcolare il prezzo del biglietto, il servizio riceve le fermate e gli orari dei viaggi che pianifichi tra fermate pubbliche."
+            "value": "Per calcolare il prezzo del biglietto, il servizio riceve le fermate e gli orari dei viaggi che apri."
           }
         }
       }
@@ -62595,117 +62595,25 @@
         }
       }
     },
-    "The ways without stairs are still loading.": {
+    "Load 14 MB": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Wege ohne Treppen werden noch geladen."
+            "value": "14 MB laden"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les chemins sans escaliers sont encore en cours de chargement."
+            "value": "Charger 14 Mo"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "I percorsi senza scale sono ancora in caricamento."
-          }
-        }
-      }
-    },
-    "Low Data Mode is on. To avoid stairs, the app needs to load once where they are.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Der Datensparmodus ist aktiviert. Um Treppen zu vermeiden, muss die App einmal laden, wo es welche gibt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le mode données réduites est activé. Pour éviter les escaliers, l’app doit charger une fois leur emplacement."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La modalità Dati ridotti è attiva. Per evitare le scale, l’app deve caricare una volta dove si trovano."
-          }
-        }
-      }
-    },
-    "The ways without stairs could not be loaded.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Wege ohne Treppen konnten nicht geladen werden."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les chemins sans escaliers n’ont pas pu être chargés."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non è stato possibile caricare i percorsi senza scale."
-          }
-        }
-      }
-    },
-    "Load 18 MB": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "18 MB laden"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Charger 18 Mo"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carica 18 MB"
-          }
-        }
-      }
-    },
-    "Load 4 MB": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "4 MB laden"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Charger 4 Mo"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carica 4 MB"
+            "value": "Carica 14 MB"
           }
         }
       }
@@ -62894,48 +62802,48 @@
         }
       }
     },
-    "Our server, %@, gets requests for service information, timetable files and live updates. For journeys planned between public stops, the app can also ask for the coach order using the operator, train number and date.": {
+    "Our server, %@, gets requests for service information, timetable files and live updates. For the trains of a journey, the app can also ask for the coach order using the operator, train number and date.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unser Server %@ erhält Anfragen nach Dienstinformationen, Fahrplandateien und Echtzeitdaten. Bei Fahrten zwischen öffentlichen Haltestellen kann die App auch die Wagenreihung abfragen. Dazu sendet sie das Bahnunternehmen, die Zugnummer und das Datum."
+            "value": "Unser Server %@ erhält Anfragen nach Dienstinformationen, Fahrplandateien und Echtzeitdaten. Für die Züge einer Fahrt kann die App auch die Wagenreihung abfragen. Dazu sendet sie das Bahnunternehmen, die Zugnummer und das Datum."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Notre serveur %@ reçoit les demandes d’informations sur le service, de fichiers horaires et de mises à jour en temps réel. Pour les trajets planifiés entre des arrêts publics, l’app peut aussi demander la composition du train en indiquant la compagnie, le numéro du train et la date."
+            "value": "Notre serveur %@ reçoit les demandes d’informations sur le service, de fichiers horaires et de mises à jour en temps réel. Pour les trains d’un trajet, l’app peut aussi demander la composition en indiquant la compagnie, le numéro du train et la date."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il nostro server %@ riceve richieste di informazioni sul servizio, file degli orari e aggiornamenti in tempo reale. Per i viaggi pianificati tra fermate pubbliche, l’app può anche chiedere la composizione del treno indicando la compagnia, il numero del treno e la data."
+            "value": "Il nostro server %@ riceve richieste di informazioni sul servizio, file degli orari e aggiornamenti in tempo reale. Per i treni di un viaggio, l’app può anche chiedere la composizione indicando la compagnia, il numero del treno e la data."
           }
         }
       }
     },
-    "The app also downloads parts of the search index and footpath map. The files requested can reveal a search prefix or an area of interest.": {
+    "The app also downloads parts of the search index and footpath map. The files requested can reveal a search prefix or the areas where you are or travel.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die App lädt auch Teile des Suchindex und der Fusswegkarte. Die angeforderten Dateien können den Anfang eines Suchbegriffs oder ein Gebiet von Interesse verraten."
+            "value": "Die App lädt auch Teile des Suchindex und der Fusswegkarte. Die angeforderten Dateien können den Anfang eines Suchbegriffs verraten oder die Gebiete, in denen Sie sind oder unterwegs sein werden."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’app télécharge aussi des parties de l’index de recherche et de la carte des chemins piétons. Les fichiers demandés peuvent révéler le début d’un terme recherché ou une zone d’intérêt."
+            "value": "L’app télécharge aussi des parties de l’index de recherche et de la carte des chemins piétons. Les fichiers demandés peuvent révéler le début d’un terme recherché ou les zones où vous êtes ou voyagez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’app scarica anche parti dell’indice di ricerca e della mappa dei percorsi pedonali. I file richiesti possono rivelare l’inizio di una parola cercata o una zona di interesse."
+            "value": "L’app scarica anche parti dell’indice di ricerca e della mappa dei percorsi pedonali. I file richiesti possono rivelare l’inizio di una parola cercata o le zone in cui ti trovi o viaggi."
           }
         }
       }

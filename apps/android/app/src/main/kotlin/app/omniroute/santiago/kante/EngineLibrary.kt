@@ -38,7 +38,7 @@ internal sealed interface EngineTask {
 
     data object More : EngineTask
 
-    /** A disk-only request must never reveal a missing map piece to the server. */
+    /** With [diskOnly], only a file kept on this device will do. */
     class Get(val id: Long, val path: String, val etag: String?, val pauseMs: Int, val diskOnly: Boolean) : EngineTask
 
     class Drop(val path: String) : EngineTask
@@ -50,9 +50,6 @@ internal sealed interface EngineTask {
     class Said(val id: Long, val answer: LocalEngine.Answer) : EngineTask
 
     class Is(val state: LocalEngine.State) : EngineTask
-
-    /** Whether the footpaths for few stairs and none are here. */
-    class Paths(val state: LocalEngine.Paths) : EngineTask
 
     class Tidy(val release: String) : EngineTask
 
@@ -140,7 +137,6 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
             10L -> EngineTask.Is(LocalEngine.State.entries[code.toInt()])
             11L -> EngineTask.Tidy(text())
             12L -> EngineTask.Log(text())
-            14L -> EngineTask.Paths(LocalEngine.Paths.entries[code.toInt()])
             ENDED -> EngineTask.Ended
             else -> error("Unknown local engine task $kind")
         }
@@ -149,8 +145,6 @@ internal class EngineLibrary private constructor(private val handle: Long) : Eng
     private fun notNow(code: Long) =
         when (code) {
             1L -> LocalEngine.Answer.Later
-            2L -> LocalEngine.Answer.PathsLater
-            3L -> LocalEngine.Answer.PathsHeld
             else -> LocalEngine.Answer.None
         }
 

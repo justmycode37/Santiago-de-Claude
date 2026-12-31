@@ -155,7 +155,6 @@ internal fun TerrainScreen(
     onTrafficBounds: ((BBox?) -> Unit)? = null,
     focusTripId: String? = null,
     onStation: ((Place) -> Unit)? = null,
-    publicView: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -276,7 +275,6 @@ internal fun TerrainScreen(
     val latestRides by rememberUpdatedState(journey?.vehicleIds.orEmpty())
     val latestReduced by rememberUpdatedState(reducedMotion)
     val latestUser by rememberUpdatedState(userLocation)
-    val latestPublic by rememberUpdatedState(publicView)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(window != null, lifecycle) {
         if (window == null) return@LaunchedEffect
@@ -322,7 +320,6 @@ internal fun TerrainScreen(
                                     density,
                                     now,
                                     latestReduced,
-                                    isPublic = latestPublic,
                                 ),
                             )
                         seen = look

@@ -381,7 +381,6 @@ internal fun ResultsScreen(model: Planner, modifier: Modifier = Modifier) {
                     ski,
                     bike,
                     model::mountainConnection,
-                    publicTrip = model.publicSportsTrip,
                 )
             }
             JourneyResults(
@@ -547,13 +546,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             dismissButton = { TextButton(onClick = { replace = false }) { Text(tr("Cancel")) } },
         )
     }
-    val localOnly = exiting || model.localSelection
-    val boarding =
-        rememberBoardingFormationSource(
-            model.client,
-            localOnly = localOnly,
-            wheelchair = prefs.wheelchair,
-        )
+    val boarding = rememberBoardingFormationSource(model.client, wheelchair = prefs.wheelchair)
     // Validate the entrance with the same constraints as the 3D viewer.
     val stationWalkPrefs =
         remember(prefs) {
@@ -714,7 +707,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     toQuay = b,
                                     rides = rides,
                                     journey = journey,
-                                    localOnly = localOnly,
                                 ),
                             )
                         }
@@ -745,7 +737,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     toPoint = b,
                                     rides = rides,
                                     journey = journey,
-                                    localOnly = localOnly,
                                 ),
                             )
                         }
@@ -803,7 +794,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                     from,
                     to,
                     shownFaresEnabled && shownFareTracking,
-                    publicPlan = model.publicReminder,
                     current = !exiting && inCurrentPlan && model.active === journey,
                     held = following || isSportDetail || model.isSharedJourney(journey),
                     onSuggestions =
@@ -977,28 +967,27 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
     val initial = remember(panel) { panel.filter }
     val available = model.settings.addons["station-3d"] == true
     val key by
-        produceState<String?>(null, station, available, panel.localOnly) {
+        produceState<String?>(null, station, available) {
             value =
                 if (available)
                     stationKey(context, station.id)
                         ?: stationKey(context, station.name)
                         ?: layoutKey(context, station.id)
                 else null
-            if (!panel.localOnly) context.widgetStop(station)
+            context.widgetStop(station)
         }
     BoardSheet(
         client = model.client,
-        localOnly = panel.localOnly,
         station = station,
         onClose = { model.back() },
         onTrip = {
             model.trip = null
-            model.push(Panel.TripInfo(it, localOnly = panel.localOnly))
+            model.push(Panel.TripInfo(it))
         },
-        onDirections = { model.choose(it, localOnly = panel.localOnly) },
+        onDirections = { model.choose(it) },
         onTripAt = { request, quay ->
             model.trip = null
-            model.push(Panel.TripInfo(request, quay, panel.localOnly))
+            model.push(Panel.TripInfo(request, quay))
         },
         onFollowVehicle = { tripId, date, seq, line, headsign ->
             model.gesture()
@@ -1013,7 +1002,7 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
         onPlatformChange = { panel.filter = it },
         onModel = key?.let { id -> { model.push(Panel.Station(id, panel.platform)) } },
         onModelAt = key?.let { id -> { from -> model.push(Panel.Station(id, from)) } },
-        onFrom = { model.choose(station, start = true, localOnly = panel.localOnly) },
+        onFrom = { model.choose(station, start = true) },
         onFavorite = { model.toggleFavorite(station) },
         saved = model.library.places.any { samePlace(it.place, station) },
     )
@@ -1023,7 +1012,6 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
 internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier = Modifier) {
     TripSheet(
         client = model.client,
-        localOnly = panel.localOnly,
         request = panel.request,
         onClose = { model.back() },
         initialPlatform = panel.quayId,
@@ -1045,7 +1033,7 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
                     )
                 }
             else null,
-        onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank), localOnly = panel.localOnly) },
+        onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
         onRide = { ref ->
             val label = model.trip?.let { lineLabel(it.line) + " · " + it.headsign }.orEmpty()
             model.fromRide(ref, label)

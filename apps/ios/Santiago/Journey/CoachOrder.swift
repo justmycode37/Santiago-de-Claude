@@ -3,7 +3,6 @@ import Observation
 
 /// A formation lookup needs only the operator, train number and day. Both stops stay local.
 nonisolated struct CoachQuery: Hashable, Sendable {
-    var fromPublicPlan: Bool
     var operatorName: String, number: String, date: String
     var uic: String, toUic: String
     /// The part of a train that divides on the way.
@@ -11,10 +10,9 @@ nonisolated struct CoachQuery: Hashable, Sendable {
     /// The engine's own forecast, where it has one.
     var crowd: TrainCrowd?
 
-    init?(_ timeline: JourneyTimeline, ride index: Int, allowsFormation: Bool = false) {
+    init?(_ timeline: JourneyTimeline, ride index: Int) {
         guard timeline.rides.indices.contains(index) else { return nil }
         let ride = timeline.rides[index]
-        fromPublicPlan = allowsFormation && timeline.journey.fromPublicPlan
         guard let leg = ride.legs.first, ride.mode == .rail else { return nil }
         (operatorName, number, date) = (
             leg.line.operator,
@@ -87,7 +85,7 @@ final class CoachOrderModel {
         var tries = 0
         while !Task.isCancelled {
             let formation = await TrainFormationStore.shared.formation(
-                operatorName: q.operatorName, number: q.number, day: q.date, fromPublicPlan: q.fromPublicPlan
+                operatorName: q.operatorName, number: q.number, day: q.date
             )
             guard !Task.isCancelled else { return }
             let got = CoachOrder(formation, for: q)

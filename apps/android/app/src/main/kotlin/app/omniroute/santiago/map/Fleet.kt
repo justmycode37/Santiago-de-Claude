@@ -67,8 +67,6 @@ internal class FleetView(
     /** The middle of the view; null: that of [bounds]. */
     val at: Coord? = null,
     val tilted: Boolean = false,
-    /** The view tells nothing of where somebody is: files of the map may be loaded for it. */
-    val isPublic: Boolean = false,
 )
 
 private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(northEast.lat).put(northEast.lon)

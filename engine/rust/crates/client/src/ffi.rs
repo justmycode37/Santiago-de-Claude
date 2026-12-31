@@ -85,11 +85,8 @@ fn caught<T>(f: impl FnOnce() -> anyhow::Result<T>) -> Result<T, Fault> {
     }
 }
 impl Core for Handle {
-    fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer, Fault> {
-        self.run(|e| e.ask(method, request))
-    }
-    fn ask_roughly(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Fault> {
-        self.run(|e| e.ask_roughly(request))
+    fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
+        self.run(|e| e.ask_with(method, request, lines))
     }
     fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault> {
         self.run(|e| e.estimate(request, lines))
@@ -108,9 +105,6 @@ impl Core for Handle {
             e.rest();
             Ok(())
         })
-    }
-    fn set(&self) -> Vec<String> {
-        self.engine.set()
     }
     fn is_over(&self) -> bool {
         self.engine.is_over()
@@ -182,7 +176,6 @@ enum What {
     Tidy,
     Log,
     Broken,
-    Paths,
 }
 #[repr(C)]
 pub struct Task {
@@ -219,14 +212,11 @@ fn task(d: Do) -> Task {
             // (`code` 2: no live data, but there may be some)
             Said::Done { data, live, late } => (What::Done, if late { 2 } else { live as i32 }, id, 0, data),
             Said::Refused { code, message } => (What::Refused, number(code), id, 0, message.into_bytes()),
-            // (`code` 1: not ready yet; 2 and 3: only the footpaths are missing, which are being loaded, or are not)
+            // (`code` 1: not ready yet)
             Said::None => (What::None, 0, id, 0, Vec::new()),
             Said::Later => (What::None, 1, id, 0, Vec::new()),
-            Said::PathsLater => (What::None, 2, id, 0, Vec::new()),
-            Said::PathsHeld => (What::None, 3, id, 0, Vec::new()),
         },
         Do::State(s) => (What::State, s as i32, 0, 0, Vec::new()),
-        Do::Paths(p) => (What::Paths, p as i32, 0, 0, Vec::new()),
         Do::Tidy(release) => (What::Tidy, 0, 0, 0, release.into_bytes()),
         Do::Log(what) => (What::Log, 0, 0, 0, what.into_bytes()),
     };

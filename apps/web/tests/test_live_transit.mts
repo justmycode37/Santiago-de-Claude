@@ -122,21 +122,16 @@ await testAsync('one local batch keeps fix and trip indices', async () => {
 });
 
 group('Local vehicle feed');
-await testAsync(
-  'public views use snapshots, private views read cached files and hidden or offline views stop',
-  async () => {
-    const rules = await loadRules();
-    const select = (publicView: boolean, connected = true, active = true) =>
-      Feed.select(rules, { publicView, connected, active, current: 'poll' });
-    deepEq(select(true), { mode: 'poll', cancel: false });
-    deepEq(select(false), { mode: 'cached', cancel: true });
-    deepEq(select(true, false), { mode: 'stop', cancel: true });
-    deepEq(select(true, true, false), { mode: 'stop', cancel: true });
-    const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
-    eq(poll(true).waitMs, 15000);
-    assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
-  },
-);
+await testAsync('views use snapshots, and hidden or offline ones stop', async () => {
+  const rules = await loadRules();
+  const select = (connected = true, active = true) => Feed.select(rules, { connected, active, current: 'poll' });
+  deepEq(select(), { mode: 'poll', cancel: false });
+  deepEq(select(false), { mode: 'stop', cancel: true });
+  deepEq(select(true, false), { mode: 'stop', cancel: true });
+  const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
+  eq(poll(true).waitMs, 15000);
+  assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
+});
 
 group('Live vehicles: glide, layout, roads & vector tiles');
 /** One vehicle alone on a map, `now` s in, and the line it would cover, its middle at the share `f` of its way. */
@@ -398,7 +393,6 @@ function street() {
       tilted: false,
       box: [centre[0] - 0.002, centre[1] - 0.002, centre[0] + 0.002, centre[1] + 0.002],
       at: centre,
-      public: true,
       dear: false,
     };
   return { tile, file, bus, view, south: (p: LngLat) => (centre[1] - p[1]) * 111195 };
@@ -479,29 +473,25 @@ await testAsync(
     eq([...new Set(page.timers.map((t) => t.ms))], [20000]);
   },
 );
-for (const [n, why, limits] of [
-  [1, 'while the map may tell where somebody is', { public: false }],
-  [2, 'offline, or when data is to be saved', { dear: true }],
-] as const)
-  await testAsync(`${why}, only the tiles the map has itself are read`, async () => {
-    const { tile, file, bus, view, south } = street(),
-      path = bus.way!.path + '????'.repeat(n),
-      third = { ...bus, tripId: `third ${n}`, way: { ...bus.way!, path } } as LayoutVehicle,
-      page = roadPage({ ...view, ...limits }, () => file, await loadRules());
-    const has = {
-      match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
-    };
-    page.drop();
-    await withGlobals({ caches: has }, async () => {
-      page.look();
-      page.see([third], 3000);
-      for (let i = 0; i < 20; i++) await tick();
-      page.see([third], 3000.1);
-      for (let i = 0; i < 5; i++) await tick();
-    });
-    near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
-    eq(page.asked, [], 'nothing from the network');
+await testAsync('offline, or when data is to be saved, only the tiles the map has itself are read', async () => {
+  const { tile, file, bus, view, south } = street(),
+    path = bus.way!.path + '????'.repeat(2),
+    third = { ...bus, tripId: 'third', way: { ...bus.way!, path } } as LayoutVehicle,
+    page = roadPage({ ...view, dear: true }, () => file, await loadRules());
+  const has = {
+    match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
+  };
+  page.drop();
+  await withGlobals({ caches: has }, async () => {
+    page.look();
+    page.see([third], 3000);
+    for (let i = 0; i < 20; i++) await tick();
+    page.see([third], 3000.1);
+    for (let i = 0; i < 5; i++) await tick();
   });
+  near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
+  eq(page.asked, [], 'nothing from the network');
+});
 
 test('how often the vehicles are drawn: every frame while it shows, less often when it does not', () => {
   const fps = (hz: number, view: Partial<Parameters<typeof repaintDue>[1]>) => {

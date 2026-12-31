@@ -1,6 +1,5 @@
-//! Host objects (including geographic provenance, protobuf options and an opaque
-//! Choice) stay in the adapter. These instructions project them into a local
-//! query. A file grant is always rechecked against the actual assembled message.
+//! Host objects (including protobuf options and an opaque Choice) stay in the
+//! adapter. These instructions project them into a local query.
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -100,7 +99,6 @@ impl Page {
 struct Point {
     id: Option<String>,
     positioned: bool,
-    public: bool,
     stay_s: i64,
     exact: Option<bool>,
 }
@@ -117,19 +115,23 @@ struct Projected {
 
 impl Point {
     fn station(&self) -> bool {
-        self.id.as_deref().is_some_and(crate::privacy::station)
+        let id = self.id.as_deref().and_then(|id| id.strip_prefix("st:"));
+        id.is_some_and(|s| !s.is_empty() && !s.contains(|c: char| c.is_whitespace() || c.is_control()))
     }
 
-    fn project(self, origin: bool, canonical: bool) -> Projected {
-        let canonical = canonical && self.station();
-        let positioned = self.positioned && !canonical;
-        let keep_id = !positioned || (!origin && self.station());
-        Projected {
-            id: self.id.filter(|id| keep_id && !id.is_empty()),
-            positioned,
-            exact: origin && canonical && (self.positioned || self.exact.unwrap_or(true)),
-            stay_s: self.stay_s.clamp(0, i64::from(u32::MAX)) as u32,
+    /// A trip ends at a station, wherever its platforms are, but starts at the position that was chosen. A start without
+    /// one, as in a link, is the station's point on the map.
+    fn project(self, origin: bool) -> Option<Projected> {
+        if !self.positioned && !self.station() {
+            return None;
         }
+        let keep_id = self.station() && !(origin && self.positioned);
+        Some(Projected {
+            exact: origin && !self.positioned && self.exact.unwrap_or(true),
+            positioned: self.positioned,
+            id: self.id.filter(|_| keep_id),
+            stay_s: self.stay_s.clamp(0, i64::from(u32::MAX)) as u32,
+        })
     }
 }
 
@@ -140,8 +142,6 @@ pub(super) struct Trip {
     from: Option<Point>,
     to: Point,
     via: Vec<Point>,
-    linked: bool,
-    directory: bool,
     onboard: bool,
     next_seq: Option<u32>,
     next_at: Option<f64>,
@@ -164,22 +164,16 @@ pub(super) struct Prepared {
 
 impl Trip {
     fn prepare(self) -> Option<Prepared> {
-        // A private via keeps the origin as a position, even if a later attempt
-        // can omit that via. Incoming station links use no positions at all.
-        let public = |p: &Point| p.station() && (self.linked || p.public);
-        let stations = self.from.as_ref().is_some_and(public) && public(&self.to) && self.via.iter().all(public);
-        if self.linked && !stations && self.from.as_ref().is_none_or(|p| !p.positioned) {
-            return None;
-        }
-        let canonical = !self.onboard && (stations || self.directory);
-        let via: Vec<_> = self.via.into_iter().map(|p| p.project(false, canonical)).collect();
         let next = self
             .next_seq
             .filter(|_| self.onboard && self.now.zip(self.next_at).is_some_and(|(now, next)| next >= now - 60.));
         Some(Prepared {
-            from: self.from.filter(|_| !self.onboard).map(|p| p.project(true, canonical)),
-            to: self.to.project(false, canonical),
-            via,
+            from: match self.from.filter(|_| !self.onboard) {
+                Some(from) => Some(from.project(true)?),
+                None => None,
+            },
+            to: self.to.project(false)?,
+            via: self.via.into_iter().map(|p| p.project(false)).collect::<Option<_>>()?,
             next_seq: next,
             time: self.time,
             arrive_by: self.time.is_some() && self.arrive_by,
@@ -403,8 +397,6 @@ pub(super) struct Snapshot {
     walk: Option<String>,
     index: Option<i32>,
     selected: Option<String>,
-    allowed: bool,
-    recorded: bool,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -412,7 +404,6 @@ pub(super) struct Snapshot {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Restored {
     selected: Option<String>,
-    allowed: bool,
 }
 
 impl Snapshot {
@@ -422,7 +413,7 @@ impl Snapshot {
             Some(i) => usize::try_from(i).ok().and_then(|i| self.list.get(i)),
             None => self.selected.as_ref().filter(|id| self.list.contains(id) || self.walk.as_ref() == Some(id)),
         };
-        Restored { selected: selected.cloned(), allowed: selected.is_some() && self.recorded && self.allowed }
+        Restored { selected: selected.cloned() }
     }
 }
 

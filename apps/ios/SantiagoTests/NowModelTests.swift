@@ -440,7 +440,7 @@ final class NowModelTests: XCTestCase {
         XCTAssertFalse(r.isSaid())
         XCTAssertTrue(r.isDue(2))
         r = NowRetry()
-        r.miss(KanteError(reason: .private, stand: .outdated), at: 0)
+        r.miss(KanteError(reason: .missing, stand: .outdated), at: 0)
         XCTAssertTrue(r.isSaid())
         XCTAssertFalse(r.isDue(100))
     }

@@ -37,8 +37,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
-import app.omniroute.santiago.kante.CachedPlanSession
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import java.util.concurrent.atomic.AtomicBoolean
@@ -92,10 +92,10 @@ class PlacesSheetTest {
         model = null
         host?.pause()?.stop()?.destroy()
         host = null
-        assertFalse("Vehicle locations must stay on the device", "Vehicles" in cache.remoteCalls)
+        assertFalse("Vehicles are never asked for over HTTP", "Vehicles" in cache.remoteCalls)
     }
 
-    private val cache = CachedPlanSession(LocalEngine.Answer.None)
+    private val cache = PlanSession(LocalEngine.Answer.None)
 
     private fun serveVehicles(fail: AtomicBoolean, calls: AtomicInteger, vararg vehicles: Vehicle) {
         cache.vehicles = {

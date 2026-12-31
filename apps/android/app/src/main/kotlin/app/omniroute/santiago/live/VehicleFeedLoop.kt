@@ -40,8 +40,6 @@ internal suspend fun runLocalVehicleLoop(
     poll: suspend () -> VehiclesResponse,
     onSnapshot: (VehiclesResponse) -> Unit,
     onError: (Boolean) -> Unit,
-    cached: suspend () -> VehiclesResponse,
-    publicView: Boolean,
 ) {
     var lastPublished: VehiclesResponse? = null
     online.distinctUntilChanged().collectLatest { connected ->
@@ -58,14 +56,13 @@ internal suspend fun runLocalVehicleLoop(
                             active = true,
                             connected = connected,
                             current = current,
-                            publicView = publicView,
                         ),
                     )
-                    ?.mode ?: FeedWire.Mode.CACHED
+                    ?.mode ?: FeedWire.Mode.POLL
             if (current == FeedWire.Mode.STOP) return@collectLatest onError(true)
             val ok =
                 try {
-                    val snapshot = if (current == FeedWire.Mode.POLL) poll() else cached()
+                    val snapshot = poll()
                     currentCoroutineContext().ensureActive()
                     onError(false)
                     if (snapshot != lastPublished) {

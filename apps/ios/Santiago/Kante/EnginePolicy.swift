@@ -9,14 +9,4 @@ nonisolated enum EnginePolicy {
     static let localRetryS = 3_000.0 / 1000
     static let waitFilesS = 8_000.0 / 1000
     static let waitTripFilesS = 55_000.0 / 1000
-    static let cachedPlan = "CachedPlan"
-    static let cachedWalk = "CachedWalk"
-    static let cachedVehicles = "CachedVehicles"
-    static let cachedRefresh = "CachedRefresh"
-    static let cachedDue = "CachedDue"
-    static let cachedMatch = "CachedMatch"
-    static let cachedGetTrip = "CachedGetTrip"
-    static let cachedDepartures = "CachedDepartures"
-    static let cachedIdentify = "CachedIdentify"
-    static let cachedReverse = "CachedReverse"
 }

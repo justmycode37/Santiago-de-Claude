@@ -369,7 +369,6 @@ const skipKeys = new Set(rules<string[]>('search-intent', { flow: { skipKeys: tr
 const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href),
   PLATFORMS = loadPlatformMap(platformKey, new URL('data/stops/platforms.js', ROOT));
 for (const [file, exp] of Object.entries<Record<string, unknown>>({
-  'search-map.ts': { publicMap: () => true }, // The case supplies a chosen public map, without a location fix.
   'map.ts': { map: { getCenter: () => ({ toArray: () => [...view.at] }), getBounds: bounds } },
   'location.ts': { gpsOn: () => false, userLngLat: null },
   'search-pins.ts': { render: nothing, filled: { field: null, street: '', place: '' } },
@@ -716,7 +715,6 @@ if (!PAGE_SUITE) {
         center: c.at,
         origin: c.at,
         radiusKm: 1.5,
-        publicMap: true,
       }).catch(() => null);
       if (mine) {
         const nearest = places.nearestPool(mine.results, c.at, 30);

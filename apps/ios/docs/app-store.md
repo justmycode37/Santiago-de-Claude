@@ -58,7 +58,7 @@ no analytics and no advertising.
 | Precise location | The phone plans and follows trips locally. Map requests can reveal an area. With Hiking, swisstopo receives the map view and a hike’s path. | App functionality |
 | Search history | The phone processes place queries locally. Index file requests can indicate a prefix. Hiking sends hike searches to swisstopo. Search history stays on the iPhone. | App functionality |
 
-For a journey in the current public plan, transport.opendata.ch receives stations and times to quote a fare.
+For each journey that is opened, transport.opendata.ch receives stations and times to quote a fare.
 The app’s server can receive the operator, train number and date to find the coach order.
 The [privacy notice](settings.md#privacy) lists each service and the data it receives.
 

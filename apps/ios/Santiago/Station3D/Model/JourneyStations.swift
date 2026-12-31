@@ -10,7 +10,6 @@ import Foundation
 nonisolated struct JourneyStations: Sendable {
     typealias Point = Station3DPoint
     let timeline: JourneyTimeline?
-    private let allowsFormation: Bool
     /// Where you are, unless the trip starts somewhere you chose.
     var user: CLLocationCoordinate2D?
     var startIsChosen = false
@@ -21,12 +20,10 @@ nonisolated struct JourneyStations: Sendable {
 
     init(
         _ t: JourneyTimeline?,
-        allowsFormation: Bool = false,
         user: CLLocationCoordinate2D? = nil,
         startIsChosen: Bool = false,
         destination: CLLocationCoordinate2D? = nil
     ) {
-        self.allowsFormation = allowsFormation
         timeline = t; self.user = user; self.startIsChosen = startIsChosen; self.destination = destination
     }
 
@@ -335,7 +332,6 @@ nonisolated struct JourneyStations: Sendable {
             board: board,
             alight: alight
         )
-        out.fromPublicPlan = allowsFormation && t.journey.fromPublicPlan
         out.through = r.legs.count == 1
         out.number = leg.hasNumber ? leg.number : ""
         out.operatorName = leg.line.operator; out.category = leg.line.category; out.line = leg.line.name; out

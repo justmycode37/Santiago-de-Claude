@@ -46,7 +46,7 @@ struct JourneyDetailScreen: View {
                 .footBar { bar(j, t) }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
-                .task(id: "\(j.ridesKey)|\(j.fromPublicPlan)|\(store.isOnline)") { await store.loadFare(j) }
+                .task(id: "\(j.ridesKey)|\(store.isListKept)|\(store.isOnline)") { await store.loadFare(j) }
                 .task(id: scene == .active ? j.id : nil) { if scene == .active { await lastWay?.watchThere { [store] in
                     store.journey(id: journeyID).map { (
                         $0.id,

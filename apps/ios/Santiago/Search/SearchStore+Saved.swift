@@ -195,10 +195,12 @@ extension SearchStore {
                 guard set(end, to: place) else { return isNamingSpot = false }
                 stopPicking()
                 app?.planTripAgain()
+                namePin(at: c)
             case .underWay:
                 let picked = spotPicked
                 stopPicking()
                 picked?(place)
+                namePin(at: c)
             }
             app?.detent = .half
         }

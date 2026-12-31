@@ -42,7 +42,7 @@ export const PRIVACY: PrivacyPart[] = [
       'Cloudflare carries these requests and can read their contents.',
     ],
     says: [
-      'Requests for parts of the search index, map and transport network. The files requested can reveal parts of your search or the area you are looking at.',
+      'Requests for parts of the search index, map and transport network. The files requested can reveal parts of your search, the area you are looking at, and roughly where you are or travel.',
       'The train operator, number and date when the app requests the order of the coaches.',
       'While the app is open, it loads the timetable and the delays of all Switzerland: the same files for everybody.',
       'Your IP address, as every website does.',
@@ -62,7 +62,7 @@ export const PRIVACY: PrivacyPart[] = [
       {
         name: 'GitHub',
         domains: ['justmycode37.github.io'],
-        gets: 'Hosts the app. Requests can reveal the area of a map you moved, station models along a journey, ski and bike areas you view and event photos you load.',
+        gets: 'Hosts the app. Requests can reveal the area of the map you look at, station models along a journey, ski and bike areas you view or are in, and event photos you load.',
       },
       {
         name: 'swisstopo',

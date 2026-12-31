@@ -8,62 +8,6 @@ final class KanteClientTests: XCTestCase {
         try RulesDoor.open()
     }
 
-    func testMatchingPublicGrantsUseTheSameEligibilityOnEveryPlatform() throws {
-        struct Point: Decodable {
-            let id: String?, name: String?, exact: Bool?, positioned: Bool?
-
-            var place: Kante_V1_PlaceRef {
-                .with { p in
-                    if let id { p.id = id }
-                    if let name { p.name = name }
-                    p.exact = exact == true
-                    if positioned == true { p.pos.latE7 = 470_000_000; p.pos.lonE7 = 80_000_000 }
-                }
-            }
-        }
-        struct Grant: Decodable {
-            let name: String, source: Kante_V1_PlanRequest.PlanGrant, from: Point, to: Point
-            let via: [Point]?, wanted: Bool?, allow: Bool
-        }
-        for item in try RepoFiles.json("shared/plan-privacy.json", as: [Grant].self) {
-            let request = Kante_V1_PlanRequest.with { request in
-                request.page = "next"
-                request.from = item.from.place
-                request.to = item.to.place
-                request.via = (item.via ?? []).map { point in .with { $0.place = point.place } }
-                if item.wanted == true { request.choose.wanted.rides = "r" }
-            }
-            XCTAssertEqual(request.eligible(for: item.source), item.allow, item.name)
-            // No iOS selection issues directory grants. Neither path may send these positions.
-            if item.source == .directory {
-                XCTAssertFalse(request.canFetchPlanFiles(linked: false), item.name)
-                XCTAssertFalse(request.canFetchPlanFiles(linked: true), item.name)
-            } else {
-                XCTAssertEqual(request.canFetchPlanFiles(linked: item.source == .link), item.allow, item.name)
-            }
-        }
-    }
-
-    func testAStationPageLosesPermissionWhenItsViaOrPayloadChanges() throws {
-        var request = publicTrip
-        request.page = "later"
-        request.via = [.with { $0.place.id = "st:Zug" }, .with { $0.place.id = "st:Olten" }]
-        XCTAssertTrue(request.canFetchPlanFiles(linked: false))
-        #if !canImport(KanteEngine)
-            Rules.$isShut.withValue(true) {
-                XCTAssertFalse(request.canFetchPlanFiles(linked: true))
-            }
-        #endif
-        request.via[1].place.heading = 0
-        XCTAssertFalse(request.canFetchPlanFiles(linked: true))
-        request.via[1].place.clearHeading()
-        request.via[0] = try Kante_V1_Via(serializedBytes: request.via[0].serializedData() + Data([0x0A, 1, 65]))
-        XCTAssertFalse(request.canFetchPlanFiles(linked: true))
-        request.via = []
-        request.to = try Kante_V1_PlaceRef(serializedBytes: request.to.serializedData() + Data([0x78, 1]))
-        XCTAssertFalse(request.canFetchPlanFiles(linked: false))
-    }
-
     /// The engine over the wire, which can be slow or away.
     private nonisolated final class Wire: URLProtocol {
         struct State {
@@ -174,57 +118,32 @@ final class KanteClientTests: XCTestCase {
         )
     }
 
-    private var publicTrip: Kante_V1_PlanRequest {
+    private var request: Kante_V1_PlanRequest {
         .with { $0.from.id = "st:Bern"; $0.from.exact = true; $0.to.id = "st:Thun" }
     }
 
-    func testPrivateRequestsNeverGoOverTheWireWithoutALocalEngine() async throws {
-        let c = client()
-        var trip = publicTrip
-        trip.from.exact = false
-        _ = try? await c.plan(trip)
-        trip = publicTrip
-        trip.choose.wanted.rides = "st:Bern|1|st:Thun|IC"
-        _ = try? await c.plan(trip)
-        let incoming = trip
-        trip = publicTrip
-        trip.from.pos.latE7 = 469_500_000
-        _ = try? await c.plan(trip)
-        _ = try? await c.plan(trip, linked: true)
-        trip.page = "later"
-        _ = try? await c.plan(trip)
-        trip = publicTrip
-        trip.to.name = "Home"
-        _ = try? await c.plan(trip)
-        trip = publicTrip
-        trip.via = [.with { $0.place.pos.lonE7 = 74_000_000 }]
-        _ = try? await c.plan(trip)
-        _ = try? await c.planWalk(.with { $0.from = trip.via[0].place })
-        _ = try? await c.refresh([.with { $0.legs = [.with { $0.walk.distanceM = 121 }] }])
-        var unknown = Kante_V1_HeldJourney.with { $0.legs = [.with { $0.ride.tripID = "ride" }] }
-        unknown.said.first = try Kante_V1_SaidChange(serializedBytes: Data([0x78, 1]))
-        _ = try? await c.refresh([unknown])
-        unknown.said.first = .init()
-        unknown.said.first.stationWalk.board.pos = try Kante_V1_Coord(serializedBytes: Data([0x78, 1]))
-        _ = try? await c.refresh([unknown])
-        _ = try? await c.cachedVehicles(.with { $0.bbox.southWest.latE7 = 469_500_000 })
-        let point = trip.via[0].place.pos
-        _ = try? await c.due(.with { $0.near = point })
-        _ = try? await c.identify(.with { $0.pos = point })
-        _ = try? await c.reverse(.with { $0.pos = point })
-        _ = try? await c.reverse(.with { $0.station = "st:Bern"; $0.pos = point })
+    /// Without the engine on the phone there is no answer, and no question goes to the server instead.
+    func testQueriesNeverGoOverTheWire() async throws {
+        let c = client(), here = Kante_V1_PlaceRef.with { $0.pos.latE7 = 469_500_000 }
+        let trip = Kante_V1_TripRequest.with { $0.id = "trip"; $0.date = "2026-12-08" }
+        var fromHere = request
+        fromHere.from = here
+        _ = try? await c.plan(request)
+        _ = try? await c.plan(fromHere)
+        _ = try? await c.planWalk(.with { $0.from = here })
+        _ = try? await c.refresh([Journey(Fx.direct("held", dep: 10)).asked()])
+        _ = try? await c.trip(trip)
+        _ = try? await c.liveTrip(trip)
+        _ = try? await c.vehicles(.init())
         _ = try? await c.due(.with { $0.station = "st:Bern" })
         _ = try? await c.match(.with { $0.from = "st:Bern" })
-        XCTAssertEqual(wire.asked, [])
-        _ = try? await c.plan(publicTrip)
-        _ = try? await c.plan(incoming, linked: true)
-        _ = try? await c.reverse(.with { $0.station = "st:Bern" })
+        _ = try? await c.identify(.with { $0.pos = here.pos })
+        _ = try? await c.reverse(.with { $0.pos = here.pos })
         _ = try? await c.search(.with { $0.q = "Bern" })
         _ = try? await c.reach(.init())
         _ = try? await c.departures(.with { $0.station = "st:Bern" })
-        _ = try? await c.vehicles(.init())
-        _ = try? await c.liveTrip(.init())
-        XCTAssertTrue(wire.asked.isEmpty)
+        _ = try? await c.departuresNow(.with { $0.station = "st:Bern" })
+        XCTAssertEqual(wire.asked, [])
         await c.ready()
         _ = try await c.formation(.init())
         XCTAssertEqual(wire.asked, ["GetMeta", "GetFormation"])
@@ -243,7 +162,7 @@ final class KanteClientTests: XCTestCase {
             ]
         }
         let search = try? await c.search(.with { $0.q = "Bern" })
-        let plan = try? await c.plan(publicTrip)
+        let plan = try? await c.plan(request)
         let vehicles = try? await c.vehicles(.init())
         let reverse = try? await c.reverse(.with { $0.station = "st:Bern" })
         let reach = try? await c.reach(.init())
@@ -254,18 +173,6 @@ final class KanteClientTests: XCTestCase {
         XCTAssertNil(reach)
         XCTAssertEqual(world.now.asked, ["Search", "Plan", "Vehicles", "Reverse", "Reach"])
         XCTAssertTrue(wire.asked.isEmpty)
-    }
-
-    func testPublicAndPrivateRidesStayLocalWithoutTheEngine() async {
-        let c = client(), held = Journey(Fx.direct("held", dep: 10)).asked()
-        let trip = Kante_V1_TripRequest.with { $0.id = "trip-held"; $0.date = "2026-12-08" }
-        _ = try? await c.refresh([held])
-        _ = try? await c.cachedTrip(trip)
-        _ = try? await c.cachedTrip(trip, liveOnly: true)
-        XCTAssertEqual(wire.asked, [])
-        _ = try? await c.trip(trip)
-        await c.ready()
-        XCTAssertEqual(wire.asked, ["GetMeta"])
     }
 
     // MARK: How long it waits

@@ -32,7 +32,6 @@ nonisolated enum RoadsWire {
         var clock: Double
         var dear: Bool = false
         var loads: Bool = false
-        var `public`: Bool
         var tilted: Bool = false
         var view: [Double]
         var zoom: Double

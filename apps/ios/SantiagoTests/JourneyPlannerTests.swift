@@ -62,12 +62,11 @@ final class JourneyPlannerTests: XCTestCase {
 
     func testReplacingAPlanCancelsOnlyPendingWorkAndIgnoresItsLateAnswer() throws {
         var flow = PlanFlow()
-        let first = try XCTUnwrap(flow.begin(retry: false, allowed: true))
+        let first = try XCTUnwrap(flow.begin(retry: false))
         var cancellations = 0
         flow.cancelWork = { cancellations += 1 }
-        let retry = try XCTUnwrap(flow.begin(retry: true, allowed: false))
+        let retry = try XCTUnwrap(flow.begin(retry: true))
         XCTAssertEqual(cancellations, 1)
-        XCTAssertFalse(retry.remote)
         let j = Journey(Fx.direct("next", dep: 10))
         let rows = PlanRows(best: j.id, incoming: [.init(j)])
         XCTAssertNil(flow.complete(first, rows))
@@ -100,14 +99,14 @@ final class JourneyPlannerTests: XCTestCase {
         XCTAssertEqual(pages, ["", "", "e1", "e1"])
     }
 
-    func testLeavingOutASavedStationKeepsTheRetryAndPagesPrivate() async throws {
+    func testLeavingOutAStationOnTheWayKeepsTheStart() async throws {
         let js = [Fx.direct("a", dep: 10)], refusal = atEnd
         let e = Engine { r in
             if !r.via.isEmpty { throw refusal }
             return .with { $0.journeys = js; $0.earlier = "e1" }
         }
         let request = JourneyPlanning.request(
-            from: bern, fromStation: "st:b", to: zurich, toKanteID: "st:z",
+            from: bern, to: zurich, toKanteID: "st:z",
             at: nil, arriveBy: false, options: .init(), via: olten
         )
         let found = try await e.planner.journeys(request, lessOutside: false)
@@ -176,7 +175,7 @@ final class JourneyPlannerTests: XCTestCase {
             .with { $0.journeys = r.page.isEmpty ? [now] : [theirs]; if r.page.isEmpty { $0.earlier = "p" } }
         }
         let trip = JourneyPlanning.request(
-            from: bern, fromStation: "st:b", to: zurich, toKanteID: "st:z",
+            from: bern, to: zurich, toKanteID: "st:z",
             at: nil, arriveBy: false, options: .init(), via: .chain([olten, pin])
         )
         let first = try await e.planner.journeys(trip, lessOutside: false, wanted: Journey(theirs).ridesKey)

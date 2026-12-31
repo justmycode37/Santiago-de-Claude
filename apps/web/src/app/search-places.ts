@@ -25,12 +25,10 @@ import {
   type SearchResult,
 } from './search.ts';
 import { filled, render } from './search-pins.ts';
-import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces as loadMapPlaces } from './map-places.ts';
+import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
-import { publicMap } from './search-map.ts';
-import { publicPoint } from '../public-points.ts';
 import {
   PlaceSearch,
   describePlaces,
@@ -94,7 +92,7 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
     origin: 'place',
     destinationPlace: true,
     distance: km * 1000,
-    lngLat: publicPoint([row[0], row[1]]),
+    lngLat: [row[0], row[1]],
     icon: {
       color: `var(--${group.color})`,
       fg: group.color === 'sun' ? '#344D77' : '',
@@ -287,7 +285,7 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
         kind: 'station',
         origin: 'kante',
         destinationPlace: false,
-        lngLat: publicPoint(e.ll),
+        lngLat: e.ll,
         distance: km * 1000,
       });
       break;
@@ -301,7 +299,7 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
       const base = {
         title: p.name,
         origin: 'kante' as const,
-        lngLat: publicPoint(ll(p.pos)),
+        lngLat: ll(p.pos),
         distance,
         kanteId: p.id,
         destinationPlace: false,
@@ -334,8 +332,6 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
     }),
   ];
 }
-// A private map may use the places already indexed, without requesting tiles for its bounds.
-export const loadPlaces = (bbox?: PlaceBbox) => (publicMap() ? loadMapPlaces(bbox) : Promise.resolve(false));
 export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch || !rulesNow()) return Promise.resolve(null);
   const center = map.getCenter().toArray(),
@@ -345,7 +341,6 @@ export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<Plac
     origin: frame.point,
     radiusKm: frame.radiusKm,
     bbox,
-    publicMap: publicMap(),
   });
 }
 export function combineResults(
@@ -450,12 +445,11 @@ export async function search(text: string) {
       show(list.classList.contains('open'));
     }
   };
-  if (publicMap())
-    void ensurePlacesNear(center, PLACES_NEAR_KM)
-      .then(() => {
-        if (!placesReady) refreshMap();
-      })
-      .catch(() => {});
+  void ensurePlacesNear(center, PLACES_NEAR_KM)
+    .then(() => {
+      if (!placesReady) refreshMap();
+    })
+    .catch(() => {});
   const complete = Promise.all([
     searchPlacesOnline(remoteText)
       .catch(() => null)

@@ -62,8 +62,6 @@ final class LiveVehiclesStore {
     /// The one they are in, as it was last heard of.
     @ObservationIgnored private var mine: MapVehicle?
     @ObservationIgnored private var box: LiveBox.Cover?
-    @ObservationIgnored private var localBox = true
-    @ObservationIgnored private var transport = FeedWire.Mode.stop
     @ObservationIgnored private var mode = ""
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
@@ -133,24 +131,20 @@ final class LiveVehiclesStore {
         let mode = line.map { "line:\($0.id)" } ?? trips
             .map { "trips:" + $0.sorted().joined(separator: ",") } ??
             (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
-        // Only a public map may request additional data files. A followed ride may still have a box from an earlier fix.
-        let localBox = line != nil || watched != nil || followedKey != nil || !app.publicPlaceMap
         let isGoing = mode == "map" && own.isGoing
-        let selection = feed(for: localBox)
         let next = view.cover(had: mode == self.mode ? box : nil, goes: isGoing)
         // (still covered: polling goes on as it is)
-        if !selection.cancel, mode == self.mode, localBox == self.localBox, let box, next == box { return }
+        if mode == self.mode, let box, next == box { return }
         // (from the journey's vehicles to all and back what both have stays where it is)
         let isJourney = watched != nil && line == nil && !self.mode.isEmpty && !self.mode.hasPrefix("line:")
         if mode == self.mode || isJourney { cancelFetching() } else { stop() }
         self.mode = mode
         if isJourney, let trips { leaveOut(but: trips) }
-        self.localBox = localBox
         box = next
         guard let next else { return }
         generation += 1
         let id = generation
-        beginFeed(selection.mode, next.box, id)
+        beginFeed(next.box, id)
         startTicking()
     }
 
@@ -292,7 +286,6 @@ final class LiveVehiclesStore {
     /// Counts how often it was all begun anew: an answer from before is nothing to go by.
     @ObservationIgnored private var starts = 0
     private func cancelFetching() {
-        transport = .stop
         pollTask?.cancel()
         pollTask = nil
     }
@@ -308,27 +301,15 @@ final class LiveVehiclesStore {
         clear()
     }
 
-    private func feed(for local: Bool) -> FeedWire.Selection {
-        let publicView = !local && line == nil && watched == nil && followedKey == nil && app.publicPlaceMap
-        return FeedWire.select(publicView: publicView, current: transport)
-    }
-
-    private func beginFeed(_ next: FeedWire.Mode, _ box: LiveBox, _ id: Int) {
-        guard id == generation, next != .stop else { return }
-        transport = next
+    private func beginFeed(_ box: LiveBox, _ id: Int) {
         pollTask = Task { [weak self] in
             var failures: UInt32 = 0
             while !Task.isCancelled {
                 guard let self, id == generation else { return }
-                let selection = feed(for: localBox)
-                guard selection.mode != .stop else { cancelFetching(); return }
-                transport = selection.mode
                 var request = Kante_V1_VehiclesRequest()
                 request.bbox = box.proto
-                let answer = if selection.mode == .cached { try? await kante.cachedVehicles(request) }
-                else { try? await kante.vehicles(request) }
+                let answer = try? await kante.vehicles(request)
                 guard id == generation, !Task.isCancelled else { return }
-                if feed(for: localBox).cancel { continue }
                 let pause = FeedWire.polled(
                     failures: failures,
                     ok: answer != nil,

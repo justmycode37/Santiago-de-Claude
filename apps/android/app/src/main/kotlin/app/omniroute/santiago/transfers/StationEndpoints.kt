@@ -103,10 +103,7 @@ internal fun layoutWalk(
         LayoutWalk(quay, StationJourneyWalk(walks, boarding)).takeIf { isRail && drawn }
     }
 
-/**
- * The engine's walk from where you are to a platform nearby, in a station that has a layout only. It stays on the
- * device.
- */
+/** The engine's walk from where you are to a platform nearby, in a station that has a layout only. */
 internal suspend fun layoutWalkFrom(
     context: Context,
     client: KanteClient,
@@ -125,7 +122,7 @@ internal suspend fun layoutWalkFrom(
             .build()
     val walk =
         try {
-            client.cachedWalk(query)
+            client.planWalk(query)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

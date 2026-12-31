@@ -1074,7 +1074,7 @@ private fun GeneralPlaceSheet(model: Planner, place: Place, modifier: Modifier =
                         title = stop.displayName(),
                         subtitle = stationRowSubtitle(stop, language),
                         icon = placeIcon(stop),
-                        onClick = { model.show(stop, localOnly = true) },
+                        onClick = { model.show(stop) },
                         showTopDivider = index > 0,
                     )
                 }
@@ -1152,7 +1152,7 @@ internal fun NearbySheet(model: Planner, modifier: Modifier = Modifier) {
                             title = station.displayName(),
                             subtitle = stationRowSubtitle(station, language),
                             icon = placeIcon(station),
-                            onClick = { model.show(station, localOnly = true) },
+                            onClick = { model.show(station) },
                             showTopDivider = index > 0,
                         )
                     }
@@ -1191,7 +1191,7 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
         ) { center ->
             try {
                 val response =
-                    model.client.cachedVehicles(
+                    model.client.vehicles(
                         VehiclesRequest.newBuilder().setBbox(vehicleAround(center)).build(),
                     )
                 data = nearbyVehicles(response.vehiclesList, center)
@@ -1303,7 +1303,7 @@ internal fun OnboardSheet(model: Planner, modifier: Modifier = Modifier) {
                                         .build()
                                 model.fromRide(ref, rideLabel(vehicle.line.name, vehicle.headsign))
                             },
-                            onDetails = { model.ride(vehicle.tripId, vehicle.serviceDate, localOnly = true) },
+                            onDetails = { model.ride(vehicle.tripId, vehicle.serviceDate) },
                             showTopDivider = index > 0,
                         )
                     }

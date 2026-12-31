@@ -18,8 +18,6 @@ export type LayHost<V> = {
   post(m: RailAsk): void;
   /** The new look, tilted and near enough. */
   on(): boolean;
-  /** Whether anything may be loaded for this view. */
-  mayLoad(): boolean;
   /** The tiles in view, the nearest first. */
   tiles(): string[];
   dirUrl(): string;
@@ -125,12 +123,11 @@ export class RailLay<V extends RailVehicle> {
   private after(was: Try | null, ok: boolean): Try {
     return tried(was, ok, this.host.now());
   }
-  /** Asked for only where `mayLoad` says so now, also the second time; a few at once, so that it is asked again before the next. */
+  /** Asked for a few at once. */
   private load() {
     const { host } = this,
       now = host.now(),
       due = (t: Try | null | undefined) => isDue(t, now);
-    if (!host.mayLoad()) return;
     if (due(this.meta)) {
       this.meta = askedOnceMore(this.meta);
       host.post({ type: 'railMeta', dirUrl: host.dirUrl(), rules: rulesUrl() });

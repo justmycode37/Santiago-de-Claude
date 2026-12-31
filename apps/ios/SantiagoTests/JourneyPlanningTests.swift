@@ -171,23 +171,22 @@ final class JourneyPlanningTests: XCTestCase {
 
     // MARK: The request
 
-    func testPublicStationTripKeepsTheBoardingWalkAndEveryViaWithoutSendingCoordinates() {
+    /// The start is where the traveller stands; every other place is its station, and where that is.
+    func testATripGoesFromAPositionByEveryStationOnTheWay() {
         let point = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
         func via(_ name: String, _ id: String, _ stay: Int) -> JourneyVia {
-            var end = JourneyEnd(title: name, at: point, kanteID: id)
-            end.isPublicStation = true
-            return JourneyVia(place: end, stayS: stay)
+            JourneyVia(place: JourneyEnd(title: name, at: point, kanteID: id), stayS: stay)
         }
         let r = JourneyPlanning.request(
-            from: point, fromStation: "st:Bern", to: point, toKanteID: "st:Thun",
+            from: point, to: point, toKanteID: "st:Thun",
             at: nil, arriveBy: false, options: .init(),
             via: .chain([via("Münsingen", "st:M", 60), via("Kiesen", "st:K", 120)])
         )
         let places = [r.from] + r.via.map(\.place) + [r.to]
-        XCTAssertEqual(places.map(\.id), ["st:Bern", "st:M", "st:K", "st:Thun"])
-        XCTAssertEqual(places.map(\.exact), [true, false, false, false])
+        XCTAssertEqual(places.map(\.id), ["", "st:M", "st:K", "st:Thun"])
+        XCTAssertFalse(places.contains(where: \.exact))
         XCTAssertEqual(r.via.map(\.stayS), [60, 120])
-        XCTAssertFalse(places.contains(where: \.hasPos))
+        XCTAssertTrue(places.allSatisfy(\.hasPos))
     }
 
     func testTheRequestSendsAStationByItsIdAndTheTimeAsGiven() {

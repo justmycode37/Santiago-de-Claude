@@ -318,10 +318,10 @@ final class SavedCardTests: XCTestCase {
                 self.lock.withLock { self._plans.append(r) }
                 if let failure = self.planFailure { throw failure }
                 return Fx.chosen(.with { $0.journeys = self.offered }, for: r)
-            }, walk: { _ in throw KanteError(reason: .down) }, cachedTrip: { _ in
+            }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in
                 XCTFail("A saved card asked for an individual trip")
                 throw KanteError(reason: .down)
-            }, reverse: { _ in throw KanteError(reason: .down) }, cachedRefresh: { q in
+            }, reverse: { _ in throw KanteError(reason: .down) }, refresh: { q in
                 let gate = self.gate
                 self.lock.withLock { self._asked.append(q) }
                 await gate?.wait()
@@ -465,7 +465,7 @@ final class SavedCardTests: XCTestCase {
         XCTAssertEqual(e.asked.count, 1)
         XCTAssertEqual(e.plans.count, 1)
         let request = try XCTUnwrap(e.plans.first)
-        XCTAssertTrue(request.from.hasPos, "the saved request must go to CachedPlan")
+        XCTAssertTrue(request.from.hasPos)
         XCTAssertEqual(request.choose.wanted.rides, s.j.rides)
         XCTAssertEqual(store.cards(now: t).first?.says.written, Self.two)
         await store.refresh(all: true)
@@ -494,7 +494,7 @@ final class SavedCardTests: XCTestCase {
         var s = kept()
         let start = Gate(), finish = Gate(), now = Date(timeIntervalSince1970: t - 60)
         var engine = Engine().engine
-        engine.cachedRefresh = { q in
+        engine.refresh = { q in
             await start.open()
             await finish.wait()
             return Engine.live(q[0])

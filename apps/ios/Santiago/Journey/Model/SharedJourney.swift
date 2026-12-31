@@ -12,29 +12,6 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
     var longitude: Double
     /// The engine's id ("st:…" for a station).
     var kanteID: String?
-    /// Kept only while planning from fresh results. A saved trip or a link never grants this.
-    var isPublicStation = false
-    private enum CodingKeys: String, CodingKey { case title, subtitle, latitude, longitude, kanteID }
-
-    private struct StationEvidence: Encodable {
-        var id: String, attested: Bool
-        let saved = false
-        init(_ place: JourneyEnd) {
-            id = place.kanteID ?? ""
-            attested = place.isPublicStation
-        }
-    }
-
-    private struct Selection: Encodable {
-        let evidence = "station", intent = "select"
-        var from: StationEvidence, to: StationEvidence
-        let via: [StationEvidence] = []
-    }
-
-    func publicStart(to end: JourneyEnd) -> String? {
-        let selection = Selection(from: StationEvidence(self), to: StationEvidence(end))
-        return Rules.ask(.privacy, ["selection": selection]) == true ? kanteID : nil
-    }
 
     init(title: String, subtitle: String? = nil, latitude: Double, longitude: Double, kanteID: String? = nil) {
         self.title = title

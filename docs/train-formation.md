@@ -173,9 +173,8 @@ On the server: subscribe the key to **Train Formation Service** in the
 and the view lays the train over the timetable's sectors (coaches without classes) and leads the way to its
 **nearest door** instead of a coach of your class (below).
 
-The web app requests coach information through `GetFormation` only for a public trip. It sends
-the operator, date and train number. For a private trip, only the local occupancy and sectors are
-available. A failed request can be retried through the same method. A missing result stays
+The web app requests coach information through `GetFormation`. It sends
+the operator, date and train number. A failed request can be retried through the same method. A missing result stays
 unavailable. No alternative provider receives the trip ID or boarding station.
 
 The service has today and up to three days ahead (the stop-based view: today).

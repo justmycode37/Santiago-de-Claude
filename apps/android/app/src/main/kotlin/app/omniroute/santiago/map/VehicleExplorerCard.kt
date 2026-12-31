@@ -429,7 +429,6 @@ fun VehicleExplorerCard(
     onTrip: (String, String) -> Unit,
     onBoard: (Place) -> Unit,
     modifier: Modifier = Modifier,
-    localOnly: Boolean = false,
 ) {
     if (!state.active) return
     val owner = LocalLifecycleOwner.current
@@ -551,9 +550,9 @@ fun VehicleExplorerCard(
     }
 
     val appContext = LocalContext.current.applicationContext
-    LaunchedEffect(owner, target?.key, client, attempt, preview, localOnly) {
+    LaunchedEffect(owner, target?.key, client, attempt, preview) {
         if (target == null || preview || target.cancelled) return@LaunchedEffect
-        val trips = KanteBoardDataSource(client, localOnly)
+        val trips = KanteBoardDataSource(client)
         val request = TripRequest.newBuilder().setId(target.key.tripId).setDate(target.key.serviceDate).build()
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             runExplorerTripPolling(

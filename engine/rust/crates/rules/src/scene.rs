@@ -1,4 +1,6 @@
 //! Scene batches travel as little-endian typed arrays, never as JSON numbers.
+//! The test door only carries lines, so it can also send a batch in base64.
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -10,6 +12,7 @@ mod terrain;
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Question {
+    Buffer(String),
     BuildingKey(String),
     MeshSize { zoom: f64 },
     Drape { zoom: f64, position: [f64; 2], bearing: f64, sources: Vec<[f64; 3]> },
@@ -21,6 +24,12 @@ impl Question {
             Self::BuildingKey(id) => Value::from(buildings::key(&id)),
             Self::MeshSize { zoom } => Value::from(if zoom >= 15. { 16 } else { 32 }),
             Self::Drape { zoom, position, bearing, sources } => terrain::drape(zoom, position, bearing, sources),
+            Self::Buffer(data) => STANDARD
+                .decode(data)
+                .ok()
+                .and_then(|data| prepare(&data))
+                .map(|out| Value::String(STANDARD.encode(out)))
+                .unwrap_or_default(),
         }
     }
 }

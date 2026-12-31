@@ -78,7 +78,7 @@ function asker(): { get: Get; lost: () => unknown } {
       return res;
     } catch (e) {
       const why = KANTE.failure(e);
-      if (why === 'down' || why === 'off' || why === 'private') [lost, failed] = [e, failed + 1];
+      if (why === 'down' || why === 'off') [lost, failed] = [e, failed + 1];
       else failed = 0;
       return null;
     } finally {

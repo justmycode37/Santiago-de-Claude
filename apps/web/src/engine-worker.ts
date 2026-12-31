@@ -7,9 +7,6 @@ const KEPT = 'santiago-engine-',
   LAST = 'santiago-engine',
   /** The program's memory only ever grows: when it has grown beyond this and nothing is asked for a while, another worker takes over. */
   ANEW_BYTES = 300e6,
-  /** What the session is told of a file that came but could not be kept, and the files that everybody loads for that. */
-  NOT_KEPT = 507,
-  SET = /^client\/[^/]+\/(footpaths|shapes)\//,
   MAX_FILES = 4000,
   SPARE_FILES = 500;
 const program = kanteProgram as unknown as Program;
@@ -81,7 +78,6 @@ async function get(path: string, pauseMs: number, etag: string): Promise<Got> {
 const coming = new Map<string, Promise<Got>>(),
   /** What is still being kept. */
   puts = new Map<string, Promise<unknown>>();
-/** Deliberately separate from get and its in-flight network requests. */
 async function onDisk(path: string): Promise<Got> {
   const url = `${server}/${path}`,
     kept = await keptFor(path),
@@ -94,16 +90,14 @@ async function piece(path: string, pauseMs: number): Promise<Got> {
   const url = `${server}/${path}`,
     kept = await keptFor(path);
   const got = await fetched(path, pauseMs, bad.has(url) ? 'reload' : 'default');
-  if (got.status !== 200) return got;
-  bad.delete(url);
-  const put = (kept?.put(url, new Response(got.data!.slice())) ?? Promise.reject(new Error('no storage'))).then(
-    () => true,
-    () => false,
-  );
-  puts.set(url, put);
-  void put.then(() => puts.get(url) === put && puts.delete(url));
-  // Those that are only to be kept came for nothing where the disk is full. (Of the others that only means that they are loaded again.)
-  return SET.test(path) && !(await put) ? { ...got, status: NOT_KEPT } : got;
+  // (a full disk only means that it is loaded again)
+  if (got.status === 200 && kept) {
+    bad.delete(url);
+    const put = kept.put(url, new Response(got.data!.slice())).catch(none);
+    puts.set(url, put);
+    void put.then(() => puts.get(url) === put && puts.delete(url));
+  }
+  return got;
 }
 async function drop(path: string): Promise<void> {
   const url = `${server}/${path}`;
@@ -139,7 +133,7 @@ function told({ kind, id, text, code, live, soon, data }: Task): void {
     asked.delete(id) && say({ type: 'answer', id, live, ...m }, transfer);
   if (kind === 'done') answer({ done: data! }, [data!.buffer as ArrayBuffer]);
   else if (kind === 'refused') answer({ code, message: text });
-  else if (kind === 'none') answer({ later: /Later$/.test(code), noPaths: /^Paths/.test(code) });
+  else if (kind === 'none') answer({ later: code === 'Later' });
   else if (kind === 'open')
     void read('meta')
       .then((r) => r?.arrayBuffer())

@@ -53,7 +53,6 @@ nonisolated struct StationTrain: Hashable, Sendable, Identifiable {
     var through = true
     /// All trains of the journey that follow each other with only a change between, this one included.
     var chain: [StationTrain] = []
-    var fromPublicPlan = false
     var number = ""
     var operatorName = ""
     var category = ""

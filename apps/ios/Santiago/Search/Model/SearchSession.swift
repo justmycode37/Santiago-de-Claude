@@ -14,13 +14,9 @@ nonisolated struct SearchContext: Sendable {
     /// The trip's start, once one is picked.
     var start: LatLon?
 
-    init(gps: LatLon? = nil, center: LatLon, view: SearchArea, start: LatLon? = nil, byHand: Bool = false) {
+    init(gps: LatLon? = nil, center: LatLon, view: SearchArea, start: LatLon? = nil) {
         (self.gps, self.center, self.view, self.start) = (gps, center, view, start)
-        self.byHand = byHand
     }
-
-    private let byHand: Bool
-    var publicMap: Bool { byHand && gps == nil && start == nil }
 
     /// Distances are measured from the trip's start or from you when they are in view, else from the middle of the map.
     func origin(for field: SearchField) -> LatLon {
@@ -43,8 +39,10 @@ nonisolated struct SearchContext: Sendable {
 
 /// The places of the map's tiles, as the search needs them (`PlacesStore`; a stand-in in the tests).
 protocol SearchTiles: AnyObject {
-    /// Loads the tiles that touch the box; `onlyKept`: those on this device already.
-    func load(_ box: GeoBox, onlyKept: Bool) async
+    /// Loads the tiles that touch the box.
+    func load(_ box: GeoBox) async
+    /// Whether all of those are loaded.
+    func has(_ box: GeoBox) -> Bool
     /// How far the whole set is on this device.
     var setState: PlaceSet.State { get }
     /// The places loaded so far.
@@ -310,12 +308,12 @@ final class SearchSession {
         )
     }
 
-    private func loadTiles(_ box: GeoBox, onlyKept: Bool) async {
-        await env.tiles?.load(box, onlyKept: onlyKept)
+    private func loadTiles(_ box: GeoBox) async {
+        await env.tiles?.load(box)
     }
-    /// Why there may be more places than those found: nil where all are on this device, or those in view were asked for.
+    /// Why there may be more places than those found: nil where all are on this device, or those in view.
     private func missing(_ c: SearchContext) -> Message? {
-        guard !c.publicMap, let tiles = env.tiles else { return nil }
+        guard let tiles = env.tiles, !tiles.has(inView(c, km: 15)) else { return nil }
         switch tiles.setState {
         case .coming: return env.isOnline() ? .placesComing : .noConnection
         case .whole: return nil
@@ -328,14 +326,13 @@ final class SearchSession {
         if SearchFlow.begin(.init(text: text))?.active == true, results.isEmpty,
            message?.isOfPlaces == true { start(text) }
     }
+    private func inView(_ c: SearchContext, km: Double) -> GeoBox {
+        c.view.box.clipped(to: GeoBox(around: c.center, km: km))
+    }
     /// The tiles of the map in view (as far as 15 km from its middle, 30 when only the view is searched) and 10 km around it.
     private func loadTiles(_ c: SearchContext, area: Bool) async {
-        let kept = !c.publicMap
-        async let view: Void = loadTiles(
-            c.view.box.clipped(to: GeoBox(around: c.center, km: area ? 30 : 15)),
-            onlyKept: kept
-        )
-        async let around: Void = loadTiles(GeoBox(around: c.center, km: 10), onlyKept: kept)
+        async let view: Void = loadTiles(inView(c, km: area ? 30 : 15))
+        async let around: Void = loadTiles(GeoBox(around: c.center, km: 10))
         _ = await (view, around)
     }
 
@@ -366,7 +363,7 @@ final class SearchSession {
                 remote,
                 center: context.center,
                 origin: origin,
-                radiusKm: context.radiusKm, publicMap: context.publicMap
+                radiusKm: context.radiusKm
             ) }
             if !stale() { onlineMs = (ProcessInfo.processInfo.systemUptime - began) * 1000 }
             a.sources.online = answer
@@ -376,7 +373,7 @@ final class SearchSession {
         // (a letter typed at once ends both before they ask; tiles already on their way are kept, the next search wants the same ones)
         let near = Task {
             if Task.isCancelled { return }
-            await loadTiles(GeoBox(around: context.center, km: 2), onlyKept: !context.publicMap)
+            await loadTiles(GeoBox(around: context.center, km: 2))
             a.nearDone = true
         }
         let tiles = Task {
@@ -559,7 +556,7 @@ final class SearchSession {
             center: context.center,
             origin: origin,
             radiusKm: context.radiusKm,
-            area: context.view, publicMap: context.publicMap
+            area: context.view
         ) }
         async let kante = kanteRows(q, from: origin)
         async let loaded: Void = loadTiles(context, area: true)
@@ -601,7 +598,7 @@ final class SearchSession {
             center: context.center,
             origin: origin,
             radiusKm: context.radiusKm,
-            area: area, publicMap: context.publicMap
+            area: area
         ) }
         var a = CategoryAnswer(openNow: localAnswer?.openNow ?? false, answered: localAnswer != nil)
         if let pool = localAnswer?.results, !pool.isEmpty {

@@ -116,7 +116,10 @@ final class SearchReplayTests: XCTestCase {
             (kinds, self.index, self.folder) = (index.cats, index, folder)
         }
         let setState = PlaceSet.State.whole
-        func load(_ box: GeoBox, onlyKept: Bool) async {
+        func has(_ box: GeoBox) -> Bool {
+            true
+        }
+        func load(_ box: GeoBox) async {
             guard let index, let folder else { return }
             for t in index.tiles where t.touches(box) && loaded.insert(t.key).inserted {
                 if let data = try? Data(contentsOf: folder.appendingPathComponent(PlaceParsing.fileName(tile: t.key))),
@@ -227,8 +230,7 @@ final class SearchReplayTests: XCTestCase {
         let context = SearchContext(
             gps: nil,
             center: at,
-            view: .init(west: at.lon - dLon, south: at.lat - dLat, east: at.lon + dLon, north: at.lat + dLat),
-            byHand: true
+            view: .init(west: at.lon - dLon, south: at.lat - dLat, east: at.lon + dLon, north: at.lat + dLat)
         )
         let session = SearchSession(env: .init(
             places: PlaceSearch(engine: engine, memory: AnswerMemory()),

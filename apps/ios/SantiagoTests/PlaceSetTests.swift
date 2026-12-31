@@ -78,7 +78,7 @@ final class PlaceSetTests: XCTestCase {
         XCTAssertEqual(b.setState, .whole)
         XCTAssertEqual(site.now.asked, ["index.json"])
         // what is looked at is read from there
-        await b.loadBox(third, onlyKept: true)
+        await b.loadBox(third)
         XCTAssertEqual(b.loaded(in: third).flatMap(\.self).count, 1)
         XCTAssertEqual(site.now.asked, ["index.json"])
     }
@@ -95,10 +95,8 @@ final class PlaceSetTests: XCTestCase {
         XCTAssertEqual(site.now.asked, ["index.json", missing])
     }
 
-    func testWithoutPermissionNothingIsAskedFor() async {
+    func testASetThatDoesNotComeIsNotSaid() async {
         let site = Site(tiles: 4), a = store(site)
-        await a.loadBox(third, onlyKept: true)
-        XCTAssertEqual(site.now.asked, [])
         site.change { $0.off = ["index.json"] }
         await a.loadSet(rounds: 1, pause: .zero)
         XCTAssertEqual(a.setState, .failed)
@@ -114,7 +112,7 @@ final class PlaceSetTests: XCTestCase {
         await b.loadSet(rounds: 1, pause: .zero)
         XCTAssertEqual(b.version, "v1")
         XCTAssertEqual(b.setState, .whole)
-        await b.loadBox(third, onlyKept: true)
+        await b.loadBox(third)
         XCTAssertEqual(b.loaded(in: third).flatMap(\.self).count, 1)
         site.change { $0.off = [] }
         await b.loadSet(rounds: 1, pause: .zero)
@@ -164,7 +162,7 @@ final class PlaceSetTests: XCTestCase {
         await b.loadSet(rounds: 1, pause: .zero)
         XCTAssertEqual(b.version, "v1")
         XCTAssertEqual(b.setState, .whole)
-        await b.loadBox(third, onlyKept: true)
+        await b.loadBox(third)
         XCTAssertEqual(b.loaded(in: third).flatMap(\.self).count, 1)
     }
 }

@@ -52,7 +52,7 @@ export class RoadDesk {
   }
 }
 
-export type RoadView = { zoom: number; tilted: boolean; box: KanteBbox; at: LngLat; public: boolean; dear: boolean };
+export type RoadView = { zoom: number; tilted: boolean; box: KanteBbox; at: LngLat; dear: boolean };
 type Host = {
   rules(): Rules | null | undefined;
   rulesUrl(): string;

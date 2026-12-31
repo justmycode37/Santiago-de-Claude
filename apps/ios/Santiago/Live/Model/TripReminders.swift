@@ -53,13 +53,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
         var departs: Double?
         /// The journey as it was when this was set, for its live times: apart from the list and from what is open, which are on another trip soon.
         var kept: KeptJourney?
-        /// Keep the active reminder separate from private timelines with the same rides. Restored reminders are private.
-        var fromPublicPlan = false
-        private enum CodingKeys: String, CodingKey {
-            case trip, at, body, journey, isAuto, isSnoozed, trouble, troubled, departs, kept
-        }
 
-        // Keep private journey data out of the question, including on restore.
+        /// What the rules need to know of it.
         struct Snapshot: Encodable {
             let at: Double
             let departs: Double?
@@ -386,7 +381,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
             case .book, .auto:
                 leave = Leave(trip: Self.tripID(t), at: at, body: n.body, journey: journey(),
                               isAuto: decision.update == .auto ? true : nil, departs: departs,
-                              kept: KeptJourney(t), fromPublicPlan: t.journey.fromPublicPlan)
+                              kept: KeptJourney(t))
             case .departs, .suspend, .move:
                 leave?.departs = departs ?? was?.departs
                 if decision.update != .departs {

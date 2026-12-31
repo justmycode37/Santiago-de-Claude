@@ -4,8 +4,7 @@ Android uses the [Rust client](../../../engine/client/README.md) for search, pla
 walks and map vehicles. The server supplies release files, live overlays, metadata and coach formations.
 A missing timetable, timeout or unavailable library leaves local requests unanswered. No local operation has an HTTP transport.
 
-The journey and trip views share one coach formation cache. Only public requests can fetch a
-formation. Where no coach order is available, the app keeps the timetable’s platform sectors.
+The journey and trip views share one coach formation cache. Where no coach order is available, the app keeps the timetable’s platform sectors.
 Crowding comes from the selected stop in the journey or trip. Place details come from local data.
 Only the ticket price lookup contacts transport.opendata.ch.
 
@@ -36,9 +35,8 @@ For one ABI, build its library and pass e.g. `-PsantiagoAbi=arm64-v8a` to Gradle
 
 ## Data access
 
-The shared client can request missing data files for public queries. Personal queries use cache-only methods.
-A missing privacy decision cannot authorize file downloads for a personal query. Android polls local vehicle
-snapshots and uses the cache-only variant for private map views. It never sends the map bounds to a feed.
+The shared client requests the data files a query needs. Android polls local vehicle snapshots and never sends the
+map bounds to a feed.
 
 When the app is in the background, only a held-ride refresh can wake an already activated timetable.
 The departures widget redisplays the last public board snapshot with its original time. Rust selects the
@@ -63,8 +61,7 @@ alarm across widgets. Tapping opens the board. Widget broadcasts never open the 
   unmetered network or turning Data Saver off wakes it automatically.
 - Answers cross JNI as a direct `ByteBuffer`, parsed off the UI thread. The library's memory is given back right after, also when nobody waits for the
   answer any more (`askWithin`): do not call `ask` within a time limit of your own.
-- Stops picked by where the phone is are answered by this engine only. While the timetable is on its way the board says so and comes by itself;
-  without live data it says "Timetable only".
+- While the timetable is on its way the board says so and comes by itself; without live data it says "Timetable only".
 
 ## Checking it
 

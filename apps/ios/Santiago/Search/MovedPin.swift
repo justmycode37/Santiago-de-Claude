@@ -11,12 +11,13 @@ struct MovedPin: Equatable {
 
 /// "Hold a pin and move it" (`dropPin` of apps/web/src/app/pins.ts).
 extension SearchStore {
-    /// The trip's pin was let go there: its place stays a local pin, and the journeys are planned again. False, and
+    /// The trip's pin was let go there: its place is set, and the journeys are planned again. False, and
     /// said so: it cannot be there.
     func movePin(_ end: TripEnd, to c: CLLocationCoordinate2D) -> Bool {
         guard let app, let place = pinPlace(end, at: c, from: app.from, to: app.to) else { return false }
         // Also apply the previous move if its task has not started yet.
         let hasOther = if let was = moved, isPlacingMoved { set(was.end, to: was.place) } else { false }
+        if hasOther, let was = moved { namePin(at: was.place.coordinate) }
         let pin = MovedPin(end: end, place: place)
         moved = pin
         isPlacingMoved = true
@@ -28,6 +29,7 @@ extension SearchStore {
             // (closed meanwhile, or it is another trip by now)
             guard trip == tripAsked else { return moved = nil }
             guard set(end, to: place) || hasOther else { return moved = nil }
+            namePin(at: c)
             if !app.path.contains(where: \.isTrip) { app.open(.journeys) }
             app.planTripAgain()
             while app.journeys.phase == .loading, !Task.isCancelled { await app.journeys.settled() }

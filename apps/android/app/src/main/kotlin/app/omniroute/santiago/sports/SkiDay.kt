@@ -6,13 +6,10 @@ import app.omniroute.santiago.journeys.cancelled
 import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.missed
-import app.omniroute.santiago.journeys.publicOriginRef
 import app.omniroute.santiago.journeys.reconcile
 import app.omniroute.santiago.journeys.shownArr
-import app.omniroute.santiago.journeys.stationIdOnly
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.PlanSource
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.asOriginRef
@@ -52,7 +49,6 @@ class SkiDayJourney(
     val request: PlanRequest,
     val result: PlanResponse,
     val journey: Journey,
-    val publicTrip: Boolean,
 )
 
 class SkiDayHost(
@@ -70,11 +66,8 @@ internal data class SkiDayDraft(
     val soonest: Boolean = false,
     val selected: Int? = null,
     val checkLifts: Boolean = false,
-    // An inherited origin may be a saved place, even when it has a station id.
-    val publicTrip: Boolean = false,
 ) {
-    fun startAtStation(stop: Place, privateArea: Boolean) =
-        copy(from = stop, publicTrip = !privateArea && stop.id.startsWith("st:"), selected = null)
+    fun startAt(stop: Place) = copy(from = stop, selected = null)
 }
 
 internal fun skiNow(): ZonedDateTime = Instant.ofEpochMilli(EngineClock.nowMs()).atZone(ZURICH)
@@ -173,7 +166,6 @@ internal class DayPlan(
     val to: Place,
     val request: PlanRequest,
     val result: PlanResponse,
-    val publicTrip: Boolean,
 ) {
     val trips =
         result.journeysList.filter { j ->
@@ -192,13 +184,13 @@ internal class DayPlan(
             },
         )
 
-    fun open(j: Journey) = SkiDayJourney(from, to, request, result, j, publicTrip)
+    fun open(j: Journey) = SkiDayJourney(from, to, request, result, j)
 }
 
-private fun SkiDayHost.request(from: Place, to: Place, time: Int, arrive: Boolean, publicTrip: Boolean) =
+private fun SkiDayHost.request(from: Place, to: Place, time: Int, arrive: Boolean) =
     PlanRequest.newBuilder()
-        .setFrom(if (publicTrip) from.publicOriginRef() else from.asOriginRef())
-        .setTo(if (publicTrip) to.asRef().stationIdOnly() else to.asRef())
+        .setFrom(from.asOriginRef())
+        .setTo(to.asRef())
         .setOptions(options)
         .setTime(time)
         .setArriveBy(arrive)
@@ -250,24 +242,10 @@ internal suspend fun compareValleys(
                                 coord(lift.line.firstLat, lift.line.firstLon),
                                 lift.name.ifBlank { SportsText.liftKind(lift.kind) },
                             )
-                        val request =
-                            host.request(
-                                from,
-                                to,
-                                if (draft.soonest) now else deadline,
-                                !draft.soonest,
-                                draft.publicTrip,
-                            )
+                        val request = host.request(from, to, if (draft.soonest) now else deadline, !draft.soonest)
                         try {
-                            val query =
-                                JourneyQuery(
-                                    request,
-                                    host.lessOutside,
-                                    cacheOnly = !draft.publicTrip,
-                                    source = PlanSource.DIRECTORY,
-                                )
-                            val result = query.ask(host.client, context)
-                            id to DayPlan(from, to, request, result, query.publicTrip)
+                            val result = JourneyQuery(request, host.lessOutside).ask(host.client, context)
+                            id to DayPlan(from, to, request, result)
                         } catch (_: IOException) {
                             ensureActive()
                             null
@@ -343,25 +321,19 @@ internal suspend fun skiHome(context: Context?, host: SkiDayHost, day: LocalDate
     val from = choice.trip.to
     val to = choice.trip.from
     val next = day.plusDays(1)
-    val request = host.request(from, to, next.atHour(5), true, choice.trip.publicTrip)
-    var publicTrip = choice.trip.publicTrip
-    suspend fun load(prior: PlanResponse?): PlanResponse {
-        val query =
-            JourneyQuery(
+    val request = host.request(from, to, next.atHour(5), true)
+    suspend fun load(prior: PlanResponse?) =
+        JourneyQuery(
                 if (prior == null) request else request.toBuilder().setPage(prior.earlier).build(),
                 host.lessOutside,
                 shown = prior?.choice,
-                cacheOnly = !publicTrip,
-                source = PlanSource.DIRECTORY,
             )
-        publicTrip = query.publicTrip
-        return query.ask(host.client, context)
-    }
+            .ask(host.client, context)
     var result = load(null)
     val query = JSONObject().put("from", day.atHour(4)).put("until", next.atHour(4)).put("after", choice.arrive)
     var page = 0
     while (true) {
-        val plan = DayPlan(from, to, request, result, publicTrip)
+        val plan = DayPlan(from, to, request, result)
         val answer = ask("home", query.put("trips", plan.times())) as JSONObject
         if (!answer.isNull("index")) return SkiHome(plan.open(plan.trips[answer.getInt("index")]), false)
         if (!answer.getBoolean("earlier") || page == 3 || result.earlier.isEmpty() || result.journeysCount == 0)

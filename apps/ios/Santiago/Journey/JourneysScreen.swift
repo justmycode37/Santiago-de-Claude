@@ -137,7 +137,7 @@ struct JourneysScreen: View {
         case .failed(let message):
             // (planned by itself once the timetable is there)
             // (by how it is now, not as it was when the trip failed)
-            if let why = store.failedFor, let now = app.engine.now(why), now != .away,
+            if store.failedFor != nil, case let now = app.engine.stand, now != .ready, now != .away,
                now != .offline || store.isOnline
             {
                 EngineNote(stand: now)

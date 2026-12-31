@@ -3,7 +3,6 @@ package app.omniroute.santiago.journeys
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
-import app.omniroute.santiago.kante.PATHS_NOT_READY
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.FollowState
@@ -74,15 +73,12 @@ class JoinPlanningTest {
                 e.code
             }
         }
-        assertEquals(PATHS_NOT_READY, said("CachedPlan" to LocalEngine.Answer.PathsLater))
-        assertEquals(
-            NOT_READY,
-            said("GetTrip" to LocalEngine.Answer.Later, "CachedPlan" to LocalEngine.Answer.PathsLater),
-        )
+        assertEquals(NOT_READY, said("Plan" to LocalEngine.Answer.Later))
+        assertEquals(NOT_READY, said("GetTrip" to LocalEngine.Answer.Later))
     }
 
     @Test
-    fun missingCacheDoesNotFallBackToSendingPrivateEndpoints() {
+    fun withoutAnAnswerEachQuestionIsAskedOnce() {
         val methods = CopyOnWriteArrayList<String>()
         assertThrows(IOException::class.java) {
             runBlocking {
@@ -92,7 +88,7 @@ class JoinPlanningTest {
                 }
             }
         }
-        assertEquals(listOf("CachedPlan", "GetTrip"), methods.sorted())
+        assertEquals(listOf("GetTrip", "Plan"), methods.sorted())
     }
 
     @Test
@@ -108,7 +104,7 @@ class JoinPlanningTest {
                         .addAllPathAt(listOf(0, 2, 3))
                         .addStraightHops(1)
                         .build()
-                "CachedPlan" -> {
+                "Plan" -> {
                     val query = PlanRequest.parseFrom(data)
                     assertEquals(start.pos, query.from.pos)
                     assertFalse(query.from.hasId() || query.from.hasName() || query.to.hasName())
@@ -117,14 +113,14 @@ class JoinPlanningTest {
                     assertTrue(query.arriveBy)
                     offer()
                 }
-                "CachedWalk" -> {
+                "PlanWalk" -> {
                     val query = WalkRequest.parseFrom(data)
                     assertEquals(start.pos, query.from.pos)
                     assertEquals(options, query.options)
                     assertEquals(before.quay.id, query.to.quay)
                     walk(0, 180).walk
                 }
-                "CachedRefresh" -> {
+                "Refresh" -> {
                     val held = RefreshRequest.parseFrom(data).journeysList.single()
                     assertEquals(2, held.legsCount)
                     assertEquals(0, held.getLegs(1).ride.fromSeq)
@@ -178,9 +174,9 @@ class JoinPlanningTest {
             join(cancelled) { method, data ->
                 when (method) {
                     "GetTrip" -> train(board.atStart())
-                    "CachedWalk" -> walk(0, 60).walk
-                    "CachedRefresh" -> RefreshResponse.newBuilder().setRealtime(false).addSaid(friend.said).build()
-                    "CachedPlan" -> {
+                    "PlanWalk" -> walk(0, 60).walk
+                    "Refresh" -> RefreshResponse.newBuilder().setRealtime(false).addSaid(friend.said).build()
+                    "Plan" -> {
                         val q = PlanRequest.parseFrom(data)
                         if (q.arriveBy) offer()
                         else {
@@ -202,8 +198,8 @@ class JoinPlanningTest {
         val options = join { method, data ->
             when (method) {
                 "GetTrip" -> train(board.atStart())
-                "CachedWalk" -> walk(0, 481).walk
-                "CachedPlan" -> if (PlanRequest.parseFrom(data).to.pos == to.pos) offer(solo) else offer()
+                "PlanWalk" -> walk(0, 481).walk
+                "Plan" -> if (PlanRequest.parseFrom(data).to.pos == to.pos) offer(solo) else offer()
                 else -> error("Unexpected method $method")
             }
         }
@@ -224,8 +220,8 @@ class JoinPlanningTest {
         val result = join { method, data ->
             when (method) {
                 "GetTrip" -> train(stop)
-                "CachedWalk" -> walk(0, 90).walk
-                "CachedPlan" -> {
+                "PlanWalk" -> walk(0, 90).walk
+                "Plan" -> {
                     val q = PlanRequest.parseFrom(data)
                     if (q.to.id != "st:bern") offer()
                     else {
@@ -241,7 +237,7 @@ class JoinPlanningTest {
                         )
                     }
                 }
-                "CachedRefresh" -> null
+                "Refresh" -> null
                 else -> error("Unexpected method $method")
             }
         }

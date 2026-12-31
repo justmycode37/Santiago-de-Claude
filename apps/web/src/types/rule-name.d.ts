@@ -25,7 +25,6 @@ export type RuleName =
   | 'place-store'
   | 'plan-flow'
   | 'preferences'
-  | 'privacy'
   | 'railway'
   | 'ranking'
   | 'reminders'

@@ -98,7 +98,6 @@ fun SportsConnections(
     bike: Boolean,
     onConnection: (SportsTripRequest, Journey) -> Unit,
     modifier: Modifier = Modifier,
-    publicTrip: Boolean = false,
 ) {
     val context = LocalContext.current.applicationContext
     val askedMs = if (request.hasTime()) request.time * 1000L else null
@@ -106,17 +105,17 @@ fun SportsConnections(
     val sport =
         if (request.arriveBy || request.hasOnboard()) null
         else SportsRows.sportFor(ski, bike, SportsTrips.askedAt(askedMs, now))
-    var offer by remember(Same(result), request, sport, publicTrip) { mutableStateOf<Offer?>(null) }
+    var offer by remember(Same(result), request, sport) { mutableStateOf<Offer?>(null) }
     val origin = result.from.takeIf { it.hasPos() }?.pos?.ll()
     val dest = result.to.takeIf { it.hasPos() }?.pos?.ll()
     val direct = remember(Same(result)) { SportsConnRead.conns(result) }
 
-    LaunchedEffect(Same(result), request, sport, publicTrip) {
+    LaunchedEffect(Same(result), request, sport) {
         offer = null
         if (sport == null || origin == null || dest == null) return@LaunchedEffect
         offer =
             runCatching {
-                work(context, client, request, result, sport == Sport.BIKE, origin, dest, direct, askedMs, publicTrip)
+                work(context, client, request, result, sport == Sport.BIKE, origin, dest, direct, askedMs)
             }
                 .getOrNull()
     }
@@ -147,8 +146,7 @@ fun SportsConnections(
                 modifier,
             ) {
                 onConnection(
-                    SportsTripPlanner.request(System.nanoTime(), bk, o.d, origin!!, result.from.name.ifBlank { you })
-                        .copy(publicTrip = publicTrip),
+                    SportsTripPlanner.request(System.nanoTime(), bk, o.d, origin!!, result.from.name.ifBlank { you }),
                     j,
                 )
             }
@@ -168,8 +166,7 @@ fun SportsConnections(
                 after = tr(", then ") + SportsTripText.onWay(bk, b.moving).replaceFirstChar { it.lowercase() },
             ) {
                 onConnection(
-                    SportsTripPlanner.request(System.nanoTime(), bk, b.top, stop.at, stop.name, dest!!, result.to.name)
-                        .copy(publicTrip = publicTrip),
+                    SportsTripPlanner.request(System.nanoTime(), bk, b.top, stop.at, stop.name, dest!!, result.to.name),
                     j,
                 )
             }
@@ -188,12 +185,11 @@ private suspend fun work(
     dest: LngLat,
     direct: List<SportsRows.Conn>,
     askedMs: Long?,
-    publicTrip: Boolean,
 ): Offer? =
     withContext(Dispatchers.Default) {
         val gate = Semaphore(PLANS_AT_ONCE)
         suspend fun plan(from: PlaceRef, to: PlaceRef, timeS: Int?): PlanResponse? = gate.withPermit {
-            runCatching { client.sportsAlternative(request, publicTrip, from, to, timeS) }.getOrNull()
+            runCatching { client.sportsAlternative(request, from, to, timeS) }.getOrNull()
         }
         // Ski down first: from an area to outside it, the journeys starting with the lifts down
         val down =

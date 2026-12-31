@@ -19,9 +19,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * without instantiating network transports.
  */
 internal interface BoardDataSource {
-    val localOnly: Boolean
-        get() = false
-
     /** How often the engine in the app was opened, where a board waits for that. */
     val opened: StateFlow<Int>?
         get() = null
@@ -39,10 +36,7 @@ internal interface BoardDataSource {
     suspend fun getFormation(request: FormationRequest): Formation
 }
 
-internal class KanteBoardDataSource(
-    private val client: KanteClient,
-    override val localOnly: Boolean = false,
-) : BoardDataSource {
+internal class KanteBoardDataSource(private val client: KanteClient) : BoardDataSource {
     private val local = client.local
 
     override val opened = local?.opened
@@ -51,19 +45,13 @@ internal class KanteBoardDataSource(
         if (local?.isReady == false) local.again()
     }
 
-    override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
-        if (localOnly) client.cachedDepartures(request) else client.departures(request)
+    override suspend fun departures(request: DeparturesRequest): DeparturesResponse = client.departures(request)
 
-    override suspend fun getTrip(request: TripRequest): Trip =
-        if (localOnly) client.cachedTrip(request) else client.getTrip(request)
+    override suspend fun getTrip(request: TripRequest): Trip = client.getTrip(request)
 
-    override suspend fun liveTrip(request: TripRequest): Trip =
-        if (localOnly) client.cachedTrip(request, liveOnly = true) else client.liveTrip(request)
+    override suspend fun liveTrip(request: TripRequest): Trip = client.liveTrip(request)
 
-    override suspend fun getFormation(request: FormationRequest): Formation {
-        if (localOnly) throw KanteException(9, "No local train formation.")
-        return client.getFormation(request)
-    }
+    override suspend fun getFormation(request: FormationRequest): Formation = client.getFormation(request)
 }
 
 internal enum class RpcFailureKind {

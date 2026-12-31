@@ -99,7 +99,6 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const section = trainSplit(legs)?.destination;
   return {
     id: [first.tripId, first.serviceDate, board.uic, alight.uic, section].join('|'),
-    publicTrip: !!journey.options?.request?.publicTrip,
     section,
     mode,
     role,

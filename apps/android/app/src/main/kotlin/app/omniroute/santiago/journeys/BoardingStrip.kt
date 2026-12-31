@@ -31,13 +31,10 @@ import app.omniroute.santiago.ui.tr
 @Composable
 fun rememberBoardingFormationSource(
     client: KanteClient,
-    localOnly: Boolean,
     travelClass: Int = 2,
     wheelchair: Boolean = false,
 ): BoardingFormationSource =
-    remember(client, localOnly, travelClass, wheelchair) {
-        boardingFormationSource(client, localOnly, travelClass, wheelchair)
-    }
+    remember(client, travelClass, wheelchair) { boardingFormationSource(client, travelClass, wheelchair) }
 
 /** What the strips of one journey sheet share: whether the list is on screen, and the coaches each ride shows. */
 internal class BoardingStrips(

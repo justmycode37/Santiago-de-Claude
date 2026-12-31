@@ -339,21 +339,16 @@ class SearchParityTest {
         val center = coord(47.3769, 8.5417)
         val toilets = Category("Toilets", listOf("toilet", "wc"), listOf("amenity:toilets"))
 
-        val catResult = lookup(client, dummyContext, "", center, category = toilets, publicMap = center)
+        val catResult = lookup(client, dummyContext, "", center, category = toilets)
         assertNotEquals("lookup must not block caller thread", callerThread, workerThread)
         assertEquals(24, catResult.items.size)
         assertEquals("ZüriWC Bahnhofplatz", catResult.items.first().name)
         assertNotNull(catResult.category)
 
         val area = BBox.newBuilder().setSouthWest(coord(47.35, 8.50)).setNorthEast(coord(47.40, 8.58)).build()
-        val areaResult = lookup(client, dummyContext, "", center, category = toilets, area = area, publicMap = center)
+        val areaResult = lookup(client, dummyContext, "", center, category = toilets, area = area)
         assertEquals(35, areaResult.items.size)
         assertEquals(area, capturedRequests.last().within)
-
-        val sent = capturedRequests.size
-        lookup(client, dummyContext, "", center, category = toilets, area = area, here = center, publicMap = center)
-        lookup(client, dummyContext, "", center, category = toilets, area = area)
-        assertEquals("GPS and private viewports must stay local", sent, capturedRequests.size)
 
         // Synthetic "See N places on the map" category (empty tags) queries by name and keeps only POI destinations.
         val synthetic = Category("“Migros”", listOf("Migros"), emptyList())
