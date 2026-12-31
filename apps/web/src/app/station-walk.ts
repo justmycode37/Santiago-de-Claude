@@ -72,12 +72,13 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const rules = rulesNow(),
     rail = mode === 'train';
   const faces = ({ path, geometry, straightHops, bearing }: typeof first, hop: number, arriving: boolean) =>
-    rules &&
-    heading(rules, {
-      ...{ path, geometry, arriving, rail },
-      straight: straightHops.includes(hop),
-      bearing: arriving ? null : bearing,
-    });
+    rules
+      ? heading(rules, {
+          ...{ path, geometry, arriving, rail },
+          straight: straightHops.includes(hop),
+          bearing: arriving ? null : bearing,
+        })
+      : null;
   const end = (c: StopCall, pos: LngLat | null, heading: number | null): RideEnd => ({
     uic: stopUic(c),
     ref: c.quay?.label || '',
