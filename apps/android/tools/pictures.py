@@ -1,9 +1,9 @@
 """Pictures of the app in an emulator, by a list of steps (.github/workflows/android.yml, "Pictures"):
 
-    python3 apps/android/tools/pictures.py shots "tap Skip demo; wait 20; shot start; type Bern; back"
+    python3 apps/android/tools/pictures.py shots "open geo:46.949,7.439?z=17; wait 20; tap Close; shot start"
 
 tap: something with these words (its text or what TalkBack says of it), the first that begins with them; type; back; wait: seconds;
-open: a link (geo:47.3519,7.9079?z=17 brings the map there); home; app: back into the app; at: latitude and longitude, where the phone is from now on; touch: x y in shares of the screen;
+open: a link (geo:47.3519,7.9079?z=17 brings the map there, and past the introduction of a first start); home; app: back into the app; at: latitude and longitude, where the phone is from now on; touch: x y in shares of the screen;
 shot: a picture and what is on the screen in words beside it; dark/light; size: 720x1600 280, or reset for all of the phone's pixels; drag: x0 y0 x1 y1 in shares of the screen.
 A step that finds nothing is said and passed over."""
 

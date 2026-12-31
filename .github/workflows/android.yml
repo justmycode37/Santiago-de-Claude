@@ -44,7 +44,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: 'Only pictures of the app in an emulator, by these steps (apps/android/tools/pictures.py): "tap Skip demo; wait 20; shot start"'
+        description: 'Only pictures of the app in an emulator, by these steps (apps/android/tools/pictures.py): "open geo:46.949,7.439?z=17; wait 20; tap Close; shot start"'
         default: ""
 
 permissions:
