@@ -160,11 +160,12 @@ enum Request {
         rows: Vec<placement::Row>,
     },
     /// The same tracks for the vehicle somebody sits in: its hops with the `survey` that its rules (`own`) take.
-    /// `linked`: they follow each other, as those of a planned ride do.
-    #[serde(rename_all = "camelCase")]
+    /// `linked`: they follow each other, as those of a planned ride do. `berths`: the session of `assign`, where it is
+    /// another one.
     Own {
         id: u32,
         session: u32,
+        berths: Option<u32>,
         platforms: Option<u32>,
         rides: Vec<(String, crate::own::hop::Hop)>,
         #[serde(default)]
@@ -267,8 +268,16 @@ impl Request {
             Self::Place { id, session: s, platforms: p, rows } => {
                 placement::place(&*session(s)?, &*graph(id)?, p.and_then(get).as_deref(), &rows)?
             }
-            Self::Own { id, session: s, platforms: p, rides, linked } => {
-                json!(placement::own(&*session(s)?, &*graph(id)?, p.and_then(get).as_deref(), rides, linked)?)
+            Self::Own { id, session: s, berths, platforms: p, rides, linked } => {
+                let berths = berths.and_then(session);
+                json!(placement::own(
+                    &*session(s)?,
+                    berths.as_deref(),
+                    &*graph(id)?,
+                    p.and_then(get).as_deref(),
+                    rides,
+                    linked
+                )?)
             }
             Self::Ridden(hop) => placement::ridden(&hop)?,
         })

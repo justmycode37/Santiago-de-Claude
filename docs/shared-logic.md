@@ -91,8 +91,10 @@ A host with the survey (`rails.bin` and `platform-tracks.bin`) opens it with `{"
 | Ask | |
 | --- | --- |
 | `place` | The vehicles of an answer (`rows`) by the names of the fleet's record, their ways as the engine encoded them (`path`, `start`, `end`). For each: `behind`, `way`, `onward` and `point`, to go into the record in place of its own, without `raw`. `null`: it stays as it was sent. Handles before `oldest` hold no more |
-| `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan |
+| `own` | The hops told to the rules of the [vehicle someone sits in](own-vehicle.md), with their `survey`. `linked`: they follow each other, as those of a plan. `berths`: the session of `assign`, for a host that has another one for that |
 | `ridden` | A piece that `geometry` gave back, as the fleet's record takes it: the same track with the same `key` and `laid` as from `place`. `null`: it has no survey |
+
+A host that loads the survey in tiles takes another `session` with each other survey, and asks `own` again: what lies beyond the tiles stays as it was sent until then.
 
 Which platform track a train has, what was laid before and when it is forgotten are not the host's to know. Android does it so (`map/RailWays.kt`). The iPhone and the website lay their ways with `vehicles` and keep them themselves.
 

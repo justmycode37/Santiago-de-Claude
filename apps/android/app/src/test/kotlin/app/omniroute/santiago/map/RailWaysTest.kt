@@ -125,6 +125,7 @@ class RailWaysTest {
         val laid = fleet.at(130.0)
         assertEquals(asSent.rows.size, laid.rows.size)
         assertTrue("${laid.rows.size}", laid.rows.size > 90)
+        println("Beside every track: ${asSent.beside()} as sent, ${laid.beside()} laid, of ${laid.rows.size} trains")
         assertTrue("sent beside them: ${asSent.beside()}", asSent.beside() > rides.size / 4)
         assertTrue("laid beside them: ${laid.beside()}", laid.beside() * 50 <= rides.size)
         // The next answer has them where they are.

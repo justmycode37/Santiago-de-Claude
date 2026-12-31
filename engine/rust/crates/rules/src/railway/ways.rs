@@ -65,6 +65,8 @@ pub(super) struct Session {
     berths: HashMap<(u64, u64), HashMap<String, Berth>>,
     /// Whole hops, for a host that leaves their ways here (`placement`).
     pub placed: super::placement::Kept,
+    /// The latest one that was told.
+    pub turn: i64,
 }
 fn key(p: Point) -> (u64, u64) {
     (p.0.to_bits(), p.1.to_bits())
@@ -85,10 +87,16 @@ impl Session {
         trim(&mut self.starts, since, most);
         self.paths.len()
     }
+    /// What is used now was not last used earlier, whoever asks.
+    fn told(&mut self, turn: i64) -> i64 {
+        self.turn = self.turn.max(turn);
+        self.turn
+    }
     pub fn count(&self) -> usize {
         self.paths.len()
     }
     pub fn assign(&mut self, hops: &[StopTimes], platforms: Option<&Platforms>, turn: i64) -> Vec<Assignment> {
+        let turn = self.told(turn);
         let mut out: Vec<_> = hops
             .iter()
             .map(|v| {
@@ -159,6 +167,7 @@ impl Session {
         if w.fixed {
             return (w.raw(), None);
         }
+        let turn = self.told(turn);
         let name = (mode, w.text.clone());
         let (own, used) = self.paths.entry((mode, w.text.clone(), None)).or_insert_with(|| {
             let line = w.raw();

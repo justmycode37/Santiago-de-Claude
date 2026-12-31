@@ -18,9 +18,10 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// From so many hops, and paths, on those go that the last answers did not tell of.
+/// From so many hops, and paths, on those go that the last questions did not tell of.
 const MOST_HOPS: usize = 1000;
 const MOST_PATHS: usize = 2000;
+const QUESTIONS: i64 = 8;
 
 /// A hop as an answer tells of it, by the names of the fleet's record. The id is the trip; one with a `#` before it is
 /// another one in every answer.
@@ -92,7 +93,6 @@ struct Name {
 #[derive(Default)]
 pub(super) struct Kept {
     hops: HashMap<Name, (Placed, i64)>,
-    turn: i64,
 }
 #[derive(Clone)]
 struct Placed {
@@ -232,8 +232,15 @@ fn lock(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
 }
 
 /// Each on its tracks; none: it has no way that could be laid. The session is let go of between two of them: the vehicle
-/// somebody sits in does not wait for all of a city.
-fn lay(session: &Mutex<Session>, g: &Graph, platforms: Option<&Platforms>, rows: &[Row]) -> Vec<Option<Placed>> {
+/// somebody sits in does not wait for all of a city. `berths`: the session that knows who is at which platform track,
+/// where it is another one.
+fn lay(
+    session: &Mutex<Session>,
+    berths: Option<&Mutex<Session>>,
+    g: &Graph,
+    platforms: Option<&Platforms>,
+    rows: &[Row],
+) -> Vec<Option<Placed>> {
     let none = Platforms::default();
     let ways: Vec<_> = rows
         .iter()
@@ -262,8 +269,22 @@ fn lay(session: &Mutex<Session>, g: &Graph, platforms: Option<&Platforms>, rows:
         .collect();
     let (chosen, turn) = {
         let mut s = lock(session);
-        let turn = s.placed.turn;
-        (s.assign(&times, platforms, turn), turn)
+        s.turn += 1;
+        let turn = s.turn;
+        if s.placed.hops.len() > MOST_HOPS {
+            s.placed.hops.retain(|_, (_, used)| *used >= turn - QUESTIONS)
+        }
+        if s.count() > MOST_PATHS {
+            s.keep(turn - QUESTIONS, None);
+        }
+        let mut chosen = s.assign(&times, platforms.filter(|_| berths.is_none()), turn);
+        drop(s);
+        if let Some(b) = berths {
+            for (a, there) in chosen.iter_mut().zip(lock(b).assign(&times, platforms, 0)) {
+                a.sides = there.sides
+            }
+        }
+        (chosen, turn)
     };
     let place = |((r, [behind, way, onward]), a): ((&Row, [Option<Way>; 3]), super::ways::Assignment)| {
         let standing = r.from == r.to;
@@ -315,18 +336,7 @@ fn lay(session: &Mutex<Session>, g: &Graph, platforms: Option<&Platforms>, rows:
 
 /// `rows`: as many as were given, null for those that stay as they were sent. `oldest`: handles before it hold no more.
 pub(super) fn place(session: &Mutex<Session>, g: &Graph, platforms: Option<&Platforms>, rows: &[Row]) -> Option<Value> {
-    {
-        let mut s = lock(session);
-        s.placed.turn += 1;
-        let since = s.placed.turn - 2;
-        if s.placed.hops.len() > MOST_HOPS {
-            s.placed.hops.retain(|_, (_, used)| *used >= since)
-        }
-        if s.count() > MOST_PATHS {
-            s.keep(since, None);
-        }
-    }
-    let placed: Vec<_> = lay(session, g, platforms, rows)
+    let placed: Vec<_> = lay(session, None, g, platforms, rows)
         .into_iter()
         .map(|p| {
             let Placed { ways, point } = p?;
@@ -337,8 +347,10 @@ pub(super) fn place(session: &Mutex<Session>, g: &Graph, platforms: Option<&Plat
     Some(json!({"oldest":body::oldest(),"rows":placed}))
 }
 
+/// `berths`: as for `lay`, for a host that keeps those apart because it lays all anew with each tile of the survey.
 pub(super) fn own(
     session: &Mutex<Session>,
+    berths: Option<&Mutex<Session>>,
     g: &Graph,
     platforms: Option<&Platforms>,
     mut rides: Vec<(String, Hop)>,
@@ -374,7 +386,7 @@ pub(super) fn own(
             }
         })
         .collect();
-    for ((_, v), placed) in rides.iter_mut().zip(lay(session, g, platforms, &rows)) {
+    for ((_, v), placed) in rides.iter_mut().zip(lay(session, berths, g, platforms, &rows)) {
         let Some(Placed { ways: [behind, way, onward], .. }) = placed else { continue };
         let put = |w: &mut HopWay, t: Option<Track>| {
             if let Some(t) = t.filter(|_| w.path.is_some()) {

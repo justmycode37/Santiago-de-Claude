@@ -352,3 +352,47 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
         ask(json!({"release":key}));
     }
 }
+
+#[test]
+fn the_side_of_a_platform_is_the_one_the_map_gave_also_from_another_session() {
+    let [id, session, platforms] = opened();
+    let f = fixture("bern-rides");
+    let rows: Vec<_> = answer_of(&f).into_iter().filter(|r| r["from"] != r["to"] && !r["way"].is_null()).collect();
+    let laid = ask(json!({"place":{"id":id,"session":session,"platforms":platforms,"rows":rows}}))["rows"].clone();
+    // As the website has it: who is where in one session, and the ways in a new one with each tile.
+    let ways = ask(json!({"session":{}}));
+    let rides: Vec<_> = rows
+        .iter()
+        .map(|r| {
+            let onward =
+                r["onward"]["way"].as_object().map(|w| json!({"seq":5,"to":[47.3,7.9],"dep":200,"arr":900,"way":w}));
+            json!([r["id"], {"mode":"rail","from":r["from"],"to":r["to"],"dep":100,"arr":160,"seq":4,"way":r["way"],
+                "behind":r["behind"],"onward":onward}])
+        })
+        .collect();
+    let own = json!({"own":{"id":id,"session":ways,"berths":session,"platforms":platforms,"rides":rides}});
+    let hops = ask(own.clone());
+    for (hop, laid) in hops.as_array().unwrap().iter().zip(laid.as_array().unwrap()) {
+        let ridden = ask(json!({"ridden":hop}));
+        assert_eq!([&ridden["way"]["laid"], &ridden["way"]["sides"]], [&laid["way"]["laid"], &laid["way"]["sides"]]);
+    }
+    // What the map laid last is not older for having been asked about here too.
+    ask(json!({"release":ways}));
+    let ways = ask(json!({"session":{}}));
+    let lay = |r: &Value| {
+        let flip = |p: &Value| json!([p[1], p[0]]);
+        let way = |w: &Value| w.as_object().map(|w| json!({"text":w["path"],"start":w["start"],"end":w["end"]}));
+        json!({"mode":1,"from":flip(&r["from"]),"to":flip(&r["to"]),"standing":false,"point":null,
+            "behind":way(&r["behind"]),"way":way(&r["way"]),"onward":way(&r["onward"]["way"])})
+    };
+    let hops: Vec<_> = rows.iter().map(lay).collect();
+    ask(json!({"vehicles":{"id":id,"session":ways,"platforms":platforms,"turn":100,"hops":hops}}));
+    let count = ask(json!({"count":ways})).as_u64().unwrap();
+    let mut own = own;
+    own["own"]["session"] = ways.clone();
+    ask(own);
+    assert!(count > 0 && ask(json!({"keep":{"id":ways,"since":100}})).as_u64().unwrap() >= count);
+    for key in [id, session, platforms, ways] {
+        ask(json!({"release":key}));
+    }
+}
