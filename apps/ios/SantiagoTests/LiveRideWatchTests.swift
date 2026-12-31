@@ -167,6 +167,25 @@ final class LiveRideWatchTests: XCTestCase {
         XCTAssertNil(w.planned(fresh, way, on: m.f, now: now))
     }
 
+    /// They have accepted it: that the answer no longer counts has to be told.
+    func testWhatEndsAnAcceptedOfferIsCounted() throws {
+        let changes: [(inout RideWatch) -> Void] = [{ $0.routingChanged() }, { $0.clockChanged() }]
+        for change in changes {
+            for isAsked in [false, true] {
+                var m = town(), w = RideWatch()
+                let way = onward(arrives: dep + 900), now = dep + 90
+                _ = ride(&m, &w, to: 45, found: [other()], journey: way)
+                let o = try XCTUnwrap(w.take(now: now)), before = w.changes
+                let fresh = try isAsked ? XCTUnwrap(w.refresh(o, now: now)) : nil
+                XCTAssertEqual(w.changes, before)
+                change(&w)
+                if let fresh { XCTAssertNil(w.planned(fresh, way, on: m.f, now: now)) }
+                else { XCTAssertNil(w.refresh(o, now: now)) }
+                XCTAssertNotEqual(w.changes, before)
+            }
+        }
+    }
+
     func testOtherSettingsDropTheOfferAndPlanItAnew() {
         var m = town(), w = RideWatch()
         let way = onward(arrives: dep + 900)

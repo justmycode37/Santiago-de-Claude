@@ -1156,7 +1156,8 @@ final class TrackingStore {
         showOffer()
     }
     private func planOffer(_ p: RideWatch.Proposal, _ own: FollowedTrip) {
-        run("offer") { [weak self] isMine in
+        // (the watch waits for the last one it has asked for)
+        run("offer", isLater: true) { [weak self] isMine in
             guard let self else { return }
             var offer: JourneyStore.OnboardOffer?, isDown = false
             do { offer = try await planOn(p, own) } catch { isDown = (error as? KanteError)?.reason != .refused }
@@ -1208,10 +1209,13 @@ final class TrackingStore {
     func takeOffer() {
         guard let o = ride.take(now: now), follower != nil else { return }
         showOffer()
-        askVias(.init(onBoard: true)) { [weak self] been in self?.take(o, been: been) }
+        let changes = ride.changes
+        askVias(.init(onBoard: true)) { [weak self] been in self?.take(o, been: been, changes) }
     }
-    private func take(_ o: RideWatch.Offer, been: Int) {
-        guard follower != nil, let own, let refresh = ride.refresh(o, now: now) else { return }
+    /// - Parameter changes: what had changed under the watch by the time they took it. Later changes end it, and they are told.
+    private func take(_ o: RideWatch.Offer, been: Int, _ changes: Int) {
+        guard follower != nil, let own else { return }
+        guard let refresh = ride.refresh(o, now: now) else { return sayChanged(since: changes) }
         let wasReplanning = isReplanning
         isReplanning = false
         let engine = engine, next = own.after(been)
@@ -1230,7 +1234,9 @@ final class TrackingStore {
             var offer: JourneyStore.OnboardOffer?, isDown = false
             do { offer = try await self?.planOn(p, next) } catch { isDown = (error as? KanteError)?.reason != .refused }
             guard isMine(), let self, let f = follower else { return }
-            guard let install = ride.planned(p, offer?.journey, isDown: isDown, on: f, now: now) else { return }
+            guard let install = ride.planned(p, offer?.journey, isDown: isDown, on: f, now: now) else {
+                return sayChanged(since: changes)
+            }
             guard install, let offer else {
                 app.journeys.say(
                     isDown ? RideOfferText.failed : RideOfferText
@@ -1246,6 +1252,9 @@ final class TrackingStore {
             app.journeys.showOnboard(offer, of: next)
             goOn(offer.journey.id, for: next)
         }
+    }
+    private func sayChanged(since changes: Int) {
+        if ride.changes != changes { app.journeys.say(RideOfferText.failed, .failure) }
     }
 
     // MARK: Another way

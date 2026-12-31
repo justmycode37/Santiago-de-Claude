@@ -252,6 +252,8 @@ const R = {
   noteTimer: 0,
   forDest: null as JourneyDest | null,
   taken: null as { key: string; which: string } | null,
+  /** How often the clock or the settings of plans have changed: that ends an offer already accepted, too. */
+  changes: 0,
   offer: null as RideOffer | null,
   note: null as HTMLElement | null,
   noteParts: null as { title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null,
@@ -436,15 +438,19 @@ function accept() {
   const o = R.offer;
   if (!o || !sameOffer(o) || !KANTE) return;
   if (!watch({ kind: 'take', id: o.id })?.accepted) return;
+  const { changes } = R;
   askViasDone(
     true,
     () => sameOffer(o) && isFollowing(),
-    (been) => void take(o, been),
+    (been) => void take(o, been, changes),
   );
 }
-async function take(o: RideOffer, been: number) {
-  const ticket = sameOffer(o) ? watch({ kind: 'refresh', id: o.id })?.refresh : null;
-  if (ticket == null) return;
+/** `changes`: those by the time it was taken. Later ones end it, and the rider is told. */
+async function take(o: RideOffer, been: number, changes: number) {
+  if (!sameOffer(o)) return;
+  const sayChanged = () => R.changes !== changes && showToast('Couldn’t update the route. Try again.', 5000);
+  const ticket = watch({ kind: 'refresh', id: o.id })?.refresh;
+  if (ticket == null) return void sayChanged();
   if (been) dropVia(false, been);
   let opts: JourneyOptions | null = null,
     down = false,
@@ -459,7 +465,7 @@ async function take(o: RideOffer, been: number) {
   }
   if (!sameOffer(o)) return;
   const result = planned(ticket, opts, down);
-  if (!result?.switch && !result?.rejected) return;
+  if (!result?.switch && !result?.rejected) return void sayChanged();
   if (!opts || result.rejected) {
     const r0 = opts?.best.parts.find(isRide);
     return showToast(
@@ -498,6 +504,7 @@ function watchHost() {
     R.since += by;
     near = [];
     crowded = false;
+    R.changes++;
     watch({ kind: 'clock' });
     clockMoved(by);
   });
@@ -505,6 +512,7 @@ function watchHost() {
     const now = JSON.stringify(KanteJourney.options());
     if (now === routing) return;
     routing = now;
+    R.changes++;
     watch({ kind: 'routing' });
     resetWalk();
   });

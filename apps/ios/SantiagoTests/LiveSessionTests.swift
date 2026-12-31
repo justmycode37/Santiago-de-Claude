@@ -82,6 +82,9 @@ final class LiveSessionTests: XCTestCase {
         func open() {
             isOpen = true; answer()
         }
+        func close() {
+            isOpen = false
+        }
         /// Answers only what was asked last.
         func answerLast() {
             waiting.popLast()?.resume()
@@ -112,6 +115,7 @@ final class LiveSessionTests: XCTestCase {
                     return tasks.append(.said(id, .none))
                 }
                 Wire.plans.append(r)
+                if Wire.unanswered > 0 { return Wire.unanswered -= 1 }
                 guard !Wire.hasNoPlan else { return tasks.append(.said(id, .none)) }
                 answer = try? Fx.chosen(
                     .with { $0.journeys = Wire.knowsNoWay ? [] : [Wire.journey] }, for: r
@@ -154,6 +158,7 @@ final class LiveSessionTests: XCTestCase {
         nonisolated(unsafe) static var boxes: [LiveBox] = [] // (where they were asked for)
         nonisolated(unsafe) static var vehiclesFailed = 0 // (so many questions for them)
         nonisolated(unsafe) static var plans: [Kante_V1_PlanRequest] = [] // (what it was asked for)
+        nonisolated(unsafe) static var unanswered = 0 // (so many of the next plans)
         nonisolated(unsafe) static var hasNoPlan = false
         nonisolated(unsafe) static var knowsNoWay = false // (it answers, with no journey)
 
@@ -1987,6 +1992,96 @@ final class LiveSessionTests: XCTestCase {
         await until("the alarm is that one's") { notices.stops.count == 1 && notices.stops != planned }
         let kept = try XCTUnwrap(KeptTrip(defaults)?.plan?.timeline(to: "Zug"))
         XCTAssertEqual(try XCTUnwrap(kept.rides[0].to.live(arrival: true)), there, accuracy: 2)
+    }
+
+    /// The train in ten minutes is followed, and they are on bus `id`, which left before it on the same way.
+    private func isAround(_ id: String) async {
+        let left = now - 100, line = Fx.line(id, category: "B", mode: .bus)
+        await rides.tellOfItself(.with { r in
+            (r.tripID, r.serviceDate, r.line) = (id, "2026-12-08", line)
+            r.calls = [
+                Town.stop(1, "a", "Bern", Town.at(0, 0), at: left, live: true),
+                Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: left + 1800, live: true)
+            ]
+            r.liveInfo.state = .predicted
+        })
+        Wire.vehicles = .with { v in
+            v.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = (
+                id,
+                "2026-12-08",
+                .init(Town.at(0, 0)),
+                .init(Town.at(20_000, 0))
+            ) }]
+        }
+        var on = journey("on", in: 0)
+        (on.legs[0].ride.onboard, on.legs[0].ride.tripID, on.legs[0].ride.line) = (true, id, line)
+        Wire.journey = on
+    }
+    /// The vehicles a way on was planned from.
+    private var plannedOnFrom: [String] {
+        Wire.plans.map(\.onboard.tripID).filter { !$0.isEmpty }
+    }
+    /// They are where it is from second `a` to `b` of the test; the clock says `b` then.
+    private func rideAlong(from a: Int, to b: Int) {
+        if b > 0 { AppClock.shared.start(at: Date(timeIntervalSince1970: now + Double(b))) }
+        // CLLocation uses the phone's clock. LiveFix adds the simulated clock offset.
+        let phoneStart = now - AppClock.shared.offset
+        for s in stride(from: a, through: b, by: 4) {
+            app.location.onFix?(CLLocation(
+                coordinate: Town.at((Double(s) + 100) / 1800 * 20_000, 0),
+                altitude: 0,
+                horizontalAccuracy: 5,
+                verticalAccuracy: 5,
+                timestamp: Date(timeIntervalSince1970: phoneStart + Double(s))
+            ))
+        }
+    }
+
+    /// The engine still plans on from bus 5 when they turn out to be on bus 7: that is planned at once, and offered.
+    func testTheWayOnFromTheVehicleFoundLaterIsOfferedWhileTheFirstIsStillPlanned() async throws {
+        defer { (Wire.vehicles, Wire.unanswered) = (nil, 0); AppClock.shared.stop() }
+        try await underWay(in: 10)
+        await isAround("5")
+        Wire.unanswered = 1
+        rideAlong(from: -88, to: 0)
+        await until("bus 5 is asked for") { await rides.asked.contains("5") }
+        await turns()
+        rideAlong(from: 4, to: 24)
+        await until("on from bus 5") { plannedOnFrom == ["5"] }
+        await turns()
+        await isAround("7")
+        rideAlong(from: 28, to: 60) // (the next look is due by then)
+        await until("bus 7 is asked for") { await rides.asked.contains("7") }
+        await turns()
+        XCTAssertNil(tracking.offer)
+        rideAlong(from: 64, to: 88)
+        await until("on from bus 7") { plannedOnFrom == ["5", "7"] }
+        await until("it is offered") { tracking.offer != nil }
+        XCTAssertTrue(try XCTUnwrap(tracking.offer).title.contains("7"))
+        XCTAssertEqual(tracking.journeyID, "old", "until they accept")
+    }
+
+    /// "Update route" plans once more. A setting changed meanwhile ends that: the route stays, and they are told.
+    func testUpdateRouteSaysThatASettingChangedMeanwhile() async throws {
+        defer { Wire.vehicles = nil; AppClock.shared.stop() }
+        try await underWay(in: 10)
+        await isAround("5")
+        rideAlong(from: -88, to: 0)
+        await until("bus 5 is asked for") { await rides.asked.contains("5") }
+        await turns()
+        rideAlong(from: 4, to: 24)
+        await until("it is offered") { tracking.offer != nil }
+        let asked = await rides.asked.count { $0 == "5" }, planned = plannedOnFrom
+        await rides.close()
+        tracking.takeOffer()
+        XCTAssertNil(tracking.offer)
+        await until("where the bus is now") { await rides.asked.count { $0 == "5" } > asked }
+        app.settings.settings.walkKmh = 3
+        await until("they walk at it") { tracking.follower?.options.walkKmh == 3 }
+        await rides.open()
+        await until("they are told") { app.journeys.notice?.text == RideOfferText.failed }
+        XCTAssertEqual(plannedOnFrom, planned + ["5"], "it was planned once more")
+        XCTAssertEqual(tracking.journeyID, "old")
     }
 
     /// From a start they chose. They were on the train, it is cancelled, and there is no position: "Replan" goes on from where they were last, not from that start.
