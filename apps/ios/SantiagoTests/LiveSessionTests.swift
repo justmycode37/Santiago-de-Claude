@@ -220,6 +220,7 @@ final class LiveSessionTests: XCTestCase {
         )
     }
     override func tearDown() async throws {
+        shownIn = nil
         tracking.stop()
         await rides.open()
         app.journeys.clear()
@@ -495,6 +496,9 @@ final class LiveSessionTests: XCTestCase {
         app.map.setCamera(center: way[0], zoom: 15, duration: 0)
         app.map.add(layer)
         screen.addSubview(host.view)
+        // (the map's engine starts in a window, and knows the tunnels)
+        let window = try inWindow(screen)
+        defer { window.isHidden = true }
         screen.layoutIfNeeded()
         func tunnels() -> Int {
             host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count }
@@ -815,7 +819,7 @@ final class LiveSessionTests: XCTestCase {
     // MARK: Out of the app and back: the way on the map
 
     /// The map with the followed journey on it.
-    private func showMap(in3D: Bool) -> (host: MapHost, layer: JourneyMapLayer) {
+    private func showMap(in3D: Bool) throws -> (host: MapHost, layer: JourneyMapLayer) {
         let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking),
             screen = UIView(frame: CGRect(
                 x: 0,
@@ -828,8 +832,20 @@ final class LiveSessionTests: XCTestCase {
         app.map.setCamera(center: Town.at(-200, 0), zoom: 15, duration: 0)
         app.map.add(layer)
         screen.addSubview(host.view)
+        shownIn = try inWindow(screen)
         screen.layoutIfNeeded()
         return (host, layer)
+    }
+    /// Keeps the map's window until the next one.
+    private var shownIn: UIWindow? { didSet { oldValue?.isHidden = true } }
+    /// Only in a window the map's engine starts, which chooses the journey's lines.
+    private func inWindow(_ screen: UIView) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view.addSubview(screen)
+        window.isHidden = false
+        return window
     }
     /// What of the journey is drawn: its lines with their colours, dots and strength.
     private func drawn(_ host: MapHost) -> [String: MapShape] {
@@ -877,7 +893,7 @@ final class LiveSessionTests: XCTestCase {
             )) }
             list("old", in: minutes, walk: 400)
             app.open(.tracking("old"))
-            var map = showMap(in3D: in3D)
+            var map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
             await until("its walk is drawn, \(what)") { drawn(map.host)["0.0line"] != nil }
             let before = drawn(map.host), steps = tracking.trip?.steps.count
@@ -887,7 +903,7 @@ final class LiveSessionTests: XCTestCase {
             openAgain(here: here)
             XCTAssertNil(tracking.leftOff, what)
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
-            map = showMap(in3D: in3D)
+            map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
             await until("its line is drawn, \(what)") { !drawn(map.host).isEmpty }
             let after = drawn(map.host)
@@ -914,7 +930,7 @@ final class LiveSessionTests: XCTestCase {
             EngineClock.ahead = 0
             list("old", in: 100, walk: 400)
             app.open(.tracking("old"))
-            let map = showMap(in3D: in3D)
+            let map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
             // (the ride's line waits for its tracks)
             await until("its walk and its ride are drawn") {

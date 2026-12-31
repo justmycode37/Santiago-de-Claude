@@ -31,17 +31,13 @@ const ON_FOOT_M: f64 = 70.0;
 const HALTS_OFF_RAIL: f64 = 25.0;
 const HALTS_OFF: f64 = 10.0;
 const WALKS_OFF: f64 = 6.0;
-/// Further from its stop than all that explains it is held before it, at the lights say, unless it stands there for longer than so (s): a train waits longer at a signal than a tram at the lights.
-const HELD_RAIL_S: f64 = 150.0;
+/// A long wait alone is weak evidence of arrival.
 const HELD_S: f64 = 60.0;
 /// A train is surely at its stop within so many metres of where it halts, and once the place in it is known as well as this (m). Any other may be held at a signal before it, and is given so much longer (s).
 const SURELY_M: f64 = 35.0;
 const SURELY_SEAT: f64 = 30.0;
-const UNSURE_WAITS_S: f64 = 90.0;
-/// Unsure, but so long at a stand (s) and no more than so long before it was expected there: rather there than not. `FAR`: also where it stands further off than halts and seats explain.
 const LIKELY_STANDS_S: f64 = 8.0;
 const LIKELY_EARLY_S: f64 = 5.0;
-const LIKELY_FAR_S: f64 = 30.0;
 /// From a signal it takes at least so long to the stop (s).
 const MOVES_UP_S: f64 = 20.0;
 /// So much doubt (`weigh`), and they are out of it.
@@ -52,7 +48,8 @@ const STILL_S: f64 = 30.0;
 const MOVES_S: f64 = 4.0;
 
 /// What says that they are not in it any more.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Out {
     Beside,
@@ -129,7 +126,8 @@ struct Moved {
 }
 
 /// A stop by its number, and since when.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, serde::Deserialize)]
 pub struct At {
     pub seq: i64,
     pub since: f64,
@@ -150,6 +148,7 @@ pub struct Ride {
     /// `tripID|serviceDate`
     pub id: String,
     pub way: Way,
+    pub stands: Vec<super::wire::Stand>,
     /// Metres of the vehicle.
     pub length: f64,
     /// The phone along the way, by its fixes.
@@ -167,6 +166,7 @@ pub struct Ride {
     overdue: Option<f64>,
     /// Since when it is surely at that stop, and not held before it.
     arrived_at: Option<f64>,
+    guessed_at: Option<f64>,
     /// …and nothing but the stop explains where it stands: a train held at a signal may have its last coaches as far before a platform as some halt there.
     is_sure: bool,
     /// It has gone on since it stood there, by the speed the phone gives.
@@ -251,6 +251,7 @@ impl Ride {
         Self {
             id: id.into(),
             way,
+            stands: vec![],
             length,
             filter,
             run,
@@ -262,6 +263,7 @@ impl Ride {
             is_at_halt: false,
             overdue: None,
             arrived_at: None,
+            guessed_at: None,
             is_sure: false,
             has_gone_on: false,
             needs_proof: false,
@@ -438,7 +440,7 @@ impl Ride {
         }
         (self.strange, self.coast) = (None, None);
         self.stand(fix, pace);
-        if self.is_held() {
+        if self.stop().is_some() && self.is_held(t) {
             // (maybe: how late it is there nobody knows before it has come)
             if let Some(left) = self.left.as_mut().filter(|_| fix.speed.unwrap_or(0.0) < 0.7) {
                 left.held += (t - self.late_at).clamp(0.0, 30.0);
@@ -571,7 +573,7 @@ impl Ride {
                 _ => -6.0,
             };
         } else if v > 0.5 && v < 2.3 {
-            says += if self.needs_proof && beside == 0.0 { 1.0 } else { 3.0 };
+            says += if self.needs_proof && !self.is_from_stop() && beside == 0.0 { 2.0 } else { 3.0 };
         }
         // (one alone may be a cell tower's, and so is one without a speed from a phone that gives speeds)
         let (was_odd, is_tower) = (self.is_odd, self.has_speeds && fix.speed.is_none());
@@ -609,6 +611,11 @@ impl Ride {
         }
     }
 
+    /// It has stood at a stop and has not gone on since: who moves now may as well have got off there.
+    fn is_from_stop(&self) -> bool {
+        self.halt.is_some() && !self.has_gone_on
+    }
+
     /// No vehicle goes at the pace of somebody on foot for more than a minute.
     fn goes_on_foot(&mut self, fix: &Fix, pace: Option<f64>, beside: f64) {
         let t = fix.t();
@@ -619,7 +626,8 @@ impl Ride {
         let (since, from) = *self.foot.get_or_insert((t, fix.at));
         let gone = dist_m(from, fix.at);
         // (but in a jam, past works or into a harbour: there it is no proof before their stop)
-        let is_proven = !self.needs_proof || beside > wide(self.way.mode) / 2.0 + fix.accuracy / 2.0;
+        let is_proven =
+            !self.needs_proof || self.is_from_stop() || beside > wide(self.way.mode) / 2.0 + fix.accuracy / 2.0;
         if is_proven && t - since > ON_FOOT_S && gone > ON_FOOT_M + fix.accuracy {
             self.out = Some(Out::OnFoot);
         }
@@ -658,8 +666,18 @@ impl Ride {
     fn turn(&mut self) {
         self.run += 1;
         (self.seat, self.seat_drawn) = (-self.seat, -self.seat_drawn);
+        self.guessed_at = None;
         (self.halt, self.stood_since, self.arrived_at, self.foot, self.walked) = (None, None, None, None, None);
         (self.is_at_halt, self.is_sure, self.has_gone_on) = (false, false, false);
+    }
+
+    /// Where the middle of it is when it halts at a stop: there, or where the app draws it (`stands`), a little off that.
+    fn stand_at(&self, stop: f64) -> f64 {
+        self.stands
+            .iter()
+            .filter(|s| (s.stop - stop).abs() < 5.)
+            .min_by(|a, b| (a.stop - stop).abs().total_cmp(&(b.stop - stop).abs()))
+            .map_or(stop, |s| stop + (s.at - s.stop))
     }
 
     /// Standing at a stop tells where in the vehicle the phone is: that stands at its place there. And who walks along the platform has got off.
@@ -674,7 +692,7 @@ impl Ride {
         if gone.is_some_and(|d| d > length + 150.0) {
             self.is_at_halt = false;
         }
-        let off = |at: f64| (at + seat - f).abs();
+        let off = |at: f64| (self.stand_at(at) + seat - f).abs();
         let stop = self.way.halts().map(|h| h.at).min_by(|a, b| off(*a).total_cmp(&off(*b)));
         let there = stop.filter(|s| off(*s) < length / 2.0 + 60.0);
         // (through the standing train one walks as well: they are out of it once they are beyond its ends, or still go about there when it should be gone)
@@ -689,7 +707,9 @@ impl Ride {
                 let goes = self.way.when(at).map_or(f64::INFINITY, |w| w.1) + self.late.unwrap_or(0.0).max(0.0);
                 // (nobody knows for sure how long a train is)
                 let half = if self.way.mode == Mode::Rail { length.max(100.0) } else { length / 2.0 };
-                if (f - at).abs() > half + 25.0 + fix.accuracy / 2.0 || t - since > 40.0 && t > goes + 45.0 {
+                if (f - self.stand_at(at)).abs() > half + 25.0 + fix.accuracy / 2.0
+                    || t - since > 40.0 && t > goes + 45.0
+                {
                     self.out = Some(Out::Platform);
                 }
             }
@@ -699,7 +719,7 @@ impl Ride {
             if u > 3.0 {
                 self.has_gone_on |= fix.speed.is_some() && self.halt.is_some();
                 // (one that was held before the stop is under way again at once)
-                if gone.is_some_and(|d| self.has_gone_on && !self.is_sure || d > 40.0) {
+                if gone.is_some_and(|d| self.has_gone_on && self.is_held(t) || d > 40.0) {
                     self.is_at_halt = false;
                 }
                 self.halt = self.halt.filter(|h| (h.stop - f).abs() <= length + 200.0);
@@ -708,11 +728,12 @@ impl Ride {
         }
         let since = *self.stood_since.get_or_insert(t);
         let Some(s) = there.filter(|_| t - since >= 4.0) else { return };
+        let expected = self.expected();
         match &mut self.halt {
             Some(h) if h.stop == s && h.since == since => {
                 // (so long nothing holds it before a stop, most of the time: that lies elsewhere than the map has it)
-                if t - since > if self.way.mode == Mode::Rail { HELD_RAIL_S } else { HELD_S } {
-                    self.arrived_at = self.arrived_at.or(Some(t));
+                if t - since > HELD_S {
+                    self.guessed_at.get_or_insert(t);
                 }
                 return;
             }
@@ -720,7 +741,8 @@ impl Ride {
             Some(h) if h.stop == s => {
                 (self.seat, self.seat_variance, h.since) = (h.seat, h.variance, since);
                 // (and it has come there only now, if it was held before it)
-                if !self.is_sure && self.has_gone_on {
+                if !self.is_sure && self.has_gone_on && expected.is_none_or(|e| h.from < e - LIKELY_EARLY_S) {
+                    self.guessed_at = None;
                     (h.from, self.arrived_at, self.overdue) = (since, None, None);
                 }
                 if !self.is_sure && self.is_near(s) {
@@ -729,11 +751,12 @@ impl Ride {
             }
             _ => {
                 self.halt = Some(Halt { stop: s, from: since, since, seat, variance: self.seat_variance });
+                self.guessed_at = None;
                 self.arrived_at = self.is_near(s).then_some(since);
             }
         }
         (self.is_at_halt, self.has_gone_on) = (true, false);
-        let seen = f - s;
+        let seen = f - self.stand_at(s);
         if seen.abs() >= length / 2.0 + 40.0 {
             return;
         }
@@ -745,7 +768,7 @@ impl Ride {
 
     /// Whether the place in it, where it halts and the fixes explain where it stands; further off it is held before the stop.
     fn is_near(&mut self, stop: f64) -> bool {
-        let gap = (stop + self.seat - self.filter.s).abs();
+        let gap = (self.stand_at(stop) + self.seat - self.filter.s).abs();
         let seats = (self.length / 2.0).min(2.0 * self.seat_sigma());
         let halts = 2.0 * (halts_off(self.way.mode).powi(2) + self.filter.sigma().powi(2)).sqrt();
         if self.way.mode != Mode::Rail {
@@ -760,7 +783,7 @@ impl Ride {
     // Where it is
 
     /// Moves what is shown on to `now`.
-    pub fn show(&mut self, now: f64) -> Now {
+    pub fn show(&mut self, now: f64, trial: bool) -> Now {
         let (is_first, since) = (self.at.is_none(), self.at.map_or(0.0, |at| now - at));
         let dt = since.clamp(0.0, 1.0);
         // (nobody has seen it for a while: it is where it is)
@@ -778,7 +801,7 @@ impl Ride {
         let (from, to) = self.way.bounds(self.run);
         s = s.max(from).min(if self.coast.is_none() { to } else { self.way.end() });
         if let Some(e) = self.entry {
-            return self.enter(e, s, v, now);
+            return self.enter(e, s, v, now, trial);
         }
         // (the place in the train is put right while it goes, a little of the way at a time: nobody sees that)
         let (much, step) = (self.seat - self.seat_drawn, 0.04 * self.speed * dt);
@@ -824,7 +847,7 @@ impl Ride {
     }
 
     /// The first second of it: the vehicle goes to where they are, and never the dot to where the vehicle was drawn.
-    fn enter(&mut self, mut e: Entry, s: f64, v: f64, now: f64) -> Now {
+    fn enter(&mut self, mut e: Entry, s: f64, v: f64, now: f64, trial: bool) -> Now {
         // (what `show` has added for a seat that is not drawn yet)
         let s = s - (self.seat - self.seat_drawn);
         self.seat_drawn = self.seat;
@@ -841,7 +864,7 @@ impl Ride {
         let dot = s + self.seat + e.dot * left;
         // (it waits there for the vehicle to come up, as a rough fix may have had it too far on: but not for long, or it would hang ahead of one that halts)
         let gap = last - dot;
-        if e.returns.is_none() && now - since - ENTRY_S - ENTRY_WAITS_S > 0.0 && gap > HANGS {
+        if !trial && e.returns.is_none() && now - since - ENTRY_S - ENTRY_WAITS_S > 0.0 && gap > HANGS {
             e.returns = Some(now);
         }
         let last = if let Some(r) = e.returns {
@@ -880,7 +903,7 @@ impl Ride {
         let stop = self.way.halts().map(|h| h.at).min_by(near).filter(|_| v < 1.0 || a < -0.15);
         if let Some(e) = stop.filter(|e| (e - halts).abs() < 70.0 && *e > s - 70.0) {
             // (one at a signal has not come there yet)
-            if !self.is_held() && (v < 1.0 || e <= s + 1.0) {
+            if e <= s + 1.0 || v < 1.0 && !(self.stop().is_some() && self.is_unsure()) {
                 (c.s, c.v, c.arrived) = (e, 0.0, Some(self.stop().map_or(t, |x| x.since)));
             }
             c.extra = 0.0;
@@ -981,7 +1004,7 @@ impl Ride {
     }
     /// The same, but only once it is surely there: one at the lights before it is not, and nobody gets off there.
     pub fn is_at(&self) -> Option<At> {
-        Some(At { since: self.arrived_at?, ..self.waits()? })
+        Some(At { since: self.arrived_at.or(self.guessed_at)?, ..self.waits()? })
     }
     /// The same, where nothing else explains that it stands there: a train that is held at a signal before a platform is not.
     pub fn is_surely_at(&self) -> Option<At> {
@@ -994,23 +1017,31 @@ impl Ride {
     pub fn is_unsure(&self) -> bool {
         self.waits().is_some() && self.is_surely_at().is_none()
     }
-    /// …and it still stands there.
-    fn is_held(&self) -> bool {
-        self.stop().is_some() && self.is_unsure()
+    /// Only that it has stood there for so long says that it has come to its stop.
+    pub fn is_guess(&self) -> bool {
+        self.arrived_at.is_none() && self.guessed_at.is_some()
+    }
+    /// When it should be at the stop where it stands: as late as it is, and never early.
+    pub fn expected(&self) -> Option<f64> {
+        let seq = self.waits()?.seq;
+        let (_, arr) = self.way.pieces.iter().find(|p| p.seq == seq)?.times?;
+        Some(arr + self.late_next.or(self.late).unwrap_or_default().max(0.0))
+    }
+    /// An early train may be waiting for the signal before its platform.
+    pub fn is_held(&self, now: f64) -> bool {
+        self.is_unsure()
+            && self.way.mode == Mode::Rail
+            && (self.is_at().is_none() || self.expected().is_none_or(|e| now < e - LIKELY_EARLY_S))
     }
     /// The stop it stands at, surely, or as far as can be told by now: it has stood for some seconds, and was expected there by this time. (A notice a little early is better than none.)
     pub fn stands_likely(&self, now: f64) -> Option<i64> {
         if let Some(at) = self.is_surely_at() {
             return Some(at.seq);
         }
-        let w = self.waits().filter(|w| self.stop().is_some_and(|s| s.seq == w.seq))?;
-        let (_, arr) = self.way.pieces.iter().find(|p| p.seq == w.seq)?.times?;
-        let expected = arr + self.late_next.or(self.late).unwrap_or(0.0);
-        let is_likely = match self.is_at() {
-            Some(at) => now - at.since >= LIKELY_STANDS_S && now >= expected - LIKELY_EARLY_S,
-            None => self.way.mode == Mode::Rail && now - w.since >= LIKELY_FAR_S && now >= expected + LIKELY_FAR_S,
-        };
-        is_likely.then_some(w.seq)
+        let at = self.is_at()?;
+        self.expected()?;
+        (!self.is_guess() && self.stop()?.seq == at.seq && now - at.since >= LIKELY_STANDS_S && !self.is_held(now))
+            .then_some(at.seq)
     }
     /// How sure the place in it is (m).
     pub fn seat_sigma(&self) -> f64 {
@@ -1033,8 +1064,7 @@ impl Ride {
     }
 
     /// Whether it should have gone long ago from the stop where they still are, for so long (s). It leaves none before its time, nor before it has stood there for a while.
-    /// `unsure`: so long where it may be held before it: that it is held for long says nothing of them.
-    pub fn is_over(&mut self, t: f64, by: f64, unsure: f64) -> bool {
+    pub fn is_over(&mut self, t: f64, by: f64, is_exit: bool) -> bool {
         let at = self.waits().and_then(|w| Some((w, self.way.pieces.iter().position(|p| p.seq == w.seq)?)));
         let Some((w, k)) = at else {
             self.overdue = None;
@@ -1042,9 +1072,7 @@ impl Ride {
         };
         let next = self.way.pieces.get(k + 1).and_then(|p| p.times);
         let (goes, wait) = next.map_or((w.since, 60.0), |(dep, _)| ((w.since + 30.0).max(dep), by));
-        let is_held = self.is_unsure() && self.way.mode == Mode::Rail;
-        let wait = if is_held { unsure.max(by + UNSURE_WAITS_S) } else { wait };
-        if t <= goes + if is_held { UNSURE_WAITS_S } else { 0.0 } {
+        if t <= goes || is_exit && (self.is_held(t) || self.is_guess()) {
             self.overdue = None;
             return false;
         }
@@ -1060,17 +1088,19 @@ impl Ride {
         let mut on = if self.is_seen(now) { soon } else { soon * (-(now - self.late_at) / BACK_S).exp() };
         let least = Motion::of(self.way.mode).dwell;
         let pieces = &self.way.pieces;
+        let stop =
+            stop.filter(|s| self.coast.is_none_or(|c| pieces.iter().any(|p| p.seq == s.seq && c.s <= p.end() + 0.5)));
         let at = stop.and_then(|s| pieces.iter().position(|p| p.seq == s.seq)).unwrap_or(self.way.index(m));
         // (it may be held at a signal: it has not come to that stop, and nothing is said of when it did)
         let came = self.coast.and_then(|c| c.arrived);
-        let is_held = self.is_held() && came.is_none();
+        let is_held = stop.is_some() && self.is_held(now) && came.is_none();
         let soonest = now + if is_held { MOVES_UP_S } else { 0.0 };
         let mut out: Vec<Time> = vec![];
         for (k, p) in pieces.iter().enumerate().skip(at) {
             let next = pieces.get(k + 1).and_then(|n| n.times).map(|t| t.0);
             if out.is_empty() && !is_held && (m >= p.end() - 3.0 || stop.is_some_and(|s| s.seq == p.seq)) {
                 // (it stands there)
-                let since = if self.is_unsure() { came } else { stop.map(|s| s.since) };
+                let since = came.or_else(|| stop.map(|s| s.since));
                 let there = since.unwrap_or(p.arr());
                 let dep = next.map(|n| n.max(now));
                 out.push(Time { seq: p.seq, arr: dep.map_or(there, |dep| there.min(dep)), dep });

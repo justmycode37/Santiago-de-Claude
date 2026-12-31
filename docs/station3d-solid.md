@@ -1,5 +1,7 @@
 # The inside of a station in 3D (continuous view)
 
+The [shared viewer](shared-logic.md#the-3d-station-viewer) in Rust makes the scene, the trains, the way, the walk and the camera's framing for all three apps. `apps/web/src/station3d-solid.ts`, `StationSceneController.swift` and `StationRenderer.kt` draw it and handle gestures. The values below are Rust's unless a file is named.
+
 In the app this is the **3D stations** add-on (Settings › Add-ons; `apps/web/src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
@@ -118,11 +120,11 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
     escalators and lifts keep their own line), then moved **into the open**: OpenStreetMap often draws a passage's path
     along one side of it, or a hall's along its wall, so at each point the place square to the way (up to 4 m either
     side, on a floor, not across a wall) with the most room up to 2.8 m round it is taken: the middle of a narrow
-    passage, 2.8 m off the walls of a wide one (`centre`, smoothed over ±6 m; it tapers off over 4 m to the ends of a
+    passage, 2.8 m off the walls of a wide one (smoothed over ±6 m; it tapers off over 4 m to the ends of a
     walk and to where the way goes through a doorway, so it meets the stairs, lifts and doors where they are). Then it
     is kept 0.65 m off walls, pillars, railings, lift shafts and shops (a point inside a shop is moved out through its
-    nearest side), and wherever the result would cross any of them the way keeps its own line. `buildSmooth()` works it
-    out once each time the building is drawn; a train drawn later uses the same copy.
+    nearest side), and wherever the result would cross any of them the way keeps its own line. The answer to `world`
+    carries it, and the drawn way and the playback take it from there.
 
   First person's shader programs are compiled ahead, while the view is idle (`prewarm`), and the trains' skins are
   uploaded when they are made: entering first person and a train coming into view do not stop the view.

@@ -87,7 +87,11 @@ private fun TripModel.stepInputs(now: Long, reroutes: Map<Int, Reroute>) =
                             .put("skipped", call.skipped),
                     )
                     val leg = step.leg
+                    // (a leg is a ride of its own here: its calls by their numbers in the trip)
+                    val seqs = JSONArray()
+                    step.stops.forEachIndexed { k, call -> seqs.put(JSONArray().put(call.seq).put(k)) }
                     row.put("calls", calls)
+                        .put("sequences", JSONArray().put(seqs))
                         .put("vehicleKm", vehicleKm(step, now))
                         .put("measured", rideGoneMeasured(step))
                         .put("forecast", hasForecast(step.stops.first()) && step.live != null)
@@ -105,6 +109,7 @@ private fun TripModel.stepInputs(now: Long, reroutes: Map<Int, Reroute>) =
                 is FootStep ->
                     row.put("walkMs", step.walkMs)
                         .put("routed", step.routed)
+                        .put("change", step.walk.kind == kante.v1.WalkKind.WALK_KIND_TRANSFER)
                         .put("finalWalk", step.final)
                         .put("next", step.nextRide)
                         .put("to", step.line.lastOrNull()?.wire())
@@ -116,7 +121,7 @@ private fun TripModel.stepInputs(now: Long, reroutes: Map<Int, Reroute>) =
                         .put("unavailable", step.walk.directionsUnavailable)
                         .put("rate", reroutes[step.index]?.sPerM)
                         .put("eta", step.etaMs)
-                        .put("tight", step.index > 0 && step.nextRide != null && tooTight(this, step))
+                        .put("tight", step.index > 0 && step.nextRide != null && step.missed)
             }
             rows.put(row)
         }
@@ -145,8 +150,11 @@ private fun JSONObject.track(): Track {
     )
 }
 
-/** Only immutable geometry has a token. Every session keeps its own evidence in memory. */
-internal class Tracker {
+/**
+ * Only immutable geometry has a token. Every session keeps its own evidence in memory. [startsElsewhere]: the start was
+ * picked, so the trip leaves them alone until they are on its way.
+ */
+internal class Tracker(private val startsElsewhere: Boolean = true) {
     var track: Track? = null
         private set
 
@@ -156,6 +164,10 @@ internal class Tracker {
 
     var view: JSONObject? = null
         private set
+
+    /** A position tells where on the trip they are, so another vehicle than planned may be looked for. */
+    val watches: Boolean
+        get() = view?.getBoolean("watch") == true
 
     var effects: JSONObject? = null
         private set
@@ -193,12 +205,15 @@ internal class Tracker {
         rerouter: WalkRerouter? = null,
         reroutes: Map<Int, Reroute> = emptyMap(),
         marginS: Int = 0,
+        pace: Double? = null,
         changedFrom: Int? = null,
         restored: Boolean = arrivedForGood,
         exit: Int = passed,
         watched: Boolean = false,
     ): Track? {
-        val carrier = own.id?.let { key -> m.rides.firstOrNull { it.leg.key == key }?.index }
+        fun ride(key: String?) = key?.let { m.rides.firstOrNull { it.leg.key == key }?.index }
+        val carrier = ride(own.id)
+        val early = own.gotOffEarly
         val off = own.gotOff
         val left = off?.let { a ->
             m.rides
@@ -209,13 +224,16 @@ internal class Tracker {
         }
         val vehicle =
             JSONObject()
-                .put("carriedOn", carrier)
-                .put("underWay", carrier?.takeIf { own.isGoing })
+                .put("carriedOn", carrier.takeIf { own.isAboard })
+                .put("underWay", carrier.takeIf { own.isUnderWay })
                 .put("standing", m.rides.firstOrNull { it.leg.key == own.id && it.leg.to.seq == own.standsAt }?.index)
                 .put("detected", own.id != null)
                 .put("watched", watched && own.id == null)
                 .put("gotOff", left ?: exit.takeIf { it >= 0 })
                 .put("offAt", off?.t?.times(1000))
+                .put("offPlace", off?.at?.wire())
+                .put("early", ride(early?.first))
+                .put("earlyAt", early?.second?.times(1000))
         val q =
             JSONObject()
                 .put("state", state)
@@ -225,10 +243,11 @@ internal class Tracker {
                 .put("version", m.version)
                 .put("changedFrom", changedFrom)
                 .put("destination", m.destination?.wire())
-                .put("startsElsewhere", true)
+                .put("startsElsewhere", startsElsewhere)
+                .put("pace", pace)
                 .put("recent", JSONArray(recent.map { it.sensorFix() }))
                 .put("vehicle", vehicle)
-                .put("reroute", rerouter?.input())
+                .put("reroute", rerouter?.input(marginS))
         if (restored && !arrivedForGood || restored && state == null)
             q.put("restore", JSONObject().put("arrived", true))
         if (fix != null && raw != null && fix.validSensorReading() && raw.validSensorReading()) {
@@ -256,7 +275,7 @@ internal class Tracker {
         track = out.optJSONObject("track")?.track()
         arrivedForGood = out.getBoolean("permanent")
         passed = out.intOrNull("passed") ?: -1
-        rerouter?.accept(effects?.optJSONObject("walk"), m, track, fix, raw, now, marginS)
+        rerouter?.accept(effects?.optJSONObject("walk"), m, track, fix, raw, now)
         return track
     }
 }

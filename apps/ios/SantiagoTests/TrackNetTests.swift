@@ -258,7 +258,7 @@ nonisolated struct TrackNetTests {
             arrives = v.arr,
             turns = metres.map { arrives - $0 / 20 } ?? arrives + 25
         var was: [CLLocationCoordinate2D] = [], eye: CLLocationCoordinate2D?, changes = 0,
-            stood = v.to
+            isGone = false, stood = v.to
         for t in stride(from: max(1, arrives - min(len, 1700) / 20), through: arrives + 100, by: step) {
             let x = drive.show(t < turns ? v : other, at: t, dt: step),
                 body = try #require(drive.placed()?.cars?.first),
@@ -267,7 +267,8 @@ nonisolated struct TrackNetTests {
                     body.0,
                     body.1
                 ]
-            if x.strength < 0.01 { changes += 1 } else if !was.isEmpty {
+            // (halfway through a change it may be gone for two frames)
+            if x.strength < 0.01 { if !isGone { changes += 1 } } else if !was.isEmpty {
                 for (n, (a, b)) in zip(was, now).enumerated()
                     where LiveGeo
                     .distM(a, b) > max(x.speed, 25) * step +
@@ -284,7 +285,7 @@ nonisolated struct TrackNetTests {
             }
             // (the camera that goes with it glides over)
             if let eye { #expect(LiveGeo.distM(eye, x.eye) < 45) }
-            (was, eye) = (now, x.eye)
+            (was, eye, isGone) = (now, x.eye, x.strength < 0.01)
             if x.stands || x.f >= 1 { stood = x.coordinate }
         }
         return (changes, stood)

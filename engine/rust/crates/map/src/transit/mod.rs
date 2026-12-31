@@ -7,12 +7,18 @@ use glam::DVec2;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
+mod caption;
 mod paint;
+mod rails;
 mod route;
 mod stops;
+mod trip;
 mod tunnel;
+use caption::Tier;
 use paint::{art, Art, Icon, Mark, Rect, Scene};
-use route::{Leg, Progress, Route};
+use rails::{Known, Rails};
+use route::{Ground, Leg, Noun, Progress, Route};
+use trip::{Told, Words};
 
 type Point = [f64; 2];
 fn valid([x, y]: Point) -> bool {
@@ -37,6 +43,12 @@ struct Pin {
     selected: bool,
     movable: bool,
     count: usize,
+    /// Words for what it is, in the languages its name may be in; the last one stands in for a name it lacks.
+    kinds: Vec<String>,
+    #[serde(skip)]
+    caption: String,
+    #[serde(skip)]
+    tier: Tier,
     #[serde(skip)]
     art: Art,
     #[serde(skip)]
@@ -47,6 +59,7 @@ fn ready(mut pins: Vec<Pin>) -> Vec<Pin> {
     pins.retain(|p| valid(p.at));
     for p in &mut pins {
         p.art = art(&p.glyph);
+        (p.caption, p.tier) = caption::of(&p.name, &p.kinds);
         p.place = world(p.at);
     }
     pins
@@ -59,6 +72,18 @@ struct Stops {
     open: String,
     platform: String,
     hidden: Vec<String>,
+    /// A station's own mark opens nothing now: a tap goes through to what lies there.
+    still: bool,
+}
+
+/// Where controls of the host lie over the map: no name is written there.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Avoid {
+    /// From the left, the top, the right and the bottom, however the camera is set.
+    edges: [f64; 4],
+    /// Left, top, right, bottom.
+    boxes: Vec<Rect>,
 }
 
 #[derive(Deserialize)]
@@ -70,15 +95,16 @@ enum Update {
     Places(Vec<Pin>),
     Events(Vec<Pin>),
     Endpoints(Vec<Pin>),
-    Route(Vec<Leg>),
+    Route(Told),
+    Words(Words),
     Progress(Progress),
     Location(Option<Point>),
     Drag(Option<Pin>),
     Press(Option<String>),
+    /// The app itself was asked for less motion, not the device.
     Reduced(bool),
-    /// A journey is looked at as a whole.
-    Quiet(bool),
     Cover(Cover),
+    Avoid(Avoid),
     /// The host draws the lines on a ground of its own.
     Laid(bool),
 }
@@ -100,13 +126,20 @@ pub struct Transit {
     events: Vec<Pin>,
     endpoints: Vec<Pin>,
     route: Route,
+    known: Known,
+    words: Words,
     progress: Progress,
     location: Option<Point>,
     drag: Option<Pin>,
     press: Option<String>,
+    /// Where a finger lies, and on which pin of a search.
+    finger: Option<DVec2>,
+    held: Option<String>,
     reduced: bool,
-    quiet: bool,
+    /// The route is one vehicle's.
+    is_trip: bool,
     cover: Cover,
+    avoid: Avoid,
     laid: bool,
     hits: Vec<Hit>,
     sides: FxHashMap<String, usize>,
@@ -134,10 +167,18 @@ impl Hit {
     fn new(kind: &'static str, id: &str, at: Point, name: &str) -> Self {
         Self { kind, id: id.into(), at, name: name.into(), spoken: name.into(), ..Self::default() }
     }
+    /// The mark of a whole station, not of a platform.
+    fn is_station(&self) -> bool {
+        self.kind == "stop" && self.edge.is_none()
+    }
     fn distance(&self, p: DVec2) -> f64 {
         self.label.map_or(f64::INFINITY, |r| r.distance(p)).min(self.rect.distance(p))
     }
 }
+
+/// On the light map and on the dark one: a ride of no colour, and what is on foot.
+const ACCENT: [u32; 2] = [0x176b87, 0x65b5ce];
+const INK: [u32; 2] = [0x444444, 0xe5e5e5];
 
 struct View<'a> {
     camera: &'a Camera,
@@ -172,18 +213,10 @@ impl View<'_> {
         self.see(world(at))
     }
     fn accent(&self) -> u32 {
-        if self.dark {
-            0x65b5ce
-        } else {
-            0x176b87
-        }
+        ACCENT[usize::from(self.dark)]
     }
     fn ink(&self) -> u32 {
-        if self.dark {
-            0xe5e5e5
-        } else {
-            0x444444
-        }
+        INK[usize::from(self.dark)]
     }
     fn paper(&self) -> u32 {
         if self.dark {
@@ -207,17 +240,28 @@ impl Transit {
             Update::Places(p) => self.places = ready(p),
             Update::Events(p) => self.events = ready(p),
             Update::Endpoints(p) => self.endpoints = ready(p),
-            Update::Route(legs) => self.route = Route::build(legs),
+            Update::Route(told) => {
+                self.is_trip = told.is_trip();
+                let mut legs = told.legs();
+                self.known.of(Rails::all(), &mut legs);
+                self.route = Route::build(legs);
+            }
+            Update::Words(w) => self.words = w,
             Update::Progress(p) => self.progress = p,
             Update::Location(p) => self.location = p.filter(|p| valid(*p)),
             Update::Drag(p) => self.drag = p.and_then(|p| ready(vec![p]).pop()),
             Update::Press(p) => self.press = p,
             Update::Reduced(b) => self.reduced = b,
-            Update::Quiet(b) => self.quiet = b,
             Update::Cover(c) => self.cover = c,
+            Update::Avoid(a) => self.avoid = a,
             Update::Laid(b) => self.laid = b,
         }
         true
+    }
+
+    /// A journey is looked at as a whole: its lines have no tunnels, and the map leaves out its names.
+    fn is_quiet(&self) -> bool {
+        self.last.is_some() && !self.is_trip && self.route.is_seen_whole(&self.progress, self.zoom)
     }
 
     fn render(&mut self, camera: &Camera, now: f64, dark: bool, pen: &mut crate::layers::Frame<'_>) -> bool {
@@ -236,7 +280,15 @@ impl Transit {
         let low = sight.into_iter().fold(DVec2::INFINITY, DVec2::min) - pad;
         let high = sight.into_iter().fold(DVec2::NEG_INFINITY, DVec2::max) + pad;
         let v = View { camera, eye: pen.eye, zoom: self.zoom, dark, low, high };
-        pen.scene.quiet = self.quiet;
+        let quiet = self.is_quiet();
+        pen.scene.quiet = quiet;
+        let calm = self.reduced || pen.calm;
+        // (what the last frame showed is what the finger went for)
+        if pen.finger != self.finger {
+            self.finger = pen.finger;
+            let on = self.finger.and_then(|p| self.nearest(p)).filter(|(h, ..)| h.kind == "search");
+            self.held = on.map(|(h, ..)| h.id.clone());
+        }
         for &at in &self.cover.at {
             // (a square that is seen from the side is taken as if from above: rather a name too few)
             let half = self.cover.side / 2. * camera.world() / (40_075_016.7 * at[1].to_radians().cos());
@@ -248,21 +300,24 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, !self.laid);
+        let ground = if quiet { Ground::Whole } else { Ground::Tunnels };
+        let ground = (!self.laid).then_some(ground);
+        self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
         let own = |at: Point| self.location.is_some_and(|q| metres(q, at) <= 60.);
         if let Some(at) = self.route.start().filter(|&at| !own(at) && self.endpoints.iter().all(|p| p.id != "start")) {
             scene.marks.extend(v.point(at).map(|p| Mark::new(p, Icon::Pin(true), 0)));
         }
-        stops::show(&v, &self.stops, &self.filter, !self.route.is_empty(), &mut scene);
+        stops::show(&v, &self.stops, &self.filter, &self.words, !self.route.is_empty(), &mut scene);
         let mut animating = false;
         let mut chosen = None;
         for (kind, pins) in
             [("endpoint", &self.endpoints), ("search", &self.search), ("event", &self.events), ("place", &self.places)]
         {
             for (n, pin) in pins.iter().enumerate() {
-                let active = pin.selected || self.press.as_ref() == Some(&pin.id);
+                let is_held = kind == "search" && self.held.as_ref() == Some(&pin.id);
+                let active = pin.selected || is_held || self.press.as_ref() == Some(&pin.id);
                 let drag = self.drag.as_ref().filter(|d| kind == "endpoint" && d.id == pin.id);
                 let at = drag.map_or(pin.at, |p| p.at);
                 let place = drag.map_or(pin.place, |p| p.place);
@@ -296,7 +351,7 @@ impl Transit {
                             let start = self.selected.as_ref().filter(|(id, _)| id == &pin.id).map_or(now, |s| s.1);
                             chosen = Some((pin.id.clone(), start));
                             let t = (now - start).max(0.);
-                            scale = if self.reduced || t >= 0.4 {
+                            scale = if calm || t >= 0.4 {
                                 1.22
                             } else {
                                 animating = true;
@@ -336,13 +391,14 @@ impl Transit {
                 mark.hit = Some(hit);
                 mark.selected = active;
                 if named {
-                    mark.label(&pin.name, if active || kind == "endpoint" { 14. } else { 12. });
+                    mark.label(&pin.caption, if active || kind == "endpoint" { 14. } else { 12. });
+                    (mark.tier, mark.glyph) = (pin.tier, &pin.glyph);
                 }
                 scene.marks.push(mark);
             }
         }
         self.selected = chosen;
-        self.hits = scene.draw(pen, &mut self.sides);
+        self.hits = scene.draw(pen, &mut self.sides, &self.avoid);
         animating
     }
 
@@ -351,11 +407,24 @@ impl Transit {
         if p == DVec2::splat(-1.) {
             return serde_json::to_string(&self.hits).ok();
         }
+        let (h, d, ambiguous) = self.nearest(p)?;
+        let mut hit = serde_json::to_value(h).ok()?;
+        hit["distance"] = d.into();
+        // (what drives by there may come before it)
+        hit["station"] = h.is_station().into();
+        if ambiguous {
+            hit["kind"] = "zoom".into();
+        }
+        Some(hit.to_string())
+    }
+
+    /// What a finger means, how far it is from that, and whether it could as well be something beside it.
+    fn nearest(&self, p: DVec2) -> Option<(&Hit, f64, bool)> {
         let mut choices = self
             .hits
             .iter()
             // (it is there to be read, not to be tapped)
-            .filter(|h| h.kind != "change")
+            .filter(|h| h.kind != "change" && !(self.filter.still && h.is_station()))
             .filter_map(|h| {
                 let d = h.distance(p);
                 (d <= if h.movable { 15. } else { 12. }).then_some((h, d, h.rect.center().distance(p)))
@@ -369,12 +438,7 @@ impl Transit {
             && choices.iter().skip(1).any(|(other, _, distance)| {
                 (center - distance).abs() < 8. && h.rect.center().distance(other.rect.center()) > 2.
             });
-        let mut hit = serde_json::to_value(h).ok()?;
-        hit["distance"] = d.into();
-        if ambiguous {
-            hit["kind"] = "zoom".into();
-        }
-        Some(hit.to_string())
+        Some((h, d, ambiguous))
     }
 }
 
@@ -387,6 +451,17 @@ impl crate::layers::Layer for Transit {
     }
     fn hit(&self, p: DVec2) -> Option<String> {
         self.pick(p)
+    }
+    fn tell(&self, part: &str) -> Option<String> {
+        let rides_only = match part {
+            "lines" => false,
+            "rides" => true,
+            "quiet" => return Some(self.is_quiet().to_string()),
+            "laid" => return serde_json::to_string(&self.route.laid(&self.progress)).ok(),
+            _ => return None,
+        };
+        let (width, lines) = self.route.open(rides_only);
+        Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
     }
 }
 

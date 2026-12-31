@@ -1,4 +1,6 @@
 import { rulesNow } from './rules.ts';
+import * as LiveWire from './live-wire.ts';
+import { enginePosition, isLive, liveArr, liveDep, passings } from './live-position.ts';
 import { clamp, cumKm, distKm, distM, pointAtKm, segAt } from './geo.ts';
 import { showLine } from './line-colors.ts';
 import { tunnelSpot, type TunnelSpot } from './bridge-decks.ts';
@@ -102,10 +104,8 @@ let linesVersion = 0,
   layUntil = Infinity,
   layLeft = false;
 const liveInfoOf = (x: { liveInfo?: LiveInfo | null } | null | undefined): LiveInfo | null => x?.liveInfo || null;
-const isLive = (info: LiveInfo | null | undefined) =>
-  !!info && (info.state === LiveState.OBSERVED || info.state === LiveState.PREDICTED);
-const liveArr = (c: StopCall | null | undefined) => (c ? (c.arr ?? c.dep ?? null) : null),
-  liveDep = (c: StopCall | null | undefined) => (c ? (c.dep ?? c.arr ?? null) : null);
+const clamp01 = (x: number | null | undefined) => (x && x > 0 ? Math.min(1, x) : 0),
+  standingAt = (v: KanteVehicleHop) => sameCoord(v.from, v.to);
 const depMeasured = (info: LiveInfo | null | undefined, seq: number | null | undefined) =>
   !!info &&
   seq != null &&
@@ -264,46 +264,9 @@ export const KANTE_LIVE = {
     tNow: number,
   ): KanteAdvancedPosition | null {
     if (!pos || pos.seq == null) return null;
-    const moving = pos.state === PositionState.BETWEEN;
-    const next = (moving ? pos.nextSeq : undefined) ?? nextCall(calls, pos.seq)?.seq;
-    const from = calls?.find((c) => c.seq === pos.seq),
-      to = calls?.find((c) => c.seq === next);
-    const byCalls = moving && (pos.dep == null || pos.arr == null);
-    const advance = {
-      state: pos.state,
-      now: tNow,
-      t: pos.t,
-      f: Number(pos.frac) || 0,
-      next,
-      dep: byCalls ? liveDep(from) : (pos.dep ?? liveDep(from)),
-      arr: byCalls || !moving ? liveArr(to) : pos.arr,
-    };
-    return { ...pos, ...rulesNow()?.<Partial<KanteAdvancedPosition>>('vehicle-map', { advance }) };
-  },
-  rideKm(
-    p: KanteAdvancedPosition | null | undefined,
-    seqIdx: Map<number, number> | null | undefined,
-    kms: (number | null | undefined)[],
-    stopIdx: number[],
-  ) {
-    if (!p) return null;
-    const at = (seq: number, k = seqIdx?.get(seq), m = k == null ? -1 : stopIdx.indexOf(k)) =>
-      k == null || m < 0 || kms[m] == null ? null : [k, kms[m]];
-    const progress = {
-      state: p.state,
-      from: at(p.seq),
-      to: at(p.nextSeq ?? p.seq + 1),
-      time: {
-        now: 0,
-        dep: 0,
-        arr: p.dep != null && p.arr != null ? p.arr - p.dep : 0,
-        anchor: [0, p.frac ?? 0],
-        motion: p.way?.motion,
-      },
-    };
-    type Progress =
-      { km: number; at: number; from?: never; to?: never } | { km: number; at?: never; from: number; to: number };
-    return rulesNow()?.<Progress | null>('vehicle-map', { progress }) ?? null;
+    const ask = rulesNow(),
+      moved = ask && LiveWire.advance(ask, { now: tNow, position: enginePosition(pos), calls: passings(calls) });
+    return moved ? { ...pos, ...moved, nextSeq: moved.nextSeq ?? undefined } : { ...pos };
   },
   liveText(
     info: Partial<Pick<LiveInfo, 'state' | 'inaccurate' | 'congestion'>> | null | undefined,

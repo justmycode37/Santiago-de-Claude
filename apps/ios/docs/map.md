@@ -20,9 +20,9 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapStyle.swift` | The ground's styles, `Resources/Data/Map/ground-*.json` |
 | `MapWorld.swift` | What the world in 3D (`map-3d.md`) is to the map |
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
-| `MapKeep.swift` | What is kept for where there is no network |
+| `MapKeep.swift`, `Model/MapFiles.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapFiles`, `JourneyMapParts`, `JourneyMapDrawing`, `TransitLeg`, `VehicleLayout`, `VehicleTrack`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | `TransitLayer`: stops, places, events and search pins as the engine gets them; the journey; levels; live vehicles |
 
@@ -63,13 +63,13 @@ app.map.follow = .location                     // .none, .location, .heading
 - **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
   it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
   be under the sheet (`MapHost.keepInSight`). MapLibre's content inset is therefore that of the camera, which may be an older one than `insets`.
-- All moves but flights are `MapDolly`'s (pure, tested), a frame at a time: from the place and at the pace the camera has, whatever comes in between.
-- Before the map has a size, moves are kept and made then.
+- The camera is the engine's ([map-engine.md](../../../docs/map-engine.md#the-camera)): moves, fingers, tilt and following the traveller's dot. MapLibre's is set to it after each frame. Only what goes along with something the world draws (`goAlong`, a vehicle) is `MapDolly`'s (pure, tested), frame by frame, from the place and at the pace the camera has.
+- Before the map has a size, moves are kept and made then. If the engine cannot draw, a toast says so, and it tries again as the app comes to the front.
 - Any move ends `follow`. A pan by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
-  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
-  2D again. **Two taps** do the same at once, as on the web (`MapHost.tiltByTaps`): a map that lies flat is tilted all the way, from however far away, a tilted one laid flat.
-  They do not zoom: that goes with two fingers, or with one that is drawn up or down after a tap. Tilted from far away it lies down further out than else, until it was near again (`MapTilt.from`). With the setting "Map in 3D" off no world is made: the map is MapLibre's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
+  (`Tilt` in the engine's `touch.rs`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
+  2D again. **Two taps** do the same at once, as on the web: a map that lies flat is tilted all the way, from however far away, a tilted one laid flat.
+  They do not zoom: that goes with two fingers, or with one that is drawn up or down after a tap. Tilted from far away it lies down further out than else, until it was near again. With the setting "Map in 3D" off no world is made: the map is the engine's alone, and "3D" is off until one switches it on again. In debug builds `-santiago.world NO` does without it altogether.
 - `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
   stops at. For a second after it the same is fitted again when the sheet comes up. The picture of what was seen goes as soon as the flat map has been whole once and, in 3D, the world has something everywhere (`MapWorld.isBare`: a flat map hidden under it is whole at once, and may be at work again when the ground comes), after 0.6 s in any case.
 - A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
@@ -183,7 +183,7 @@ works it out from kilometres): the way behind you and the way ahead are two shap
 changes. A dynamic `UIColor` follows light and dark.
 
 A journey is drawn by the map's engine ([map-engine.md](../../../docs/map-engine.md#the-travellers-layer)): `JourneyMapLayer` sends its legs (`TransitLeg`) once, and then only how far the traveller is.
-The world in 3D draws the line on its own ground, from the shapes with `flows`; there the engine leaves it out (`laid`).
+The world in 3D draws the line on its own ground, from the shapes with `flows`; there the engine leaves it out (`laid`) and says what to lay (`TransitLines`).
 
 ### What lies on top
 
@@ -346,8 +346,9 @@ A frame with 200 vehicles round Zürich HB (`VehicleFleet`: ways of three hops, 
 tunnels) takes 0.4 ms at zoom 14.5, 2.2 ms at 15.2, where most are in view, 0.7 ms at 16.5 and 2.3 ms tilted (median; optimised
 build, on an M4 Mac). An unoptimised one takes up to 20 times as long.
 
-The tunnels are OpenStreetMap's (`Resources/Data/Map/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors): `node scripts/build-rail-tunnels.mjs` fetches them again.
+The tunnels are OpenStreetMap's (`shared/rail-tunnels.txt`, ODbL, © OpenStreetMap contributors): `node scripts/build-rail-tunnels.mjs` fetches them again.
 The tracks in the open over them are swisstopo's (`open-tracks.txt`, 8 KB): `python3 apps/ios/scripts/make-open-tracks.py` makes them from `rails.bin`, so run it after `make-rails.py`.
+Both are shared with the map's engine, which finds a journey's tunnels itself; `node tools/shared.mts` writes the app's copies in `Resources/Data/Map/`.
 
 Not ported: vehicles snapped to the drawn road and buses drawn pale in road tunnels (the web reads both from its vector tiles; the
 engine's way is used as it is), the platforms' outlines under a train from near, and the web's full 3D models.
@@ -414,9 +415,11 @@ colours are ours. A new layer of theirs stops the script until it has been given
 
 ## Offline
 
-Tiles, fonts and signs seen lately stay on the phone (300 MB). `MapKeep` adds two small packs: 2.5 km round where the traveller is, and the
+Tiles, fonts and signs seen lately stay on the phone (300 MB), and the map reads them there ([what is kept and what is forgotten](../../../docs/map-engine.md#offline)).
+`MapKeep` loads two small parts ahead: 2.5 km round where the traveller is, and the
 journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode, and round
-the traveller not on a ride, nor at the stops of one (`MapKept.Stay`): a train would fetch some 20 MB on its way. They hold a few dozen tiles each:
+the traveller not on a ride, nor at the stops of one (`Stay` in `map_files.rs`): a train would fetch some 20 MB on its way. MapLibre keeps
+only the pictures of its own layers, like hiking routes (50 MB). The two parts hold a few dozen tiles each:
 [swisstopo's terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) ask for fair use of the service ("an average of 20,000 users per
 day … corresponds to fair use") and that whole datasets for offline use come from the download service. Use is free, also commercially, with the
 source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
@@ -425,7 +428,7 @@ source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-
 
 A dot in the accent, a cone for the way the phone points, and round it how far off it may be. The locate button goes through off, in the middle, and turned
 the way you face. The compass is there while the map is turned; a tap puts north up. Near a big station a button under them opens its levels ([world-levels.md](world-levels.md)). The map opens where you were last; without the permission
-that place is forgotten, with the map kept round it (`MapKeep.forgetPlace`), and the dot goes.
+that place is forgotten, with the map kept round it and all of it that was seen while the app knew the position (`MapKeep.forgetPlace`), and the dot goes.
 
 ## Pictures and measuring
 

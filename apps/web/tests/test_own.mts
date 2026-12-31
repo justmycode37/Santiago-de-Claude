@@ -1,6 +1,7 @@
 // The vehicle the traveller sits in (src/own.ts, with the rules from Rust), on a made-up tram: found, drawn where the phone is, its times, and off it again.
 //   node --experimental-test-module-mocks apps/web/tests/test_own.mts
 import { LiveState, Mode, encodePath, type StopCall, type Trip } from '../src/kante-api.ts';
+import type * as wire from '../src/own-wire.ts';
 import {
   C,
   SRC_URL,
@@ -18,7 +19,7 @@ import {
   east,
 } from './test-util.mts';
 
-const { OwnVehicle, corrected, isNews, planOf, tripKey } = await loadMod('own.ts', SRC_URL);
+const { OwnVehicle, tripKey } = await loadMod('own.ts', SRC_URL);
 const { VehicleFleet } = await loadMod('live.ts', SRC_URL);
 const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
 withRules();
@@ -106,7 +107,7 @@ const known = (o: Own) =>
 group('The vehicle they sit in');
 test('on the ride of their journey: seconds after it leaves, and drawn where the phone is', () => {
   const o = own();
-  o.follow(planOf(ride(), 0, trip(), 40));
+  o.follow(o.planOf(ride(), 0, trip(), 40));
   let since: number | null = null;
   const metres = go(o, 50, (t) => {
     if (t === 960) known(o);
@@ -133,9 +134,37 @@ test('without a journey too, from the vehicles around', () => {
   assert(!o.status?.id || o.status.id === `a|${DAY}`, `never another one: ${o.status?.id}`);
   assert(o.status!.isGoing, 'they go in a vehicle, whichever it is');
 });
+test('a vehicle that the answer has only half of costs none of the others', () => {
+  const told: wire.Near[][] = [],
+    o = new OwnVehicle(
+      () => (name: string, q: { track?: wire.Track }) => {
+        if (q.track?.op === 'know') told.push(q.track.near!);
+        return rulesNow()(name, q);
+      },
+      () => ({ engine: 4600, device: 1000 }),
+    ),
+    whole = hop('a', 1),
+    half = { nextSeq: 2, to: undefined, dep: 4720, arr: 4820 };
+  o.fix({ ll: ZERO, acc: 6, t: 1_000_000, speed: 0, course: null }, {}, null);
+  const ids = (...all: object[]) => {
+    told.length = 0;
+    o.know(
+      all,
+      () => 40,
+      () => true,
+    );
+    return told.map((near) => near.map((n) => n.id[0]).join('')).join();
+  };
+  eq(ids(whole, hop('b', 1)), 'ab');
+  eq(ids({ ...hop('b', 1), to: undefined }, whole, { ...hop('c', 1), from: undefined }), 'a');
+  eq(ids({ ...hop('b', 1), nextSeq: undefined }, { ...hop('c', 1), dep: NaN }, whole), 'a');
+  eq(ids({ ...hop('b', 1), way: undefined, behind: undefined }, whole), 'ba', 'without a way it is still one');
+  eq(ids({ ...whole, onward: half }), 'a');
+  eq(told[0][0].hop.onward, null, 'where it goes after that is not known then');
+});
 test('who stays at the stop is in none', () => {
   const o = own();
-  o.follow(planOf(ride(), 0, trip(), 40));
+  o.follow(o.planOf(ride(), 0, trip(), 40));
   for (device = 960; device < 1100; device++) {
     if (device % 15 === 0) known(o);
     o.fix({ ll: east(ZERO, device % 3), acc: 8, t: device * 1000, speed: 0, course: null }, {}, null);
@@ -145,11 +174,11 @@ test('who stays at the stop is in none', () => {
 test('its place makes the times of the stops ahead', () => {
   const o = own(),
     t = trip();
-  o.follow(planOf(ride(), 0, t, 40));
+  o.follow(o.planOf(ride(), 0, t, 40));
   go(o, 80);
   const got = o.times()!;
   eq(got.id, tripKey(t));
-  const next = corrected(t, got.times, got.isSeen);
+  const next = o.corrected(t, got.times, got.isSeen);
   eq(next.calls[1].aimedArr, t.calls[1].arr);
   near(next.calls[1].arr!, 4600 + 95, 25);
   eq([next.liveInfo?.state, next.position], [LiveState.OBSERVED, undefined]);
@@ -158,7 +187,7 @@ test('its place makes the times of the stops ahead', () => {
 
 test('off at their stop and away on foot: the vehicle lets them go, and says where that was', () => {
   const o = own();
-  o.follow(planOf(ride(), 0, trip(), 40));
+  o.follow(o.planOf(ride(), 0, trip(), 40));
   // (at the second stop after 100 s, where it stands for 20, and at the last one after another 100)
   let metres = 0;
   const to = (seconds: number, speed: (left: number) => number, end: number, north = 0) => {
@@ -189,6 +218,39 @@ test('off at their stop and away on foot: the vehicle lets them go, and says whe
   eq([o.status?.id, o.status?.gotOff?.id, o.status?.gotOff?.seq, o.show()], [null, `a|${DAY}`, 2, null]);
 });
 
+test('off on foot at a stop before theirs: the followed journey is told so', () => {
+  const o = own();
+  o.follow(o.planOf(ride(), 0, trip(), 40));
+  const step = (id: string, to?: number) => (id === `a|${DAY}` && (to ?? 2) === 2 ? 0 : null);
+  eq(o.following(step).watched, true, 'looked for, and not found yet');
+  go(o, 50);
+  let on = o.following(step);
+  eq([on.detected, on.watched, on.carriedOn, on.underWay, on.standing, on.early], [true, false, 0, 0, null, null]);
+  // (it halts at the second stop, and they walk away from there)
+  let metres = 450;
+  for (let k = 0; k < 170; k++) {
+    const walks = k >= 90,
+      v = walks ? 1.4 : Math.min(900 - metres, 10.5, Math.max(1, (900 - metres) / 6));
+    device++;
+    if (!walks) metres += v;
+    const at = east(ZERO, metres);
+    o.fix(
+      {
+        ll: [at[0], at[1] + (walks ? (1.4 * (k - 90)) / 111320 : 0)],
+        acc: 6,
+        t: device * 1000,
+        speed: v,
+        course: walks ? 0 : 90,
+      },
+      {},
+      null,
+    );
+  }
+  on = o.following(step);
+  eq([o.status?.id, on.early, on.carriedOn, o.status?.gotOff], [null, 0, null, null]);
+  assert(on.earlyAt! > 4_600_000 && on.earlyAt! <= (device + 3600) * 1000, `${on.earlyAt}`);
+});
+
 group('Without it all is as before');
 test('no rules yet, no fix, or a question nobody can read: nothing is known, and nothing is thrown', () => {
   const none = new OwnVehicle(
@@ -203,11 +265,24 @@ test('no rules yet, no fix, or a question nobody can read: nothing is known, and
   eq(o.status, null);
   o.fix({ ll: [NaN, NaN], acc: NaN, t: 0 }, {}, null);
   eq(o.show(), null);
+  // (a question that the rules cannot read is no fault of the page's)
+  const deaf = new OwnVehicle(
+    () => () => {
+      throw new Error('cannot be read');
+    },
+    () => ({ engine: 0, device: 0 }),
+  );
+  deaf.fix({ ll: ZERO, acc: 5, t: 0 }, {}, null);
+  known(deaf);
+  const t = trip();
+  eq([deaf.planOf(ride(), 0, t, 40), deaf.select([], { off: -1, from: 0, now: 0 })], [null, null]);
+  assert(deaf.corrected(t, [{ seq: 1, arr: 1, dep: null }], true) === t);
 });
 test('no times of its place: the trip stays the one it is', () => {
-  const t = trip();
-  assert(corrected(t, [], true) === t);
-  eq(isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 10, dep: null }]), false, 'ten seconds are no news');
-  eq(isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 20, dep: null }]), true);
+  const o = own(),
+    t = trip();
+  assert(o.corrected(t, [], true) === t);
+  eq(o.isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 10, dep: null }]), false, 'ten seconds are no news');
+  eq(o.isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 20, dep: null }]), true);
 });
 finish('own vehicle');

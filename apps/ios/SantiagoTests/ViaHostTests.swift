@@ -247,10 +247,7 @@ final class ViaHostTests: XCTestCase {
             "Bern, Bahnhof"
         ), ("Basel SBB", "Basel, Bahnhof SBB"), ("Genève", "Genève, gare Cornavin"),
         ("Lugano", "Lugano, Stazione"), ("Zürich Stadelhofen", "Zürich, Bahnhof Stadelhofen")] {
-            XCTAssertTrue(
-                p(a).isSameStation(as: p(b, 200)),
-                "\(a) / \(b)"
-            )
+            XCTAssertEqual([p(a), p(b, 200)].withoutRepeats.count, 1, "\(a) / \(b)")
         }
         for (a, b, m) in [
             ("Zürich HB", "Zürich, Löwenplatz", 100.0),
@@ -259,9 +256,9 @@ final class ViaHostTests: XCTestCase {
             ("Zürich HB", "Zürich Stadelhofen", 100),
             ("Basel SBB", "Basel Bad Bf", 100)
         ] {
-            XCTAssertFalse(p(a).isSameStation(as: p(b, m)), "\(a) / \(b)")
+            XCTAssertEqual([p(a), p(b, m)].withoutRepeats.count, 2, "\(a) / \(b)")
         }
-        XCTAssertFalse(p("Olten").isSameStation(as: p("Olten", 100, isStop: false)), "the town")
+        XCTAssertEqual([p("Olten"), p("Olten", 100, isStop: false)].withoutRepeats.count, 2, "the town")
         XCTAssertEqual(
             [p("Thun"), p("Zürich HB"), p("Zürich, Bahnhofquai/HB", 150)].withoutRepeats.map(\.title),
             ["Thun", "Zürich HB"]

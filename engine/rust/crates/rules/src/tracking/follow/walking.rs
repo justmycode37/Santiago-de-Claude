@@ -162,7 +162,7 @@ impl Trip<'_> {
             end_m: left.min(dist_m(f.point, l.end().unwrap())),
             off: m.track.is_some_and(|t| t.counts.off),
         };
-        let next = guidance::Question {
+        let mut next = guidance::Question {
             state: walk.state.clone(),
             step: s.i as i32,
             version: self.input.version,
@@ -170,6 +170,10 @@ impl Trip<'_> {
             event: guidance::Event::Fix(fix),
         }
         .next();
+        if next.from_km.is_some() {
+            let dep = st.next.and_then(|i| self.input.steps.get(i)?.t0);
+            next.budget = Some(crate::ways::Reroute::live(self.now(), dep, st.change, st.final_walk, walk.margin_s));
+        }
         let hold = next.hold;
         e.walk = Some(next);
         hold

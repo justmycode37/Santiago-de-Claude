@@ -1,6 +1,7 @@
 import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, STYLE_URL, cleanLocation } from '../map-style.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
+import { placeSettled } from '../place-kept.ts';
 import { askedFor } from '../extensions/start-time.ts';
 
 declare const __PLATFORMS__: string | undefined;
@@ -48,14 +49,16 @@ window.EARLY_STYLE = noMap
     ? new Promise((res, rej) => afterPaint(() => fetchStyleWithTiles(STYLE_URL).then(res, rej)))
     : fetchStyleWithTiles(STYLE_URL);
 window.EARLY_STYLE.catch(() => {});
-let satellite = false,
-  saved: LngLat | null = null;
+let satellite = false;
 try {
   satellite = localStorage.getItem('mapView') === 'satellite';
-  saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
 } catch {}
 const firstView = () => {
   if (askedFor(location.hash, location.search, history.state) || html.dataset.onboarding) return null;
+  let saved: LngLat | null = null;
+  try {
+    saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
+  } catch {}
   return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
 };
 const mapLibreLoaded = () =>
@@ -77,7 +80,7 @@ const shared = !/AppleWebKit\//.test(navigator.userAgent) || /(Chrome|Chromium)\
 const mapFiles: Promise<boolean> =
   overMap || navigator.serviceWorker?.controller
     ? Promise.resolve(false)
-    : Promise.all([window.EARLY_STYLE, mapLibreLoaded()])
+    : Promise.all([window.EARLY_STYLE, mapLibreLoaded(), placeSettled()])
         .then(([style]) => {
           const view = firstView();
           const tiles =

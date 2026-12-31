@@ -1,6 +1,7 @@
 //! Live journey refresh. All timestamps are seconds. The host retains the trip
 //! objects, while Rust selects legs and decides when earlier answers are stale.
 mod news;
+pub(crate) mod vehicle;
 use serde::{Deserialize, Serialize};
 pub const POLL_S: u32 = 30;
 pub const STILL_S: u32 = 6 * 3600;
@@ -16,6 +17,9 @@ pub fn active(now: f64, start: f64, end: f64) -> bool {
 pub enum Question {
     Poll(Poll),
     News(news::News),
+    Advance(vehicle::Advance),
+    Riding(vehicle::Riding),
+    Vehicle(vehicle::Vehicle),
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -121,12 +125,20 @@ pub fn answer(question: Question) -> serde_json::Value {
     match question {
         Question::Poll(q) => crate::json(q.schedule()),
         Question::News(q) => crate::json(q.answer()),
+        Question::Advance(q) => crate::json(q.answer()),
+        Question::Riding(q) => crate::json(q.leg()),
+        Question::Vehicle(q) => crate::json(q.place()),
     }
 }
 
 #[cfg(feature = "bindings")]
 pub fn schema() -> serde_json::Value {
-    serde_json::json!({"intent":schemars::schema_for!(Question),"actions":{"poll":schemars::schema_for!(Schedule), "news":schemars::schema_for!(news::Changes)}})
+    use schemars::schema_for;
+    serde_json::json!({"intent":schema_for!(Question),"actions":{
+        "poll":schema_for!(Schedule), "news":schema_for!(news::Changes),
+        "advance":schema_for!(Option<vehicle::Moved>), "riding":schema_for!(usize),
+        "vehicle":schema_for!(Option<vehicle::Whereabouts>)
+    }})
 }
 
 #[cfg(test)]

@@ -1,13 +1,10 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.endsWithSteps
-import app.omniroute.santiago.journeys.parts
-import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.transfers.directionsUnavailable
-import kante.v1.WalkKind
 import org.json.JSONObject
 
 /** What a session knows beside the model and the tracker. */
@@ -155,26 +152,6 @@ private fun shownArrivalMs(m: TripModel, end: Long): Long {
     if (m.steps.size < 2 || last == null) return end
     if (last.etaMs == null && m.journey.endsWithSteps) return last.t0 ?: end
     return (end + 30_000) / 60_000 * 60_000
-}
-
-/** A change the live times leave no time for: the walk ends after the next ride leaves. */
-internal fun tooTight(m: TripModel, s: FootStep): Boolean {
-    if (s.walk.directionsUnavailable) return false
-    val r = s.nextRide?.let { m.steps[it] as? RideStep } ?: return false
-    val dep = r.t0 ?: return false
-    val prev = m.steps.subList(0, s.index).lastOrNull { it is RideStep } ?: return false
-    val inAt = prev.t1 ?: return false
-    val change =
-        transfers(m.journey.parts()).find { t -> t.walks.any { it.index == s.index } } ?: return inAt + s.walkMs > dep
-    val stayMs = change.stayS * 1000L
-    val walks = m.steps.subList(prev.index, r.index).filterIsInstance<FootStep>()
-    if (walks.any { it.walk.directionsUnavailable }) return inAt + stayMs > dep
-    if (s.etaMs != null) { // from where the traveller is, too little is too little
-        val later = walks.filter { it.index > s.index }.sumOf { it.walkMs }
-        val stayAhead = if (s.walk.kind == WalkKind.WALK_KIND_TO_VIA) stayMs else 0
-        return inAt + s.walkMs + stayAhead + later > dep || inAt + stayMs > dep
-    }
-    return change.isMissedWith(((dep - inAt - stayMs) / 1000).toInt(), (walks.sumOf { it.walkMs } / 1000).toInt())
 }
 
 internal fun stopName(c: kante.v1.StopCall): String = c.quay.stationName

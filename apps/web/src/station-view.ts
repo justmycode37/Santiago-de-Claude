@@ -16,7 +16,6 @@ import { load, reloadNote } from './lazy.ts';
 import {
   Station3D,
   hasSolid,
-  loadScript,
   loadSolid,
   readySolid as ready,
   type Station3DEndpoint,
@@ -87,6 +86,7 @@ const ICON: Record<string, string> = {
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   whole: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  buildings: '<path d="M4 20V5h9v15M13 10h7v10M3 20h18M7 9h3M7 13h3M16 14h1"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -179,10 +179,7 @@ const loadRenderer = (): Promise<SolidModule> =>
 const loadStation = (key: string): Promise<void> =>
   isRailLayout(key)
     ? loadRailLayout(key)
-    : Promise.all([
-        loadSolid(key),
-        ...(!window.STATION3D?.[key] ? [loadScript('stations3d/' + key + '.js')] : []),
-      ]).then(() => {
+    : Promise.all([loadSolid(key), Station3D.loadData(key)]).then(() => {
         if (!window.STATION3D?.[key] || !window.STATION3D_SOLID?.[key]) throw new Error('No 3D model for ' + key);
       });
 const webgl = (): boolean => {
@@ -663,7 +660,7 @@ function open(opts: Station3DOpenOptions) {
       floorsRail();
       insets();
       if (!v.route && (from || to)) {
-        const ep = (to || from) as { level?: number | null; stop?: StationRouteStopRef };
+        const ep = (to || from) as { level?: number | null; number?: number; ll?: LngLat; stop?: StationRouteStopRef };
         const lv =
           ep.level ??
           (ep.stop &&
@@ -671,8 +668,11 @@ function open(opts: Station3DOpenOptions) {
               (x) =>
                 String(x.uic) === String(ep.stop!.uic) &&
                 (!ep.stop!.ref || platformKey(x.ref) === platformKey(ep.stop!.ref)),
-            )?.level);
-        if (lv != null) v.floor(Math.round(lv));
+            )?.level) ??
+          (ep.number != null &&
+            ep.ll &&
+            StationRoute.floors(model, [{ xy: StationRoute.toLocal(model, ep.ll), number: ep.number }])[0]);
+        if (typeof lv === 'number') v.floor(Math.round(lv));
       }
       if (
         (!model.layoutNote || v.route) &&
@@ -741,6 +741,19 @@ function floorsRail() {
       )
     : null;
   if (allBtn) setPressed(allBtn, !v.focused);
+  const houses = v.hasBuildings
+    ? btnA(
+        'stv-floor stv-station',
+        'Show the buildings',
+        { title: 'Buildings' },
+        () => {
+          v.showBuildings(!v.buildings);
+          setPressed(houses!, v.buildings);
+        },
+        icon('buildings', 18),
+      )
+    : null;
+  if (houses) setPressed(houses, v.buildings);
   ui.floors.replaceChildren(
     ...v.levels
       .slice()
@@ -758,6 +771,7 @@ function floorsRail() {
       ),
     btn('stv-floor stv-all', v.route ? 'The whole way' : 'The whole station', () => v.whole(), icon('whole', 18)),
     ...(allBtn ? [allBtn] : []),
+    ...(houses ? [houses] : []),
   );
   ringFloors(v.user);
 }
@@ -860,7 +874,7 @@ function renderGuide(
     if (!find || (oneEnd && lv))
       g.append(div('stv-text', oneEnd && lv ? levelText(v, lv.id) : asWritten(v.model.name)));
     if (find) g.append(find);
-    return;
+    return void g.append(...announcements(v));
   }
   const markers = StationRoute.markers(v.model, r);
   const changes = r.steps.filter((_, i) => markers[i].changes);
@@ -935,6 +949,7 @@ function renderGuide(
       chips,
       ...(v.model.layoutNote ? [div('stv-meta', v.model.layoutNote)] : []),
       div('stv-legend', ...LEGEND.map(([c, t]) => el('span', null, el('i', c), t))),
+      ...announcements(v),
     );
     bar.append(startBtn(), ...(!r.same ? [playBtn(false), povBtn(false)] : []));
   } else {
@@ -1042,6 +1057,9 @@ function renderGuide(
       ),
     );
 }
+/** What the station announces for the day of the way (works, closed tracks). */
+const announcements = (v: SolidView) =>
+  StationRoute.closures(v.model, prefs()?.date).notices.map((n) => div('stv-meta', n.text));
 function endName(r: StationRouteResult): string | HTMLElement {
   const s = r.toStop,
     to = cur?.opts.to;
@@ -1061,12 +1079,12 @@ function unpick() {
 function wayPicker(v: SolidView): HTMLElement | null {
   const m = v.model,
     p0 = prefs(),
-    isOpen = <T extends { closed?: StationClosure }>(x: T) => !StationRoute.isClosed(x, p0?.date);
+    closed = StationRoute.closures(m, p0?.date);
   const ents = uniqBy(
-    m.entrances.filter((e) => e.name && isOpen(e)),
+    m.entrances.filter((e, i) => e.name && !closed.entrances.includes(i)),
     (e) => e.name,
   );
-  const stops = m.stops.filter((s) => s.mode === 'train' && s.ref && isOpen(s));
+  const stops = m.stops.filter((s, i) => s.mode === 'train' && s.ref && !closed.stops.includes(i));
   const plats = platformGroups(stops.map((s) => String(s.ref))).map(({ key, indices }) => ({
     ...stops[indices[0]],
     ref: key,
@@ -1158,8 +1176,8 @@ function wayPicker(v: SolidView): HTMLElement | null {
   );
   const poles = new Map<string, StationStop[]>(),
     poleKey = (s: StationStop) => `${s.mode}|${s.ref || ''}|${s.name}`;
-  for (const s of m.stops)
-    if (s.mode !== 'train' && isOpen(s)) poles.set(poleKey(s), [...(poles.get(poleKey(s)) || []), s]);
+  for (const [i, s] of m.stops.entries())
+    if (s.mode !== 'train' && !closed.stops.includes(i)) poles.set(poleKey(s), [...(poles.get(poleKey(s)) || []), s]);
   const others = [...poles.values()].map((g) => g[0]),
     word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
   group(

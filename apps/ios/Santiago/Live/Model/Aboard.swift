@@ -33,10 +33,12 @@ nonisolated extension TripFollower {
 
     /// Where another way begins without a position: at that stop, or, where they can have been on no ride since, where a good position last had them.
     func startAgain(now: Double) -> (from: JourneyEnd, isByPosition: Bool)? {
-        guard !hasPosition(now: now) else { return nil }
         if let stop = gotOff(now: now) { return (JourneyEnd(stop), false) }
         // (or had them on a ride that was cancelled since, or at its stop)
-        return (strayed ?? lastOnWay).map { (JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate), true) }
+        return trackingView(now: now)?.onward.restart.map { (
+            JourneyEnd(title: JourneyEnd.yourLocation, at: $0.coordinate),
+            true
+        ) }
     }
 
     /// So many vias, from the first, look done with.

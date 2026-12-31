@@ -226,19 +226,19 @@ class JourneyUxUpgradeTest {
 
         assertEquals(
             JourneyCannotStartReason.CANCELLED,
-            journeyCannotStartReason(cancelled, transfers(cancelled.parts()), now),
+            journeyCannotStartReason(cancelled, cancelled.transfers(), now),
         )
         assertEquals(
             JourneyCannotStartReason.MISSED,
-            journeyCannotStartReason(computedMissed, transfers(computedMissed.parts()), now),
+            journeyCannotStartReason(computedMissed, computedMissed.transfers(), now),
         )
         assertEquals(
             JourneyCannotStartReason.ENDED,
-            journeyCannotStartReason(ended, transfers(ended.parts()), now),
+            journeyCannotStartReason(ended, ended.transfers(), now),
         )
         assertEquals(
             JourneyCannotStartReason.NONE,
-            journeyCannotStartReason(goodNext, transfers(goodNext.parts()), now),
+            journeyCannotStartReason(goodNext, goodNext.transfers(), now),
         )
 
         // Skips cancelled, missed, ended, already-departed, and prefers compliant ride over long-walk ride

@@ -1,13 +1,13 @@
 // Indoor router, rail layout loader, journey walk clipper, and place-word splitter for 3D stations (DOM-free at load).
 import { platformKey } from './station-identity.ts';
-import { rulesNow } from './rules.ts';
+import { loadRules, rulesNow } from './rules.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
 import { stationFrame, type Frame } from './geo.ts';
-import { cumLength, segAt } from './geom2d.ts';
+import { cumLength } from './geom2d.ts';
 import { isRailLayout } from './station-layout.ts';
-import { askShape, walkSolid, type StationShape } from './station-shape.ts';
-import { decodeLayout, type LayoutPack } from './station-layout-decode.ts';
+import { askShape, type StationShape } from './station-shape.ts';
+import { decodeLayout, stationText } from './station-layout-decode.ts';
 export type StationRouteXY = XY | XYL;
 export type StationRouteDate = string | Date;
 export interface StationRouteStopRef {
@@ -16,8 +16,19 @@ export interface StationRouteStopRef {
   sector?: string | null;
   at?: XY | null;
 }
+/** What the timetable knows of a place. The rules find the floor and the bay in the model. */
+interface StationRouteEvidence {
+  /** The number of the floor on signs, not the model's id. */
+  number?: number | null;
+  /** Of a bay without a number: its stop, and so far (m) from there it may lie. */
+  uic?: string | null;
+  tolerance?: number | null;
+  /** On the street: an entrance right there is the way in. */
+  outside?: boolean;
+}
 /** `spot`: `ll` is where the train or bus stands at the platform: the way starts or ends right there, not anywhere along the platform. */
-export type StationRouteEndpoint =
+export type StationRouteEndpoint = StationRouteEvidence & StationRoutePlace;
+type StationRoutePlace =
   | {
       stop: StationRouteStopRef;
       xy?: StationRouteXY;
@@ -45,6 +56,8 @@ export interface StationRoutePrefs {
   wheelchair?: boolean;
   walkKmh?: number;
   date?: StationRouteDate | null;
+  /** The walk of a journey: only between places the model surely has. */
+  timed?: boolean;
 }
 export type StationRouteStepKind = StationEdgeKind | 'arrive';
 export type StationRouteTurn = 'left' | 'right' | 'bear-left' | 'bear-right' | 'straight' | 'around';
@@ -185,96 +198,69 @@ const lerp3 = (a: readonly number[], b: readonly number[], t: number): XYL => [
 const validDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s);
 const dateKey = (d?: StationRouteDate | null): string =>
   d instanceof Date && !isNaN(d.getTime()) ? swissDate(d.getTime()) : validDay(d) ? d.slice(0, 10) : swissDate(nowMs());
-const frames = new WeakMap<StationModel, Frame>(),
-  zCache = new WeakMap<StationModel, (level: number) => number>();
+const frames = new WeakMap<StationModel, Frame>();
 const frameOf = (m: StationModel) =>
   ((f) =>
     f && f.origin[0] === m.origin[0] && f.origin[1] === m.origin[1]
       ? f
       : frames.set(m, stationFrame(m.origin)).get(m)!)(frames.get(m));
 const toLocal = (model: StationModel, ll: LngLat): XY => frameOf(model).toXY(ll);
-const zFn = (model: StationModel) =>
-  zCache.get(model) ||
-  (() => {
-    const lv = (model.levels || []).filter((l) => isFinite(l.id) && isFinite(l.z)).sort((a, b) => a.id - b.id),
-      ids = lv.map((l) => l.id);
-    return zCache
-      .set(model, (level) => {
-        const v = +level || 0;
-        if (lv.length <= 1) return lv.length ? lv[0].z + (v - lv[0].id) * 4.5 : v * 4.5;
-        const i = segAt(ids, v) - 1,
-          a = lv[i],
-          b = lv[i + 1];
-        return a.z + ((v - a.id) * (b.z - a.z)) / (b.id - a.id);
-      })
-      .get(model)!;
-  })();
-const z = (model: StationModel, level: number) => zFn(model)(level);
-const activeOn = (c: StationRouteClosedValue | undefined, day: string) =>
-  c === true ||
-  (!!c &&
-    typeof c === 'object' &&
-    (!validDay(c.from) || c.from.slice(0, 10) <= day) &&
-    (!validDay(c.until) || day < c.until.slice(0, 10)));
-const isClosed = (
-  thing: { closed?: StationRouteClosedValue } | StationRouteClosedValue | undefined,
-  date?: StationRouteDate | null,
-) =>
-  thing === true ||
-  (!!thing &&
-    typeof thing === 'object' &&
-    ('closed' in thing
-      ? activeOn(thing.closed, dateKey(date))
-      : ('from' in thing || 'until' in thing) && activeOn(thing, dateKey(date))));
-const notices = (model: StationModel | null | undefined, date?: StationRouteDate | null): StationNotice[] =>
-  ((model?.notices || []) as (StationNotice | string)[]).flatMap((n) =>
-    typeof n === 'string'
-      ? n.trim()
-        ? [{ text: n }]
-        : []
-      : !n?.text ||
-          ((validDay(n.from) || validDay(n.until)) && !activeOn({ from: n.from, until: n.until }, dateKey(date)))
-        ? []
-        : [{ text: n.text, ...(n.from ? { from: n.from } : {}), ...(n.until ? { until: n.until } : {}) }],
-  );
+/** Metres over the street of a level, or between two on the stairs. */
+export function z({ heights }: Pick<StationModel, 'heights'>, level: number): number {
+  const i = Math.max(
+      1,
+      heights.findIndex((h, i) => i && h[0] >= level),
+    ),
+    [a, b] = [heights[i - 1], heights[i]];
+  return a[1] + ((level - a[0]) * (b[1] - a[1])) / (b[0] - a[0]);
+}
 // ---------- Prepared model & closures ----------
-const prepCache = new WeakMap<StationModel, Prepared>();
-/** What the rules take of a station; with its floors they lay the line of a walk too. */
-const asked = (
-  { name, graph, levels, stops, sectors, sectorSpans, areas, entrances, connectors }: StationModel,
-  solid?: ReturnType<typeof walkSolid>,
-) => ({
-  name,
-  graph,
-  levels,
-  stops,
-  sectors,
-  entrances,
-  sectorSpans,
-  areas: areas?.filter((a) => a.closed || a.kind !== 'room'),
-  connectors: connectors?.filter((c) => c.closed || solid),
-  ...(solid && { solid }),
-});
-function prepare(model: StationModel): Prepared | null {
-  const cached = prepCache.get(model);
-  if (cached) return cached;
-  let prepared: Prepared;
+const opened = new WeakMap<StationModel | StationSolid, Prepared>();
+/** Opens a station at the rules: with its floors, to draw it. */
+export function openStation(model: StationModel, solid?: StationSolid): Prepared {
+  const known = opened.get(solid ?? model);
+  if (known) return known;
+  const station = rulesNow()!<Prepared>('ways', { load: { model, solid } });
+  opened.set(solid ?? model, station);
+  return station;
+}
+/** The station as the rules know it, or nothing if its graph cannot be read. */
+export function prepare(model: StationModel): Prepared | null {
   try {
-    prepared = rulesNow()!<Prepared>('ways', { load: asked(model) });
+    return openStation(model);
   } catch {
-    // An unreadable graph cannot be used for routing or cached as a valid handle.
     return null;
   }
-  prepCache.set(model, prepared);
-  return prepared;
 }
+/** What is closed on a day, as places in the lists of the model, and its notices. */
+export interface StationClosures {
+  stops: number[];
+  entrances: number[];
+  areas: number[];
+  connectors: number[];
+  edges: number[];
+  notices: StationNotice[];
+}
+const closures = (model: StationModel, date?: StationRouteDate | null): StationClosures =>
+  ask(model, 'closures', null, null, { date }).closures ?? {
+    stops: [],
+    entrances: [],
+    areas: [],
+    connectors: [],
+    edges: [],
+    notices: [],
+  };
+/** The model's floors of places whose floors are known by their numbers. */
+const floors = (model: StationModel, places: Places): (number | null)[] =>
+  ask(model, 'floors', places, null).floors ?? places.map(() => null);
 type Match = Omit<End, 'stop' | 'entrance'> & { stop?: number; entrance?: number };
 type Directions = Omit<StationRouteResult, 'fromStop' | 'toStop'> & {
   fromStop: number | null;
   toStop: number | null;
 };
 type Reply = {
-  expired?: boolean;
+  closures?: StationClosures;
+  floors?: (number | null)[];
   route?: { incomplete: boolean; through: boolean };
   directions?: Directions;
   fail?: StationRouteWhy;
@@ -286,23 +272,25 @@ function queryOf(model: StationModel, from: RouteEnd, to: RouteEnd, prefs?: Stat
     if (!e?.ll) return e;
     const xy = toLocal(model, e.ll);
     const stop = e.stop && e.spot ? { ...e.stop, at: e.stop.at ?? xy } : e.stop;
-    return { stop, xy: e.xy ?? xy, level: e.level };
+    const { level, number, uic, tolerance, outside } = e;
+    return { stop, xy: e.xy ?? xy, level, number, uic, tolerance, outside };
   };
   return { from: endpoint(from), to: endpoint(to), prefs: { ...prefs, day: dateKey(prefs?.date) } };
 }
-function ask(model: StationModel, what: string, from: RouteEnd, to: RouteEnd, prefs?: StationRoutePrefs | null): Reply {
+type Places = { xy?: XY; number: number }[];
+function ask(
+  model: StationModel,
+  what: string,
+  from: RouteEnd | Places,
+  to: RouteEnd,
+  prefs?: StationRoutePrefs | null,
+): Reply {
   const rules = rulesNow();
   if (!rules || !model?.graph) return { fail: 'unknown-position' };
-  const query = { what, ...queryOf(model, from, to, prefs) };
-  const run = (): Reply => {
-    const station = prepare(model);
-    if (!station) return { fail: 'unknown-position' };
-    return rules<Reply>(what === 'steps' ? 'station-steps' : 'ways', { ask: { ...query, id: station.id } });
-  };
-  const reply = run();
-  if (!reply.expired) return reply;
-  prepCache.delete(model);
-  return run();
+  const station = prepare(model);
+  if (!station) return { fail: 'unknown-position' };
+  const query = Array.isArray(from) ? { from } : queryOf(model, from, to, prefs);
+  return rules<Reply>(what === 'steps' ? 'station-steps' : 'ways', { ask: { what, ...query, id: station.id } });
 }
 const candidate = (m: StationModel, hit: Match) =>
   ({
@@ -345,7 +333,7 @@ async function shape(model: StationModel, solid: StationSolid, ...[from, to, pre
   const open = coming.get(model) ?? coming.set(model, new Map()).get(model)!,
     before = open.get(key);
   if (before) return before;
-  const answer = askShape(model, () => asked(model, walkSolid(solid)), { what: 'walk', ...query }).then((line) => {
+  const answer = askShape(model, solid, { what: 'walk', ...query }).then((line) => {
     open.delete(key);
     if (!line) return false;
     if (known.size >= SHAPES) known.delete(known.keys().next().value!);
@@ -520,8 +508,8 @@ export const StationRoute = {
   beacon,
   pointAt,
   sectorTimes,
-  isClosed,
-  notices,
+  closures,
+  floors,
   resolve,
   platformKey,
   levelName,
@@ -536,7 +524,7 @@ export const StationRoute = {
 // ---------- Rail layout loader ----------
 declare const __STATION_LAYOUTS__: string | undefined;
 const LAYOUTS = typeof __STATION_LAYOUTS__ === 'string' ? __STATION_LAYOUTS__ : 'stations3d/layouts',
-  layoutPacks = new Map<string, Promise<LayoutPack>>();
+  layoutPacks = new Map<string, Promise<string>>();
 type StationStore = { STATION3D?: Record<string, StationModel>; STATION3D_SOLID?: Record<string, StationSolid> };
 const stationWin = () => ((g) => g.window || g)(globalThis as unknown as StationStore & { window?: StationStore });
 export async function loadRailLayout(key: string) {
@@ -549,18 +537,14 @@ export async function loadRailLayout(key: string) {
     layoutPacks
       .set(
         uic,
-        fetch(`${LAYOUTS}/${uic}.json`)
-          .then((r) => {
-            if (!r.ok) throw new Error('Could not load the station layout');
-            return r.json() as Promise<LayoutPack>;
-          })
-          .catch((e) => {
-            layoutPacks.delete(uic);
-            throw e;
-          }),
+        stationText(`${LAYOUTS}/${uic}.json`).catch((e) => {
+          layoutPacks.delete(uic);
+          throw e;
+        }),
       )
       .get(uic)!;
-  const { model, solid } = decodeLayout(await req, uic);
+  const [rules, text] = await Promise.all([loadRules(), req]);
+  const { model, solid } = decodeLayout(rules, text, uic);
   (win.STATION3D ||= {})[key] = model;
   (win.STATION3D_SOLID ||= {})[key] = solid;
 }
@@ -574,7 +558,7 @@ export function stationJourneyRoute(
   return rulesNow()!<StationRouteResult | null>('station-steps', {
     journey: {
       bbox: model.bbox,
-      heights: model.levels.map(({ id, z }) => [id, z]),
+      heights: model.heights,
       boarding: walk.boarding,
       fallbackLevel,
       walks: walk.walks.map(({ coords, levels, dirs, approx, approxFrom, approxTo }) => ({

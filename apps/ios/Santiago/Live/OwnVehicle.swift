@@ -14,13 +14,11 @@ final class OwnVehicle {
     @ObservationIgnored private(set) var tracker = OwnTracker()
     @ObservationIgnored private var last: OwnRide.Now?
     @ObservationIgnored private var era = AppClock.shared.era
-    @ObservationIgnored private var said = OwnTimes()
     @ObservationIgnored private var steady = OwnClock()
     /// They go in a vehicle, or no longer: only then its place is worth better fixes (`LocationNeed.vehicle`).
     @ObservationIgnored var goes: (Bool) -> Void = { _ in }
     /// Their steps have said that they are out of it: who follows a trip is to know at once. At its next look, up to a second later, the dot and the camera would have been back at the last fix, kilometres away below ground.
     @ObservationIgnored var walkedOff: () -> Void = {}
-    @ObservationIgnored private var sense = RideSense()
     /// Writes down what the tracker is told, where its owner has turned that on.
     @ObservationIgnored private let rides = RideRecorder.shared
 
@@ -47,9 +45,9 @@ final class OwnVehicle {
         // (its time as the engine's clock has it)
         let now = now()
         fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
-        sense.take(fix)
         // (what the map answers is written down with it: gone through again there is none)
-        var asked = RideLog.Asked()
+        let dot = map.shownPlace()
+        var asked = RideLog.Asked(dot: dot)
         let isOn = rides.isOn
         tracker.take(
             fix,
@@ -64,7 +62,7 @@ final class OwnVehicle {
                 if isOn { asked.shown.append((id, at.seq, at.share)) }
                 return at
             },
-            dot: map.shownPlace()
+            dot: dot
         )
         rides.note(.fix(fix, asked), at: now)
         look()
@@ -98,7 +96,7 @@ final class OwnVehicle {
     func know(_ all: [MapVehicle], others: [OwnTracker.Near] = []) {
         let now = now(), near = all
             .map { OwnTracker.Near(id: $0.id, hop: $0.hop, length: $0.make.length, isLive: $0.live) } + others
-        rides.note(.know(near.filter(tracker.looksAt)), at: now)
+        if rides.isOn { rides.note(.know(tracker.nearby(near, recording: true)), at: now) }
         tracker.know(near, at: now)
         look()
     }
@@ -130,12 +128,11 @@ final class OwnVehicle {
 
     /// The time was set to another one, or the app may not know where they are any more.
     func reset() {
-        sense = RideSense()
         beginAnew()
     }
     private func beginAnew() {
         let plan = tracker.plan
-        (tracker, said, steady) = (OwnTracker(), OwnTimes(), OwnClock())
+        (tracker, steady) = (OwnTracker(), OwnClock())
         tracker.plan(plan)
         if rides.isOn { rides.note(.reset, at: now()) }
         look()
@@ -151,7 +148,7 @@ final class OwnVehicle {
         carry()
         let t = now()
         listenForSteps(t)
-        goes(sense.wants(isRiding: tracker.isGoing(at: t), at: t))
+        goes(tracker.wantsGps(at: t))
         if rides.isOn { rides.note(tracker.said(at: t), at: t, hasPlan: tracker.plan != nil) }
     }
     private func carry() {
@@ -182,7 +179,7 @@ final class OwnVehicle {
         let now = now()
         guard tracker.ride?.id == id else { return [] }
         if let on = tracker.show(at: now) { last = on }
-        return said.take(tracker.times(at: now), of: id)
+        return tracker.times(at: now, steady: true)
     }
 
     // MARK: On the map

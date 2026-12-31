@@ -5,7 +5,6 @@ import { resolveSettings } from '../src/settings-store.ts';
 import { loadRules } from '../src/rules.ts';
 import fs from 'node:fs';
 import { clone, create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
-import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import {
   ChangeLevel,
   CoverKind,
@@ -97,7 +96,7 @@ type RouteLeg = {
   changes?: { at: LngLat; from: number; to: number; way: string }[];
   covered?: [number, number, boolean][];
   door?: LngLat;
-  rail?: { under: boolean; portal: boolean }[];
+  ride?: { legs: { line: object }[]; stops: { quay: { stationName: string; label?: string; pos: object } }[] };
 };
 type Dir = { kind: string; text: string; coords: LngLat[] };
 type StepWalk = {
@@ -288,7 +287,6 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
             : { text: '', level: null },
         liveInfoOf: (x: { liveInfo?: LiveInfo } | null) => (x && x.liveInfo) || (useRunOrWait ? null : {}),
         advance: () => null,
-        rideKm: () => null,
         depMeasured: (i: LiveInfo | null, seq: number) =>
           !!i &&
           i.observedSeq === seq &&
@@ -508,7 +506,7 @@ const doneLen = (stepIdx: number) => {
   return Math.round(walked * 1000);
 };
 
-// --- Part C: Guessed walk ends, golden parity & tunnel portals (11 scenarios) ---
+// --- Part C: Guessed walk ends, golden parity & ride records (11 scenarios) ---
 {
   gpsAt(O, clock / 1000);
   const GG: LngLat[] = [
@@ -709,7 +707,7 @@ const doneLen = (stepIdx: number) => {
   const distKmFlat = (a: LngLat, b: LngLat) =>
     Math.hypot((a[0] - b[0]) * 111.195 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 111.195);
 
-  group('Guessed walk ends, golden parity & tunnel portals');
+  group('Guessed walk ends, golden parity & ride records');
   await testAsync(
     '1-7: golden baseline, approxStart/End dashing, snapping, dot, doors, edge cases & zero-guess parity',
     async () => {
@@ -945,42 +943,33 @@ const doneLen = (stepIdx: number) => {
       gWalk(gLeg230(g9, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] })),
     ]) as RouteLeg[];
     deepEq(up.covered, [[1, 4, true]], 'underpass without floor');
+    // A ride is told as records: the engine finds its colour, its platforms and its tunnels.
     const g10 = Array.from({ length: 5 }, (_, i) => o(100 * i)),
-      rails = new DrawnLines();
-    const tracks = [
-      { cls: 'rail', tunnel: false, bridge: false, oneway: false, pts: [g10[0], off(g10[1], 0.15, 0)] },
-      { cls: 'rail', tunnel: true, bridge: false, oneway: false, pts: g10.slice(1, 3) },
-      { cls: 'rail', tunnel: false, bridge: false, oneway: false, pts: g10.slice(3) },
-    ];
-    rails.add('tile', tracks);
-    const portals = railPortals(tracks),
-      parts = rideTunnelParts(g10, rails, [7, 46, 8, 48], portals);
-    deepEq(
-      [portals, parts.map((p) => p.under), parts.map((p) => p.portal)],
-      [[g10[1]], [false, true, false], [false, true, false]],
-    );
-    assert(
-      parts.every((p, i) => !i || JSON.stringify(parts[i - 1].coords.at(-1)) === JSON.stringify(p.coords[0])),
-      'joined boundaries',
-    );
-    // The end lies next to tracks that are not known: no portal there.
-    const call = { quay: { name: 'A' } },
-      ridden = { type: 'ride', path: g10, stops: [g10[0], g10[4]], stopIdx: [0, 1], depLL: g10[0], arrLL: g10[4] };
-    JS.journeyRailParts.set(g10, parts);
-    const legs = (tunnels: boolean) =>
-      JS.routeLegs(
-        [{ ...ridden, s: { line: { name: 'S1' }, from: call, to: call, stops: [call, call], legs: [] } }],
-        tunnels,
-      ) as RouteLeg[];
-    deepEq(
-      legs(true)[0].rail!.map((p) => [p.under, p.portal]),
-      [
-        [false, true],
-        [true, false],
-        [false, false],
+      call = (stationName: string, label = '') => ({ quay: { stationId: stationName, stationName, label } }),
+      line = { name: 'S1', category: 'S', mode: 1, operator: 'BLS' },
+      ridden = {
+        type: 'ride',
+        path: g10,
+        stops: [g10[0], g10[4]],
+        stopIdx: [0, 2],
+        depAt: { edge: { ref: '7' } },
+        s: { line, stops: [call('A'), call('Skipped'), call('B', '3')], legs: [{ line, headsign: 'Thun' }] },
+      };
+    const [told] = JS.routeLegs([ridden]) as RouteLeg[];
+    eq(told.path, g10);
+    const place = ([lon, lat]: LngLat) => ({ lonE7: Math.round(lon * 1e7), latE7: Math.round(lat * 1e7) });
+    deepEq(JSON.parse(JSON.stringify(told.ride)), {
+      legs: [{ line, headsign: 'Thun' }],
+      stops: [
+        { quay: { stationId: 'A', stationName: 'A', label: '7', pos: place(g10[0]) } },
+        { quay: { stationId: 'B', stationName: 'B', label: '3', pos: place(g10[4]) } },
       ],
-    );
-    eq(legs(false)[0].rail, undefined, 'from further away');
+    });
+    // (straight through its stops: the engine is not told that this is the way)
+    eq((JS.routeLegs([{ ...ridden, path: ridden.stops }]) as RouteLeg[])[0].path, undefined);
+    const words = JS.mapWords();
+    deepEq([words.platform, words.bay, words.pier, words.lift], ['Platform', 'Bay', 'Pier', 'Lift']);
+    deepEq([words.up, words.down], ['{way}, up to level {level}', '{way}, down to level {level}']);
     const st11 = gWalk(legG({ approxStart: 1 }));
     S.journey.steps = [
       { type: 'ride', s: { line: { category: 'S' } }, path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null },
@@ -1666,7 +1655,16 @@ await testAsync(
 
     // Via place (TO_VIA / FROM_VIA), viaSpareOf, liveParts & replan
     const pv = [
-      { type: 'ride', s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] }, t0: T, t1: T + 20 * MIN },
+      {
+        type: 'ride',
+        s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] },
+        t0: T,
+        t1: T + 20 * MIN,
+        path: [at(0, -1000), at(0, 0)],
+        stops: [at(0, -1000), at(0, 0)],
+        stopIdx: [0, 1],
+        pathIdx: [0, 1],
+      },
       {
         type: 'walk',
         via: 'to',
@@ -1755,7 +1753,7 @@ await testAsync(
     JS.applyLiveTimes(tv);
     eq([tv[2].t0, tv[2].t1, tv[3].time], [T + 55 * MIN, T + 60 * MIN, T + 60 * MIN]);
 
-    const r1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1200 }, legs: [] };
+    const r1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1200 }, line: { name: 'S2' }, legs: [], stops: [] };
     const r2 = {
       from: { dep: T / 1000 + 62 * 60, quay: { stationName: 'Zytglogge' } },
       to: { arr: T / 1000 + 90 * 60 },
@@ -1763,8 +1761,9 @@ await testAsync(
       legs: [],
       stops: [],
     };
+    const undrawn = { path: [], stops: [], stopIdx: [], pathIdx: [] };
     const on = [
-      { type: 'ride', s: r1, path: [] },
+      { type: 'ride', s: r1, ...undrawn },
       { type: 'walk', via: 'to', from: r1, walkS: 300, min: 5 },
       {
         type: 'walk',
@@ -1775,7 +1774,7 @@ await testAsync(
         t1: T + 60 * MIN,
         engineWalks: [{ arr: T / 1000 + 3600 }],
       },
-      { type: 'ride', s: r2, path: [] },
+      { type: 'ride', s: r2, ...undrawn },
       { type: 'arrive' },
     ] as Record<string, unknown>[];
     on[2].nextRide = on[3];
@@ -1847,18 +1846,19 @@ await testAsync(
 
     // Boarded right at via place (ride, walk:to, ride) & missedRide
     S.journey.via = { ...PIN_VIA, stayS: 300 };
-    const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, legs: [] };
+    const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, line: { name: 'S2' }, legs: [], stops: [] };
     const a2 = {
       from: { dep: T / 1000 + 1200, quay: { stationName: 'Bahnhof' } },
       to: { arr: T / 1000 + 2400 },
       line: { name: 'S1' },
       legs: [] as object[],
+      stops: [],
       live: [],
     };
     const direct = [
-      { type: 'ride', s: a1, path: [] },
+      { type: 'ride', s: a1, ...undrawn },
       { type: 'walk', via: 'to', from: a1, walkS: 120, min: 2 },
-      { type: 'ride', s: a2, path: [] },
+      { type: 'ride', s: a2, ...undrawn },
       { type: 'arrive' },
     ] as Record<string, unknown>[];
     JS.applyLiveTimes(direct);
@@ -1906,7 +1906,7 @@ await testAsync(
     Object.assign(S.journey, {
       dest: { title: 'Kunsthaus', lngLat: PIN },
       steps: pv.map((st) =>
-        st.type === 'ride' ? { ...st, path: [] } : st.via === 'to' ? { ...st, lines: [[at(0, -250), at(0, 0)]] } : st,
+        st.type === 'ride' ? { ...st, ...undrawn } : st.via === 'to' ? { ...st, lines: [[at(0, -250), at(0, 0)]] } : st,
       ),
     });
     S.searchState.tripStart = S.tracking.track = null;

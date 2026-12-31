@@ -200,7 +200,7 @@ not begun yet. With no answer or no way on, the journey stays as it was, with th
 
 **Without GPS on the way** the live times say where you are, but never against what is known. You are on no ride that is
 cancelled or leaves out your stop, nor on one after it, unless GPS had shown you on it (`mayRide()` in
-`apps/web/src/app/tracking.ts`). The last position of 150 m or better on this trip is kept (`tracking.sure`, in memory only,
+`apps/web/src/app/tracking.ts`). The last position of 150 m or better on this trip is kept (in the Rust follower's state, in memory only,
 cleared by a new plan). Where it had you off the way or left behind (`strayed()`), you are only on a ride that leaves
 after it by its live time, and whose stop you can have walked to by then, straight, at the pace set and with a minute's
 room, or on one after it; positions coarser than 150 m do not change that. On no vehicle, "Replan" and a changed via
@@ -490,11 +490,12 @@ Following the trip (`trackOnce()`), on GPS coarser than 50 m:
 ## Another vehicle than planned
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run
-of the line). `apps/web/src/app/pill.ts` notices it.
+of the line). The [ride watch](../engine/rust/crates/rules/src/ride/watch.rs) notices it in all three apps. They only make the
+queries it asks for and show what it offers ([how](shared-logic.md#following-on-another-platform)).
 
 **Another vehicle of the planned line** that stops at the same stops from where you board to where you get off is still
 the planned ride, only at other times: nothing is asked, and the ride goes by that vehicle's own times and platforms
-from there on (`rideOn` in `apps/web/src/engine-journey.ts`), so the arrival is right wherever it is shown, "Get off" comes in
+from there on (`rideOn` on the web, `JourneyRide.on` on iOS and `Journey.on` on Android, by one shared rule), so the arrival is right wherever it is shown, "Get off" comes in
 time, a change is judged by it and "Replan" goes on from it. Its trip was asked for to tell the vehicle, and is asked
 for with the live times in place of the planned one's. It is said once ("Looks like you're on an earlier 12"). With a
 change to come the way on from it is planned once, and offered where it arrives at least a minute earlier than the
@@ -506,7 +507,7 @@ planned times stay. A shared link still names the planned rides.
 "Looks like you're on bus 10 to Wankdorf · Update the route? Arrive 14:32", "Looks like you're on an earlier 12 ·
 Update the times?" (the same line to the same stop with other stops between, the rest as planned) or "Still on 12?" (stayed on past the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
-not fitted for a minute.
+not fitted for a minute (90 s on Android, which takes the journey offered as it is).
 
 All three apps use the [Rust ride rules](../engine/rust/crates/rules/src/ride.rs)
 ([example tracks](../engine/rust/crates/rules/src/ride/tests.rs)). They compare the
@@ -526,12 +527,13 @@ at the stop), each within 60 m:
 The journey's own rides are checked first, without asking the engine anything. Only when none fits are the vehicles
 around you asked for (`Vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
 fits) and the trips of up to six going your way within 400 m of their way between the stops around where they are
-drawn (`GetTrip`). The journey offered is the engine's from
+drawn (`GetTrip`), chosen by the [same rules](../engine/rust/crates/rules/src/ride/pick.rs). The journey offered is the engine's from
 on board (`onboard` in `Plan`, from the stop ahead of you while the vehicle has still to get there),
 `KanteJourney.onboard()`: not one with a cancelled ride or a missed change, nor one that has you get off where you have
 been, its first ride drawn from the stop you passed last (`apps/web/tests/test_engine_journeys.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
-ride back further from the destination. "Update route" asks again before it shows the new journey. The vehicles
+ride back further from the destination. Without a sensible way on, that trip is not planned from again for two minutes
+(30 s where the engine gave no answer). "Update route" asks again before it shows the new journey, also when GPS is lost meanwhile. The vehicles
 around you and their trips are found by `apps/web/src/app/pill.ts`, which "Already on board" below uses too.
 
 ## Already on board: `apps/web/src/app/sheet-content.ts`
@@ -589,6 +591,13 @@ are on already (a journey from on board) starts on "Already on [line] · since �
 way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off at Stop · 3 stops · 14:32", the stops
 counted by GPS (in a tunnel by where the ride has got to since the last fix) or else by their times, without those the ride leaves out; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
 Get off at Stop" once you are there, on a tinted background so it stands out.
+
+## Along with your dot: `apps/web/src/app/here-follow.ts`
+
+"Show my location" takes the map to you and keeps it on you, as on the phones. A second tap turns it the way you face, by the compass and the way you
+walk; a third turns it north up again. Where neither is known, as on most computers, a second tap leads back to you. Dragging or turning the map ends it,
+and so does whatever else moves the map, another page over it or a lost position; two fingers that zoom do not. On a followed journey the button only
+takes the map to you: `follow-cam.ts` below has the camera there.
 
 ## Following one vehicle: `apps/web/src/app/vehicle-follow.ts`
 

@@ -3,7 +3,17 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_example_trips.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLDER, differences, names, read, shown, stored } from '../../../tools/example-trips/shown.mts';
+import {
+  FOLDER,
+  MAPPED,
+  differences,
+  mapFile,
+  mapRoute,
+  names,
+  read,
+  shown,
+  stored,
+} from '../../../tools/example-trips/shown.mts';
 import { assert, deepEq, finish, group, test, testAsync } from './test-util.mts';
 
 const all = names(),
@@ -51,6 +61,12 @@ await testAsync('a previously displayed row also warns when the platform moves',
     x = read(name);
   deepEq(differences(x.shows, await shown(x, stored(name), true)), []);
 });
+
+group('What the map gets of them');
+for (const n of MAPPED)
+  await testAsync(`${n}: as the engine is tested with (npm run examples -- accept ${n})`, async () =>
+    deepEq(JSON.parse(await mapRoute(n)), JSON.parse(fs.readFileSync(mapFile(n), 'utf8'))),
+  );
 
 group('A change is noticed');
 await testAsync('a train one minute later, or a change with another word', async () => {

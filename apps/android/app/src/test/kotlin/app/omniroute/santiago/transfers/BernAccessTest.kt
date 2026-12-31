@@ -10,7 +10,6 @@ import app.omniroute.santiago.stations.Station3D
 import app.omniroute.santiago.stations.StationPoint
 import app.omniroute.santiago.stations.StationRouter
 import app.omniroute.santiago.stations.StationScript
-import app.omniroute.santiago.stations.route
 import java.io.File
 import kante.v1.*
 import kotlinx.coroutines.runBlocking
@@ -56,7 +55,7 @@ class BernAccessTest {
             generateSequence(File("").absoluteFile) { it.parentFile }
                 .map { File(it, "data/stations3d/bern.js") }
                 .first { it.isFile }
-        Station3D.parseModel(StationScript.parse(file.readText()))
+        StationScript.model(file.readText())
     }
 
     // Recorded public path for the street part. Omit names and changing timetable fields.
@@ -251,8 +250,7 @@ class BernAccessTest {
         assertFalse(coord(start.latitude, start.longitude).withinMetres(join, 2.0))
         val route =
             requireNotNull(
-                StationRouter.route(
-                    model,
+                model.rules.route(
                     StationRouter.Endpoint.Position(model.toLocal(start.latitude, start.longitude), start.level),
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "2")),
                     StationRouter.Prefs(day = "2026-12-16"),
@@ -273,8 +271,7 @@ class BernAccessTest {
         assertEquals(-1.0, start.level)
         val route =
             requireNotNull(
-                StationRouter.route(
-                    model,
+                model.rules.route(
                     StationRouter.Endpoint.Position(model.toLocal(start.latitude, start.longitude), start.level),
                     StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "2")),
                     StationRouter.Prefs(stepFree = true, day = "2026-12-16"),

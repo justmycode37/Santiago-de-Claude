@@ -9,7 +9,6 @@ import { CALM, HOUSES, LEAST, WINDOW, isCovered, pacer } from '../src/app/map13-
 import { sign13 } from '../src/app/map13-signs.ts';
 import { areaSigns13, isStreet, placeProps13, sportLayers13, sportStrength } from '../src/app/map13-sport.ts';
 import { MAP_LAYERS } from '../src/map-layers.ts';
-import { asideOf, roomFor } from '../src/app/map13-tilt.ts';
 import {
   BUSH,
   FINE,
@@ -89,20 +88,6 @@ test('platforms, places and vehicles render for both themes, unknown signs fall 
     }
   });
   deepEq(labels, ['3', 'S1', '3', 'S1']);
-});
-
-group('How the map lies');
-test('what fits a flat map is a little further off on a tilted one', () => {
-  eq(roomFor(100, 100, 0, 800), 0);
-  assert(roomFor(100, 200, 45, 800) < 0);
-});
-test('the free part beside the column stays free from further off', () => {
-  const c = asideOf([7.4, 46.9], [7.3, 46.9], 2),
-    same = asideOf([7.4, 46.9], [7.3, 47], 1);
-  near(c[0], 7.2, 1e-9);
-  near(c[1], 46.9, 1e-9);
-  near(same[0], 7.3, 1e-9);
-  near(same[1], 47, 1e-9);
 });
 
 group('Slow frames');

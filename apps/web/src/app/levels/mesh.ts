@@ -177,8 +177,7 @@ export function levelMesh(plan: Plan, offered: readonly Level[], scale: P, cell 
     levels = plan.levels.filter((l) => offered.some((o) => o.id === l.id)),
     tracks = new Map<number, StationSolidTrack[]>();
   for (const t of solid.tracks)
-    if (t.kind !== 'tram' && t.line.length > 1)
-      ((l) => (tracks.get(l) ?? tracks.set(l, []).get(l)!).push(t))(plan.trackLevel(t));
+    if (t.kind !== 'tram' && t.line.length > 1) ((l) => (tracks.get(l) ?? tracks.set(l, []).get(l)!).push(t))(t.level);
   // (a tunnel is looked into at its platforms, not all along)
   for (const [l, all] of tracks)
     if (l < 0) {

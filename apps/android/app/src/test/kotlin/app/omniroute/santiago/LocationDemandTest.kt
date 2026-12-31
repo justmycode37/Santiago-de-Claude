@@ -41,6 +41,28 @@ class LocationDemandTest {
             )
             .second
 
+    @Test
+    fun whoGoesInAVehicleGetsGoodFixesAlsoWithTheDotOutOfSight() {
+        fun mode(inVehicle: Boolean, panel: Panel? = null) =
+            positionSubscription(
+                    panel,
+                    ready = true,
+                    following = false,
+                    locating = false,
+                    measuring = false,
+                    pickingPin = false,
+                    showingCategory = false,
+                    hasFix = true,
+                    fixPoint = bern,
+                    bounds = zurichBox,
+                    inVehicle = inVehicle,
+                )
+                .first
+        assertEquals(PositionMode.BACKGROUND_DOT, mode(false))
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(true))
+        assertEquals("a page without the map asks for none", PositionMode.OFF, mode(true, Panel.Settings))
+    }
+
     private val bern = coord(46.948, 7.447)
     private val bernBox = BBox.newBuilder().setSouthWest(coord(46.90, 7.40)).setNorthEast(coord(47.00, 7.50)).build()
     private val zurichBox = BBox.newBuilder().setSouthWest(coord(47.34, 8.48)).setNorthEast(coord(47.42, 8.60)).build()

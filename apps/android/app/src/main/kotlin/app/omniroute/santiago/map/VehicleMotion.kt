@@ -274,9 +274,15 @@ internal class VehicleMotion(
         else ageMs.coerceAtLeast(0L) / 1000.0
 
     /** By its own times alone, as on the terrain: its middle and then its joints, front first. Whether it moves. */
-    fun sample(seconds: Double, out: DoubleArray, start: Int): Boolean {
-        val query = JSONObject().put("once", JSONObject().put("row", record("")).put("now", answer + seconds))
-        val found = Rules.ask(RuleName.VEHICLE_MAP, query) as? JSONObject ?: return false
+    fun sample(seconds: Double, out: DoubleArray, start: Int): Boolean =
+        once(JSONObject().put("row", record("")).put("now", answer + seconds), out, start)
+
+    /** The same where a phone has it. */
+    fun sampleAt(placed: OwnPlaced, out: DoubleArray, start: Int): Boolean =
+        once(JSONObject().put("row", placed.record).put("f", placed.share), out, start)
+
+    private fun once(what: JSONObject, out: DoubleArray, start: Int): Boolean {
+        val found = Rules.ask(RuleName.VEHICLE_MAP, JSONObject().put("once", what)) as? JSONObject ?: return false
         fun write(pair: JSONArray, i: Int) {
             out[start + i] = pair.getDouble(0)
             out[start + i + 1] = pair.getDouble(1)

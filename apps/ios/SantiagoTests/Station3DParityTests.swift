@@ -352,7 +352,7 @@ final class Station3DParityTests: XCTestCase {
             // The frozen web replay used the pre-convergence pressure uncertainty and full stair strides.
             let f = IndoorFilter(model, .init(baroSigma: 1.2, stairsStep: 0, seed: 5)), id = c["id"] as! String
             if let p = c["prior"] as? JSON { f.prior(
-                li: p["li"] as? Int,
+                level: (p["li"] as? Int).map { model.raw.levels.sorted { $0.id < $1.id }[$0].id },
                 x: number(p["x"]),
                 y: number(p["y"]),
                 r: number(p["r"])!
@@ -383,7 +383,7 @@ final class Station3DParityTests: XCTestCase {
     func testClosedIndoorFilterRejectsLateMeasurements() throws {
         let model = IndoorModel(try Self.model("bern"), day: "2026-12-08")
         let filter = IndoorFilter(model, .init(particles: 64, seed: 3))
-        XCTAssertNotNil(filter.prior(li: 0))
+        XCTAssertNotNil(filter.prior(level: 0))
         XCTAssertEqual(filter.guesses.count, 64)
         filter.close()
         filter.close()
@@ -403,14 +403,14 @@ final class Station3DParityTests: XCTestCase {
                 XCTAssertNil(SignLocator(model).match("Gleis 1"))
                 return f
             }
-            XCTAssertNotNil(filter.prior(li: 0))
+            XCTAssertNotNil(filter.prior(level: 0))
             XCTAssertTrue(filter.available)
             Rules.$isShut.withValue(true) {
                 XCTAssertNil(filter.tick(10))
                 XCTAssertNil(filter.last)
                 XCTAssertTrue(filter.guesses.isEmpty)
             }
-            XCTAssertNotNil(filter.prior(li: 0))
+            XCTAssertNotNil(filter.prior(level: 0))
         }
     #endif
 

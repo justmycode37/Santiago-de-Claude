@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.levels.ActiveLevelFilter
 import app.omniroute.santiago.map.levels.VehicleLevelSight
-import app.omniroute.santiago.tracking.OwnShown
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Mode
@@ -66,9 +65,6 @@ internal class FleetView(
     val tunnels: TunnelNetwork? = null,
     val levels: ActiveLevelFilter? = null,
 )
-
-/** A vehicle where a phone has it by [shown]: at [share] of the way of [record]. */
-internal class OwnPlaced(val record: JSONObject, val shown: OwnShown, val share: Double)
 
 private fun BBox.wire() = JSONArray().put(southWest.lat).put(southWest.lon).put(northEast.lat).put(northEast.lon)
 

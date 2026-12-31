@@ -157,7 +157,7 @@ class FollowTransfersTest {
         val step = model.steps[1] as FootStep
         assertNull(step.etaMs)
         assertEquals(2, step.walkedPoints)
-        assertFalse(tooTight(model, step))
+        assertFalse(step.missed)
         assertNull(walkGuidance(step, 0.02))
     }
 

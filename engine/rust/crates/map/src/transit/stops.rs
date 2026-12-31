@@ -11,6 +11,8 @@ pub(super) struct Station {
     rank: usize,
     min: f64,
     rail: bool,
+    /// What its edges are called.
+    noun: Noun,
     at: Point,
     low: DVec2,
     high: DVec2,
@@ -115,6 +117,7 @@ pub(super) fn read(encoded: &str) -> Option<Vec<Station>> {
             rank: group * 1000 + 999 - n.min(999),
             min,
             rail: mode == 0,
+            noun: [Noun::Platform, Noun::Bay, Noun::Bay, Noun::Pier, Noun::Platform][usize::from(mode)],
             at: (middle / n as f64).to_array(),
             low,
             high,
@@ -128,7 +131,14 @@ pub(super) fn read(encoded: &str) -> Option<Vec<Station>> {
     Some(stations)
 }
 
-pub(super) fn show<'a>(v: &View<'_>, stations: &'a [Station], filter: &Stops, route: bool, scene: &mut Scene<'a>) {
+pub(super) fn show<'a>(
+    v: &View<'_>,
+    stations: &'a [Station],
+    filter: &Stops,
+    words: &Words,
+    route: bool,
+    scene: &mut Scene<'a>,
+) {
     let zoom = v.zoom + 0.01;
     let edges = zoom >= 17.;
     let all = !route && filter.mode != "edges";
@@ -176,6 +186,10 @@ pub(super) fn show<'a>(v: &View<'_>, stations: &'a [Station], filter: &Stops, ro
                 let mut hit = Hit::new("stop", &station.id, *at, &station.name);
                 hit.edge = Some(j);
                 hit.platform = label.clone();
+                if !label.is_empty() {
+                    hit.spoken =
+                        format!("{}, {}", station.name, format!("{} {label}", words.noun(station.noun)).trim());
+                }
                 let mut m = Mark::new(p, Icon::Edge(label), if selected { 2 } else { 6 });
                 m.hit = Some(hit);
                 m.selected = selected;

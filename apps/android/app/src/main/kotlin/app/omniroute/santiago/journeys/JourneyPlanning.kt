@@ -199,7 +199,7 @@ private fun PlanRequest.forDirectory(): PlanRequest? {
     return request.build()
 }
 
-private fun PlanRequest.withoutLabels(): PlanRequest {
+internal fun PlanRequest.withoutLabels(): PlanRequest {
     val request = toBuilder()
     if (from.hasName()) request.setFrom(from.toBuilder().clearName())
     if (to.hasName()) request.setTo(to.toBuilder().clearName())
@@ -210,7 +210,7 @@ private fun PlanRequest.withoutLabels(): PlanRequest {
 }
 
 /** The engine does not say of a journey where it was asked to go through. */
-private fun PlanResponse.asked(vias: List<Via>): PlanResponse {
+internal fun PlanResponse.asked(vias: List<Via>): PlanResponse {
     if (vias.isEmpty()) return this
     fun Journey.withVias() = toBuilder().clearVia().addAllVia(vias)
     val answer = toBuilder()

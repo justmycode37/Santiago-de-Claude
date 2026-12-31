@@ -1,9 +1,9 @@
 //! Display, placement and interpolation of public vehicles on a map (`fleet`), and the parts of it that other views use.
-mod body;
+pub(super) mod body;
 mod contact;
 mod fleet;
 mod interpolate;
-mod run;
+pub(super) mod run;
 mod traffic;
 mod visibility;
 use crate::geo::{dist_km, dist_m, Place};
@@ -36,8 +36,6 @@ pub enum Question {
     Once(fleet::Once),
     Cover(fleet::Cover),
     Glide(interpolate::Glide),
-    Advance(interpolate::Advance),
-    Progress(interpolate::Progress),
     TripPoint(interpolate::TripPoint),
     Repaint(visibility::Repaint),
     Seat(body::Seat),
@@ -63,8 +61,6 @@ impl Question {
             Self::Fleet(q) => q.answer(),
             Self::Once(q) => q.answer(),
             Self::Cover(q) => q.ask(),
-            Self::Advance(q) => q.update(),
-            Self::Progress(q) => crate::json(q.at()),
             Self::Glide(q) => crate::json(q.next()),
             Self::TripPoint(q) => crate::json(q.at()),
             Self::Repaint(q) => crate::json(q.due()),
@@ -648,15 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn between_stops_progress_and_follow_share_the_same_clock() {
-        let out = ask(json!({"advance":{"state":2,"now":125,"f":0.,"dep":100,"arr":200,"next":2}}));
-        assert_eq!(out["stepped"], true);
-        assert_eq!(out["frac"], 0.25);
-        let time = json!({"now":125,"dep":100,"arr":200});
-        assert_eq!(
-            ask(json!({"progress":{"state":3,"from":[3,1.],"to":[6,21.],"time":time}})),
-            json!({"km":6.,"from":3,"to":6})
-        );
+    fn a_glide_never_goes_back_and_a_trip_has_a_place() {
         assert_eq!(ask(json!({"glide":{"shown":0.8,"target":0.1,"rate":0.01,"dt":0.1}})), 0.8);
         assert_eq!(
             ask(json!({"tripPoint":{"state":3,"from":[46.,7.],"to":[47.,7.],"f":0.25,"path":[]}})),

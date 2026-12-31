@@ -197,6 +197,8 @@ const REAL = new Set(
     'dom.ts',
     'app/journey-actions.ts',
     'app/ride-detect.ts',
+    'app/ride-facts.ts',
+    'live-position.ts',
     'app/ride-trouble.ts',
     'app/journey-notes.ts',
     'said.ts',
@@ -270,6 +272,10 @@ let joined: object | null = null,
   trip: object | null = null,
   gone = false; // (`gone`: every ride was measured leaving)
 const refreshPublic: boolean[] = [];
+let clockOff = 0;
+const clockSaid: (() => void)[] = [],
+  settingsSaid: (() => void)[] = [],
+  shownSaid: (() => void)[] = [];
 const given: Record<string, Record<string, unknown>> = {
   '../engine.ts': {
     KANTE: {
@@ -310,14 +316,18 @@ const given: Record<string, Record<string, unknown>> = {
   '../outside.ts': { outside: () => null },
   '../places.ts': { PlaceSearch: { reverse: async () => null } },
   '../settings.ts': {
-    SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) },
+    SETTINGS: {
+      prefs: () => prefs,
+      routing: () => resolveSettings(prefs).options,
+      journey: () => ({}),
+      onChange: (f: () => void) => settingsSaid.push(f),
+    },
   },
   '../live.ts': {
     KANTE_LIVE: {
       glide: () => null,
       liveInfoOf: () => (gone ? { observedSeq: 9 } : null),
       advance: () => null,
-      rideKm: () => null,
       runOrWait: () => ({ text: '', level: 'ok' }),
       bboxOf: nothing,
       journeyLike: () => ({ name: '' }),
@@ -404,7 +414,12 @@ const given: Record<string, Record<string, unknown>> = {
   },
   '../join-trip.ts': { joinPlans: async () => joined, meetingOf: () => null },
   '../extensions/slots.ts': { SLOTS: { render: nothing, forget: nothing, on: nothing } },
-  '../now.ts': { nowMs: () => Date.now(), toNow: (t: number) => t, engineNow: () => Date.now() / 1000 },
+  '../now.ts': {
+    CLOCK: { offset: () => clockOff, onChange: (f: () => void) => clockSaid.push(f) },
+    nowMs: () => Date.now() + clockOff,
+    toNow: (t: number) => t + clockOff,
+    engineNow: () => Date.now() / 1000,
+  },
 };
 const wanted = new Map<string, Set<string>>();
 for (const href of [...REAL, new URL('live-engine.ts', APP_URL).href])
@@ -1686,10 +1701,10 @@ group('25: "Your location" from an old position');
 
 group('26: a "Leave now" list whose departures have all left');
 {
-  let seen = nothing;
+  const seen = () => shownSaid.forEach((f) => f());
   Object.assign(page, {
     addEventListener: (k: string, f: () => void) => {
-      if (k === 'visibilitychange') seen = f;
+      if (k === 'visibilitychange') shownSaid.push(f);
     },
   });
   PILL.start();
@@ -3043,6 +3058,52 @@ group(
   ] as const) {
     await go(600, () => [], ridden);
     eq(rideStep().s.legs[0].tripId, '12-plan', `32h. ${what}: left as planned`);
+  }
+  // The clock, the settings and whether anyone sees it (docs/shared-logic.md "Following on another platform")
+  const own = (t0: number) => tripOf('12-own', t0),
+    another = (t0: number) => tripOf('11-own', t0, '11'),
+    isAsking = () => !!note() && !note()!.hidden,
+    more = async (t: number, from: number, to: number) => {
+      for (let k = from; k <= to; k += 4) await fix(400, -100 - k * 10, (t + k) * 1000), await settle(3);
+    };
+  {
+    const t = await go(600, change, own, early(660));
+    check(isAsking(), '34a. offered');
+    const asked = vehiclesAsked;
+    clockOff = -60000;
+    clockSaid.forEach((f) => f());
+    check(!isAsking(), '34b. the clock was put right: the offer was judged by the old one');
+    await more(t, 104, 116);
+    check(vehiclesAsked > asked, '34c. and the fixes count at once, though they are earlier now');
+    clockOff = 0;
+    clockSaid.forEach((f) => f());
+  }
+  {
+    const t = await go(600, change, another, early(660)),
+      planned = bodies.length;
+    settingsSaid.forEach((f) => f());
+    check(isAsking(), '34d. a setting that plans nothing leaves the offer');
+    prefs.walkKmh = 6;
+    settingsSaid.forEach((f) => f());
+    check(!isAsking(), '34e. another walking speed: the offer was planned with the old one');
+    await more(t, 104, 108);
+    deepEq([isAsking(), bodies.length], [true, planned + 1], '34f. planned again with the new one');
+    prefs.walkKmh = 4.68;
+    settingsSaid.forEach((f) => f());
+  }
+  {
+    let say = (_: object) => {};
+    const t = await go(600, change, another, (t0) => () => new Promise<object>((r) => (say = () => r(early(660)(t0)))));
+    eq(bodies.length, 1, '34g. being planned');
+    page.hidden = true;
+    shownSaid.forEach((f) => f());
+    say({});
+    await settle(5);
+    check(!isAsking(), '34h. out of sight: an answer that comes late is not offered');
+    page.hidden = false;
+    answer = early(660)(t);
+    await more(t, 104, 108);
+    check(isAsking(), '34i. back: planned anew');
   }
   [around, trip] = [null, null];
 }

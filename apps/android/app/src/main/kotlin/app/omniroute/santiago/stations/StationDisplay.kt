@@ -151,38 +151,6 @@ internal fun selectRailFloors(
     return filtered.ifEmpty { items }
 }
 
-/**
- * Builds 3D floor labels placed at the outer west-most corner of each floor's largest slab (falling back to
- * floor/platform areas when slabs are absent), mirroring `.sx-level` in `apps/web/src/station3d-solid.ts` so stacked
- * floors read clearly.
- */
-internal fun buildFloorSlabLabels(
-    model: Station3D.Model,
-    solid: StationSolid?,
-    language: String,
-): List<SceneLabel> {
-    val out = ArrayList<SceneLabel>(model.levels.size)
-    for (lv in model.levels) {
-        val slabRing =
-            solid
-                ?.slabs
-                ?.filter { abs(it.level - lv.id) < 0.26 && (it.rings.firstOrNull()?.size ?: 0) >= 3 }
-                ?.maxByOrNull { it.rings[0].size }
-                ?.rings
-                ?.firstOrNull()
-        val ring =
-            slabRing
-                ?: model.areas
-                    .filter { abs(it.level - lv.id) < 0.26 && it.ring.size >= 3 }
-                    .maxByOrNull { it.ring.size }
-                    ?.ring
-                ?: continue
-        val corner = ring.minByOrNull { it.x - it.y } ?: continue
-        out.add(SceneLabel(formatFloorSlabLabel(lv, language), "level", corner.x, lv.z + 0.6, -corner.y, lv.id))
-    }
-    return out
-}
-
 internal const val ENDPOINT_ROLE_NONE = 0
 internal const val ENDPOINT_ROLE_START = 1
 internal const val ENDPOINT_ROLE_END = 2
@@ -200,6 +168,8 @@ internal data class DisplayLabel(
     val distToRouteM: Double,
     val baseY: Double = Double.NaN,
     val endpointRole: Int = ENDPOINT_ROLE_NONE,
+    /** The closed room it is in, whose own walls do not hide it (-1: none). */
+    val room: Int = -1,
 ) {
     val shownText = if (displayText.length > 36) displayText.take(35).trimEnd() + "…" else displayText
     val layoutKey = "$visualKind|$shownText"
@@ -360,7 +330,6 @@ private fun singlePointAnchor(
 internal fun prepareDisplayLabels(
     sceneLabels: List<SceneLabel>,
     trainLabels: List<SceneLabel>,
-    floorLabels: List<SceneLabel>,
     model: Station3D.Model?,
     route: StationRouter.Route?,
     from: StationPoint?,
@@ -511,9 +480,9 @@ internal fun prepareDisplayLabels(
 
     var emittedToEndpoint = false
     var emittedFromEndpoint = false
-    val out = ArrayList<DisplayLabel>(sceneLabels.size + trainLabels.size + floorLabels.size + 2)
-    for (l in sceneLabels + floorLabels + trainLabels) {
-        if (l.text.isBlank()) continue
+    val out = ArrayList<DisplayLabel>(sceneLabels.size + trainLabels.size + 2)
+    for (l in sceneLabels + trainLabels) {
+        if (l.text.isBlank() && l.kind != "level") continue
         if (pov && l.kind == "level") continue
         // The train view keeps the decks beneath the platform visible. Their
         // projected shop signs must not appear to be labels on the coaches.
@@ -537,6 +506,7 @@ internal fun prepareDisplayLabels(
                         priority = 105,
                         maxDistance = 600.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             "coach-pick" ->
@@ -552,6 +522,7 @@ internal fun prepareDisplayLabels(
                         priority = 92,
                         maxDistance = 560.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             "sector" ->
@@ -567,6 +538,7 @@ internal fun prepareDisplayLabels(
                         priority = 86,
                         maxDistance = 500.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             "coach" ->
@@ -582,6 +554,7 @@ internal fun prepareDisplayLabels(
                         priority = 48,
                         maxDistance = 260.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             "platform" -> {
@@ -684,6 +657,7 @@ internal fun prepareDisplayLabels(
                             priority = prio,
                             maxDistance = 1e9,
                             distToRouteM = distM,
+                            room = l.room,
                         ),
                     )
                 } else {
@@ -703,6 +677,7 @@ internal fun prepareDisplayLabels(
                             priority = 24,
                             maxDistance = 210.0,
                             distToRouteM = distM,
+                            room = l.room,
                         ),
                     )
                 }
@@ -710,10 +685,11 @@ internal fun prepareDisplayLabels(
             "level" -> {
                 if (hasActiveRoute && !allFloors && !onUsedFloor) continue
                 val prio = if (onUsedFloor) 66 else 44
+                val text = levels.firstOrNull { it.id == l.level }?.let { formatFloorSlabLabel(it, language) } ?: l.text
                 out.add(
                     DisplayLabel(
                         l.text,
-                        l.text,
+                        text,
                         "level",
                         l.x,
                         l.y,
@@ -722,6 +698,7 @@ internal fun prepareDisplayLabels(
                         priority = prio,
                         maxDistance = 1400.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             }
@@ -803,9 +780,36 @@ internal fun prepareDisplayLabels(
                             priority = prio,
                             maxDistance = 520.0,
                             distToRouteM = distM,
+                            room = l.room,
                         ),
                     )
                 }
+            }
+            "platform-sector",
+            "facility",
+            "landmark" -> {
+                if (playing) continue
+                val sector = l.kind == "platform-sector"
+                if (sector && hasTrainSectorLabels) continue
+                val building = l.kind == "landmark"
+                if (hasActiveRoute && (!onUsedFloor && !building || distM > if (building) 60.0 else 46.0)) continue
+                val text =
+                    if (l.kind == "facility") translateStationUiString(facilityName(l.text), language) else l.text
+                out.add(
+                    DisplayLabel(
+                        l.text,
+                        text,
+                        if (sector) "sector" else if (building) "room" else "place",
+                        l.x,
+                        l.y,
+                        l.z,
+                        l.level,
+                        priority = if (sector) 25 else if (building) 20 else 40,
+                        maxDistance = if (sector) 140.0 else if (building) 220.0 else 160.0,
+                        distToRouteM = distM,
+                        room = l.room,
+                    ),
+                )
             }
             "place" -> {
                 if (playing) continue
@@ -823,6 +827,7 @@ internal fun prepareDisplayLabels(
                         priority = if (onUsedFloor) 38 else 28,
                         maxDistance = 460.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             }
@@ -841,6 +846,7 @@ internal fun prepareDisplayLabels(
                         priority = 14,
                         maxDistance = 145.0,
                         distToRouteM = distM,
+                        room = l.room,
                     ),
                 )
             }
@@ -1503,6 +1509,11 @@ private val STATION_WEB_STRINGS: Map<String, Triple<String, String, String>> =
                 "Nessun percorso trovato nella stazione per questo tragitto.",
             ),
         "Destination" to Triple("Ziel", "Destination", "Destinazione"),
+        "Tickets" to Triple("Billette", "Billets", "Biglietti"),
+        "Toilets" to Triple("Toiletten", "Toilettes", "Servizi igienici"),
+        "Information" to Triple("Information", "Informations", "Informazioni"),
+        "Meeting point" to Triple("Treffpunkt", "Point de rencontre", "Punto d’incontro"),
+        "Lockers" to Triple("Schliessfächer", "Consignes", "Armadietti"),
         "Entrance" to Triple("Eingang", "Entrée", "Ingresso"),
         "Your location" to Triple("Dein Standort", "Votre position", "La tua posizione"),
         "Where you are" to Triple("Hier bist du", "Vous êtes ici", "Sei qui"),
@@ -1518,6 +1529,17 @@ private val STATION_WEB_STRINGS: Map<String, Triple<String, String, String>> =
                 "Prima persona: altezze dal modello; pareti e locali sono schematici.",
             ),
     )
+
+/** What a facility of the shared viewer is called; one that is not known by the words of its kind. */
+private fun facilityName(kind: String): String =
+    when (kind) {
+        "tickets" -> "Tickets"
+        "toilets" -> "Toilets"
+        "info" -> "Information"
+        "meeting-point" -> "Meeting point"
+        "lockers" -> "Lockers"
+        else -> kind.replace('-', ' ').replaceFirstChar { it.uppercase() }
+    }
 
 internal fun translateStationUiString(english: String, language: String): String {
     val lang = language.lowercase().substringBefore('-').substringBefore('_')

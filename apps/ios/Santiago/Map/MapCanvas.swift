@@ -32,7 +32,7 @@ final class MapCanvasView: UIView {
         engine = MapEngineView(style: style.rawValue, look: look)
         #if DEBUG
             ShaderTimes.watch()
-            // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: the map's requests go to a port of the phone where nobody answers)
+            // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: `MapFiles` has no network, and MapLibre's requests go to a port of the phone where nobody answers)
             if UserDefaults.standard.bool(forKey: "santiago.map.offline") {
                 let none = URLSessionConfiguration.ephemeral
                 none.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9]
@@ -58,7 +58,8 @@ final class MapCanvasView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if engine.frame != bounds { engine.frame = bounds }
+        // (at once: what is asked of the camera in this layout goes by it)
+        if engine.frame != bounds { engine.frame = bounds; engine.resize(bounds.size) }
         if map.frame != bounds { map.frame = bounds }
         engine.above.frame = bounds
         board.frame = bounds

@@ -2,9 +2,17 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_look_levels.mts
 import fs from 'node:fs';
 import path from 'node:path';
-import { sceneOf, seaOf, floorOf, levelAt, boardingLevel, platformLevel, type Scene } from '../src/app/levels/scene.ts';
+import {
+  sceneOf,
+  seaOf,
+  floorOf,
+  levelsAt,
+  boardingLevel,
+  platformLevel,
+  type Scene,
+} from '../src/app/levels/scene.ts';
 import { loadRules } from '../src/rules.ts';
-import { decodeLayout } from '../src/station-layout-decode.ts';
+import { decodeLayout, stationFile } from '../src/station-layout-decode.ts';
 import { Field } from '../src/app/levels/field.ts';
 import { Rails, Sight, type Sighted } from '../src/app/levels/rails.ts';
 import { isOff, rimOf } from '../src/app/levels/rim.ts';
@@ -21,21 +29,16 @@ import { ROOT, assert, deepEq, eq, finish, group, loadStation, test, withRules }
 
 // (the station router reckons with the shared rules)
 withRules();
-await loadRules();
+const rules = await loadRules();
 const DATA = path.join(import.meta.dirname, '../../../data/stations3d'),
-  text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8'),
-  read = <T,>(f: string) =>
-    ((t) =>
-      JSON.parse(
-        t
-          .slice(t.indexOf(']') + 1)
-          .replace(/^\s*=\s*/, '')
-          .replace(/;\s*$/, ''),
-      ) as T)(text(f)); // prettier-ignore
+  text = (f: string) => fs.readFileSync(path.join(DATA, f), 'utf8');
 const station = (key: string): { model: StationModel; solid: StationSolid } =>
   key.startsWith('rail-')
-    ? decodeLayout(JSON.parse(text(`layouts/${key.slice(5, 10)}.json`)), key.slice(5))
-    : { model: read<StationModel>(`${key}.js`), solid: read<StationSolid>(`${key}.solid.js`) };
+    ? decodeLayout(rules, text(`layouts/${key.slice(5, 10)}.json`), key.slice(5))
+    : {
+        model: stationFile(rules, text(`${key}.js`), key, 'model'),
+        solid: stationFile(rules, text(`${key}.solid.js`), key, 'solid'),
+      };
 const made = new Map<string, Scene>();
 /** (the large stations a little coarser: the test is as sharp, and quicker) */
 function scene(key: string, cell = 2): Scene {
@@ -144,8 +147,8 @@ group('Which level a journey is on');
 test('its numbers are those of the signs, its platforms those of the station', () => {
   const s = scene('zurich'),
     l = platformLevel(s, '41/42')!;
-  eq(s.levels.find((x) => x.id === l)?.number, -3);
-  eq(levelAt(s, -3, [0, 0]), l);
+  eq(s.survey!.levels.find((x) => x.id === l)?.number, -3);
+  deepEq(levelsAt(s, [{ number: -3, at: [0, 0] }]), [l]);
   eq(boardingLevel(s, 'train', '33', [0, 0], null), platformLevel(s, '33'));
   eq(boardingLevel(s, 'tram', '1', [9000, 0], null), 0);
 });
@@ -227,7 +230,7 @@ test('a walk of our own station router has the model’s levels already; those o
         )!.end;
     eq(end({ levels, levelsOf: 'zurich' }), of(to).level, `${from} to ${to}`);
     // (the same walk, as the engine tells it: by the numbers of the signs)
-    const signs = levels.map((l) => s.levels.find((x) => x.id === l)?.number ?? l);
+    const signs = levels.map((l) => s.survey!.levels.find((x) => x.id === l)?.number ?? l);
     eq(end({ levels: signs }), of(to).level, `${from} to ${to}, by the signs`);
     deepEq(new Set(levelsOn(s, { levels, levelsOf: 'bern' }, line, at)), new Set([null]));
   }

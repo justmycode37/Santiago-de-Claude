@@ -47,6 +47,9 @@ object StationTrain {
 
     data class Sector(val name: String, val s0: Double, val s1: Double, val a: XY, val b: XY, val mid: XY)
 
+    /** The door of a coach: the spot in front of it on the platform, and inside. */
+    data class Door(val spot: XY, val inside: XY)
+
     /** One coach on the track. [index] into the coaches given, or −1 for a coach of a train laid out without them. */
     data class Car(
         val coach: Coach?,
@@ -57,6 +60,7 @@ object StationTrain {
         val b: XY,
         val noseA: Boolean,
         val noseB: Boolean,
+        val doors: List<Door> = emptyList(),
     )
 
     data class Layout(
@@ -86,6 +90,9 @@ object StationTrain {
     const val COACH_M = 26.5
     const val LOCO_M = 18.5
 
+    /** So many coaches has a train that only stands for the usual one. */
+    private const val USUAL_COACHES = 4
+
     private fun len(a: XY) = hypot(a.x, a.y)
 
     /**
@@ -110,8 +117,17 @@ object StationTrain {
 
     private fun JSONObject.xy(field: String) = getJSONArray(field).let { XY(it.getDouble(0), it.getDouble(1)) }
 
-    /** The renderer retains its coach data and snaps the returned positions to the model's floor controls. */
-    fun layout(model: Station3D.Model, ref: String, coaches: List<Coach>?, sectors: List<String>): Layout? {
+    /**
+     * The renderer retains its coach data and snaps the returned positions to the model's floor controls. [usualAt]: a
+     * train nobody knows more of, standing about there.
+     */
+    fun layout(
+        model: Station3D.Model,
+        ref: String,
+        coaches: List<Coach>?,
+        sectors: List<String>,
+        usualAt: XY? = null,
+    ): Layout? {
         val key = StationRouter.platformKey(ref)
         fun here(name: String?) = StationRouter.platformKey(name) == key
         val stop = model.stops.firstOrNull { it.isTrain && here(it.ref) }
@@ -156,6 +172,9 @@ object StationTrain {
                 .put("tracks", JSONArray(tracks))
                 .put("coaches", JSONArray(input))
                 .put("sectors", JSONArray(sectors))
+        if (usualAt != null) {
+            request.put("approx", true).put("around", usualAt.json()).put("maxLen", USUAL_COACHES * COACH_M)
+        }
         val result = formationRule("layout", request) as? JSONObject ?: return null
         val placed = result.getJSONArray("sectors")
         val names =
@@ -178,6 +197,9 @@ object StationTrain {
                     car.xy("b"),
                     car.getBoolean("cabA"),
                     car.getBoolean("cabB"),
+                    car.getJSONArray("doors").let { doors ->
+                        List(doors.length()) { k -> doors.getJSONObject(k).run { Door(xy("xy"), xy("inside")) } }
+                    },
                 )
             }
         return Layout(
@@ -189,6 +211,35 @@ object StationTrain {
             result.getBoolean("guessed"),
             result.getBoolean("narrow"),
         )
+    }
+
+    /** The usual trains at the platforms of a way whose own trains are not known; [own] is the one that is. */
+    fun usual(model: Station3D.Model, route: StationRouter.Route?, own: Layout?): List<Layout> {
+        if (route == null || route.same || route.points.isEmpty()) return emptyList()
+        val out = ArrayList<Layout>()
+        for ((stop, at) in listOf(route.toStop to route.points.last(), route.fromStop to route.points.first())) {
+            if (stop == null || !stop.isTrain || stop.ref.isEmpty()) continue
+            if (own != null && stop === route.toStop) continue
+            if ((out + listOfNotNull(own)).any { samePlatform(it.ref, stop.ref) }) continue
+            layout(model, stop.ref, null, emptyList(), usualAt = at.xy)?.takeIf { it.cars.isNotEmpty() }?.let(out::add)
+        }
+        return out
+    }
+
+    /**
+     * The door the way ends at: the nearest one of the chosen coach, else of those to board. None where the way does
+     * not end beside it.
+     */
+    fun doorway(t: Layout?, route: StationRouter.Route, selected: Int?): Door? {
+        val end = route.points.lastOrNull()?.xy ?: return null
+        if (t == null || route.toStop?.isTrain != true || !samePlatform(route.toStop.ref, t.ref)) return null
+        val open = t.cars.filter { it.coach?.closed == false }
+        val mine =
+            if (selected != null) open.filter { it.index == selected } else open.filter { it.coach!!.recommended }
+        return mine
+            .flatMap { it.doors }
+            .minByOrNull { (it.spot - end).length }
+            ?.takeIf { (it.spot - end).length < 12.0 }
     }
 
     /**

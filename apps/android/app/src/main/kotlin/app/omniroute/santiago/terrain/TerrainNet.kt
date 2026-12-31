@@ -2,6 +2,7 @@ package app.omniroute.santiago.terrain
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import app.omniroute.santiago.network.SharedHttp
 import java.io.File
 import java.io.IOException
@@ -117,18 +118,29 @@ internal class TerrainNet(cacheDir: File, cacheBytes: Long) {
         // only its own requests when its coroutine scope is disposed.
         private val io = Dispatchers.IO.asExecutor()
         private var shared: OkHttpClient? = null
+        private const val TILES = "terrain-tiles"
 
         @Synchronized
         private fun tiles(cacheDir: File, cacheBytes: Long): OkHttpClient =
             shared
                 ?: SharedHttp.newBuilder()
-                    .cache(Cache(File(cacheDir, "terrain-tiles"), cacheBytes))
+                    .cache(Cache(File(cacheDir, TILES), cacheBytes))
                     .connectTimeout(8, TimeUnit.SECONDS)
                     .readTimeout(15, TimeUnit.SECONDS)
                     .callTimeout(25, TimeUnit.SECONDS)
                     .retryOnConnectionFailure(true)
                     .build()
                     .also { shared = it }
+
+        /** Which tiles are kept tells where somebody was. */
+        @Synchronized
+        fun forget(cacheDir: File) {
+            try {
+                shared?.cache?.evictAll() ?: File(cacheDir, TILES).deleteRecursively()
+            } catch (e: IOException) {
+                Log.w("terrain", "tiles could not be deleted", e)
+            }
+        }
 
         /** 400/404/204: the service has no tile there (outside its coverage), so do not retry. */
         fun accept(key: TileKey, response: Response): Fetched {

@@ -76,7 +76,7 @@ struct OwnVehicleTests {
         hop.lineName = "9"
         let bodies = VehicleBodies()
         bodies.stopMark = { p, _ in p }
-        var own = OwnWay(mode: .tram)
+        let own = OwnWay(mode: .tram)
         own.take(hop)
         for s in stride(from: 60.0, through: 570, by: 15) {
             let (h, f, before) = try #require(own.hop(at: s, length: 42, bodies: bodies))
@@ -150,6 +150,19 @@ struct OwnVehicleTests {
         #expect(OwnPlan.corrected(trip, by: []) == trip)
     }
 
+    /// The journey is looked at again only where a time by the place is another one than it shows, by a quarter of a minute.
+    @Test func onlyOtherTimesAreNews() {
+        var trip = Kante_V1_Trip()
+        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
+        func isNews(_ arr: Double) -> Bool {
+            OwnPlan.isNews([.init(seq: 4, arr: arr, dep: nil)], for: trip)
+        }
+        #expect(isNews(380) && !OwnPlan.isNews([], for: trip))
+        trip = OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)])
+        #expect(!isNews(380) && !isNews(394) && !isNews(366))
+        #expect(isNews(396) && isNews(364))
+    }
+
     /// Without a signal it is as late as it was when it was seen last: nobody observes that.
     @Test func whatIsReckonedIsNotObserved() {
         var trip = Kante_V1_Trip()
@@ -210,5 +223,17 @@ struct OwnVehicleTests {
         // a stop on request stays one on the way there
         trip.calls[1].onRequest = true
         #expect(OwnPlan.hops(trip.calls, [], [], Kante_V1_Line()).map(\.onRequest) == [true])
+    }
+}
+
+nonisolated struct OwnTimes {
+    let session = OwnSession()
+    func take(_ times: [OwnRide.Times], of id: String) -> [OwnRide.Times] {
+        session.ask(.steady, 0) { $0.id = id; $0.times = times.map(\.wire) }!.times.map(\.local)
+    }
+    static func steady(_ t: Double, was: Double) -> Double {
+        let clock = Self()
+        _ = clock.take([.init(seq: 1, arr: was, dep: nil)], of: "a")
+        return clock.take([.init(seq: 1, arr: t, dep: nil)], of: "a")[0].arr
     }
 }

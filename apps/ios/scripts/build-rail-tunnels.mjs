@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Writes the rail tunnels of Switzerland for the app (Map/Model/RailTunnels.swift): one encoded polyline (latitude first,
+// Writes the rail tunnels of Switzerland, for the map's engine (engine/rust/crates/map/src/transit/rails.rs) and the iPhone's vehicles
+// (Map/Model/RailTunnels.swift; its copy: node tools/shared.mts): one encoded polyline (latitude first,
 // precision 5) a line, those of trains, an empty line, those of trams and metros, from OpenStreetMap (© OpenStreetMap contributors, ODbL) through the Overpass API.
 // Usage: node apps/ios/scripts/build-rail-tunnels.mjs [overpass-answer.json]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const out = fileURLToPath(new URL('../Santiago/Resources/Data/Map/rail-tunnels.txt', import.meta.url));
+const out = fileURLToPath(new URL('../../../shared/rail-tunnels.txt', import.meta.url));
 const query = `[out:json][timeout:170];
 way["railway"~"^(rail|light_rail|subway|tram|narrow_gauge|funicular)$"]["tunnel"]["tunnel"!="no"](45.8,5.9,47.85,10.55);
 out geom;`;

@@ -73,6 +73,7 @@ final class LevelsMapLayer: MapLayer {
         short.map(NotificationCenter.default.removeObserver)
         levels.changed = {}
         levels.leave()
+        if let surface { cover(on: surface) }
         surface = nil
     }
 
@@ -132,8 +133,7 @@ final class LevelsMapLayer: MapLayer {
 
     /// The model from the phone or the web app, and all that is drawn of it.
     @concurrent nonisolated static func make(_ key: String, _ heights: WorldHeights?) async -> LevelScene? {
-        async let model = Station3DLoader.shared.model(key), solid = Station3DLoader.shared.solid(key)
-        guard let m = try? await model, let s = try? await solid, !Task.isCancelled else { return nil }
+        guard let (m, s) = try? await Station3DLoader.shared.station(key), !Task.isCancelled else { return nil }
         return LevelScene(m, s, stations: .bundled(), land: { heights?($0) })
     }
 
@@ -224,7 +224,27 @@ final class LevelsMapLayer: MapLayer {
         if let surface { draw(on: surface) }
     }
 
+    /// Squares of the open land, in which the map writes no names: it gives way to what is above.
+    private struct Cover: Encodable { var at: [[Double]], side: Double }
+    private var covered = ""
+    private func cover(on surface: MapSurface) {
+        let scene = levels.scene, floor = levels.floor, key = floor.flatMap { f in scene.map { "\($0.key)/\(f)" } } ?? ""
+        guard key != covered else { return }
+        covered = key
+        var out = Cover(at: [], side: 24)
+        if let scene, let floor {
+            let field = scene.mesh.floors[floor].field, low = field.corner, high = low + field.size
+            for y in stride(from: low.y, to: high.y, by: out.side) {
+                for x in stride(from: low.x, to: high.x, by: out.side) where field.contains(SIMD2(x, y)) {
+                    out.at.append(scene.frame.place(SIMD2(x, y)).pair)
+                }
+            }
+        }
+        surface.engine.transit("cover", out)
+    }
+
     private func draw(on surface: MapSurface) {
+        cover(on: surface)
         guard let s = levels.scene,
               let floor = levels.floor else { surface.setMarkers([]); surface.setShapes([]); return }
         let f = s.mesh.floors[floor], up = s.sea + f.z

@@ -1,11 +1,13 @@
 //! The map for the browser: a canvas, and a worker that builds the tiles (apps/web/src/map-engine).
 use crate::build::Built;
 use crate::camera::{lon_lat, mercator, Camera, TileId};
+use crate::flight::{How, Way};
 use crate::gpu::Gpu;
 use crate::map::{Answer, Ask, Job, Map};
+use crate::now::{Now, State};
 use crate::screen::Screen;
 use crate::style::Style;
-use crate::touch::{Event, Tilt};
+use crate::touch::{Event, Hand, Lead, Tilt};
 use glam::DVec2;
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use std::sync::Arc;
@@ -17,7 +19,6 @@ pub struct WebMap {
     screen: Screen,
     /// The signs, over what the page draws on the ground.
     upper: Option<Screen>,
-    now: f64,
 }
 
 async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2], clear: bool) -> Result<(Screen, Gpu), String> {
@@ -52,7 +53,7 @@ impl WebMap {
     ) -> Result<WebMap, JsValue> {
         let size = [width, height].map(|v| (v * ratio).round() as u32);
         let (screen, gpu) = show(canvas, size, false).await?;
-        let mut at = Camera {
+        let at = Camera {
             middle: DVec2::ZERO,
             zoom: 0.,
             bearing: 0.,
@@ -60,7 +61,7 @@ impl WebMap {
             size: DVec2::new(width, height),
             covered: [0.; 4],
         };
-        lay(&mut at, &camera);
+        let at = lay(&at, &camera, |_| 0.);
         let mut map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
         let upper = match upper {
             Some(canvas) => {
@@ -70,7 +71,7 @@ impl WebMap {
             }
             None => None,
         };
-        Ok(Self { map, screen, upper, now: 0. })
+        Ok(Self { map, screen, upper })
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
@@ -93,17 +94,17 @@ impl WebMap {
     }
 
     /// Goes on to `now` (seconds) and draws. - Returns: whether another frame has to follow though nothing happens.
-    pub fn frame(&mut self, now: f64) -> bool {
-        self.now = now;
-        let moves = self.map.step(now);
-        let moves = self.screen.draw(|to, size| self.map.draw(to, size)) || moves;
+    /// It throws where the graphics chip is gone: then the page begins again on a new canvas.
+    pub fn frame(&mut self, now: f64) -> Result<bool, JsValue> {
+        let mut moves = self.map.step(now);
+        moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
         if let Some(upper) = &mut self.upper {
-            upper.draw(|to, size| {
+            moves |= upper.draw(|to, size| {
                 self.map.draw_upper(to, size);
                 false
-            });
+            })?;
         }
-        moves
+        Ok(moves)
     }
 
     /// `{id, address}`: to be fetched; without an address: nobody waits for it any more.
@@ -159,23 +160,98 @@ impl WebMap {
         self.map.touch.wheel(&self.map.camera, DVec2::new(x, y), DVec2::new(dx, dy), turns, now);
     }
 
-    /// Metres above the sea of the ground the camera turns about; 0 while the map is flat.
-    pub fn elevation(&self) -> f64 {
-        self.map.elevation()
+    /// The map after the last frame, in the order of `Now`: longitude, latitude, zoom, bearing, pitch, width, height,
+    /// what covers it (left, top, right, bottom), elevation, tilt (degrees, from which zoom), state, flags, due.
+    pub fn now(&self) -> Vec<f64> {
+        bytemuck::cast::<Now, [f64; 17]>(self.at()).into()
     }
-    /// Longitude, latitude, zoom, bearing, pitch.
-    pub fn camera(&self) -> Vec<f64> {
-        let c = &self.map.camera;
-        let [lon, lat] = lon_lat(c.middle);
-        vec![lon, lat, c.zoom, c.bearing, c.pitch]
+    fn at(&self) -> Now {
+        let state = match () {
+            _ if self.map.is_held_up() => State::HeldUp,
+            _ if self.map.is_whole() => State::Whole,
+            _ => State::Draws,
+        };
+        Now::of_map(&self.map, state)
     }
-    /// - `takes`: seconds; 0: at once
-    pub fn go(&mut self, camera: &[f64], takes: f64) {
+    /// - `covered`: left, top, right, bottom there; empty: as now.
+    /// - `how`: 0 at once, 1 straight there in `seconds`, 2 in a flight of so many at most (0: the usual), 3 as suits the
+    ///   way, 4 the same, but only if its middle is not seen already
+    /// - `x`, `y`: the place is seen so many points from the middle
+    /// - Returns: seconds it takes
+    pub fn travel(&mut self, camera: &[f64], covered: &[f64], how: u8, seconds: f64, x: f64, y: f64) -> f64 {
         let m = &mut self.map;
-        let mut to = m.camera;
-        lay(&mut to, camera);
-        m.touch.pose(&mut m.camera, to, takes);
+        let mut to = lay(&m.camera, camera, |z| m.touch.lies(z));
+        to.covered = edges(covered).unwrap_or(to.covered);
+        if (x, y) != (0., 0.) {
+            to.hold(to.middle, to.centre() + DVec2::new(x, y));
+        }
+        let how = match how {
+            1 => How::Glide(seconds),
+            2 => How::Fly(seconds),
+            3 => How::Suits,
+            4 => How::Reveals,
+            _ => How::AtOnce,
+        };
+        match m.touch.travel(&mut m.camera, to, how) {
+            Way::Stays | Way::AtOnce => 0.,
+            Way::Glides(s) | Way::Flies(s) => s,
+        }
     }
+    /// The camera goes along with a place, to be told again as that moves on. Not a number: no place any more, and zoom and
+    /// bearing as they are.
+    #[allow(clippy::too_many_arguments)]
+    pub fn follow(&mut self, lon: f64, lat: f64, zoom: f64, bearing: f64, covered: &[f64], takes: f64) {
+        let (m, is) = (&mut self.map, |v: f64| v.is_finite().then_some(v));
+        let covered = edges(covered).unwrap_or(m.camera.covered);
+        let lead = Lead { place: mercator(lon, lat), zoom: is(zoom), bearing: is(bearing), covered };
+        m.touch.follow(&mut m.camera, lead.place.is_finite().then_some(lead), takes);
+    }
+    /// Something else covers the edges, and the picture stays where it is.
+    pub fn recentre(&mut self, covered: &[f64]) {
+        if let Some(covered) = edges(covered) {
+            self.map.touch.recentre(&mut self.map.camera, covered);
+        }
+    }
+    /// What was in the middle is seen so many points from it.
+    pub fn pan(&mut self, dx: f64, dy: f64, takes: f64) {
+        self.map.touch.pan(&mut self.map.camera, DVec2::new(dx, dy), takes);
+    }
+    /// So many steps nearer; the middle stays where it is.
+    pub fn zoom(&mut self, steps: f64, takes: f64, now: f64) {
+        let at = self.map.camera.centre();
+        self.map.touch.zoom(&self.map.camera, steps, at, takes, now);
+    }
+
+    /// Where a place is on the screen; none behind the eye.
+    pub fn spot(&self, lon: f64, lat: f64) -> Option<Vec<f64>> {
+        self.map.spot(mercator(lon, lat)).map(|(p, _)| vec![p.x, p.y])
+    }
+    /// Longitude and latitude at a point of the screen; none over the horizon.
+    pub fn place(&self, x: f64, y: f64) -> Option<Vec<f64>> {
+        self.map.place(DVec2::new(x, y)).map(|p| lon_lat(p).into())
+    }
+    /// West, south, east, north.
+    pub fn bounds(&self) -> Vec<f64> {
+        self.at().bounds().into()
+    }
+    /// - `places`: longitude and latitude, one after the other
+    pub fn shows(&self, places: &[f64], free: &[f64]) -> bool {
+        self.at().shows(places.as_chunks().0, edges(free).unwrap_or_default())
+    }
+    /// Whether what a search has found, the best first, has to be fitted.
+    pub fn misses(&self, places: &[f64], free: &[f64]) -> bool {
+        self.at().misses(places.as_chunks().0, edges(free).unwrap_or_default())
+    }
+    /// The view that shows all places between the edges, no nearer than `nearest`; none without places.
+    /// - `covered`: what covers the edges there; empty: as now
+    pub fn fit(&self, places: &[f64], free: &[f64], covered: &[f64], nearest: f64, bearing: f64) -> Option<Vec<f64>> {
+        let mut now = self.at();
+        if let Some(covered) = edges(covered) {
+            [now.left, now.top, now.right, now.bottom] = covered;
+        }
+        now.fit(places.as_chunks().0, edges(free).unwrap_or_default(), nearest, bearing).map(Vec::from)
+    }
+
     pub fn tilt(&mut self, on: bool) {
         self.map.touch.set_tilt(on.then(Tilt::default));
     }
@@ -184,34 +260,40 @@ impl WebMap {
         self.map.touch.lies(zoom)
     }
     pub fn calm(&mut self, calm: bool) {
-        self.map.touch.calm = calm;
+        self.map.touch.set_calm(calm);
     }
 
-    /// What fingers did: `["tap", x, y]`, `["taken"]`, `["tilted", on]`.
+    /// What happened: `["tap", x, y]`, `["taken", hand]`, `["tilted", on]`, `["starts"]`, `["rests"]`, `["released"]`.
     pub fn events(&mut self) -> Array {
         let event = |e: Event| match e {
             Event::Tap(at) => Array::of3(&"tap".into(), &at.x.into(), &at.y.into()),
-            Event::Taken => Array::of1(&"taken".into()),
+            Event::Taken(hand) => {
+                let hand = match hand {
+                    Hand::Drags => "drags",
+                    Hand::Zooms => "zooms",
+                    Hand::Turns => "turns",
+                    Hand::Tilts => "tilts",
+                };
+                Array::of2(&"taken".into(), &hand.into())
+            }
+            Event::Starts => Array::of1(&"starts".into()),
+            Event::Rests => Array::of1(&"rests".into()),
+            Event::Released => Array::of1(&"released".into()),
             Event::Tilted(on) => Array::of2(&"tilted".into(), &on.into()),
         };
         self.map.touch.events().into_iter().map(event).collect()
-    }
-    /// All that is in sight is drawn as it stays.
-    pub fn whole(&self) -> bool {
-        self.map.is_whole()
     }
     pub fn numbers(&self) -> Vec<usize> {
         self.map.numbers().into()
     }
 }
 
-fn lay(c: &mut Camera, to: &[f64]) {
-    if let &[lon, lat, zoom, bearing, pitch] = to {
-        let new = Camera { middle: mercator(lon, lat), zoom, bearing, pitch, ..*c };
-        if new.is_valid() {
-            *c = new;
-        }
-    }
+fn edges(e: &[f64]) -> Option<[f64; 4]> {
+    e.try_into().ok().filter(|e: &[f64; 4]| e.iter().all(|v| v.is_finite()))
+}
+
+fn lay(c: &Camera, to: &[f64], lies: impl Fn(f64) -> f64) -> Camera {
+    to.try_into().map_or(*c, |to| c.with(to, lies))
 }
 
 /// What the worker does.

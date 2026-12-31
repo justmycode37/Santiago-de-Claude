@@ -45,7 +45,7 @@ import {
   type JourneyOrigin,
   type JourneyVia,
 } from './state.ts';
-import { viaHost } from './via-host.ts';
+import { viaVisit } from './via-host.ts';
 import { MAX_VIAS, chainVias, sameEnds, sharedQuery, viasKept, viasOf, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
@@ -53,6 +53,7 @@ import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
 import { viaDone } from './tracking.ts';
+import { transitTaps } from './transit.ts';
 import { kDur } from './journey-notes.ts';
 import { dayLabel, icon } from './journey-steps.ts';
 import { nowMs } from '../now.ts';
@@ -320,7 +321,7 @@ const refuseSame = (f: TripField): false => (
   false
 );
 const syncStartPoint = (r: JourneyDest | null) => (
-  (searchState.tripStart = r), setField('from', r ? r.title : ''), startMarker.show(r?.lngLat)
+  (searchState.tripStart = r), setField('from', r ? r.title : ''), startMarker.show(r?.lngLat, r?.title)
 );
 const finishEnd = (closeB: boolean) => (closeSearch(), closeB && closeBoard(), setPlanOpen(true), setFollowing(false));
 export function showDestinationJourney(
@@ -337,7 +338,7 @@ export function showDestinationJourney(
   if (!again) planChanged();
   journey.query = again ? again.query : shared ? sharedQuery(shared) : journey.query; // (without a trip: empty, or the time of the plan endJourney(true) kept)
   setField('to', (journey.dest = r).title);
-  destMarker.show(r.lngLat);
+  destMarker.show(r.lngLat, r.title);
   finishEnd(!again);
   return (startJourney(r, !!again || !first || !!quiet, again?.origin, shared, again?.restore), true);
 }
@@ -449,8 +450,23 @@ export function syncViaPins() {
     ends = [searchState.tripStart, journey.dest],
     steps = journey.conn && !journey.conn.viaLeftOut ? journey.steps : [];
   viaMarkers.forEach((m, i) =>
-    m.show(vias[i] && !viaHost(steps, vias[i]) && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i].lngLat : null),
+    m.show(
+      vias[i] && !viaVisit(steps, vias[i])?.host && !ends.some((e) => sameEnds(e, vias[i])) ? vias[i].lngLat : null,
+      vias[i]?.title,
+    ),
   );
+}
+// (an end of the trip, or a via on the map: what it is)
+transitTaps.endpoint = ({ id }) => {
+  const place =
+    id === 'start' ? searchState.tripStart : id === 'end' ? journey.dest : viasOf(journey.via)[+id.replace('via', '')];
+  if (place) openPlaceResult({ kind: 'other', subtitle: '', ...place } as SearchResult);
+};
+/** One of the vias goes to another place, and keeps its stay; false: it is behind you. */
+export function moveVia(i: number, v: Omit<JourneyVia, 'stayS'>): boolean {
+  const vias = viasOf(journey.via);
+  if (!vias[i] || viaDone(false, i)) return false;
+  return setVia(chainVias(vias.map((x, j) => (j === i ? { ...v, stayS: x.stayS } : x))));
 }
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
 export function putVia(v: JourneyVia, more = false) {

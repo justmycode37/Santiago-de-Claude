@@ -13,6 +13,10 @@ pub trait Layer: Send {
     /// Returns true while another frame is needed.
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool;
     fn hit(&self, point: DVec2) -> Option<String>;
+    /// What the layer knows besides, as JSON: `part` is what follows the point in a channel (`transit.lines`).
+    fn tell(&self, _part: &str) -> Option<String> {
+        None
+    }
     /// A file asked for with `Frame::ask`; nothing: there is none. A layer keeps what it needs, or adds its pictures.
     fn file(&mut self, _address: &str, _file: Option<&[u8]>, _art: &mut Art, _now: f64) {}
 }
@@ -67,6 +71,10 @@ pub struct Frame<'a> {
     /// ground in 3D (docs/map-engine.md, "Two surfaces"). Else it stands over all of that.
     pub below: bool,
     pub now: f64,
+    /// Less motion was asked for.
+    pub calm: bool,
+    /// Where a finger lies that has not moved the map.
+    pub finger: Option<DVec2>,
     pub ratio: f64,
     pub dark: bool,
     pub(crate) letters: &'a mut Letters,

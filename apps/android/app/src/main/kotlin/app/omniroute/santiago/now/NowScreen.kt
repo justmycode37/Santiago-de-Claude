@@ -153,16 +153,14 @@ internal fun NowScreen(
                 card.minutes == 0 -> tr("Leaves now")
                 else -> phrase("Leaves in {1} min", card.minutes)
             }
-        val via =
-            if (trip.vias.isEmpty()) "" else " · " + tr("Via") + " " + trip.vias.joinToString(" → ") { it.place.name }
-        val title = trip.from.displayName() + " → " + trip.to.displayName()
+        val title = trip.placeNames()
         val detail =
             if (current == null) {
                 val times = swissTime(saved.dep) + " – " + swissTime(saved.arr)
-                val written = trip.description?.takeIf { it.isNotBlank() } ?: times + via
+                val written = trip.description?.takeIf { it.isNotBlank() } ?: times
                 if (result == null) written else whenText + " · " + tr("Timetable") + "\n" + written
             } else {
-                savedText(current, now) + via
+                savedText(current, now)
             }
         Group {
             Entry(

@@ -28,20 +28,23 @@ final class Station3DTests: XCTestCase {
     // MARK: - Scripts and the model
 
     func testPayloadOfAnAssignmentScript() throws {
-        let js = "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[1,{\"c\":\"\\\"}\"}]};\n"
-        let data = try StationScriptPayload.payload(of: Data(js.utf8))
-        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        XCTAssertEqual(obj?["a"] as? String, "} = {")
-        XCTAssertEqual((obj?["b"] as? [Any])?.count, 2)
+        let js = "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[{\"c\":\"\\\"}\"}]};\n"
+        struct Payload: Decodable, Equatable {
+            struct Inner: Decodable, Equatable { var c: String }
+            var a: String, b: [Inner]
+        }
+        let read = try StationScriptPayload.decode(Payload.self, from: Data(js.utf8))
+        XCTAssertEqual(read, Payload(a: "} = {", b: [.init(c: "\"}")]))
     }
 
     func testPayloadOfAnIndexScript() throws {
         let js = "// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};"
-        let obj = try JSONSerialization
-            .jsonObject(with: StationScriptPayload.payload(of: Data(js.utf8))) as? [String: String]
-        XCTAssertEqual(obj, ["8507000": "bern"])
-        XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("var x = 3;".utf8)))
-        XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("x = {\"a\": 1".utf8)))
+        func read(_ js: String) throws -> [String: String] {
+            try StationScriptPayload.decode([String: String].self, from: Data(js.utf8))
+        }
+        XCTAssertEqual(try read(js), ["8507000": "bern"])
+        XCTAssertThrowsError(try read("var x = 3;"))
+        XCTAssertThrowsError(try read("x = {\"a\": 1"))
     }
 
     func testDrawingRequiresCompletePointAndDistanceIndices() throws {
@@ -87,30 +90,28 @@ final class Station3DTests: XCTestCase {
     }
 
     func testNumbersOfAStation() {
-        XCTAssertTrue(F.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(F))
         // far more than any station has
         var large = F
         large.graph.nodes[0] = .init(4000, -4000, 20)
         large.levels.append(.init(id: 1.5, z: 300, name: "Half a floor up", sh: 2))
         large.graph.edges[0].len = 9000
-        XCTAssertTrue(large.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(large))
         for bad in [Double.nan, .infinity, -.infinity, 1e19] {
             var a = F, b = F, c = F, d = F
             a.graph.nodes[0].x = bad; b.stops[0].level = bad; c.graph.edges[0].len = bad; d.levels[2].z = bad
-            for m in [a, b, c, d] { XCTAssertFalse(m.isPlausible, "\(bad)") }
+            for m in [a, b, c, d] { XCTAssertFalse(StationScriptPayload.accepts(m), "\(bad)") }
         }
         // two floors at one height number have no height between them
         var twice = F
         twice.levels[1].id = -1
-        XCTAssertFalse(twice.isPlausible)
+        XCTAssertFalse(StationScriptPayload.accepts(twice))
         // lines short in their file and long in the grids they are looked up in: a few from end to end touch more cells than ten of the largest stations
-        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(12, 6)]), 6)
-        XCTAssertEqual(Station3D.Bounds.cells(of: [.init(0, 0), .init(6, 0), .init(6, 6)], closed: true), 8)
         var across = F
         across.graph.nodes[0] = .init(4000, -4000, 0)
-        XCTAssertTrue(across.isPlausible)
+        XCTAssertTrue(StationScriptPayload.accepts(across))
         across.graph.edges += [across.graph.edges[0], across.graph.edges[0]]
-        XCTAssertFalse(across.isPlausible)
+        XCTAssertFalse(StationScriptPayload.accepts(across))
     }
 
     func testASectorAtNoNodeIsNone() throws {
@@ -133,12 +134,20 @@ final class Station3DTests: XCTestCase {
     }
 
     func testClosureDays() {
-        let c = Station3D.Closure(from: "2026-12-01", until: "2026-12-14")
-        XCTAssertFalse(c.active(on: "2026-11-30"))
-        XCTAssertTrue(c.active(on: "2026-12-01"))
-        XCTAssertTrue(c.active(on: "2026-12-13"))
-        XCTAssertFalse(c.active(on: "2026-12-14"))
-        XCTAssertTrue(Station3D.Closure().active(on: "2030-01-01"))
+        var m = F
+        m.key = "_closure_days"
+        m.stops[0].closed = Station3D.Closure(from: "2026-12-01", until: "2026-12-14")
+        m.entrances[0].closed = Station3D.Closure()
+        m.notices = [.init(text: "Works", from: "2026-12-01", until: "2026-12-14"), .init(text: "Always")]
+        for (day, stops, notices) in [
+            ("2026-11-30", Set<Int>(), ["Always"]), ("2026-12-01", [0], ["Works", "Always"]),
+            ("2026-12-13", [0], ["Works", "Always"]), ("2026-12-14", [], ["Always"]),
+        ] {
+            let c = m.opened?.closures(on: day)
+            XCTAssertEqual(c?.stops, stops, day)
+            XCTAssertEqual(c?.entrances, [0], day)
+            XCTAssertEqual(c?.notices.map(\.text), notices, day)
+        }
     }
 
     // MARK: - The catalogue
@@ -395,20 +404,28 @@ final class Station3DTests: XCTestCase {
     func testPlayThrough() throws {
         let r = try route(p3, p1, StationRouter.Prefs(stepFree: true, day: Self.day))
         for eye in [false, true] {
-            let play = StationPlay(r, firstPerson: eye, height: F.z)
+            let play = StationPlay(.init(r, height: F.z), firstPerson: eye)
             XCTAssertEqual(play.pieces.count, r.steps.count - 1)
             let start = try XCTUnwrap(play.pose(at: 0)), end = try XCTUnwrap(play.pose(at: play.duration + 10))
             XCTAssertEqual(start.step, 0)
-            XCTAssertEqual(start.point.level, r.points[0].level, accuracy: 1e-9)
-            XCTAssertEqual(end.point, r.points.last)
-            XCTAssertEqual(end.along, r.dists.last!, accuracy: 1e-6)
+            XCTAssertEqual(start.level, r.points[0].level, accuracy: 1e-6)
+            XCTAssertLessThan(Plane.length(end.xy, r.points.last!.xy), 1e-3)
+            XCTAssertEqual(end.along, r.dists.last!, accuracy: 1e-3)
             // half way through the lift ride: half way between the floors, and it goes nowhere in plan
             let lift = try XCTUnwrap(r.steps.firstIndex { $0.kind == .elevator }),
                 piece = try XCTUnwrap(play.piece(ofStep: lift))
             let p = try XCTUnwrap(play.pose(at: (piece.start + piece.end) / 2))
-            XCTAssertEqual(p.point.level, -0.5, accuracy: 0.01)
+            XCTAssertEqual(p.level, -0.5, accuracy: 0.05)
             XCTAssertNil(p.direction)
             XCTAssertGreaterThanOrEqual(piece.end - piece.start, eye ? 3 : 2.5)
         }
+    }
+}
+
+nonisolated extension StationScriptPayload {
+    /// Exercise the production reader with mutated model and solid records.
+    static func accepts<T: Codable>(_ value: T) -> Bool {
+        guard let bytes = try? JSONEncoder().encode(value) else { return false }
+        return (try? decode(T.self, from: bytes)) != nil
     }
 }

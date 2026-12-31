@@ -2,7 +2,7 @@
 // How they look, what makes way for what and where a finger hits them is in engine/rust/crates/map/src/transit.
 import { engine, map } from './map.ts';
 
-export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'zoom';
+export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'change' | 'zoom';
 export interface TransitHit {
   kind: TransitKind;
   id: string;
@@ -29,6 +29,18 @@ export const transitHit = ({ x, y }: Point): TransitHit | null =>
 /** What the last frame shows. */
 const allShown = () => JSON.parse(engine.hit('transit', -1, -1) ?? '[]') as TransitHit[];
 
+/** Where the rides of the route lie open on the ground, not in a tunnel; null until the engine is there. */
+export function openRides(): LngLat[][] | null {
+  const told = engine.hit('transit.rides', 0, 0);
+  if (!told) return null;
+  return (JSON.parse(told) as { lines: number[][] }).lines.map((l) =>
+    Array.from({ length: l.length / 2 }, (_, i): LngLat => [l[2 * i], l[2 * i + 1]]),
+  );
+}
+
+/** Whether the journey is looked at as a whole, so that the map steps back. */
+export const isQuiet = () => engine.hit('transit.quiet', 0, 0) === 'true';
+
 /** What a tap opens, told by whoever sent the record. */
 export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>> = {};
 
@@ -39,25 +51,26 @@ export const showStops = (now: Partial<typeof stops>) => transit('stops', Object
 /** An end of the trip on the map, or a stop on its way. */
 export interface EndPin {
   readonly at: LngLat | null;
-  show(at: LngLat | null | undefined): void;
+  /** `spoken`: what a screen reader says of it. */
+  show(at: LngLat | null | undefined, spoken?: string): void;
 }
-const ends = new Map<string, { at: LngLat | null; moved?: (to: LngLat) => void }>();
+const ends = new Map<string, { at: LngLat | null; spoken: string; moved?: (to: LngLat) => void }>();
 const sendEnds = () =>
   transit(
     'endpoints',
-    [...ends].flatMap(([id, { at, moved }]) => (at ? [{ id, at, movable: !!moved }] : [])),
+    [...ends].flatMap(([id, { at, spoken, moved }]) => (at ? [{ id, at, spoken, movable: !!moved }] : [])),
   );
 /** `moved`: it can be dragged, and says where it was let go; false: it goes back. */
 export function endPin(id: string): EndPin {
-  const pin = { at: null as LngLat | null };
+  const pin = { at: null as LngLat | null, spoken: '' };
   ends.set(id, pin);
   return {
     get at() {
       return pin.at;
     },
-    show(at) {
+    show(at, spoken = '') {
       if (!at && !pin.at) return;
-      pin.at = at ?? null;
+      Object.assign(pin, { at: at ?? null, spoken });
       sendEnds();
     },
   };
@@ -94,7 +107,6 @@ function listen(grabbed: () => void) {
         if (e.button || e.ctrlKey || e.target !== canvas) return;
         const from = pointOf(e),
           hit = transitHit(from);
-        if (hit?.kind === 'search') transit('press', hit.id);
         if (!hit?.movable) return;
         e.stopPropagation();
         canvas.setPointerCapture(e.pointerId);
@@ -117,13 +129,13 @@ function listen(grabbed: () => void) {
         transit('drag', { id: held.id, at: held.at });
       },
     ],
-    ['pointerup', (e) => (transit('press', null), end(e, false))],
-    ['pointercancel', (e) => (transit('press', null), end(e, true))],
+    ['pointerup', (e) => end(e, false)],
+    ['pointercancel', (e) => end(e, true)],
   ] as [string, (e: PointerEvent) => void][])
     box.addEventListener(event, fn as EventListener, true);
 }
 
-/** The places looked for, for a keyboard and a screen reader: a button over each one that is on the map. */
+/** What the map shows, for a screen reader: something over each mark that is there. The keyboard stops at the places looked for. */
 const spoken = Object.assign(document.createElement('div'), { className: 'map-spoken' });
 let speaking = 0;
 export function speakPins() {
@@ -134,25 +146,67 @@ export function speakPins() {
       (speaking = requestAnimationFrame(() => {
         const old = new Map([...spoken.children].map((b) => [(b as HTMLElement).dataset.id!, b as HTMLElement]));
         const now = allShown()
-          .filter((h) => h.kind === 'search')
+          .filter((h) => h.spoken)
           .map((hit) => {
-            const b =
-                old.get(hit.id) ??
-                Object.assign(document.createElement('button'), { type: 'button', className: 'place-pin' }),
+            const key = [hit.kind, hit.id, hit.edge ?? hit.platform, hit.at].join(),
+              open = transitTaps[hit.kind as TransitKind],
+              b =
+                old.get(key) ??
+                (open
+                  ? Object.assign(document.createElement('button'), { type: 'button', className: 'place-pin' })
+                  : Object.assign(document.createElement('div'), { className: 'place-pin', role: 'img' })),
               [left, top, right, bottom] = hit.rect;
-            b.dataset.id = hit.id;
+            // (a ride's first stop and its board are two of one key)
+            old.delete(key);
+            b.dataset.id = key;
+            b.tabIndex = hit.kind === 'search' ? 0 : -1;
             b.setAttribute('aria-label', hit.spoken);
-            b.onclick = () => transitTaps.search?.(hit);
+            b.onclick = () => open?.(hit);
             b.style.cssText = `left:${left}px;top:${top}px;width:${right - left}px;height:${bottom - top}px`;
             return b;
           });
-        if (now.length !== old.size || now.some((b) => b.parentNode !== spoken)) spoken.replaceChildren(...now);
+        if (old.size || now.some((b, i) => spoken.children[i] !== b)) spoken.replaceChildren(...now);
       })),
   );
+}
+
+/** The credits and the clock lie over the map, and what an add-on puts there: it writes no names under them. */
+type Box = [left: number, top: number, right: number, bottom: number];
+const feet = [...document.querySelectorAll<HTMLElement>('.map-foot > *')],
+  covers = new Map<string, () => Box[]>();
+let avoided = '[]',
+  still: Box[] = [];
+/** `boxes`: where in the view something of the owner's lies now that moves with the map; null: nothing any more. */
+export function keepNamesClear(owner: string, boxes: (() => Box[]) | null) {
+  if (boxes) covers.set(owner, boxes);
+  else if (!covers.delete(owner)) return;
+  sendAvoided();
+}
+function sendAvoided() {
+  const boxes = [...still, ...[...covers.values()].flatMap((of) => of())],
+    now = JSON.stringify(boxes);
+  if (now !== avoided) transit('avoid', { boxes });
+  avoided = now;
+}
+function avoid() {
+  const { left, top } = map.getCanvas().getBoundingClientRect();
+  still = feet.flatMap((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width && el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
+      ? [[r.left - left, r.top - top, r.right - left, r.bottom - top] as Box]
+      : [];
+  });
+  sendAvoided();
 }
 
 export function start(grabbed: () => void) {
   map.getContainer().append(spoken);
   listen(grabbed);
   map.on('moveend', speakPins);
+  for (const event of ['moveend', 'resize', 'idle'] as const) map.on(event, avoid);
+  map.on('move', () => covers.size && sendAvoided());
+  // (they go once they were read, and with the page that is open)
+  for (const el of feet) el.addEventListener('transitionend', avoid);
+  new MutationObserver(avoid).observe(document.documentElement, { attributes: true });
+  new MutationObserver(avoid).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 }

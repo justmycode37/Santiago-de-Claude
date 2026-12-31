@@ -1,6 +1,6 @@
 // Which level of a station the map shows, after the iPhone's LevelGuide.swift and LevelStep.swift: by itself, where the traveller is or is about to be, or by hand.
 // It has no clock of its own, and says the same for the same news.
-import { boardingLevel, levelAt, type Scene } from './scene.ts';
+import { boardingLevel, levelsAt, type Scene } from './scene.ts';
 import type { P } from './field.ts';
 
 /** Stairs, an escalator, a ramp or a lift: metres along the walk, and the levels they join. */
@@ -107,16 +107,19 @@ export interface WalkHere {
 }
 /** The model's level at each place of one line of a walk. Our own router has them by the model already, everybody else as OpenStreetMap counts them; null: not known (nor is another station's of use here). */
 export const levelsOn = (
-  s: Pick<Scene, 'key' | 'levels'>,
+  s: Pick<Scene, 'key' | 'survey'>,
   walk: { levels?: readonly (number | null)[]; levelsOf?: string } | null | undefined,
   line: readonly LngLat[],
   at: (p: LngLat) => P,
-): (number | null)[] =>
-  line.map((p, i) => {
-    const n = walk?.levels?.length === line.length ? walk.levels[i] : null;
-    if (n == null || !walk!.levelsOf) return n == null ? null : levelAt(s, n, at(p));
-    return walk!.levelsOf === s.key ? n : null;
-  });
+): (number | null)[] => {
+  const none = line.map(() => null);
+  if (walk?.levels?.length !== line.length) return none;
+  if (walk.levelsOf) return walk.levelsOf === s.key ? [...walk.levels] : none;
+  const known = walk.levels.flatMap((number, i) => (number == null ? [] : [{ i, number, at: at(line[i]) }]));
+  const out: (number | null)[] = none;
+  levelsAt(s, known).forEach((l, k) => (out[known[k].i] = l));
+  return out;
+};
 /** A walk's part in the station; null: it has none there.
  *  @param levels the model's, at each place of it (`levelsOn`)  @param at a place in metres round the station  @param floor which of those one can choose a level of the model is, as its number */
 export function walkHere(

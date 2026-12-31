@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.omniroute.santiago.bridges.BridgeSource
 import app.omniroute.santiago.map.HillLand
+import app.omniroute.santiago.map.OwnInTerrain
 import app.omniroute.santiago.map.TunnelNetwork
 import app.omniroute.santiago.map.VehicleGlyphCache
 import app.omniroute.santiago.rendering.MsaaFallbackPolicy
@@ -80,6 +81,8 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
     @Volatile var requestRender: () -> Unit = {}
     @Volatile var requestMotionFrame: () -> Unit = {}
     @Volatile var traffic: VehiclesResponse? = null
+    /** The vehicle somebody sits in, where their phone has it (docs/own-vehicle.md); null: it goes by its times. */
+    @Volatile var own: OwnInTerrain.Frame? = null
     /** Optional rail/road tunnel index from the main map for fading underground rail cars and badges. */
     @Volatile var tunnels: TunnelNetwork? = null
     /** Optional point tunnel predicate when no [TunnelNetwork] is attached. */
@@ -192,6 +195,7 @@ internal class TerrainScene(context: Context, val frame: WorldFrame, lowMemory: 
         requestRender = {}
         requestMotionFrame = {}
         traffic = null
+        own = null
         tunnels = null
         underground = null
         focusTripId = null
@@ -718,6 +722,7 @@ internal class TerrainRenderer(private val scene: TerrainScene, private val onEr
                     density = density,
                     focusTripId = scene.focusTripId,
                     deferBadges = true,
+                    own = scene.own,
                 )
         }
         drawLines(cam, zdNear, coverage)

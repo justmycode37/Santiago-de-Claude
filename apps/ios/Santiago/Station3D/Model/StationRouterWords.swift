@@ -224,7 +224,7 @@ nonisolated extension StationRouter {
 
     /// "8 Dec".
     static func fmtDay(_ s: String?) -> String {
-        guard let d = Station3D.Closure.validDay(s), let m = Int(d.dropFirst(5).prefix(2)), let day = Int(d.suffix(2)),
+        guard let d = s?.prefix(10), d.count == 10, let m = Int(d.dropFirst(5).prefix(2)), let day = Int(d.suffix(2)),
               (1 ... 12).contains(m) else { return "" }
         guard AppText.language == .english else {
             let date = Calendar(identifier: .gregorian).date(from: DateComponents(

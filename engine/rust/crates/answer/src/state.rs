@@ -520,7 +520,7 @@ impl App {
             noun: noun as i32,
             pos: Some(wire::ll_of(stop.pos)),
             precision: precision as i32,
-            level: link.and_then(|l| level_f(l.level)),
+            level: link.and_then(|l| level_f(kante_walk::told_level(stop.pos, l.level))),
             side,
             access: access as i32,
             modes: modes_pb(stop.modes),

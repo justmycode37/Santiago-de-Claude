@@ -2380,6 +2380,10 @@ body.searching .north-btn {
 .locate-btn.on svg path {
   fill: currentColor;
 }
+/* (the way you face is up: the arrow points there) */
+.locate-btn.facing svg {
+  rotate: -45deg;
+}
 .locate-btn[aria-busy="true"] svg {
   animation: locate-wait 1s ease-in-out infinite alternate;
 }
@@ -5795,7 +5799,7 @@ body.following.ride-note-on.pace-note-on .follow-card {
 }
 .ev-body {
   display: grid;
-  grid-template-rows: 2fr 1fr;
+  grid-template-rows: minmax(0, 1fr) minmax(62px, auto);
   height: 186px;
   width: 100%;
   padding: 0;

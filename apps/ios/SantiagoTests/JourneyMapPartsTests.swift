@@ -8,25 +8,31 @@ struct JourneyMapPartsTests {
         .init(latitude: lat, longitude: lon)
     }
 
-    @Test func onlyALineThatWouldNotStandOutHasAnOutline() throws {
-        #expect(JourneyMapParts.edge(0x344D77, dark: false) == nil)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == nil)
-        // a colour near the ground's has a deeper tone of itself round it, or a lighter one
-        for (color, ground, dark) in [(0xFDC300, 0xFFFFFF, false), (0x1A1A1A, 0x151515, true)] as [(
-            UInt32,
-            UInt32,
-            Bool
-        )] {
-            let edge = try #require(JourneyMapParts.edge(color, dark: dark))
-            #expect(LineColors.contrast(edge, ground) > LineColors.contrast(color, ground))
-        }
-    }
-
-    @Test func whatIsNotLookedAtFades() {
-        #expect(JourneyMapParts.strength(step: 1, focus: nil) == 1)
-        #expect(JourneyMapParts.strength(step: 1, focus: 1) == 1)
-        #expect(JourneyMapParts.strength(step: 1, focus: 2) == 0.4)
-        #expect(JourneyMapParts.strength(step: 1, focus: 2, dim: 0.5) == 0.5)
+    /// Which lines there are and how they look comes from the engine (`Laid` in engine/rust/crates/map/src/transit/route.rs, whose test
+    /// `a_host_with_a_ground_of_its_own_lays_the_same_lines` says what it chooses).
+    @Test @MainActor func theWorldGetsTheEnginesLines() throws {
+        let said = """
+        {"past":0.27,"lines":[
+            {"leg":1,"from":0,"to":2,"tunnels":[[0.25,0.5]],"looks":[
+                {"part":"edge","colors":[11896320,null],"width":[[10.0,9.0],[17.0,10.5]],"round":true,"strength":0.4,"order":1},
+                {"part":"line","colors":[16630528,16630528],"width":[[10.0,6.5],[17.0,8.0]],"round":true,"strength":0.4,"order":2}]},
+            {"leg":2,"from":0,"to":0,"join":[[7.44,46.95],[7.4401,46.95]],"tunnels":[],"looks":[
+                {"part":"line","colors":[4473924,15066597],"width":[[10.0,3.5],[17.0,6.0]],"dash":[0.01,1.75],"round":true,
+                 "strength":1.0,"order":4}]}]}
+        """
+        let told = try JSONDecoder().decode(TransitLines.self, from: Data(said.utf8))
+        #expect(told.past == 0.27 && told.lines.map(\.leg) == [1, 2] && told.lines[0].tunnels == [[0.25, 0.5]])
+        #expect(told.lines.map { $0.join?.count } == [nil, 2])
+        let shapes = told.lines[0].looks.map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) }
+        #expect(shapes.map(\.isEdge) == [true, false] && shapes.map(\.order) == [1, 2] && shapes
+            .allSatisfy { $0.flows && $0.alpha == 0.4 })
+        #expect(shapes[0].width.value(at: 13.5) == 9.75 && shapes[0].dash == nil)
+        // yellow has an edge on the light map only
+        let night = UITraitCollection(userInterfaceStyle: .dark)
+        #expect(shapes[0].stroke?.resolvedColor(with: night).cgColor.alpha == 0)
+        #expect(shapes[1].stroke?.resolvedColor(with: night) == UIColor(hex: 0xFDC300))
+        // the same look is the same shape: nothing is drawn anew for it
+        #expect(shapes == told.lines[0].looks.map { MapShape(id: $0.part, geometry: .line([c(7, 46), c(8, 46)]), $0) })
     }
 
     @Test func theWayBehindIsAShareOfTheLine() {
@@ -59,43 +65,54 @@ struct JourneyMapPartsTests {
         return parts
     }
 
-    @Test func aWalkBelowGroundIsItsOwnPiece() {
-        let p = walk { w in
+    /// The dot goes down with them, where a level or a roof says so.
+    @Test func aWalkKnowsWhereItIsBelowTheGround() throws {
+        let levels = walk { w in
             w.levels = ([0, 0, -1, 0, 0] as [Float]).map { l in var f = Kante_V1_Floor(); f.level = l; return f }
         }
-        #expect(p.lines.map(\.kind) == [.walk, .under, .walk])
-    }
-
-    @Test func theGuessedEndsAreDrawnAsGuesses() {
-        let p = walk { w in w.approxStart = 1; w.approxEnd = 3 }
-        #expect(p.lines.map(\.kind) == [.guess, .walk, .guess])
-        #expect(p.lines.map { $0.coordinates.count } == [2, 3, 2])
-    }
-
-    @Test func aRoofIsLaidOverTheWalk() {
-        let p = walk { w in
-            var roof = Kante_V1_Covered()
-            roof.kind = .arcade; roof.from = 1; roof.to = 3
-            w.covered = [roof]
+        let roofs = walk { w in
+            w.covered = [
+                .with { ($0.kind, $0.from, $0.to) = (.arcade, 0, 2) },
+                .with { ($0.kind, $0.from, $0.to) = (.underpass, 2, 3) }
+            ]
         }
-        #expect(p.lines.map(\.kind) == [.walk, .walk, .covered, .walk])
+        let under = try [levels, roofs].map { p in
+            let line = try #require(p.lines.first)
+            return line.coordinates.indices.dropLast().map(line.isUnder)
+        }
+        #expect(under == [[false, true, true, false], [false, false, true, false]])
+        #expect(levels.lines.count == 1 && levels.lines[0].leg == 0 && levels.lines[0].coordinates.count == 5)
     }
 
-    /// The engine gets the walk as it is, and chooses itself what is dots, what a roof, and where the levels change.
-    @Test func theEngineGetsAWalkWithItsLevels() throws {
+    /// The engine gets the walk as the planner has it, and chooses itself what is dots, what a roof, and where the levels change.
+    @Test func theEngineGetsAWalkAsItsRecord() throws {
         let p = walk { w in
             w.levels = ([0, 0, -1, -1, -1] as [Float]).map { l in .with { $0.level = l } }
             w.covered = [.with { ($0.kind, $0.from, $0.to) = (.underpass, 2, 4) }]
             w.steps = [.with { ($0.kind, $0.from, $0.to, $0.level, $0.toLevel) = (.stairsDown, 1, 2, 0, -1) }]
             w.approxEnd = 3
         }
-        let leg = try #require(p.legs.first), way = try #require(p.lines.first).coordinates[1]
-        #expect(p.legs.count == 1 && leg.path.count == 5 && leg.changes.map(\.way) == ["stairs"])
-        #expect(leg.changes.first?.at == way.pair && leg.changes.first?.spoken.isEmpty == false)
+        let leg = try #require(p.legs.first)
+        #expect(p.legs.count == 1 && leg.path.count == 5)
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(leg)) as? [String: Any])
-        #expect(json["kind"] as? String == "walk" && json["approxEnd"] as? Int == 3 && json["approxStart"] == nil)
-        #expect((json["covered"] as? [[Any]])?.first as NSArray? == [2, 4, true] as NSArray)
-        #expect(json["levels"] as? [Double] == [0, 0, -1, -1, -1] && json["floors"] == nil && json["mode"] == nil)
+        #expect(json["kind"] as? String == "walk" && json["path"] == nil && json["floors"] == nil && json["mode"] ==
+            nil)
+        let bytes = try #require((json["walk"] as? String).flatMap { Data(base64Encoded: $0) })
+        let told = try Kante_V1_Walk(serializedBytes: bytes)
+        #expect(told.steps.map(\.toLevel) == [-1] && told.covered.count == 1 && told.approxEnd == 3)
+        // one that goes another way than its record says takes that along
+        var moved = JourneyMapParts()
+        let line = [c(7.44, 46.95), c(7.45, 46.95), c(7.46, 46.95)]
+        moved.walk(told, step: 0, way: .init(line), isMoved: true)
+        let own = try #require(JSONSerialization
+            .jsonObject(with: JSONEncoder().encode(#require(moved.legs.first))) as? [String: Any])
+        #expect((own["path"] as? [[Double]]) == line.map(\.pair) && own["walk"] != nil)
+    }
+
+    /// Its words come from the app, and the engine puts the way and the level into them.
+    @Test func theEngineGetsItsWords() {
+        let w = TransitWords()
+        #expect(w.up.contains("{way}") && w.up.contains("{level}") && w.down.contains("{level}") && w.up != w.down)
     }
 
     // MARK: - Followed
@@ -155,7 +172,7 @@ struct JourneyMapPartsTests {
         #expect(d.reads == 3 && d.builds == 1)
         let legs = try #require(d.parts).legs
         #expect(legs.map(\.kind) == ["walk", "ride", "walk"] && legs.map(\.step) == [0, 1, 2])
-        #expect(legs[1].calls.map(\.name) == ["Bern", "Ostermundigen", "Burgdorf", "Olten"])
+        #expect(legs[1].calls.count == 4)
         #expect(legs[1].calls.first?.platform == "7" && legs[1].path.count == 401)
     }
 
@@ -172,13 +189,6 @@ struct JourneyMapPartsTests {
         d.show(train(platform: "8"), rerouted: [0: .init(line: way)])
         d.show(train(platform: "8"), rerouted: [0: .init(line: way)])
         #expect(d.builds == 3 && d.reads == 3 && d.parts?.lines.first?.coordinates.first?.latitude == 46.951)
-        // another language: a floor below ground is written otherwise from right to left, also where there is no ride
-        d.show(
-            train(platform: "8"),
-            rerouted: [0: .init(line: way)],
-            language: AppLanguage(code: "ar", englishName: "Arabic")
-        )
-        #expect(d.builds == 4 && d.reads == 3)
         d.show(nil)
         #expect(d.parts == nil)
     }

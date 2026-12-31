@@ -35,7 +35,7 @@ nonisolated struct StationBelowTests {
                     trace: Bool = false) async throws -> Score
     {
         let sim = WalkSim(m: m), stop = try #require(m.stops.firstIndex { $0.mode == "train" && $0.ref == ref }),
-            g = R.prepare(m), here = g.stopNodes[stop].map { ($0, g.nodes[$0]) }
+            g = R.prepare(m), here = m.stops[stop].walkNodes.map { ($0, g.nodes[$0]) }
         let on = here.map(\.1), wide = on.map(\.x).max()! - on.map(\.x).min()! > on.map(\.y).max()! - on.map(\.y).min()!
         let sorted = here.sorted { wide ? $0.1.x < $1.1.x : $0.1.y < $1.1.y },
             start = sorted[min(sorted.count - 1, Int(share * Double(sorted.count)))].0
@@ -172,7 +172,7 @@ nonisolated struct StationBelowTests {
     @Test func whoGotOffHereBeginsHere() async throws {
         let m = try LevelTests.model("zurich").0, g = R.prepare(m),
             stop = try #require(m.stops.firstIndex { $0.mode == "train" && $0.ref == "43" }),
-            ends = g.stopNodes[stop].map { g.nodes[$0] }.sorted { $0.x < $1.x }, at = try #require(ends.first)
+            ends = m.stops[stop].walkNodes.map { g.nodes[$0] }.sorted { $0.x < $1.x }, at = try #require(ends.first)
         func sigma(_ within: Double?) async -> (off: Double, sigma: Double) {
             let s = IndoorSession(m, day: "2026-12-28", options: .init(seed: 3))
             await s.start(level: at.level, at: at.xy, within: within, key: "walk 1")
@@ -187,7 +187,7 @@ nonisolated struct StationBelowTests {
     /// The ways out to the street: the end of the way to one of the model's stops out there, else its exits.
     static func ends(_ m: Station3D.Model) -> [Int] {
         let g = R.prepare(m), sim = WalkSim(m: m)
-        let stops = m.stops.indices.filter { m.stops[$0].mode != "train" }.compactMap { g.stopNodes[$0].first }
+        let stops = m.stops.indices.filter { m.stops[$0].mode != "train" }.compactMap { m.stops[$0].walkNodes.first }
             .filter { g.nodes[$0].level == 0 && g.comp[$0] == g.main && sim.isOutdoors(g.nodes[$0]) }
         return stops.enumerated().filter { $0.offset % max(1, stops.count / 3) == 0 }.prefix(3).map(\.element)
     }

@@ -135,6 +135,9 @@ pub struct Map {
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
     chosen: Option<(f64, Camera)>,
+    /// Files of the ground in sight cannot be had now, and when the next one is asked for again.
+    held_up: bool,
+    again: Option<f64>,
     /// Names are on their way in or out.
     fades: bool,
     signs_changed: bool,
@@ -150,6 +153,9 @@ pub struct Map {
     gpu: Gpu,
     /// A second surface, over what the host draws on the ground: the signs are on it.
     upper: Option<Gpu>,
+    /// What the ground was drawn from last, and whether that was something else than in the frame before.
+    ground: Option<u64>,
+    ground_changed: bool,
     frame: u64,
     now: f64,
 }
@@ -168,14 +174,22 @@ const AGAIN: usize = 4;
 
 impl Map {
     pub fn new(style: &str, camera: Camera, ratio: f64, gpu: Gpu) -> Result<Self, Unknown> {
-        let mut touch = Touch::default();
-        let mut start = camera;
+        let (camera, touch) = Self::begin(camera);
+        Ok(Self::resume(Arc::new(Style::read(style)?), camera, touch, ratio, gpu))
+    }
+    /// The camera as it can be, and what moves it.
+    pub(crate) fn begin(camera: Camera) -> (Camera, Touch) {
+        let (mut start, mut touch) = (camera, Touch::default());
         touch.pose(&mut start, camera, 0.);
-        Ok(Self {
-            camera: start,
+        (start, touch)
+    }
+    /// The map in place of one that was lost, with its camera as it moves.
+    pub(crate) fn resume(style: Arc<Style>, camera: Camera, touch: Touch, ratio: f64, gpu: Gpu) -> Self {
+        Self {
+            camera,
             touch,
             ratio,
-            style: Arc::new(Style::read(style)?),
+            style,
             stamp: 0,
             tiles: FxHashMap::default(),
             photos: FxHashMap::default(),
@@ -202,6 +216,8 @@ impl Map {
             reserved: vec![],
             names: Names::default(),
             chosen: None,
+            held_up: false,
+            again: None,
             fades: false,
             signs_changed: false,
             quads: vec![],
@@ -214,9 +230,11 @@ impl Map {
             built: vec![],
             gpu,
             upper: None,
+            ground: None,
+            ground_changed: true,
             frame: 0,
             now: 0.,
-        })
+        }
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
@@ -241,21 +259,26 @@ impl Map {
             self.bridges = on;
             return true;
         }
-        if channel == "viewport" {
-            let Ok((edges, rotate)) = serde_json::from_str::<([f64; 4], bool)>(json) else { return false };
-            self.camera.covered = edges;
-            self.touch.rotate = rotate;
-            return true;
+        if channel == VIEWPORT {
+            return viewport(&mut self.camera, &mut self.touch, json);
         }
         crate::layers::find(&mut self.layers, channel).is_some_and(|l| l.update(json))
     }
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
-        crate::layers::find(&mut self.layers, channel)?.hit(at)
+        let layer = crate::layers::find(&mut self.layers, channel)?;
+        match channel.split_once('.') {
+            Some((_, part)) => layer.tell(part),
+            None => layer.hit(at),
+        }
     }
 
     pub fn set_style(&mut self, style: &str) -> Result<(), Unknown> {
-        self.style = Arc::new(Style::read(style)?);
+        self.dress(Arc::new(Style::read(style)?));
+        Ok(())
+    }
+    pub(crate) fn dress(&mut self, style: Arc<Style>) {
+        self.style = style;
         self.stamp += 1;
         let of_style = |(id, need): (&u32, &Need)| (!matches!(need, Need::File(_))).then_some(*id);
         let gone: Vec<u32> = self.needs.iter().filter_map(of_style).collect();
@@ -276,7 +299,6 @@ impl Map {
         self.sprite = Sprite::default();
         self.names.forget();
         self.chosen = None;
-        Ok(())
     }
 
     pub fn resize(&mut self, width: f64, height: f64, ratio: f64) {
@@ -314,6 +336,28 @@ impl Map {
         }
     }
 
+    /// Where a place is on the screen, on the land as it is drawn; and whether a hill lies before it. `None`: behind the eye.
+    pub fn spot(&self, place: DVec2) -> Option<(DVec2, bool)> {
+        let eye = self.eye();
+        Some((eye.spot(place)?.0, eye.is_hidden(place)))
+    }
+    /// The place that is seen at a point of the screen; over the horizon `None`.
+    pub fn place(&self, at: DVec2) -> Option<DVec2> {
+        self.eye().place(at)
+    }
+    fn eye(&self) -> Eye<'_> {
+        Eye::new(&self.camera, self.is_on_land().then_some(&self.land))
+    }
+
+    /// Files of the ground in sight cannot be had now. They are asked for again.
+    pub fn is_held_up(&self) -> bool {
+        self.held_up
+    }
+    /// When a frame has to follow though nothing moves and nobody touches the map.
+    pub fn due(&self) -> Option<f64> {
+        self.again.into_iter().chain(self.touch.due()).min_by(f64::total_cmp)
+    }
+
     fn drop_need(&mut self, id: u32) {
         if let Some(need) = self.needs.remove(&id) {
             self.waiting.remove(&need);
@@ -322,7 +366,13 @@ impl Map {
     }
 
     fn need(&mut self, need: Need) {
-        if self.waiting.contains(&need) || self.failed.get(&need).is_some_and(|f| f.0 > self.now) {
+        let failed = self.failed.get(&need).map(|f| f.0);
+        self.held_up |= failed.is_some() && !matches!(need, Need::File(_));
+        if self.waiting.contains(&need) {
+            return;
+        }
+        if let Some(at) = failed.filter(|at| *at > self.now) {
+            self.again = Some(self.again.map_or(at, |a| a.min(at)));
             return;
         }
         let picture = if self.ratio > 1. { "@2x" } else { "" };
@@ -357,6 +407,12 @@ impl Map {
         self.needs.insert(self.next, need.clone());
         self.waiting.insert(need);
         self.asks.push(Ask::Fetch { id: self.next, address });
+    }
+
+    /// What was asked for and has not come yet.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn waited(&self) -> Vec<u32> {
+        self.needs.keys().copied().collect()
     }
 
     /// What the host has to do now.
@@ -496,6 +552,7 @@ impl Map {
     pub fn step(&mut self, now: f64) -> bool {
         self.now = now;
         self.frame += 1;
+        (self.held_up, self.again) = (false, None);
         let mut moves = self.touch.step(&mut self.camera, now);
         // A few at a time, so that no frame waits for all of them.
         for (id, built) in self.built.drain(..self.built.len().min(2)).collect::<Vec<_>>() {
@@ -621,6 +678,8 @@ impl Map {
                 below: false,
                 ratio: self.ratio,
                 now: self.now,
+                calm: self.touch.is_calm(),
+                finger: self.touch.resting(),
                 dark: self.style.ground[1] < 0.5,
                 tiles: &self.tiles,
                 scene: &mut self.scene,
@@ -674,6 +733,19 @@ impl Map {
         let anew = if is_on_land && !is_hidden { self.lay(&camera) } else { vec![] };
         self.stale &= is_on_land && !is_hidden;
         moves |= self.stale;
+
+        // (the pictures of the land's cells have too many reasons to change: there each frame counts as another)
+        let ground = (!is_on_land).then(|| {
+            let mut h = FxHasher::default();
+            let place = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing, camera.pitch];
+            place.map(f64::to_bits).hash(&mut h);
+            (camera.size.to_array().map(f64::to_bits), camera.covered.map(f64::to_bits), pixels).hash(&mut h);
+            (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
+            bytemuck::cast_slice::<Quad, u8>(&self.scene.below).hash(&mut h);
+            h.finish()
+        });
+        self.ground_changed = ground.is_none() || ground != self.ground;
+        self.ground = ground;
 
         let shade = Shade::of(self.style.ground[1] < 0.5);
         let has_upper = self.upper.is_some();
@@ -743,6 +815,12 @@ impl Map {
         }
         self.gpu.draw(to, pixels, &picture);
         moves
+    }
+
+    /// Whether the ground of the last frame looks unlike that of the frame before. If not, only the signs on their own
+    /// surface can have moved, and a host may keep what it has drawn of the ground and over it.
+    pub fn ground_changed(&self) -> bool {
+        self.ground_changed
     }
 
     /// The signs of the frame `draw` drew last, on their own surface.
@@ -898,6 +976,7 @@ impl Map {
             && !self.signs_changed
             && !self.fades
             && !self.stale
+            && !self.held_up
             && self.tiles.values().all(|s| matches!(s, Slot::Here(_)))
     }
 
@@ -906,6 +985,17 @@ impl Map {
         let here = self.tiles.values().filter(|s| matches!(s, Slot::Here(_))).count();
         [here, self.look_list.len(), self.names.count(), self.quads.len()]
     }
+}
+
+pub(crate) const VIEWPORT: &str = "viewport";
+/// What covers the map at its edges (null: as before), and whether two fingers turn it.
+pub(crate) fn viewport(camera: &mut Camera, touch: &mut Touch, json: &str) -> bool {
+    let Ok((edges, rotate)) = serde_json::from_str::<(Option<[f64; 4]>, bool)>(json) else { return false };
+    if let Some(edges) = edges {
+        touch.cover(camera, edges);
+    }
+    touch.rotate = rotate;
+    true
 }
 
 /// All but the `kept` that were used last.

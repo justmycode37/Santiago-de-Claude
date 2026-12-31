@@ -17,7 +17,15 @@ internal data class SignText(
     val platform: String = "Platform",
     val bay: String = "Bay",
     val pier: String = "Pier",
-    val stop: String = "Stop",
+    val stairs: String = "Stairs",
+    val escalator: String = "Escalator",
+    val lift: String = "Lift",
+    val ramp: String = "Ramp",
+    /** What a screen reader says where a walk changes its level, with `{1}` for the level. */
+    val up: String = "up to level {1}",
+    val down: String = "down to level {1}",
+    val start: String = "Starting point",
+    val destination: String = "Destination",
 )
 
 internal data class RouteInput(
@@ -27,7 +35,6 @@ internal data class RouteInput(
     val activeLeg: Int?,
     val labels: SignText,
     val profiles: List<StationProfile> = emptyList(),
-    val tunnels: TunnelNetwork? = null,
     val friend: Journey? = null,
 )
 
@@ -51,6 +58,9 @@ internal class Bounds {
 
     val center
         get() = coord((north + south) / 2, (east + west) / 2)
+
+    val corners
+        get() = listOf(coord(south, west), coord(south, east), coord(north, west), coord(north, east))
 
     fun add(point: Coord) {
         if (!point.usable()) return

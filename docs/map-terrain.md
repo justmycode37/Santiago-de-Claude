@@ -320,7 +320,7 @@ The map's engine draws it ([map-engine.md](map-engine.md#the-travellers-layer)),
 heights, over everything because it is the way to go:
 
 - **Heights:** the engine gives each point of the walk its level, and the station's model gives each level's real
-  height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m): `heightsOf()` in `journey-map.ts`.
+  height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m): `heights()` in [`trip.rs`](../engine/rust/crates/map/src/transit/trip.rs), from the levels that `journey-map.ts` sends.
 - **Stairs:** a change of level is one clean straight slope, no longer than it needs to be: 1.65 m along the walk per
   metre up or down (a real stair's 17 cm rise on 28 cm treads), centred on where the walk changes level (`measure()`). A sign says which way it goes and to which level.
 
@@ -343,17 +343,12 @@ The map's data says where a track is in a tunnel, not how deep. A tunnel's heigh
 In a tunnel a ride's line is pale: over 40 m behind a mouth it turns from its full colour, and back before the end. Tilted, it runs at the
 tunnel's depth by the rule above, seen through the ground.
 
-- **Which stretches:** the base map's rail tracks in its tiles, from **zoom 11** (swisstopo's tiles from zoom 11
-  mark tunnels; before, only from 14, so a tilted view of the Alps had none and the line ran over the mountains).
-  The coarser a tile, the further its lines lie from the tracks, so a ride is matched to them within 4 m at zoom 14,
-  8 m at 13, 15 m at 12 and 30 m at 11.
-- **One tunnel, not pieces:** a stretch by no drawn track between two stretches in a tunnel is in the tunnel too (a
-  coarse tile's line strays from the way; a long straight piece of the way is matched on its own).
-- **Mouths:** only where a drawn tunnel meets a drawn track out of it; the ride's ends and the
-  edge of the map's tiles are no mouths.
-- Each stretch is a point every 40 m, drawn again when the ground at its ends changes (the terrain coming in).
-- The tracks are indexed by the cells along each piece of line, not all the cells of its box, which for a coarse
-  tile's straight piece kilometres long would be tens of thousands (`live-lines.ts DrawnLines`).
+- **Which stretches:** where the ride goes along a rail tunnel of `shared/rail-tunnels.txt` (OpenStreetMap), within 4 m and turned from it by less
+  than 35° ([`rails.rs`](../engine/rust/crates/map/src/transit/rails.rs)), at every zoom and for every app alike. Trams and trains apart: a street's trams run over a railway's tunnel.
+  A track in the open right over a tunnel (`shared/open-tracks.txt`) is told apart from it over the whole stretch the two share.
+- **One tunnel, not pieces:** less than 40 m of either is none.
+- **Mouths:** where a tunnel begins or ends on the way; the ride's own ends are no mouths.
+- Each way is looked at once. A new live time tells the journey anew, not its tunnels.
 
 ## The live vehicles in 3D (`apps/web/src/app/vehicle-3d.ts`)
 

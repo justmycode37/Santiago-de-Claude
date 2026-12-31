@@ -362,7 +362,7 @@ final class StationScreenTests: XCTestCase {
     // MARK: - Floors
 
     /// Some layouts have floors between two others (85011, 85030, 85091).
-    func testHalfFloorsAreFloors() {
+    func testHalfFloorsAreFloors() throws {
         let levels = [-1, -0.5, 0, 0.5, 1].map { Station3D.Level(id: $0, z: $0 * 4.5, name: "") }
         XCTAssertEqual([-1, -0.5, 0.5, 0.4, 0.1, -3, 0.75].map { levels.floor(of: $0) }, [-1, -0.5, 0.5, 0.5, 0, -1, 1])
         // whole floors only: as before
@@ -403,8 +403,9 @@ final class StationScreenTests: XCTestCase {
         )
         XCTAssertEqual(m.floors(of: nil).map(\.id), [1, 0.5, 0, -0.5, -1])
         XCTAssertEqual(m.floors(of: r).map(\.id), [0.5, 0])
-        let plan = StationPlan(model: m, solid: Station3D.Solid(key: "half", name: "", levels: levels), route: r)
-        XCTAssertEqual(levels.map { plan.onLevel($0.id) }, [false, false, true, true, false])
+        let solid = Station3D.Solid(key: "half", name: "", levels: levels)
+        let plan = try StationPlan.build(m, solid, route: r, look: .init(dark: false)).plan
+        XCTAssertEqual(plan.world.focus?.levels, [0, 0.5])
         // half a floor up is a change of floor (Zurich Airport and Arosa: 0.5 to 1, Felsberg: -0.5 to -1)
         let up = step(.stairs, 0, 1, 0.5, 1), down = step(.ramp, 0, 1, -0.5, -1)
         XCTAssertTrue(StationLabels.changesFloor(up, in: levels)); XCTAssertEqual(

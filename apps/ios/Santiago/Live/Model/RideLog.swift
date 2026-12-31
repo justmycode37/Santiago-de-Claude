@@ -30,6 +30,7 @@ nonisolated enum RideLog {
         var stands: [(id: String, stop: Double, at: Double)] = []
         /// How far along its hop the map had the one they were found in.
         var shown: [(id: String, seq: Int, share: Double)] = []
+        var dot: CLLocationCoordinate2D?
     }
 
     /// Where the vehicles stand at their stops, as far as that has been said: metres ahead of the stop.
@@ -101,6 +102,7 @@ nonisolated enum RideLog {
             case .head(let h): line.head = h
             case .fix(let f, let map):
                 line.fix = Fix(f)
+                line.dot = map.dot.map(Spot.init)
                 let new = map.stands.filter { stands.take($0.id, $0.stop, $0.at) }
                 if !new.isEmpty { line.stands = new.map { .init(id: $0.id, stop: $0.stop, at: $0.at) } }
                 if !map.shown.isEmpty { line.shown = map.shown.map { .init(id: $0.id, seq: $0.seq, share: $0.share) } }
@@ -210,7 +212,7 @@ nonisolated enum RideLog {
             if let f = l.fix {
                 out.append((l.t, .fix(f.fix, .init(
                     stands: (l.stands ?? []).map { ($0.id, $0.stop, $0.at) },
-                    shown: (l.shown ?? []).map { ($0.id, $0.seq, $0.share) }
+                    shown: (l.shown ?? []).map { ($0.id, $0.seq, $0.share) }, dot: l.dot?.c
                 ))))
             }
             if let near = l.near {
@@ -233,7 +235,8 @@ nonisolated enum RideLog {
     private struct Line: Codable {
         var t: Double
         var head: Head?, fix: Fix?, path: Path?, near: [Vehicle]?, still: [Int]?, plan: Planned?, walks: Bool?,
-            steps: Int?, up: Double?, reset: Bool?, front: Bool?, said: Said?, stands: [Stand]?, shown: [Shown]?
+            steps: Int?, up: Double?, reset: Bool?, front: Bool?, said: Said?, stands: [Stand]?, shown: [Shown]?,
+            dot: Spot?
         init(t: Double) {
             self.t = t
         }

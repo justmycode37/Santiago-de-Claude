@@ -10,9 +10,13 @@ pub fn application_schema() -> Value {
     let mut schema = application::schema();
     schema["planner"] = plan_flow::schema();
     schema["identity"] = identity::schema();
+    schema["station"] = station::schema();
+    schema["own"] = own::wire::schema();
     schema["feed"] = vehicle_feed::schema();
     schema["live"] = live::schema();
     schema["join"] = join::schema();
+    schema["timeline"] = timeline::schema();
+    schema["map-files"] = map_files::schema();
     schema
 }
 
@@ -33,6 +37,7 @@ mod indoor;
 mod join;
 mod journey;
 mod live;
+mod map_files;
 use kante_line as line;
 mod motion;
 mod now;
@@ -55,7 +60,9 @@ mod sight;
 mod sign_match;
 mod ski_day;
 mod slope;
+mod station;
 mod station_steps;
+mod timeline;
 mod tracking;
 mod trails;
 pub mod transport;
@@ -87,6 +94,7 @@ enum Question {
     Live(live::Question),
     Journey(journey::Question),
     Line(line::Question),
+    MapFiles(map_files::Question),
     Motion(motion::Question),
     Now(now::Question),
     Own(own::Question),
@@ -106,7 +114,9 @@ enum Question {
     SignMatch(sign_match::Question),
     SkiDay(ski_day::Question),
     Slope(slope::Question),
+    Station(station::Question),
     StationSteps(station_steps::Question),
+    Timeline(timeline::Question),
     Tracking(tracking::Question),
     Trails(trails::Question),
     VehicleFeed(vehicle_feed::Question),
@@ -143,9 +153,10 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Join(q)) => Ok(join::answer(q)),
         Ok(Question::Journey(q)) => Ok(q.answer()),
         Ok(Question::Line(q)) => Ok(q.answer()),
+        Ok(Question::MapFiles(q)) => Ok(q.answer()),
         Ok(Question::Motion(q)) => q.answer().map_err(|e| e.to_string()),
         Ok(Question::Now(q)) => Ok(now::answer(q)),
-        Ok(Question::Own(q)) => own::answer(q),
+        Ok(Question::Own(q)) => own::answer(q.get()),
         Ok(Question::PlaceStore(q)) => Ok(q.answer()),
         Ok(Question::PlanFlow(q)) => Ok(q.answer()),
         Ok(Question::Preferences(q)) => Ok(json(q.resolve())),
@@ -162,7 +173,9 @@ pub fn answer(question: &str) -> String {
         Ok(Question::SignMatch(q)) => Ok(q.answer()),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),
+        Ok(Question::Station(q)) => q.answer(),
         Ok(Question::StationSteps(q)) => Ok(q.answer()),
+        Ok(Question::Timeline(q)) => Ok(q.answer()),
         Ok(Question::Tracking(q)) => Ok(q.answer()),
         Ok(Question::Trails(q)) => Ok(q.answer()),
         Ok(Question::VehicleFeed(q)) => Ok(q.answer()),

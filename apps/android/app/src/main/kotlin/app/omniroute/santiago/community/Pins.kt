@@ -77,6 +77,11 @@ internal fun eventPlace(venue: Venue, center: GeoBox? = null, words: Map<String,
         .build()
 }
 
+private val MORE = Regex(""" · \+(\d+) [^·]+$""")
+
+/** How many events a pin of [eventPlace] stands for: its detail says how many more there are. */
+internal fun eventCount(place: Place): Int = 1 + (MORE.find(place.detail)?.groupValues?.get(1)?.toIntOrNull() ?: 0)
+
 internal fun eventPlace(event: CommunityEvent, words: Map<String, String> = emptyMap()): Place =
     eventPlace(Venue(event.lon, event.lat, listOf(event)), words = words)
 

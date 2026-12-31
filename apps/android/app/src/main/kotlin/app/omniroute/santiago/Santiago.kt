@@ -388,7 +388,11 @@ internal fun Santiago(
             if (current.autoSpeed && measured.isFinite())
                 settings.update(current.copy(walkKmh = Follow.presetFor(measured, current.walkKmh, paces)))
         }
-        onDispose { Follow.onSpeed = {} }
+        Follow.onRide = model::tell
+        onDispose {
+            Follow.onSpeed = {}
+            Follow.onRide = {}
+        }
     }
     BackHandler(
         enabled = model.explorer.active || model.panel != null || model.pinTarget != null || model.waitingFor != null,
@@ -1360,6 +1364,7 @@ private fun MapWorkspace(
                     hikePins = model.hikePins.takeUnless { sports },
                     journey = shownJourney,
                     friend = join?.friend,
+                    vias = if (sports || hiking || join != null) emptyList() else model.askedVias,
                     trip = model.trip.takeIf { panel is Panel.TripInfo },
                     userLocation = fix?.point,
                     headingProvider = headingProvider,
@@ -1419,8 +1424,7 @@ private fun MapWorkspace(
                     onBaseStop =
                         if (enteringPin || sports || exploring || controls.menu || controls.topics) null
                         else model::mapStation,
-                    onPinMove =
-                        if (sports || hiking || join != null) null else { start, at -> model.dropped(at, start) },
+                    onPinMove = if (sports || hiking || join != null) null else model::movePin,
                     vehicleTime = model.live?.t,
                     rotateGestures = prefs.twoFingerTurn,
                     activeLeg = model.highlightedLeg,

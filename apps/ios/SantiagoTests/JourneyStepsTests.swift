@@ -258,6 +258,21 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertNil(l.requay(), "only once")
     }
 
+    func testALateWalkIsForThePlatformsAsTheyWere() throws {
+        let before = JourneyTimeline(twoRides(), destination: "Home"), options = Kante_V1_PlanOptions()
+        let asked = try XCTUnwrap(before.walkRequest(2, options: options))
+        func fit(_ l: JourneyTimeline, gone: Bool = false) -> TimelineWire.Fit {
+            l.fit(2, asked: asked, in: before, now: l.walkRequest(2, options: options), gone: gone)
+        }
+        XCTAssertEqual(fit(before), .keep)
+        XCTAssertEqual(fit(before, gone: true), .drop)
+        var l = before
+        l.apply(trip(l.journey, 1) { $0[0].dep += 60 }, ride: 1, leg: 0, at: Date())
+        XCTAssertEqual(fit(l), .again, "there is another time for the change")
+        l.apply(trip(l.journey, 1) { $0[0].quay.label = "9" }, ride: 1, leg: 0, at: Date())
+        XCTAssertEqual(fit(l), .drop, "another platform at the same place")
+    }
+
     /// Nobody knows its way: nothing is said of its floors, and to another platform it is estimated anew, once.
     func testAChangeWhoseWayIsNotKnown() {
         var api = twoRides().api
@@ -509,7 +524,15 @@ final class JourneyStepsTests: XCTestCase {
                 $0 == "\(leg.tripID)|\(leg.serviceDate)" ? [.init(seq: Int(leg.to.seq), arr: arr + s, dep: nil)] : []
             }
         }
+        func isNews(by s: Double, _ id: String) -> Bool {
+            l.isNews([.init(seq: Int(leg.to.seq), arr: arr + s, dep: nil)], of: id)
+        }
+        let id = "\(leg.tripID)|\(leg.serviceDate)"
+        XCTAssertTrue(isNews(by: 240, id))
+        XCTAssertFalse(isNews(by: 240, "another|\(leg.serviceDate)"), "not a vehicle of this journey")
         for s in [240.0, 300, 240] { correct(by: s) }
+        XCTAssertFalse(isNews(by: 240, id), "it is shown")
+        XCTAssertTrue(isNews(by: 300, id))
         XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 240)
         XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare - 240, "each time from what the engine said")
         XCTAssertEqual(l.rides[0].said?.alight.lateMin, 4)

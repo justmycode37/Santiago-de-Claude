@@ -8,7 +8,9 @@ import Foundation
 
 nonisolated struct RideWatch: Sendable {
     /// The vehicles to ask for.
-    struct Look: Sendable, Equatable { var center: CLLocationCoordinate2D; var heading: Double?; var half: Double
+    struct Look: Sendable,
+        Equatable
+    { var center: CLLocationCoordinate2D; var heading: Double?; var half: Double; var id: Int
         static func == (a: Look,
                         b: Look) -> Bool
         {
@@ -17,7 +19,7 @@ nonisolated struct RideWatch: Sendable {
     }
     struct NearTrip: Sendable { var trip: Kante_V1_Trip; var at: Double }
     /// A trip the way on from is to be planned.
-    struct Proposal: Sendable { var trip: Kante_V1_Trip; var at: Double; var match: RideMatch
+    struct Proposal: Sendable { var trip: Kante_V1_Trip; var at: Double; var match: RideMatch; var id: Int
         var key: String { trip.tripKey }
     }
     /// `ride`: they are on the proposal's trip in place of the vehicle planned for ride `n`. `plansOn`: the way on from it is to be planned as well.
@@ -31,180 +33,176 @@ nonisolated struct RideWatch: Sendable {
         var key: String { proposal.key }
     }
 
-    static let lookS = 20.0, offerS = 60.0, namedS = 20.0, failedS = 120.0, laterS = 1800.0, backM = 200.0
-
+    // Store payloads only. Confirmation, timing, tickets and replacement are local Rust decisions.
     private(set) var offer: Offer?
-    /// The way on from a trip is being planned; the offered one is being taken.
-    private(set) var isPlanning = false
-    var isTaking = false
-
-    private var fixesFrom: Double, lastFixAt = 0.0
-    private var seen: RideDetect.Seen?
-    private var named: (key: String, at: Double)?
-    private var dismissed: Set<String> = [], failed: [String: Double] = [:]
-    /// The vehicle the journey goes by in place of the planned one, and what is said of it.
     private(set) var taken: (key: String, title: String)?
-
+    private var state: String?
+    private var since: Double?
     private var near: [(cand: RideCandidate, source: NearTrip)] = []
-    private var isLooking = false, nextLook = 0.0, idle = 0.0, hit = false, crowded = false, hasLooked = false
+    private var crowded = false
+    private var lookID: Int?
 
-    /// Only fixes after those that were there at the start count.
     init(after fixes: [LiveFix] = []) {
-        fixesFrom = (fixes.last?.time ?? 0) + (fixes.isEmpty ? 0 : 1)
+        since = fixes.last.map { $0.time + 1 }
     }
 
-    // MARK: A fix
-
-    /// Whether the journey is one to look at now.
-    static func isFollowing(_ f: TripFollower, now: Double) -> Bool {
-        f.isLive(now: now) && f.hasPosition(now: now) && f.track?
-            .arrived != true && !(f.startsElsewhere && f.track == nil)
+    struct Ride: Encodable {
+        var keys: [String], exit: UInt32, line: String, stations: [String], got: Bool
+        init(_ ride: JourneyRide, got: Bool = false) {
+            keys = ride.legs.map { "\($0.tripID)|\($0.serviceDate)" }
+            exit = ride.legs[0].to.seq
+            line = RideOfferText.key(ride.legs[0].line)
+            stations = ride.stops.filter { !$0.skipped }.map(\.quay.stationID)
+            self.got = got
+        }
+    }
+    struct Run: Encodable {
+        struct Call: Encodable { var station: String, seq: UInt32 }
+        var key: String, line: String, cancelled: Bool, calls: [Call]
+        init(_ trip: Kante_V1_Trip) {
+            key = trip.tripKey
+            line = RideOfferText.key(trip.line)
+            cancelled = trip.cancelled
+            calls = trip.calls.filter { !$0.skipped }.map { Call(station: $0.quay.stationID, seq: $0.seq) }
+        }
+    }
+    struct Way: Encodable {
+        var arrival: Double, exit: UInt32?, through: Bool, from: [Double]?, onward: [[Double]]
+        init(_ j: Journey) {
+            func point(_ c: Kante_V1_StopCall) -> [Double]? {
+                let p = c.quay.pos.coordinate
+                return c.quay.hasPos ? [p.longitude, p.latitude] : nil
+            }
+            let first = j.rides.first
+            arrival = Double(j.arr) * 1000
+            exit = first?.legs.first?.to.seq
+            through = (first?.legs.count ?? 0) > 1
+            from = first.flatMap { point($0.from) }
+            onward = j.rides.dropFirst().first?.stops.compactMap(point) ?? []
+        }
+    }
+    struct Event: Encodable {
+        // (declared with it, those after it would have to be given each time)
+        var kind: String
+        var state: String?, id: Int?, key: String?, active: Bool?, available: Bool?
+        var rides: [Ride]?, runs: [Run]?, since: Double?, ok: Bool?, end: Double?, way: Way?
+        var down: Bool?
+    }
+    private struct Output: Decodable {
+        struct Box: Decodable { var id: Int, center: [Double], heading: Double?, half: Double }
+        var state: String, look: Box?, plan: Int?, replace: [Int]?, decision: RideDetect.Decision?
+        var taken: String?, heldAt: Double?, offer: Int?, refresh: Int?, accepted: Bool, rejected: Bool, `switch`: Bool
     }
 
-    /// Looks at the last fixes. What the engine is to be asked for, if anything.
+    @discardableResult private mutating func send(_ event: Event, now: Double = 0,
+                                                  fixes: [LiveFix] = [], candidates: [RideCandidate] = []) -> Output?
+    {
+        var e = event
+        e.state = state
+        guard let out: Output = RideDetect.ask("watch", fixes, candidates, now * 1000, crowded: crowded, watch: e)
+        else { return nil }
+        state = out.state
+        if taken?.key != out.taken { taken = nil }
+        if let at = out.heldAt { offer?.heldAt = at / 1000 } else { offer = nil }
+        return out
+    }
+
+    private static func rides(_ f: TripFollower) -> [Ride] {
+        f.trip.rides.enumerated().map { n, r in
+            Ride(r, got: f.step(ofRide: n).map { f.trip.steps[$0].got != nil } ?? true)
+        }
+    }
+
     mutating func check(_ f: TripFollower, isHidden: Bool, now: Double) -> Want? {
-        expire(now: now)
-        guard Self.isFollowing(f, now: now) else { (seen, named, offer) = (nil, nil, nil); return nil }
-        let fixes = f.recent.filter { $0.time >= fixesFrom }
-        guard let at = fixes.last?.time, at > lastFixAt else { return nil }
-        lastFixAt = at
+        let e = Event(kind: "observe", active: f.trackingView(now: now)?.watch == true, available: !isHidden,
+                      rides: Self.rides(f), runs: near.map { Run($0.source.trip) }, since: since)
         let planned = Self.planned(f, now: now)
-        let own = Set(f.trip.rides.flatMap { $0.legs.map(Self.key) }), first = Set(planned.map(\.key))
-        let others = hasLooked ? near.filter { !own.contains($0.cand.key) || first.contains($0.cand.key) } : []
-        guard let result = RideDetect.detect(fixes, planned + others.map(\.cand), now: now * 1000,
-                                             seen: seen, fixAt: at, crowded: hasLooked && crowded),
-            let motion = result.motion else { seen = nil; return nil }
-        seen = result.seen
-        if result.local.strong == true, let key = result.local.key {
-            // The way on from the vehicle the ride goes by now stays offered.
-            if offer?.key == key, taken?.key == key { offer!.heldAt = now } else { offer = nil }
-            return nil
+        guard let out = send(e, now: now, fixes: f.recent, candidates: planned + near.map(\.cand)) else { return nil }
+        if let m = out.decision?.match, offer?.key == m.key { offer?.proposal.match = m }
+        if let l = out.look {
+            lookID = l.id
+            return .look(Look(center: .init(latitude: l.center[1], longitude: l.center[0]),
+                              heading: l.heading, half: l.half, id: l.id))
         }
-        if result.local.kind == .unsure { offer = nil; return nil }
-        var look: Want?
-        if offer == nil, !isHidden, !isLooking, now >= nextLook,
-           let last = result.indices.last, fixes.indices.contains(last)
-        {
-            idle = hasLooked ? (hit ? 0 : idle + 1) : idle
-            (hit, isLooking) = (false, true)
-            look = .look(Look(
-                center: fixes[last].coordinate,
-                heading: result.heading,
-                half: NearVehicles.half(speed: motion.speed)
-            ))
+        guard let index = out.decision?.index, let m = out.decision?.match,
+              near.indices.contains(index - planned.count) else { return nil }
+        let t = near[index - planned.count].source
+        let proposal = Proposal(trip: t.trip, at: t.at, match: m, id: out.plan ?? 0)
+        if let n = out.replace?.first {
+            let r = f.trip.rides[n]
+            taken = (m.key, RideOfferText.title(r.line, trip: t.trip, insteadOf: r))
+            return .ride(n: n, proposal, plansOn: out.plan != nil)
         }
-        let d = result.decision
-        if d.kind == .unsure { hit = true }
-        guard d.kind == .ride, let index = d.index, index >= planned.count,
-              others.indices.contains(index - planned.count), let match = d.match else { return look }
-        let (c, had) = others[index - planned.count]
-        guard c.key == match.key else { return look }
-        let allowed = !dismissed.contains(c.key) && (failed[c.key] ?? 0) <= now
-        if allowed { hit = true }
-        named = (c.key, now)
-        if offer?.key == c.key { (offer!.proposal.match, offer!.heldAt) = (match, now) }
-        guard result.sure, !isTaking else { return look }
-        let isWanted = !isPlanning && allowed
-        if !own.contains(c.key), let n = Self.ride(on: had.trip, match, f) {
-            let plansOn = isWanted && n < f.trip.rides.count - 1
-            taken = (c.key, RideOfferText.title(f.trip.rides[n].line, trip: had.trip, insteadOf: f.trip.rides[n]))
-            (offer, seen, isPlanning) = (nil, nil, isPlanning || plansOn)
-            if look != nil { isLooking = false }
-            return .ride(n: n, Proposal(trip: had.trip, at: had.at, match: match), plansOn: plansOn)
-        }
-        guard offer == nil, isWanted else { return look }
-        // (their own ride, before they are to get off it: the plan holds)
-        if let mine = f.trip.rides.first(where: { Self.key($0.legs[0]) == c.key }),
-           match.lastSeq < Int(mine.legs[0].to.seq) { return look }
-        // (they stayed on it past their stop)
-        if taken?.key == c.key { taken = nil }
-        isPlanning = true
-        if look != nil { isLooking = false }
-        return .plan(Proposal(trip: had.trip, at: had.at, match: match))
+        return out.plan == nil ? nil : .plan(proposal)
     }
 
-    /// An offer the fixes no longer speak for goes.
     mutating func expire(now: Double) {
-        if let o = offer, now - o.heldAt > Self.offerS { offer = nil }
+        send(Event(kind: "tick"), now: now)
     }
 
-    // MARK: Answers
-
-    /// The trips around them; nil: no answer. `missing`: trips that could not be had.
-    mutating func looked(_ got: (trips: [NearTrip], crowded: Bool, missing: Int)?, now: Double) {
-        isLooking = false
-        nextLook = now + Self.lookS * (1 + min(2, idle))
-        guard let got else { hasLooked = false; return }
-        near = got.trips.compactMap { source in
+    mutating func looked(_ got: (trips: [NearTrip], crowded: Bool, missing: Int)?, now: Double, id: Int? = nil) {
+        guard send(Event(kind: "looked", id: id ?? lookID, ok: got != nil), now: now)?.accepted == true else { return }
+        near = (got?.trips ?? []).compactMap { source in
             OnboardModel.candidate(source.trip).map { ($0, source) }
         }
-        crowded = got.crowded || got.missing > 0 || near.count != got.trips.count
-        hasLooked = true
+        crowded = got.map { $0.crowded || $0.missing > 0 || near.count != $0.trips.count } ?? false
     }
 
-    /// The way on from the trip; nil: none.
-    mutating func planned(_ p: Proposal, _ journey: Journey?, on f: TripFollower, now: Double) {
-        isPlanning = false
-        guard Self.isFollowing(f, now: now) else { return }
-        if let taken, taken.key == p.key {
-            // (the ride has its times: only a way that gets there earlier is news)
-            guard let journey, Double(journey.arr) <= f.trip.end - 60, Self.isSensible(
-                journey,
-                p.match,
-                trip: p.key,
-                on: f,
-                now: now
-            ), !dismissed.contains(p.key) else { return }
-            offer = Offer(
-                proposal: p,
-                journey: journey,
-                words: RideOfferText(journey, title: taken.title, on: f),
-                heldAt: now
-            )
-            return
+    /// Returns the effect of a refreshed acceptance. A stale completion has no effect.
+    @discardableResult mutating func planned(
+        _ p: Proposal,
+        _ journey: Journey?,
+        isDown: Bool = false,
+        on f: TripFollower,
+        now: Double
+    ) -> Bool? {
+        let e = Event(kind: "planned", id: p.id, active: f.trackingView(now: now)?.watch == true,
+                      end: f.trip.end * 1000, way: journey.map(Way.init), down: isDown)
+        guard let out = send(e, now: now) else { return nil }
+        if out.offer == p.id, let journey, let at = out.heldAt {
+            let words = taken?.key == p.key
+                ? RideOfferText(journey, title: taken!.title, on: f)
+                : RideOfferText(journey, trip: p.trip, on: f, now: now)
+            offer = Offer(proposal: p, journey: journey, words: words, heldAt: at / 1000)
         }
-        guard let journey,
-              Self.isSensible(journey, p.match, trip: p.key, on: f, now: now)
-        else { failed[p.key] = now + Self.failedS; return }
-        guard seen?.key == p.key, !dismissed.contains(p.key), let named, named.key == p.key,
-              now - named.at <= Self.namedS else { return }
-        offer = Offer(
-            proposal: p,
-            journey: journey,
-            words: RideOfferText(journey, trip: p.trip, on: f, now: now),
-            heldAt: now
-        )
+        return out.switch ? true : out.rejected ? false : nil
     }
 
-    /// "No, keep the route": not asked about this trip again.
     mutating func dismiss() {
-        if let o = offer { dismissed.insert(o.key) }
-        offer = nil
+        if let offer { send(Event(kind: "dismiss", key: offer.key), now: offer.heldAt) }
     }
-    /// The offer is accepted: it goes from the screen.
-    mutating func take() -> Offer? {
-        defer { offer = nil }
-        return offer
+    /// The offer is accepted: it goes from the screen, and is planned afresh once `refresh` says so.
+    mutating func take(now: Double) -> Offer? {
+        guard let o = offer,
+              send(Event(kind: "take", id: o.proposal.id), now: now)?.accepted == true else { return nil }
+        return o
     }
-    /// Another plan for the same trip is followed from here.
+    /// The proposal to plan for the offer that was accepted; nil: it was superseded.
+    mutating func refresh(_ o: Offer, now: Double) -> Proposal? {
+        guard let id = send(Event(kind: "refresh", id: o.proposal.id), now: now)?.refresh else { return nil }
+        var p = o.proposal
+        p.id = id
+        return p
+    }
+    mutating func cancel() {
+        send(Event(kind: "cancel"))
+    }
+    /// Out of sight nothing is looked for or planned any more. What they accepted goes on.
+    mutating func suspend() {
+        send(Event(kind: "suspend"))
+    }
+    /// Plans made with other settings no longer count, nor do those that found nothing.
+    mutating func routingChanged() {
+        send(Event(kind: "routing"))
+    }
+    /// The clock was put right: what the fixes said by the old one no longer counts (`TripFollower.clockMoved`).
+    mutating func clockChanged() {
+        send(Event(kind: "clock"))
+        (near, crowded, taken, since, lookID) = ([], false, nil, nil, nil)
+    }
     mutating func replanned() {
-        (offer, seen, taken, isPlanning, isTaking, isLooking) = (nil, nil, nil, false, false, false)
-        (near, hasLooked, crowded, hit) = ([], false, false, false)
-    }
-
-    // MARK: Whether it makes sense
-
-    private static func key(_ l: Kante_V1_RideLeg) -> String {
-        "\(l.tripID)|\(l.serviceDate)"
-    }
-
-    /// The ride that `trip` makes as well, where they are on it between its stops, and have not got off it yet.
-    static func ride(on trip: Kante_V1_Trip, _ m: RideMatch, _ f: TripFollower) -> Int? {
-        f.trip.rides.indices.first { n in
-            guard let next = m.nextSeq, let leg = f.trip.rides[n].on(trip)?.legs[0], let i = f.step(ofRide: n),
-                  f.trip.steps[i].got == nil else { return false }
-            return m.lastSeq >= Int(leg.from.seq) && next <= Int(leg.to.seq)
-        }
+        send(Event(kind: "replan"))
+        (near, crowded, taken) = ([], false, nil)
     }
 
     /// The rides of the journey, as candidates.
@@ -220,7 +218,7 @@ nonisolated struct RideWatch: Sendable {
             ) }
             guard line.points.count > 1, stops.count > 1 else { return nil }
             return RideCandidate(
-                key: key(r.legs[0]),
+                key: "\(r.legs[0].tripID)|\(r.legs[0].serviceDate)",
                 line: r.line.label,
                 planned: true,
                 live: r.live.contains { LiveText.isLive($0.trip?.liveInfo) },
@@ -230,16 +228,6 @@ nonisolated struct RideWatch: Sendable {
         }
     }
 
-    /// It gets there within half an hour of the plan, and does not turn back at the next stop to where they come from.
-    static func isSensible(_ j: Journey, _ m: RideMatch, trip key: String, on f: TripFollower, now: Double) -> Bool {
-        let rides = j.rides
-        guard let first = rides.first, Double(j.arr) <= max(f.trip.end, now) + laterS else { return false }
-        if f.trip.rides.contains(where: { $0.legs.contains { self.key($0) == key } }) { return true }
-        let was = first.from.quay.pos.coordinate, leg = first.legs[0]
-        let turnsBack = rides.count > 1 && first.legs.count == 1 && (m.nextSeq.map { Int(leg.to.seq) <= $0 } ?? true)
-            && rides[1].stops.contains { LiveGeo.distM($0.quay.pos.coordinate, was) < backM }
-        return !turnsBack
-    }
 }
 
 /// What the offer says.
@@ -296,7 +284,7 @@ nonisolated struct RideOfferText: Sendable, Equatable {
         return dep > plan ? String(localized: "Looks like you’re on a later \(line.label)") :
             String(localized: "Looks like you’re on an earlier \(line.label)")
     }
-    private static func key(_ l: Kante_V1_Line) -> String {
+    static func key(_ l: Kante_V1_Line) -> String {
         "\(l.mode)|\(l.category)|\(l.name)"
     }
 

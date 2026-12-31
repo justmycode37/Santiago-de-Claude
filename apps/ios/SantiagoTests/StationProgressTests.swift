@@ -372,7 +372,7 @@ nonisolated struct StationProgressTests {
     }
     private static func node(_ m: Station3D.Model, _ ref: String, _ share: Double) throws -> Int {
         let s = try #require(m.stops.firstIndex { $0.mode == "train" && $0.ref == ref }), g = StationRouter.prepare(m),
-            ns = g.stopNodes[s].map { (
+            ns = m.stops[s].walkNodes.map { (
                 $0,
                 g.nodes[$0]
             ) }
@@ -1079,4 +1079,9 @@ nonisolated struct StationProgressTests {
         ) < 250 })
         #expect(!way.walk.directions.isEmpty && way.walk.seconds > 20 && way.walk.levels.contains { $0 < 0 })
     }
+}
+
+nonisolated extension Station3D.Stop {
+    /// Where a walk can begin or end at it.
+    var walkNodes: [Int] { nodes.isEmpty ? node < 0 ? [] : [node] : nodes }
 }

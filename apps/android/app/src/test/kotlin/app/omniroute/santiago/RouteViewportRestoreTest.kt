@@ -26,6 +26,7 @@ import app.omniroute.santiago.sharing.buildShare
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Preferences
 import app.omniroute.santiago.storage.TaskStore
+import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.storage.savePage
 import app.omniroute.santiago.system.Fix
 import java.io.IOException
@@ -387,6 +388,7 @@ class RouteViewportRestoreTest {
     @Test
     fun initializedStartPointAndCrossBorderViewportsRestoreWithoutClamping() {
         seedStorage(mapOf("onboarding" to "done", "lastLocation" to "[7.4474,46.948]"))
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         val started = Planner(app, offlineClient)
         runBlocking { started.initialize(app) }
         assertTrue(started.ready)
@@ -672,6 +674,7 @@ class RouteViewportRestoreTest {
 
         // 2. Process restored directly onto a route keeps tested shouldReleaseRouteFit fallback.
         seedStorage(mapOf("onboarding" to "done", "lastLocation" to "[7.4474,46.948]"))
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         val store = TaskStore(app)
         val now = System.currentTimeMillis()
         val plan = journeyOffer()
@@ -767,5 +770,30 @@ class RouteViewportRestoreTest {
         assertEquals(15.3, requireNotNull(restored.zoom), 0.0)
         assertEquals(77.0, requireNotNull(restored.bearing), 0.0)
         assertEquals(19.0, requireNotNull(restored.tilt), 0.0)
+    }
+
+    @Test
+    fun withoutThePermissionNoStartGoesBackToTheLastPlace() {
+        val home = coord(47.3779, 8.5403)
+        fun start(key: String? = null): Planner {
+            seedStorage(mapOf("onboarding" to "done", "lastLocation" to "[8.5403,47.3779]"))
+            return Planner(app, offlineClient).also { runBlocking { it.initialize(app, key) } }
+        }
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val before = start()
+        assertEquals(home, before.center)
+        val saved = before.snapshot()
+        runBlocking { TaskStore(app).schedule(saved).join() }
+
+        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val after = start(saved.key)
+        assertTrue("neither the place nor the saved view", metres(home, after.center) > 50_000)
+        assertNull(NativeStorage(app)["lastLocation"])
+
+        // The permission can go while the app runs: what is saved then does not lead back either.
+        before.forgetLocation()
+        assertFalse(before.snapshot().hasCenter())
+        before.center = bern.pos
+        assertTrue(before.snapshot().hasCenter())
     }
 }

@@ -1,5 +1,5 @@
 import { rulesNow } from '../rules.ts';
-import { foregroundPlan } from '../plan-flow.ts';
+import { foregroundPlan, journeyRules } from '../plan-flow.ts';
 import { sparesData } from '../util.ts';
 import { dropPadding } from './map.ts';
 import { painted } from './painted.ts';
@@ -27,10 +27,11 @@ import {
   wayKnown,
 } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
-import { distKm, lengthKm } from '../geo.ts';
+import { distKm, latLon, lengthKm } from '../geo.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
 import { cancelSheetDrag, dismissSheet, sheetOverSearch } from './sheet.ts';
+import { link as stationLink } from '../station-wire.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { homeView, journey, searchState, sheet, tracking } from './state.ts';
@@ -38,7 +39,8 @@ import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.t
 import type { StationRouteResult } from '../station-route.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { KanteJourney, walkQuay, type Journey } from '../engine-journey.ts';
+import { KanteJourney, timelinePlatform, timelinePoint, walkQuay, type Journey } from '../engine-journey.ts';
+import * as Timeline from '../timeline-wire.ts';
 import { coord } from '../kante-api.ts';
 import { isGuessed } from './journey-notes.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
@@ -233,19 +235,18 @@ async function routeStationWalk(
       edge = stationRouter()!.toLngLat(model!, before ? route.points[0] : route.points.at(-1)!),
       toPlace = !before && st.type === 'walk' && (!!st.final || st.via === 'to'),
       fromPlace = before && (!st.prevRide || st.via === 'from'),
-      ride = toPlace || fromPlace ? undefined : (before ? plan.from : plan.to)?.ll,
+      ride = (before ? plan.from : plan.to)?.ll,
       end = (before ? ends[0]?.[0] : ends.at(-1)?.[1]) || {};
-    const link = rules<{ join: boolean; exact: boolean }>('ways', {
-      street: {
-        platform: !!(before ? route.fromStop : route.toStop),
-        gapM: distKm(point, edge) * 1000,
-        toPlace,
-        offsetM: ride && distKm(point, ride) * 1000,
-        rideGapM: ride && distKm(ride, edge) * 1000,
-      },
+    const link = stationLink(rules, {
+      before,
+      platform: !!(before ? route.fromStop : route.toStop),
+      place: before ? fromPlace : toPlace,
+      engine: latLon(point),
+      edge: latLon(edge),
+      ride: latLon(ride),
     });
     if (!link.join) return;
-    const outer = link.exact && ride ? ride : point,
+    const outer: LngLat = [link.outer.lon, link.outer.lat],
       ref = link.exact ? { exact: true } : end;
     walks.push(
       await (before ? routeWalk(outer, edge, [ref, { exact: true }]) : routeWalk(edge, outer, [{ exact: true }, ref])),
@@ -312,24 +313,48 @@ async function layWalk(
     return null;
   }
 }
-const walkEnds = (st: FootStep) =>
-  JSON.stringify([
-    st.ends?.length ? [st.ends[0][0], st.ends.at(-1)![1]] : [],
-    (st.type === 'change' ? [st.prev.to, st.next.from] : [st.from?.to, st.next?.from]).map((s) =>
-      s ? walkQuay(s) : undefined,
-    ),
-  ]);
-const walkSig = (st: FootStep) =>
-  ((r) => JSON.stringify([walkEnds(st), r == null ? null : Math.round(r)]))(
-    !st.walked && st.type === 'change' && !st._modelDrawn ? changeRoomS(st) : null,
+const walkQuays = (st: FootStep) =>
+  (st.type === 'change' ? [st.prev.to, st.next.from] : [st.from?.to, st.next?.from]).map((s) =>
+    s ? walkQuay(s) : undefined,
   );
+const walkEnds = (st: FootStep) =>
+  JSON.stringify([st.ends?.length ? [st.ends[0][0], st.ends.at(-1)![1]] : [], walkQuays(st)]);
+const walkRoom = (st: FootStep) =>
+  !st.walked && st.type === 'change' && !st._modelDrawn ? (changeRoomS(st) ?? null) : null;
+const walkSig = (st: FootStep) =>
+  ((r) => JSON.stringify([walkEnds(st), r == null ? null : Math.round(r)]))(walkRoom(st));
+/** What the shared rules compare of a walk when its answer comes. */
+const walkFacts = (st: FootStep) => ({
+  quays: walkQuays(st).map(timelinePlatform),
+  points: [st.lines?.[0]?.[0], st.lines?.at(-1)?.at(-1)].map(timelinePoint),
+  room: walkRoom(st),
+});
 export function newWalkRev(st: FootStep) {
   const rev = (st.walkRev = (st.walkRev || 0) + 1),
-    sig = walkSig(st);
-  Object.assign(st, { _askFor: st.lines, _askSig: sig });
-  return Object.assign(() => st.walkRev === rev && walkSig(st) === sig && journey.steps.includes(st), {
-    done: () => Object.assign(st, { _netFor: st.lines, _netSig: walkSig(st), _netEnds: walkEnds(st) }),
-    retry: () => Object.assign(st, { _askFor: undefined, _askSig: undefined }),
+    was = walkFacts(st);
+  Object.assign(st, { _askFor: st.lines, _askSig: walkSig(st) });
+  let again = false;
+  const retry = () => Object.assign(st, { _askFor: undefined, _askSig: undefined });
+  /** Is the answer still for this walk? */
+  const current = () => {
+    const now = walkFacts(st),
+      end = (k: 0 | 1) => ({ was: was.quays[k], now: now.quays[k], wasAt: was.points[k], nowAt: now.points[k] });
+    const fit = Timeline.late(journeyRules(), {
+      from: end(0),
+      to: end(1),
+      walked: !!st.walked,
+      gone: st.walkRev !== rev || !journey.steps.includes(st),
+      roomWas: was.room,
+      roomNow: now.room,
+    });
+    again = fit === 'again';
+    return fit !== 'drop';
+  };
+  return Object.assign(current, {
+    // (one that is due again is not settled, however good its answer)
+    done: () =>
+      again ? retry() : Object.assign(st, { _netFor: st.lines, _netSig: walkSig(st), _netEnds: walkEnds(st) }),
+    retry,
   });
 }
 function walkTask(id: number): WalkTask {
@@ -524,7 +549,7 @@ export function endJourney(keepPlan?: boolean) {
     steps: [],
   });
   for (const fn of [vehUpdate, refreshOverlays]) fn();
-  tracking.track = tracking.sure = null;
+  tracking.track = null;
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
   for (const m of [nowMarker, vehMarker, pinMenu]) m.remove();
   destMarker.show(null);
