@@ -1,6 +1,12 @@
 // The levels of a station on the map (src/app/levels/), with a map and a graphics chip that are not there: one station after another, a chip that forgets all, a station that does not come.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_pit.mts
-import { assert, deepEq, eq, fakeModule, fakePkg, finish, group, loadMod, nothing, testAsync } from './test-util.mts';
+import { loadRules } from '../src/rules.ts';
+import { assert, deepEq, eq, fakeModule, fakePkg, finish, group, loadMod, nothing } from './test-util.mts';
+import { testAsync, withRules } from './test-util.mts';
+
+// (they say when the map is near enough)
+withRules();
+await loadRules();
 
 // A chip that knows what it was given, until it forgets all; the calls that need something of it throw, as nothing is drawn with it then
 let known = new Set<object>();
@@ -100,7 +106,7 @@ fakeModule('buildings.ts', {
 fakeModule('../theme.ts', { currentTheme: () => 'light' });
 fakeModule('levels/rim.ts', {
   isOff: () => false,
-  rimOf: () => ({ indices: new Uint32Array(3), vertices: new ArrayBuffer(0) }),
+  rimOf: () => ({ indices: new Uint32Array(3), vertices: new Uint8Array(0) }),
 });
 const cuts: ({ was: number; now: number; share: number } | null)[] = [];
 fakeModule('levels/cut.ts', {
@@ -125,16 +131,13 @@ function station(key: string, floors: number, at: LngLat = [8, 47]) {
       signs: [],
       rails: [],
       onward: [],
-      levels: [],
-      platforms: {},
-      others: [],
     },
-    ...{ vertices: new ArrayBuffer(20), indices: new Uint32Array(3), tracks: new Float32Array(0), stops: [] },
+    ...{ vertices: new Uint8Array(20), indices: new Uint32Array(3), tracks: new Float32Array(0), stops: [] },
     ...{ doors: new Float32Array(0), street: 0 },
     floors: Array.from({ length: floors }, (_, n) => ({
       ...{ id: n - floors + 1, number: n - floors + 1, tag: `${n - floors + 1}`, name: `Level ${n}` },
       ...{ z: (n - floors + 1) * 5, top: (n - floors + 1) * 5 + 3, soil: -40, field: 1, room: 0, near: 0 },
-      ...{ solid: [0, 3], glass: [0, 0], under: [], rings: [] },
+      ...{ solid: [0, 3], glass: [0, 0], under: [] },
     })),
   };
 }

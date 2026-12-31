@@ -115,13 +115,20 @@ import Testing
             size: CGSize(width: 402, height: 640),
             feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))
         ) { $0.add(RedLand(s.frame, height: s.sea)); $0.add(part) }
-        let p = try #require(made), rings = f.field.rings()
+        let p = try #require(made), points = stride(from: 0, to: f.rings.points.count, by: 4).map { k in
+            let v = f.rings.points[k ..< k + 4].map(Double.init); return (
+                at: SIMD2(v[0], v[1]),
+                inwards: SIMD2(v[2], v[3])
+            )
+        }
         #expect(p.renderer.troubles == [])
         p.renderer.context.look = isDark ? .dark : .light
         // (the south side of the largest place, seen from the south)
-        let ring = try #require(rings.max { $0.points.count < $1.points.count }),
-            front = ring.points.indices.filter { ring.inwards[$0].y > 0.9 }
-        let middle = s.frame.place(ring.points[try #require(front.dropFirst(front.count / 2).first)]),
+        let n = try #require(f.rings.sizes.indices.max { f.rings.sizes[$0] < f.rings.sizes[$1] }),
+            first = f.rings.sizes[..<n].reduce(0) { $0 + Int($1) },
+            ring = points[first ..< first + Int(f.rings.sizes[n])],
+            front = ring.filter { $0.inwards.y > 0.9 }.map(\.at)
+        let middle = s.frame.place(try #require(front.dropFirst(front.count / 2).first)),
             camera = p.camera(
                 middle.latitude,
                 middle.longitude,
@@ -143,9 +150,9 @@ import Testing
             ))
         }
         var land: [Double] = [], side: [Double] = [], beyond: [Double] = []
-        for i in front where i % 4 == 0 {
+        for i in stride(from: 0, to: front.count, by: 4) {
             // (upright: what the front side shows from its foot to its edge)
-            guard let foot = on(ring.points[i], f.top), let edge = on(ring.points[i], 0), edge.x > 20, foot.x > 20,
+            guard let foot = on(front[i], f.top), let edge = on(front[i], 0), edge.x > 20, foot.x > 20,
                   edge.x < 380, foot.x < 380, edge.y > 40, foot.y < 600, foot.y - edge.y > 20 else { continue }
             func along(_ t: Double) -> CGPoint {
                 CGPoint(

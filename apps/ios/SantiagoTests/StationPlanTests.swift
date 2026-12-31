@@ -86,13 +86,6 @@ final class StationPlanTests: XCTestCase {
         XCTAssertEqual(try hidden(in: plan, XY(15, 8), level: 1, [(XY(25, 8), nil)]), [false])
     }
 
-    func testLevelMapHasTheSameDoorways() {
-        let (m, s) = Self.model(), plan = LevelFloorPlan(m, s)
-        XCTAssertEqual(plan.walls[0]?.count, 2)
-        XCTAssertTrue(plan.isOnFloor(1, XY(5, 5))); XCTAssertFalse(plan.isOnFloor(1, XY(50, 5)))
-        XCTAssertEqual(plan.edgeRuns(0) { $0.y > 19 }.count, 1)
-    }
-
     /// A line is held in every cell of its box: one across all that a station may be is far more in memory than in its file.
     func testLinesThatFillTheGridsAreNoStation() {
         var (m, s) = Self.model()

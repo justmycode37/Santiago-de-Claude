@@ -68,6 +68,18 @@ object StationTrain {
         val coaches: List<Coach> = emptyList(),
         val at: StationPoint.Coordinate? = null,
         val heading: Double? = null,
+        /** What its published coaches are asked for by. Null: they are not asked for. */
+        val service: Service? = null,
+    )
+
+    /** A train as the formation service knows it, where you get on or, [arriving], off. */
+    data class Service(
+        val operator: String?,
+        val serviceDate: String,
+        val number: String?,
+        val arriving: Boolean,
+        val toUic: String? = null,
+        val section: String? = null,
     )
 
     data class Layout(

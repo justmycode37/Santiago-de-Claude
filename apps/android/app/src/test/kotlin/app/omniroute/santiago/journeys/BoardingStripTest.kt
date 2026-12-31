@@ -9,6 +9,9 @@ import app.omniroute.santiago.board.boardingCoachesOf
 import app.omniroute.santiago.board.coachesFor
 import app.omniroute.santiago.board.loadFormationWithRetries
 import app.omniroute.santiago.board.stopFormationFor
+import app.omniroute.santiago.stations.StationRouterTest
+import app.omniroute.santiago.stations.StationTrain
+import java.io.IOException
 import kante.v1.DeparturesRequest
 import kante.v1.DeparturesResponse
 import kante.v1.Formation
@@ -29,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BoardingStripTest {
@@ -230,6 +234,96 @@ class BoardingStripTest {
         assertEquals(FormationMissing.NONE, view.missing)
     }
 
+    /** A train that turns at Bern: 11, 12 and 13 come in from C to A, and leave as 13, 12 with 13 at C. */
+    private fun turning(placed: Boolean = true): Formation {
+        fun coach(pos: Int, number: Int, sector: String, from: String, to: String) =
+            FormationVehicle.newBuilder()
+                .setPosition(pos)
+                .setNumber(number)
+                .setEvn("e$number")
+                .setLengthM(26.4f)
+                .apply { if (number == 11) setSeatsFirst(60) else setSeatsSecond(90) }
+                .setFromUic(from)
+                .setToUic(to)
+                .addStops(FormationVehicleAt.newBuilder().setUic(bern).setSectors(if (placed) sector else "N/A"))
+        return Formation.newBuilder()
+            .addVehicles(coach(1, 11, "C", zurich, bern))
+            .addVehicles(coach(2, 12, "B", zurich, bern))
+            .addVehicles(coach(3, 13, "A", zurich, bern))
+            .addVehicles(coach(1, 13, "C", bern, chur))
+            .addVehicles(coach(2, 12, "B", bern, chur))
+            .build()
+    }
+
+    private val intoBern =
+        rideOf(trainLeg(to = call(bern, "Bern", 9, 3600, label = "1", sectors = "A-C"))).inStation(true)!!
+
+    /** The coaches of [ride] as they are drawn at platform 1 of the made-up station, from sector A on. */
+    private fun drawn(ride: StationTrain.Ride) =
+        StationTrain.others(StationRouterTest.F, null, null, listOf(ride)).single().cars.sortedBy { it.a.x + it.b.x }
+
+    private fun formed(source: BoardDataSource): List<StationTrain.Ride> = runBlocking {
+        val seen = mutableListOf<List<StationTrain.Ride>>()
+        formRides(listOf(intoBern), source, FormationCache(), LongArray(2)) { seen += it }
+        seen.flatten()
+    }
+
+    @Test
+    fun theTrainYouGetOffStandsInItsPublishedOrder() {
+        val engine = CountingEngine(turning())
+        val cars = drawn(formed(engine).single())
+        assertEquals(1, engine.calls)
+        assertEquals(listOf(13, 12, 11), cars.map { it.coach!!.number })
+        assertEquals(listOf(2, 2, 1), cars.map { it.coach!!.travelClass })
+        assertFalse(cars.any { it.coach!!.recommended })
+
+        // The same formation has the train that leaves in another order.
+        val state = FormationLoadState.Loaded(turning())
+        assertEquals(listOf(13, 12), stopFormationFor(state, bern, null, chur).coaches!!.map { it.number })
+    }
+
+    @Test
+    fun aLateFormationStillArrives() {
+        val engine = CountingEngine(turning(), failures = 2)
+        assertEquals(listOf(13, 12, 11), drawn(formed(engine).single()).map { it.coach!!.number })
+        assertEquals(3, engine.calls)
+    }
+
+    @Test
+    fun theTypicalTrainStaysWhereNoOrderIsKnown() {
+        val typical = drawn(intoBern)
+        assertTrue(typical.size >= 2)
+        assertTrue(typical.all { it.coach == null })
+        for (published in listOf(Formation.getDefaultInstance(), turning(placed = false))) {
+            assertEquals(emptyList<StationTrain.Ride>(), formed(CountingEngine(published)))
+        }
+        assertEquals(emptyList<StationTrain.Ride>(), formed(CountingEngine(turning(), failures = 9)))
+    }
+
+    @Test
+    fun theTrainOfAPrivateTripIsNeverAskedFor() {
+        val engine = CountingEngine(turning(), localOnly = true)
+        assertEquals(emptyList<StationTrain.Ride>(), formed(engine))
+        assertEquals(0, engine.calls)
+    }
+
+    @Test
+    fun onlyTrainsThatRunAreAskedForByTheTripYouAreOnThere() {
+        val service = intoBern.service!!
+        assertEquals("1083", service.number)
+        assertTrue(service.arriving)
+        val second =
+            trainLeg(from = call(bern, "Bern", 1, 3700), to = call(chur, "Chur", 5, 9000)) {
+                setTripId("ch:trip:2000").setNumber("2000").setStayOnBoard(true)
+            }
+        val through = rideOf(trainLeg(), second)
+        assertEquals("2000", through.inStation(true)!!.service!!.number)
+        assertEquals("1083", through.inStation(false)!!.service!!.number)
+        assertEquals(chur, rideOf(second).inStation(false)!!.service!!.toUic)
+        assertNull(rideOf(trainLeg { setCancelled(true) }).inStation(true)!!.service)
+        assertNull(rideOf(trainLeg { setLine(testLine(Mode.MODE_TRAM, "T", "4")) }).inStation(true)!!.service)
+    }
+
     private fun vehicle(pos: Int, evn: String, sector: String, to: String) =
         FormationVehicle.newBuilder()
             .setPosition(pos)
@@ -241,7 +335,11 @@ class BoardingStripTest {
             .addStops(FormationVehicleAt.newBuilder().setUic(zurich).setSectors(sector))
             .addStops(FormationVehicleAt.newBuilder().setUic(to).setSectors(sector))
 
-    private class CountingEngine(val formation: Formation) : BoardDataSource {
+    private class CountingEngine(
+        val formation: Formation,
+        private val failures: Int = 0,
+        override val localOnly: Boolean = false,
+    ) : BoardDataSource {
         var calls = 0
 
         override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
@@ -251,6 +349,7 @@ class BoardingStripTest {
 
         override suspend fun getFormation(request: FormationRequest): Formation {
             calls++
+            if (calls <= failures) throw IOException("offline")
             return formation
         }
     }

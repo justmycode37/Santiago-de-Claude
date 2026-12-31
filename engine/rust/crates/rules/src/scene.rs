@@ -56,6 +56,8 @@ pub(super) fn prepare(bytes: &[u8]) -> Option<Vec<u8>> {
         16 => bridge::profile(&mut input, &mut out)?,
         17 => land::prepare(&mut input, &mut out)?,
         130 => return Some(crate::architecture::viewer::prepare(input.0)),
+        131 => return Some(crate::architecture::levels::prepare(input.0)),
+        132 => return crate::architecture::levels::rim::prepare(input.0),
         _ => return None,
     }
     input.0.is_empty().then_some(out.0)

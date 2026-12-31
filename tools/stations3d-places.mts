@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { rulesWasm } from '../apps/web/scripts/rules.mts';
 import { loadRulesFrom, rulesNow } from '../apps/web/src/rules.ts';
 import { decodeLayout, stationFile } from '../apps/web/src/station-layout-decode.ts';
-import { offered } from '../apps/web/src/app/levels/plan.ts';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../data/stations3d'),
   FILE = path.join(DIR, 'places.json');
@@ -17,7 +16,7 @@ const text = (file: string) => fs.readFileSync(path.join(DIR, file), 'utf8');
 /** Plans whose floors are at measured heights: the others have no levels worth a look. */
 const MEASURED = ['8503016'];
 function placeOf(s: StationSolid): Place[] {
-  if (offered(s).length < 2) return [];
+  if (s.offered.length < 2) return [];
   const all = s.slabs.flatMap((b) => b.rings[0] ?? []),
     range = (n: 0 | 1) => {
       const v = all.map((p) => p[n]);

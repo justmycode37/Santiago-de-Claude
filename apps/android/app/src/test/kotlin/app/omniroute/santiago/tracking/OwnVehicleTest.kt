@@ -407,6 +407,8 @@ class OwnVehicleTest {
     fun theRideIsAsLongAsItsVehicleIsDrawn() {
         val root =
             generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "data/vehicles3d").isDirectory }
+        // (another test's map may have looked for them already)
+        VehicleBodies.forgetForTests()
         val plain = VehicleBodies.forLine(tram).length
         assertEquals(plain, plan!!.length, 0.0)
         try {

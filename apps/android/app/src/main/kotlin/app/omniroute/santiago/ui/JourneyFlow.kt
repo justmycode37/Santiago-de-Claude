@@ -546,10 +546,11 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
             dismissButton = { TextButton(onClick = { replace = false }) { Text(tr("Cancel")) } },
         )
     }
+    val localOnly = exiting || model.localSelection
     val boarding =
         rememberBoardingFormationSource(
             model.client,
-            localOnly = exiting || model.localSelection,
+            localOnly = localOnly,
             wheelchair = prefs.wheelchair,
         )
     // Validate the entrance with the same constraints as the 3D viewer.
@@ -709,6 +710,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     fromQuay = a,
                                     toQuay = b,
                                     rides = rides,
+                                    localOnly = localOnly,
                                 ),
                             )
                         }
@@ -717,7 +719,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 onStationRoute =
                     if (liveStation3D)
                         { id, a, b, rides ->
-                            model.push(Panel.Station(id, fromPoint = a, toPoint = b, rides = rides))
+                            model.push(
+                                Panel.Station(id, fromPoint = a, toPoint = b, rides = rides, localOnly = localOnly),
+                            )
                         }
                     else null,
                 alternative = viableAlternative,
