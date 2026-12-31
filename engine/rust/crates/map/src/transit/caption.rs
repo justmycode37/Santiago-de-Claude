@@ -15,7 +15,7 @@ pub(super) fn of(name: &str, kinds: &[String]) -> (String, Tier) {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let kinds = || kinds.iter().map(|k| k.trim()).filter(|k| !k.is_empty());
     if name.is_empty() {
-        return (kinds().last().unwrap_or_default().into(), Tier::Kind);
+        return (kinds().next_back().unwrap_or_default().into(), Tier::Kind);
     }
     let lower = name.to_lowercase();
     // ("Defibrillator (AED)" is a word for a kind)

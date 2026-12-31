@@ -591,6 +591,7 @@ impl Route {
         l.points.iter().map(|p| p.x).zip(l.high.iter().copied()).collect()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw<'a>(
         &'a self,
         v: &View<'_>,
