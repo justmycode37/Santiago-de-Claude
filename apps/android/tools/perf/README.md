@@ -44,7 +44,7 @@ Results (raw `.pftrace`, sidecars, `summary.json`, `summary.txt`) are written to
 
 ## Columns
 - `app_ms/s`: total app CPU running time (ms per wall second) from Perfetto `sched_slice`.
-- `main`, `RT`, `GL`, `other`: app CPU ms/s split into main thread, HWUI `RenderThread`, the thread `map`, on which the engine draws,, and all other threads (per-thread breakdown in `summary.json`).
+- `main`, `RT`, `GL`, `other`: app CPU ms/s split into main thread, HWUI `RenderThread`, the thread `map`, on which the engine draws, and all other threads (per-thread breakdown in `summary.json`).
 - `SF`, `guest`: SurfaceFlinger and total non-idle guest CPU ms/s.
 - `mapFPS`, `uiFPS`: buffer latches/s of the map's surface and app window latches/s.
 - `jank`: late/janky UI frames from `actual_frame_timeline_slice` (`App Deadline Missed`, `Dropped Frame`, `Late Present`, `on_time_finish=0`).

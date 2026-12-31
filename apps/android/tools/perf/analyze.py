@@ -95,7 +95,7 @@ def parse_touch_contacts(main_slices: list[Any]) -> list[dict[str, int]]:
     return contacts
 
 
-def identify_threads(threads: list[Any], slices: list[Any], pid: int) -> dict[str, Any]:
+def identify_threads(threads: list[Any], pid: int) -> dict[str, Any]:
     """Classify app threads into main, RenderThread (HWUI), the map's, and others."""
     by_utid = {t.utid: {"tid": t.tid, "name": t.name or f"tid-{t.tid}"} for t in threads}
     main_utid = next((t.utid for t in threads if t.tid == pid), None)
@@ -103,18 +103,8 @@ def identify_threads(threads: list[Any], slices: list[Any], pid: int) -> dict[st
         (t.utid for t in threads if (t.name or "") == "RenderThread"),
         None,
     )
-    # The map's own thread, on which the engine draws. (In older versions it is MapLibre's: 'RenderThread <digits>' or 'GLThread*'.)
-    names = [(t.utid, t.name or "") for t in threads]
-    gl_utid = next((u for u, n in names if n == "map"), None)
-    if gl_utid is None:
-        gl_utid = next((u for u, n in names if re.match(r"^(RenderThread \d+$|GLThread)", n)), None)
-    if gl_utid is None:
-        swap_counts: dict[int, int] = {}
-        for s in slices:
-            if s.name == "eglSwapBuffers" and s.utid != rt_utid:
-                swap_counts[s.utid] = swap_counts.get(s.utid, 0) + 1
-        if swap_counts:
-            gl_utid = max(swap_counts, key=swap_counts.get)
+    # The map's own thread, on which the engine draws.
+    gl_utid = next((t.utid for t in threads if t.name == "map"), None)
     return {
         "main_utid": main_utid,
         "rt_utid": rt_utid,
@@ -169,7 +159,7 @@ def analyze_trace(
             "from slice s join thread_track tt on s.track_id=tt.id "
             f"join thread t using(utid) where t.upid={upid} and s.dur >= 0 order by s.ts"
         )
-        cls = identify_threads(threads, app_slices, pid)
+        cls = identify_threads(threads, pid)
         main_utid = cls["main_utid"]
         rt_utid = cls["rt_utid"]
         gl_utid = cls["gl_utid"]

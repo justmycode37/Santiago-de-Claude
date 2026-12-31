@@ -43,7 +43,7 @@ class TestPerfTools(unittest.TestCase):
             SimpleNamespace(utid=3, tid=1020, name="map"),
             SimpleNamespace(utid=4, tid=1030, name="Worker 1"),
         ]
-        cls = analyze.identify_threads(threads, [], pid=1000)
+        cls = analyze.identify_threads(threads, pid=1000)
         self.assertEqual(cls["main_utid"], 1)
         self.assertEqual(cls["rt_utid"], 2)
         self.assertEqual(cls["gl_utid"], 3)
