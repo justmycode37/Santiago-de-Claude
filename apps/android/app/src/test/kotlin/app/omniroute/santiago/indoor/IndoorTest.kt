@@ -56,7 +56,7 @@ class IndoorTest {
         assertEquals(0.0, hit.x, 1.0)
         assertEquals(-14.0, hit.y, 1.0)
         assertEquals(0.0, m.outside(0.0, 0.0)!!, 1e-9)
-        assertEquals(100.0, m.outside(150.0, 0.0)!!, 1e-6) // graph spans x −40..50
+        assertEquals(90.0, m.outside(150.0, 0.0)!!, 1e-6) // the station spans x −60..60
     }
 
     @Test

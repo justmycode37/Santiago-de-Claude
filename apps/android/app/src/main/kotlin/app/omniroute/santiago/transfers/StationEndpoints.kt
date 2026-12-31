@@ -41,7 +41,7 @@ fun Quay.stationPoint(): StationPoint? {
     val end = StationWire.endpoint(evidence()) ?: return null
     val uic = end.uic ?: return null
     end.reference?.let {
-        return StationPoint.Platform(it, uic, end.sector)
+        return StationPoint.Platform(it, uic, end.sector, pos.takeIf { end.spot })
     }
     if (end.tolerance == null || stationName.isBlank()) return null
     val point = end.position ?: return null

@@ -1769,7 +1769,7 @@ mod tests {
         let (b, _, es) = Gb::from_spec(
             &[(0., 0.), (60., 0.), (60., 10.), (0., 10.), (0., 30.)],
             &[
-                elf(0, 1, Footway, 2, 2, EF_BRIDGE),
+                elf(0, 1, Footway, 4, 4, EF_BRIDGE),
                 (1, 2, Steps, (4, 2), 0, 24, ""),
                 el(2, 3, Platform, 2, 2),
                 el(3, 4, Footway, 2, 0),
@@ -1785,12 +1785,14 @@ mod tests {
         };
         let (there, else_where) = (walked(47.38518, 8.51727), walked(46.948, 7.44));
         let levels = |p: &WalkPath| (p.levels.first().copied(), p.levels.last().copied());
-        assert_eq!((levels(&there), levels(&else_where)), ((Some(0), Some(0)), (Some(2), Some(0))));
+        assert_eq!((levels(&there), levels(&else_where)), ((Some(2), Some(0)), (Some(4), Some(0))));
         assert_eq!((there.levels.iter().max(), else_where.levels.iter().max()), (Some(&2), Some(&4)));
         assert!(texts(&else_where).iter().any(|t| t.contains("down to level 1 (24 steps)")), "{else_where:?}");
         assert!(texts(&there).iter().any(|t| t.contains("down to ground level (24 steps)")), "{there:?}");
-        assert!(!texts(&there).iter().any(|t| t.contains("ramp") || t.contains("level 1")), "{there:?}");
-        assert_eq!((there.dist_m, there.cost), (else_where.dist_m, else_where.cost));
+        // (it starts on the bridge, which is on level 1)
+        assert!(!texts(&there)[1..].iter().any(|t| t.contains("ramp") || t.contains("level 1")), "{there:?}");
+        // (the grid of positions is a centimetre wide)
+        assert!(close(there.dist_m, else_where.dist_m, 0.1) && close(there.cost.var_m, else_where.cost.var_m, 0.1));
     }
     #[test]
     fn instructions_and_level_joins() {

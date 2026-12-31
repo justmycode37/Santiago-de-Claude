@@ -210,8 +210,8 @@ planned again from there.
 ## Vehicles
 
 `VehicleLayer` tells [the map's engine](../../../docs/map-engine.md#vehicles) what a `VehicleSource` knows; `LiveVehiclesStore` is one. The engine draws it. The source says which vehicles there are, the
-engine's time, which one is followed or open. It owns a `VehicleLayout` (pure, tested), which the layer moves on: where each
-vehicle is, how its parts lie along the way, who waits behind whom. They are on until somebody
+engine's time, which one is followed or open. It owns a `VehicleLayout`, which the layer moves on: where each
+vehicle is, how its parts lie along the way, who waits behind whom. That is worked out by [the fleet all apps share](../../../docs/shared-logic.md#the-vehicles-of-a-map); `VehicleLayout` hands it the answers, the paths and heights that only this app has, and its frames. They are on until somebody
 turns them off (`Settings.liveVehicles`).
 
 | Zoom | What is drawn |
@@ -253,12 +253,12 @@ in each other:
   sideways. The track is chosen once for the way it comes on and the one it goes on, so it leaves from where it stood. Where tracks lie under others it is the one as high as the line's usual one. If it is
   not clear which (a boarding point in the middle of a platform), or no points lead there, the engine's way stays. Where four lines meet the survey does not say whether it is a plain crossing (most are)
   or a double slip: leaving the straighter line there counts as 100 m, so points nearby are taken instead. A platform that changes when the train is near is reached at the stop: it stands on the track it came on,
-  fades out and in again on the other one (0.6 s, `Shown.change`), and is never seen going sideways. Its times and its speed stay the engine's: the way along the points counts as long as the
+  fades out and in again on the other one (0.6 s, `Mark.change`), and is never seen going sideways. Its times and its speed stay the engine's: the way along the points counts as long as the
   engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey is read in the background as soon as the map shows vehicles and its first frame is drawn, and goes after 90 s without a new way or with the app. The line of a journey takes the same way.
   Beyond both ends of a way the net gives 210 m more of the same track (`HopWayData.beyond`): a train that turns round at a stop, begins or ends there has half its length on them, and takes its height
   from them too. Straight on at points, and straight on where the track ends.
   At a buffer (the survey's track ends and no other lies there) it also says how many metres are left. Some boarding points are at the buffers, as in the RBS station of Bern: a train comes to stand
-  before them and leaves from there (`VehicleBodies.within`), so that none stands beyond its track. It goes at half the pace of its times at first and comes to all of it within three times the metres
+  before them and leaves from there (`vehicle_map/body.rs`), so that none stands beyond its track. It goes at half the pace of its times at first and comes to all of it within three times the metres
   that are missing, or on a shorter way as far as there is room: seen to leave and to halt on time (1.7 s off at most in the first 5 m). Of a way shorter than that it stands beyond the other end, and the
   next way, which knows of the same buffer, goes on from there. What it is kept back by is taken off before that: afterwards it would
   go back through the buffer. The camera that goes with a vehicle, and the flat map while it is dragged, go by its middle as it is drawn; before zoom 15,
@@ -271,7 +271,7 @@ in each other:
   Between stations a train keeps to the left track where there are two (`TrackNet.route`): the one on the right counts 1.4 times as long.
 - **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. A funicular without a loop in `FunicularTracks` is laid on the survey's line as trains are
   (it was up to 8 m beside it), on funiculars' and rack railways' lines only; the last metres into a station that the survey does not have stay the engine's.
-- **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
+- **One waits** (`vehicle_map/traffic.rs`): ten times a second each looks along its own way, as far as it needs to brake,
   whether another's body or way is in it, round curves, over switches and crossings. The one behind, or the later one, waits and
   catches up; of three that wait in a ring one goes. Of two trains at one platform the one that leaves first is in front. Two whose ways cross in front of a station (over less than
   120 m, from one side of the other to its other): the one that is there first goes, the other one waits before that place, as at a signal. On the open line, where both directions are often drawn on one line, none waits for one that comes. Trains whose tracks are at different heights in the survey do not meet (3.5 m). Only pairs whose surrounding boxes touch are compared, and along a way boxes round
@@ -279,10 +279,10 @@ in each other:
 - **To the side**: two that come towards each other on one line, or lie closer than they are wide (ways are given to the metre), give way
   by 1.8 m each at most and at 0.8 m a second: trains to the left, buses to the right. In 3D buses go over to their bridge's deck as well ([map-3d.md](map-3d.md), "Beside their way").
 - **Shorter**: what of a long train still lies in another is left out, whole carriages from an end. How many it has is not known anyway.
-- **In one piece** (`VehicleBodies.seam`): where the way a train goes on to begins on another track than the present one ends on, its coaches would lie across: that way is cut to where it joins, or left away.
-- **No longer than 500 m behind its times** (`VehicleLayout.mostBack`): a train whose way another one stands in for minutes by its times, though it is long gone. One that would wait further back than that fades out and is
+- **In one piece** (`vehicle_map/body.rs`): where the way a train goes on to begins on another track than the present one ends on, its coaches would lie across: that way is cut to where it joins, or left away.
+- **No longer than 500 m behind its times** (`vehicle_map/traffic.rs`): a train whose way another one stands in for minutes by its times, though it is long gone. One that would wait further back than that fades out and is
   where its times have it.
-- **Never a leap**: whose departure is known only a minute later is to be a kilometre further on at once. It fades out and in again there, as one that changes its track does (`VehicleMotion.show`).
+- **Never a leap**: whose departure is known only a minute later is to be a kilometre further on at once. It fades out and in again there, as one that changes its track does (`vehicle_map/fleet.rs`).
 - A train that turns round stands beyond the end of its way, on the track there, not folded onto it.
 - From further away bodies are drawn wider than they are, but never wider than their track or lane.
 - **Badges** move along their vehicle to where there is room; one without any goes, the open one's never.

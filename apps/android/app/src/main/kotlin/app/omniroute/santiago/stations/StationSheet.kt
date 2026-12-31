@@ -867,7 +867,7 @@ internal fun StationGuidanceSheet(
                 }
 
                 // 4. Compact Route Ends & Options (shown in HALF and FULL, or when no route is chosen yet)
-                if (snap != StationSheetSnap.PEEK || r == null) {
+                if (model?.layoutNote == null && (snap != StationSheetSnap.PEEK || r == null)) {
                     HorizontalDivider(color = colors.hair)
                     CompactRouteEndsBar(state)
                     OptionsAndSignRow(
@@ -895,12 +895,12 @@ internal fun StationGuidanceSheet(
                         produceState(emptyList<String>(), model, evalDay) {
                             value = withContext(Dispatchers.Default) { model?.rules?.notices(evalDay).orEmpty() }
                         }
-                    val layoutNote = model?.layoutNote?.takeIf { it.isNotBlank() }
+                    val layoutNote = layoutText(model)
                     if (layoutNote != null || stationNotices.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (layoutNote != null) {
                                 Text(
-                                    text = trStep(layoutNote),
+                                    text = layoutNote,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.barSecondary,
                                 )
@@ -930,6 +930,11 @@ internal fun StationGuidanceSheet(
         }
     }
 }
+
+/** How the layout of a station without a model is drawn; null: the station has a model. */
+@Composable
+private fun layoutText(model: Station3D.Model?): String? =
+    model?.layoutNote?.lines()?.map { trStation(it) }?.joinToString(" · ")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -982,16 +987,16 @@ private fun PrimaryGuidanceBlock(
                     color = colors.barSecondary,
                 )
             } else {
-                model
-                    ?.layoutNote
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { note ->
-                        Text(
-                            text = trStep(note),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.barText,
-                        )
-                    }
+                val layoutNote = layoutText(model)
+                if (layoutNote != null) {
+                    // (no ways are mapped here: there is no walk to choose)
+                    Text(
+                        text = layoutNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.barText,
+                    )
+                    return
+                }
                 Text(
                     text =
                         if (state.from == null && state.to == null) {
@@ -1171,7 +1176,7 @@ private fun StartSectorPickerRow(state: StationViewState) {
         Text(trStation("Start from"), style = MaterialTheme.typography.labelMedium, color = colors.barSecondary)
         st.sectors.forEach { s ->
             val isChosen = from.sector != null && StationTrain.sectorKey(from.sector) == StationTrain.sectorKey(s.name)
-            val pick = { state.setEnds(from.copy(sector = s.name), state.to) }
+            val pick = { state.setEnds(from.inSector(s.name), state.to) }
             Surface(
                 onClick = pick,
                 shape = RoundedCornerShape(14.dp),
@@ -1874,32 +1879,33 @@ internal fun TappedPlatformCard(
                         modifier =
                             Modifier.padding(end = 8.dp).align(Alignment.CenterVertically).semantics { heading() },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        StationPillButton(
-                            onClick = {
-                                state.clearTap()
-                                state.setEnds(StationPoint.Platform(ref, uic), state.to)
-                            },
+                    if (state.loaded?.model?.layoutNote == null)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(trStation("Start here"), style = MaterialTheme.typography.labelLarge)
+                            StationPillButton(
+                                onClick = {
+                                    state.clearTap()
+                                    state.setEnds(StationPoint.Platform(ref, uic), state.to)
+                                },
+                            ) {
+                                Text(trStation("Start here"), style = MaterialTheme.typography.labelLarge)
+                            }
+                            StationPillButton(
+                                onClick = {
+                                    state.clearTap()
+                                    state.setEnds(state.from, StationPoint.Platform(ref, uic))
+                                },
+                                primary = true,
+                            ) {
+                                Text(
+                                    trStation("Go here"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
-                        StationPillButton(
-                            onClick = {
-                                state.clearTap()
-                                state.setEnds(state.from, StationPoint.Platform(ref, uic))
-                            },
-                            primary = true,
-                        ) {
-                            Text(
-                                trStation("Go here"),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
                 }
             }
             Row(

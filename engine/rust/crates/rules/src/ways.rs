@@ -255,6 +255,12 @@ mod tests {
         assert!(
             found(stop("8500009", "1"), street.clone(), false) && !found(stop("8500009", "1"), street.clone(), true)
         );
+        // A platform the model does not have is where the train stands. The position alone can be the station's.
+        let mut lost = json!({"stop":{"uic":"8500001","ref":"9"},"xy":[55,5]});
+        assert!(!found(lost.clone(), stop("8500001", "1"), true));
+        lost["stop"]["at"] = json!([55, 5]);
+        assert!(found(lost, stop("8500001", "1"), true));
+        assert!(!found(stop("8500001", "9"), stop("8500001", "1"), true));
         for timed in [false, true] {
             assert!(found(street.clone(), bay(62., 3.), timed));
             assert!(!found(street.clone(), bay(62., 0.25), timed));

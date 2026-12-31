@@ -64,6 +64,9 @@ interface MapEngineEvents {
     fun onState(state: MapState, error: String?) = Unit
 }
 
+/** What came with the app, where the map's engine asks for files by their address. */
+internal const val ASSETS = "asset:/"
+
 /**
  * The map's engine (docs/map-engine.md) for an Android host. All that is decided about the map is decided in Rust. Here
  * it gets what only Android has: surfaces, fingers, files from the network, and the time of the next frame. It draws on
@@ -305,6 +308,7 @@ class MapEngineView(
     }
 
     private fun load(id: Int, address: String) {
+        if (address.startsWith(ASSETS)) return loadOwn(id, address.removePrefix(ASSETS))
         val call = files.client.newCall(Request.Builder().url(address).build())
         calls[id] = call
         call.enqueue(
@@ -324,6 +328,24 @@ class MapEngineView(
                 }
             },
         )
+    }
+
+    /** A file that came with the app. */
+    private fun loadOwn(id: Int, name: String) {
+        val from = map
+        files.client.dispatcher.executorService.execute {
+            val file =
+                try {
+                    context.assets.open(name).use { it.readBytes() }
+                } catch (_: IOException) {
+                    null
+                }
+            draws.post {
+                if (map == 0L || map != from) return@post
+                MapEngineLibrary.answer(map, id, file, false)
+                wake()
+            }
+        }
     }
 
     private fun answer(id: Int, call: Call, file: ByteArray?, failed: Boolean) {

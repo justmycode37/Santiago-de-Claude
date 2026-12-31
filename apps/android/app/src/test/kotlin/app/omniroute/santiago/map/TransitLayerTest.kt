@@ -47,6 +47,7 @@ class TransitLayerTest {
             CoroutineScope(Job().apply { cancel() }),
             update = { channel, json -> said += channel to JSONObject(json) },
             pick = { _, _, _ -> hit },
+            translate = { if (it == "Dropped pin") "Gesetzte Stecknadel" else it },
         )
     private val bern = coord(46.948, 7.439)
     private val end = Place.newBuilder().setId("home").setName("Home").setPos(bern).build()
@@ -369,7 +370,6 @@ class TransitLayerTest {
     fun aDroppedPinIsCalledSoInTheAppsLanguage() {
         val pin = Place.newBuilder().setName("Dropped pin").setKind(PlaceKind.PLACE_KIND_COORD).setPos(bern).build()
         layer.bind(frame(places = listOf(pin), language = "de"), emptySet())
-        val name = (last("search") as JSONArray).getJSONObject(0).getString("name")
-        assertTrue(name.isNotBlank() && name != "Dropped pin")
+        assertEquals("Gesetzte Stecknadel", (last("search") as JSONArray).getJSONObject(0).getString("name"))
     }
 }
