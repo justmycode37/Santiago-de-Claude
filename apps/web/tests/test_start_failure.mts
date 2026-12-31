@@ -64,7 +64,6 @@ const iife = (() => {
       define: { __RULES__: '"rules.wasm"' },
       write: false,
       logLevel: 'silent',
-      external: ['three', 'three/addons/*'],
     }).outputFiles[0].text;
     return null;
   } catch (e) {

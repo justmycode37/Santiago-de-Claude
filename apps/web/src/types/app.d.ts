@@ -1,10 +1,8 @@
 /// <reference types="geojson" />
 import type * as MapLibre from 'maplibre-gl';
-import type * as Three from 'three';
 
 declare global {
   export import maplibregl = MapLibre;
-  export import THREE = Three;
 
   function clearInterval(id: number | null | undefined): void;
   function clearTimeout(id: number | null | undefined): void;

@@ -68,7 +68,7 @@ const topFiles = () =>
         .map((f): [string, string] => [f, dir ? `${dir}/${f}` : f]),
     ),
   );
-const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
+const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts'];
 const OTHER_ENTRIES = ENTRIES.filter((e) => e !== 'src/main.ts');
 // Core startup modules shared across main, shell/frame, map, and deferred chunks.
 // Bundled into a single chunks/core-<hash>.js so esbuild does not fragment them into ~25 tiny 0.2-5 KB chunks.
@@ -134,15 +134,14 @@ const ensureDir = (p: string) => fs.mkdirSync(p, { recursive: true });
 /** The server's address, as src/engine.ts has it. */
 const ENGINE = (JSON.parse(readText('shared/server.json')) as { engine: string }).engine;
 const pkgVer = (p: string) => (JSON.parse(readText(`node_modules/${p}/package.json`)) as { version: string }).version;
-const MAPLIBRE_VERSION = pkgVer('maplibre-gl'),
-  THREE_VERSION = pkgVer('three');
+const MAPLIBRE_VERSION = pkgVer('maplibre-gl');
 const MAPLIBRE_CDN = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/`,
   MAPLIBRE_URL = `${MAPLIBRE_CDN}maplibre-gl.mjs`;
-const EXTERNAL = ['three', 'three/addons/*', MAPLIBRE_URL],
+const EXTERNAL = [MAPLIBRE_URL],
   ALIAS = { 'maplibre-gl': MAPLIBRE_URL };
 type LibraryFile = [published: string, source: string];
 const libFiles = (dir: string, list: string): LibraryFile[] => list.split(' ').map((f) => [f, `${dir}/${f}`]);
-const LIBRARIES: { name: string; define?: string; files: (addons: Set<string>) => LibraryFile[] }[] = [
+const LIBRARIES: { name: string; define?: string; files: () => LibraryFile[] }[] = [
   {
     name: 'maplibre',
     files: () =>
@@ -150,13 +149,6 @@ const LIBRARIES: { name: string; define?: string; files: (addons: Set<string>) =
         'maplibre-gl/dist',
         'maplibre-gl.mjs maplibre-gl.mjs.map maplibre-gl-worker.mjs maplibre-gl-worker.mjs.map maplibre-gl.css',
       ),
-  },
-  {
-    name: 'three',
-    files: (addons) => [
-      ['three.module.min.js', 'three/build/three.module.min.js'],
-      ...threeAddons(addons).map((f): LibraryFile => [`addons/${f}`, `three/examples/jsm/${f}`]),
-    ],
   },
   {
     name: 'ort',
@@ -315,7 +307,6 @@ export async function bundle(
   workers: Record<keyof typeof WORKERS, string>,
   data: Record<string, string>,
   maplibreDir: string,
-  addons: Set<string>,
 ): Promise<Made[]> {
   const standIn = maplibreStandIn(maplibreDir);
   const workerDefs = Object.fromEntries(
@@ -463,9 +454,6 @@ export async function bundle(
 
   const recordBuilt = (res: typeof mainRes, withCore: boolean) => {
     const meta = res.metafile.outputs;
-    for (const out of Object.values(meta))
-      for (const i of out.imports)
-        if (i.external && i.path.startsWith('three/addons/')) addons.add(i.path.slice('three/addons/'.length));
     const statics = (f: string) =>
       meta[f].imports
         .filter((i) => i.kind === 'import-statement' && (!i.external || (withCore && i.path === CORE_STANDIN)))
@@ -587,24 +575,6 @@ const hashedDir = (
       dir = `${prefix}-${hashEntries(entries)}`;
     return { key: dir, made: entries.map(([name, content]): Made => ({ file: `${dir}/${name}`, content })) };
   });
-function threeAddons(wanted: Set<string>): string[] {
-  const all = new Set<string>(),
-    todo = [...wanted];
-  while (todo.length) {
-    const f = todo.pop()!;
-    if (all.has(f)) continue;
-    all.add(f);
-    for (const [, spec] of readText(`node_modules/three/examples/jsm/${f}`).matchAll(
-      /\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g,
-    )) {
-      if (spec.startsWith('.')) todo.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), spec)));
-      else if (spec.startsWith('three/addons/')) todo.push(spec.slice('three/addons/'.length));
-      else if (spec !== 'three')
-        throw new Error(`three/addons/${f} imports ${spec}, which the pages' import map does not have`);
-    }
-  }
-  return [...all].sort();
-}
 function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boolean): void {
   const call = release ? /[\w$]\(import\.meta\.url,\(\)=>$/ : /\b(?:load|fetchAhead)\d*\(import\.meta\.url, \(\) => $/;
   for (const f of files)
@@ -675,17 +645,8 @@ function buildPage(
         `${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`,
       );
   }
-  const up = '../'.repeat(page.split('/').length - 1),
-    three = `https://unpkg.com/three@${THREE_VERSION}/`;
-  for (const [, v] of html.matchAll(/unpkg\.com\/three@([\w.-]+)\//g))
-    if (v !== THREE_VERSION) throw new Error(`${page}: three@${v}, but ${THREE_VERSION} is installed (package.json)`);
-  html = html
-    .split(MAPLIBRE_CDN)
-    .join(`${up}${dirs.maplibre}/`)
-    .split(`${three}build/three.module.min.js`)
-    .join(`${up || './'}${dirs.three}/three.module.min.js`)
-    .split(`${three}examples/jsm/`)
-    .join(`${up || './'}${dirs.three}/addons/`);
+  const up = '../'.repeat(page.split('/').length - 1);
+  html = html.split(MAPLIBRE_CDN).join(`${up}${dirs.maplibre}/`);
   if (page === 'index.html') {
     html = html.replace('__ENGINE__', ENGINE);
     const restCss = JSON.parse(define.__APP_REST__) as string;
@@ -907,7 +868,6 @@ function namedData(release: boolean, rules: string): { made: Made[]; define: Rec
 export const buildScripts = async (release = false): Promise<void> => writeScripts(await makeScripts(release));
 export async function makeScripts(release: boolean, config = true, rules = rulesWasm()): Promise<Made[]> {
   const built: Built = new Map(),
-    addons = new Set<string>(),
     dirs: Record<string, string> = {},
     libs: Made[] = [];
   const wk = Object.fromEntries(Object.entries(WORKERS).map(([k, s]) => [k, scriptFile(release, s)])) as Record<
@@ -921,7 +881,7 @@ export async function makeScripts(release: boolean, config = true, rules = rules
   const sw = scriptFile(release, SERVICE_WORKER, 'sw'),
     data = namedData(release, rules);
   const library = (l: (typeof LIBRARIES)[number]) => {
-    const files = l.files(addons);
+    const files = l.files();
     const sources = files.map(([f, from]) => `${f}:${fs.statSync(at(`node_modules/${from}`)).mtimeMs}`).join();
     const { key, made } = hashedDir(`lib:${l.name}`, l.name, sources, () =>
       files.map(([f, from]) => [f, readBin(`node_modules/${from}`)] as const),
@@ -929,15 +889,14 @@ export async function makeScripts(release: boolean, config = true, rules = rules
     dirs[l.name] = key;
     libs.push(...made);
   };
-  for (const l of LIBRARIES) if (l.name !== 'three') library(l);
+  LIBRARIES.forEach(library);
   const define = {
     ...data.define,
     ...Object.fromEntries(
       LIBRARIES.filter((l) => l.define).map((l) => [l.define!, JSON.stringify(dirs[l.name] + '/')]),
     ),
   };
-  const scripts = await bundle(release, built, wkFiles, define, dirs.maplibre, addons);
-  library(LIBRARIES.find((l) => l.name === 'three')!);
+  const scripts = await bundle(release, built, wkFiles, define, dirs.maplibre);
   const classic = SCRIPTS.flatMap((source) => {
     const { file, made } = scriptFile(release, source, undefined, data.define);
     built.set(source, { file, imports: [] });
