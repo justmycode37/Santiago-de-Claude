@@ -690,7 +690,7 @@ test('layoutTrain across 7 real stations, layoutAtStop tram/bus & pickCoach', ()
           return Math.abs(c.s1 - c.s0 - c.coach!.len) < 0.01 && mid > sLo - slack && mid < sHi + slack;
         }) &&
         (ord === '[1,2,3,4,5,6]' || ord === '[6,5,4,3,2,1]') &&
-        Math.abs((sm.mid[0] - sm.a[0]) * L.side[0] + (sm.mid[1] - sm.a[1]) * L.side[1]) < 2 &&
+        dist(sm.a, sm.mid) + dist(sm.mid, sm.b) < Math.abs(sm.s1 - sm.s0) + 3 &&
         Math.abs(Math.hypot(L.side[0], L.side[1]) - 1) < 1e-6 &&
         loco.noseA &&
         loco.noseB &&
