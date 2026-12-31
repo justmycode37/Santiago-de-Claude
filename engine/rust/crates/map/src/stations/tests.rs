@@ -1,5 +1,5 @@
 use super::*;
-use crate::houses::tests::{others, Town, SIZE};
+use crate::houses::tests::{others, Town};
 
 const ON: &str = r#"{"stations":true}"#;
 
@@ -41,9 +41,6 @@ fn a_station_comes_and_goes_as_the_host_says() {
     assert!(state["up"].as_u64() > Some(0) && state["coming"] == 0, "{state}");
     assert!((2000..60_000).contains(&state["triangles"].as_u64().unwrap()), "{state}");
     assert!((150. ..240.).contains(&tone(&with, &bare)), "{}", tone(&with, &bare));
-
-    // What a page draws of its own finds in it how far away it is.
-    assert_eq!(town.map.new_distances(SIZE), Some(true));
 
     // Little memory, another style and a turned map leave the picture as it was.
     town.map.trim();

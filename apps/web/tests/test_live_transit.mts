@@ -199,18 +199,19 @@ test("a train's tunnels are the shared rules'", () => {
       ...{ from: C(pts[0]), to: C(pts.at(-1)!), way: { path } as LayoutVehicle['way'] },
       ...{ line: { mode: Mode.RAIL, name: 'S6', category: 'S', operator: 'SBB' }, ...more },
     });
-  const at = (frac: number, more = {}) => {
-    const fleet = new VehicleFleet<LayoutVehicle>();
+  const at = (frac: number, more = {}) =>
     // (one that was not measured on this hop goes by its times)
-    return fleet.frame([train(frac, more)], 1000 * frac, 0, { zoom: 17, box: [8.4, 47.3, 8.7, 47.5] }).placed[0];
-  };
-  const cars = Array.from({ length: 19 }, (_, i) => at((i + 1) / 20)).flatMap((P) => P.tunnel);
+    new VehicleFleet<LayoutVehicle>().frame([train(frac, more)], 1000 * frac, 0, {
+      zoom: 17,
+      box: [8.4, 47.3, 8.7, 47.5],
+    }).placed[0];
+  const cars = Array.from({ length: 19 }, (_, i) => at((i + 1) / 20).tunnel).flat();
   assert(cars.includes(true) && cars.includes(false));
   const street = { line: { mode: Mode.BUS, name: '31', category: 'B' } };
   assert(at(0.8, { tripId: 'bus', ...street }).tunnel.every((x) => !x));
 });
 
-test('tram makes, stop bars & the end of a way', () => {
+test('tram makes, stop bars, and the end of a way', () => {
   const O: LngLat = [7.44, 46.95],
     KX = 111320 * Math.cos((O[1] * Math.PI) / 180),
     KY = 110540;

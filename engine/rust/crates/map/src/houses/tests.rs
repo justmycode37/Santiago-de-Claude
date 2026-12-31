@@ -215,38 +215,6 @@ fn a_way_is_seen_through_the_houses_before_it() {
     assert!(through > 20, "{through}");
 }
 
-/// What a page draws of its own finds in it how far away each house is.
-#[test]
-fn distances_are_told_once() {
-    let Some(mut town) = Town::new() else { return };
-    assert_eq!(town.map.new_distances(SIZE), Some(false), "a page begins with none");
-    town.told(ON);
-    assert_eq!(town.map.new_distances(SIZE), Some(true));
-    town.map.draw_distances(&town.picture.create_view(&Default::default()), SIZE);
-    let picture = town.read();
-    town.frame();
-    assert_eq!(town.map.new_distances(SIZE), None, "nothing has moved");
-
-    let camera = town.map.camera;
-    let mut seen = 0;
-    for (i, p) in picture.chunks(4).enumerate() {
-        let share = p[..3].iter().fold(0., |sum, v| sum * 256. + f64::from(*v)) / 16777215.;
-        let at = DVec2::new((i % 256) as f64 + 0.5, (i / 256) as f64 + 0.5);
-        if share == 0. {
-            continue;
-        }
-        // A house is nearer than the ground behind it, but for its foot in the ground, and no nearer than its height makes it.
-        let far = camera.nearest() / share;
-        let behind = camera.see(&camera.clip(), camera.place(at).unwrap()).unwrap().1 * camera.far();
-        assert!(far < behind + 120. && far > behind * 0.5, "{far} before {behind} at {at}");
-        seen += 1;
-    }
-    assert!(seen > 2000, "{seen}");
-    town.map.camera.bearing += 1.;
-    town.frame();
-    assert_eq!(town.map.new_distances(SIZE), Some(true));
-}
-
 #[test]
 fn a_house_over_an_opening_is_found_by_any_part_of_it() {
     let square = |x: f64, y: f64, r: f64| {

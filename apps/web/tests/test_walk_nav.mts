@@ -48,7 +48,6 @@ import {
   eq,
   fakeClassList,
   fakeModule,
-  fakePkg,
   finish,
   group,
   loadMod,
@@ -341,7 +340,6 @@ Object.assign(globalThis, {
     }),
   },
 });
-fakePkg('maplibre-gl', { Marker });
 
 withRules();
 await (await loadMod('../rules.ts')).loadRules();

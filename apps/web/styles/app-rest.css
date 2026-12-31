@@ -5759,7 +5759,6 @@ body.following.ride-note-on.pace-note-on .follow-card {
   color: var(--bar-bg);
 }
 
-/* User location: accuracy halo + blue dot (no `position` on these: MapLibre's marker class keeps position:absolute) */
 /* Event cards floating over their location */
 .ev-card {
   width: 124px;

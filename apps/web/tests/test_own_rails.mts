@@ -3,7 +3,7 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_own_rails.mts
 import { spawnSync } from 'node:child_process';
 import { LiveState, Mode, encodePath, type StopCall, type Trip } from '../src/kante-api.ts';
-import { C, SRC_URL, anyProxy, assert, callAt, east, eq, fakeModule, fakePkg, finish, group } from './test-util.mts';
+import { C, SRC_URL, anyProxy, assert, callAt, east, eq, fakeModule, finish, group } from './test-util.mts';
 import { loadMod, nothing, quayAt, settle, test, testAsync, way, withRules } from './test-util.mts';
 
 const OFF = process.env.OWN_OFF === '1';
@@ -32,12 +32,6 @@ Object.assign(globalThis, {
     ...{ hidden: false, baseURI: 'http://x/', timeline: { currentTime: 0 }, addEventListener: nothing },
     ...{ documentElement: { dataset: { page: 'map' } }, querySelectorAll: () => [], getElementById: () => null },
     body: { classList: { contains: () => false } },
-  },
-});
-fakePkg('maplibre-gl', {
-  Popup: class {
-    on = nothing;
-    remove = nothing;
   },
 });
 const [W, S, E, N] = [7.4, 46.9, 7.5, 47];

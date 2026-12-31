@@ -52,7 +52,7 @@ check(
 );
 
 // DOMContentLoaded waits for the page's script only while it runs synchronously: a top-level await anywhere in what
-// it imports (MapLibre too) would let the event come before data-started. esbuild refuses one in an IIFE.
+// it imports would let the event come before data-started. esbuild refuses one in an IIFE.
 let main = '';
 const iife = (() => {
   try {

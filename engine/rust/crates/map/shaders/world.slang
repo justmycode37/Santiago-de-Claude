@@ -60,8 +60,6 @@ public struct Pixel
     [[vk::location(0)]] public float3 at;
     /// Metres over the ground it stands on.
     [[vk::location(1)]] public float height;
-    /// Points from the eye, along the way it looks.
-    [[vk::location(2)]] public float far;
 };
 
 public Pixel stand(float3 at, float height)
@@ -70,7 +68,6 @@ public Pixel stand(float3 at, float height)
     p.position = mul(place.clip, float4(at, 1));
     p.at = at;
     p.height = height;
-    p.far = p.position.w;
     return p;
 }
 
@@ -165,12 +162,4 @@ public float4 hazed(Pixel p, float3 colour) { return hazed(p.at, colour); }
 public float4 groundAt(float2 at)
 {
     return laid.Sample(slanted, (at - place.cell.xy) * place.cell.zw);
-}
-
-/// How far away it is, in three colours: what the nearest is of it, 0…1.
-public float4 distance(Pixel p) { return distance(p.far); }
-public float4 distance(float far)
-{
-    uint n = uint(saturate(place.nearest / far) * 16777215.0);
-    return float4(float3(uint3(n >> 16, n >> 8, n) & 255u) / 255.0, 1);
 }

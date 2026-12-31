@@ -273,10 +273,3 @@ float4 trainFragment(Seen p) : SV_Target
     // (in the dark light comes to what is behind it, by day it covers that)
     return float4(shown(saturate(c)) * alpha, isDark() ? 0 : alpha);
 }
-
-[shader("fragment")]
-float4 viewerDistance(Seen p) : SV_Target
-{
-    if (isAway(p)) discard;
-    return distance(p.position.w);
-}

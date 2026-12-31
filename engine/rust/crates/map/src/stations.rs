@@ -301,7 +301,7 @@ impl Standing {
     }
 }
 
-fn kind<'a>(name: &'a str, vertex: &'a str, fragment: &'a str, distance: Option<&'a str>) -> Kind<'a> {
+fn kind<'a>(name: &'a str, vertex: &'a str, fragment: &'a str, when: When) -> Kind<'a> {
     const CORNER: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Sint16x4, 1 => Snorm8x4, 2 => Sint16x2];
     const LETTER: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Uint16x2];
     let is_word = name == "words";
@@ -309,25 +309,25 @@ fn kind<'a>(name: &'a str, vertex: &'a str, fragment: &'a str, distance: Option<
     Kind {
         name,
         shader: wgpu::include_wgsl!("stations.wgsl"),
-        entries: [vertex, fragment, distance.unwrap_or(fragment)],
+        entries: [vertex, fragment],
         corner: wgpu::VertexBufferLayout {
             array_stride: if is_word { size_of::<Letter>() } else { size_of::<Vertex>() } as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: if is_word { &LETTER } else { &CORNER },
         },
-        when: if distance.is_some() { When::Solid } else { When::Over },
+        when,
         has_image,
     }
 }
 impl Programs {
     fn new(stage: &Stage) -> Self {
-        let over = |name, vertex, fragment| stage.program(kind(name, vertex, fragment, None));
-        let solid = |name, vertex, fragment, distance| stage.program(kind(name, vertex, fragment, Some(distance)));
+        let over = |name, vertex, fragment| stage.program(kind(name, vertex, fragment, When::Over));
+        let solid = |name, vertex, fragment| stage.program(kind(name, vertex, fragment, When::Solid));
         Self {
-            face: solid("stations", "stationVertex", "stationFragment", "stationDistance"),
-            photo: solid("stations from the air", "stationVertex", "photoStationFragment", "stationDistance"),
-            pane: solid("station roofs", "stationVertex", "paneFragment", "stationDistance"),
-            well: solid("stairs", "wellVertex", "wellFragment", "wellDistance"),
+            face: solid("stations", "stationVertex", "stationFragment"),
+            photo: solid("stations from the air", "stationVertex", "photoStationFragment"),
+            pane: solid("station roofs", "stationVertex", "paneFragment"),
+            well: solid("stairs", "wellVertex", "wellFragment"),
             tail: over("tracks' ends", "stationVertex", "tailFragment"),
             shadow: over("roofs' shadows", "shadowVertex", "shadowFragment"),
             glass: over("station glass", "stationVertex", "glassFragment"),

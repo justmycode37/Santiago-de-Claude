@@ -162,7 +162,6 @@
 0 7 0 apps/web/src/app/search-places.ts
 0 2 0 apps/web/src/app/sheet-content.ts
 0 1 0 apps/web/src/app/station-walk.ts
-2 2 0 apps/web/src/app/terrain.ts
 2 2 0 apps/web/src/app/tracking.ts
 4 4 0 apps/web/src/app/walk-reroute.ts
 1 1 0 apps/web/src/application.ts

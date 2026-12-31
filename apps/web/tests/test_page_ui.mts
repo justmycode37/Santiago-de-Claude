@@ -470,7 +470,7 @@ await testAsync('photos fade in over the drawn map once all in sight are there',
       return (fade = { finish: () => fade!.onfinish?.() });
     },
   });
-  const map = fakeMap({ ground: { width: 1, height: 1 }, top: { after: () => (cover.on = true) }, failed: false }),
+  const map = fakeMap({ ground: { width: 1, height: 1, after: () => (cover.on = true) }, failed: false }),
     start = () => {
       const stop = new AbortController();
       return { stop, ready: revealPhotos(map as never, () => void draws++, stop.signal) };

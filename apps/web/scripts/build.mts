@@ -119,23 +119,9 @@ const asText = (c: string | Uint8Array) => (typeof c === 'string' ? c : Buffer.f
 const ensureDir = (p: string) => fs.mkdirSync(p, { recursive: true });
 /** The server's address, as src/engine.ts has it. */
 const ENGINE = (JSON.parse(readText('shared/server.json')) as { engine: string }).engine;
-const pkgVer = (p: string) => (JSON.parse(readText(`node_modules/${p}/package.json`)) as { version: string }).version;
-const MAPLIBRE_VERSION = pkgVer('maplibre-gl');
-const MAPLIBRE_CDN = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/`,
-  MAPLIBRE_URL = `${MAPLIBRE_CDN}maplibre-gl.mjs`;
-const EXTERNAL = [MAPLIBRE_URL],
-  ALIAS = { 'maplibre-gl': MAPLIBRE_URL };
 type LibraryFile = [published: string, source: string];
 const libFiles = (dir: string, list: string): LibraryFile[] => list.split(' ').map((f) => [f, `${dir}/${f}`]);
 const LIBRARIES: { name: string; define?: string; files: () => LibraryFile[] }[] = [
-  {
-    name: 'maplibre',
-    files: () =>
-      libFiles(
-        'maplibre-gl/dist',
-        'maplibre-gl.mjs maplibre-gl.mjs.map maplibre-gl-worker.mjs maplibre-gl-worker.mjs.map maplibre-gl.css',
-      ),
-  },
   {
     name: 'ort',
     define: '__ORT_DIST__',
@@ -182,7 +168,7 @@ const NAMED_DATA: [string, string, string[], ((release: boolean) => Buffer)?, st
   ],
 ];
 /** The new look's parts that a start without a connection needs as well (docs/look-13.md): the service worker keeps them with the page's own files. */
-// (asked for by src/inline/look.ts as the page is read: frame's full MapLibre-free graph + map13 & engine-rpc entry chunks)
+// (asked for by src/inline/look.ts as the page is read: frame's full graph + map13 & engine-rpc entry chunks)
 const LOOK_FIRST = ['src/shell/frame.ts'];
 const LOOK_FIRST_SINGLE = ['src/app/map13.ts', 'src/engine-rpc.ts'];
 const LOOK_PARTS = [
@@ -252,7 +238,6 @@ const output = (release: boolean) =>
 const served = (file: string) => path.relative(DIST, file).split(path.sep).join('/');
 const outputs = (files: esbuild.OutputFile[]): Made[] =>
   files.map((f) => ({ file: served(f.path), content: f.contents }));
-const maplibreStandIn = (dir: string) => `${MAPLIBRE_URL}#${dir}`;
 const mtimes = (files: string[]) => files.map((f) => fs.statSync(at(f)).mtimeMs).join();
 function esbuildTry<T>(fn: () => T): T {
   try {
@@ -291,9 +276,7 @@ export async function bundle(
   built: Built,
   workers: Record<keyof typeof WORKERS, string>,
   data: Record<string, string>,
-  maplibreDir: string,
 ): Promise<Made[]> {
-  const standIn = maplibreStandIn(maplibreDir);
   const workerDefs = Object.fromEntries(
     Object.entries(workers).map(([k, v]) => [`__${k.toUpperCase()}_WORKER__`, JSON.stringify(v)]),
   );
@@ -400,8 +383,7 @@ export async function bundle(
     entryNames: '[dir]/[name]-[hash]',
     chunkNames: 'chunks/[name]-[hash]',
     sourcemap: true,
-    external: [...EXTERNAL, standIn, CORE_STANDIN],
-    alias: { ...ALIAS, 'maplibre-gl': standIn },
+    external: [CORE_STANDIN],
     metafile: true,
     write: false,
     define: defs,
@@ -420,8 +402,6 @@ export async function bundle(
     entryNames: '[dir]/[name]-[hash]',
     chunkNames: 'chunks/[name]-[hash]',
     sourcemap: true,
-    external: [...EXTERNAL, standIn],
-    alias: { ...ALIAS, 'maplibre-gl': standIn },
     metafile: true,
     write: false,
     define: defs,
@@ -508,9 +488,7 @@ export async function bundle(
   checkLoads(allOutputs, allMetaKeys, release);
   return outputs(allOutputs).map((m) => {
     if (!m.file.endsWith('.js')) return m;
-    let content = localMapLibre(m.file, m.content, maplibreDir);
-    content = localRef(m.file, content, CORE_STANDIN, coreFile);
-    return { file: m.file, content };
+    return { file: m.file, content: localRef(m.file, m.content, CORE_STANDIN, coreFile) };
   });
 }
 function checkInputs(entry: string, inputs: string[], re: RegExp, msg: string): void {
@@ -524,9 +502,6 @@ function localRef(file: string, content: string | Uint8Array, standIn: string, t
   if (!local.startsWith('.')) local = './' + local;
   if (local.length > standIn.length) throw new Error(`${file}: address ${local} is longer than ${standIn}`);
   return Buffer.from(text.split(`"${standIn}"`).join(`"${local}"${' '.repeat(standIn.length - local.length)}`), 'utf8');
-}
-function localMapLibre(file: string, content: string | Uint8Array, dir: string): string | Uint8Array {
-  return localRef(file, content, maplibreStandIn(dir), `${dir}/maplibre-gl.mjs`);
 }
 const hashCache = new Map<string, { sources: string; key: string; made: Made[] }>();
 function cachedHashed(
@@ -584,8 +559,7 @@ const classicScript = (release: boolean, source: string, name?: string, define: 
     format: 'iife',
     // (what tells an old browser that it is too old has to be read by it)
     ...(source === START_GUARD && { target: 'es2015' }),
-    external: EXTERNAL,
-    alias: { ...ALIAS, 'kante-program': at(`${PROGRAM}.js`) },
+    alias: { 'kante-program': at(`${PROGRAM}.js`) },
     write: false,
     define,
     tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
@@ -620,18 +594,7 @@ function buildPage(
   dirs: Record<string, string>,
 ): Made {
   let html = readText(page);
-  for (const [, v, worker, w] of html.matchAll(
-    /maplibre-gl@([\w.-]+)\/dist\/maplibre-gl(?:\.css|\.mjs|(-worker\.mjs)(?:\?v=([\w.-]+))?)/g,
-  )) {
-    if (v !== MAPLIBRE_VERSION)
-      throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
-    if (worker && w !== MAPLIBRE_VERSION)
-      throw new Error(
-        `${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`,
-      );
-  }
   const up = '../'.repeat(page.split('/').length - 1);
-  html = html.split(MAPLIBRE_CDN).join(`${up}${dirs.maplibre}/`);
   if (page === 'index.html') {
     html = html.replace('__ENGINE__', ENGINE);
     const restCss = JSON.parse(define.__APP_REST__) as string;
@@ -700,8 +663,6 @@ function buildPage(
             __SEARCH__: JSON.stringify(
               partFiles(built, ['src/shell/search-page.ts', 'src/shell/search-trip.ts', 'src/shell/trip.ts']),
             ),
-            __MAPLIBRE_JS__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl.mjs`),
-            __MAPLIBRE_WORKER__: JSON.stringify(`${up}${dirs.maplibre}/maplibre-gl-worker.mjs?v=${MAPLIBRE_VERSION}`),
           }
         : source === 'src/inline/still.ts'
           ? { ...define, ...stillParts() }
@@ -833,9 +794,8 @@ function namedData(release: boolean, rules: string): { made: Made[]; define: Rec
   for (const [file, key] of [
     ['kante_map.js', '__MAP_SCRIPT__'],
     ['kante_map_bg.wasm', '__MAP_WASM__'],
-    ['map-overlays.json', '__MAP_OVERLAYS__'],
   ]) {
-    const source = file.endsWith('.json') ? 'shared/' + file : program + file;
+    const source = program + file;
     addFile(file, key, mtimes([source]), () => readBin(source));
   }
   const photos = dirFiles('data/stop-images/p', /\.js$/);
@@ -881,7 +841,7 @@ export async function makeScripts(release: boolean, config = true, rules = rules
       LIBRARIES.filter((l) => l.define).map((l) => [l.define!, JSON.stringify(dirs[l.name] + '/')]),
     ),
   };
-  const scripts = await bundle(release, built, wkFiles, define, dirs.maplibre);
+  const scripts = await bundle(release, built, wkFiles, define);
   const classic = SCRIPTS.flatMap((source) => {
     const { file, made } = scriptFile(release, source, undefined, data.define);
     built.set(source, { file, imports: [] });

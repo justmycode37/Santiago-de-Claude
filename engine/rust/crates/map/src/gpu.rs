@@ -547,7 +547,6 @@ impl Gpu {
     /// What only a frame needs goes until the next one, and what was given back before really goes.
     pub fn trim(&mut self) {
         (self.canvas, self.still, self.cell) = (None, None, None);
-        self.stage.trim();
         let _ = self.device.poll(wgpu::PollType::Poll);
     }
 
@@ -644,7 +643,7 @@ impl Gpu {
             self.ground = Some(self.stage.program(Kind {
                 name: "land",
                 shader: wgpu::include_wgsl!("land.wgsl"),
-                entries: ["landVertex", "landFragment", "landDistance"],
+                entries: ["landVertex", "landFragment"],
                 corner: wgpu::VertexBufferLayout {
                     array_stride: 12,
                     step_mode: wgpu::VertexStepMode::Vertex,

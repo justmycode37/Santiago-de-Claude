@@ -272,11 +272,11 @@ async function vehicleReplay(args: string[]) {
         return !(Math.min(...a) > Math.max(...b) - 0.1 || Math.min(...b) > Math.max(...a) - 0.1);
       }),
     );
+  const tun = [0, 0];
   const tickFlags = (cur: boolean[], prev: boolean[], at: number[], s: number) =>
     cur.forEach((x, j) => {
       if (x !== prev[j]) [tun[0], tun[1], at[j], prev[j]] = [tun[0] + 1, tun[1] + (s - at[j] < 5 ? 1 : 0), s, x];
     });
-  const tun = [0, 0];
   let cpu = 0,
     frames = 0,
     drawnMax = 0,

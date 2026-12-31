@@ -36,7 +36,6 @@ import {
   eq,
   fakeClassList,
   fakeModule,
-  fakePkg,
   finish,
   group,
   loadMod,
@@ -432,7 +431,7 @@ for (const href of [...REAL, new URL('live-engine.ts', APP_URL).href])
     wanted.set(to, new Set([...(wanted.get(to) || []), ...names]));
   }
 for (const [href, names] of wanted) {
-  if (/\/(marks|overlay)\.ts$/.test(href)) continue; // (come with map.ts)
+  if (/\/marks\.ts$/.test(href)) continue; // (come with map.ts)
   const own = Object.entries(given).find(([f]) => new URL(f, APP_URL).href === href)?.[1] || {};
   fakeModule(
     href,
@@ -451,13 +450,6 @@ class Marker {
   setRotation = () => this;
   setOpacity = () => this;
 }
-fakePkg('maplibre-gl', {
-  Marker,
-  LngLatBounds: class {
-    extend = () => this;
-  },
-});
-
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
 withRules();
 await (await loadMod('rules.ts', SRC_URL)).loadRules();

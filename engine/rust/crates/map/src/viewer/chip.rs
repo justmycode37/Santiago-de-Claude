@@ -22,7 +22,7 @@ impl Programs {
         let kind = |vertex, fragment, when| Kind {
             name: "viewer",
             shader: wgpu::include_wgsl!("../viewer.wgsl"),
-            entries: [vertex, fragment, "viewerDistance"],
+            entries: [vertex, fragment],
             corner: CORNER,
             when,
             has_image: true,

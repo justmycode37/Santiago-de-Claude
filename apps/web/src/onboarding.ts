@@ -1,7 +1,6 @@
 // Optional introduction: welcome, Bern tram demo, walking speed & access questions, then the map.
 import { MapEngine } from './map-engine/map-engine.ts';
 import { Mark } from './map-engine/marks.ts';
-import { ink, type Shape } from './app/shape.ts';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
 import { ONBOARDING_KEY } from './onboarding-key.ts';
@@ -9,7 +8,6 @@ export { ONBOARDING_KEY };
 import { stationFrame } from './geo.ts';
 import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
 import { mk } from './dom.ts';
-import { lookIs13 } from './shell/look.ts';
 
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 type Act = 1 | 2 | 3;
@@ -260,8 +258,7 @@ function makeTrip(host: HTMLElement, clock: Clock) {
   };
   const timer = window.setTimeout(() => settle(false), LOAD_MS);
   const begin = () => {
-    const dark = html.dataset.theme === 'dark',
-      is13 = lookIs13();
+    const dark = html.dataset.theme === 'dark';
     const m = (map = new MapEngine(box.querySelector<HTMLElement>('.ob-trip-map')!, {
       ...MapEngine.files(),
       style: dark ? 'dark' : 'light',
@@ -270,34 +267,11 @@ function makeTrip(host: HTMLElement, clock: Clock) {
     m.sharpness = 2;
     m.update('land', 'true');
     m.update('scenery', JSON.stringify({ houses: true }));
-    const line = (
-      points: XY[],
-      order: number,
-      color: string,
-      width: number,
-      edge: string,
-      edgeWidth: number,
-    ): Shape[] =>
-      [
-        [edge, edgeWidth],
-        [color, width],
-      ].map(([c, w], i) => ({
-        lines: [points.map(toLngLat)],
-        stroke: ink(c as string),
-        width: w as number,
-        order: order + i,
-      }));
     const ride = Array.from({ length: Math.floor((S1 - S0 + 56) / 2) + 1 }, (_, i) => track.at(S0 - 30 + i * 2));
+    const part = (kind: string, points: XY[], color?: number) => ({ kind, path: points.map(toLngLat), color });
     m.update(
-      'shapes.trip',
-      JSON.stringify([
-        ...line(ride, 0, '#d6001c', 6.5, dark ? '#1c1c1e' : '#ffffff', 11),
-        ...[WALK_1, WALK_3].flatMap((w) =>
-          is13
-            ? line(w, 2, dark ? '#65B5CE' : '#176B87', 6.5, dark ? '#151515' : '#ffffff', 11)
-            : line(w, 2, '#FFD34B', 7, '#14161A', 10),
-        ),
-      ]),
+      'transit.route',
+      JSON.stringify({ route: [part('walk', WALK_1), part('ride', ride, 0xd6001c), part('walk', WALK_3)] }),
     );
     const mark = (cls: string, content: string, at: XY) =>
       new Mark(Object.assign(mk('div', cls), { innerHTML: content })).show(m, toLngLat(at));

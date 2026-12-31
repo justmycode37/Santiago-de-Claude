@@ -26,8 +26,8 @@ struct Dug
     [[vk::location(2)]] float2 beside;
     /// Metres inside; outside less than nothing. And how far before a face one is that is seen from there only.
     [[vk::location(3)]] float2 inside;
-    /// Metres over the floor, and points from the eye.
-    [[vk::location(4)]] float2 away;
+    /// Metres over the floor.
+    [[vk::location(4)]] float height;
     [[vk::location(5)]] nointerpolation uint tone;
 };
 
@@ -44,7 +44,7 @@ Dug dugVertex(Corner c)
     Pixel p = stand(at, isInner ? 100 : high);
     o.position = p.position;
     o.at = at;
-    o.away = float2(p.height, p.far);
+    o.height = p.height;
     o.normal = c.normal.xyz;
     o.beside = float2(c.beside.x, uint(c.beside.y) & 65535u) * 0.01;
     o.inside = float2(isInner ? high : -1, 1);
@@ -68,7 +68,7 @@ float4 dugFragment(Dug d) : SV_Target
     if (isHidden(d)) discard;
     float3 n = normalize(d.normal);
     if (abs(n.z) < 0.25 && dot(n, d.at - place.eye) > 0) n = -n;
-    float3 c = concrete(n, d.away.x);
+    float3 c = concrete(n, d.height);
     // (a picture from the air shows what is over the tunnel, not what is in it)
     if (d.tone < STONE && light.kind.y < 0.5)
     {
@@ -93,18 +93,5 @@ float4 laidFragment(Dug d) : SV_Target
     if (d.tone == LAND) return float4(lerp(c, light.ground.rgb, light.open.w), 1);
     float3 n = normalize(d.normal);
     // (a picture from the air shows a gallery's roof as it is)
-    return hazed(d.at, d.tone == LAND - 1 && light.kind.y < 0.5 ? concrete(n, d.away.x) : c * onLand(n));
-}
-
-[shader("fragment")]
-float4 dugDistance(Dug d) : SV_Target
-{
-    if (isHidden(d)) discard;
-    return distance(d.away.y);
-}
-[shader("fragment")]
-float4 laidDistance(Dug d) : SV_Target
-{
-    if (isBeyond(d.at) || isOut(d.position, d.at)) discard;
-    return distance(d.away.y);
+    return hazed(d.at, d.tone == LAND - 1 && light.kind.y < 0.5 ? concrete(n, d.height) : c * onLand(n));
 }

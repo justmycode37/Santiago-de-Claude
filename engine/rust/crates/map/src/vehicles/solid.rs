@@ -4,7 +4,7 @@ use super::model::{self, Car, Model, CORNER, LEVELS, PAGE};
 use crate::build::What;
 use crate::camera::TileId;
 use crate::gpu::{picture, sampler, uniform, DEPTH, SAMPLES};
-use crate::world::{How, Pass, Stage, World};
+use crate::world::{Pass, Stage, World};
 use glam::{DVec2, DVec3};
 use kante_coach::{Bar, Coach, Look, DISC};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -134,9 +134,8 @@ struct Gear {
     paints: wgpu::Sampler,
     /// For what has no page.
     plain: wgpu::BindGroup,
-    /// Each with its colours, and how far away it is.
-    model: [wgpu::RenderPipeline; 2],
-    boxes: [wgpu::RenderPipeline; 2],
+    model: wgpu::RenderPipeline,
+    boxes: wgpu::RenderPipeline,
     shade: wgpu::RenderPipeline,
     mark: wgpu::RenderPipeline,
     parts: wgpu::Buffer,
@@ -461,8 +460,6 @@ impl Bodies {
     /// Draws them, after everything else that stands on the map.
     pub fn draw(&self, pass: &mut Pass<'_, '_>) {
         let (Some(gear), Some(place)) = (&self.gear, self.place) else { return };
-        let is_colour = pass.how == How::Colour;
-        let which = usize::from(!is_colour);
         pass.at(place);
         let p = &mut *pass.pass;
         let run = |range: &Range<u32>| {
@@ -476,15 +473,14 @@ impl Bodies {
             match a {
                 // (each on what is there without any of them, and before any has its own depth: else one train would shine
                 // through another)
-                As::Seen if is_colour => {
+                As::Seen => {
                     p.set_pipeline(&gear.shade);
                     p.draw(0..4, count.clone());
                     p.set_pipeline(&gear.mark);
                     p.draw(0..14, count);
                 }
-                As::Seen => {}
                 As::Plain => {
-                    p.set_pipeline(&gear.boxes[which]);
+                    p.set_pipeline(&gear.boxes);
                     p.draw(0..3 * BOX as u32, count);
                 }
                 As::Own(key, car, level) => {
@@ -494,12 +490,12 @@ impl Bodies {
                     };
                     p.set_bind_group(1, bound, &[]);
                     if *level == 2 {
-                        p.set_pipeline(&gear.boxes[which]);
+                        p.set_pipeline(&gear.boxes);
                         p.draw(0..3 * BOX as u32, count);
                         continue;
                     }
                     let l = &s.cars[usize::from(*car)].levels[usize::from(*level)];
-                    p.set_pipeline(&gear.model[which]);
+                    p.set_pipeline(&gear.model);
                     p.set_vertex_buffer(1, s.corners.slice(l.at as u64..l.numbers_at() as u64));
                     p.set_index_buffer(s.numbers.slice(l.numbers_at() as u64..), wgpu::IndexFormat::Uint16);
                     p.draw_indexed(0..l.numbers as u32, 0, count);
@@ -608,8 +604,7 @@ impl Gear {
             bind_group_layouts: &[Some(&stage.shared), Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |name: &str, end: &str, buffers: &[_], cull, writes, compare| {
-            let is_colour = end == "Fragment";
+        let pipeline = |name: &str, buffers: &[_], cull, writes, compare| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&pipes),
@@ -635,22 +630,21 @@ impl Gear {
                     bias: Default::default(),
                 }),
                 multisample: wgpu::MultisampleState {
-                    count: if is_colour { SAMPLES } else { 1 },
-                    alpha_to_coverage_enabled: is_colour && name != "shade",
+                    count: SAMPLES,
+                    alpha_to_coverage_enabled: name != "shade",
                     ..Default::default()
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(&format!("{name}{end}")),
+                    entry_point: Some(&format!("{name}Fragment")),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: stage.format,
                         blend: (name == "shade").then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: match (name, is_colour) {
-                            ("mark", _) => wgpu::ColorWrites::empty(),
+                        write_mask: match name {
+                            "mark" => wgpu::ColorWrites::empty(),
                             // (its alpha says which samples it covers: the picture's own stays)
-                            (_, true) => wgpu::ColorWrites::COLOR,
-                            _ => wgpu::ColorWrites::ALL,
+                            _ => wgpu::ColorWrites::COLOR,
                         },
                     })],
                 }),
@@ -659,12 +653,11 @@ impl Gear {
             })
         };
         use wgpu::{CompareFunction::*, Face::*};
-        let ends = ["Fragment", "Distance"];
-        let model = ends.map(|end| pipeline("model", end, both, Some(Back), true, LessEqual));
-        let boxes = ends.map(|end| pipeline("box", end, one, Some(Back), true, LessEqual));
-        let shade = pipeline("shade", "Fragment", one, None, false, LessEqual);
+        let model = pipeline("model", both, Some(Back), true, LessEqual);
+        let boxes = pipeline("box", one, Some(Back), true, LessEqual);
+        let shade = pipeline("shade", one, None, false, LessEqual);
         // (of its room the far side)
-        let mark = pipeline("mark", "Fragment", one, Some(Front), true, Greater);
+        let mark = pipeline("mark", one, Some(Front), true, Greater);
         let paints = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,

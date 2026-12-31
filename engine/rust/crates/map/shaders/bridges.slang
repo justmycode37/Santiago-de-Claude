@@ -27,8 +27,8 @@ struct Bridge
     /// Metres to the right of its middle, above the land, and from its middle to its edge.
     [[vk::location(2)]] float3 beside;
     /// How much of it there is, of what lies on the land and of a railing; how much of the lines along a road's edges and of what
-    /// is beyond them (of a mouth: how high it is); and points from the eye.
-    [[vk::location(3)]] float3 share;
+    /// is beyond them (of a mouth: how high it is).
+    [[vk::location(3)]] float2 share;
     [[vk::location(4)]] nointerpolation uint tone;
 };
 
@@ -86,7 +86,7 @@ Bridge bridgeVertex(Corner c)
     o.at = at;
     o.normal = n;
     o.beside = float3(beside, high, side);
-    o.share = float3(there, line, p.far);
+    o.share = float2(there, line);
     o.tone = tone;
     return o;
 }
@@ -142,12 +142,6 @@ float4 bridgeFragment(Bridge b) : SV_Target
     if (isOut(b.position, b.at)) discard;
     return hazed(b.at, colourOf(b, wide, light.ground.rgb));
 }
-[shader("fragment")]
-float4 bridgeDistance(Bridge b) : SV_Target
-{
-    if (isOut(b.position, b.at)) discard;
-    return distance(b.share.z);
-}
 
 bool isBeyond(float3 at)
 {
@@ -162,12 +156,6 @@ float4 photoFragment(Bridge b) : SV_Target
     float wide = fwidth(b.beside.x);
     if (isBeyond(b.at) || isOut(b.position, b.at)) discard;
     return hazed(b.at, colourOf(b, wide, land));
-}
-[shader("fragment")]
-float4 photoDistance(Bridge b) : SV_Target
-{
-    if (isBeyond(b.at) || isOut(b.position, b.at)) discard;
-    return distance(b.share.z);
 }
 
 /// On the land, over the ground's own picture: a road goes over into that, and it is darker under a deck.
