@@ -1304,6 +1304,11 @@ test('Zürich HB: SZU island has three ShopVille accesses, two west lifts, and c
     [down.steps.at(-1)!.level, marks.at(-1)!.toNumber, levelTag(m.levels, -5), levelTag(m.levels, 0)],
     [-5, -4, '−4', '0'],
   );
+  const uneven = [
+    { id: -5, number: -4 },
+    { id: -4, number: -3.5 },
+  ];
+  eq(levelTag(uneven, -4.6), '−3.8', 'on the stairs between two floors');
   eq([window.STATION3D_INDEX['8503088'], szu.map((s) => s.ref).sort()], ['zurich', ['21', '22']]);
   const floor = szu[0].level,
     shop = m.levels.find((l) => l.name === 'ShopVille')!.id,

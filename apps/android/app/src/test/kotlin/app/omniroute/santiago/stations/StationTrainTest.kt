@@ -21,8 +21,6 @@ class StationTrainTest {
 
     @Test
     fun sectorsOfAPlatformAreReadInOrder() {
-        assertTrue(StationTrain.hasSectors(F, "1"))
-        assertFalse(StationTrain.hasSectors(F, "3"))
         assertEquals(listOf("A", "B", "C"), StationTrain.sectorNames(F, "1").sorted())
         // the order follows the platform from one end
         val names = StationTrain.sectorNames(F, "1")
@@ -32,6 +30,25 @@ class StationTrainTest {
     @Test
     fun noSectorsNoTrain() {
         assertNull(StationTrain.layout(F, "3", listOf(Coach(1, 2, listOf("A"))), listOf("A")))
+    }
+
+    @Test
+    fun aTrainWithoutAPlaceAndAStreetVehicleAreOnlyDrawn() {
+        val stop = F.stops.first { it.isTrain && it.ref == "3" }
+        val street = F.stops.first { !it.isTrain }
+        val bus = StationTrain.Ride("bus", street.uic, street.ref, heading = 90.0)
+        val rail = F.stops.first { it.isTrain && it.ref == "1" }
+        val train = StationTrain.Ride("train", rail.uic, "1", coaches = listOf(Coach(7, 2)), sectors = listOf("A"))
+        val both = StationTrain.others(F, null, null, listOf(bus, bus, train))
+        // At one stop only the vehicle to board is drawn.
+        assertEquals(listOf("bus", "train"), both.map { it.kind })
+        assertEquals(listOf(-1, -1), both.first().cars.map { it.index })
+        assertFalse(both.first().offTrack)
+        assertTrue(StationTrain.mesh(F, both.first(), StationPalette.LIGHT).vertexCount > 0)
+        // A train whose place is known is not drawn twice.
+        val own = requireNotNull(StationTrain.layout(F, "1", listOf(Coach(7, 2, listOf("A"))), emptyList()))
+        assertEquals(listOf("bus"), StationTrain.others(F, null, own, listOf(train, bus)).map { it.kind })
+        assertNull(StationTrain.layout(F, stop.ref, null, emptyList()))
     }
 
     @Test

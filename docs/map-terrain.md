@@ -49,7 +49,7 @@ cap the selection at 12 cells. Low-memory devices use smaller tile and geometry 
 Bridges use the shared `public/bridges` tiles included in the APK. Decks keep the source
 heights where they clear the ground. Ends within 3 m of the ground are treated as landings.
 Piers, arches, trusses and cables are schematic. The viewer keeps parallel decks separate.
-At close zoom it animates live vehicles using the same motion data as the main map.
+At close zoom it draws live vehicles from [the shared fleet](shared-logic.md#the-vehicles-of-a-map), as the main map does.
 Road and rail vehicles use a matching deck within 8 m and 45° of their heading. Ambiguous
 crossings and partially loaded decks fall back to terrain height. The indoor station
 viewer is a separate screen. [Android parity](android-parity.md#differences-between-apps) lists

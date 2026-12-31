@@ -187,17 +187,9 @@ fn level_info(levels: &[Level], at: f64) -> Option<&Level> {
         .filter(|l| (l.id - at).abs() < 0.5 && !l.name.is_empty())
 }
 
-/// The number on the signs of a floor, or of a place on the stairs between two. The floors go up.
 pub(super) fn level_number(levels: &[Level], at: f64) -> f64 {
-    let number = |l: &Level| l.number.unwrap_or(l.id);
-    match levels.iter().position(|l| l.id >= at) {
-        Some(i) if i > 0 && levels[i].id > at => {
-            let (a, b) = (&levels[i - 1], &levels[i]);
-            number(a) + (number(b) - number(a)) * (at - a.id) / (b.id - a.id)
-        }
-        Some(i) => number(&levels[i]) + at - levels[i].id,
-        None => at + levels.last().map_or(0., |l| number(l) - l.id),
-    }
+    let floors: Vec<_> = levels.iter().map(|l| (l.id, l.number.unwrap_or(l.id))).collect();
+    kante_ways::floor_number(&floors, at)
 }
 pub(super) fn level_name(levels: &[Level], at: f64) -> String {
     if let Some(l) = level_info(levels, at) {

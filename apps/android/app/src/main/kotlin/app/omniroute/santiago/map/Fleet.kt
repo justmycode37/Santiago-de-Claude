@@ -47,6 +47,8 @@ internal class FleetWant(
     val over: Boolean = false,
     /** Not on the map although the feed has it. */
     val without: String? = null,
+    /** As many as this device draws; null: as many as any map has. */
+    val limit: Int? = null,
 )
 
 /** The camera, the screen and the clocks of one step. */
@@ -90,8 +92,22 @@ internal class Fleet {
 
     /** What moves behind a place list goes on; its pins only come before it. */
     var placesInFocus = false
-    var picture = "{}"
+
+    /** Those of the last step, as the shared fleet has them, with their tunnels, floors and signs. */
+    var rows: List<JSONObject> = emptyList()
         private set
+
+    private var scene = JSONObject()
+        set(value) {
+            field = value
+            written = null
+        }
+
+    private var written: String? = null
+
+    /** The same for the map's engine. */
+    val picture: String
+        get() = written ?: scene.toString().also { written = it }
 
     /** When the next of them goes for want of news (ms). */
     var expiresAt = Long.MAX_VALUE
@@ -116,8 +132,13 @@ internal class Fleet {
         if (number != null) ask("close")
         number = null
         show(emptyMap(), null)
-        picture = "{}"
+        nothing()
         hasOwn = false
+    }
+
+    private fun nothing() {
+        rows = emptyList()
+        scene = JSONObject()
     }
 
     /**
@@ -149,6 +170,7 @@ internal class Fleet {
                 .put("hold", JSONArray(listOfNotNull(want.hold)))
                 .put("again", again)
                 .put("guest", guestId?.let { JSONObject().put("id", it).put("over", want.over) })
+                .put("limit", want.limit)
         val got = ask(JSONObject().put("answer", question)) as? JSONObject ?: return null
         val shown = got.getJSONArray("show").let { show -> List(show.length()) { rows[show.getInt(it)] } }
         val unknown = got.getJSONArray("new").let { new -> List(new.length(), new::getString) }.toHashSet()
@@ -196,12 +218,12 @@ internal class Fleet {
         expiresAt = next.values.minOfOrNull { it.receivedAt + VEHICLE_EXPIRE_MS } ?: Long.MAX_VALUE
     }
 
-    /** Moves them on and makes the next [picture]. How long it is good for (ms); -1: until something else changes. */
+    /** Moves them on: the next [rows] and [picture]. How long it is good for (ms); -1: until something else changes. */
     fun step(view: FleetView): Long {
         steppedAt = view.nowMs
         hasOwn = false
         if (members.isEmpty()) {
-            picture = "{}"
+            nothing()
             return -1L
         }
         val clock = view.nowMs / 1000.0
@@ -250,17 +272,12 @@ internal class Fleet {
             place.put("levels", levels(checks, view.tunnels))
             got = ask(JSONObject().put("place", place)) as? JSONObject ?: return -1L
         }
-        val rows = got.getJSONArray("rows")
-        val drawn = JSONArray()
-        for (i in 0 until rows.length()) {
-            val row = rows.getJSONObject(i)
-            val motion = members[row.getString("id")] ?: continue
-            if (stand(row, motion, view)) drawn.put(row)
-        }
+        val placed = got.getJSONArray("rows").let { rows -> List(rows.length(), rows::getJSONObject) }
+        rows = placed.filter { row -> members[row.getString("id")]?.let { stand(row, it, view) } == true }
         val focus = selected?.takeIf { it in members }
-        picture =
+        scene =
             JSONObject()
-                .put("rows", drawn)
+                .put("rows", JSONArray(rows))
                 .put("anyZoom", true)
                 .put("focus", focus)
                 .put("carried", ridden?.shown?.id)
@@ -268,7 +285,6 @@ internal class Fleet {
                 .put("reduced", view.reducedMotion)
                 .put("strong", view.highContrast)
                 .put("art", VehicleBodies.ART)
-                .toString()
         return got.optLong("wait", -1L)
     }
 

@@ -455,6 +455,9 @@ fn a_stop_seen_from_a_vehicle_is_distinct_from_an_early_exit() {
     q["vehicle"] = json!({"standing":1,"carriedOn":1});
     let there = advance(&mut q, 570000, None);
     assert_eq!(there["view"]["exits"][0]["isThere"], true);
+    // It stands there with them in it still: that is for `isThere` to say. `wasOn` is for who is off it already.
+    assert_eq!(there["view"]["exits"][0]["isAhead"], true);
+    assert_eq!(there["view"]["exits"][0]["wasOn"], false);
     q["vehicle"] = json!({"gotOff":1,"offAt":580000});
     let left = advance(&mut q, 580000, None);
     assert_eq!(left["view"]["exits"][0]["wasOn"], true);

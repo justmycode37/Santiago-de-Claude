@@ -69,13 +69,14 @@ class TerrainFleetBadgeAndroidTest {
                 vehicle("tram9", Mode.MODE_TRAM, "T", "9", "BERNMOBIL", 0.0),
                 vehicle("bus12", Mode.MODE_BUS, "B", "12", "BERNMOBIL", 0.0014),
             )
-        val entries = TerrainFleetMotions().update(vehicles, 128, 46.9491, 7.4391, 1500.0, 120, 1000L)
+        val bodies = terrainBodies(vehicles, 128)
         val mesh = TerrainFleetGeometry()
-        mesh.build(entries, frame, cam, matrix, { _, _, _ -> ground }, 128.0, 1000L)
+        mesh.build(bodies, frame, cam, matrix, { _, _, _ -> ground })
 
         // Prewarm shared map cache and confirm TerrainFleetBadgeGl's lookup reads exact cached dimensions.
         val prewarmed =
-            entries
+            bodies
+                .map { it.entry }
                 .map { entry ->
                     entry.pillKey to checkNotNull(VehicleGlyphCache.badge(entry.pillKey, density))
                 }

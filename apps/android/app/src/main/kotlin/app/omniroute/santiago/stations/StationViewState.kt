@@ -126,6 +126,8 @@ internal class StationViewState(
 
     /** Your train at its platform (from the caller's formation), or null when none is known or it cannot be placed. */
     var train by mutableStateOf<StationTrain.Layout?>(null)
+    /** The vehicles of your journey, drawn where they usually stand when their place is not known. */
+    var rides by mutableStateOf<List<StationTrain.Ride>>(emptyList())
     /** The next framing shows the train rather than the way (cleared by a step or a new walk). */
     var frameOnTrain by mutableStateOf(false)
 

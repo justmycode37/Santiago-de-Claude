@@ -131,6 +131,25 @@ fn the_edge_of_a_pit_goes_up_to_the_land() {
     assert_eq!(high(f32::NAN), high(0.));
 }
 
+/// One rule numbers a floor everywhere: here, in the 3D view and in the steps of a way.
+#[test]
+fn the_floors_have_the_numbers_that_the_apps_ask_for() {
+    for (key, differ) in
+        [("zurich", 3), ("burgdorf", 1), ("interlaken-west", 1), ("langenthal", 2), ("lugano", 2), ("bern", 0)]
+    {
+        let s = Made::new(key);
+        let of = |what: &str| -> Vec<Value> { s.floors().iter().map(|f| f[what].clone()).collect() };
+        let plan = plan::Plan::open(open(key)).unwrap();
+        let mut levels: Vec<_> = plan.solid.levels.iter().map(|l| (l.id, l.number())).collect();
+        levels.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let floors: Vec<_> = levels.iter().map(|l| json!({"id": l.0, "number": l.1})).collect();
+        let question = json!({"identity": {"floorNumbers": {"floors": floors, "at": of("id")}}});
+        let said: Value = serde_json::from_str(&crate::answer(&question.to_string())).unwrap();
+        assert_eq!(said["is"], json!(of("number")), "{key}: {said}");
+        assert_eq!(s.floors().iter().filter(|f| f["id"] != f["number"]).count(), differ, "{key}");
+    }
+}
+
 /// The map writes no names on any part of a level that is open, not in a corner that no middle of a square lies in either.
 #[test]
 fn the_squares_lie_over_all_of_the_outline() {

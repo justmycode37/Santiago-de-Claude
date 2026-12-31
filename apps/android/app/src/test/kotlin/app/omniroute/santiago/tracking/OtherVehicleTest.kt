@@ -240,6 +240,25 @@ class OtherVehicleDetectorTest {
     }
 
     @Test
+    fun theNextOfTheLineTakesThePlaceOfACancelledOne() {
+        val bus = FastBus.ride("trip-10", dep)
+        val next = listOf(FastBus.candidate(FastBus.ride("trip-10b", dep)))
+        fun second(ride: RideLeg): OtherVehicleDetector.Check {
+            val det = OtherVehicleDetector()
+            val rides = FastBus.planned(ride)
+            det.check(FastBus.fixes(dep, 10, 60), rides, next, true, false, now(dep + 61))
+            return det.check(FastBus.fixes(dep, 10, 80), rides, next, true, false, now(dep + 81))
+        }
+        val runs = second(bus)
+        assertTrue(runs.settled)
+        assertNull(runs.replace)
+        val c = second(bus.toBuilder().setCancelled(true).build())
+        assertFalse(c.settled)
+        assertEquals(0, c.replace)
+        assertEquals("trip-10b|2027-01-15", (c.decision as RideDetect.Decision.Ride).match.key)
+    }
+
+    @Test
     fun anotherJourneyOfTheTripKeepsWhatWasDeclinedAndNoPlanOutlivesOne() {
         val det = OtherVehicleDetector()
         assertTrue(offered(det))

@@ -114,7 +114,7 @@ What is not the same, and why:
 - A permission taken back ends the app's process, and the tracker with it. What is kept of the trip has no place in it.
 - Steps are counted near their stop only, from the accelerometer and barometer.
 - The engine's library is missing on 32-bit phones: all is as without it there.
-- The [3D terrain](map-terrain.md) draws the vehicle and the dot by the same place as the map (`OwnInTerrain`).
+- The [3D terrain](map-terrain.md) draws the vehicle and the dot by the same place as the map, and tells of the vehicles around while it is open (`TerrainVehicles`).
 
 ## Still open
 

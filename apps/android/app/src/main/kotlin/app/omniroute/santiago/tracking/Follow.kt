@@ -1427,7 +1427,6 @@ object Follow {
                         otherVehicle = detector.other,
                         arrived = tracker.arrivedForGood,
                         rideOffer = offer,
-                        passed = gotOff,
                     ),
                     view,
                 )

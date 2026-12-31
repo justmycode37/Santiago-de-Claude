@@ -340,10 +340,10 @@ class FleetTest {
         // It is as old as its place, however late it was opened.
         fleet.at(2_000L, 220.0)
         assertEquals(setOf("a"), fleet.keys.map { it.tripId }.toSet())
-        // The feed has it by now: that is the one.
+        // The feed has it by now: that is the one. (It misses the bus, which stays for one answer more.)
         fleet.told(listOf(vehicle("trip", Mode.MODE_TRAM, "9")), 221, 3_000L, trip = trip)
         assertTrue(fleet.at(3_000L, 221.0).of("trip").getBoolean("live"))
-        assertEquals(1, fleet.members.size)
+        assertEquals(listOf("a", "trip"), fleet.members.values.map { it.vehicle.tripId }.sorted())
     }
 
     @Test

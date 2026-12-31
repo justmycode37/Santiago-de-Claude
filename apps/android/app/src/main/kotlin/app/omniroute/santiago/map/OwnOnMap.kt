@@ -13,7 +13,6 @@ import kante.v1.Coord
 import kante.v1.HopWay
 import kante.v1.Motion
 import kante.v1.Span
-import kante.v1.Vehicle
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -132,29 +131,3 @@ internal class OwnOnMap(
 /** Where they sit in it; null: a fresh fix has them somewhere else. */
 private val OwnShown.inVehicle: Coord?
     get() = takeUnless { it.elsewhere }?.dot?.coord()
-
-/**
- * The same for the 3D terrain. That draws on a thread of its own, and only the vehicles' bodies: what it needs of this
- * one is worked out on the main thread, frame by frame.
- */
-internal class OwnInTerrain(private val vehicle: OwnVehicle) {
-    /** [body]: as `VehicleMotion.sample` writes it. */
-    class Frame(val key: VehicleKey, val body: DoubleArray, val moving: Boolean, val dot: Coord?)
-
-    private val place = OwnPlace(vehicle)
-    private var motion: VehicleMotion? = null
-
-    /** null: none of [vehicles] is theirs, or it goes by its times. */
-    fun frame(vehicles: List<Vehicle>, engineTime: Int?): Frame? {
-        val id = vehicle.key ?: return null
-        val mine =
-            motion?.vehicle?.takeIf { v -> vehicles.any { it === v } && v.key.id == id }
-                ?: vehicles.firstOrNull { it.key.id == id }
-                ?: return null
-        val m = motion?.takeIf { it.vehicle === mine } ?: VehicleMotion(mine, engineTime).also { motion = it }
-        val at = place.of(id, m) ?: return null
-        val body = DoubleArray(m.len)
-        m.sampleAt(at, body, 0)
-        return Frame(mine.key, body, at.shown.speed > 0.05, place.now?.inVehicle)
-    }
-}

@@ -22,8 +22,6 @@ internal data class Extras(
      * A confirmed other vehicle with a journey from on board it (shown instead of the plain "other vehicle" notice).
      */
     val rideOffer: RideOffer? = null,
-    /** The step they have got off from by the vehicle's place, however long its times still have them on it. */
-    val passed: Int = -1,
 )
 
 /** A fix older than this no longer says where you are (ms). */
@@ -38,7 +36,7 @@ internal fun describe(
     x: Extras,
     current: JSONObject? = null,
 ): FollowState {
-    if (current == null) tracker.update(m, fix, now, restored = x.arrived, exit = x.passed)
+    if (current == null) tracker.update(m, fix, now, restored = x.arrived)
     val view = current ?: tracker.view ?: return FollowState(m.journey, 0, null, null, from = x.from, to = x.to)
     val freshFix = fix?.takeIf { view.getBoolean("usable") }
     val t = tracker.track

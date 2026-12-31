@@ -45,6 +45,7 @@ import app.omniroute.santiago.sports.SportsTripRequest
 import app.omniroute.santiago.sports.usualDay
 import app.omniroute.santiago.stations.StationCatalog
 import app.omniroute.santiago.stations.StationPoint
+import app.omniroute.santiago.stations.StationTrain
 import app.omniroute.santiago.storage.*
 import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
@@ -88,6 +89,7 @@ internal sealed interface Panel {
         val toQuay: Quay? = null,
         val fromPoint: StationPoint? = null,
         val toPoint: StationPoint? = null,
+        val rides: List<StationTrain.Ride> = emptyList(),
     ) : Panel
 
     data class Addon(

@@ -6,6 +6,7 @@ export type RideFix = Fix;
 export type RideCandidate = { key: string; live: boolean } & (
   | {
       planned: true;
+      cancelled: boolean;
       path: LngLat[];
       stops: { seq: number; km: number; arr: number | null; dep: number | null }[];
     }

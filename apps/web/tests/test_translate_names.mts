@@ -138,6 +138,8 @@ export function installSheetMocks(
         depMeasured: () => false,
         journeyLike: (line: object) => line,
       },
+      lengthOf: nothing,
+      makeOf: nothing,
     },
     '../settings.ts': {
       SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) },

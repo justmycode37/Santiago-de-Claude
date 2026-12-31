@@ -39,9 +39,13 @@ struct Place {
 }
 
 /// The surveyed floors of places whose floors are known by their numbers.
-fn floors(station: &Station, places: &Value) -> Result<Value, String> {
-    let places = Vec::<Place>::deserialize(places).map_err(|e| e.to_string())?;
+fn floors(station: &Station, places: Value) -> Result<Value, String> {
+    let places: Vec<Place> = read(places)?;
     Ok(places.iter().map(|p| station.floor_of(p.number, p.xy.map(|[x, y]| [x, y, 0.]))).collect())
+}
+
+fn read<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, String> {
+    T::deserialize(v).map_err(|e| e.to_string())
 }
 
 pub fn answer(q: Question) -> Result<Value, String> {
@@ -72,8 +76,11 @@ pub fn answer(q: Question) -> Result<Value, String> {
                 "section" => json!({"shown":station.is_section(&from,&to,&prefs)}),
                 "resolve" => json!({"ends":station.resolve(&from,&prefs.day)}),
                 "sectors" => json!({"times":station.sector_times(&from,&to,&prefs)}),
-                "floors" => json!({"floors":floors(station,&from)?}),
+                "floors" => json!({"floors":floors(station,from)?}),
                 "closures" => json!({"closures":model.closures(&prefs.day)}),
+                "train" => json!({"layout":model.berths.train(read(from)?)}),
+                "vehicle" => json!({"layout":model.berths.vehicle(&read(from)?)}),
+                "usual" => json!({"layouts":model.berths.usual(read(from)?)}),
                 _ => return Err("unknown station question".into()),
             })
         }

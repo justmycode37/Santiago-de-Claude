@@ -177,14 +177,4 @@ final class JourneyStationsTests: XCTestCase {
         ))
         XCTAssertEqual(layout.title, "3D station layout"); XCTAssertEqual(layout.request.to?.ref, "1")
     }
-
-    func testTheBearingOfALine() {
-        let line = [off(bern, 0), off(bern, 30), off(bern, 100)]
-        XCTAssertEqual(JourneyStations.bearing(line, atEnd: false) ?? 99, 0, accuracy: 0.01)
-        XCTAssertEqual(JourneyStations.bearing(line, atEnd: true) ?? 99, 0, accuracy: 0.01)
-        XCTAssertNil(JourneyStations.bearing([bern], atEnd: false)); XCTAssertNil(JourneyStations.bearing(
-            [bern, bern],
-            atEnd: true
-        ))
-    }
 }

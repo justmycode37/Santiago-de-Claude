@@ -623,10 +623,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 onOverview = NoOp,
                 boarding = boarding,
                 onPlatform3D = if (holder.hasStation3D) ({ _, _ -> }) else null,
-                onStationWalkBoarding = if (holder.hasStation3D) ({ _, _, _ -> }) else null,
                 stationWalkPrefs = stationWalkPrefs,
-                onStationRoute = if (holder.hasStation3D) ({ _, _, _ -> }) else null,
-                onStationWalk = if (holder.hasStation3D) ({ _, _ -> }) else null,
+                onStationRoute = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
+                onStationWalk = if (holder.hasStation3D) ({ _, _, _, _ -> }) else null,
                 alternative = viableAlternative,
                 onSelectAlternative = if (viableAlternative != null) ({ _ -> }) else null,
                 onReplan = if (holder.hasReplan) NoOp else null,
@@ -696,9 +695,9 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                             )
                         }
                     else null,
-                onStationWalkBoarding =
+                onStationWalk =
                     if (liveStation3D)
-                        { a, b, train ->
+                        { a, b, train, rides ->
                             model.push(
                                 Panel.Station(
                                     a.stationId,
@@ -709,6 +708,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                                     boarding = train,
                                     fromQuay = a,
                                     toQuay = b,
+                                    rides = rides,
                                 ),
                             )
                         }
@@ -716,24 +716,8 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 stationWalkPrefs = stationWalkPrefs,
                 onStationRoute =
                     if (liveStation3D)
-                        { id, a, b ->
-                            model.push(Panel.Station(id, fromPoint = a, toPoint = b))
-                        }
-                    else null,
-                onStationWalk =
-                    if (liveStation3D)
-                        { a, b ->
-                            model.push(
-                                Panel.Station(
-                                    a.stationId,
-                                    a.label,
-                                    b.label,
-                                    a.sectors,
-                                    b.sectors,
-                                    fromQuay = a,
-                                    toQuay = b,
-                                ),
-                            )
+                        { id, a, b, rides ->
+                            model.push(Panel.Station(id, fromPoint = a, toPoint = b, rides = rides))
                         }
                     else null,
                 alternative = viableAlternative,

@@ -5,6 +5,22 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 internal object IdentityWire {
+    data class Floor(
+        val id: Double,
+        val number: Double
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("id", id)
+            .put("number", number)
+    }
+    data class FloorNumbers(
+        val at: List<Double>,
+        val floors: List<Floor>
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("at", JSONArray(at.map { it }))
+            .put("floors", JSONArray(floors.map { it.write() }))
+    }
     data class Model(
         val folded: String,
         val keys: List<String>
@@ -42,6 +58,7 @@ internal object IdentityWire {
     }
     fun candidates(input: String): List<String>? = Rules.ask(RuleName.IDENTITY, JSONObject().put("candidates", input))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> a.get(i) as String } } }
     fun changed(input: Pair<String, String>): Boolean? = Rules.ask(RuleName.IDENTITY, JSONObject().put("changed", JSONArray(input.toList())))?.let { it as Boolean }
+    fun floorNumbers(input: FloorNumbers): List<Double>? = Rules.ask(RuleName.IDENTITY, JSONObject().put("floorNumbers", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } }
     fun model(input: String): Model? = Rules.ask(RuleName.IDENTITY, JSONObject().put("model", input))?.let { Model.read(it as JSONObject) }
     fun platform(input: String): Platform? = Rules.ask(RuleName.IDENTITY, JSONObject().put("platform", input))?.let { Platform.read(it as JSONObject) }
     fun quay(input: Pair<String, String>): Quay? = Rules.ask(RuleName.IDENTITY, JSONObject().put("quay", JSONArray(input.toList())))?.let { Quay.read(it as JSONObject) }

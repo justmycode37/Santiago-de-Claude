@@ -354,13 +354,16 @@ impl Watch {
     fn send(&mut self, t: i32, event: Value) -> Value {
         self.send_with(t, event, &trip("a", 0))
     }
-    fn send_with(&mut self, t: i32, mut event: Value, found: &Value) -> Value {
+    fn send_with(&mut self, t: i32, event: Value, found: &Value) -> Value {
+        self.send_all(t, event, std::slice::from_ref(found))
+    }
+    fn send_all(&mut self, t: i32, mut event: Value, found: &[Value]) -> Value {
         event["state"] = self.0.clone();
         let mut fs = ride();
         for at in (105..=t).step_by(5) {
             fs.push(fix(at, (at - 20) as f64 * 10.))
         }
-        let o = ask(json!({"ask":"watch","watch":event,"now":t*1000,"fixes":fs,"cands":[found]}));
+        let o = ask(json!({"ask":"watch","watch":event,"now":t*1000,"fixes":fs,"cands":found}));
         self.0 = o["state"].clone();
         o
     }
@@ -604,8 +607,6 @@ fn a_whole_trip_is_followed_along_its_way_or_from_stop_to_stop() {
 
 #[test]
 fn a_trip_nobody_can_be_placed_on_leaves_it_open() {
-    let mut off = whole("off", 0);
-    off["trip"]["cancelled"] = json!(true);
     let mut lone = whole("lone", 0);
     lone["trip"]["calls"].as_array_mut().unwrap().truncate(1);
     let mut nowhere = whole("nowhere", 0);
@@ -614,12 +615,40 @@ fn a_trip_nobody_can_be_placed_on_leaves_it_open() {
     }
     let mut planned = trip("p", 0);
     planned["planned"] = json!(true);
-    for unknown in [off, lone, nowhere] {
+    for unknown in [lone, nowhere] {
         let d = |cands: &[Value]| detect(&ride(), cands)["decision"]["kind"].clone();
         assert_eq!(d(&[unknown.clone()]), "unsure", "{unknown}");
         assert_eq!(d(&[trip("a", 0), unknown.clone()]), "unsure", "{unknown}");
         assert_eq!(d(&[planned.clone(), unknown]), "planned");
     }
+}
+
+#[test]
+fn nobody_sits_in_a_cancelled_one_and_the_next_of_its_line_takes_its_place() {
+    let mut planned = trip("p", 0);
+    planned["planned"] = json!(true);
+    let mut off = planned.clone();
+    off["cancelled"] = json!(true);
+    let mut near = whole("p", 0);
+    near["trip"]["cancelled"] = json!(true);
+    let d = |cands: &[Value]| detect(&ride(), cands)["decision"].clone();
+    assert_eq!(d(&[planned.clone(), whole("a", 0)])["kind"], "planned", "of two alike the planned one is theirs");
+    let found = d(&[off.clone(), near.clone(), whole("a", 0)]);
+    assert_eq!((&found["kind"], &found["match"]["key"]), (&json!("ride"), &json!("a")));
+    for gone in [&off, &near] {
+        assert_eq!(d(std::slice::from_ref(gone))["kind"], "none", "{gone}");
+    }
+    let mine = json!({"keys":["p"],"exit":9,"line":"12","stations":["x","y","z"]});
+    let swap = |p: &Value| {
+        let mut w = Watch::default();
+        (100..=120).step_by(5).find_map(|t| {
+            let observe = json!({"kind":"observe","active":true,"available":true,"rides":[mine]});
+            let out = w.send_all(t, observe, &[p.clone(), near.clone(), whole("a", 0)]);
+            out["replace"].is_array().then(|| out["taken"].clone())
+        })
+    };
+    assert_eq!(swap(&planned), None);
+    assert_eq!(swap(&off), Some(json!("a")));
 }
 
 #[test]
