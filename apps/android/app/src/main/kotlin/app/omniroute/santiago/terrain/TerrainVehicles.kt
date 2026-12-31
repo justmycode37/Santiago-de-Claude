@@ -79,7 +79,7 @@ internal class TerrainVehicles(
         fleet.show(next, focus)
         entries = next.mapValues { (id, motion) ->
             val had = entries[id]
-            if (had?.motion === motion) had else FleetEntry(motion).also { new -> had?.let(new::badgedAs) }
+            if (had?.motion === motion) had else FleetEntry(fleet, id, motion).also { new -> had?.let(new::badgedAs) }
         }
         changed = true
     }
