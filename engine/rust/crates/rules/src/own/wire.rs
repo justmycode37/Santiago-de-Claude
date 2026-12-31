@@ -19,13 +19,18 @@ pub enum Action {
     Track(Box<Track>),
     Geometry(Geometry),
     Nearby(Nearby),
+    /// The hops of `rides` on the surveyed tracks the map draws them on: for `track`, which then measures along those.
+    Lay(Lay),
+    /// A piece that `geometry` gave back, as the shared fleet is told of it. Null where it was laid on nothing.
+    Ridden(Box<Hop>),
 }
 #[cfg(feature = "bindings")]
 pub fn schema() -> Value {
     use schemars::schema_for;
     json!({"intent":schema_for!(Action),"actions":{
         "prepare":schema_for!(Prepared),"correct":schema_for!(Correction),"select":schema_for!(Option<usize>),
-        "track":schema_for!(Reply),"geometry":schema_for!(Sample),"nearby":schema_for!(Vec<usize>)
+        "track":schema_for!(Reply),"geometry":schema_for!(Sample),"nearby":schema_for!(Vec<usize>),
+        "lay":schema_for!(Option<Vec<Hop>>),"ridden":schema_for!(Value)
     }})
 }
 impl Action {
@@ -48,6 +53,8 @@ impl Action {
                 let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
                 json!(s.sample(q))
             }
+            Self::Lay(q) => json!(crate::railway::lay(q)),
+            Self::Ridden(hop) => json!(crate::railway::ridden(&hop)),
             Self::Nearby(q) => {
                 let session = session(q.tracker);
                 let s = session.lock().unwrap_or_else(PoisonError::into_inner);
@@ -70,6 +77,26 @@ pub struct Nearby {
     vehicles: Vec<Bounds>,
     #[serde(default)]
     record: bool,
+}
+/// The numbers are those of the survey, as `load` of `railway` gave them. `linked`: the hops follow each other, as those
+/// of a planned ride do. `berths`: the session of `assign`, where that is another one.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Lay {
+    pub id: u32,
+    pub session: u32,
+    pub berths: Option<u32>,
+    pub platforms: Option<u32>,
+    pub rides: Vec<Trip>,
+    #[serde(default)]
+    pub linked: bool,
+}
+/// Also as `[id, hop]`.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Trip {
+    pub id: String,
+    pub hop: Hop,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]

@@ -1,7 +1,7 @@
 package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.OwnWire
-import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.RailWire
 import app.omniroute.santiago.kante.Rules
 import java.io.IOException
 import java.io.InputStream
@@ -25,12 +25,10 @@ internal class RailWays(
     private val idleMs: Long = 90_000L,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
-    private class Survey(val id: Int, val platforms: Int?, val speeds: Int?)
-
     @Volatile private var open: ((String) -> InputStream)? = null
-    private var survey: Survey? = null
+    private var tracks: RailWire.Tracks? = null
     /** What was laid stays known, also while the survey is not here. */
-    private var session: Int? = null
+    private var session: Long? = null
     private var users = 0
     private var idle: Job? = null
 
@@ -47,9 +45,12 @@ internal class RailWays(
      * For each of [rows] (`VehicleMotion.sent`) its ways as the shared fleet takes them, or null in its place; null for
      * all without a survey. For a worker: the first time it reads the survey.
      */
-    fun place(rows: List<JSONObject>): JSONArray? {
+    fun place(rows: List<RailWire.Row>): JSONArray? {
         if (rows.isEmpty()) return null
-        val got = ask("place") { it.put("rows", JSONArray(rows)) } as? JSONObject ?: return null
+        val got =
+            using {
+                RailWire.place(RailWire.Answer(id = it.id, platforms = it.platforms, rows = rows, session = it.session))
+            } ?: return null
         Track.letGo(before = got.getInt("oldest"))
         return got.getJSONArray("rows")
     }
@@ -58,26 +59,28 @@ internal class RailWays(
      * The same tracks for the rules of the vehicle somebody sits in. [linked]: the hops of one ride, one after another.
      * For a worker.
      */
-    fun own(rides: List<Pair<String, OwnWire.Hop>>, linked: Boolean): List<OwnWire.Hop>? {
-        val input = JSONArray(rides.map { (id, hop) -> JSONArray().put(id).put(hop.write()) })
-        val got = ask("own") { it.put("rides", input).put("linked", linked) } as? JSONArray ?: return null
-        return List(got.length()) { OwnWire.Hop.read(got.getJSONObject(it)) }
+    fun own(rides: List<OwnWire.Trip>, linked: Boolean): List<OwnWire.Hop>? = using {
+        OwnWire.lay(
+            OwnWire.Lay(
+                id = it.id,
+                linked = linked,
+                platforms = it.platforms,
+                rides = rides,
+                session = it.session,
+            ),
+        )
     }
 
-    private fun ask(what: String, fill: (JSONObject) -> JSONObject): Any? {
-        val question =
+    private fun <T : Any> using(ask: (RailWire.Tracks) -> T?): T? {
+        val tracks =
             synchronized(this) {
-                val tracks = opened() ?: return null
+                val here = opened() ?: return null
                 idle?.cancel()
                 users++
-                JSONObject()
-                    .put("id", tracks.id)
-                    .put("session", session)
-                    .put("platforms", tracks.platforms)
-                    .put("speeds", tracks.speeds)
+                here
             }
         try {
-            return rule(what, fill(question))
+            return ask(tracks)
         } finally {
             synchronized(this) {
                 users--
@@ -86,34 +89,26 @@ internal class RailWays(
         }
     }
 
-    private fun opened(): Survey? {
-        survey?.let {
+    private fun opened(): RailWire.Tracks? {
+        tracks?.let {
             return it
         }
         if (!isThere) return null
         val rails = read("rails") ?: return null
-        val graph = rule("open", JSONObject().put("files", JSONArray().put(rails)).put("ids", false)) as? JSONObject
-        if (graph == null) {
-            // (a file of this app that cannot be read now cannot be read later)
-            open = null
-            return null
-        }
-        session = session ?: (rule("session", JSONObject()) as? Number)?.toInt() ?: return null
-        val platforms =
-            read("platform-tracks")?.let {
-                val table =
-                    JSONObject()
-                        .put("file", it)
-                        .put("points", graph.getInt("points"))
-                        .put("lines", graph.getInt("count"))
-                (rule("platforms", table) as? Number)?.toInt()
-            }
-        // How fast trains may go on them: without it they run as on most lines.
-        val speeds =
-            read("rail-speeds")?.let {
-                (rule("speeds", JSONObject().put("file", it).put("points", graph.getInt("points"))) as? Number)?.toInt()
-            }
-        return Survey(graph.getInt("id"), platforms, speeds).also { survey = it }
+        val got =
+            RailWire.load(
+                RailWire.Files(
+                    platforms = read("platform-tracks"),
+                    rails = rails,
+                    session = session,
+                    speeds = read("rail-speeds"),
+                ),
+            )
+        // (a file of this app that cannot be read now cannot be read later)
+        if (got == null) open = null
+        session = got?.session ?: session
+        tracks = got
+        return got
     }
 
     private fun read(name: String): String? =
@@ -135,21 +130,19 @@ internal class RailWays(
     @Synchronized
     fun release() {
         if (users > 0) return
-        val gone = survey ?: return
-        survey = null
-        for (id in listOfNotNull(gone.id, gone.platforms, gone.speeds)) rule("release", id)
+        val gone = tracks ?: return
+        tracks = null
+        for (id in listOfNotNull(gone.id, gone.platforms)) RailWire.release(id)
     }
 
     companion object {
         /** One for all maps: which platform track a train has is the same on each. */
         val app = RailWays()
 
-        private fun rule(what: String, input: Any): Any? = Rules.ask(RuleName.RAILWAY, JSONObject().put(what, input))
-
         /** A piece of a ride as the shared fleet is told of it; null: it is laid on no tracks. */
         fun ridden(hop: OwnWire.Hop): JSONObject? {
             if (hop.way.survey == null) return null
-            return (rule("ridden", hop.write()) as? JSONObject)?.also { Track.letGo(before = it.getInt("oldest")) }
+            return OwnWire.ridden(hop)?.also { Track.letGo(before = it.getInt("oldest")) }
         }
     }
 }

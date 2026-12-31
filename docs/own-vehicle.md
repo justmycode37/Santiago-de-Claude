@@ -27,6 +27,8 @@ It is on in all three, for everybody who lets the app know where they are. "Get 
 | `select` | Which ride of the journey they are in, or get into next: the one to look for first. None where that one is `cancelled`: what comes in its place has to show itself, as any other vehicle, and no later ride is looked for in it |
 | `correct` | The times that the place of the vehicle makes, stop by stop, and whether they are worth drawing the journey anew |
 | `geometry` | A piece of the way, to draw the vehicle on. It holds until `revision` in an answer to `track` is another one |
+| `lay` | The hops of vehicles or of a plan on the surveyed tracks, before `track` is told of them |
+| `ridden` | Such a piece as the record of [the shared fleet](shared-logic.md#trains-on-their-tracks) takes it |
 
 `track` has `engine`, the engine's clock as the last answer has it, and `device`, the device's, both in seconds and both *now*. Hops and plans name times by the engine's clock, fixes and steps by the device's: they keep the time at which they were measured, however late they are told of. The rules go over from one engine's time to the next without a jump, and on where the device's clock is put back.
 
@@ -75,7 +77,7 @@ It also tells of what it has in its files and answers. All three apps tell all o
 
 | | Of what | Without it |
 | --- | --- | --- |
-| `survey` of a way | The tracks it is drawn on, with how fast trains may go there (`limits`), both from [`own` of `railway`](shared-logic.md#trains-on-their-tracks) | The engine's line; a train runs as on most lines |
+| `survey` of a way | The tracks it is drawn on, with how fast trains may go there (`limits`), both from [`lay`](shared-logic.md#trains-on-their-tracks) | The engine's line; a train runs as on most lines |
 | `marks` of a hop | Where the cab of a tram of its line halts at its two stops and the one after them | Its middle halts at the stop |
 | `likely` of a vehicle | How the engine found a train's times, by the names of its `Vehicle` | The times as they were told |
 

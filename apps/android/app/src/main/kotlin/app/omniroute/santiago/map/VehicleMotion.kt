@@ -6,6 +6,7 @@ import app.omniroute.santiago.journeys.lineColors
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.OwnWire
+import app.omniroute.santiago.kante.RailWire
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.decodePath
@@ -51,8 +52,8 @@ internal const val METRES_PER_DEG = 111195.0
 internal fun Coord.mapPoint() = JSONArray().put(lat).put(lon)
 
 /**
- * A measured local way. Rust keeps a bounded, process-local cache of geometry. [isGuess]: nothing is known of it, and it
- * goes straight.
+ * A measured local way. Rust keeps a bounded, process-local cache of geometry. [isGuess]: nothing is known of it, and
+ * it goes straight.
  */
 internal class Track(val points: List<Coord>, val way: HopWay, private val isGuess: Boolean = false) {
     companion object {
@@ -108,11 +109,10 @@ internal class Track(val points: List<Coord>, val way: HopWay, private val isGue
     }
 
     /** What [RailWays] lays on surveyed tracks. */
-    fun sent(): JSONObject? {
+    fun sent(): RailWire.Path? {
         if (isGuess) return null
-        val sent = JSONObject().put("start", spanStart).put("end", spanEnd)
-        if (way.path.isNotEmpty()) return sent.put("path", way.path)
-        return sent.put("points", JSONArray(points.map { it.mapPoint() }))
+        if (way.path.isNotEmpty()) return RailWire.Path(end = spanEnd, path = way.path, start = spanStart)
+        return RailWire.Path(end = spanEnd, points = points.map { listOf(it.lat, it.lon) }, start = spanStart)
     }
 }
 
@@ -251,23 +251,26 @@ internal class VehicleMotion(
     private var record: JSONObject? = null
 
     /** What [RailWays] is told of it, as [id]; null: it does not run on rails, or has no way. */
-    fun sent(id: String): JSONObject? {
+    fun sent(id: String): RailWire.Row? {
         if (!rail || !hasEndpoints) return null
-        return JSONObject()
-            .put("id", id)
-            .put("mode", vehicle.line.modeValue)
-            .put("from", vehicle.from.mapPoint())
-            .put("to", vehicle.to.mapPoint())
-            .put("point", vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.mapPoint())
-            .put("dep", departure)
-            .put("arr", arrival)
-            .put("anchor", JSONArray().put(answer).put(frac))
-            .put("way", current?.sent())
-            .put("behind", previous?.sent())
-            .put("onward", onward?.let { JSONObject().put("dep", it.dep).put("way", it.track.sent()) })
+        return RailWire.Row(
+            arr = arrival,
+            behind = previous?.sent(),
+            dep = departure,
+            from = listOf(vehicle.from.lat, vehicle.from.lon),
+            id = id,
+            mode = vehicle.line.modeValue,
+            onward = onward?.let { RailWire.Next(dep = it.dep, way = it.track.sent()) },
+            point = vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.let { listOf(it.lat, it.lon) },
+            t = answer,
+            to = listOf(vehicle.to.lat, vehicle.to.lon),
+            way = current?.sent(),
+        )
     }
 
-    /** Its ways on surveyed tracks, by [RailWays]; null: it goes as it was sent. Known before the fleet is told of it. */
+    /**
+     * Its ways on surveyed tracks, by [RailWays]; null: it goes as it was sent. Known before the fleet is told of it.
+     */
     @get:Synchronized
     @set:Synchronized
     var placed: JSONObject? = null
@@ -305,8 +308,7 @@ internal class VehicleMotion(
             .put("to", if (hasEndpoints) vehicle.to.mapPoint() else null)
             .put(
                 "point",
-                placed?.optJSONArray("point")
-                    ?: vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.mapPoint(),
+                placed?.optJSONArray("point") ?: vehicle.point.takeIf { vehicle.hasPoint() && it.usable() }?.mapPoint(),
             )
             .put("seq", vehicle.nextSeq)
             .put("dep", departure)
