@@ -33,7 +33,6 @@ import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.SantiagoTheme
 import java.io.File
 import java.io.IOException
@@ -339,7 +338,6 @@ class VehicleExplorerCardTest {
         state.inspect(leaving, now)
         val dynamicCenter = mutableStateOf(bern)
         val dynamicBounds = mutableStateOf(vehicleWindow(bern))
-        val glassEnabled = mutableStateOf(false)
 
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val client = KanteClient()
@@ -349,7 +347,6 @@ class VehicleExplorerCardTest {
                 LocalInspectionMode provides true,
                 LocalLayoutDirection provides LayoutDirection.Rtl,
                 LocalDensity provides Density(baseDensity.density, fontScale = 1.3f),
-                LocalLiquidGlassEnabled provides glassEnabled.value,
             ) {
                 MaterialTheme(colorScheme = darkColorScheme()) {
                     VehicleExplorerCard(
@@ -387,11 +384,6 @@ class VehicleExplorerCardTest {
             ui.waitForIdle()
             assertSame(initialOverlay, state.overlay)
         }
-
-        // Toggling Liquid Glass preserves all actions and does not republish overlay
-        ui.runOnIdle { glassEnabled.value = true }
-        ui.waitForIdle()
-        assertSame(initialOverlay, state.overlay)
         ui.onNodeWithTag("vehicle-follow").assertIsDisplayed()
         ui.onNodeWithTag("vehicle-trip").assertIsDisplayed()
     }
@@ -751,7 +743,6 @@ class VehicleExplorerCardTest {
         state.inspect(icTrain, now)
 
         val dark = mutableStateOf(false)
-        val glass = mutableStateOf(false)
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val client = KanteClient()
         try {
@@ -761,7 +752,6 @@ class VehicleExplorerCardTest {
                     CompositionLocalProvider(
                         LocalInspectionMode provides true,
                         LocalDensity provides Density(baseDensity.density, fontScale = 1.3f),
-                        LocalLiquidGlassEnabled provides glass.value,
                     ) {
                         VehicleExplorerCard(
                             state = state,
@@ -779,16 +769,8 @@ class VehicleExplorerCardTest {
             }
             ui.waitForIdle()
 
-            for ((label, isDark, isGlass) in
-                listOf(
-                    Triple("light", false, false),
-                    Triple("dark", true, false),
-                    Triple("glass", true, true),
-                )) {
-                ui.runOnIdle {
-                    dark.value = isDark
-                    glass.value = isGlass
-                }
+            for ((label, isDark) in listOf("light" to false, "dark" to true)) {
+                ui.runOnIdle { dark.value = isDark }
                 ui.waitForIdle()
 
                 ui.onNodeWithText("Mitverfolgen").assertIsDisplayed()

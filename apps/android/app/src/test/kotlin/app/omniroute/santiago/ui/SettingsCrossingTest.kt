@@ -5,20 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
@@ -141,48 +135,5 @@ class SettingsCrossingTest {
         assertNull(model.panel)
         plates().assertCountEquals(1)
         ui.onAllNodesWithText("Search places").assertCountEquals(1)
-    }
-
-    @Test
-    fun backTurnsTheArrivingEditorRoundToTheSameSettings() {
-        model.push(Panel.Settings)
-        mount()
-        plates().assertCountEquals(0)
-        ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).performClick()
-        repeat(6) { frame() }
-        ui.onAllNodesWithTag(GLASS_EDITOR_SHEET_TAG).assertCountEquals(1)
-        ui.onAllNodesWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertCountEquals(0)
-        plates().assertCountEquals(1)
-
-        back()
-        repeat(2) { frame() }
-        assertEquals("Back must close the editor alone", listOf<Panel>(Panel.Settings), model.stack.toList())
-        ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertIsDisplayed()
-        settle()
-        ui.onAllNodesWithTag(GLASS_EDITOR_SHEET_TAG, useUnmergedTree = true).assertCountEquals(0)
-        plates().assertCountEquals(0)
-
-        back()
-        settle()
-        assertNull(model.panel)
-    }
-
-    @Test
-    fun sheetScrimGrowsWithTheSheetAndIgnoresASidePane() {
-        val scrim = Size(412f, 84f)
-        assertEquals("At rest", 1f, sheetScrimShare(Rect(0f, -400f, 412f, 84f), scrim), 0f)
-        assertEquals("Half gone", 0.5f, sheetScrimShare(Rect(0f, 42f, 412f, 500f), scrim), 0.001f)
-        assertEquals("Below the window", 0f, sheetScrimShare(Rect(0f, 90f, 412f, 500f), scrim), 0f)
-        assertEquals("Side pane", 0f, sheetScrimShare(Rect(0f, -500f, 386f, 84f), Size(840f, 84f)), 0f)
-    }
-
-    @Test
-    fun plannerEndsBeforeTheSideSheet() {
-        assertEquals("Portrait has a bottom sheet", 0.dp, appearanceSheetSide(412.dp, 892.dp, 0.dp))
-        for (width in listOf(640.dp, 700.dp, 840.dp, 1200.dp)) {
-            val sheetLeft = width - 12.dp - (width - 456.dp).coerceAtLeast(300.dp).coerceAtMost(400.dp)
-            val plannerRight = width - appearanceSheetSide(width, 400.dp, 0.dp)
-            assertTrue("$width: $plannerRight must end before $sheetLeft", plannerRight < sheetLeft)
-        }
     }
 }

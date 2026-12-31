@@ -57,7 +57,6 @@ class TestPerfTools(unittest.TestCase):
             sum_a = {
                 "label": "before",
                 "apk_version": "1",
-                "glass": "on",
                 "repeats": 3,
                 "scenarios": {
                     "rest-vehicles": {
@@ -73,7 +72,6 @@ class TestPerfTools(unittest.TestCase):
             sum_b = {
                 "label": "after",
                 "apk_version": "2",
-                "glass": "on",
                 "repeats": 3,
                 "scenarios": {
                     "rest-vehicles": {

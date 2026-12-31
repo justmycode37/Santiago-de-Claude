@@ -3,28 +3,14 @@ package app.omniroute.santiago.ui
 import android.content.Context
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -35,10 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -48,16 +31,12 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.SharedRules
-import app.omniroute.santiago.storage.GlassTone
 import app.omniroute.santiago.tracking.Follow
-import app.omniroute.santiago.ui.glass.GlassDayColors
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.PlanRequest
 import kotlin.math.abs
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -73,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Lean UX matrix validating core phone & wide-screen flows across compact localized large-font, RTL, dark mode, wide
- * side-sheet, and opt-in Liquid Glass states.
+ * and side-sheet states.
  *
  * Run fast behavioral assertions with `:app:testDebugUnitTest --tests "*.PhoneExperienceTest"`. Add `-PsantiagoScreens`
  * to emit fresh PNGs under `apps/android/app/build/reports/screens/ux_*.png`.
@@ -162,7 +141,7 @@ class PhoneExperienceTest {
         assertRectsDoNotOverlap("More button", moreBounds, "Locate button", locateBounds)
         saveExperienceScreenshot(ui, "ux_compact_de_large_home")
 
-        // Settings: key accessibility choice and opt-in Liquid Glass toggle remain reachable at 1.4x.
+        // Settings: key accessibility choice remains reachable at 1.4x.
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()
         val settingsList = ui.onNodeWithTag("settings-list")
@@ -175,11 +154,6 @@ class PhoneExperienceTest {
         ui.onNodeWithText(wheelchairLabel).assertIsDisplayed().performClick()
         ui.runOnIdle { assertTrue(model.settings.prefs.wheelchair) }
         saveExperienceScreenshot(ui, "ux_compact_de_large_settings")
-
-        settingsList.performScrollToNode(hasTestTag(LIQUID_GLASS_TOGGLE_TAG))
-        val glassToggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG)
-        glassToggle.assertReachableHorizontally(ui, "DE Liquid Glass toggle")
-        glassToggle.assert(isToggleable()).assertIsOff()
 
         // Journey results -> details -> save journey at compact 360dp / 1.4x German font.
         ui.runOnIdle {
@@ -292,7 +266,7 @@ class PhoneExperienceTest {
             ui = ui,
             model = model,
             fontScale = 1.2f,
-            onEnvironment = { dir, _ -> observedDirection = dir },
+            onEnvironment = { dir -> observedDirection = dir },
         )
         awaitExperienceDictionary(ui, host.get(), "ar")
         assertEquals("SantiagoTheme must activate RTL for Arabic", LayoutDirection.Rtl, observedDirection)
@@ -483,167 +457,35 @@ class PhoneExperienceTest {
 
     @Test
     @Config(qualifiers = "w412dp-h892dp-mdpi")
-    fun liquidGlassOptInFallbackAndOffVsOnComparison() {
+    fun alternativeBarKeepsBoardAndMapControlsReachable() {
         model.settings.chooseTheme("dark")
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
+        mountPhoneExperience(activity = host.get(), ui = ui, model = model)
 
-        // 1. Default state is opt-in OFF, and high-contrast policy forces real fallback without losing opt-in.
-        assertFalse("Liquid Glass must default to OFF", model.settings.liquidGlass)
-        assertFalse(
-            "High contrast policy must suppress Liquid Glass even when opted in",
-            LiquidGlassPolicy(highContrastActive = true).effectiveEnabled(optedIn = true),
-        )
-        assertTrue(
-            "Standard contrast policy enables Liquid Glass when opted in",
-            LiquidGlassPolicy(highContrastActive = false).effectiveEnabled(optedIn = true),
-        )
-        var effectiveUnderHighContrast: Boolean? = null
-        model.settings.setLiquidGlass(true)
-        host.get().setContent {
-            SantiagoTheme("en", dark = true) {
-                ProvideLiquidGlassPreference(
-                    settings = model.settings,
-                    policyOverride = LiquidGlassPolicy(highContrastActive = true),
-                ) {
-                    effectiveUnderHighContrast = LocalLiquidGlassEnabled.current
-                }
-            }
-        }
-        ui.waitForIdle()
-        assertEquals(
-            "High-contrast fallback must provide false via LocalLiquidGlassEnabled",
-            false,
-            effectiveUnderHighContrast,
-        )
-        assertTrue("High-contrast fallback must preserve persisted opt-in preference", model.settings.liquidGlass)
-        model.settings.setLiquidGlass(false)
-
-        var observedGlassInApp = true
-        mountPhoneExperience(
-            activity = host.get(),
-            ui = ui,
-            model = model,
-            onEnvironment = { _, glass -> observedGlassInApp = glass },
-        )
-        assertFalse("LocalLiquidGlassEnabled must default to false before opt-in", observedGlassInApp)
-
-        // 2. Opt in through the Settings Dev toggle and confirm persistence.
-        ui.runOnIdle { model.push(Panel.Settings) }
-        ui.waitForIdle()
-        val settingsList = ui.onNodeWithTag("settings-list")
-        settingsList.performScrollToNode(hasTestTag(LIQUID_GLASS_TOGGLE_TAG))
-        settingsList.performTouchInput { swipeUp() }
-        ui.waitForIdle()
-
-        val toggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG)
-        val toggleBounds = toggle.assertReachableWithinRoot(ui, "Liquid Glass toggle")
-        val settingsBarBounds =
-            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-                .assertReachableWithinRoot(ui, "Settings floating bar")
-        assertClearsAbove("Liquid Glass toggle", toggleBounds, "Floating bar", settingsBarBounds)
-        toggle.assert(isToggleable()).assertIsOff().performClick()
-        ui.waitForIdle()
-        toggle.assertIsOn()
-        ui.runOnIdle {
-            assertTrue(model.settings.liquidGlass)
-            model.settings.load()
-            assertTrue("Liquid Glass opt-in must persist across reload", model.settings.liquidGlass)
-            model.back()
-        }
-
-        // 3. Dark full-app comparison (Board + floating bar): Glass OFF vs Glass ON.
-        ui.runOnIdle {
-            model.settings.setLiquidGlass(false)
-            model.show(PhoneExperienceFixtures.boardStation)
-        }
+        ui.runOnIdle { model.show(PhoneExperienceFixtures.boardStation) }
         awaitDeparture("Wabern")
-        assertGlassBoardReachable("glass-off dark")
-        saveExperienceScreenshot(ui, "ux_glass_off_dark_board")
+        assertBoardReachable("dark")
+        saveExperienceScreenshot(ui, "ux_dark_board")
 
-        ui.runOnIdle { model.settings.setLiquidGlass(true) }
-        ui.waitForIdle()
-        assertGlassBoardReachable("glass-on dark")
-        saveExperienceScreenshot(ui, "ux_glass_on_dark_board")
-
-        // 4. Real theme + auto glass provider light-palette comparison over realistic map-like backdrop.
-        for (glassEnabled in listOf(false, true)) {
-            var providedGlass: Boolean? = null
-            var observedDarkPalette: Boolean? = null
-            var observedGlassLight: Boolean? = null
-            var observedBaseInk: Color? = null
-            var observedChromeInk: Color? = null
-            ui.runOnIdle {
-                model.home()
-                model.settings.chooseTheme("light")
-                model.settings.setLiquidGlass(glassEnabled)
-            }
-            host.get().setContent {
-                CompositionLocalProvider(LocalInspectionMode provides true) {
-                    SantiagoTheme("en", dark = false) {
-                        CompositionLocalProvider(LocalReducedMotion provides true) {
-                            ProvideLiquidGlassPreference(settings = model.settings) {
-                                val effectiveGlass = LocalLiquidGlassEnabled.current
-                                providedGlass = effectiveGlass
-                                observedDarkPalette = santiagoColors.isDark
-                                observedGlassLight = LocalGlassLight.current
-                                observedBaseInk = chromePalette().barText
-                                observedChromeInk = rememberChromePalette(glass = effectiveGlass).barText
-                                BackdropCanvas(dark = false) {
-                                    Box(Modifier.fillMaxSize().padding(12.dp)) {
-                                        PlannerBar(model, Modifier.align(Alignment.TopCenter))
-                                        MapButtons(model, Modifier.align(Alignment.TopEnd).padding(top = 66.dp))
-                                        MapBottomBar(
-                                            model,
-                                            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ui.waitForIdle()
-
-            assertEquals("Default glass tone must stay Auto", GlassTone.Auto, model.settings.glassAppearance.tone)
-            assertEquals("LocalLiquidGlassEnabled must match opted-in value", glassEnabled, providedGlass)
-            assertEquals("Real light SantiagoTheme palette must stay active", false, observedDarkPalette)
-            assertEquals(
-                "Auto glass tone in light theme must resolve LocalGlassLight to true",
-                true,
-                observedGlassLight,
-            )
-            val expectedInk = if (glassEnabled) GlassDayColors.Ink else checkNotNull(observedBaseInk)
-            assertEquals(
-                if (glassEnabled) "Light glass chrome must use day glass ink"
-                else "Glass-off light chrome must keep standard light chrome ink",
-                expectedInk,
-                observedChromeInk,
-            )
-
-            val labelPrefix = if (glassEnabled) "glass-on light" else "glass-off light"
-            val searchBounds =
-                ui.onNodeWithText("Search places").assertReachableWithinRoot(ui, "$labelPrefix search pill")
-            val locateBounds =
-                ui.onNodeWithContentDescription("Show my location")
-                    .assertReachableWithinRoot(ui, "$labelPrefix locate button")
-            val barBounds =
-                ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true)
-                    .assertReachableWithinRoot(ui, "$labelPrefix bottom bar")
-            ui.onNodeWithContentDescription("Satellite").assertReachableWithinRoot(ui, "$labelPrefix Satellite")
-            ui.onNodeWithContentDescription("Maps").assertReachableWithinRoot(ui, "$labelPrefix Maps")
-            ui.onNodeWithContentDescription("Settings").assertReachableWithinRoot(ui, "$labelPrefix Settings")
-            assertRectsDoNotOverlap("$labelPrefix search", searchBounds, "$labelPrefix locate", locateBounds)
-            assertRectsDoNotOverlap("$labelPrefix search", searchBounds, "$labelPrefix bar", barBounds)
-
-            saveExperienceScreenshot(
-                ui,
-                if (glassEnabled) "ux_glass_on_light_chrome" else "ux_glass_off_light_chrome",
-            )
+        ui.runOnIdle {
+            model.home()
+            model.settings.chooseTheme("light")
         }
+        ui.waitForIdle()
+        val searchBounds = ui.onNodeWithText("Search places").assertReachableWithinRoot(ui, "search pill")
+        val locateBounds =
+            ui.onNodeWithContentDescription("Show my location").assertReachableWithinRoot(ui, "locate button")
+        val barBounds =
+            ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertReachableWithinRoot(ui, "bottom bar")
+        for (tab in listOf("Satellite", "Maps", "Settings")) {
+            ui.onNodeWithContentDescription(tab).assertReachableWithinRoot(ui, tab)
+        }
+        assertRectsDoNotOverlap("search", searchBounds, "locate", locateBounds)
+        assertRectsDoNotOverlap("search", searchBounds, "bar", barBounds)
+        saveExperienceScreenshot(ui, "ux_light_chrome")
     }
 
-    private fun assertGlassBoardReachable(tag: String) {
+    private fun assertBoardReachable(tag: String) {
         val barBounds =
             ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).assertReachableWithinRoot(ui, "$tag bar")
         val dirBounds = ui.onNodeWithText("Directions").assertReachableWithinRoot(ui, "$tag Directions")

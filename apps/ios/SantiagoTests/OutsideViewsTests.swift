@@ -166,11 +166,12 @@ struct OutsideViewsTests {
     @Test func aFollowedJourneyThatWasSavedIsThereOnce() {
         let store = OutsideStore(defaults: UserDefaults(suiteName: "outside-journeys-\(UUID().uuidString)")!)
         var drawn = 0
-        let outside = OutsideJourneys(store: store) { drawn += 1 }, trip = JourneyTimeline(
-            Journey(Fx.direct("a", dep: 10)),
-            destination: "Zürich HB"
-        )
-        func saved(_ id: String, _ rides: String, _ dep: Int) -> SavedJourney {
+        let outside = OutsideJourneys(store: store) { drawn += 1 }
+        func ride(_ id: String, dep: Int) -> JourneyTimeline {
+            JourneyTimeline(Journey(Fx.direct(id, dep: dep)), destination: "Zürich HB")
+        }
+        let trip = ride("a", dep: 10)
+        func saved(_ id: String, _ trip: JourneyTimeline, _ dep: Int) -> SavedJourney {
             let end = JourneyEnd(HistoryPlace(
                 title: "Zürich HB",
                 sub: "",
@@ -182,7 +183,7 @@ struct OutsideViewsTests {
             ).searchResult.appPlace)
             return SavedJourney(
                 id: id,
-                j: SharedJourney(from: end, to: end, arriveBy: false, at: dep, rides: rides,
+                j: SharedJourney(from: end, to: end, arriveBy: false, at: dep, rides: trip.journey.ridesKey,
                                  description: trip.description),
                 dep: dep,
                 arr: dep + 3600,
@@ -190,7 +191,7 @@ struct OutsideViewsTests {
                 plan: KeptJourney(trip)
             )
         }
-        let all = [saved("one", trip.journey.ridesKey, Int(Fx.at(7))), saved("two", "st:y|1|st:z|9", Int(Fx.at(90)))]
+        let all = [saved("one", trip, Int(Fx.at(7))), saved("two", ride("b", dep: 93), Int(Fx.at(90)))]
         outside.tell(saved: all)
         #expect(store.journeys.map(\.id) == ["one", "two"] && drawn == 1)
         outside.follow(trip)

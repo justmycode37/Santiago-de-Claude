@@ -125,7 +125,8 @@ faster, or its rule is tested where it is, in Rust: rides that took ten minutes 
 ([own](../../../engine/rust/crates/rules/tests/own/README.md)).
 
 - `SANTIAGO_TEST_PROCESSES`: processes for the logic, else two fewer than the Mac has CPUs.
-- `SANTIAGO_SIMULATORS`: simulators for the rest, else two; four with 10 CPUs and 16 GB.
+- `SANTIAGO_SIMULATORS`: simulators for the rest, else two. A virtual Mac without a graphics chip of its own bears only one, which is what
+  `test-remote.sh` starts; its tests take far longer than five minutes there, and those that need Apple's texture formats are left out.
 - A test never waits for a fixed time where it can wait for what it is about, and one that draws on the map puts it into a window: outside of one the
   engine draws nothing, and the test waits until it gives up.
 

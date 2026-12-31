@@ -535,7 +535,7 @@ def main() -> None:
     skipped: list[str] = []
 
     print(f"Santiago phone burst collector -> device {serial}", flush=True)
-    print("Keep the screen unlocked with Santiago open on the map (glass + bottom bar on).", flush=True)
+    print("Keep the screen unlocked with Santiago open on the map (bottom bar on).", flush=True)
 
     work_dir = tempfile.mkdtemp(prefix="santiago_phone_burst_")
     try:

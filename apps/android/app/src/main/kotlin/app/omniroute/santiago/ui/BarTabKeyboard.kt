@@ -1,5 +1,6 @@
 package app.omniroute.santiago.ui
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -8,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -67,3 +69,7 @@ internal fun Modifier.barTabKeyboard(ring: Color, onPress: () -> Unit): Modifier
             )
         }
 }
+
+/** While [blocked], Tab and arrow keys pass by everything in here. */
+internal fun Modifier.keyboardOutOfReach(blocked: Boolean): Modifier =
+    this.focusProperties { if (blocked) onEnter = { cancelFocusChange() } }.focusGroup()

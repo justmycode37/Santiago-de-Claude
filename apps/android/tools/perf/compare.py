@@ -74,8 +74,8 @@ def compare_dirs(dir_a: str, dir_b: str, only: Optional[list[str]] = None) -> st
 
     lines = [
         f"=== Compare: {la} (before) vs {lb} (after) ===",
-        f"Before: apk={da.get('apk_version')} glass={da.get('glass')} repeats={da.get('repeats')}",
-        f"After : apk={db.get('apk_version')} glass={db.get('glass')} repeats={db.get('repeats')}",
+        f"Before: apk={da.get('apk_version')} repeats={da.get('repeats')}",
+        f"After : apk={db.get('apk_version')} repeats={db.get('repeats')}",
         "Spread: median [min..max]. Overlapping per-repeat ranges are marked 'not separated'.",
         "",
     ]

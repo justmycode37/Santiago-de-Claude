@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -23,25 +22,19 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.toSize
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.SharedRules
-import app.omniroute.santiago.rendering.glass.GlassKind
 import app.omniroute.santiago.search.Category
 import app.omniroute.santiago.search.SEARCH_HEADER_SURFACE_TAG
-import app.omniroute.santiago.tracking.FollowState
-import app.omniroute.santiago.ui.glass.GlassEntry
-import app.omniroute.santiago.ui.glass.GlassHost
-import app.omniroute.santiago.ui.glass.GlassRegistry
-import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -64,7 +57,6 @@ class SearchShellMotionTest {
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
-    private var registry: GlassRegistry? = null
 
     @Before
     fun setup() {
@@ -89,19 +81,15 @@ class SearchShellMotionTest {
         }
     }
 
-    private fun mount(glass: Boolean, reduced: Boolean = false, rtl: Boolean = false) {
-        model.settings.setLiquidGlass(glass)
+    private fun mount(reduced: Boolean = false, rtl: Boolean = false) {
         host.get().setContent {
-            GlassHost {
-                registry = LocalGlassRegistry.current
-                CompositionLocalProvider(LocalInspectionMode provides true) {
-                    SantiagoTheme("en", dark = false) {
-                        CompositionLocalProvider(
-                            LocalReducedMotion provides reduced,
-                            LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
-                        ) {
-                            Santiago(model, dark = false)
-                        }
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme("en", dark = false) {
+                    CompositionLocalProvider(
+                        LocalReducedMotion provides reduced,
+                        LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                    ) {
+                        Santiago(model, dark = false)
                     }
                 }
             }
@@ -124,11 +112,13 @@ class SearchShellMotionTest {
      */
     private fun settle(ms: Long = 800L) = repeat(((ms + 15L) / 16L).toInt() + 3) { frame() }
 
-    /** The shared plate: the only wide pill. The map's round buttons are pills, too. */
-    private fun plates(): List<GlassEntry> =
-        requireNotNull(registry).registered.filter { it.kind == GlassKind.PILL && it.right - it.left > 200f }
+    /** Where the one surface that the planner and Search share is now, if it is there. */
+    private fun plateOrNull(): Rect? =
+        ui.onAllNodesWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()?.let {
+            Rect(it.positionInRoot, it.size.toSize())
+        }
 
-    private fun GlassEntry.box() = Rect(left, top, right, bottom)
+    private fun plate(): Rect = requireNotNull(plateOrNull())
 
     private fun headerBox(): Rect =
         ui.onNodeWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -151,49 +141,45 @@ class SearchShellMotionTest {
     }
 
     @Test
-    fun onePieceOfGlassCarriesThePlannerIntoSearchAndBack() {
-        mount(glass = true)
+    fun onePlateCarriesThePlannerIntoSearchAndBack() {
+        mount()
         openPlan()
-        val plate = plates().single()
-        val planner = plate.box()
+        val planner = plate()
         assertTrue("An open plan has several rows, was ${planner.height}", planner.height > 90f)
 
         ui.runOnIdle { model.search(start = false) }
         var last = planner
         repeat(45) {
             frame()
-            assertSame("Search must not get glass of its own (frame $it)", plate, plates().single())
-            val now = plate.box()
+            val now = plate()
             assertTrue("The plate jumped from $last to $now in frame $it", abs(now.height - last.height) < 28f)
             assertTrue("The plate jumped from $last to $now in frame $it", abs(now.width - last.width) < 20f)
             last = now
         }
         val header = headerBox()
-        assertNear("The plate rests under Search's header", header, plate.box())
+        assertNear("The plate rests under Search's header", header, plate())
         assertTrue("Search's header is a single row, was ${header.height}", header.height <= 56f)
 
         ui.runOnIdle { model.back() }
-        last = plate.box()
+        last = plate()
         repeat(45) {
             frame()
-            assertSame("The planner must get the same glass back (frame $it)", plate, plates().single())
-            val now = plate.box()
+            val now = plate()
             assertTrue("The plate jumped from $last to $now in frame $it", abs(now.height - last.height) < 28f)
             last = now
         }
-        assertNear("The plate returns to the planner", planner, plate.box())
+        assertNear("The plate returns to the planner", planner, plate())
     }
 
     @Test
     fun backDuringTheOpeningTurnsRoundWhereItIs() {
-        mount(glass = true)
+        mount()
         openPlan()
-        val plate = plates().single()
-        val planner = plate.box()
+        val planner = plate()
 
         ui.runOnIdle { model.search(start = false) }
         repeat(8) { frame() }
-        val turning = plate.box()
+        val turning = plate()
         assertTrue(
             "Expected to be under way after eight frames, was $turning",
             turning.height < planner.height - 8f && turning.height > 56f,
@@ -202,19 +188,17 @@ class SearchShellMotionTest {
         ui.runOnIdle { model.back() }
         frame()
         assertTrue(
-            "Back must not jump to either end ($turning -> ${plate.box()})",
-            abs(plate.box().height - turning.height) < 28f,
+            "Back must not jump to either end ($turning -> ${plate()})",
+            abs(plate().height - turning.height) < 28f,
         )
         settle()
-        assertSame(plate, plates().single())
-        assertNear("The interrupted plate returns to the planner", planner, plate.box())
+        assertNear("The interrupted plate returns to the planner", planner, plate())
         assertNull(model.panel)
     }
 
     @Test
     fun closingFreesThePlannerAtOnceAndLeavesNoField() {
-        mount(glass = true)
-        val plate = plates().single()
+        mount()
         val resting = ui.onNodeWithText("Search places").fetchSemanticsNode().boundsInRoot
         ui.runOnIdle { model.search(start = false) }
         settle()
@@ -224,7 +208,6 @@ class SearchShellMotionTest {
         frame()
         ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
         ui.onAllNodesWithTag(SEARCH_HEADER_SURFACE_TAG, useUnmergedTree = true).assertCountEquals(0)
-        assertTrue("The way back must still be animating", plates().isNotEmpty())
         repeat(6) { frame() }
         val under = ui.onNodeWithText("Search places").fetchSemanticsNode().boundsInRoot
         assertTrue("The bar must be caught on its way ($resting, $under)", under.left - resting.left in 4f..48f)
@@ -238,13 +221,12 @@ class SearchShellMotionTest {
         assertEquals(Panel.Search(start = false), model.panel)
         settle()
         ui.onNode(hasSetTextAction()).assertIsFocused()
-        assertSame(plate, plates().single())
-        assertNear("Reopened in the middle of closing", headerBox(), plate.box())
+        assertNear("Reopened in the middle of closing", headerBox(), plate())
     }
 
     @Test
     fun startAndDestinationShareOneFieldAndItsKeyboard() {
-        mount(glass = false)
+        mount()
         ui.mainClock.autoAdvance = true
         ui.runOnIdle { model.search(start = false) }
         ui.waitForIdle()
@@ -263,58 +245,53 @@ class SearchShellMotionTest {
 
     @Test
     fun leavingForASheetLiftsThePlateAwayInsteadOfBlinking() {
-        mount(glass = true)
+        mount()
         ui.runOnIdle { model.search(start = false) }
         settle()
-        val plate = plates().single()
-        val header = plate.box()
+        val header = plate()
 
         ui.runOnIdle { model.showCategory(Category("Toilets", listOf("wc"), listOf("amenity=toilets"))) }
         frame()
         ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
         repeat(6) { frame() }
-        val leaving = plates().singleOrNull()
+        val leaving = plateOrNull()
         assertNotNull("The plate must leave, not vanish", leaving)
-        assertSame(plate, leaving)
-        assertTrue("The plate must be on its way out (${plate.box()})", plate.box().top < header.top - 4f)
-        assertEquals(header.width, plate.box().width, 1.5f)
+        assertTrue("The plate must be on its way out ($leaving)", leaving!!.top < header.top - 4f)
+        assertEquals(header.width, leaving.width, 1.5f)
 
         settle()
-        assertTrue("No glass may stay behind the sheet", plates().isEmpty())
+        assertNull("No plate may stay behind the sheet", plateOrNull())
     }
 
     @Test
     fun aPageOpenedFromSearchSlidesOverItAndUncoversItAgain() {
-        mount(glass = true)
+        mount()
         ui.runOnIdle { model.search(start = false) }
         settle()
-        val plate = plates().single()
-        val header = plate.box()
+        val header = plate()
         assertNear("Search has arrived before the page comes", headerBox(), header)
 
         ui.runOnIdle { model.push(Panel.Saved) }
         repeat(5) { frame() }
-        assertSame("Search stays under the page that slides in", plate, plates().singleOrNull())
-        assertNear("Search must not move under the page", header, plate.box())
+        assertNear("Search must not move under the page", header, plate())
         ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(0)
         settle()
-        assertTrue("A covered Search needs no glass", plates().isEmpty())
 
         ui.runOnIdle { model.back() }
         repeat(2) { frame() }
-        assertNear("Search is uncovered in its place", header, plates().single().box())
+        assertNear("Search is uncovered in its place", header, plate())
         ui.onAllNodes(hasSetTextAction(), useUnmergedTree = true).assertCountEquals(1)
         repeat(6) { frame() }
         // The field is drawn, but no keyboard comes up while the page is still sliding off it.
         ui.onNode(hasSetTextAction()).assertIsNotFocused()
         settle()
         ui.onNode(hasSetTextAction()).assertIsFocused()
-        assertNear("And it stays there", header, plates().single().box())
+        assertNear("And it stays there", header, plate())
     }
 
     @Test
     fun aPageSentBackOnItsWayInKeepsTheKeyboardDownUntilItIsGone() {
-        mount(glass = true)
+        mount()
         ui.runOnIdle { model.search(start = false) }
         settle()
 
@@ -329,245 +306,29 @@ class SearchShellMotionTest {
 
     @Test
     fun reducedMotionChangesPlacesWithoutTravelling() {
-        mount(glass = true, reduced = true)
+        mount(reduced = true)
         openPlan()
-        val plate = plates().single()
-        val planner = plate.box()
+        val planner = plate()
 
         ui.runOnIdle { model.search(start = false) }
         repeat(3) { frame() }
-        assertNear("Reduced motion opens in place", headerBox(), plate.box())
+        assertNear("Reduced motion opens in place", headerBox(), plate())
         ui.runOnIdle { model.back() }
         repeat(3) { frame() }
-        assertSame(plate, plates().single())
-        assertNear("Reduced motion closes in place", planner, plate.box())
+        assertNear("Reduced motion closes in place", planner, plate())
     }
 
     @Test
     fun rightToLeftKeepsThePlateOnBothEnds() {
-        mount(glass = true, rtl = true)
-        val plate = plates().single()
-        val planner = plate.box()
+        mount(rtl = true)
+        val planner = plate()
         ui.runOnIdle { model.search(start = false) }
         settle()
-        assertNear("RTL header", headerBox(), plate.box())
+        assertNear("RTL header", headerBox(), plate())
         val back = ui.onNodeWithContentDescription("Back").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Back starts the row on the right in RTL ($back)", back.center.x > plate.box().center.x)
+        assertTrue("Back starts the row on the right in RTL ($back)", back.center.x > plate().center.x)
         ui.runOnIdle { model.back() }
         settle()
-        assertNear("RTL planner", planner, plate.box())
-    }
-
-    @Test
-    fun withoutLiquidGlassTheSamePlateIsPlainAndRegistersNothing() {
-        mount(glass = false)
-        ui.onNodeWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).assertIsDisplayed()
-        val planner = ui.onNodeWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        ui.runOnIdle { model.search(start = false) }
-        repeat(6) { frame() }
-        assertTrue(requireNotNull(registry).registered.isEmpty())
-        settle()
-        assertTrue(requireNotNull(registry).registered.isEmpty())
-        assertNear(
-            "The plain plate arrives under the header",
-            headerBox(),
-            ui.onNodeWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot,
-        )
-        ui.runOnIdle { model.back() }
-        settle()
-        ui.onAllNodesWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).assertCountEquals(1)
-        assertNear(
-            "The plain plate returns to the planner",
-            planner,
-            ui.onNodeWithTag(SEARCH_SHELL_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot,
-        )
-    }
-
-    @Test
-    fun draggingAPinOffTheSharedPlateDropsItsGlassUntilTheBarIsSolidAgain() {
-        mount(glass = true)
-        assertEquals(1, plates().size)
-        val pin =
-            ui.onNodeWithContentDescription("Destination pin: drag it onto the map, or tap it and then tap the map")
-        pin.performTouchInput {
-            down(center)
-            moveTo(Offset(180f, 320f))
-        }
-        frame()
-        assertTrue("A bar that turns see-through must drop its glass", plates().isEmpty())
-        ui.mainClock.advanceTimeBy(180L)
-        pin.performTouchInput { up() }
-        repeat(3) { frame() }
-        assertTrue("The bar is still fading back", plates().isEmpty())
-        settle(260L)
-        assertEquals(1, plates().size)
-    }
-
-    private fun GlassEntry.focusInRoot() = Offset(left + (right - left) * focusX, top + (bottom - top) * focusY)
-
-    private fun assertUnder(message: String, finger: Offset, plate: GlassEntry) {
-        val at = plate.focusInRoot()
-        assertTrue("$message: expected $finger, was $at", (at - finger).getDistance() <= 2f)
-    }
-
-    private fun theGlassGivesWayUnderTheFinger(rtl: Boolean) {
-        mount(glass = true, rtl = rtl)
-        val plate = plates().single()
-        val rest = plate.box()
-        val field = ui.onNodeWithText("Search places")
-        val place = field.fetchSemanticsNode().boundsInRoot
-        val first = Offset(place.width * 0.25f, place.height * 0.5f)
-        val second = Offset(place.width * 0.7f, place.height * 0.5f)
-        assertEquals(0f, plate.press, 0f)
-
-        field.performTouchInput { down(first) }
-        settle()
-        assertEquals(CONTACT_PEAK, plate.press, 0.01f)
-        assertUnder("Pressed", place.topLeft + first, plate)
-        val held = plate.box()
-        assertTrue("The glass swells a little ($rest -> $held)", held.width - rest.width in 1f..4f)
-        assertTrue("The glass swells a little ($rest -> $held)", held.height - rest.height in 1f..4f)
-        assertEquals("The words stay put", place, field.fetchSemanticsNode().boundsInRoot)
-
-        field.performTouchInput { moveTo(second) }
-        repeat(2) { frame() }
-        assertUnder("Followed", place.topLeft + second, plate)
-
-        // A cancelled touch springs back and opens nothing.
-        field.performTouchInput { cancel() }
-        var smallest = held.width
-        var last = plate.press
-        repeat(50) {
-            frame()
-            assertTrue("The glass let go with a jump ($last -> ${plate.press})", abs(plate.press - last) < 0.35f)
-            last = plate.press
-            smallest = minOf(smallest, plate.box().width)
-        }
-        assertTrue("A small swing past its rest (${rest.width}, $smallest)", smallest < rest.width - 0.05f)
-        assertTrue("But only a small one (${rest.width}, $smallest)", smallest > rest.width - 1.5f)
-        assertEquals(0f, plate.press, 0f)
-        assertNear("At rest again", rest, plate.box())
-        assertSame(plate, plates().single())
-        assertNull(model.panel)
-    }
-
-    @Test fun theGlassGivesWayUnderTheFingerAndSpringsBack() = theGlassGivesWayUnderTheFinger(rtl = false)
-
-    @Test fun theGlassGivesWayUnderTheFingerAndSpringsBackInRtl() = theGlassGivesWayUnderTheFinger(rtl = true)
-
-    @Test
-    fun aTapStillOpensSearchOnceAndTheGlassIsAtRestThere() {
-        mount(glass = true)
-        val plate = plates().single()
-        ui.onNodeWithText("Search places").performTouchInput {
-            down(center)
-            up()
-        }
-        var strongest = 0f
-        repeat(12) {
-            frame()
-            strongest = maxOf(strongest, plate.press)
-        }
-        assertTrue("Even a short tap shows ($strongest)", strongest > 0.1f)
-        assertEquals(Panel.Search(start = false), model.panel)
-        settle()
-        assertSame(plate, plates().single())
-        assertEquals(0f, plate.press, 0f)
-        assertNear("The plate rests under the header", headerBox(), plate.box())
-        ui.runOnIdle { model.back() }
-        assertNull("One tap, one Search", model.panel)
-    }
-
-    @Test
-    fun theOpenHeaderAnswersTheFingerAndLeavesTheFieldAlone() {
-        mount(glass = true)
-        ui.runOnIdle { model.search(start = false) }
-        settle()
-        val plate = plates().single()
-        val field = ui.onNode(hasSetTextAction())
-        val place = field.fetchSemanticsNode().boundsInRoot
-        val at = Offset(place.width * 0.4f, place.height * 0.5f)
-        field.performTouchInput { down(at) }
-        repeat(10) { frame() }
-        assertTrue(plate.press > 0.5f)
-        assertUnder("In the header", place.topLeft + at, plate)
-        field.performTouchInput { up() }
-        settle()
-        assertEquals(0f, plate.press, 0f)
-        field.assertIsFocused().performTextInput("Bern")
-        settle()
-        assertEquals("Typing presses nothing", 0f, plate.press, 0f)
-        assertEquals("Bern", model.query)
-        assertSame(plate, plates().single())
-    }
-
-    @Test
-    fun aFingerThatSlidesOffLetsGoAndAPinPressesNothing() {
-        mount(glass = true)
-        val plate = plates().single()
-        val field = ui.onNodeWithText("Search places")
-        field.performTouchInput { down(center) }
-        repeat(10) { frame() }
-        assertTrue(plate.press > 0.5f)
-        field.performTouchInput { moveTo(center + Offset(0f, 200f)) }
-        settle()
-        assertEquals(0f, plate.press, 0f)
-        field.performTouchInput { up() }
-        settle()
-        assertNull(model.panel)
-
-        val pin =
-            ui.onNodeWithContentDescription("Destination pin: drag it onto the map, or tap it and then tap the map")
-        pin.performTouchInput { down(center) }
-        repeat(10) { frame() }
-        assertEquals("The pin has its own answer", 0f, plate.press, 0f)
-        pin.performTouchInput { cancel() }
-        settle()
-    }
-
-    @Test
-    fun withReducedMotionThePlateNeitherBulgesNorMoves() {
-        mount(glass = true, reduced = true)
-        val plate = plates().single()
-        val rest = plate.box()
-        ui.onNodeWithText("Search places").performTouchInput { down(center) }
-        repeat(10) {
-            frame()
-            assertEquals(0f, plate.press, 0f)
-            assertEquals(rest, plate.box())
-        }
-        ui.onNodeWithText("Search places").performTouchInput { up() }
-        settle()
-        assertEquals(Panel.Search(start = false), model.panel)
-    }
-
-    @Test
-    fun journeyPillTakesGlassWhenItsEntryHasEndedNotAfterAFixedTime() {
-        val journey = PhoneExperienceFixtures.directJourney()
-        ui.mainClock.autoAdvance = false
-        host.get().setContent {
-            GlassHost {
-                registry = LocalGlassRegistry.current
-                CompositionLocalProvider(LocalInspectionMode provides true) {
-                    SantiagoTheme("en", dark = false) {
-                        CompositionLocalProvider(
-                            LocalLiquidGlassEnabled provides true,
-                            LocalReducedMotion provides false,
-                        ) {
-                            JourneyProgressPill(
-                                follow = FollowState(journey = journey, legIndex = 0, position = null, bearing = null),
-                                onEdit = {},
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        repeat(4) { frame() }
-        assertTrue("The pill is still sliding in", requireNotNull(registry).registered.isEmpty())
-        settle(500L)
-        val pill = requireNotNull(registry).registered.single()
-        assertEquals(GlassKind.PILL, pill.kind)
-        assertEquals("At rest in its own place", 0f, pill.top, 1f)
+        assertNear("RTL planner", planner, plate())
     }
 }

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -14,26 +13,20 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -41,7 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -65,23 +57,18 @@ import app.omniroute.santiago.storage.SavedTrip
 import app.omniroute.santiago.ui.ClearHistoryDialog
 import app.omniroute.santiago.ui.HistoryUndoBar
 import app.omniroute.santiago.ui.HistoryUndoExpiry
-import app.omniroute.santiago.ui.LocalGlassLight
-import app.omniroute.santiago.ui.LocalLiquidGlassEnabled
 import app.omniroute.santiago.ui.RemoveJourneyDialog
 import app.omniroute.santiago.ui.SEARCH_PANE_RADIUS
 import app.omniroute.santiago.ui.SearchShellState
-import app.omniroute.santiago.ui.coverPaneGlass
 import app.omniroute.santiago.ui.currentTranslationSnapshot
 import app.omniroute.santiago.ui.displayName
-import app.omniroute.santiago.ui.glass.LocalGlassExitGroup
 import app.omniroute.santiago.ui.isReducedMotion
-import app.omniroute.santiago.ui.searchPaneSurface
+import app.omniroute.santiago.ui.searchPanePicture
 import app.omniroute.santiago.ui.searchShellPane
 import app.omniroute.santiago.ui.tr
 import java.util.Locale
 import kante.v1.Place
 import kante.v1.PlaceKind
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -92,32 +79,6 @@ import kotlinx.coroutines.withContext
 private const val PANE_HOLD_MS = 2_000L
 
 internal const val SEARCH_RESULTS_SURFACE_TAG = "search-results-surface"
-
-/**
- * Search claims live glass from the map only while opt-in Liquid Glass is on, this Search panel is the active
- * top-of-map page (not replaced by a category sheet or 3D terrain), and its surface has [settled] in its place.
- */
-internal fun searchHeaderLiveBackdrop(
-    glassEnabled: Boolean,
-    activeSearchPanel: Boolean,
-    terrainOpen: Boolean,
-    settled: Boolean,
-): Boolean = glassEnabled && activeSearchPanel && !terrainOpen && settled
-
-/**
- * The results pane gets real glass while it is a small, resting card (the keyboard is up and nothing is typed). While
- * answers come and go it resizes with every keystroke, and a tall one would blur most of the screen: both keep the
- * matching frosted look instead.
- */
-internal fun searchPaneLiveBackdrop(headerLive: Boolean, resting: Boolean, compact: Boolean): Boolean =
-    headerLive && resting && compact
-
-/** Whether the pane is small enough for live glass, with a margin so that a size near the limit does not flicker. */
-internal fun searchPaneCompact(before: Boolean, paneArea: Float, windowArea: Float): Boolean =
-    windowArea > 0f && paneArea > 0f && paneArea / windowArea <= if (before) 0.52f else 0.45f
-
-/** How much of the frosted body stays over the live glass under results: they are read, not glanced at. */
-private const val PANE_BODY = 0.62f
 
 private val NEWCOMER_KEYS =
     setOf(
@@ -158,25 +119,8 @@ internal fun SearchScreen(
     val focus = remember { FocusRequester() }
     val list = page?.list ?: rememberLazyListState()
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val glass = LocalLiquidGlassEnabled.current
-    val glassLight = LocalGlassLight.current
-    // Sheets and dialogs are the app's own surfaces; only what floats over the map takes the tone of the glass.
-    val themePalette = remember(dark) { searchPalette(dark) }
-    val palette =
-        remember(themePalette, glass, glassLight, category == null) {
-            if (glass && category == null)
-                liquidGlassSearchPalette(searchPalette(dark = !glassLight), light = glassLight)
-            else themePalette
-        }
+    val palette = remember(dark) { searchPalette(dark) }
     val reducedMotion = isReducedMotion
-
-    val headerLiveBackdrop =
-        searchHeaderLiveBackdrop(
-            glassEnabled = glass,
-            activeSearchPanel = model.panel == search && model.category == null,
-            terrainOpen = model.terrainOpen,
-            settled = shell == null || shell.settledOpen,
-        )
 
     val cat = category
     val query = model.query
@@ -736,456 +680,432 @@ internal fun SearchScreen(
                     }
                 },
                 onEnter = ::enter,
-                liveBackdrop = headerLiveBackdrop,
                 shell = shell,
                 plated = plated,
             )
 
-            var paneCompact by remember { mutableStateOf(false) }
-            val paneLive = searchPaneLiveBackdrop(headerLiveBackdrop, resting = empty, compact = paneCompact)
-            CompositionLocalProvider(LocalGlassExitGroup provides shell?.paneGlass) {
-                Surface(
+            Surface(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .padding(bottom = 8.dp)
+                        .then(if (shell != null) Modifier.searchShellPane(shell) else Modifier)
+                        .searchPanePicture(shell)
+                        .testTag(SEARCH_RESULTS_SURFACE_TAG),
+                shape = RoundedCornerShape(SEARCH_PANE_RADIUS),
+                color = palette.barBg,
+                shadowElevation = 5.dp,
+                tonalElevation = 0.dp,
+                border = BorderStroke(0.5.dp, palette.hair),
+            ) {
+                LazyColumn(
+                    state = list,
+                    // Inside the surface: the pane follows its rows, and its shadow is not clipped away.
                     modifier =
                         Modifier.fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .padding(bottom = 8.dp)
-                            .then(if (shell != null) Modifier.searchShellPane(shell) else Modifier)
-                            .onGloballyPositioned { at ->
-                                val window = at.findRootCoordinates().size
-                                paneCompact =
-                                    searchPaneCompact(
-                                        before = paneCompact,
-                                        paneArea = at.size.width.toFloat() * at.size.height,
-                                        windowArea = window.width.toFloat() * window.height,
-                                    )
-                            }
-                            .then(if (shell != null) Modifier.coverPaneGlass(shell, live = paneLive) else Modifier)
-                            // Typed rows are read against the names on the map: they stand on the nearly opaque look.
-                            .searchPaneSurface(shell, live = paneLive, minBody = PANE_BODY, dense = !empty)
-                            .testTag(SEARCH_RESULTS_SURFACE_TAG),
-                    shape = RoundedCornerShape(SEARCH_PANE_RADIUS),
-                    color = if (glass) Color.Transparent else palette.barBg,
-                    shadowElevation = if (glass) 0.dp else 5.dp,
-                    tonalElevation = 0.dp,
-                    border = if (glass) null else BorderStroke(0.5.dp, palette.hair),
+                            .then(
+                                if (reducedMotion) Modifier
+                                else
+                                    Modifier.animateContentSize(
+                                        spring(
+                                            dampingRatio = 1f,
+                                            stiffness = 700f,
+                                            visibilityThreshold = IntSize.VisibilityThreshold,
+                                        ),
+                                    ),
+                            )
+                            .keepHeight(pane, holding),
+                    contentPadding = PaddingValues(vertical = 2.dp),
                 ) {
-                    PaneInk(palette, glass) {
-                        LazyColumn(
-                            state = list,
-                            // Inside the surface: the pane follows its rows, and its shadow is not clipped away.
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .then(
-                                        if (reducedMotion) Modifier
-                                        else
-                                            Modifier.animateContentSize(
-                                                spring(
-                                                    dampingRatio = 1f,
-                                                    stiffness = 700f,
-                                                    visibilityThreshold = IntSize.VisibilityThreshold,
-                                                ),
-                                            ),
-                                    )
-                                    .keepHeight(pane, holding),
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                        ) {
-                            if (empty) {
-                                if (search.role != null) {
-                                    item(key = "role-head") {
-                                        RoleSettingHeader(
-                                            role = search.role,
-                                            currentLabel =
-                                                if (search.role == "fav") null
-                                                else library.places.firstOrNull { it.role == search.role }?.place?.name,
-                                            palette = palette,
-                                            onCancel = ::dismiss,
-                                        )
-                                    }
-                                    item(key = "role-pick-map") {
-                                        SearchActionRow(
-                                            badge = SearchBadgeSpec(palette.tang, 0xFFFFFFFFL, SearchGlyphs.PIN),
-                                            title = tr("Pick a spot on the map"),
-                                            subtitle = "",
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline = true,
-                                            onClick = {
-                                                keyboard?.hide()
-                                                model.chooseOnMap(search)
-                                            },
-                                        )
-                                    }
-                                } else {
-                                    item(key = "saved-chips") {
-                                        SavedChipsStrip(
-                                            start = search.start,
-                                            places = library.places,
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            onLocateStart = {
-                                                keyboard?.hide()
-                                                model.locate(Locate.Start)
-                                            },
-                                            onOnboard = {
-                                                keyboard?.hide()
-                                                model.back()
-                                                model.push(Panel.Onboard)
-                                            },
-                                            onRoleTap = { role, existing ->
-                                                if (existing == null) model.search(search.start, role = role)
-                                                else pickSaved(existing)
-                                            },
-                                            onFavoriteTap = ::pickSaved,
-                                            onOpenSaved = {
-                                                keyboard?.hide()
-                                                model.push(Panel.Saved)
-                                            },
-                                            onDepartures =
-                                                if (!search.start) {
-                                                    {
-                                                        keyboard?.hide()
-                                                        model.back()
-                                                        model.launchDepartures()
-                                                    }
-                                                } else null,
-                                            tripsCount = library.trips.size,
-                                        )
-                                    }
-
-                                    if (!search.start && library.trips.isNotEmpty()) {
-                                        // Leave room for at least one recent search above the keyboard on narrow
-                                        // screens.
-                                        val collapsedTripLimit = if (recentEmpty.isNotEmpty()) 1 else 3
-                                        val shownTrips =
-                                            if (allSavedTrips) library.trips else library.trips.take(collapsedTripLimit)
-                                        item(key = "trips-head") {
-                                            SearchSectionHeader(
-                                                title = tr("Saved journeys"),
-                                                palette = palette,
-                                                actionLabel =
-                                                    if (library.trips.size > collapsedTripLimit) {
-                                                        tr(if (allSavedTrips) "Show fewer" else "Show all")
-                                                    } else null,
-                                                onAction = { allSavedTrips = !allSavedTrips },
-                                            )
-                                        }
-                                        settlingItems(reducedMotion, shownTrips, key = { _, t -> "trip:${t.id}" }) {
-                                            idx,
-                                            trip ->
-                                            SavedTripRow(
-                                                trip = trip,
-                                                palette = palette,
-                                                reducedMotion = reducedMotion,
-                                                showTopHairline = idx > 0,
-                                                onOpen = {
-                                                    keyboard?.hide()
-                                                    model.openShared(trip.trip)
-                                                },
-                                                onRemove = { removeTrip = trip },
-                                            )
-                                        }
-                                    }
-
-                                    if (recentEmpty.isNotEmpty()) {
-                                        item(key = "recent-head") {
-                                            RecentSectionHeader(
-                                                palette = palette,
-                                                onClearAll = { confirmClearHistory = true },
-                                            )
-                                        }
-                                        historyRows("rec", recentEmpty)
-                                    }
-
-                                    if (frequentEmpty.isNotEmpty()) {
-                                        item(key = "frequent-head") {
-                                            SearchSectionHeader(title = tr("Frequent"), palette = palette)
-                                        }
-                                        historyRows("freq", frequentEmpty)
-                                    }
-
-                                    if (forYou.all.isNotEmpty()) {
-                                        if (newcomerItems.isNotEmpty()) {
-                                            item(key = "newcomer-head") {
-                                                SearchSectionHeader(title = tr("New to Switzerland"), palette = palette)
-                                            }
-                                            item(key = "newcomer-chips") {
-                                                CategoryChipGrid(
-                                                    items = newcomerItems,
-                                                    palette = palette,
-                                                    reducedMotion = reducedMotion,
-                                                    onExplore = ::explore,
-                                                )
-                                            }
-                                        }
-
-                                        if (nearbyItems.isNotEmpty()) {
-                                            item(key = "nearby-head") {
-                                                SearchSectionHeader(
-                                                    title = tr("Nearby"),
-                                                    palette = palette,
-                                                    actionLabel =
-                                                        if (forYou.rest.isNotEmpty()) {
-                                                            tr(if (allCategories) "Show less" else "Show all")
-                                                        } else null,
-                                                    onAction = { allCategories = !allCategories },
-                                                )
-                                            }
-                                            item(key = "nearby-chips") {
-                                                CategoryChipGrid(
-                                                    items = nearbyItems,
-                                                    palette = palette,
-                                                    reducedMotion = reducedMotion,
-                                                    onExplore = ::explore,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                val visibleResults = preparedResults
-                                val hiddenCount = (shownResults.size - visibleResults.size).coerceAtLeast(0)
-                                val showSeeOnMap = choice?.getBoolean("map") == true
-                                val seeOnMapAbove = showSeeOnMap && results?.category != null
-                                val seeOnMapBelow = showSeeOnMap && results?.category == null
-
-                                if (model.searchArea != null || results?.openNow == true) {
-                                    item(key = "active-scope") {
-                                        ActiveSearchScopeRow(
-                                            areaScoped = model.searchArea != null,
-                                            openNow = results?.openNow == true,
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            onClearArea = {
-                                                model.searchArea = null
-                                                model.searchAttempt++
-                                            },
-                                        )
-                                    }
-                                }
-
-                                if (results?.offline == true) {
-                                    item(key = "outage-banner") {
-                                        OutageBanner(
-                                            message =
-                                                tr(
-                                                    "Search is unavailable. Showing only stops and map places saved on this device.",
-                                                ),
-                                            palette = palette,
-                                            onRetry = { model.searchAttempt++ },
-                                        )
-                                    }
-                                }
-
-                                if (addonTyped != null) {
-                                    item(key = "addon:${addonTyped.key}") {
-                                        SearchActionRow(
-                                            badge = addonBadge(addonTyped.id, addonTyped.addon, palette),
-                                            title = tr(addonTyped.label),
-                                            subtitle = tr(addonTyped.subtitle),
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline = false,
-                                            onClick = { openAddon(addonTyped) },
-                                        )
-                                    }
-                                }
-
-                                if (suggested.isNotEmpty()) {
-                                    settlingItems(
-                                        reducedMotion,
-                                        suggested,
-                                        key = { _, c -> "sug:${c.id}" },
-                                        fades = rowsJoin,
-                                    ) { idx, c ->
-                                        SearchActionRow(
-                                            badge = categoryBadge(c.label, palette),
-                                            title = tr(c.label),
-                                            subtitle = tr("The best ones in this area"),
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline = idx > 0 || addonTyped != null,
-                                            onClick = {
-                                                keyboard?.hide()
-                                                SearchFill.clear()
-                                                model.showCategory(c)
-                                            },
-                                        )
-                                    }
-                                }
-
-                                if (saved.isNotEmpty()) {
-                                    settlingItems(
-                                        reducedMotion,
-                                        saved,
-                                        key = { _, p -> "saved:${p.id}" },
-                                        fades = rowsJoin,
-                                    ) { idx, p ->
-                                        SavedPlaceRow(
-                                            saved = p,
-                                            language = language,
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline = idx > 0 || addonTyped != null || suggested.isNotEmpty(),
-                                            onClick = { pickSaved(p) },
-                                            onDepartures = {
-                                                keyboard?.hide()
-                                                model.show(p.place)
-                                            },
-                                        )
-                                    }
-                                }
-
-                                if (typedHistory.isNotEmpty()) {
-                                    settlingItems(
-                                        reducedMotion,
-                                        typedHistory,
-                                        key = { _, r -> "thist:${r.id}" },
-                                        fades = rowsJoin,
-                                    ) { idx, rec ->
-                                        val to = rec.destination
-                                        TypedHistoryRow(
-                                            rec = rec,
-                                            language = language,
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline =
-                                                idx > 0 ||
-                                                    addonTyped != null ||
-                                                    suggested.isNotEmpty() ||
-                                                    saved.isNotEmpty(),
-                                            onOpen = {
-                                                keyboard?.hide()
-                                                model.startFromHistory(rec)
-                                            },
-                                            onRemove = { library.forget(rec.id) },
-                                            onFill =
-                                                if (to != null)
-                                                    ({ fill(to, localizedPlaceTitle(to, language), kept = true) })
-                                                else null,
-                                        )
-                                    }
-                                }
-
-                                if (!endpoint && model.active == null && saved.isEmpty()) {
-                                    item(key = "live-lines") {
-                                        VehicleLineResults(
-                                            query = query,
-                                            client = model.client,
-                                            center = model.center,
-                                            bounds = model.bounds,
-                                            onExplore = { line, vehicles, box, time ->
-                                                keyboard?.hide()
-                                                model.back()
-                                                model.gesture()
-                                                model.explorer.explore(line, vehicles, box, time)
-                                            },
-                                            userLocation = model.fix?.takeIf { it.current }?.point,
-                                        )
-                                    }
-                                }
-
-                                val hasSuggestions =
-                                    addonTyped != null ||
-                                        suggested.isNotEmpty() ||
-                                        saved.isNotEmpty() ||
-                                        typedHistory.isNotEmpty()
-                                if (seeOnMapAbove) {
-                                    item(key = "see-map-top") {
-                                        SeePlacesOnMapRow(
-                                            count = placeDestCount,
-                                            verb = "See",
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline = hasSuggestions,
-                                            onClick = ::openPlacesOnMap,
-                                        )
-                                    }
-                                }
-
-                                val hasPrecedingRows = hasSuggestions || seeOnMapAbove
-
-                                if (visibleResults.isNotEmpty() && hasSuggestions) {
-                                    item(key = "results-head") {
-                                        SearchSectionHeader(title = tr("Results"), palette = palette)
-                                    }
-                                }
-
-                                placeRows(
-                                    visibleResults,
-                                    separateFirst = hasPrecedingRows && !hasSuggestions,
-                                    onSelect = ::selectResult,
+                    if (empty) {
+                        if (search.role != null) {
+                            item(key = "role-head") {
+                                RoleSettingHeader(
+                                    role = search.role,
+                                    currentLabel =
+                                        if (search.role == "fav") null
+                                        else library.places.firstOrNull { it.role == search.role }?.place?.name,
+                                    palette = palette,
+                                    onCancel = ::dismiss,
                                 )
-
-                                if (hiddenCount > 0) {
-                                    item(key = "show-more") {
-                                        ShowMoreRow(
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            hiddenCount = hiddenCount,
-                                            onClick = { resultsExpanded = true },
-                                        )
-                                    }
-                                }
-
-                                if (seeOnMapBelow) {
-                                    item(key = "see-map-bottom") {
-                                        SeePlacesOnMapRow(
-                                            count = placeDestCount,
-                                            verb = "Show",
-                                            palette = palette,
-                                            reducedMotion = reducedMotion,
-                                            showTopHairline = visibleResults.isNotEmpty() || hasPrecedingRows,
-                                            onClick = ::openPlacesOnMap,
-                                        )
-                                    }
-                                }
-
-                                if (preparedNearby.isNotEmpty()) {
-                                    item(key = "community-head") {
-                                        SearchSectionHeader(title = tr("On the map"), palette = palette)
-                                    }
-                                    placeRows(preparedNearby, allowFill = false) { row ->
+                            }
+                            item(key = "role-pick-map") {
+                                SearchActionRow(
+                                    badge = SearchBadgeSpec(palette.tang, 0xFFFFFFFFL, SearchGlyphs.PIN),
+                                    title = tr("Pick a spot on the map"),
+                                    subtitle = "",
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline = true,
+                                    onClick = {
                                         keyboard?.hide()
-                                        if (endpoint) choose(row.place) else model.placeTapped(row.place)
-                                    }
+                                        model.chooseOnMap(search)
+                                    },
+                                )
+                            }
+                        } else {
+                            item(key = "saved-chips") {
+                                SavedChipsStrip(
+                                    start = search.start,
+                                    places = library.places,
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    onLocateStart = {
+                                        keyboard?.hide()
+                                        model.locate(Locate.Start)
+                                    },
+                                    onOnboard = {
+                                        keyboard?.hide()
+                                        model.back()
+                                        model.push(Panel.Onboard)
+                                    },
+                                    onRoleTap = { role, existing ->
+                                        if (existing == null) model.search(search.start, role = role)
+                                        else pickSaved(existing)
+                                    },
+                                    onFavoriteTap = ::pickSaved,
+                                    onOpenSaved = {
+                                        keyboard?.hide()
+                                        model.push(Panel.Saved)
+                                    },
+                                    onDepartures =
+                                        if (!search.start) {
+                                            {
+                                                keyboard?.hide()
+                                                model.back()
+                                                model.launchDepartures()
+                                            }
+                                        } else null,
+                                    tripsCount = library.trips.size,
+                                )
+                            }
+
+                            if (!search.start && library.trips.isNotEmpty()) {
+                                // Leave room for at least one recent search above the keyboard on narrow
+                                // screens.
+                                val collapsedTripLimit = if (recentEmpty.isNotEmpty()) 1 else 3
+                                val shownTrips =
+                                    if (allSavedTrips) library.trips else library.trips.take(collapsedTripLimit)
+                                item(key = "trips-head") {
+                                    SearchSectionHeader(
+                                        title = tr("Saved journeys"),
+                                        palette = palette,
+                                        actionLabel =
+                                            if (library.trips.size > collapsedTripLimit) {
+                                                tr(if (allSavedTrips) "Show fewer" else "Show all")
+                                            } else null,
+                                        onAction = { allSavedTrips = !allSavedTrips },
+                                    )
                                 }
+                                settlingItems(reducedMotion, shownTrips, key = { _, t -> "trip:${t.id}" }) { idx, trip
+                                    ->
+                                    SavedTripRow(
+                                        trip = trip,
+                                        palette = palette,
+                                        reducedMotion = reducedMotion,
+                                        showTopHairline = idx > 0,
+                                        onOpen = {
+                                            keyboard?.hide()
+                                            model.openShared(trip.trip)
+                                        },
+                                        onRemove = { removeTrip = trip },
+                                    )
+                                }
+                            }
 
-                                val nothingShown =
-                                    visibleResults.isEmpty() && preparedNearby.isEmpty() && !hasSuggestions
+                            if (recentEmpty.isNotEmpty()) {
+                                item(key = "recent-head") {
+                                    RecentSectionHeader(
+                                        palette = palette,
+                                        onClearAll = { confirmClearHistory = true },
+                                    )
+                                }
+                                historyRows("rec", recentEmpty)
+                            }
 
-                                if (waiting && nothingShown) {
-                                    item(key = "searching-status") {
-                                        SearchingStatusRow(
+                            if (frequentEmpty.isNotEmpty()) {
+                                item(key = "frequent-head") {
+                                    SearchSectionHeader(title = tr("Frequent"), palette = palette)
+                                }
+                                historyRows("freq", frequentEmpty)
+                            }
+
+                            if (forYou.all.isNotEmpty()) {
+                                if (newcomerItems.isNotEmpty()) {
+                                    item(key = "newcomer-head") {
+                                        SearchSectionHeader(title = tr("New to Switzerland"), palette = palette)
+                                    }
+                                    item(key = "newcomer-chips") {
+                                        CategoryChipGrid(
+                                            items = newcomerItems,
                                             palette = palette,
                                             reducedMotion = reducedMotion,
-                                            room = pane.rest,
-                                        )
-                                    }
-                                } else if (!waiting && results != null && nothingShown && !results.offline) {
-                                    item(key = "no-results") {
-                                        EmptySearchRow(
-                                            palette = palette,
-                                            onChooseOnMap = {
-                                                keyboard?.hide()
-                                                model.chooseOnMap(search)
-                                            },
-                                            onDepartures =
-                                                if (!endpoint) {
-                                                    {
-                                                        keyboard?.hide()
-                                                        model.back()
-                                                        model.launchDepartures()
-                                                    }
-                                                } else null,
+                                            onExplore = ::explore,
                                         )
                                     }
                                 }
 
-                                if (placeDestCount > 0) {
-                                    item(key = "osm-credit") {
-                                        OsmCreditFooter(color = palette.barSecondary)
+                                if (nearbyItems.isNotEmpty()) {
+                                    item(key = "nearby-head") {
+                                        SearchSectionHeader(
+                                            title = tr("Nearby"),
+                                            palette = palette,
+                                            actionLabel =
+                                                if (forYou.rest.isNotEmpty()) {
+                                                    tr(if (allCategories) "Show less" else "Show all")
+                                                } else null,
+                                            onAction = { allCategories = !allCategories },
+                                        )
+                                    }
+                                    item(key = "nearby-chips") {
+                                        CategoryChipGrid(
+                                            items = nearbyItems,
+                                            palette = palette,
+                                            reducedMotion = reducedMotion,
+                                            onExplore = ::explore,
+                                        )
                                     }
                                 }
+                            }
+                        }
+                    } else {
+                        val visibleResults = preparedResults
+                        val hiddenCount = (shownResults.size - visibleResults.size).coerceAtLeast(0)
+                        val showSeeOnMap = choice?.getBoolean("map") == true
+                        val seeOnMapAbove = showSeeOnMap && results?.category != null
+                        val seeOnMapBelow = showSeeOnMap && results?.category == null
+
+                        if (model.searchArea != null || results?.openNow == true) {
+                            item(key = "active-scope") {
+                                ActiveSearchScopeRow(
+                                    areaScoped = model.searchArea != null,
+                                    openNow = results?.openNow == true,
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    onClearArea = {
+                                        model.searchArea = null
+                                        model.searchAttempt++
+                                    },
+                                )
+                            }
+                        }
+
+                        if (results?.offline == true) {
+                            item(key = "outage-banner") {
+                                OutageBanner(
+                                    message =
+                                        tr(
+                                            "Search is unavailable. Showing only stops and map places saved on this device.",
+                                        ),
+                                    palette = palette,
+                                    onRetry = { model.searchAttempt++ },
+                                )
+                            }
+                        }
+
+                        if (addonTyped != null) {
+                            item(key = "addon:${addonTyped.key}") {
+                                SearchActionRow(
+                                    badge = addonBadge(addonTyped.id, addonTyped.addon, palette),
+                                    title = tr(addonTyped.label),
+                                    subtitle = tr(addonTyped.subtitle),
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline = false,
+                                    onClick = { openAddon(addonTyped) },
+                                )
+                            }
+                        }
+
+                        if (suggested.isNotEmpty()) {
+                            settlingItems(
+                                reducedMotion,
+                                suggested,
+                                key = { _, c -> "sug:${c.id}" },
+                                fades = rowsJoin,
+                            ) { idx, c ->
+                                SearchActionRow(
+                                    badge = categoryBadge(c.label, palette),
+                                    title = tr(c.label),
+                                    subtitle = tr("The best ones in this area"),
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline = idx > 0 || addonTyped != null,
+                                    onClick = {
+                                        keyboard?.hide()
+                                        SearchFill.clear()
+                                        model.showCategory(c)
+                                    },
+                                )
+                            }
+                        }
+
+                        if (saved.isNotEmpty()) {
+                            settlingItems(
+                                reducedMotion,
+                                saved,
+                                key = { _, p -> "saved:${p.id}" },
+                                fades = rowsJoin,
+                            ) { idx, p ->
+                                SavedPlaceRow(
+                                    saved = p,
+                                    language = language,
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline = idx > 0 || addonTyped != null || suggested.isNotEmpty(),
+                                    onClick = { pickSaved(p) },
+                                    onDepartures = {
+                                        keyboard?.hide()
+                                        model.show(p.place)
+                                    },
+                                )
+                            }
+                        }
+
+                        if (typedHistory.isNotEmpty()) {
+                            settlingItems(
+                                reducedMotion,
+                                typedHistory,
+                                key = { _, r -> "thist:${r.id}" },
+                                fades = rowsJoin,
+                            ) { idx, rec ->
+                                val to = rec.destination
+                                TypedHistoryRow(
+                                    rec = rec,
+                                    language = language,
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline =
+                                        idx > 0 || addonTyped != null || suggested.isNotEmpty() || saved.isNotEmpty(),
+                                    onOpen = {
+                                        keyboard?.hide()
+                                        model.startFromHistory(rec)
+                                    },
+                                    onRemove = { library.forget(rec.id) },
+                                    onFill =
+                                        if (to != null) ({ fill(to, localizedPlaceTitle(to, language), kept = true) })
+                                        else null,
+                                )
+                            }
+                        }
+
+                        if (!endpoint && model.active == null && saved.isEmpty()) {
+                            item(key = "live-lines") {
+                                VehicleLineResults(
+                                    query = query,
+                                    client = model.client,
+                                    center = model.center,
+                                    bounds = model.bounds,
+                                    onExplore = { line, vehicles, box, time ->
+                                        keyboard?.hide()
+                                        model.back()
+                                        model.gesture()
+                                        model.explorer.explore(line, vehicles, box, time)
+                                    },
+                                    userLocation = model.fix?.takeIf { it.current }?.point,
+                                )
+                            }
+                        }
+
+                        val hasSuggestions =
+                            addonTyped != null ||
+                                suggested.isNotEmpty() ||
+                                saved.isNotEmpty() ||
+                                typedHistory.isNotEmpty()
+                        if (seeOnMapAbove) {
+                            item(key = "see-map-top") {
+                                SeePlacesOnMapRow(
+                                    count = placeDestCount,
+                                    verb = "See",
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline = hasSuggestions,
+                                    onClick = ::openPlacesOnMap,
+                                )
+                            }
+                        }
+
+                        val hasPrecedingRows = hasSuggestions || seeOnMapAbove
+
+                        if (visibleResults.isNotEmpty() && hasSuggestions) {
+                            item(key = "results-head") {
+                                SearchSectionHeader(title = tr("Results"), palette = palette)
+                            }
+                        }
+
+                        placeRows(
+                            visibleResults,
+                            separateFirst = hasPrecedingRows && !hasSuggestions,
+                            onSelect = ::selectResult,
+                        )
+
+                        if (hiddenCount > 0) {
+                            item(key = "show-more") {
+                                ShowMoreRow(
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    hiddenCount = hiddenCount,
+                                    onClick = { resultsExpanded = true },
+                                )
+                            }
+                        }
+
+                        if (seeOnMapBelow) {
+                            item(key = "see-map-bottom") {
+                                SeePlacesOnMapRow(
+                                    count = placeDestCount,
+                                    verb = "Show",
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    showTopHairline = visibleResults.isNotEmpty() || hasPrecedingRows,
+                                    onClick = ::openPlacesOnMap,
+                                )
+                            }
+                        }
+
+                        if (preparedNearby.isNotEmpty()) {
+                            item(key = "community-head") {
+                                SearchSectionHeader(title = tr("On the map"), palette = palette)
+                            }
+                            placeRows(preparedNearby, allowFill = false) { row ->
+                                keyboard?.hide()
+                                if (endpoint) choose(row.place) else model.placeTapped(row.place)
+                            }
+                        }
+
+                        val nothingShown = visibleResults.isEmpty() && preparedNearby.isEmpty() && !hasSuggestions
+
+                        if (waiting && nothingShown) {
+                            item(key = "searching-status") {
+                                SearchingStatusRow(
+                                    palette = palette,
+                                    reducedMotion = reducedMotion,
+                                    room = pane.rest,
+                                )
+                            }
+                        } else if (!waiting && results != null && nothingShown && !results.offline) {
+                            item(key = "no-results") {
+                                EmptySearchRow(
+                                    palette = palette,
+                                    onChooseOnMap = {
+                                        keyboard?.hide()
+                                        model.chooseOnMap(search)
+                                    },
+                                    onDepartures =
+                                        if (!endpoint) {
+                                            {
+                                                keyboard?.hide()
+                                                model.back()
+                                                model.launchDepartures()
+                                            }
+                                        } else null,
+                                )
+                            }
+                        }
+
+                        if (placeDestCount > 0) {
+                            item(key = "osm-credit") {
+                                OsmCreditFooter(color = palette.barSecondary)
                             }
                         }
                     }
@@ -1214,8 +1134,8 @@ internal fun SearchScreen(
                 confirmClearHistory = false
             },
             onDismiss = { confirmClearHistory = false },
-            accentColor = themePalette.accentInk,
-            alertColor = themePalette.alert,
+            accentColor = palette.accentInk,
+            alertColor = palette.alert,
         )
     }
 
@@ -1227,8 +1147,8 @@ internal fun SearchScreen(
                 removeTrip = null
             },
             onDismiss = { removeTrip = null },
-            accentColor = themePalette.accentInk,
-            alertColor = themePalette.alert,
+            accentColor = palette.accentInk,
+            alertColor = palette.alert,
         )
     }
 }
@@ -1293,27 +1213,6 @@ private fun LazyItemScope.settling(reducedMotion: Boolean, fades: Boolean) =
                 spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = IntOffset.VisibilityThreshold),
             fadeOutSpec = null,
         )
-
-/** Rows that take their ink from the Material theme (live lines) stay readable on glass of the other tone. */
-@Composable
-private fun PaneInk(palette: SearchPalette, glass: Boolean, content: @Composable () -> Unit) {
-    if (!glass) {
-        content()
-        return
-    }
-    val scheme = MaterialTheme.colorScheme
-    MaterialTheme(
-        colorScheme =
-            scheme.copy(
-                surface = palette.barBg,
-                onSurface = palette.barText,
-                onSurfaceVariant = palette.barSecondary,
-                primary = palette.accentInk,
-            ),
-    ) {
-        CompositionLocalProvider(LocalContentColor provides palette.barText, content = content)
-    }
-}
 
 /**
  * Synchronous Frame-0 row binding backed by [prewarmPlaceFacts] (which runs off-main-thread on [Dispatchers.Default]

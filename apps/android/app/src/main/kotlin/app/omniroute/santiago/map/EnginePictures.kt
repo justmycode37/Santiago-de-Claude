@@ -57,9 +57,9 @@ internal class PictureTurn {
 
 /**
  * The map's engine in MapLibre's frame: the engine draws its ground and its signs off the screen, and three layers of
- * the style lay them where they belong, so there is one surface on the screen, one order of all that is drawn, and one
- * whole picture for the glass to bend. From the lowest: [GROUND], what MapLibre has on it (relief, a station's floors,
- * blocks, hiking routes), [ROUTE], what stands in 3D, [SIGNS], the glass.
+ * the style lay them where they belong, so there is one surface on the screen and one order of all that is drawn. From
+ * the lowest: [GROUND], what MapLibre has on it (relief, a station's floors, blocks, hiking routes), [ROUTE], what
+ * stands in 3D, [SIGNS].
  *
  * The journey's line lies on the engine's ground. [ROUTE] lays the ground once more along it, so that nothing flat and
  * no block hides it. The buildings in detail are see-through there by themselves ([CityLayer.setRoute]).
@@ -109,9 +109,6 @@ internal class EnginePictures(private val density: Float, private val onFailed: 
     private var hasPicture = false
     private val ids = IntArray(1)
     private val viewport = IntArray(4)
-    /** Counts the pictures laid so far: whoever keeps something of one sees by it that there is another. */
-    var count = 0
-        private set
 
     // ---- Main thread ----
 
@@ -214,7 +211,6 @@ internal class EnginePictures(private val density: Float, private val onFailed: 
                     image.texture.getTransformMatrix(image.matrix)
                 }
                 hasPicture = true
-                count++
             }
         } catch (e: RuntimeException) {
             replace(e)

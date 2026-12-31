@@ -717,4 +717,107 @@ class MapControlsAndAttributionLayoutTest {
         ui.onNodeWithTag(BOTTOM_ATTRIBUTION_TAG, useUnmergedTree = true).assertDoesNotExist()
         ui.runOnIdle { assertEquals(null, model.panel) }
     }
+
+    @Test
+    fun mapAttributionPlacementAvoidsLayerPopoverAndStatusBarWhilePreservingCredit() {
+        assertTrue(
+            mapAttributionHeightDp(hiking = true, fontScale = 1f) >
+                mapAttributionHeightDp(hiking = false, fontScale = 1f),
+        )
+
+        // Open home map: bottom-start when popover closed, top-start while popover visible (never stripped).
+        assertEquals(
+            MapAttributionPlacement.BottomStart,
+            resolveMapAttributionPlacement(
+                opaqueCovered = false,
+                topicsOverlayVisible = false,
+                usableHeight = 742.dp,
+                sheetHeight = 0.dp,
+                topChromeHeight = 64.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+        assertEquals(
+            MapAttributionPlacement.TopStart,
+            resolveMapAttributionPlacement(
+                opaqueCovered = false,
+                topicsOverlayVisible = true,
+                usableHeight = 742.dp,
+                sheetHeight = 0.dp,
+                topChromeHeight = 64.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+
+        // Portrait sheet at mid keeps credit visible; opening layers relocates credit cleanly above sheet/popover.
+        assertEquals(
+            MapAttributionPlacement.BottomStart,
+            resolveMapAttributionPlacement(
+                opaqueCovered = false,
+                topicsOverlayVisible = false,
+                usableHeight = 742.dp,
+                sheetHeight = 371.dp,
+                topChromeHeight = 160.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+        assertEquals(
+            MapAttributionPlacement.TopStart,
+            resolveMapAttributionPlacement(
+                opaqueCovered = false,
+                topicsOverlayVisible = true,
+                usableHeight = 742.dp,
+                sheetHeight = 371.dp,
+                topChromeHeight = 160.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+
+        // Full-height portrait sheet (only 12dp sliver below status bar) hides attribution instead of colliding with
+        // status bar.
+        assertEquals(
+            MapAttributionPlacement.Hidden,
+            resolveMapAttributionPlacement(
+                opaqueCovered = false,
+                topicsOverlayVisible = false,
+                usableHeight = 742.dp,
+                sheetHeight = 730.dp,
+                topChromeHeight = 0.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+
+        // Full-height FollowRide sheet behind JourneyProgressPill leaves no room and avoids pill collision.
+        assertEquals(
+            MapAttributionPlacement.Hidden,
+            resolveMapAttributionPlacement(
+                opaqueCovered = false,
+                topicsOverlayVisible = false,
+                usableHeight = 742.dp,
+                sheetHeight = 668.dp,
+                topChromeHeight = 72.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+
+        // Opaque full-screen page (Settings) hides attribution; transparent Search dropdown keeps BottomStart.
+        assertEquals(
+            MapAttributionPlacement.Hidden,
+            resolveMapAttributionPlacement(
+                opaqueCovered = true,
+                topicsOverlayVisible = false,
+                usableHeight = 742.dp,
+                sheetHeight = 0.dp,
+                topChromeHeight = 0.dp,
+                hiking = false,
+                fontScale = 1f,
+            ),
+        )
+    }
 }

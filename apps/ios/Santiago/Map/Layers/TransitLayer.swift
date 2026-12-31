@@ -219,7 +219,7 @@ final class TransitLayer: MapLayer {
             let isTappable = self.rank(of: m) != nil
             let e = elements[key] ?? SpokenMark(accessibilityContainer: container)
             (e.mark, e.host, e.accessibilityLabel) = (m, surface?.host, m.spoken)
-            e.accessibilityTraits = isTappable ? .button : .staticText
+            e.accessibilityTraits = isTappable ? m.selected ? [.button, .selected] : .button : .staticText
             e.activate = { [weak self] in
                 guard let self, let surface, isTappable else { return false }
                 known[m.key] = m
@@ -277,6 +277,8 @@ nonisolated struct MapMark: Decodable, Equatable, Sendable {
     var edge: Int?
     var platform: String
     var movable: Bool
+    /// Its card is open.
+    var selected: Bool
     /// Left, top, right, bottom, in points of the map's view: the mark, and its name while that is shown.
     var rect: [Double]
     var label: [Double]?

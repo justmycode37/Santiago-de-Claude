@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -31,7 +29,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -40,7 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.Santiago
 import app.omniroute.santiago.community.PrefsValues
@@ -49,17 +45,11 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.search.Category
 import app.omniroute.santiago.search.CategoryPlaceSheet
-import app.omniroute.santiago.search.SearchScreen
 import app.omniroute.santiago.search.msUntilNextMinute
 import app.omniroute.santiago.search.rememberOpeningHoursMinuteTick
 import app.omniroute.santiago.search.searchPalette
-import app.omniroute.santiago.storage.GlassAppearance
 import app.omniroute.santiago.system.Fix
-import app.omniroute.santiago.ui.glass.GlassHost
-import app.omniroute.santiago.ui.glass.GlassRegistry
-import app.omniroute.santiago.ui.glass.LocalGlassRegistry
 import kante.v1.BBox
-import kotlinx.coroutines.CoroutineScope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -74,8 +64,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Counts recompositions (via [Recomposer.runningRecomposers]), root draw passes, and [GlassRegistry] notifications
- * across real frame-driven gestures for Compose performance verification.
+ * Counts recompositions (via [Recomposer.runningRecomposers]), and root draw passes across real frame-driven gestures
+ * for Compose performance verification.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
@@ -87,7 +77,6 @@ class ComposePerformanceTest {
 
     private lateinit var host: ActivityController<ComponentActivity>
     private lateinit var model: Planner
-    private var registry: GlassRegistry? = null
     private var drawCount = 0
     private var drawListener: ViewTreeObserver.OnDrawListener? = null
 
@@ -103,7 +92,6 @@ class ComposePerformanceTest {
         model.ready = true
         model.settings.completeIntro()
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
-        model.settings.setLiquidGlass(true)
         drawCount = 0
         val listener = ViewTreeObserver.OnDrawListener { drawCount++ }
         drawListener = listener
@@ -138,13 +126,10 @@ class ComposePerformanceTest {
     private fun mountSantiago(around: ViewGroup? = null) {
         val view = ComposeView(host.get())
         view.setContent {
-            GlassHost {
-                registry = LocalGlassRegistry.current
-                CompositionLocalProvider(LocalInspectionMode provides true) {
-                    SantiagoTheme("en", dark = false) {
-                        CompositionLocalProvider(LocalReducedMotion provides false) {
-                            Santiago(model, dark = false)
-                        }
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme("en", dark = false) {
+                    CompositionLocalProvider(LocalReducedMotion provides false) {
+                        Santiago(model, dark = false)
                     }
                 }
             }
@@ -162,9 +147,6 @@ class ComposePerformanceTest {
         // Without a map the start counts as over after 1.5 s, once. Rest begins after that.
         ui.mainClock.advanceTimeBy(1600)
         repeat(4) { frame() }
-        var glassCalls = 0
-        registry?.attach { _ -> glassCalls++ }
-        glassCalls = 0
 
         // 1. At rest for 2 seconds (120 frames)
         val restRecompStart = recomposerChanges()
@@ -172,15 +154,12 @@ class ComposePerformanceTest {
         repeat(120) { frame() }
         val restRecomps = recomposerChanges() - restRecompStart
         val restDraws = drawCount - restDrawStart
-        val restGlass = glassCalls
-        println("PERF_METRIC home_rest recomps=$restRecomps draws=$restDraws glass=$restGlass")
+        println("PERF_METRIC home_rest recomps=$restRecomps draws=$restDraws")
         assertEquals("Home map at rest must not recompose", 0L, restRecomps)
-        assertEquals("Home map at rest must not touch GlassRegistry", 0, restGlass)
 
         // 2. Pan + zoom camera updates (30 frames inside z=13..15)
         val panRecompStart = recomposerChanges()
         val panDrawStart = drawCount
-        glassCalls = 0
         for (i in 1..30) {
             val lat = 46.94 + i * 0.001
             val lon = 7.44 + i * 0.001
@@ -196,7 +175,7 @@ class ComposePerformanceTest {
         }
         val panRecomps = recomposerChanges() - panRecompStart
         val panDraws = drawCount - panDrawStart
-        println("PERF_METRIC home_pan_zoom recomps=$panRecomps draws=$panDraws glass=$glassCalls")
+        println("PERF_METRIC home_pan_zoom recomps=$panRecomps draws=$panDraws")
         assertEquals("Pan/zoom inside z=13..15 must not recompose MapWorkspace", 0L, panRecomps)
     }
 
@@ -243,9 +222,6 @@ class ComposePerformanceTest {
     @Test
     fun draggingBottomBarAndSettingsSlideMetrics() {
         mountSantiago()
-        var glassCalls = 0
-        registry?.attach { _ -> glassCalls++ }
-        glassCalls = 0
 
         val satellite = ui.onNodeWithContentDescription("Satellite").fetchSemanticsNode().boundsInRoot.center
         val maps = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
@@ -272,17 +248,13 @@ class ComposePerformanceTest {
 
         val dragRecomps = recomposerChanges() - dragRecompStart
         val dragDraws = drawCount - dragDrawStart
-        println("PERF_METRIC bar_drag_and_settings_peek recomps=$dragRecomps draws=$dragDraws glass=$glassCalls")
-        assertTrue("Drag gesture moved glass", glassCalls > 0)
+        println("PERF_METRIC bar_drag_and_settings_peek recomps=$dragRecomps draws=$dragDraws")
         assertTrue("Expected <= 20 recompositions during bar drag, got $dragRecomps", dragRecomps <= 20L)
     }
 
     @Test
     fun pullingMapLayersUpAndSettlingMetrics() {
         mountSantiago()
-        var glassCalls = 0
-        registry?.attach { _ -> glassCalls++ }
-        glassCalls = 0
 
         val maps = ui.onNodeWithContentDescription("Maps").fetchSemanticsNode().boundsInRoot.center
         val startRecomp = recomposerChanges()
@@ -300,7 +272,7 @@ class ComposePerformanceTest {
 
         val pullRecomps = recomposerChanges() - startRecomp
         val pullDraws = drawCount - startDraw
-        println("PERF_METRIC pull_layers_up recomps=$pullRecomps draws=$pullDraws glass=$glassCalls")
+        println("PERF_METRIC pull_layers_up recomps=$pullRecomps draws=$pullDraws")
     }
 
     @Test
@@ -308,10 +280,6 @@ class ComposePerformanceTest {
         mountSantiago()
         ui.runOnUiThread { model.destination = PhoneExperienceFixtures.zurich }
         repeat(30) { frame() }
-
-        var glassCalls = 0
-        registry?.attach { _ -> glassCalls++ }
-        glassCalls = 0
 
         val startRecomp = recomposerChanges()
         val startDraw = drawCount
@@ -323,7 +291,7 @@ class ComposePerformanceTest {
 
         val searchRecomps = recomposerChanges() - startRecomp
         val searchDraws = drawCount - startDraw
-        println("PERF_METRIC search_open_close recomps=$searchRecomps draws=$searchDraws glass=$glassCalls")
+        println("PERF_METRIC search_open_close recomps=$searchRecomps draws=$searchDraws")
         assertTrue("Expected <= 16 recompositions during search open/close, got $searchRecomps", searchRecomps <= 16L)
     }
 
@@ -352,12 +320,6 @@ class ComposePerformanceTest {
                 SantiagoTheme("en", dark = false) {
                     CompositionLocalProvider(LocalReducedMotion provides false) {
                         Column(Modifier.fillMaxWidth()) {
-                            SettingsAppearanceCard(
-                                liquidGlassEnabled = true,
-                                highContrastActive = false,
-                                appearance = GlassAppearance(),
-                                onClick = {},
-                            )
                             AppThemeControl(selected = selectedTheme, onSelect = { selectedTheme = it })
                             WebSettingsToggle(
                                 title = "Live vehicles",
@@ -386,19 +348,9 @@ class ComposePerformanceTest {
         repeat(25) { frame() }
         val segRecomps = recomposerChanges() - segStart
 
-        // 3. Appearance card press & release (25 frames)
-        val cardCenter = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).fetchSemanticsNode().boundsInRoot.center
-        val cardStart = recomposerChanges()
-        ui.onRoot().performTouchInput { down(cardCenter) }
-        repeat(10) { frame() }
-        ui.onRoot().performTouchInput { up() }
-        repeat(15) { frame() }
-        val cardRecomps = recomposerChanges() - cardStart
-
-        println("PERF_METRIC settings_controls switch=$switchRecomps segment=$segRecomps cardPress=$cardRecomps")
+        println("PERF_METRIC settings_controls switch=$switchRecomps segment=$segRecomps")
         assertTrue("Switch toggle should not recompose per animation frame: $switchRecomps", switchRecomps <= 2L)
         assertTrue("Segment slide should not recompose per animation frame: $segRecomps", segRecomps <= 2L)
-        assertTrue("Appearance card press should not recompose per animation frame: $cardRecomps", cardRecomps <= 3L)
     }
 
     @Test
@@ -484,35 +436,32 @@ class ComposePerformanceTest {
     fun searchBusyProgressAndSkeletonAndSatelliteLoadingMetrics() {
         var satLoading by mutableStateOf(true)
         host.get().setContent {
-            GlassHost {
-                CompositionLocalProvider(LocalInspectionMode provides true) {
-                    SantiagoTheme("en", dark = false) {
-                        CompositionLocalProvider(
-                            LocalLiquidGlassEnabled provides true,
-                            LocalReducedMotion provides false,
-                        ) {
-                            Box(Modifier.fillMaxSize()) {
-                                CategoryPlaceSheet(
-                                    category = Category("Cafes", listOf("amenity=cafe"), emptyList()),
-                                    results = null,
-                                    rows = emptyList(),
-                                    busy = true,
-                                    list = androidx.compose.foundation.lazy.rememberLazyListState(),
-                                    palette = searchPalette(dark = false),
-                                    reducedMotion = false,
-                                    pickingRole = false,
-                                    announcement = "",
-                                    onSearchArea = {},
-                                    onRetry = {},
-                                    onClose = {},
-                                    onSelectPlace = {},
-                                )
-                                MapBottomBar(
-                                    model = model,
-                                    satelliteLoading = satLoading,
-                                    modifier = Modifier.align(Alignment.BottomCenter),
-                                )
-                            }
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme("en", dark = false) {
+                    CompositionLocalProvider(
+                        LocalReducedMotion provides false,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            CategoryPlaceSheet(
+                                category = Category("Cafes", listOf("amenity=cafe"), emptyList()),
+                                results = null,
+                                rows = emptyList(),
+                                busy = true,
+                                list = androidx.compose.foundation.lazy.rememberLazyListState(),
+                                palette = searchPalette(dark = false),
+                                reducedMotion = false,
+                                pickingRole = false,
+                                announcement = "",
+                                onSearchArea = {},
+                                onRetry = {},
+                                onClose = {},
+                                onSelectPlace = {},
+                            )
+                            MapBottomBar(
+                                model = model,
+                                satelliteLoading = satLoading,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
                         }
                     }
                 }

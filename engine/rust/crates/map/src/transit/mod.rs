@@ -159,6 +159,8 @@ struct Hit {
     edge: Option<usize>,
     platform: String,
     movable: bool,
+    /// It is the one whose card is open.
+    selected: bool,
     rect: Rect,
     label: Option<Rect>,
 }

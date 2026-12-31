@@ -1,7 +1,6 @@
 package app.omniroute.santiago.ui
 
 import androidx.compose.ui.geometry.Rect
-import app.omniroute.santiago.ui.glass.sampleAnalyticalSpring
 import kotlin.math.min
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -101,14 +100,14 @@ class SearchShellGeometryTest {
 
     @Test
     fun theSpringIsQuickAndKeepsItsSpeedWhenTurnedRound() {
-        fun at(seconds: Float) = sampleAnalyticalSpring(-1f, 0f, 1f, seconds, SearchShellSpring)
+        fun at(seconds: Float) = sampleSpring(-1f, 0f, 1f, seconds, SEARCH_SHELL_OMEGA)
         assertTrue("90 % within 0.2 s, was ${at(0.2f).value}", at(0.2f).value >= 0.9f)
         assertTrue("At rest within 0.42 s", at(0.42f).settled)
         for (ms in 0..420 step 10) assertTrue("No overshoot from rest", at(ms / 1000f).value <= 1f)
 
         // Back is pressed halfway: the next frame goes on from the same place at the same speed.
         val half = at(0.09f)
-        val turned = sampleAnalyticalSpring(half.value, half.velocity, 0f, 0.001f, SearchShellSpring)
+        val turned = sampleSpring(half.value, half.velocity, 0f, 0.001f, SEARCH_SHELL_OMEGA)
         assertEquals(half.value, turned.value, 0.02f)
         assertTrue("Still under way in the old direction for an instant", turned.velocity > 0f)
     }

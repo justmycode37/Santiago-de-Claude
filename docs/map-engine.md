@@ -116,7 +116,7 @@ With one surface, 1 and 3 follow each other on it. All three apps have two.
 
 ### In MapLibre's frame
 
-Android's glass bends what is in the framebuffer it is drawn into, so the whole map has to be in one. The engine draws both surfaces off the screen (`SurfaceTexture`), and [`EnginePictures.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/EnginePictures.kt) lays them with custom layers of MapLibre's style. From the lowest:
+On Android MapLibre's own pictures lie between the engine's: relief and floors over the ground, the journey's lines over these. So the engine draws both surfaces off the screen (`SurfaceTexture`), and [`EnginePictures.kt`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/map/EnginePictures.kt) lays them with custom layers of MapLibre's style. From the lowest:
 
 | Style layer | |
 | --- | --- |
@@ -126,11 +126,10 @@ Android's glass bends what is in the framebuffer it is drawn into, so the whole 
 | `santiago-city` | the buildings, see-through over these lines; then the signs on a station's floors |
 | `santiago-still-map` | nothing: here the still map is copied ([why](android-performance.md#the-map-at-rest)) |
 | `santiago-engine-signs` | the engine's upper surface |
-| `santiago-liquid-glass` | the glass |
 
 - **One picture at a time.** The engine draws the next one when the last was `taken`, so none is dropped and it never runs ahead of MapLibre.
 - **Ground and camera change together.** A picture with another ground is let in between two frames of MapLibre's, after its camera was set to the engine's. Otherwise buildings would swim over the ground. One with other signs alone goes into any frame.
-- **The order is the style's.** A new layer that lies on the ground goes under `santiago-engine-route`, one that stands on it between that and `santiago-still-map`. Nothing goes over the signs but the glass.
+- **The order is the style's.** A new layer that lies on the ground goes under `santiago-engine-route`, one that stands on it between that and `santiago-still-map`. Nothing goes over the signs, so nothing but the still copy needs them in this frame: a surface of their own over MapLibre's, as on the web and iOS, would do.
 
 ### The traveller's layer
 

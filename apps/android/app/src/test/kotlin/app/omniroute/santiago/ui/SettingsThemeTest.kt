@@ -52,8 +52,6 @@ import app.omniroute.santiago.community.PrefsValues
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import app.omniroute.santiago.storage.GlassAppearance
-import app.omniroute.santiago.storage.GlassTone
 import kante.v1.Mode
 import kante.v1.Place
 import kante.v1.PlaceKind
@@ -75,7 +73,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
-class SettingsAppearanceCardTest {
+class SettingsThemeTest {
     @get:org.junit.Rule val placeRules = SharedRules.use()
 
     @get:Rule val ui = createEmptyComposeRule()
@@ -114,21 +112,11 @@ class SettingsAppearanceCardTest {
     private fun place(index: Int): Place =
         Place.newBuilder()
             .setName("Station $index")
-            .setId("st:appearance:$index")
+            .setId("st:theme:$index")
             .setPos(coord(46.94 + index * 0.001, 7.43 + index * 0.001))
             .setKind(PlaceKind.PLACE_KIND_STATION)
             .addModes(Mode.MODE_RAIL)
             .build()
-
-    /** The card says one title, one label and one action, and leaves the details to the spoken state. */
-    private fun assertCard(look: String, spoken: String? = null) {
-        val config = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertIsDisplayed().fetchSemanticsNode().config
-        assertEquals(
-            listOf("Appearance", "Liquid Glass · $look", "Customize"),
-            config.getOrNull(SemanticsProperties.Text)?.map { it.text },
-        )
-        assertEquals(spoken, config.getOrNull(SemanticsProperties.StateDescription))
-    }
 
     private fun assertWholeText(text: String) {
         val results = mutableListOf<TextLayoutResult>()
@@ -141,55 +129,6 @@ class SettingsAppearanceCardTest {
     }
 
     @Test
-    fun appearanceStateSummaryCoversOffPausedNamedLooksAndCustom() {
-        val defaults = GlassAppearance()
-        val tuned = defaults.copy(depth = 0.85f, tone = GlassTone.Light, calm = true)
-
-        // Tone and calm motion do nothing while no glass shows, so they are not announced then.
-        assertEquals(
-            AppearanceCardState(AppearanceStatus.Off, GlassPreset.Balanced),
-            resolveAppearanceCardState(false, false, defaults),
-        )
-        assertEquals(
-            AppearanceCardState(AppearanceStatus.Off, null),
-            resolveAppearanceCardState(false, true, tuned),
-        )
-        assertEquals(
-            AppearanceCardState(AppearanceStatus.Paused, null, listOf("Paused by high contrast")),
-            resolveAppearanceCardState(true, true, tuned),
-        )
-
-        for (preset in GlassPreset.entries) {
-            assertEquals(
-                AppearanceCardState(AppearanceStatus.On, preset),
-                resolveAppearanceCardState(true, false, preset.applyTo(defaults)),
-            )
-        }
-        // A forced tone or calm motion keeps the look's name.
-        assertEquals(
-            AppearanceCardState(AppearanceStatus.On, GlassPreset.Balanced, listOf("Dark glass", "Calm motion")),
-            resolveAppearanceCardState(true, false, defaults.copy(tone = GlassTone.Dark, calm = true)),
-        )
-        assertEquals(
-            AppearanceCardState(AppearanceStatus.On, null, listOf("Light glass", "Calm motion")),
-            resolveAppearanceCardState(true, false, tuned),
-        )
-        assertEquals(
-            AppearanceCardState(AppearanceStatus.On, GlassPreset.Balanced),
-            resolveAppearanceCardState(true, false, defaults.copy(frost = Float.NaN)),
-        )
-    }
-
-    @Test
-    fun artworkUsesSpareWidthOnWideScreensAndLeavesRoomForTextOnPhones() {
-        assertEquals(132.dp, appearanceArtworkWidth(288.dp))
-        val phone = 352.dp
-        assertTrue("Phone text column", phone - appearanceArtworkWidth(phone) >= 190.dp)
-        assertTrue("Wide artwork", appearanceArtworkWidth(572.dp) >= 230.dp)
-        assertEquals(260.dp, appearanceArtworkWidth(900.dp))
-    }
-
-    @Test
     fun alternativeBarDetailAndResetPlacementAndTonalContrastMatchRedesignContract() {
         assertTrue(SETTINGS_ALTERNATIVE_BAR_DETAIL.contains("slide to Maps"))
         assertTrue(SETTINGS_ALTERNATIVE_BAR_DETAIL.contains("swipe up"))
@@ -198,7 +137,7 @@ class SettingsAppearanceCardTest {
         val keys = settingsListItemKeys()
         assertEquals("top-nav", keys.first())
         assertEquals("reset-group", keys.last())
-        assertTrue(keys.indexOf("reset-group") > keys.indexOf("dev-group"))
+        assertTrue(keys.indexOf("reset-group") > keys.indexOf("about-group"))
         assertFalse(settingsListItemKeys(listOf(SettingsSectionTarget("about-head", "About"))).contains("reset-group"))
 
         for (palette in listOf(LightSantiagoColors, DarkSantiagoColors)) {
@@ -215,59 +154,33 @@ class SettingsAppearanceCardTest {
                 val ratio = contrastRatio(tone.fg, effectiveBg)
                 assertTrue("Expected AA contrast >= 4.5 for $accent (dark=${palette.isDark}), got $ratio", ratio >= 4.5)
             }
-            for (card in listOf(palette.settingsCard, appearancePressedCard(palette))) {
-                for (background in listOf(card, appearanceCardWash(palette).compositeOver(card))) {
-                    for (ink in listOf(palette.barText, palette.barSecondary, palette.accentInk)) {
-                        val ratio = contrastRatio(ink, background)
-                        assertTrue("Card text $ink on $background (dark=${palette.isDark}), got $ratio", ratio >= 4.5)
-                    }
-                }
+            for (ink in listOf(palette.barText, palette.barSecondary, palette.accentInk)) {
+                val ratio = contrastRatio(ink, palette.settingsCard)
+                assertTrue("Card text $ink (dark=${palette.isDark}), got $ratio", ratio >= 4.5)
             }
         }
     }
 
     @Test
-    fun appearanceCardThenThemeThenLanguageLeadSettingsWithOneActionPerControl() {
-        var clicks = 0
+    fun themeThenLanguageLeadSettings() {
         host.get().setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 SantiagoTheme("en", false) {
-                    ProvideLiquidGlassPreference(
-                        settings = model.settings,
-                        policyOverride = LiquidGlassPolicy(highContrastActive = false),
-                    ) {
-                        SettingsScreen(model = model, onAppearance = { clicks++ })
-                    }
+                    SettingsScreen(model = model)
                 }
             }
         }
         ui.waitForIdle()
 
-        val card = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertIsDisplayed()
         val language = ui.onNodeWithText("Language").assertIsDisplayed()
         val addons = ui.onNodeWithText("Add-ons").assertIsDisplayed()
         ui.onNodeWithText("Personal preferences").assertIsDisplayed()
 
-        val cardBounds = card.fetchSemanticsNode().boundsInRoot
         val languageBounds = language.fetchSemanticsNode().boundsInRoot
         val addonsBounds = addons.fetchSemanticsNode().boundsInRoot
         val themeBounds = ui.onNodeWithText("App theme").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected Appearance card above App theme", cardBounds.bottom <= themeBounds.top)
         assertTrue("Expected App theme above Language", themeBounds.bottom <= languageBounds.top)
         assertTrue("Expected Language above Add-ons", languageBounds.bottom <= addonsBounds.top)
-        assertTrue("Expected card height >= 48f, got ${cardBounds.height}", cardBounds.height >= 48f)
-
-        val cardSemantics = card.fetchSemanticsNode()
-        assertEquals(Role.Button, cardSemantics.config.getOrNull(SemanticsProperties.Role))
-        assertTrue(SemanticsActions.OnClick in cardSemantics.config)
-        val unmergedCard = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG, useUnmergedTree = true).fetchSemanticsNode()
-        fun hasNestedClick(node: androidx.compose.ui.semantics.SemanticsNode): Boolean =
-            node.children.any { SemanticsActions.OnClick in it.config || hasNestedClick(it) }
-        assertFalse("Appearance card must not contain nested clickable actions", hasNestedClick(unmergedCard))
-
-        card.performClick()
-        ui.waitForIdle()
-        assertEquals(1, clicks)
 
         for ((label, stored) in listOf("Light" to "light", "Dark" to "dark", "System" to "system")) {
             ui.onAllNodesWithText(label).assertCountEquals(1)
@@ -275,98 +188,18 @@ class SettingsAppearanceCardTest {
             val node = choice.fetchSemanticsNode()
             assertEquals(Role.RadioButton, node.config.getOrNull(SemanticsProperties.Role))
             assertTrue("$label height ${node.boundsInRoot.height}", node.boundsInRoot.height >= 48f)
-            assertTrue("$label must sit between the card and Language", node.boundsInRoot.top >= cardBounds.bottom)
-            assertTrue("$label must sit between the card and Language", node.boundsInRoot.bottom <= languageBounds.top)
+            assertTrue("$label must sit above Language", node.boundsInRoot.bottom <= languageBounds.top)
             choice.performClick()
             ui.waitForIdle()
             assertEquals(stored, model.settings.theme)
             choice.assertIsSelected()
         }
-        assertEquals("Choosing a theme must not open the editor", 1, clicks)
-    }
-
-    @Test
-    fun appearanceCardUpdatesLiveAcrossGlassStatesAndHighContrastAndDefaultCallbackWorks() {
-        var policy by mutableStateOf(LiquidGlassPolicy(highContrastActive = false))
-        host.get().setContent {
-            CompositionLocalProvider(LocalInspectionMode provides true) {
-                SantiagoTheme("en", false) {
-                    ProvideLiquidGlassPreference(
-                        settings = model.settings,
-                        policyOverride = policy,
-                    ) {
-                        SettingsScreen(model = model)
-                    }
-                }
-            }
-        }
-        ui.waitForIdle()
-
-        // Default no-op callback remains safe to invoke.
-        ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).performClick()
-        assertCard("Off")
-
-        ui.runOnIdle { model.settings.setLiquidGlass(true) }
-        ui.waitForIdle()
-        assertCard("Balanced")
-
-        for (preset in listOf(GlassPreset.Clear, GlassPreset.Soft)) {
-            ui.runOnIdle { model.settings.setGlassAppearance(preset.applyTo(GlassAppearance())) }
-            ui.waitForIdle()
-            assertCard(preset.name)
-        }
-
-        ui.runOnIdle {
-            model.settings.setGlassAppearance(
-                GlassAppearance(frost = 0.8f, tint = 0.5f, depth = 0.5f, tone = GlassTone.Light, calm = true),
-            )
-        }
-        ui.waitForIdle()
-        assertCard("Custom", spoken = "Light glass, Calm motion")
-
-        ui.runOnIdle { policy = LiquidGlassPolicy(highContrastActive = true) }
-        ui.waitForIdle()
-        assertCard("Paused", spoken = "Paused by high contrast")
-    }
-
-    @Test
-    fun appearanceCardSupportsHugeTextCompactWidthAndRtlWithoutTruncation() {
-        host.get().setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(1f, fontScale = 1.6f),
-                LocalLayoutDirection provides LayoutDirection.Rtl,
-            ) {
-                SantiagoTheme("en", true) {
-                    Column(Modifier.width(320.dp)) {
-                        SettingsAppearanceCard(
-                            liquidGlassEnabled = true,
-                            highContrastActive = false,
-                            appearance =
-                                GlassAppearance(
-                                    frost = 0.85f,
-                                    tint = 0.65f,
-                                    depth = 0.4f,
-                                    tone = GlassTone.Light,
-                                    calm = true,
-                                ),
-                            onClick = {},
-                        )
-                    }
-                }
-            }
-        }
-        ui.waitForIdle()
-
-        val cardBounds = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected compact RTL card height >= 48f", cardBounds.height >= 48f)
-
-        for (text in listOf("Appearance", "Liquid Glass · Custom", "Customize")) assertWholeText(text)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
-    fun compactCardAndThemeShowWholeTranslations() {
+    fun compactThemeShowsWholeTranslations() {
         var language by mutableStateOf("de")
         var textScale by mutableStateOf(1f)
         host.get().setContent {
@@ -376,34 +209,16 @@ class SettingsAppearanceCardTest {
                     LocalDensity provides Density(1f, fontScale = textScale),
                     LocalConfiguration provides scaled,
                 ) {
-                    Column {
-                        SettingsAppearanceCard(
-                            liquidGlassEnabled = true,
-                            highContrastActive = false,
-                            appearance = GlassAppearance(frost = 0.8f),
-                            onClick = {},
-                        )
-                        Group { AppThemeControl(selected = "system", onSelect = {}) }
-                    }
+                    Group { AppThemeControl(selected = "system", onSelect = {}) }
                 }
             }
         }
         // These words ship in the app and are there as soon as the language is set, before any dictionary file loads.
         val translations =
             mapOf(
-                "de" to listOf("Angepasst", "Darstellung", "Anpassen", "App-Design", "System", "Hell", "Dunkel"),
-                "fr" to
-                    listOf(
-                        "Personnalisé",
-                        "Apparence",
-                        "Personnaliser",
-                        "Thème de l’app",
-                        "Système",
-                        "Clair",
-                        "Sombre",
-                    ),
-                "it" to
-                    listOf("Personalizzato", "Aspetto", "Personalizza", "Tema dell’app", "Sistema", "Chiaro", "Scuro"),
+                "de" to listOf("App-Design", "System", "Hell", "Dunkel"),
+                "fr" to listOf("Thème de l’app", "Système", "Clair", "Sombre"),
+                "it" to listOf("Tema dell’app", "Sistema", "Chiaro", "Scuro"),
             )
         for ((next, words) in translations) {
             ui.runOnIdle { language = next }
@@ -412,8 +227,7 @@ class SettingsAppearanceCardTest {
             for (scale in listOf(1f, 1.2f, 1.6f)) {
                 ui.runOnIdle { textScale = scale }
                 ui.waitForIdle()
-                assertWholeText("Liquid Glass · ${words.first()}")
-                words.drop(1).forEach { assertWholeText(it) }
+                words.forEach { assertWholeText(it) }
             }
         }
     }
@@ -477,7 +291,7 @@ class SettingsAppearanceCardTest {
     }
 
     @Test
-    fun darkModeNormalMotionJumpAndBottomBarClearanceKeepDevAndResetAccessible() {
+    fun darkModeBottomBarClearanceKeepsResetAccessible() {
         repeat(15) { i ->
             model.library.savePlace(place(i), "fav", "Starred $i")
         }
@@ -503,78 +317,12 @@ class SettingsAppearanceCardTest {
         ui.runOnIdle { model.push(Panel.Settings) }
         ui.waitForIdle()
 
-        ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertIsDisplayed()
-
-        ui.onNodeWithContentDescription("Jump to section", useUnmergedTree = true).performClick()
-        ui.onNodeWithTag("settings-nav-dev-head").performClick()
-        ui.waitForIdle()
-
         val barBounds = ui.onNodeWithTag(BAR_SURFACE_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val toggle = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).assertIsDisplayed().assertIsOff()
-        val toggleBounds = toggle.fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Expected Liquid Glass toggle bottom (${toggleBounds.bottom}) to clear bar top (${barBounds.top})",
-            toggleBounds.bottom <= barBounds.top - 24f,
-        )
-
         ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Reset all settings"))
-        val toggleAfterScrollBounds = ui.onNodeWithTag(LIQUID_GLASS_TOGGLE_TAG).fetchSemanticsNode().boundsInRoot
         val resetBounds = ui.onNodeWithText("Reset all settings").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue("Expected Reset all settings below Dev toggle", resetBounds.top > toggleAfterScrollBounds.bottom)
         assertTrue(
             "Expected Reset all settings bottom (${resetBounds.bottom}) to clear bar top (${barBounds.top})",
             resetBounds.bottom <= barBounds.top - 24f,
         )
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Config(sdk = [35], qualifiers = "w840dp-h900dp-mdpi")
-    fun wideStackedAppearanceCardDrawsPreviewSafelyAcrossTones() {
-        var darkTheme by mutableStateOf(true)
-        var tone by mutableStateOf(GlassTone.Light)
-        var glassOn by mutableStateOf(true)
-        host.get().setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1.4f)) {
-                SantiagoTheme("en", darkTheme) {
-                    SettingsAppearanceCard(
-                        liquidGlassEnabled = glassOn,
-                        highContrastActive = false,
-                        appearance = GlassAppearance(frost = 0f, tint = 0f, depth = 1f, tone = tone),
-                        onClick = {},
-                    )
-                }
-            }
-        }
-        val previews = mutableListOf<List<Int>>()
-        for ((dark, glassTone, enabled) in
-            listOf(
-                Triple(true, GlassTone.Light, true),
-                Triple(false, GlassTone.Dark, true),
-                Triple(false, GlassTone.Auto, false),
-            )) {
-            ui.runOnIdle {
-                darkTheme = dark
-                tone = glassTone
-                glassOn = enabled
-            }
-            ui.waitForIdle()
-            val card = ui.onNodeWithTag(SETTINGS_APPEARANCE_CARD_TAG).assertIsDisplayed()
-            val cardBounds = card.fetchSemanticsNode().boundsInRoot
-            assertTrue("Expected wide stacked card width >= 600f, got ${cardBounds.width}", cardBounds.width >= 600f)
-            assertTrue("Expected wide stacked card height >= 48f, got ${cardBounds.height}", cardBounds.height >= 48f)
-            // The stacked preview fills the card's width, 14dp in and 88dp high; sample inside its rounded frame.
-            val bitmap = card.captureToImage().asAndroidBitmap()
-            val preview =
-                (20 until 96 step 4).flatMap { y ->
-                    (30 until bitmap.width - 30 step 4).map { x -> bitmap.getPixel(x, y) }
-                }
-            assertTrue(
-                "Expected map artwork for dark=$dark tone=$glassTone glass=$enabled, got ${preview.toSet().size} colors",
-                preview.toSet().size >= 8,
-            )
-            previews.add(preview)
-        }
-        assertEquals("Each theme, tone and glass state must draw its own preview", 3, previews.toSet().size)
     }
 }

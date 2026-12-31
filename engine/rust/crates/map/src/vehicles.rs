@@ -30,6 +30,8 @@ struct Scene {
     focus: Option<String>,
     open: Option<String>,
     carried: Option<String>,
+    /// Where in it the traveller's dot is: its badge stands over that. Without it, over its middle.
+    seat: Option<Place>,
     aside: bool,
     stale: bool,
     any_zoom: bool,
@@ -429,6 +431,10 @@ impl Vehicles {
             if spots.is_empty() {
                 continue;
             }
+            let carried = d.carried.as_ref() == Some(&row.id);
+            if let Some((at, _)) = d.seat.filter(|_| carried).and_then(|seat| view.project(view.local(seat, z))) {
+                spots = vec![at];
+            }
             let n = self.targets.len();
             if let Some(platform) = &row.platform {
                 platform.draw(&view, row, z, canvas)
@@ -442,17 +448,7 @@ impl Vehicles {
                     } else {
                         1.
                     };
-                signs.push(signs::Sign::new(
-                    canvas,
-                    row,
-                    n,
-                    marked,
-                    spots,
-                    lift,
-                    opacity,
-                    d.carried.as_ref() == Some(&row.id),
-                    h.room.take(),
-                ));
+                signs.push(signs::Sign::new(canvas, row, n, marked, spots, lift, opacity, carried, h.room.take()));
             }
             self.targets.push(target);
             history.insert(row.id.clone(), h);

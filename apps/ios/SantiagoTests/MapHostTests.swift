@@ -1022,11 +1022,6 @@ struct MapHostTests {
         let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
         host.world = World("one")
         host.showsFlat = false
-        // (its names are seen until the world has its own)
-        let names = Set((host.view.map.style?.layers ?? []).filter { $0 is MLNSymbolStyleLayer }.map(\.identifier))
-        #expect(seen()
-            .allSatisfy { $0.key == "one" || ($0.value == MapStyle.never) != names.contains($0.key) })
-        #expect(seen().filter { names.contains($0.key) } == before.filter { names.contains($0.key) })
         host.showsFlatNames = false
         #expect(seen().allSatisfy { $0.key == "one" || $0.value == MapStyle.never })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
@@ -1066,54 +1061,6 @@ struct MapHostTests {
             world.isBare = false
             host.groundCame(whole: false)
             #expect(host.view.curtain == nil, "the ground is there")
-        }
-    }
-
-    /// Zoomed out in 3D the flat map comes back under the world before its names do: the tiles that come in between have the names all the same.
-    /// (With points of our own, which need no network.)
-    @Test func namesAreInTheTilesThatCameWithoutThem() async throws {
-        #expect(await until { !drawn([]).isEmpty })
-        try await inWindow {
-            let style = try #require(host.view.map.style)
-            let source = MLNShapeSource(identifier: "dots", features: (0 ..< 400).map { k in
-                let p = MLNPointFeature()
-                p.coordinate = Self.c(
-                    Self.hb.longitude + Double(k % 20 - 10) * 0.004,
-                    Self.hb.latitude + Double(k / 20 - 10) * 0.004
-                )
-                return p
-            }, options: nil)
-            style.addSource(source)
-            let dots = MLNCircleStyleLayer(identifier: "dots", source: source), names = MLNSymbolStyleLayer(
-                identifier: "dot-names",
-                source: source
-            )
-            names.iconImageName = NSExpression(forConstantValue: "room|12|12")
-            names.iconAllowsOverlap = NSExpression(forConstantValue: true)
-            style.addLayer(dots)
-            style.addLayer(names)
-            func seen(_ l: MLNStyleLayer) -> Int {
-                host.view.map.visibleFeatures(
-                    in: host.view.map.bounds,
-                    styleLayerIdentifiers: [l.identifier]
-                ).count
-            }
-            func aside() -> Double {
-                ((names.iconTranslation?.constantValue as? NSValue)?.cgVectorValue.dx)
-                    .map(Double.init) ?? 0
-            }
-            #expect(await until { seen(dots) > 0 && seen(names) > 0 })
-            let near = seen(dots)
-            host.showsFlatNames = false
-            #expect(aside() > 1e4)
-            model.setCamera(center: Self.hb, zoom: 12, duration: 0)
-            #expect(await until { host.isAtRest && abs(host.frame.zoom - 12) < 0.05 && seen(dots) > near * 4 })
-            host.showsFlatNames = true
-            #expect(aside() == 0)
-            #expect(
-                await until { seen(names) > near * 4 },
-                "\(seen(names)) names of \(seen(dots)), \(near) from nearby"
-            )
         }
     }
 
@@ -1861,8 +1808,10 @@ struct MapHostTests {
                 by: trip,
                 over: Self.hb
             )
-            #expect(await until { abs(host.frame.zoom - 12.6) < 0.01 && !host.debugDrives })
-            #expect(abs(host.frame.pitch - 45) < 0.1)
+            // (the engine lays it down over a few frames more)
+            #expect(await until {
+                abs(host.frame.zoom - 12.6) < 0.01 && abs(host.frame.pitch - 45) < 0.1 && !host.debugDrives
+            })
             for n in 1 ... 5 {
                 let was = layer.settled
                 host.middleMoved()
@@ -1889,9 +1838,11 @@ struct MapHostTests {
                 #expect(model.in3D)
                 host.debugHeld = false
                 #expect(await until { host.leads })
+                // (let go sooner, it would end the way it is on)
                 try? await Task.sleep(for: .seconds(2.5))
+                #expect(await until { abs(host.frame.zoom - 12.6) < 0.05 })
                 #expect(
-                    abs(host.frame.pitch - 45) < 0.5 && abs(host.frame.zoom - 12.6) < 0.05,
+                    abs(host.frame.pitch - 45) < 0.5,
                     "\(when): \(host.frame.pitch)°, zoom \(host.frame.zoom)"
                 )
             }
@@ -2215,10 +2166,8 @@ struct MapHostTests {
         #expect(await until { layer.settled > 0 })
         layer.pin = Self.hb
         #expect(!host.lift(at: CGPoint(x: 40, y: 200)), "nothing there")
-        let moving = (host.view.map.gestureRecognizers ?? []).filter(\.isEnabled), p = head()
-        #expect(!moving.isEmpty)
+        let p = head(), was = host.view.engine.now.view
         #expect(host.lift(at: p))
-        #expect(moving.allSatisfy { !$0.isEnabled }, "the map stays still under it")
         host.drag(to: CGPoint(x: p.x + 60, y: p.y - 40))
         // (its foot is over the finger, or nobody would see where it points)
         let foot = CGPoint(x: p.x + 60, y: p.y - 40 + 18 - 28)
@@ -2229,7 +2178,9 @@ struct MapHostTests {
         #expect(layer.pins.isEmpty, "not before it is let go")
         host.letGo()
         #expect(layer.pins.map(\.id) == ["end"] && isThere(layer.pins.first?.at))
-        #expect(moving.allSatisfy(\.isEnabled) && layer.held == nil)
+        #expect(layer.held == nil)
+        let now = host.view.engine.now.view
+        #expect(!host.isTouched && now.lon == was.lon && now.lat == was.lat, "the map stays still under it")
     }
 
     @Test func aPinThatMayNotStayGoesBack() async {
