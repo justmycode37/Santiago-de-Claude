@@ -524,7 +524,10 @@ struct OwnRideTests {
 }
 
 extension OwnRide {
-    struct Entry { var body: Double?, dot: Double, east: Double, north: Double }
+    struct Entry {
+        var body: Double?
+        var dot: Double, east: Double, north: Double
+    }
     var fixedAt: Double { state.fixedAt }
     var ahead: Double { state.ahead }
     var out: Out? { state.out }
