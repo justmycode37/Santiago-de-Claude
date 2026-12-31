@@ -32,9 +32,7 @@ nonisolated struct StationVehicle: Sendable {
             _ style: StationLabel.Style,
             _ text: String,
             _ p: XY,
-            _ priority: Int,
             up: Float,
-            near: Float? = nil,
             after: String = ""
         ) -> StationLabel {
             StationLabel(
@@ -42,9 +40,8 @@ nonisolated struct StationVehicle: Sendable {
                 text: text,
                 after: after,
                 at: plan.scene(p, z, lift: up),
-                priority: priority,
                 z: z,
-                near: near
+                isYours: !alight
             )
         }
         func middle(_ c: TrainLayout.Car) -> XY {
@@ -58,7 +55,6 @@ nonisolated struct StationVehicle: Sendable {
                 .vehicle,
                 name,
                 middle(half),
-                alight ? 91 : 93,
                 up: 4.6,
                 after: alight ? String(localized: "you arrive · approximate") :
                     String(localized: "get on · approximate")
@@ -77,9 +73,7 @@ nonisolated struct StationVehicle: Sendable {
                 .coach(yours: on, closed: c.closed),
                 name,
                 middle(car),
-                on ? 96 : 34,
                 up: 5.3,
-                near: on ? nil : 190,
                 after: note
             ))
         }
@@ -92,14 +86,13 @@ nonisolated struct StationVehicle: Sendable {
                 String(localized: "sector \(secs[0])")
             let what = alight ? String(localized: "You get off here") : nearest ? String(localized: "Nearest door") :
                 String(localized: "Get on here")
-            out.append(add(.board, what, p, 99, up: 1.4, after: where_))
+            out.append(add(.board, what, p, up: 1.4, after: where_))
         } else if !knowsCoaches, let a = sectors.first, let b = sectors.last {
             out.append(add(
-                .vehicle,
+                .stops,
                 a == b ? String(localized: "Train stops in sector \(a)") :
                     String(localized: "Train stops in sectors \(a)–\(b)"),
                 middle(half),
-                92,
                 up: 5.3
             ))
         }

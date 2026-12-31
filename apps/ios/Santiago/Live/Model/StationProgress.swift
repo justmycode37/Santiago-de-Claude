@@ -505,7 +505,7 @@ nonisolated struct StationProgress: Sendable {
             walk: StationWalks.walk(in: m, route: new),
             past: past.count < 2 ? nil : WalkedPiece(
                 coordinates: past.map { m.toCoordinate($0.xy) },
-                levels: past.map { m.levels.number($0.level) }
+                levels: m.levels.numbers(past.map(\.level))
             ),
             joined: joined
         )

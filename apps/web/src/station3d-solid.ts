@@ -25,7 +25,6 @@ import {
 import type { TrainCoach, TrainCrowd } from './train-formation.ts';
 import { lookIs13 } from './shell/look.ts';
 import { STATION_COLOURS, neutral, type StationColours } from './station3d-colours.ts';
-import { segDist } from './geom2d.ts';
 import { loadRules } from './rules.ts';
 const {
   Box3,
@@ -138,7 +137,6 @@ interface SolidWorld {
     near: number;
     room: number | null;
   }[];
-  walls: [level: number, rows: number[][]][];
   way: { axis: XY | null } | null;
   focus: { levels: number[] } | null;
 }
@@ -201,22 +199,28 @@ interface SolidDrawn extends Obj {
   geometry?: Geo;
   material?: Mat | Mat[];
 }
+/** What Rust needs to know of a name to give it room (viewer/labels.rs). */
+interface LabelRank {
+  kind: string;
+  priority?: number;
+  near?: number;
+  /** The closed room it is in. */
+  room?: number | null;
+  /** The traveller's own. */
+  chosen?: boolean;
+}
 interface SolidLabelOptions {
   up?: number;
-  near?: number;
   step?: number;
   html?: string;
   name?: boolean;
   words?: (string | { name: string })[];
-  /** The closed room it is in. */
-  room?: number;
 }
 interface SolidLabel extends SolidLabelOptions {
   el: HTMLDivElement;
   pos: V3;
-  prio: number;
+  rank: LabelRank;
   z: number;
-  behind?: boolean;
   vis?: boolean;
   tf?: string;
 }
@@ -1166,7 +1170,7 @@ export async function open(opts: SolidOptions) {
     y: number,
     z: number,
     cls: string,
-    prio: number,
+    rank: LabelRank,
     o?: SolidLabelOptions,
   ) => SolidLabel;
   const kindName = (k: StationRouteStep['kind']) => KIND_NAME[k] || k;
@@ -1221,9 +1225,9 @@ export async function open(opts: SolidOptions) {
   function makeLabels() {
     const keyNow = `${buildN}|${routeN}|${trainsN}|${pov}`;
     stepLabels.forEach((L) => L.el.remove());
-    [stepLabels, beacon, occAt] = [[], null, 0];
+    [stepLabels, beacon] = [[], null];
     let into: SolidLabel[] = stepLabels;
-    const add: SolidAdd = (text, x, y, z, cls, prio, o = {}) => {
+    const add: SolidAdd = (text, x, y, z, cls, rank, o = {}) => {
       const el = elDiv('sx-label ' + cls);
       if (o.html) el.innerHTML = o.html;
       else if (o.words) el.replaceChildren(...o.words.map((p) => (typeof p === 'string' ? p : asWritten(p.name))));
@@ -1231,7 +1235,7 @@ export async function open(opts: SolidOptions) {
       if (o.name) el.translate = false;
       el.style.display = 'none';
       labelsEl.appendChild(el);
-      const L: SolidLabel = Object.assign({ el, pos: V(x, y, z, o.up || 2.4), prio, z, vis: false }, o);
+      const L: SolidLabel = Object.assign({ el, pos: V(x, y, z, o.up || 2.4), rank, z, vis: false }, o);
       into.push(L);
       return L;
     };
@@ -1240,26 +1244,22 @@ export async function open(opts: SolidOptions) {
       staticLabels.forEach((L) => L.el.remove());
       into = staticLabels = [];
       for (const l of built?.labels ?? []) {
-        const { kind, text, x, y, z, room } = l,
-          o: SolidLabelOptions = { up: l.up, near: l.near || undefined, room: room ?? undefined };
-        if (kind === 'level') add(`${levelTag(levels, l.level)}  ${text}`, x, y, z, 'sx-level', l.priority, o);
+        const { kind, text, x, y, z, up, priority, near, room } = l,
+          rank: LabelRank = { kind, priority, near, room };
+        if (kind === 'level') add(`${levelTag(levels, l.level)}  ${text}`, x, y, z, 'sx-level', rank, { up });
         else if (kind === 'platform') {
-          const sel = signMatches(text, opts.platformRef);
-          add(text, x, y, z, sel ? 'sx-plat sx-selected' : 'sx-plat', sel ? 95 : l.priority, o);
+          const chosen = signMatches(text, opts.platformRef);
+          add(text, x, y, z, chosen ? 'sx-plat sx-selected' : 'sx-plat', { ...rank, chosen }, { up });
         } else if (kind === 'place' || kind === 'entrance')
-          add(text, x, y, z, kind === 'place' ? 'sx-place' : 'sx-entr', l.priority, { ...o, words: placeWords(text) });
-        else if (kind === 'sector') add(text, x, y, z, 'sx-sector', l.priority, o);
-        else if (kind === 'facility') add(POI_NAME[text] || text, x, y, z, 'sx-poi sx-poi-' + text, l.priority, o);
-        else
-          add(text, x, y, z, kind === 'landmark' ? 'sx-landmark' : 'sx-pin sx-' + kind, l.priority, {
-            ...o,
-            name: true,
-          });
+          add(text, x, y, z, kind === 'place' ? 'sx-place' : 'sx-entr', rank, { up, words: placeWords(text) });
+        else if (kind === 'sector') add(text, x, y, z, 'sx-sector', rank, { up });
+        else if (kind === 'facility') add(POI_NAME[text] || text, x, y, z, 'sx-poi sx-poi-' + text, rank, { up });
+        else add(text, x, y, z, kind === 'landmark' ? 'sx-landmark' : 'sx-pin sx-' + kind, rank, { up, name: true });
       }
       if (route) {
-        const pts = route.points;
-        add('Start', pts[0][0], pts[0][1], zOf(pts[0][2]), 'sx-start', 100, { up: 3.2 });
-        add('', pts.at(-1)![0], pts.at(-1)![1], zOf(pts.at(-1)![2]), 'sx-end', 100, { up: 3.2, words: endWords() });
+        const [from, to] = [route.points[0], route.points.at(-1)!];
+        add('Start', from[0], from[1], zOf(from[2]), 'sx-start', { kind: 'start' }, { up: 3.2 });
+        add('', to[0], to[1], zOf(to[2]), 'sx-end', { kind: 'end' }, { up: 3.2, words: endWords() });
       }
       trains.forEach((tr) => trainLabels(tr, add));
     }
@@ -1277,22 +1277,30 @@ export async function open(opts: SolidOptions) {
           p[1],
           zOf(p[2]),
           'sx-step sx-chip',
-          80,
+          { kind: 'step' },
           { up: 3.0, step: i },
         );
       });
       if (man >= 0) {
         const s = route.steps[man],
           p = pts[s.from];
-        beacon = add(kindName(s.kind), p[0], p[1], zOf(p[2]), 'sx-step sx-on sx-beacon sx-k-' + s.kind, 99, {
-          up: 3.4,
-          step: man,
-          html: beaconHtml(man),
-        });
+        beacon = add(
+          kindName(s.kind),
+          p[0],
+          p[1],
+          zOf(p[2]),
+          'sx-step sx-on sx-beacon sx-k-' + s.kind,
+          { kind: 'next' },
+          {
+            up: 3.4,
+            step: man,
+            html: beaconHtml(man),
+          },
+        );
         beaconRides = man === stepIdx;
       }
     }
-    labels = staticLabels.concat(stepLabels).sort((a, b2) => b2.prio - a.prio);
+    labels = staticLabels.concat(stepLabels);
     labelsDirty = false;
   }
   function trainLabels(t: SolidTrain, add: SolidAdd) {
@@ -1302,7 +1310,8 @@ export async function open(opts: SolidOptions) {
     if (t.layout.kind !== 'train') {
       const title = t.input.title || (t.layout.kind === 'tram' ? 'Tram' : 'Bus'),
         [x, y] = mid(t.layout.cars[Math.floor(t.layout.cars.length / 2)]);
-      return void add(title, x, y, z, 'sx-coach sx-vehicle', t.input.role === 'board' ? 93 : 91, {
+      const rank = { kind: 'vehicle', chosen: t.input.role === 'board' };
+      return void add(title, x, y, z, 'sx-coach sx-vehicle', rank, {
         up: 4.6,
         html: `<b>${escHtml(title)}</b> <em>${t.input.role === 'board' ? 'get on' : 'you arrive'} · approximate</em>`,
       });
@@ -1323,7 +1332,7 @@ export async function open(opts: SolidOptions) {
         off = on && t.input.role === 'alight' ? ' sx-off' : '';
       const cls = `sx-coach${on ? ' sx-on' + off : ''}${c.cls === 1 || c.cls === 12 ? ' sx-c1' : ''}${c.closed ? ' sx-closed' : ''}`;
       const note = c.closed ? ' <em>closed</em>' : c.declassed ? ' <em>open to all</em>' : '';
-      add(name, x, y, z, cls, on ? 96 : 34, { up: 5.3, near: on ? undefined : 190, html: `<b>${name}</b>${note}` });
+      add(name, x, y, z, cls, { kind: 'coach', chosen: on }, { up: 5.3, html: `<b>${name}</b>${note}` });
     }
     const on = t.layout.cars.filter((c) => tg.has(c.idx));
     if (on.length) {
@@ -1338,7 +1347,7 @@ export async function open(opts: SolidOptions) {
         y + t.layout.side[1] * 3,
         z,
         'sx-board' + (t.input.role === 'alight' ? ' sx-off' : ''),
-        99,
+        { kind: 'board' },
         { up: 1.4 },
       );
     } else if (!t.input.coaches && t.input.sectors.length) {
@@ -1350,22 +1359,12 @@ export async function open(opts: SolidOptions) {
         y,
         z,
         'sx-coach sx-on',
-        92,
+        { kind: 'stops' },
         { up: 5.3 },
       );
     }
   }
-  const tmp = v3();
-  let occAt = 0,
-    occTimer = 0;
-  function cutHere(p: THREE.Vector3) {
-    for (let i = 0; i < CUT.uN.value; i++)
-      if (p.y - 2 > CUT.uSegY.value[i]) {
-        const s = CUT.uSeg.value[i];
-        if (segDist(p.x, p.z, s.x, s.y, s.z, s.w) < CUT.uSegR.value[i]) return true;
-      }
-    return false;
-  }
+  const seen = new Matrix4();
   function placeLabels() {
     if (labelsDirty) makeLabels();
     const rider = pov
@@ -1375,64 +1374,27 @@ export async function open(opts: SolidOptions) {
         : user.mode === 'route' && user.step === stepIdx && youAt
           ? youAt
           : null;
-    if (beacon && beaconRides && rider) beacon.pos.copy(rider).setY(rider.y + 3.4);
-    const w = viewW,
-      h = viewH,
-      camDist = camera.position.distanceTo(controls.target),
-      items: number[][] = [],
-      seen: { L: SolidLabel; item: number[] }[] = [],
-      sights: SolidLabel[] = [];
-    const now = performance.now(),
-      check = pov && now - occAt > 250;
-    if (check) occAt = now;
-    else if (pov && !occTimer)
-      occTimer = later(260, () => {
-        occTimer = 0;
-      });
-    const eyeFloor = camera.position.y - EYE,
-      eyeLevel = pov ? levelOfZ(eyeFloor / S) : 0,
-      ex = camera.position.x + cx,
-      ey = -camera.position.z + cy,
-      inCar = !!car?.visible;
-    const focused = playing || pov,
-      stepping = stepIdx >= 0,
-      cap = !route ? 12 : focused ? 4 : stepping ? 6 : 8,
-      least = !route ? 0 : focused ? 80 : stepping ? 56 : 41;
-    for (const [i, L] of labels.entries()) {
-      let ok =
-        !inCar &&
-        L.prio >= least &&
-        !(
-          pov &&
-          L.prio < 99 &&
-          (Math.abs(L.z * S - eyeFloor) > 2.8 || camera.position.distanceTo(L.pos) > (L.near ? 45 : 90))
-        );
-      if (ok) {
-        tmp.copy(L.pos).project(camera);
-        ok =
-          tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05 && !(L.near && camDist > L.near * 2.2 && !pov);
-      }
-      if (ok && check && L.prio < 99) sights.push(L);
-      const x = ((tmp.x + 1) / 2) * w,
-        y = ((1 - tmp.y) / 2) * h;
-      if (
-        ok &&
-        (L.z * S > CUT.uCutY.value || (L.prio < 80 && cutHere(L.pos)) || y > h - inset.bottom + 6 || y < inset.top - 4)
-      )
-        ok = false;
-      if (ok) seen.push({ L, item: [i, L.prio, x, y, 112, 13, 0] });
-    }
-    if (sights.length) {
-      const walls = built?.walls.find(([level]) => level === eyeLevel)?.[1] ?? [],
-        to = sights.map((L) => [L.pos.x + cx, cy - L.pos.z, L.room ?? -1]);
-      stationResult<boolean[]>({ sight: { from: [ex, ey], to, walls } }).forEach((hidden, i) => {
-        sights[i].behind = hidden;
-      });
-    }
-    for (const { L, item } of seen) if (!pov || !L.behind) items.push(item);
-    const placed = new Map(
-      stationResult<number[][]>({ labels: { most: cap, least, items } }).map(([i, x, y]) => [i, [x, y]]),
-    );
+    const cut = CUT.uSeg.value.slice(0, CUT.uN.value),
+      view = {
+        matrix: seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements,
+        size: [viewW, viewH],
+        inset: [inset.top - 4, inset.bottom],
+        distance: camera.position.distanceTo(controls.target),
+        eye: pov
+          ? { at: camera.position.toArray(), floor: camera.position.y - EYE, station, route: way(), centre: [cx, cy] }
+          : undefined,
+        top: CUT.uCutY.value < 1e6 ? CUT.uCutY.value : undefined,
+        cut: cut.map((s, i) => [...s.toArray(), CUT.uSegR.value[i], CUT.uSegY.value[i]]),
+        rider: beaconRides && rider ? rider.toArray() : undefined,
+        ...{ route: !!route, step: stepIdx >= 0, playing },
+      },
+      // (the usual size of a name; they are not measured)
+      items = labels.map((L) => ({ ...L.rank, at: L.pos.toArray(), floor: L.z * S, size: [112, 13] })),
+      placed = new Map(
+        car?.visible
+          ? []
+          : stationResult<{ placed: number[][] }>({ labels: { view, items } }).placed.map(([i, x, y]) => [i, [x, y]]),
+      );
     for (const [i, L] of labels.entries()) {
       const ok = placed.has(i),
         [x, y] = placed.get(i) ?? [0, 0];
@@ -2331,7 +2293,7 @@ export async function open(opts: SolidOptions) {
       cancelWarm();
       dropLast();
       warmMats.forEach((m) => closing!.add(m));
-      [occTimer, glowTimer].forEach(clearTimeout);
+      clearTimeout(glowTimer);
       clearStepper();
       cancelAnimationFrame(raf);
       [activeGroup, you, walker, world, routeGroup, car].forEach((g) => g && freeGroup(g));

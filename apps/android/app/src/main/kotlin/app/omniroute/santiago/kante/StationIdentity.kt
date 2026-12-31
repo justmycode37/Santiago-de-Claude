@@ -38,6 +38,12 @@ internal object StationIdentity {
 
     fun changed(was: String?, now: String?) = IdentityWire.changed(was.orEmpty() to now.orEmpty()) == true
 
+    /**
+     * What the signs call these levels of a station ([floors]: its levels with their numbers) or places between two.
+     */
+    fun floorNumbers(floors: List<IdentityWire.Floor>, at: List<Double>) =
+        IdentityWire.floorNumbers(IdentityWire.FloorNumbers(floors = floors, at = at)) ?: at
+
     fun uic(vararg ids: String?) = IdentityWire.uic(ids.filterNotNull())
 
     fun stationId(uic: String) = IdentityWire.stationIds(uic)?.firstOrNull()

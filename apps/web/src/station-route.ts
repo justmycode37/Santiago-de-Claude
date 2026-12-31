@@ -1,5 +1,5 @@
 // Indoor router, rail layout loader, journey walk clipper, and place-word splitter for 3D stations (DOM-free at load).
-import { platformKey } from './station-identity.ts';
+import { floorNumber, platformKey } from './station-identity.ts';
 import { loadRules, rulesNow } from './rules.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
@@ -492,11 +492,7 @@ function markers(model: StationModel, r: StationRouteResult) {
 export const numberTag = (n: number) =>
   ((r) => (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r))(Math.round(n * 10) / 10);
 /** What the signs in the station call a floor. The survey has ids of its own. */
-export function levelTag(levels: { id: number; number?: number }[], id: number) {
-  const off = (l: { id: number }) => Math.abs(l.id - id),
-    [near] = levels.slice().sort((a, b) => off(a) - off(b));
-  return numberTag(near ? (near.number ?? near.id) + id - near.id : id);
-}
+export const levelTag = (levels: { id: number; number?: number }[], id: number) => numberTag(floorNumber(levels, id));
 const beacon = (ahead: number) => rulesNow()!<number | null>('station-steps', { beacon: ahead });
 function pointAt(r: StationRoutePath, m: number): XYL | null {
   const pts = r.points,
