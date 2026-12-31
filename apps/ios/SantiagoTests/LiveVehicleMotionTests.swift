@@ -24,24 +24,6 @@ final class LiveVehicleMotionTests: XCTestCase {
                    way: HopWayData(path: path([a, b, c]), motion: motion))
     }
 
-    func testTheWayShareEvenWithoutMotionAndWithIt() {
-        XCTAssertEqual(VehicleMotion.wayShare(nil, 100, 0.3), 0.3)
-        // (cruise as the engine works it out: accel · brake · cruise cover the 2 km in just the 100 s of the hop)
-        let m = HopMotion(accel: 1, brake: 1, cruise: 27.64, lenM: 2000)
-        var last = -1.0
-        for i in 0 ... 20 {
-            let s = VehicleMotion.wayShare(m, 100, Double(i) / 20)
-            XCTAssertGreaterThanOrEqual(s, last, "never back")
-            last = s
-        }
-        XCTAssertEqual(VehicleMotion.wayShare(m, 100, 0), 0, accuracy: 1e-9)
-        XCTAssertEqual(VehicleMotion.wayShare(m, 100, 1), 1, accuracy: 1e-9)
-        // it speeds up from the stop: less than an even pace in the first tenth, and has gone most of the way by the
-        // last tenth
-        XCTAssertLessThan(VehicleMotion.wayShare(m, 100, 0.1), 0.1)
-        XCTAssertGreaterThan(VehicleMotion.wayShare(m, 100, 0.9), 0.9)
-    }
-
     func testAVehicleGoesOnFromItsAnswerAtThePaceOfItsHop() {
         let v = bentHop(frac: 0.25, t: 1000)
         XCTAssertEqual((bodies.mark(v, at: 1000)?.f ?? -1), 0.25, accuracy: 1e-9)

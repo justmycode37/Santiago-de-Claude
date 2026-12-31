@@ -166,15 +166,8 @@ nonisolated struct VehicleHop: Sendable {
     /// Where the cab of a tram of its line halts, for the vehicle the phone is in: where it leaves, where it goes to and at the stop after that (`VehicleBodies.marks`).
     var marks: [CLLocationCoordinate2D?] = []
 
-    /// The same hop with the same times and the same part of its way, wherever on it the vehicle is by now.
-    func tellsTheSame(_ b: VehicleHop) -> Bool {
-        nextSeq == b.nextSeq && dep == b.dep && arr == b.arr && way == b.way && behind == b.behind && onward == b.onward
-            && standing == b.standing && onRequest == b.onRequest
-    }
-
     /// It stands at a stop (the hop goes nowhere).
     var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }
-    var onRoad: Bool { mode == .bus || mode == .onDemand }
 
     init(
         from: CLLocationCoordinate2D,
@@ -306,23 +299,6 @@ nonisolated final class HopPaths {
 }
 
 nonisolated enum VehicleMotion {
-    static func clamp01(_ x: Double?) -> Double {
-        guard let x, x > 0 else { return 0 }
-        return x < 1 ? x : 1
-    }
-
-    private struct Sample: Encodable {
-        var now = 0.0, dep = 0.0, arr: Double, anchor: [Double], motion: HopMotion?
-    }
-    /// The share of a hop's way it has gone after a share of its time.
-    static func wayShare(_ m: HopMotion?, _ t: Double, _ f: Double) -> Double {
-        let f = clamp01(f)
-        let sample: [Double]? = Rules.ask(.vehicleMap, ["sample": Sample(
-            arr: t, anchor: [0, f], motion: m
-        )])
-        return sample?[1] ?? f
-    }
-
     /// Where a way's part sent starts and ends in the whole way (shares of its length).
     static func span(_ w: HopWayData?) -> (Double, Double) {
         w.map { ($0.start, $0.end) } ?? (0, 1)

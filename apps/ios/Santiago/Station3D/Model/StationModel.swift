@@ -219,8 +219,6 @@ nonisolated enum Station3D {
         var wheelchair: Bool?
         var incline: Double?
         var closed: Closure?
-        /// Joined by the model builder where no way is mapped.
-        var inferred = false
         init(
             a: Int,
             b: Int,
@@ -347,13 +345,6 @@ nonisolated enum Station3D {
             let n = max(1, heights.dropFirst().firstIndex { $0[0] >= level } ?? heights.count - 1)
             let a = heights[n - 1], b = heights[n]
             return a[1] + (level - a[0]) * (b[1] - a[1]) / (b[0] - a[0])
-        }
-
-        /// The nearest whole level's entry.
-        func levelInfo(_ level: Double) -> Level? {
-            guard let best = levels.min(by: { abs($0.id - level) < abs($1.id - level) }),
-                  abs(best.id - level) < 0.5 else { return nil }
-            return best
         }
 
         /// Platform refs ("7", "12") of the train platforms, sorted.

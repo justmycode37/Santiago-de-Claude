@@ -4,15 +4,6 @@ import SwiftUI
 // Where the 3D stations are entered from: a step of a journey, a platform or a stop, and what is read ahead for them
 // (apps/web/src/extensions/station-3d/index.ts).
 
-extension Addons {
-    /// Whether to offer the 3D view of a station (a UIC number, an engine station id or a name): the 3D stations add-on is
-    /// on, and the station has a model or a layout.
-    func offersStation3D(_ stationID: String) -> Bool {
-        isEnabled(.station3D) && Station3DCatalog
-            .viewKey(for: stationID) != nil
-    }
-}
-
 extension AppModel {
     /// The station views of the journey that is chosen, from where you are now: for what opens one, not for a view's `body`,
     /// which would be worked out again with every fix.

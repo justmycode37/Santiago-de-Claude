@@ -514,10 +514,6 @@ final class MapHost: NSObject {
             change(&c)
             send(c, covered: view.engine.now.covered)
         }
-        /// …as it lies at its zoom.
-        func debugLean() {
-            debugLay { $0.pitch = lie(at: $0.zoom) }
-        }
     #endif
 
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve) {
@@ -1372,8 +1368,6 @@ final class MapHost: NSObject {
     }
     private var glides: [ObjectIdentifier: Glide] = [:]
     private var glideLink: CADisplayLink?
-    /// (for the tests)
-    var isGliding: Bool { glideLink != nil }
 
     private func glide(_ a: PlacedMarker, to c: CLLocationCoordinate2D, _ duration: TimeInterval) {
         a.coordinate = c
@@ -1931,8 +1925,6 @@ final class MapHost: NSObject {
         if let hit = hit(at: p) {
             hit.target.surface.layer?.tapped(hit.target.id, at: c)
             Haptics.answer(.select) // (what opens says more)
-        } else {
-            model.tapListeners.send(c)
         }
     }
 

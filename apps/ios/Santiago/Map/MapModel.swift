@@ -474,14 +474,6 @@ final class MapModel {
         )
     }
 
-    /// A tap where nothing is.
-    func onEmptyTap(_ owner: AnyObject, _ then: @escaping (CLLocationCoordinate2D) -> Void) {
-        tapListeners.add(
-            owner,
-            then
-        )
-    }
-
     /// While set, a tap picks a point of the map and nothing else ("Pick a spot on the map").
     @ObservationIgnored var pickPoint: ((CLLocationCoordinate2D) -> Void)?
 
@@ -576,7 +568,6 @@ final class MapModel {
     @ObservationIgnored let gestureListeners = Listeners<MapGesture>()
     @ObservationIgnored let moveListeners = Listeners<MapCameraFrame>()
     @ObservationIgnored let pressListeners = Listeners<CLLocationCoordinate2D>()
-    @ObservationIgnored let tapListeners = Listeners<CLLocationCoordinate2D>()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
