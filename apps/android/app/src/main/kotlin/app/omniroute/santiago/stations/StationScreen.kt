@@ -273,7 +273,8 @@ fun StationScreen(
                     ),
                 ) + rides
             else rides
-        state.selectedCoach = null
+        // (the coaches of the other train may come later, and leave the choice in this one)
+        if (trainChanged) state.selectedCoach = null
         var routed = false
         if (b != null && ref != null && !boardingRouted) {
             boardingRouted = true
