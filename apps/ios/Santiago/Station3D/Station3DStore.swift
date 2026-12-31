@@ -20,7 +20,8 @@ final class Station3DStore {
     private(set) var route: Route?
     /// The step or floor shown, and what moves.
     private(set) var state = StationSceneController.State()
-    private(set) var showsAll = false, showsBuildings = false
+    private(set) var showsAll = false
+    private(set) var showsBuildings = false
     private(set) var sources = ""
     /// What the station announces for the day of the way (works, closed tracks).
     private(set) var announcements: [String] = []
