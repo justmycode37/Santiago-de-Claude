@@ -26,6 +26,7 @@ const ZERO: LngLat = [7.44, 46.95],
 const own: { status: object | null; times: object | null; plans: unknown[] } = { status: null, times: null, plans: [] };
 let news = 0,
   now = T0;
+const lengthAsked: unknown[][] = [];
 const track = (kmIn: number, more = {}) => ({ i: 0, kmIn, km: kmIn, d: 2, cost: 0, off: false, ...more });
 const OWN = {
   get status() {
@@ -38,6 +39,7 @@ const OWN = {
 fakeModule('own-vehicle.ts', {
   OWN,
   ownOn: true,
+  ownMap: { lengthOf: (v: object, at: LngLat) => (lengthAsked.push([v, at]), 33) },
   ownKey: () => (own.status as { id?: string } | null)?.id ?? null,
 });
 /** The position counts no more: what the page's own listeners make of it (test_own_forgotten.mts has the real permission). */
@@ -228,6 +230,14 @@ test('after a sleep only what still holds is said', () => {
   for (let t = 0; t < 125 && !tracking.getOff; t++) second();
   eq(!!tracking.getOff, true);
   Object.assign(journey, { steps: [step, { type: 'walk' }] });
+});
+test('it is as long as it is drawn: the operator’s own vehicle, by its trip and where it is boarded', () => {
+  Object.assign(journey, { steps: [step, { type: 'walk' }] });
+  own.status = { id: null, stands: null, gotOff: null };
+  [tracking.track, tracking.gotOff] = [null, null];
+  second();
+  eq((own.plans.at(-1) as { id: string; length: number }).length, 33);
+  eq(lengthAsked.at(-1), [{ tripId: 'a', serviceDate: DAY, line: {} }, ZERO]);
 });
 /** Until `seconds` have gone by, or it is said. */
 const until = (seconds: number) => {
