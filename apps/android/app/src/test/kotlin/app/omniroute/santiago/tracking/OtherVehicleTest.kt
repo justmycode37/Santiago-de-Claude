@@ -173,7 +173,7 @@ class OtherVehicleDetectorTest {
     fun aVehicleYouSaidNoToIsLeftAlone() {
         val det = OtherVehicleDetector()
         det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
-        det.dismiss(cand.key)
+        det.dismiss(cand.getString("key"))
         val c = det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81))
         assertNull(c.proposal)
         assertFalse("not worth looking around for more often", c.hit)
@@ -220,7 +220,7 @@ class OtherVehicleDetectorTest {
     @Test
     fun anotherVehicleOfThePlannedLineTakesTheRidesPlace() {
         val same = FastBus.candidate(FastBus.ride("trip-10b", dep))
-        fun second(rides: List<JSONObject>): OtherVehicleDetector.Check {
+        fun second(rides: List<RideDetect.Candidate>): OtherVehicleDetector.Check {
             val det = OtherVehicleDetector()
             val first = det.check(FastBus.fixes(dep, 10, 60), rides, listOf(same), true, false, now(dep + 61))
             assertNull(first.replace)
@@ -243,7 +243,7 @@ class OtherVehicleDetectorTest {
     fun anotherJourneyOfTheTripKeepsWhatWasDeclinedAndNoPlanOutlivesOne() {
         val det = OtherVehicleDetector()
         assertTrue(offered(det))
-        det.dismiss(cand.key)
+        det.dismiss(cand.getString("key"))
         det.replanned()
         det.check(FastBus.fixes(dep, 10, 90), planned, listOf(cand), true, false, now(dep + 91))
         assertNull(
@@ -263,7 +263,7 @@ class OtherVehicleDetectorTest {
             det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
             return det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81)).proposal
         }
-        det.dismiss(cand.key)
+        det.dismiss(cand.getString("key"))
         assertNull(proposal())
         det.clockChanged()
         assertNull(proposal())

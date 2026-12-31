@@ -263,12 +263,17 @@ mod tests {
             hop["onward"] = json!(null);
             let near = json!({"near": [{"id": "b|2026-12-29", "hop": hop, "length": 40, "isLive": true}]});
             let mut ids = std::collections::BTreeSet::new();
-            for t in 960..=1060 {
+            // (they walk to the stop and wait: whoever only stands in the street and goes off may sit in a car at a light)
+            for t in 930..=1060 {
                 if t % 15 == 0 {
                     ask(id, "know", at(f64::from(t), near.clone())).unwrap();
                 }
-                let metres: f64 = (1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum();
-                let status = ask(id, "fix", fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0))).unwrap();
+                let (metres, speed) = if t < 970 {
+                    (1.3 * f64::from(t - 970), 1.3)
+                } else {
+                    ((1000..=t).map(|t| f64::from(t - 1000).min(10.0)).sum(), f64::from(t - 1000).clamp(0.0, 10.0))
+                };
+                let status = ask(id, "fix", fix(f64::from(t), metres, speed)).unwrap();
                 ids.extend(status["id"].as_str().map(String::from));
             }
             ask(id, "forget", json!({})).unwrap();
