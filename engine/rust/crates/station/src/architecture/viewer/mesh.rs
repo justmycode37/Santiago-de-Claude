@@ -1,6 +1,6 @@
 //! Geometry is built in metres (east, north, height). Convert once at the GPU
-//! boundary to (east, height, south). RGB bytes are sRGB. A compact vertex is
-//! the 14-float GLES layout, the other adds UV, cut height and solid flag.
+//! boundary to (east, height, south). RGB bytes are sRGB. Every vertex has
+//! 18 floats: place, normal, colour, levels, material, height on the wall, UV, cut height and solid flag.
 use super::*;
 use std::collections::BTreeMap;
 
@@ -31,8 +31,6 @@ pub(super) fn tint(a: u32, b: u32, k: f64) -> u32 {
 }
 #[derive(Default)]
 pub struct Mesh {
-    pub compact: bool,
-    pub pass: &'static str,
     pub centre: Point,
     pub group: String,
     pub levels: Point,
@@ -45,15 +43,10 @@ pub struct Mesh {
     groups: BTreeMap<String, Vec<u8>>,
 }
 impl Mesh {
-    pub fn new(compact: bool, centre: Point) -> Self {
-        Self { compact, centre, ..Default::default() }
+    pub fn new(centre: Point) -> Self {
+        Self { centre, ..Default::default() }
     }
     pub fn use_group(&mut self, name: &str) {
-        let name = if self.compact && !self.pass.is_empty() && !matches!(name, "lines" | "shell" | "fill" | "main") {
-            self.pass
-        } else {
-            name
-        };
         self.group.clear();
         self.group.push_str(name);
         self.mat = 0.;
@@ -94,14 +87,23 @@ impl Mesh {
             self.groups.insert(self.group.clone(), vec![]);
         }
         let data = self.groups.get_mut(&self.group).unwrap();
-        for &v in &values[..if self.compact { 14 } else { 18 }] {
+        for &v in &values {
             data.extend_from_slice(&(v as f32).to_le_bytes())
         }
     }
     pub fn line(&mut self, a: V, b: V, c: u32) {
-        for v in [a, b] {
-            self.vertex(v, [0., 0., 1.], c, [0.; 2])
-        }
+        self.wide_line(a, b, c, 0.)
+    }
+    /// - `wide`: metres
+    pub fn wide_line(&mut self, a: V, b: V, c: u32, wide: f64) {
+        self.vertex(a, [0., 0., 1.], c, [wide, 0.]);
+        self.vertex(b, [0., 0., 1.], c, [0.; 2])
+    }
+    /// The upper edge of an upright face. Where that gets thinner than a line, this stands for both.
+    /// - `high`: of the face, metres; below 0: it is seen from the right of the line only
+    pub fn rim(&mut self, a: V, b: V, c: u32, high: f64, face: u32) {
+        self.vertex(a, [0., 0., 1.], c, [0.; 2]);
+        self.vertex(b, [0., 0., 1.], face, [high, 0.])
     }
     fn face(&mut self, [a, b, c]: [V; 3], col: u32, uv: [Point; 3]) {
         let n = normal(diff(b, a), diff(c, a));
@@ -156,15 +158,14 @@ impl Mesh {
             self.tri(up(at, h), q(i, h), q(i + 1, h), col)
         }
     }
-    /// A face with a normal at each corner. `round` is the height in the scene of one metre that looks round.
-    fn smooth(&mut self, q: [(V, V); 4], round: f64, col: u32) {
+    /// A face with a normal at each corner.
+    fn smooth(&mut self, q: [(V, V); 4], col: u32) {
         for i in [0, 1, 2, 0, 2, 3] {
             let ([x, y, z], n) = q[i];
-            self.vertex([x, y, z * round], n, col, [0.; 2])
+            self.vertex([x, y, z], n, col, [0.; 2])
         }
     }
-    pub fn ball(&mut self, at: V, r: f64, round: f64, col: u32) {
-        let at = [at[0], at[1], at[2] / round];
+    pub fn ball(&mut self, at: V, r: f64, col: u32) {
         let q = |i: usize, j: usize| {
             let ((sa, ca), (sb, cb)) = ((i as f64 * TAU / 12.).sin_cos(), (j as f64 * PI / 8.).sin_cos());
             let n = [ca * sb, sa * sb, cb];
@@ -172,15 +173,15 @@ impl Mesh {
         };
         for i in 0..12 {
             for j in 0..8 {
-                self.smooth([q(i, j), q(i, j + 1), q(i + 1, j + 1), q(i + 1, j)], round, col)
+                self.smooth([q(i, j), q(i, j + 1), q(i + 1, j + 1), q(i + 1, j)], col)
             }
         }
     }
     /// A round tube along a line. Two pieces share the ring at their joint, which lies in the plane between them.
-    pub fn tube(&mut self, line: &[V], r: f64, round: f64, col: u32) {
+    pub fn tube(&mut self, line: &[V], r: f64, col: u32) {
         // Points closer together than the tube is thick would fold it.
         let far = |a: V, b: V| norm(diff(a, b)) > r * 1.5;
-        let mut all = line.iter().map(|&[x, y, z]| [x, y, z / round]);
+        let mut all = line.iter().copied();
         let Some(mut line) = all.next().map(|a| vec![a]) else { return };
         let last = all.clone().next_back().unwrap_or(line[0]);
         for q in all {
@@ -226,7 +227,7 @@ impl Mesh {
             });
             for a in 0..8 {
                 let b = (a + 1) % 8;
-                self.smooth([ring[a], ring[b], (end[b], spokes[b]), (end[a], spokes[a])], round, col)
+                self.smooth([ring[a], ring[b], (end[b], spokes[b]), (end[a], spokes[a])], col)
             }
             spokes = turned;
             ring = std::array::from_fn(|a| (end[a], spokes[a]))
@@ -252,9 +253,6 @@ impl Mesh {
             self.quad(a, c, d, b, col)
         }
     }
-    pub fn count(&self, name: &str) -> usize {
-        self.groups.get(name).map_or(0, |b| b.len() / if self.compact { 56 } else { 72 })
-    }
     pub(super) fn surface(&mut self, face: &Face, h: f64, down: bool, col: u32) {
         for t in face.triangles.as_chunks::<6>().0 {
             let pt = |i| [t[i], t[i + 1], h];
@@ -265,19 +263,5 @@ impl Mesh {
     /// What there is by its names: whole corners of 18 numbers (`vertex`).
     pub fn parts(self) -> impl Iterator<Item = (String, Vec<u8>)> {
         self.groups.into_iter()
-    }
-    pub fn finish(self, mut info: Value) -> Vec<u8> {
-        let stride = if self.compact { 56 } else { 72 };
-        info["groups"] = json!(self
-            .groups
-            .iter()
-            .map(|(name, bytes)| json!({"name":name,"count":bytes.len()/stride}))
-            .collect::<Vec<_>>());
-        let mut out = packet(info, &[]);
-        out.reserve(self.groups.values().map(Vec::len).sum());
-        for data in self.groups.into_values() {
-            out.extend(data)
-        }
-        out
     }
 }

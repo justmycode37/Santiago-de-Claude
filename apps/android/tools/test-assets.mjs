@@ -44,7 +44,7 @@ for (const pattern of [
   'stations3d/bern.js',
   'stations3d/bern.solid.js',
   'stations3d/layouts/*.json',
-  'stations3d/layouts-*/*.json',
+  'stations3d/layouts/index.js',
   'landmarks/landmarks.json',
   'landmarks/*.slm',
 ])

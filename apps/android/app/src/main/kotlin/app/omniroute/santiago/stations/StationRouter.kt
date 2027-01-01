@@ -182,9 +182,6 @@ object StationRouter {
             val q = points[hi]
             return XYL(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.level + t * (q.level - p.level))
         }
-
-        /** Metres along the route where a step starts. */
-        fun distanceOfStep(i: Int): Double = if (i in steps.indices) dists[steps[i].from] else 0.0
     }
 
     data class SectorTime(

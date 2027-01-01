@@ -20,8 +20,6 @@ pub struct Line {
     pub centre: Point,
     pub pov: bool,
     pub stretch: Option<f64>,
-    #[serde(default)]
-    pub compact: bool,
     pub colors: Colors,
 }
 #[derive(Deserialize)]
@@ -50,27 +48,24 @@ const LIFT: f64 = 0.55;
 
 struct Pen {
     m: Mesh,
-    /// Heights in the scene for one metre, and the metres of a thing that must look round in it.
+    /// Heights in the scene for one metre.
     stretch: f64,
-    round: f64,
 }
 impl Pen {
     fn kind(&mut self, name: &str, mat: f64) {
-        if !self.m.compact {
-            self.m.use_group(name)
-        }
+        self.m.use_group(name);
         self.m.mat = mat
     }
     fn at(&self, r: &Row, up: f64) -> V {
-        [r[0], r[1], r[3] * self.stretch + up * self.round]
+        [r[0], r[1], r[3] * self.stretch + up]
     }
     fn case(&mut self, line: &[V], r: f64, c: u32) {
         self.kind("case", 8.);
-        self.m.tube(line, r, self.round, c)
+        self.m.tube(line, r, c)
     }
     fn core(&mut self, name: &str, line: &[V], r: f64, c: u32) {
         self.kind(name, 9.);
-        self.m.tube(line, r, self.round, c)
+        self.m.tube(line, r, c)
     }
     fn arrow(&mut self, at: V, u: Point, grade: f64, [tip, back, notch, half]: [f64; 4], c: u32) {
         self.kind("marks", 7.);
@@ -84,18 +79,11 @@ impl Pen {
 }
 
 impl Line {
-    pub fn build(self) -> Option<Vec<u8>> {
-        Some(self.mesh()?.finish(json!({})))
-    }
     pub fn mesh(self) -> Option<Mesh> {
-        let mut m = Mesh::new(self.compact, self.centre);
+        let mut m = Mesh::new(self.centre);
         m.levels = [-10000., 10000.];
-        if self.compact {
-            m.use_group("way")
-        }
-        let stretch = if self.pov || self.compact { 1. } else { self.stretch.unwrap_or(STRETCH) };
-        let round = if self.compact && !self.pov { 1. / STRETCH } else { 1. };
-        let mut pen = Pen { m, stretch, round };
+        let stretch = if self.pov { 1. } else { self.stretch.unwrap_or(STRETCH) };
+        let mut pen = Pen { m, stretch };
         if self.pov {
             self.floor(&mut pen)?
         } else {
@@ -148,9 +136,9 @@ impl Line {
             // A ball closes the joint of two pieces.
             let ball = before.map_or(r, |b| r.max(b));
             pen.kind("case", 8.);
-            pen.m.ball(line[0], ball * 1.55, pen.round, rim);
+            pen.m.ball(line[0], ball * 1.55, rim);
             pen.kind("joints", 9.);
-            pen.m.ball(line[0], ball * 1.02, pen.round, color);
+            pen.m.ball(line[0], ball * 1.02, color);
             before = Some(r);
             for ab in line.windows(2) {
                 let d = diff(ab[1], ab[0]);
@@ -161,7 +149,7 @@ impl Line {
                     continue;
                 }
                 while flat > 1e-6 && next <= run + flat {
-                    let q = up(plus(ab[0], d, (next - run) / flat), r * 1.12 * pen.round);
+                    let q = up(plus(ab[0], d, (next - run) / flat), r * 1.12);
                     pen.arrow(q, unit(xy(d)), d[2] / flat, [0.75, -0.45, -0.2, 0.45], c.mark as u32);
                     next += 9.
                 }
@@ -179,16 +167,8 @@ impl Line {
         let ends = [(self.route.points.first()?, c.start), (self.route.points.last()?, c.end)];
         for (r, color) in ends {
             pen.kind("marks", 7.);
-            pen.m.cylinder(pen.at(r, LIFT - 0.25), 1.15, 0.5 * pen.round, c.case as u32);
-            pen.m.cylinder(pen.at(r, LIFT - 0.2), 0.8, 0.6 * pen.round, color as u32)
-        }
-        if self.compact {
-            // A pin over the end, as this view has no signs in the scene.
-            pen.m.mat = 0.;
-            let end = self.route.points.last()?;
-            for (w, low, high) in [(0.35, 0., 3.2), (1.6, 3.2, 4.8)] {
-                pen.m.crate_at([end[0], end[1], end[3] + low], [w, w, high - low], c.end as u32)
-            }
+            pen.m.cylinder(pen.at(r, LIFT - 0.25), 1.15, 0.5, c.case as u32);
+            pen.m.cylinder(pen.at(r, LIFT - 0.2), 0.8, 0.6, color as u32)
         }
         Some(())
     }

@@ -1,15 +1,14 @@
 # One renderer for everything on the map
 
 An app supplies a surface, fingers, files and a clock. It has no 3D renderer of its own, and none builds a surface of its own for 3D.
-What the engine does, and how, is in [map-engine.md](map-engine.md). This page says who owns what, what the first slices showed, and what is next.
+What the engine does, and how, is in [map-engine.md](map-engine.md). This page says who owns what, and what the first slices showed.
 
 ## Where it stands
 
 | | Web | iPhone | Android |
 | --- | --- | --- | --- |
-| Land, houses, trees, landmarks, cableways, bridges, what is dug, vehicles, stations and levels on the map | the engine | the engine | the engine |
-| One station by itself (`station`) | the engine | the engine | to be handed over |
-| Renderer of the app's own, MapLibre | none | none | the station viewer |
+| All that stands on the land, stations and levels on the map, one station by itself (`station`) | the engine | the engine | the engine |
+| Renderer of the app's own, MapLibre | none | none | none |
 
 ## Who draws what (`crates/map/src`)
 
@@ -58,7 +57,3 @@ Different from the first plan, because the code turned out simpler so:
 - `stations`, `levels` and its parts, and for a station by itself a second map with `station` ([how](map-engine.md#one-station-by-itself)).
 - For files `app:<path>` out of the bundle or the assets, with `#<from>-<to>` for a part of one: `map/works.bin`, `map/bridge-mouths.txt`, `map/cableways.bin`, `map/cableway-feet.txt`, `map/cableway-halls.txt`, `landmarks/`, `stations/`, `stations3d/`, `vehicles3d/`.
 - For swisstopo's houses the answer 403 means that there are none. It is kept.
-
-## Next
-
-Android's station viewer is still a renderer of its own ([`stations/`](../apps/android/app/src/main/kotlin/app/omniroute/santiago/stations)). The viewer of the engine takes its place as on the web and the iPhone. With it goes SC1/130 of the shared rules.

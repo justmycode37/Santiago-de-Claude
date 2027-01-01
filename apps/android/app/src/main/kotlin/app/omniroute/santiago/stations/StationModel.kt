@@ -36,8 +36,6 @@ object Station3D {
     /** The rules say what is closed on a day ([StationRules.notices]). */
     data class Closure(val from: String? = null, val until: String? = null, val note: String? = null)
 
-    data class Notice(val text: String, val from: String? = null, val until: String? = null)
-
     /** [number]: the floor on the signs and in the timetable. Two floors of the survey can share one. */
     data class Level(
         val id: Double,
@@ -49,38 +47,6 @@ object Station3D {
 
     /** Metres above level 0. Between two of them it goes straight. */
     data class Height(val level: Double, val z: Double)
-
-    enum class AreaKind {
-        PLATFORM,
-        FLOOR,
-        ROOM,
-        PLAZA,
-        OTHER,
-    }
-
-    data class Area(
-        val level: Double,
-        val kind: AreaKind,
-        val ring: List<XY>,
-        val holes: List<List<XY>> = emptyList(),
-        val refs: List<String> = emptyList(),
-        val name: String = "",
-        val closed: Closure? = null,
-    )
-
-    data class Track(val level: Double, val line: List<XY>, val ref: String? = null, val kind: String? = null)
-
-    /** Stairs, an escalator or a ramp ([line]), or a lift ([xy] and [levels]). */
-    data class Connector(
-        val kind: String,
-        val line: List<XYL> = emptyList(),
-        val width: Double = 2.0,
-        val oneway: String? = null,
-        val xy: XY? = null,
-        val levels: List<Double> = emptyList(),
-        val name: String = "",
-        val closed: Closure? = null,
-    )
 
     /** A platform or stop edge of the complex, tied to the graph. */
     data class Stop(
@@ -100,94 +66,20 @@ object Station3D {
             get() = mode in TRAIN_MODES
     }
 
-    data class Sector(val ref: String, val name: String, val xy: XY?, val node: Int? = null)
-
-    data class SectorSpan(val ref: String, val name: String, val a: XY, val b: XY, val line: List<XY>? = null)
-
     data class Entrance(val name: String, val level: Double, val xy: XY, val node: Int, val closed: Closure? = null)
-
-    data class Poi(val kind: String, val name: String, val level: Double, val xy: XY)
-
-    /**
-     * Something the model has measured in place: a sector sign (`mount` hang or stand, `name` its letters, "A|B"), a
-     * station clock, a ticket machine, the meeting point. `heading`: compass bearing of its face (0 = north,
-     * clockwise).
-     */
-    data class Prop(
-        val kind: String,
-        val xy: XY,
-        val level: Double,
-        val ref: String? = null,
-        val name: String? = null,
-        val mount: String? = null,
-        val heading: Double? = null,
-    )
-
-    /** An edge of the walking graph. `len`: horizontal metres; undirected unless [oneway] (then only a → b). */
-    data class Edge(
-        val a: Int,
-        val b: Int,
-        val kind: String = "walk",
-        val len: Double? = null,
-        val oneway: Boolean = false,
-        val name: String = "",
-        val outdoor: Boolean = false,
-        val wheelchair: Boolean? = null,
-        val incline: Double? = null,
-        val closed: Closure? = null,
-        /** The builder made this link up (OpenStreetMap has no path there). */
-        val inferred: Boolean = false,
-    )
-
-    data class Graph(val nodes: List<XYL>, val edges: List<Edge>)
-
-    /**
-     * Surveyed 3D roof, canopy or building triangle mesh (`positions`: x, y, z triples in local metres; `indices`:
-     * triangle corners).
-     */
-    data class ShellMesh(
-        val kind: String,
-        val positions: DoubleArray,
-        val indices: IntArray,
-        val name: String = "",
-    ) {
-        override fun equals(other: Any?): Boolean =
-            other is ShellMesh &&
-                kind == other.kind &&
-                name == other.name &&
-                positions.contentEquals(other.positions) &&
-                indices.contentEquals(other.indices)
-
-        override fun hashCode(): Int {
-            var h = kind.hashCode()
-            h = 31 * h + name.hashCode()
-            h = 31 * h + positions.contentHashCode()
-            h = 31 * h + indices.contentHashCode()
-            return h
-        }
-    }
 
     /** A station complex: `stations3d/<key>.js`. */
     data class Model(
         val key: String,
         val name: String,
-        val built: String = "",
         val attribution: List<String> = emptyList(),
-        val notices: List<Notice> = emptyList(),
         val origin: XY = XY.ZERO,
         val uics: List<String> = emptyList(),
         val levels: List<Level>,
-        val areas: List<Area> = emptyList(),
-        val tracks: List<Track> = emptyList(),
-        val connectors: List<Connector> = emptyList(),
         val stops: List<Stop> = emptyList(),
-        val sectors: List<Sector> = emptyList(),
-        val sectorSpans: List<SectorSpan> = emptyList(),
         val entrances: List<Entrance> = emptyList(),
-        val pois: List<Poi> = emptyList(),
-        val graph: Graph,
-        val props: List<Prop> = emptyList(),
-        val shellMesh: List<ShellMesh> = emptyList(),
+        /** The points its ways join. */
+        val nodes: List<XYL> = emptyList(),
         val layoutNote: String? = null,
         val heights: List<Height> = levels.map { Height(it.id, it.z) },
         /** Its extent in local metres: west, south, east, north. */

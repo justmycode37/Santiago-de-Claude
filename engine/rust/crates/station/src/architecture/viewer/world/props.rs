@@ -32,18 +32,17 @@ struct Stand<'a> {
     m: &'a mut Mesh,
     at: V,
     face: Point,
-    scale: f64,
 }
 impl Stand<'_> {
     fn p(&self, [side, high, out]: V) -> V {
         let xy = add(add(xy(self.at), left(self.face), -side), self.face, out);
-        p(xy, self.at[2] + high * self.scale)
+        p(xy, self.at[2] + high)
     }
     /// A box by its middle on the floor plan, its sizes and its lower and upper height.
     fn block(&mut self, [side, out]: Point, [w, d]: Point, [low, high]: Point, c: u32) {
         let q = [[-1., -1.], [1., -1.], [1., 1.], [-1., 1.]]
             .map(|[a, b]| self.p([side - a * w / 2., low, out + b * d / 2.]));
-        self.m.block(q, (high - low) * self.scale, c)
+        self.m.block(q, high - low, c)
     }
     fn quad(&mut self, q: [V; 4], c: u32) {
         let [a, b, c1, d] = q.map(|v| self.p(v));
@@ -61,26 +60,17 @@ impl World {
             let ceiling = if l.id < 0. { s.height } else { f64::INFINITY };
             let face = prop.heading.map(|h| [h.to_radians().sin(), h.to_radians().cos()]);
             let face = face.or_else(|| self.along_track(at)).unwrap_or([0., 1.]);
-            for pov in [false, true] {
-                if !self.compact && self.pov != pov {
-                    continue;
-                }
-                m.pass = if pov { "pov" } else { "over" };
-                m.use_group("body");
-                m.level(l.id);
-                let (scale, stretch) = match (self.compact, pov) {
-                    (true, false) => (1. / STRETCH, 1.),
-                    (false, false) => (1., self.stretch.unwrap_or(STRETCH)),
-                    _ => (1., 1.),
-                };
-                let mut stand = Stand { m, at: p(at, l.z * stretch), face, scale };
-                match prop.kind.as_str() {
-                    "sector-sign" => self.sign(&mut stand, prop, ceiling, pov),
-                    "clock" => clock(&mut stand, ceiling, pov),
-                    "ticket-machine" => machine(&mut stand, pov),
-                    "meeting-point" => meeting(&mut stand, ceiling),
-                    _ => {}
-                }
+            let pov = self.pov;
+            m.use_group("body");
+            m.level(l.id);
+            let stretch = if pov { 1. } else { self.stretch.unwrap_or(STRETCH) };
+            let mut stand = Stand { m, at: p(at, l.z * stretch), face };
+            match prop.kind.as_str() {
+                "sector-sign" => self.sign(&mut stand, prop, ceiling, pov),
+                "clock" => clock(&mut stand, ceiling, pov),
+                "ticket-machine" => machine(&mut stand, pov),
+                "meeting-point" => meeting(&mut stand, ceiling),
+                _ => {}
             }
         }
     }

@@ -1,6 +1,6 @@
 # The inside of a station in 3D (continuous view)
 
-The [shared viewer](shared-logic.md#the-3d-station-viewer) in Rust makes the scene, the trains, the way, the walk and the camera's framing for all three apps. The [map's engine](map-engine.md#one-station-by-itself) draws it, decides what is shown and takes the fingers: a second map with that one scene in it. The web shows it so (`apps/web/src/station-scene.ts`); `StationSceneController.swift` and `StationRenderer.kt` are the phones' own renderers, until their apps ask the engine too. The values below are Rust's unless a file is named.
+The [shared viewer](shared-logic.md#the-3d-station-viewer) in Rust makes the scene, the trains, the way, the walk and the camera's framing for all three apps. The [map's engine](map-engine.md#one-station-by-itself) draws it, decides what is shown and takes the fingers: a second map with that one scene in it. The web (`apps/web/src/station-scene.ts`) and Android (`StationViewState.kt`, `StationSurface.kt`) show it so; `StationSceneController.swift` is the iPhone's own renderer, until its app asks the engine too. The values below are Rust's unless a file is named.
 
 In the app this is the **3D stations** add-on (Settings › Add-ons; `apps/web/src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
 

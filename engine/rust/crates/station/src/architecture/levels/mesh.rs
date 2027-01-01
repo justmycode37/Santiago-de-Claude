@@ -108,6 +108,26 @@ impl Corners {
         self.0.extend([u, v].into_iter().flat_map(short));
         n
     }
+    /// A corner of something long and thin: on which side of its middle it is, as 256ths of a turn from the east against the
+    /// clock, and how far from there, 1/256 m. So whoever draws it can keep it as wide as a pixel.
+    fn thin(&mut self, i: u32, side: Point, half: f64) {
+        let corner = &mut self.0[i as usize * 16..][..16];
+        corner[7] = (side[1].atan2(side[0]) / std::f64::consts::TAU * 256.).round() as i32 as u8;
+        corner[11] = (half * 256.).round().clamp(1., 127.) as u8;
+    }
+    /// A corner of the upright side of a floor: how much of its height is seen, 1/32 m, whether this is one of the upper ones, and
+    /// whether nothing lies against that side.
+    fn side(&mut self, i: u32, high: f64, is_up: bool, is_free: bool) {
+        let corner = &mut self.0[i as usize * 16..][..16];
+        corner[7] = (high * 32.).round().clamp(1., 255.) as u8;
+        corner[11] = u8::from(is_up) + 2 * u8::from(is_free);
+    }
+    /// All from the `first` on are of stairs: far away one sees none of what they are made of.
+    fn stairs(&mut self, first: usize) {
+        for corner in self.0[first * 16..].as_chunks_mut::<16>().0 {
+            corner[11] = -1i8 as u8;
+        }
+    }
 }
 
 /// Whether a ring comes as near as that to some pieces of a line.
@@ -339,6 +359,18 @@ impl Mesh {
         Some(out)
     }
 }
+/// The edges of a face, against the clock, and the other way round its holes.
+fn around(rings: &[Line]) -> Vec<Segment> {
+    let mut all = vec![];
+    for (n, ring) in rings.iter().enumerate().filter(|(_, r)| r.len() > 2) {
+        let mut r = ring.clone();
+        if (area(ring) > 0.) != (n == 0) {
+            r.reverse();
+        }
+        all.extend(edges(&r));
+    }
+    all
+}
 pub(super) fn square(p: Point, r: f64) -> [Point; 4] {
     [[-r, -r], [r, -r], [r, r], [-r, r]].map(|d| add(p, d, 1.))
 }
@@ -381,6 +413,14 @@ impl Builder<'_> {
         let i = self.face(q, tone);
         self.solid.extend(i.into_iter().flatten());
     }
+    /// The same of a face that is long and thin, `across` of it from its first two corners to the others.
+    fn strip(&mut self, q: [V3; 4], tone: Tone, across: Point, wide: f64) {
+        let Some(i) = self.face(q, tone) else { return };
+        for (i, k) in [i[0], i[1], i[2], i[5]].into_iter().zip([-1., -1., 1., 1.]) {
+            self.corners.thin(i, across.map(|v| v * k), wide / 2.);
+        }
+        self.solid.extend(i);
+    }
     fn pane(&mut self, a: Point, b: Point, z: f64, high: f64) {
         let i = self.face([v3(a, z), v3(b, z), v3(b, z + high), v3(a, z + high)], Tone::Pane);
         self.glass.extend(i.into_iter().flatten());
@@ -398,14 +438,23 @@ impl Builder<'_> {
     }
     /// Its sides, from `low` up to `high`, seen from outside.
     fn sides(&mut self, rings: &[Line], low: f64, high: f64, tone: Tone) {
-        for (n, ring) in rings.iter().enumerate().filter(|(_, r)| r.len() > 2) {
-            let mut r = ring.clone();
-            if (area(ring) > 0.) != (n == 0) {
-                r.reverse();
+        for [a, b] in around(rings) {
+            self.quad([v3(a, low), v3(b, low), v3(b, high), v3(a, high)], tone);
+        }
+    }
+    /// The same of a floor, which know how much of them is seen where it ends there: all beside a track, elsewhere land lies
+    /// against them.
+    fn floor_sides(&mut self, level: f64, rings: &[Line], tracks: &[Track], low: f64, high: f64) {
+        for [a, b] in around(rings) {
+            let q = [v3(a, low), v3(b, low), v3(b, high), v3(a, high)];
+            let Some(i) = self.face(q, Tone::Side) else { continue };
+            let (d, m) = (way(a, b).0, add(a, sub(b, a), 0.5));
+            if !self.plan.is_on_floor(level, add(m, [d[1], -d[0]], 0.3)) {
+                let is_free = tracks.iter().any(|t| is_near(&[m], pairs(&t.line), 3.2));
+                let seen = if is_free { high - low } else { SLAB };
+                [0, 1, 2, 5].into_iter().for_each(|k| self.corners.side(i[k], seen, k > 1, is_free));
             }
-            for [a, b] in edges(&r) {
-                self.quad([v3(a, low), v3(b, low), v3(b, high), v3(a, high)], tone);
-            }
+            self.solid.extend(i);
         }
     }
     fn block(&mut self, ring: &Line, low: f64, high: f64, side: Tone, top: Tone) {
@@ -423,7 +472,7 @@ impl Builder<'_> {
         let (p, q) = (add(a, d, -more), add(b, d, more));
         let at = |o: Point, k: f64, up: f64| v3(add(o, s, k), z + up);
         let [side, top] = tones;
-        self.quad([at(p, -1., high), at(q, -1., high), at(q, 1., high), at(p, 1., high)], top);
+        self.strip([at(p, -1., high), at(q, -1., high), at(q, 1., high), at(p, 1., high)], top, [-d[1], d[0]], wide);
         self.quad([at(p, -1., low), at(q, -1., low), at(q, -1., high), at(p, -1., high)], side);
         self.quad([at(q, 1., low), at(p, 1., low), at(p, 1., high), at(q, 1., high)], side);
         self.quad([at(q, -1., low), at(q, 1., low), at(q, 1., high), at(q, -1., high)], side);
@@ -443,7 +492,7 @@ impl Builder<'_> {
         let thick = if is_platform { self.plan.bed_depth(lv.id) + 0.1 } else { SLAB };
         for s in slabs {
             self.area(&s.rings, lv.z, tone);
-            self.sides(&s.rings, lv.z - thick, lv.z, Tone::Side);
+            self.floor_sides(lv.id, &s.rings, tracks, lv.z - thick, lv.z);
         }
         if is_platform {
             self.edges(lv, &is_in);
@@ -485,8 +534,9 @@ impl Builder<'_> {
                 self.bed(&c.line(), lv.z - 0.03, c.wide() / 2. + 0.6, tone);
             }
             if !self.flights.contains_key(&n) {
-                let was = std::mem::take(&mut self.solid);
+                let (was, first) = (std::mem::take(&mut self.solid), self.corners.0.len() / 16);
                 self.flight(c);
+                self.corners.stairs(first);
                 let own = std::mem::replace(&mut self.solid, was);
                 self.flights.insert(n, own);
             }
@@ -533,7 +583,7 @@ impl Builder<'_> {
             };
             let at = |p: Point, by: f64| v3(add(p, left, k * by), lv.z + 0.02);
             let (p, q) = if k > 0. { (a, b) } else { (b, a) };
-            self.quad([at(p, 0.85), at(q, 0.85), at(q, 1.03), at(p, 1.03)], Tone::Line);
+            self.strip([at(p, 0.85), at(q, 0.85), at(q, 1.03), at(p, 1.03)], Tone::Line, left.map(|v| v * k), 0.18);
         }
     }
     fn track(&mut self, t: &Track) {

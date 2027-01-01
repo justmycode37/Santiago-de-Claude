@@ -67,7 +67,7 @@ void kante_map_finger(KanteMap *map, int32_t what, int64_t id, double x, double 
 // 100 points are a notch of a mouse wheel; down is further away. `swipes`: two fingers on a trackpad, which sideways turn the map.
 void kante_map_wheel(KanteMap *map, double x, double y, double dx, double dy, bool swipes, double now);
 
-// Goes there and ends what it did before. NaN in `view`: as it is; for the pitch: as it was chosen to lie there. `covered`: left, top, right and bottom there; null: as now. `how`: 0 at once, 1 straight there in `seconds`,
+// Goes there and ends what it did before. NaN in `view`: as it is, or on its way somewhere as it is there; for the pitch: as it was chosen to lie there. `covered`: left, top, right and bottom there; null: as now. `how`: 0 at once, 1 straight there in `seconds`,
 // 2 in a flight of so many at most (0: the usual), 3 as suits the way, 4 the same, but only if its middle is not seen already.
 // Returns the seconds it takes.
 double kante_map_travel(KanteMap *map, KanteMapView view, const double *covered, int32_t how, double seconds);

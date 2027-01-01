@@ -1,4 +1,4 @@
-use crate::houses::tests::{others, Town, SIZE};
+use crate::houses::tests::{dots, others, Town, SIZE};
 use crate::mercator;
 use glam::DVec2;
 use serde_json::{json, Value};
@@ -30,6 +30,8 @@ fn a_level_opens_when_it_is_chosen_and_closes_without_a_trace() {
     assert_eq!((&state["station"]["key"], &state["level"]), (&json!("olten"), &Value::Null));
     let is_hidden = |town: &Town| town.map.spot(mercator(OLTEN[0], OLTEN[1])).unwrap().1;
     assert!(!is_hidden(&town));
+    let sources = state["station"]["sources"].as_array().unwrap();
+    assert_eq!(sources.iter().filter(|s| **s == json!("© OpenStreetMap contributors")).count(), 1);
     let ids: Vec<_> =
         state["station"]["floors"].as_array().unwrap().iter().map(|f| f["id"].as_f64().unwrap()).collect();
     assert!(ids.len() > 1 && ids.is_sorted_by(|a, b| a > b), "{ids:?}");
@@ -145,4 +147,29 @@ fn a_train_is_seen_whole_on_its_own_level_alone() {
     };
     let (own, above) = (red(-5), red(-1));
     assert!(own > above + 300, "{own} {above}");
+}
+
+#[test]
+fn from_far_away_platforms_have_whole_edges() {
+    let dark = STYLE.replace("#f8f8f8", "#151515");
+    let Some(mut town) = Town::over(mercator(8.5380, 47.3782), 400, &dark, |_| None) else { return };
+    assert!(town.map.update("levels", &json!({"on": true}).to_string()));
+    town.map.camera.zoom = 16.5;
+    let broken = dots(&choose(&mut town, "zurich", 0));
+    assert!(broken < 0.1, "{broken}");
+}
+
+#[test]
+fn from_far_away_floors_have_whole_edges() {
+    let Some(mut town) = Town::over(mercator(8.5345, 47.3776), 413, STYLE, |_| None) else { return };
+    assert!(town.map.update("levels", &json!({"on": true}).to_string()));
+    (town.map.camera.zoom, town.map.camera.pitch, town.map.camera.bearing) = (16., 50., 20.);
+    let picture = choose(&mut town, "zurich", 0);
+    // One floor lies by itself. Its right side is a line on each row: all of what a line is, not the part of it that happens
+    // to lie on a pixel.
+    let line = |y: usize| {
+        (112..160).map(|x| (240. - f64::from(picture[(y * SIZE[0] as usize + x) * 4 + 1])).max(0.)).sum::<f64>()
+    };
+    let rows: Vec<f64> = (104..130).map(line).collect();
+    assert!(rows.iter().all(|r| *r > 80.), "{rows:?}");
 }

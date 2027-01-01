@@ -5,7 +5,7 @@ use kante_station::architecture::viewer::{
     mesh::Mesh,
     way::Way,
     world::{Label, World},
-    Handle, Sight,
+    Handle, Sight, STRETCH,
 };
 use kante_station::library::{self, Load, Record};
 use kante_ways::Level;
@@ -22,9 +22,33 @@ pub struct Wish {
     pub all: bool,
     /// The buildings round it too, as clear blocks.
     pub buildings: bool,
+    /// Its heights as they are.
+    pub flat: bool,
     /// One stands in it.
     pub eye: bool,
     pub dark: bool,
+}
+impl Wish {
+    /// How much taller than wide it is drawn.
+    pub const fn stretch(&self) -> f64 {
+        if self.eye || self.flat {
+            1.
+        } else {
+            STRETCH
+        }
+    }
+}
+/// What of a floor one can stand on.
+#[derive(Serialize, Deserialize)]
+pub struct Area {
+    pub level: f64,
+    pub kind: String,
+    /// The platforms it is, by their names.
+    #[serde(default)]
+    pub refs: Vec<String>,
+    pub ring: Vec<Point>,
+    #[serde(default)]
+    pub holes: Vec<Vec<Point>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -58,6 +82,7 @@ pub struct Head {
     pub heights: Vec<Point>,
     /// The outlines of its slabs by level, with their height.
     pub slabs: Vec<(f64, f64, Vec<Point>)>,
+    pub areas: Vec<Area>,
     /// What there is to be seen of a plan without slabs.
     pub loose: Vec<[f64; 3]>,
     pub labels: Vec<Label>,
@@ -136,6 +161,7 @@ impl Paint {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Part {
     pub paint: Paint,
+    /// Of lines both ends of one after the other, and no numbers of corners.
     pub corners: Vec<u8>,
     pub indices: Vec<u32>,
 }
@@ -168,6 +194,10 @@ pub fn parts(mesh: Mesh, paint: impl Fn(&str) -> Vec<Paint>) -> Vec<Part> {
             let (part, known) = (&mut all[i], &mut known[i]);
             for from in bytes.as_chunks::<WIDE>().0 {
                 let c: [u8; 32] = bytemuck::cast(corner(from));
+                if paint.with == With::Line {
+                    part.corners.extend(c);
+                    continue;
+                }
                 let next = known.len() as u32;
                 let n = *known.entry(c).or_insert_with(|| {
                     part.corners.extend(c);
@@ -177,7 +207,7 @@ pub fn parts(mesh: Mesh, paint: impl Fn(&str) -> Vec<Paint>) -> Vec<Part> {
             }
         }
     }
-    all.retain(|p| !p.indices.is_empty());
+    all.retain(|p| !p.corners.is_empty());
     all
 }
 /// As the station's own parts are painted.
@@ -192,7 +222,7 @@ fn paint_of(name: &str) -> Paint {
         _ if name.starts_with("front:") => Paint::new(Solid, kind::FRONT, 0),
         // (the lifts of the way and their landings stay where the rest is cut away)
         "wayMarks" => Paint::new(Solid, kind::PLAIN, 0),
-        "lines" => Paint::new(Line, kind::GLASS, 1),
+        "lines" | "rails" => Paint::new(Line, kind::GLASS, 1),
         "shell" => Paint::new(Pane, kind::GLASS, 3),
         "glass" => Paint::new(Pane, kind::GLASS, 4),
         "wayGlass" => Paint::new(Pane, kind::OWN_GLASS, 5),
@@ -235,6 +265,8 @@ fn make(files: &[Option<Vec<u8>>]) -> Result<Made, String> {
     world.focused = !wish.all && !route.points.is_empty();
     world.centre = head.centre;
     world.pov = wish.eye;
+    world.strokes = true;
+    world.stretch = Some(wish.stretch());
     world.buildings = wish.buildings && !wish.eye;
     world.colors = look.station();
     world.route = route;
@@ -254,6 +286,8 @@ fn head(model: &Value, solid: &Value) -> Result<Head, String> {
         bbox: [f64; 4],
         #[serde(default)]
         heights: Vec<Point>,
+        #[serde(default)]
+        areas: Vec<Area>,
     }
     #[derive(Deserialize)]
     struct Slab {
@@ -307,6 +341,7 @@ fn head(model: &Value, solid: &Value) -> Result<Head, String> {
         centre: [(west + east) / 2., (south + north) / 2.],
         floors: solid.levels,
         heights: model.heights,
+        areas: model.areas,
         loose: tracks.chain(solid.labels.iter().map(|l| [l.x, l.y, l.z])).collect(),
         slabs: solid.slabs.into_iter().map(outline).collect(),
         labels: vec![],

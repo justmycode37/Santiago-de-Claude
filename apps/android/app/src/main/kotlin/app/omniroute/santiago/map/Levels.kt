@@ -45,6 +45,8 @@ internal data class LevelPickerFloor(
 internal data class LevelPickerState(
     val stationKey: String,
     val stationName: String,
+    /** Whose survey it is made of. */
+    val sources: List<String>,
     /** Uppermost floor first, matching the iPhone picker stack. */
     val floors: List<LevelPickerFloor>,
     /** The floor that is open, or null for "From above". */
@@ -96,6 +98,7 @@ internal class Levels(
             LevelPickerState(
                 stationKey = key,
                 stationName = it.getString("name"),
+                sources = it.getJSONArray("sources").run { List(length()) { i -> getString(i) } },
                 floors =
                     List(floors.length()) { i ->
                         val floor = floors.getJSONObject(i)

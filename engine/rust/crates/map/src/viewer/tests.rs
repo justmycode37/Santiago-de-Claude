@@ -1,6 +1,6 @@
 use super::chip::{plan, NEVER};
 use super::signs;
-use crate::houses::tests::{others, Town, SIZE};
+use crate::houses::tests::{dots, others, Town, SIZE};
 use glam::DVec2;
 use kante_station::architecture::viewer::camera::CutPiece;
 use kante_station::library::{Load, Record};
@@ -130,6 +130,67 @@ fn a_station_is_shown_whole_by_floors_and_in_both_lights() {
     assert!(others(&whole, &dark.0.rest()) > ALL * 9 / 10);
 }
 
+/// A station of a kilometre with nothing but tracks and houses' outlines, which go every way.
+fn lines_alone(address: &str) -> Option<Vec<u8>> {
+    let track = |i: i32| {
+        let y = f64::from(i) * 90.;
+        json!({"level": 0, "z": 0, "line": [[-600, y * 1.5 - 60.], [600, y - 20. * f64::from(i)]]})
+    };
+    let house = |i: i32| {
+        let [x, y] = [f64::from(i) * 200., 480. + 30. * f64::from(i)];
+        json!({"kind": "building", "name": "", "base": 0, "top": 9,
+            "ring": [[x, y], [x + 120., y + 35.], [x + 90., y + 160.], [x - 30., y + 120.]]})
+    };
+    let (tracks, shell): (Vec<_>, Vec<_>) = ((-4..5).map(track).collect(), (-3..3).map(house).collect());
+    // And another with a kerb, between two bits of track.
+    let kerb = json!({"level": 0, "z": 0, "kind": "edge", "line": [[-60, -400], [60, 500]]});
+    let bit = |x: i32| json!({"level": 0, "z": 0, "line": [[x, 0], [x + 9, 0]]});
+    let levels = json!([{"id": 0, "z": 0, "name": ""}]);
+    let name = address.strip_prefix("app:stations3d/")?;
+    let (key, end) = name.split_at(name.find('.')?);
+    let (tracks, shell, walls) = match key {
+        "lines" => (tracks, shell, vec![]),
+        "kerb" => (vec![bit(-600), bit(590)], vec![], vec![kerb]),
+        _ => return None,
+    };
+    let file = match end {
+        ".js" => json!({"key": key, "origin": [8, 47], "bbox": [-600, -600, 600, 700], "levels": levels,
+            "heights": [[0, 0]], "graph": {"nodes": [], "edges": []}}),
+        _ => json!({"key": key, "levels": levels, "slabs": [], "walls": walls, "rooms": [], "connectors": [],
+            "labels": [], "tracks": tracks, "shell": shell}),
+    };
+    Some(file.to_string().into_bytes())
+}
+/// How much the only line in the middle of a picture, which goes across, changes on its way: 0 is evenly dark.
+fn unevenness(picture: &[u8]) -> f64 {
+    let [w, h] = SIZE.map(|n| n as usize);
+    let sky = f64::from(picture[1]);
+    let of_column = |x: usize| (0..h).map(|y| (f64::from(picture[(y * w + x) * 4 + 1]) - sky).abs()).sum::<f64>();
+    let all: Vec<f64> = (w * 2 / 5..w * 3 / 5).map(of_column).collect();
+    let mean = all.iter().sum::<f64>() / all.len() as f64;
+    assert!(mean > 5., "no line: {mean}");
+    (all.iter().map(|c| (c - mean).powi(2)).sum::<f64>() / all.len() as f64).sqrt() / mean
+}
+#[test]
+fn from_far_away_its_tracks_and_outlines_are_whole_lines() {
+    for style in [LIGHT, DARK] {
+        let Some(town) = Town::over(DVec2::splat(0.5), 0, style, lines_alone) else { return };
+        let mut view = View(town, 0);
+        for ratio in [1., 3.] {
+            let [w, h] = SIZE.map(|n| f64::from(n) / ratio);
+            view.0.map.resize(w, h, ratio);
+            view.say("station", json!({"open": {"key": "lines"}}));
+            let broken = dots(&view.see(json!("whole")));
+            assert!(broken < 0.09, "{ratio}: {broken}");
+            view.say("station", json!({"open": {"key": "kerb"}}));
+            let picture = view.see(json!("whole"));
+            keep(&format!("kerb-{}-{ratio}", style == DARK), &picture);
+            let uneven = unevenness(&picture);
+            assert!(uneven < 0.08, "{ratio}: {uneven}");
+        }
+    }
+}
+
 #[test]
 fn a_small_one_is_drawn_from_its_plan_and_one_without_files_says_so() {
     let Some(mut small) = View::of("rail-8503016", LIGHT) else { return };
@@ -233,6 +294,59 @@ fn trains_stand_at_their_platforms() {
     assert!(others(&empty, &view.0.read()) > ALL / 50);
     view.say("station.trains", json!({"trains": []}));
     assert!(others(&empty, &view.see(json!("whole"))) < ALL / 50);
+}
+
+#[test]
+fn a_finger_finds_platforms_and_the_coaches_one_looks_at() {
+    let Some(mut view) = View::of("olten", LIGHT) else { return };
+    view.0.rest();
+    let under = |view: &mut View| -> Vec<Value> {
+        let spots = (0..256).map(|i| DVec2::new(f64::from(i % 16) + 0.5, f64::from(i / 16) + 0.5) * 16.);
+        spots.filter_map(|at| serde_json::from_str(&view.0.map.hit("station", at)?).ok()).collect()
+    };
+    let is_at = |hits: &[Value], platform: &str| {
+        hits.iter().any(|h| h["platforms"].as_array().is_some_and(|all| all.contains(&json!(platform))))
+    };
+    let whole = under(&mut view);
+    assert!(is_at(&whole, "7") && whole.iter().all(|h| h["at"].is_array()), "{whole:?}");
+    // What is over a floor is not there.
+    view.see(json!({"floor": -1}));
+    let below = under(&mut view);
+    assert!(!below.is_empty() && below.iter().all(|h| h["level"].as_f64().unwrap() <= -0.9), "{below:?}");
+
+    view.way(&way("olten", "2", "7", json!({})));
+    view.say("station.trains", json!({"trains": [train("olten", "7")]}));
+    view.act(json!({"step": 1}));
+    view.act(json!({"train": [2]}));
+    for _ in 0..60 {
+        view.0.frame();
+    }
+    let state = view.state();
+    assert_eq!((&state["train"], &state["step"]), (&json!([2]), &json!(1)));
+    let middle: Value = serde_json::from_str(&view.0.map.hit("station", DVec2::splat(128.)).unwrap()).unwrap();
+    assert_eq!(middle, json!({"coach": 2}));
+    view.see(json!("station"));
+    let state = view.state();
+    assert_eq!((&state["train"], &state["step"], &state["all"]), (&Value::Null, &Value::Null, &json!(true)));
+}
+
+#[test]
+fn one_strides_along_the_way_and_the_floors_can_be_as_high_as_they_are() {
+    let Some(mut view) = View::of("olten", LIGHT) else { return };
+    let tall = view.way(&way("olten", "2", "7", json!({})));
+    assert_eq!(view.state()["cue"], Value::Null);
+    view.say("station.how", json!({"how": {"flat": true}}));
+    assert!(others(&tall, &view.0.rest()) > ALL / 8);
+    let start = view.see(json!({"eye": true}));
+    assert_eq!(view.state()["cue"], json!([0, 0.]));
+    assert!(others(&start, &view.see(json!({"stride": 4}))) > ALL / 20);
+    let first = view.state()["cue"].clone();
+    view.see(json!({"stride": 3}));
+    let second = view.state()["cue"].clone();
+    assert_eq!(first[0], second[0]);
+    assert!((first[1].as_f64().unwrap() - second[1].as_f64().unwrap() - 3.).abs() <= 1., "{first} {second}");
+    view.see(json!({"stride": -400}));
+    assert_eq!(view.state()["cue"], json!([0, 0.]));
 }
 
 #[test]

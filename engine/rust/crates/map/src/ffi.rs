@@ -25,9 +25,8 @@ pub struct View {
     pitch: f64,
 }
 impl View {
-    /// - `lies`: how it is chosen to lie at a zoom
-    fn on(self, c: &Camera, lies: impl Fn(f64) -> f64) -> Camera {
-        c.with([self.lon, self.lat, self.zoom, self.bearing, self.pitch], lies)
+    fn numbers(self) -> [f64; 5] {
+        [self.lon, self.lat, self.zoom, self.bearing, self.pitch]
     }
 }
 
@@ -67,7 +66,7 @@ pub unsafe extern "C" fn kante_map_new(
     speak();
     let size = DVec2::new(width, height).max(DVec2::ONE);
     let at = Camera { middle: mercator(8.2, 46.8), zoom: 8., bearing: 0., pitch: 0., size, covered: [0.; 4] };
-    let mut host = Host::new(view.on(&at, |_| 0.), ratio, unsafe { text(style) });
+    let mut host = Host::new(at.with(view.numbers(), |_| 0.), ratio, unsafe { text(style) });
     if !on.is_null() {
         host.safely(false, |h| unsafe { h.show_on(on) });
     }
@@ -221,8 +220,6 @@ pub unsafe extern "C" fn kante_map_travel(
     unsafe {
         with(map, 0., |h| {
             let (camera, touch) = h.lead();
-            let covered = edges(covered).unwrap_or(camera.covered);
-            let to = Camera { covered, ..view.on(camera, |z| touch.lies(z)) };
             let how = match how {
                 1 => How::Glide(seconds),
                 2 => How::Fly(seconds),
@@ -230,6 +227,8 @@ pub unsafe extern "C" fn kante_map_travel(
                 4 => How::Reveals,
                 _ => How::AtOnce,
             };
+            let mut to = touch.to(camera, view.numbers(), how);
+            to.covered = edges(covered).unwrap_or(to.covered);
             match touch.travel(camera, to, how) {
                 Way::Stays | Way::AtOnce => 0.,
                 Way::Glides(s) | Way::Flies(s) => s,

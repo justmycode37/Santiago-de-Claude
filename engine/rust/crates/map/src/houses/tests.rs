@@ -12,6 +12,26 @@ const HERE: &str = "sb3_0/11/1320/1630.b3dm";
 pub(crate) const STYLE: &str = r##"{"version":8,"sources":{},"layers":[
     {"id":"ground","type":"background","paint":{"background-color":"#f8f8f8"}}]}"##;
 
+/// How many of the pixels that are lighter or darker than what is on both sides of them stand alone, 0…1: a line that is drawn
+/// whole has next to none of them, and one that breaks up into dashes and dots is made of them.
+pub(crate) fn dots(picture: &[u8]) -> f64 {
+    let [w, h] = SIZE.map(|n| n as usize);
+    let at = |x: usize, y: usize| i32::from(picture[(y * w + x) * 4 + 1]);
+    let stands_out = |x: usize, y: usize| {
+        let by = |a: i32, b: i32| (at(x, y) - a).min(at(x, y) - b).max((a - at(x, y)).min(b - at(x, y)));
+        by(at(x - 2, y), at(x + 2, y)).max(by(at(x, y - 2), at(x, y + 2))) > 9
+    };
+    let inside = |x: usize, y: usize| (2..w - 2).contains(&x) && (2..h - 2).contains(&y);
+    let line: Vec<bool> = (0..w * h).map(|i| inside(i % w, i / w) && stands_out(i % w, i / w)).collect();
+    let is_alone = |i: usize| {
+        let round = [i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1];
+        round.into_iter().filter(|k| line[*k]).count() < 2
+    };
+    let all: Vec<usize> = (0..w * h).filter(|i| line[*i]).collect();
+    assert!(all.len() > w * h / 200, "no lines: {}", all.len());
+    all.iter().filter(|i| is_alone(**i)).count() as f64 / all.len() as f64
+}
+
 /// A map on land that is 500 metres above the sea everywhere; and with what an app brings along (`app:`).
 pub(crate) struct Town {
     pub map: Map,

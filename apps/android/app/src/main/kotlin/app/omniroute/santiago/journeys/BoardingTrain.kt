@@ -145,6 +145,11 @@ internal fun Part.Ride.inStation(arriving: Boolean): StationTrain.Ride? {
         at = if (quay.hasPos()) StationPoint.Coordinate(quay.pos.lat, quay.pos.lon) else null,
         heading = StationWire.heading(way),
         service = service,
+        arriving = arriving,
+        title =
+            listOf(if (kind == "train") "" else kind.replaceFirstChar(Char::uppercase), leg.line.name)
+                .joinToString(" ")
+                .trim(),
     )
 }
 

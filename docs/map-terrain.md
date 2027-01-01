@@ -8,8 +8,7 @@ each end, flat or tilted.
 
 [The map's engine](map-engine.md) draws all of the tilted map: [its land](map-engine.md#land), [the houses](map-engine.md#houses),
 [stations](map-engine.md#stations), [trees, landmarks and cableways](map-engine.md#trees-landmarks-and-cableways),
-[bridges and what is dug](map-engine.md#bridges-and-what-is-dug-into-the-ground) and [vehicles](map-engine.md#vehicles); on the iPhone
-its world still does ([what is left](map-engine.md#what-is-left)).
+[bridges and what is dug](map-engine.md#bridges-and-what-is-dug-into-the-ground) and [vehicles](map-engine.md#vehicles), in all three apps.
 
 Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default) switches off all that stands on the land there.
 The service worker keeps up to 1,200 of swisstopo's files of buildings for 30 days, also the answer that there are none (`apps/web/src/sw/sw.ts`).

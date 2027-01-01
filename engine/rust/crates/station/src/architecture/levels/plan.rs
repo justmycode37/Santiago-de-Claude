@@ -100,6 +100,8 @@ pub(super) struct Label {
 pub(super) struct Solid {
     pub key: String,
     pub name: String,
+    #[serde(default)]
+    pub attribution: Vec<String>,
     pub street: Option<f64>,
     /// The lowest first.
     pub levels: Vec<Floor>,
@@ -163,6 +165,8 @@ pub(super) struct Poi {
 #[serde(default)]
 #[derive(Default)]
 pub(super) struct Model {
+    #[serde(default)]
+    pub attribution: Vec<String>,
     /// Longitude and latitude.
     pub origin: Point,
     pub uics: Vec<String>,

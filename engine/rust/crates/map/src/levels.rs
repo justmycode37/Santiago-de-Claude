@@ -165,7 +165,7 @@ impl Levels {
         let station = self.standing(self.near).map(|s| {
             let floors = s.scene.floors.iter().rev();
             let floors: Vec<_> = floors.map(|f| json!({"id": f.id, "tag": f.tag, "name": f.name})).collect();
-            json!({"key": s.scene.key, "name": s.scene.name, "floors": floors})
+            json!({"key": s.scene.key, "name": s.scene.name, "sources": s.scene.sources, "floors": floors})
         });
         let Shown { level, here, by_hand, .. } = self.shown;
         let none: Vec<_> = self.none.iter().filter_map(|n| key(*n)).collect();
