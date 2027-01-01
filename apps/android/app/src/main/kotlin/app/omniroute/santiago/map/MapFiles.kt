@@ -79,9 +79,7 @@ internal class MapFiles(
 
     init {
         io.execute {
-            root
-                .listFiles { f -> f.name.startsWith(NEW) && !f.name.startsWith(PROCESS_TEMP_PREFIX) }
-                ?.forEach(File::delete)
+            root.listFiles { f -> f.name.startsWith(NEW) }?.forEach(File::delete)
             sweep()
         }
     }
@@ -195,7 +193,7 @@ internal class MapFiles(
         var fresh: File? = null
         try {
             root.mkdirs()
-            fresh = File.createTempFile(PROCESS_TEMP_PREFIX, null, root)
+            fresh = File.createTempFile(NEW, null, root)
             fresh.writeBytes(bytes)
             synchronized(shelves) {
                 if (since != forgotten && told.any { it.wire == shelf }) return
@@ -321,8 +319,6 @@ internal class MapFiles(
 
     companion object {
         private const val NEW = "new-"
-        // Startup cleanup can overlap the first writes. Only discard partial files from earlier processes.
-        private val PROCESS_TEMP_PREFIX = "$NEW${UUID.randomUUID()}-"
         private const val GONE = "gone-"
         private const val WAIT_MS = 100L
         private const val FAILED_MS = 20_000L
