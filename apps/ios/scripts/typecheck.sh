@@ -18,9 +18,8 @@ import PackageDescription
 let package = Package(
   name: "SantiagoCheck",
   platforms: [.iOS(.v26)],
-  dependencies: [.package(path: "KanteEngine"), .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
-                 .package(url: "https://github.com/maplibre/maplibre-gl-native-distribution.git", exact: "7.1.0")],
-  targets: [.target(name: "Santiago", dependencies: [.product(name: "KanteEngine", package: "KanteEngine"), .product(name: "SwiftProtobuf", package: "swift-protobuf"), .product(name: "MapLibre", package: "maplibre-gl-native-distribution")],
+  dependencies: [.package(path: "KanteEngine"), .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0")],
+  targets: [.target(name: "Santiago", dependencies: [.product(name: "KanteEngine", package: "KanteEngine"), .product(name: "SwiftProtobuf", package: "swift-protobuf")],
     path: "Sources/App", exclude: ["Info.plist", "InfoPlist.xcstrings", "PrivacyInfo.xcprivacy", "AppIcon.icon", "Resources"].map { "Santiago/" + $0 },
     // (the five of SWIFT_APPROACHABLE_CONCURRENCY: without all of them the compiler of Xcode 26 crashes at a default argument)
     swiftSettings: [.swiftLanguageMode(.v5), .defaultIsolation(MainActor.self)]

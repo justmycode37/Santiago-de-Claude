@@ -36,14 +36,14 @@ class TestPerfTools(unittest.TestCase):
         self.assertEqual(contacts[1]["down"], 300)
         self.assertEqual(contacts[1]["up"], 354)
 
-    def test_thread_classification_maplibre_gl(self):
+    def test_the_thread_of_the_map(self):
         threads = [
             SimpleNamespace(utid=1, tid=1000, name="iroute.santiago"),
             SimpleNamespace(utid=2, tid=1005, name="RenderThread"),
-            SimpleNamespace(utid=3, tid=1020, name="RenderThread 69"),
+            SimpleNamespace(utid=3, tid=1020, name="map"),
             SimpleNamespace(utid=4, tid=1030, name="Worker 1"),
         ]
-        cls = analyze.identify_threads(threads, [], pid=1000)
+        cls = analyze.identify_threads(threads, pid=1000)
         self.assertEqual(cls["main_utid"], 1)
         self.assertEqual(cls["rt_utid"], 2)
         self.assertEqual(cls["gl_utid"], 3)

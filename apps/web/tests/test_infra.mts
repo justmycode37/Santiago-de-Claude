@@ -612,10 +612,10 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
       'vectortiles.geo.admin.ch wmts.geo.admin.ch 3d.geo.admin.ch api3.geo.admin.ch tiles.mapterhorn.com translate.googleapis.com commons.wikimedia.org ' +
       'upload.wikimedia.org thumb.wikimedia.org transport.opendata.ch liftradar.eu'
     ).split(' '),
-    // Links, credits, and what the build puts into the app (unpkg.com).
+    // Links, credits, and what the build puts into the app.
     NAMED = (
-      'unpkg.com www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
-      'www.sbb.ch sbv-fsa.ch www.speakout-zueri.ch gz-zh.ch aoz.ch maplibre.org justmycode37.github.io'
+      'www.w3.org www.openstreetmap.org www.swisstopo.admin.ch mapterhorn.com creativecommons.org api.panoramax.xyz www.mapillary.com github.com ' +
+      'www.sbb.ch sbv-fsa.ch www.speakout-zueri.ch gz-zh.ch aoz.ch justmycode37.github.io'
     ).split(' '),
     ALLOWED = new Set([...ASKED, ...NAMED]);
   const srcDir = path.join(ROOT, 'apps/web/src'),
@@ -629,6 +629,9 @@ test('external host allowlist, i18n dictionaries & bar-targets', () => {
       .readdirSync(WEB)
       .filter((f) => f.endsWith('.html'))
       .map((f) => path.join(WEB, f)),
+    // (the map's engine asks for the houses and trees, and for the land's heights)
+    path.join(ROOT, 'engine/rust/crates/house/src/cells.rs'),
+    path.join(ROOT, 'engine/rust/crates/map/src/land.rs'),
   ];
   for (const f of files)
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/gi))
@@ -769,7 +772,7 @@ test('travel UI: nearbyServices, rideStopLabel & snapTo', () => {
     eq(snapTo(p, cur, y, v), want, `snapTo ${cur} ${y}`);
 });
 
-await testAsync('dev server safety & bundle MapLibre hash sensitivity', async () => {
+await testAsync('dev server safety', async () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-serve-')),
     dir = path.join(parent, 'dist');
   for (const [rel, txt] of [
@@ -823,49 +826,6 @@ await testAsync('dev server safety & bundle MapLibre hash sensitivity', async ()
     server.close();
     fs.rmSync(parent, { recursive: true, force: true });
   }
-  const names = async (ml: string) =>
-    (
-      await bundle(
-        false,
-        new Map(),
-        {
-          lines: 'l.js',
-          tiles: 't.js',
-          buildings: 'b.js',
-          models: 'm.js',
-          levels: 'v.js',
-          platforms: 'p.js',
-          ppocr: 'o.js',
-          yolox: 'y.js',
-          ways: 'w.js',
-          engine: 'e.js',
-        },
-        {},
-        ml,
-        new Set(),
-      )
-    )
-      .filter((m) => m.file.endsWith('.js'))
-      .map((m) => ({
-        file: m.file,
-        ml: (typeof m.content === 'string' ? m.content : Buffer.from(m.content).toString('utf8')).includes(
-          `${ml}/maplibre-gl.mjs`,
-        ),
-      }));
-  const a = await names('maplibre-0000000000'),
-    again = await names('maplibre-0000000000'),
-    b = await names('maplibre-1111111111');
-  const main = (xs: typeof a) => xs.find((f) => /^main-[^/]+\.js$/.test(f.file)),
-    before = new Set(a.map((f) => f.file));
-  // (which part of the bundle has the library is esbuild's: main.ts itself, or one it shares)
-  assert(
-    a.some((f) => f.ml) &&
-      JSON.stringify(a) === JSON.stringify(again) &&
-      main(a)?.file !== main(b)?.file &&
-      b.filter((f) => f.ml).every((f) => !before.has(f.file)) &&
-      b.some((f) => !f.ml),
-    'bundle hashes',
-  );
 });
 
 test('osm_pbf.py Overpass batch, multi-extract, box_geom & api_map (when osmium+shapely present)', () => {

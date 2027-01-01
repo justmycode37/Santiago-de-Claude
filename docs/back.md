@@ -55,7 +55,7 @@ L.out();            // it gave way under layers that stay open: only its entry g
 - `within` names the layers it belongs to; closing with them is left to their close. A step closes with its journey this way.
 - `stays` keeps it open when a layer under it closes by itself. Only the search uses it.
 
-`popupLayer(popup, kind)` makes a maplibre popup a layer. `LAYERS.readAddress(rank, url => [...])` says which layers a link asks for.
+`popupLayer(popup, kind)` makes a card on the map a layer. `LAYERS.readAddress(rank, url => [...])` says which layers a link asks for.
 
 For add-ons, `ctx.layer(kind, spec)` and `ctx.readAddress(rank, read)` do the same, and both are undone when the add-on is switched off ([extensions.md](extensions.md)): only its own layers go, and Settings over them stays. Add-ons start after the page does. Until `settle()`, a reload's layers and a link that belong to an add-on wait for it. A link to an add-on that is off opens Settings › Add-ons and offers to get it (`onUnclaimed`).
 

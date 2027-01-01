@@ -13,6 +13,7 @@ kante-coach = { path = "crates/coach" }
 kante-core = { path = "crates/core" }
 kante-fares = { path = "crates/fares" }
 kante-gtfs = { path = "crates/gtfs" }
+kante-house = { path = "crates/house" }
 kante-rules = { path = "crates/rules" }
 kante-raptor = { path = "crates/raptor" }
 kante-osm = { path = "crates/osm" }
@@ -21,6 +22,7 @@ kante-walk = { path = "crates/walk" }
 kante-link = { path = "crates/link" }
 kante-line = { path = "crates/line" }
 kante-map = { path = "crates/map" }
+kante-scenery = { path = "crates/scenery" }
 kante-search = { path = "crates/search" }
 kante-elevation = { path = "crates/elevation" }
 kante-rt = { path = "crates/rt" }
@@ -30,6 +32,8 @@ kante-sight = { path = "crates/sight" }
 kante-text = { path = "crates/text" }
 kante-tile = { path = "crates/tile" }
 kante-tunnel = { path = "crates/tunnel" }
+kante-station = { path = "crates/station" }
+kante-works = { path = "crates/works" }
 anyhow = "1"
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }

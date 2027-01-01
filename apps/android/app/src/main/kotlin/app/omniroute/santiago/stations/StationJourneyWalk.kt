@@ -17,10 +17,7 @@ data class StationJourneyWalk(val walks: List<Walk>, val boarding: Boolean)
 /** The part of the journey's walk that lies in this layout; null: none of it is known to. */
 internal fun StationCatalog.Loaded.route(walk: StationJourneyWalk, platform: String?): StationRouter.Route? {
     // where the engine knows no level, the walk is on the platform's
-    val height =
-        platform?.let(StationRouter::platformKey)?.let { key ->
-            solid.labels.firstOrNull { it.kind == "platform" && StationRouter.platformKey(it.text) == key }?.z
-        }
+    val height = platform?.let(StationRouter::platformKey)?.let(platforms::get)
     val query =
         StationWire.Journey(
             bbox = model.bbox,

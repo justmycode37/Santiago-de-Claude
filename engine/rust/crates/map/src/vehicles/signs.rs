@@ -34,6 +34,7 @@ impl<'a> Sign<'a> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         canvas: &mut impl Canvas,
+        zoom: f64,
         row: &'a Row,
         index: usize,
         marked: bool,
@@ -43,7 +44,7 @@ impl<'a> Sign<'a> {
         carried: bool,
         previous: Option<Room>,
     ) -> Self {
-        let zoom = canvas.camera().zoom as f32;
+        let zoom = zoom as f32;
         let close = !row.marker && zoom >= 15.;
         let scale = if marked {
             1.
@@ -143,6 +144,7 @@ impl<'a> Sign<'a> {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place(
     canvas: &mut impl Canvas,
+    screen: Rect,
     mut signs: Vec<Sign<'_>>,
     history: &mut FxHashMap<String, History>,
     targets: &mut [Target],
@@ -152,7 +154,6 @@ pub(super) fn place(
     pending: &mut bool,
 ) {
     signs.sort_by_key(|s| (!s.marked, !s.previous.as_ref().is_some_and(|h| h.fits), &s.row.id));
-    let screen = View::new(canvas.camera()).screen;
     for s in &mut signs {
         let fresh = s.previous.is_none();
         let mut h = s.previous.take().unwrap_or_default();

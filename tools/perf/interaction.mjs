@@ -166,7 +166,7 @@ async function runWithPage(browser, fn) {
       init: [probe],
       network: false,
       goto,
-      mapWait: { style: true },
+      mapWait: true,
       beforeGoto: async ({ page, cdp }) => {
         await page.addInitScript(measureEngine);
         if (process.env.DEBUG) {
@@ -250,7 +250,7 @@ async function journeyPhase(page) {
     await typeSearch(page, 'to', b);
     const t0 = await page.evaluate(() => {
       const P = window.__perf,
-        engine = window.mapEngine;
+        engine = window.map;
       P.routeSets = [];
       if (engine && !engine.__wrapped) {
         const update = engine.update.bind(engine);
@@ -340,11 +340,10 @@ async function mapPhase(page) {
         if (kind === 'idle') await new Promise((ok) => setTimeout(ok, dur));
         else
           for (const s of steps) {
-            const o =
-              kind === 'pan' ? { center: [window.map.getCenter().lng + s[0], window.map.getCenter().lat + s[1]] } : s;
+            const o = kind === 'pan' ? { center: [map.center[0] + s[0], map.center[1] + s[1]] } : s;
             await new Promise((ok) => {
-              window.map.once('moveend', ok);
-              window.map.easeTo({ ...o, duration: dur });
+              map.go(o, dur);
+              map.once('rests', ok);
             });
           }
         P.framing = false;
@@ -372,8 +371,7 @@ async function boardPhase(page) {
   for (const [name, center] of BOARDS) {
     await jump(page, { center, zoom: 18.2, pitch: 0, bearing: 0 });
     await page.waitForFunction(
-      () =>
-        JSON.parse(window.mapEngine?.hit('transit', -1, -1) ?? '[]').some((h) => h.kind === 'stop' && h.edge != null),
+      () => JSON.parse(window.map?.hit('transit', -1, -1) ?? '[]').some((h) => h.kind === 'stop' && h.edge != null),
       null,
       { timeout: 30000, polling: 100 },
     );
@@ -381,9 +379,9 @@ async function boardPhase(page) {
     await page.waitForTimeout(500);
     const [dot, other] = await page.evaluate(() => {
       const m = window.map,
-        c = m.getContainer(),
+        c = m.face,
         mid = [c.clientWidth / 2, c.clientHeight / 2];
-      const dots = JSON.parse(window.mapEngine.hit('transit', -1, -1))
+      const dots = JSON.parse(window.map.hit('transit', -1, -1))
         .filter((h) => h.kind === 'stop' && h.edge != null)
         .map(({ id, edge: i, platform: ref, rect: [left, top, right, bottom] }) => {
           const [x, y] = [(left + right) / 2, (top + bottom) / 2];
@@ -400,10 +398,10 @@ async function boardPhase(page) {
     ]) {
       if (!at) continue;
       await page.waitForTimeout(Math.max(0, tapped + 600 - Date.now()));
-      const [t0, box] = await page.evaluate(() => {
+      const [t0, box, pitch] = await page.evaluate(() => {
         window.__perf.popAt = window.__perf.rowsAt = 0;
-        const r = window.map.getContainer().getBoundingClientRect();
-        return [performance.now(), [r.left, r.top]];
+        const r = map.face.getBoundingClientRect();
+        return [performance.now(), [r.left, r.top], map.pitch];
       });
       const [, dm] = await timedMetrics(page, async () => {
         await page.touchscreen.tap(box[0] + at.x, box[1] + at.y);
@@ -424,13 +422,13 @@ async function boardPhase(page) {
           .catch(() => {});
         await page.waitForTimeout(300);
       });
-      const { tilted, ...stats } = await page.evaluate((t0) => {
+      const { now, ...stats } = await page.evaluate((t0) => {
         const P = window.__perf,
           tap = P.tap > t0 ? P.tap : t0;
         const dep = window.__engineCalls.filter((e) => e.method === 'Departures' && e.startTime >= tap);
         const ends = dep.map((e) => e.responseEnd).filter((t) => t != null);
         return {
-          tilted: window.map.getPitch() > 0,
+          now: map.pitch,
           card: P.popAt ? P.popAt - tap : null,
           rows: P.rowsAt ? P.rowsAt - tap : null,
           n: document.querySelectorAll('.pf-pop .pf-list li').length,
@@ -440,7 +438,7 @@ async function boardPhase(page) {
           maxEvent: P.ev(tap - 5),
         };
       }, t0);
-      if (tilted) throw new Error(`${name}${pass}: the tap tilted the map`);
+      if (Math.abs(now - pitch) > 1) throw new Error(`${name}${pass}: the tap tilted the map`);
       out.push({ stop: `${name} ${dot.ref || ''}`.trim() + pass, ...stats, ...dm });
     }
   }
@@ -455,28 +453,19 @@ async function followPhase(page) {
     const P = window.__perf,
       m = window.map;
     Object.assign(P, { sets: {}, eases: 0, domMut: 0, domBy: {} });
-    for (const id of Object.keys(m.getStyle().sources)) {
-      const src = m.getSource(id);
-      if (!src?.setData || src.__wrapped) continue;
-      const set = src.setData.bind(src);
-      src.setData = (d, ...a) => {
-        P.sets[id] = (P.sets[id] || 0) + 1;
-        return set(d, ...a);
-      };
-      src.__wrapped = true;
-    }
-    const engine = window.mapEngine,
-      update = engine.update.bind(engine);
-    engine.update = (channel, json) => {
+    const update = m.update.bind(m);
+    m.update = (channel, json) => {
       P.sets[channel] = (P.sets[channel] || 0) + 1;
       if (channel === 'transit.route') P.legs = JSON.parse(json).route;
       return update(channel, json);
     };
-    const ease = m.easeTo.bind(m);
-    m.easeTo = (...a) => {
-      P.eases++;
-      return ease(...a);
-    };
+    for (const k of ['go', 'fly', 'follow']) {
+      const move = m[k].bind(m);
+      m[k] = (...a) => {
+        P.eases++;
+        return move(...a);
+      };
+    }
     const name = (el) => {
       el = el?.closest ? el : el?.parentElement;
       if (!el) return '?';
@@ -744,7 +733,7 @@ const TABLES = [
   ],
   [
     'follow',
-    'FOLLOW (4x CPU; per second)   script  task  layout+style  long  maxLong  easeTo  setData  dom  p95frame  jank  fps',
+    'FOLLOW (4x CPU; per second)   script  task  layout+style  long  maxLong   moves     told  dom  p95frame  jank  fps',
     28,
     'follow',
     [

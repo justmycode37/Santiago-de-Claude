@@ -6,11 +6,13 @@ use crate::{mercator, Camera};
 use glam::DVec2;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 mod caption;
-mod paint;
+pub(crate) mod paint;
 mod rails;
 mod route;
+mod signs;
 mod stops;
 mod trip;
 use caption::Tier;
@@ -93,6 +95,8 @@ enum Update {
     Search(Vec<Pin>),
     Places(Vec<Pin>),
     Events(Vec<Pin>),
+    /// Of one of the host's own sets, by its name.
+    Signs(String, Vec<signs::Sign>),
     Endpoints(Vec<Pin>),
     Route(Told),
     Words(Words),
@@ -104,8 +108,6 @@ enum Update {
     Reduced(bool),
     Cover(Cover),
     Avoid(Avoid),
-    /// The host draws the lines on a ground of its own.
-    Laid(bool),
 }
 
 /// Squares of the ground where something of the host's lies: the map writes no names there.
@@ -123,6 +125,7 @@ pub struct Transit {
     search: Vec<Pin>,
     places: Vec<Pin>,
     events: Vec<Pin>,
+    signs: BTreeMap<String, Vec<signs::Sign>>,
     endpoints: Vec<Pin>,
     route: Route,
     known: Known,
@@ -139,7 +142,6 @@ pub struct Transit {
     is_trip: bool,
     cover: Cover,
     avoid: Avoid,
-    laid: bool,
     hits: Vec<Hit>,
     sides: FxHashMap<String, usize>,
     last: Option<(f64, DVec2)>,
@@ -150,7 +152,7 @@ pub struct Transit {
 /// Payload of taps and screen reader actions. The identifier refers to the
 /// original record, never the current position in a re-sorted list.
 #[derive(Serialize, Default, Debug)]
-struct Hit {
+pub(crate) struct Hit {
     kind: &'static str,
     id: String,
     at: Point,
@@ -167,6 +169,14 @@ struct Hit {
 impl Hit {
     fn new(kind: &'static str, id: &str, at: Point, name: &str) -> Self {
         Self { kind, id: id.into(), at, name: name.into(), spoken: name.into(), ..Self::default() }
+    }
+    /// A sign on the level of a station. A platform's opens the board of its `stop`; the others are there to be read.
+    /// - `platform`: what it says is the number of one
+    pub(crate) fn sign(stop: Option<&str>, platform: bool, at: Point, text: &str, [a, b]: [DVec2; 2]) -> Self {
+        let mut hit = Self::new(if stop.is_some() { "call" } else { "change" }, stop.unwrap_or(""), at, text);
+        hit.platform = if platform { text.into() } else { String::new() };
+        hit.rect = Rect::new((a + b) / 2., (b - a) / 2.);
+        hit
     }
     /// The mark of a whole station, not of a platform.
     fn is_station(&self) -> bool {
@@ -186,6 +196,8 @@ struct View<'a> {
     eye: Eye<'a>,
     zoom: f64,
     dark: bool,
+    /// The level of a station one looks into.
+    open: Option<crate::levels::Open>,
     /// The box of the ground in sight.
     low: DVec2,
     high: DVec2,
@@ -212,6 +224,12 @@ impl View<'_> {
             return None;
         }
         self.see(world(at))
+    }
+    /// The same at the station one looks into, by the levels it joins there: on the one that is shown, else out of sight.
+    fn on_level(&self, at: Point, levels: Option<[f64; 2]>) -> Option<DVec2> {
+        let Some((open, levels)) = self.open.as_ref().zip(levels) else { return self.point(at) };
+        let level = levels.into_iter().find(|l| open.shows(*l))?;
+        self.eye.at(world(at), open.height(level)).map(|p| p.0).filter(|p| self.visible(*p))
     }
     fn accent(&self) -> u32 {
         ACCENT[usize::from(self.dark)]
@@ -240,6 +258,13 @@ impl Transit {
             Update::Search(p) => self.search = ready(p),
             Update::Places(p) => self.places = ready(p),
             Update::Events(p) => self.events = ready(p),
+            Update::Signs(set, list) => {
+                if list.is_empty() {
+                    self.signs.remove(&set);
+                } else {
+                    self.signs.insert(set, signs::ready(list));
+                }
+            }
             Update::Endpoints(p) => self.endpoints = ready(p),
             Update::Route(told) => {
                 self.is_trip = told.is_trip();
@@ -255,7 +280,6 @@ impl Transit {
             Update::Reduced(b) => self.reduced = b,
             Update::Cover(c) => self.cover = c,
             Update::Avoid(a) => self.avoid = a,
-            Update::Laid(b) => self.laid = b,
         }
         true
     }
@@ -280,7 +304,7 @@ impl Transit {
         let pad = 30. / camera.world();
         let low = sight.into_iter().fold(DVec2::INFINITY, DVec2::min) - pad;
         let high = sight.into_iter().fold(DVec2::NEG_INFINITY, DVec2::max) + pad;
-        let v = View { camera, eye: pen.eye, zoom: self.zoom, dark, low, high };
+        let v = View { camera, eye: pen.eye, zoom: self.zoom, dark, open: pen.scene.open.clone(), low, high };
         let quiet = self.is_quiet();
         pen.scene.quiet = quiet;
         let calm = self.reduced || pen.calm;
@@ -301,11 +325,9 @@ impl Transit {
         let mut scene = Scene::new(&v);
         // (its lines lie on the ground, under the names and what the host builds there)
         pen.below = true;
-        let ground = match (self.laid, quiet) {
-            (true, _) => Ground::Laid,
-            (_, true) => Ground::Whole,
-            _ => Ground::Tunnels,
-        };
+        let ground = if quiet { Ground::Whole } else { Ground::Tunnels };
+        self.route.enter(pen.scene.open.as_ref());
+        let boards = std::mem::take(&mut pen.scene.boards);
         self.route.draw(&v, pen, &mut scene, &self.progress, &self.endpoints, &self.words, ground);
         pen.below = false;
         // (your own dot is mark enough while you stand at the start)
@@ -313,8 +335,11 @@ impl Transit {
         if let Some(at) = self.route.start().filter(|&at| !own(at) && self.endpoints.iter().all(|p| p.id != "start")) {
             scene.marks.extend(v.point(at).map(|p| Mark::new(p, Icon::Pin(true), 0)));
         }
-        stops::show(&v, &self.stops, &self.filter, &self.words, !self.route.is_empty(), &mut scene);
-        let mut animating = false;
+        let of_others = std::mem::take(&mut pen.scene.hidden);
+        stops::show(&v, &self.stops, (&self.filter, &of_others), &self.words, !self.route.is_empty(), &mut scene);
+        pen.scene.hidden = of_others;
+        // (the levels, which come before this, have to leave out other signs)
+        let mut animating = pen.scene.open.is_some() && pen.scene.boards != boards;
         let mut chosen = None;
         for (kind, pins) in
             [("endpoint", &self.endpoints), ("search", &self.search), ("event", &self.events), ("place", &self.places)]
@@ -402,7 +427,15 @@ impl Transit {
             }
         }
         self.selected = chosen;
+        signs::show(&v, &self.signs, &mut scene);
         self.hits = scene.draw(pen, &mut self.sides, &self.avoid);
+        for mut sign in std::mem::take(&mut pen.scene.signs) {
+            if sign.kind == "call" {
+                sign.spoken = format!("{} {}", self.words.noun(route::Noun::Platform), sign.name).trim().into();
+            }
+            self.hits.push(sign);
+        }
+        signs::write(&v, &self.signs, pen);
         animating
     }
 
@@ -455,17 +488,6 @@ impl crate::layers::Layer for Transit {
     }
     fn hit(&self, p: DVec2) -> Option<String> {
         self.pick(p)
-    }
-    fn tell(&self, part: &str) -> Option<String> {
-        let rides_only = match part {
-            "lines" => false,
-            "rides" => true,
-            "quiet" => return Some(self.is_quiet().to_string()),
-            "laid" => return serde_json::to_string(&self.route.laid(&self.progress)).ok(),
-            _ => return None,
-        };
-        let (width, lines) = self.route.open(rides_only);
-        Some(serde_json::json!({ "width": width, "lines": lines }).to_string())
     }
 }
 

@@ -22,7 +22,7 @@ import * as sheet from './app/sheet.ts';
 import * as sheetContent from './app/sheet-content.ts';
 import * as pill from './app/pill.ts';
 import * as followCam from './app/follow-cam.ts';
-import * as terrain from './app/terrain.ts';
+import * as scenery from './app/scenery.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as hereFollow from './app/here-follow.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
@@ -51,12 +51,13 @@ import { registerAppActions } from './app/app-bridge.ts';
 import { hideWayOnMap, showWayOnMap } from './app/now-way-map.ts';
 import { showStation } from './app/levels/places.ts';
 import { in3D, on3D, set3D } from './app/map13-camera.ts';
+import type { MapEngine } from './map-engine/map-engine.ts';
 
 export { home, LAYERS, LAYERS_OF_13, LAYERS_OF_OLD, setBootHandle, startFrame };
 
 declare global {
   interface Window {
-    map: maplibregl.Map;
+    map: MapEngine;
     showDestinationJourney: typeof tripEnds.showDestinationJourney;
   }
 }
@@ -77,7 +78,7 @@ function startMapControls() {
     vehicleFollow.stopFollowing(),
     // (under way the map goes along with the trip: follow-cam.ts)
     document.body.classList.contains('following')
-      ? void map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 16), padding: pill.mapPadding(), speed: 1.4 })
+      ? void map.fly({ center: ll, zoom: Math.max(map.zoom, 16), room: pill.mapPadding() })
       : hereFollow.begin(ll)
   );
   const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());
@@ -322,7 +323,7 @@ export function bootApp(look13: boolean, swNewer = false) {
   [
     () => pill.start(),
     keepResultsAboveKeyboard,
-    () => [followCam, terrain, vehicleFollow, journeyNav].forEach((m) => m.start()),
+    () => [followCam, scenery, vehicleFollow, journeyNav].forEach((m) => m.start()),
     () => searchPins.startLineSearch(),
     startMapControls,
     () => savedPlaces.start(),
@@ -371,7 +372,7 @@ export function bootApp(look13: boolean, swNewer = false) {
                   .then(() =>
                     ((u) =>
                       platforms
-                        .openNearestBoard(u || (map.getCenter().toArray() as [number, number]))
+                        .openNearestBoard(u || map.center)
                         .then(
                           (ok) =>
                             !ok &&

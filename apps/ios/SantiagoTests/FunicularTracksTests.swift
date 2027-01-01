@@ -115,6 +115,13 @@ struct FunicularTracksTests {
             )
         }
     }
+    /// Real rides, the engine's ways.
+    private struct Rides: Decodable {
+        struct Ride: Decodable { var name: String, mode: Int, ways: [Int], now: Int }
+        struct Way: Decodable { var path: String }
+        var rides: [Ride], ways: [Way]
+    }
+
     /// The engine's way of one of them, and the same way back.
     private static func texts(_ name: String) throws -> (String, String) {
         if name == "Polybahn" { return (up, down) }
@@ -125,7 +132,7 @@ struct FunicularTracksTests {
                 CLLocationCoordinate2D(latitude: 46.9452, longitude: 7.4430)
             ) < 30 }).right
         } else {
-            let f = try #require(RideHeightsTests.world?.fixture),
+            let f: Rides = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ride-heights.json"),
                 ride = try #require(f.rides
                     .first { $0.mode == Kante_V1_Mode.funicular.rawValue && $0.name.contains(name) })
             points = Polyline.decode(f.ways[ride.ways[ride.now]].path, precision: Polyline.hopPrecision)
@@ -240,95 +247,6 @@ struct FunicularTracksTests {
             mode: .funicular
         ), there = paths.line(try #require(half.way?.path))
         #expect(there.loop != nil && VehicleMotion.onRope(0.5, half.way, there) == 0.5)
-    }
-
-    /// Everywhere on the surveyed track: up at an even slope, also in both stations and over the street, whatever the land under it is.
-    @Test(arguments: [up, down]) nonisolated func itStaysOnItsTrack(text: String) throws {
-        let tracks = try #require(RideHeightsTests.world?.tracks), f = try Self.all()
-        let t = try #require(RideTrack(Self.way(text, f), .funicular, tracks))
-        #expect(t.sea.allSatisfy { !$0.isNaN })
-        func heights(_ land: Double?) throws -> [Double] {
-            let g = RideGround(land: { _ in land.map { ($0, 0.4) } }, rails: { _ in nil }, decks: { _, _, _, _ in })
-            return try #require(RideProfile.heights(t, g, in: 0 ..< t.places.count)).heights.map(Double.init)
-        }
-        let h = try heights(nil)
-        for street in [405.0, 412, 430] { #expect(zip(h, try heights(street)).allSatisfy { abs($0 - $1) < 0.01 }) }
-        // (26 % at most is what is told of it; the last place may be nearer than 5 m)
-        let slopes = zip(h, h.dropFirst()).dropLast().map { abs($0 - $1) / WayHeights.step }
-        #expect(slopes.allSatisfy { $0 > 0.17 && $0 < 0.27 }, "\(slopes)")
-        #expect(zip(slopes, slopes.dropFirst()).allSatisfy { abs($0 - $1) < 0.03 }, "\(slopes)")
-        // over the street the car is well above the trams, or whatever goes there on rails
-        var near: [RailTracks.Spot] = [], over: [Double] = []
-        for (k, p) in t.places.enumerated() {
-            tracks.near(p, toward: .zero, room: 4, into: &near)
-            for s in near where s.kind.contains(.tram) && !s.kind.contains(.under) { over.append(h[k] - s.sea) }
-        }
-        #expect(!over.isEmpty && over.allSatisfy { $0 > 4 }, "\(over)")
-        #expect(abs(h[0] - h[h.count - 1]) > 33)
-    }
-
-    /// On its bridge over the Seilergraben, which is a landmark: the ends of a common deck come down to the land, so the car must not go by those. The bridge's line in the file is where the model has its rails, 0.38 m under the survey's at its western end and 0.16 m at the other.
-    @Test(arguments: [up, down]) nonisolated func itStaysOnTheRailsOfItsBridge(text: String) throws {
-        let w = try #require(RideHeightsTests.world), t = try #require(RideTrack(
-            Self.way(text, try Self.all()),
-            .funicular,
-            w.tracks
-        ))
-        var onDeck = 0
-        for up in [-2.4, -1.5, -0.7, 0, 0.5, 2] {
-            // (land so far above or below the rails)
-            func land(_ p: CLLocationCoordinate2D) -> Double? {
-                t.places.indices
-                    .min { LiveGeo.distM(t.places[$0], p) < LiveGeo.distM(
-                        t.places[$1],
-                        p
-                    ) }.map { t.sea[$0] + up }
-            }
-            let g = RideGround(
-                land: { p in land(p).map { ($0, 0.4) } },
-                rails: { _ in nil },
-                decks: { p, toward, mode, add in WorldRides.decks(w.bridges, p, toward, mode, land: land, add) }
-            )
-            let h = try #require(RideProfile.heights(t, g, in: 0 ..< t.places.count)).heights
-            for (k, p) in t.places.enumerated() { g.decks(p, t.toward[k], .funicular) { _, _ in onDeck += 1 } }
-            // (the deck it goes by, as `RideProfile` chooses it)
-            let rails = t.places.indices.map { k -> Double in
-                var deck: (sea: Double, beside: Double)?
-                g
-                    .decks(t.places[k], t.toward[k], .funicular) { h, beside in
-                        if abs(h - t.sea[k]) < 2.5, beside < deck?.beside ?? .infinity { deck = (
-                            h,
-                            beside
-                        ) }
-                    }
-                return deck?.sea ?? t.sea[k]
-            }
-            let off = t.places.indices.map { abs(Double(h[$0]) - rails[$0]) }.max() ?? .infinity
-            #expect(off < 0.25, "\(off) m off its rails with land \(up) m over them")
-        }
-        #expect(onDeck > 50)
-    }
-
-    /// A car that stands at an end, half of it beyond, is as steep there as on its way; a train does not climb on.
-    @Test func atTheEndsItIsAsSteep() {
-        let h = WayHeights(
-            (0 ..< 30).map { 410 + Float($0) * 5 * 0.24 },
-            under: [Bool](repeating: false, count: 30),
-            version: 1
-        ), p = EncodedPath("p")
-        func ride(_ m: Kante_V1_Mode) -> RideHeights {
-            RideHeights(
-                RideWay(behind: nil, now: p, next: nil, mode: m, length: 145, back: 0),
-                now: h
-            )
-        }
-        for (rear, front) in [(-8.8, 0.0), (-4.4, 4.4), (70, 78.8), (145, 153.8), (140.6, 149.4)] {
-            #expect(
-                abs(ride(.funicular).at(front, now: 0).sea - ride(.funicular).at(rear, now: 0).sea - 8.8 * 0.24) < 0.02,
-                "\(rear)"
-            )
-        }
-        #expect(ride(.rail).at(-100, now: 0).sea == 410)
     }
 
     /// Every one of them: the two tracks lie apart in the middle, and a way between its ends goes over its own one.

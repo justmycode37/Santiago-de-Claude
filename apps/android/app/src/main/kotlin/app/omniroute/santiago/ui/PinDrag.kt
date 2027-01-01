@@ -175,8 +175,8 @@ internal fun toMapLocalOffset(pointInRoot: Offset, mapBoundsInRoot: Rect): Offse
  * - Call [updateSheetBounds] from the active sheet's `onGloballyPositioned { it.boundsInRoot() }` (and `null` when no
  *   sheet is visible).
  * - Render [PinDragOverlay] in the full-screen root `Box` above map chrome and sheets.
- * - Supply [onEdgePan] (`+x` right / `+y` down; negate for MapLibre Android `scrollBy`) and [onDrop] (receives `start`
- *   and map-local pixel [Offset] to unproject into `Planner.dropped`).
+ * - Supply [onEdgePan] (`+x` right / `+y` down; negate for `MapEngineView.pan`) and [onDrop] (receives `start` and
+ *   map-local pixel [Offset] to unproject into `Planner.dropped`).
  */
 @Stable
 internal class PinDragController(

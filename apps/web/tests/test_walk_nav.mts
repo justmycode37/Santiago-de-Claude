@@ -48,7 +48,6 @@ import {
   eq,
   fakeClassList,
   fakeModule,
-  fakePkg,
   finish,
   group,
   loadMod,
@@ -64,7 +63,7 @@ import {
 withRules();
 await loadRules();
 import { localFrame, offset } from '../src/geo.ts';
-import { busExit, continuingStraight, hillStart } from '../src/walk-start.ts';
+import { busExit, continuingStraight, hillPlan, hillStart } from '../src/walk-start.ts';
 
 type WalkReq = MessageInitShape<typeof WalkRequestSchema>;
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
@@ -350,7 +349,6 @@ Object.assign(globalThis, {
     }),
   },
 });
-fakePkg('maplibre-gl', { Marker });
 
 withRules();
 await (await loadMod('../rules.ts')).loadRules();
@@ -3244,7 +3242,7 @@ test('busExit, continuingStraight', () => {
     'continuingStraight',
   );
 });
-test('hillStart samples the local map and only asks for streets on a hill', () => {
+test('the start of a walk is uphill by the heights and the streets the map tells', () => {
   const origin: LngLat = [7.43223, 46.9376],
     north = (m: number) => offset(origin, 0, m);
   const street = { a: north(-25), b: north(100), separated: false },
@@ -3253,57 +3251,34 @@ test('hillStart samples the local map and only asks for streets on a hill', () =
       coords: [origin, north(22), north(100)],
       facts: { stairsUp: 0, stairsDown: 0, lifts: 0, escalators: 0, approximate: false },
     };
-  const { toXY } = localFrame(origin),
-    rise = (p: LngLat) => toXY(p)[1] * 0.1;
-  eq(
+  const { points, bounds } = hillPlan(hill)!,
+    { toXY } = localFrame(origin),
+    rise = (by: number) => points.map((p) => toXY(p)[1] * by);
+  deepEq(
     [
-      hillStart(hill, rise, () => [street]),
-      hillStart(
-        hill,
-        (p) => -rise(p),
-        () => [street],
-      ),
+      hillStart(hill, rise(0.1), [street]),
+      hillStart(hill, rise(-0.1), [street]),
+      hillStart(hill, rise(0.1), [{ ...street, separated: true }]),
+      hillStart(hill, rise(0), [street]),
+      hillPlan({ ...hill, approxTo: 1 }),
     ],
-    ['Walk uphill', 'Walk downhill'],
+    ['Walk uphill', 'Walk downhill', null, null, null],
   );
-  eq(
-    hillStart(hill, rise, () => [{ ...street, separated: true }]),
-    null,
-  );
-  const unexpected = (): never => {
-    throw new Error('unexpected map read');
-  };
-  eq(
-    hillStart(hill, () => NaN, unexpected),
-    null,
-  );
-  eq(hillStart({ ...hill, approxTo: 1 }, unexpected, unexpected), null);
 
-  const map = stubs.find(([file]) => file === 'map.ts')![2]!.map as { style?: unknown };
-  const tile = (z: number, data: object) => {
-    const canonical = { z, x: Math.floor(G.mercX(origin[0]) * 2 ** z), y: Math.floor(G.mercY(origin[1]) * 2 ** z) };
-    return { getRenderableIds: () => [0], getTileByID: () => ({ tileID: { canonical, overscaledZ: 16 }, ...data }) };
-  };
-  const grade = (metres: number, at: number) => TR.walkingGrade(hill, { ll: origin, acc: 4, t: 0 }, at, metres);
-  eq(grade(0, 0), null);
-  map.style = {
-    projection: {},
-    tileManagers: {
-      'terrain-dem': tile(13, { dem: { dim: 512, sampleBilinear: (_x: number, y: number) => 600 - y } }),
-      'base_v1.0.0': tile(14, {
-        querySourceFeatures: (out: object[]) =>
-          out.push({
-            properties: { class: 'minor' },
-            geometry: { type: 'LineString', coordinates: [street.a, street.b] },
-          }),
-      }),
+  // (the map is asked once, and answers when it has the land)
+  const map = stubs.find(([file]) => file === 'map.ts')![2]!.map as {
+      hit: (channel: string) => string | null;
+      told: unknown[][];
     },
-  };
-  try {
-    eq([grade(0, 0), grade(12, 0), grade(0, 21000)], ['Walk uphill', null, null]);
-  } finally {
-    delete map.style;
-  }
+    grade = (metres: number, at: number) => TR.walkingGrade(hill, { ll: origin, acc: 4, t: 0 }, at, metres),
+    asked = () =>
+      map.told
+        .filter(([name, channel]) => name === 'update' && channel === 'hill')
+        .map((a) => JSON.parse(a[2] as string));
+  eq(grade(0, 0), null);
+  deepEq(asked(), [{ points, bounds }]);
+  map.hit = (channel) => (channel === 'hill' ? JSON.stringify({ heights: rise(0.1), streets: [street] }) : null);
+  deepEq([grade(0, 0), grade(12, 0), grade(0, 21000), asked().length], ['Walk uphill', null, null, 1]);
 });
 
 finish('walk_nav');

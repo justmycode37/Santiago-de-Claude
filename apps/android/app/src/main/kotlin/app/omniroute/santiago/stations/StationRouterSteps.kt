@@ -11,8 +11,6 @@ import org.json.JSONObject
 internal object RouterWords {
     fun levelShort(l: Double): String = Math.round(l).toString().replace('-', '−')
 
-    fun fmtDist(m: Double): String = Rules.ask(RuleName.STATION_STEPS, JSONObject().put("metres", m)) as String
-
     fun step(o: JSONObject) =
         Step(
             StepKind.of(o.getString("kind")),

@@ -20,11 +20,10 @@ pub fn application_schema() -> Value {
     schema["timeline"] = timeline::schema();
     schema["map-files"] = map_files::schema();
     schema["roads"] = roads::schema();
-    schema["tunnels"] = tunnels::schema();
     schema
 }
 
-mod architecture;
+use kante_station::architecture;
 mod board;
 mod boarding;
 mod explore;
@@ -57,7 +56,6 @@ mod ranking;
 mod reminders;
 mod ride;
 mod saved_trips;
-mod scene;
 mod search_intent;
 mod sessions;
 mod share;
@@ -113,7 +111,6 @@ enum Question {
     Ride(ride::Question),
     Roads(roads::Question),
     SavedTrips(Box<saved_trips::Question>),
-    Scene(scene::Question),
     Share(share::Question),
     Sight(sight::Question),
     SignMatch(sign_match::Question),
@@ -124,20 +121,15 @@ enum Question {
     Timeline(timeline::Question),
     Tracking(tracking::Question),
     Trails(trails::Question),
-    Tunnels(tunnels::Question),
     VehicleFeed(vehicle_feed::Question),
     VehicleMap(vehicle_map::Question),
     Ways(ways::Question),
 }
 
-/// Keep the existing ABI and buffer lifetime for packed scene data and files of the map. The leading
-/// NUL is disjoint from JSON, including JSON with leading whitespace.
+/// A question in bytes: JSON, or a file of the map after a NUL, which no JSON begins with.
 pub fn answer_bytes(question: &[u8]) -> Vec<u8> {
-    if let Some(body) = question.strip_prefix(b"\0RD1") {
-        return roads::packed(body).map(|is| vec![is.into()]).unwrap_or_default();
-    }
-    match question.strip_prefix(b"\0SC1") {
-        Some(body) => scene::prepare(body).unwrap_or_default(),
+    match question.strip_prefix(b"\0RD1") {
+        Some(file) => roads::packed(file).map(|is| vec![is.into()]).unwrap_or_default(),
         None => answer(&String::from_utf8_lossy(question)).into_bytes(),
     }
 }
@@ -174,7 +166,6 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Ride(q)) => Ok(q.answer()),
         Ok(Question::Roads(q)) => Ok(q.answer()),
         Ok(Question::SavedTrips(q)) => Ok(q.answer()),
-        Ok(Question::Scene(q)) => Ok(q.answer()),
         Ok(Question::Share(q)) => Ok(share::answer(q)),
         Ok(Question::Sight(q)) => sight::answer(q),
         Ok(Question::SignMatch(q)) => Ok(q.answer()),
@@ -184,7 +175,6 @@ pub fn answer(question: &str) -> String {
         Ok(Question::StationSteps(q)) => Ok(q.answer()),
         Ok(Question::Timeline(q)) => Ok(q.answer()),
         Ok(Question::Tracking(q)) => Ok(q.answer()),
-        Ok(Question::Tunnels(q)) => Ok(q.answer()),
         Ok(Question::Trails(q)) => Ok(q.answer()),
         Ok(Question::VehicleFeed(q)) => Ok(q.answer()),
         Ok(Question::VehicleMap(q)) => Ok(q.answer()),

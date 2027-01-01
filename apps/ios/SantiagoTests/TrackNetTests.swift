@@ -215,12 +215,6 @@ nonisolated struct TrackNetTests {
         let beyond = try #require(way.beyond)
         for path in [beyond.start, beyond.end] { #expect(path.line.levels?.count == path.line.points.count) }
 
-        let known = try #require(HopPaths().way(way, .rail)),
-            bored = try #require(TunnelsWire.way(.init(id: UInt32(known.id), mode: Kante_V1_Mode.rail.rawValue))),
-            under = levels.indices.dropFirst().filter { levels[$0] == 1 }
-            .reduce(0.0) { $0 + (line.cum[$1] - line.cum[$1 - 1]) * 1000 }
-        #expect(abs(bored.reduce(0) { $0 + $1[1] - $1[0] } - under) < 0.01)
-
         // The one somebody sits in goes through the shared track and comes back with them.
         let back = try #require(OwnWire.hop(v).vehicle().way)
         #expect(back.path?.line.levels == levels)
@@ -435,7 +429,7 @@ nonisolated struct TrackNetTests {
             let drive = VehicleDrive()
             _ = drive.show(hop(a), at: f * 500, dt: 0)
             _ = drive.show(hop(b), at: f * 500, dt: 0.1)
-            return [a, b].first { $0.path == drive.placed()?.ride?.now }
+            return [a, b].first { $0.path == drive.way() }
         }
         let led = way(6), other = way(12)
         #expect(after(0.5, led, other) == other && after(0.76, led, other) == other)
@@ -541,14 +535,6 @@ nonisolated struct TrackNetTests {
             from: Self.at(160, 1)
         )
         #expect(abs(atan2(front.y - 3, front.x - 30) - atan2(3, 30)) < 0.02, "\(front)")
-        // Its heights are asked by that track as well, which climbs there.
-        let ride = try #require(VehicleBodies().middle(v, share: 0, length: 300, before: nil)?.ride),
-            on = try #require(ride.next.flatMap { RideTrack(
-                $0,
-                .rail,
-                tracks
-            ) })
-        #expect(abs(try #require(on.sea.last) - 503) < 0.3)
     }
 
     /// Some boarding points lie at the buffers, not in the middle of the platform: a train comes to stand before them, with all of it on its track, and leaves from there.

@@ -3,26 +3,23 @@
 # requires-python = ">=3.11"
 # dependencies = ["astc-encoder-py==0.1.12", "pillow==13.0.0"]
 # ///
-"""Turns the iPhone app's vehicles (.svm) and landmarks (.slm) into files a browser reads: data/vehicles3d/ and data/landmarks3d/ (docs/models-3d.md).
+"""Turns the vehicles as they are made (apps/ios/scripts/vehicles/made/*.svm) into the files the map's engine reads: data/vehicles3d/ (docs/models-3d.md).
 
-  uv run tools/convert-ios-models.py [--ref origin/native-ios-dev] [--out data] [--only sbb-rabe501]
+  uv run tools/convert-ios-models.py [--out data] [--only sbb-rabe501]
 
-The models are read from git at --ref, or from the folder --from (one that holds Vehicles/ and Landmarks/). The same input gives the same bytes. Of the shapes nothing changes: they are only
+The same input gives the same bytes. Of the shapes nothing changes: they are only
 packed anew, deflate for LZMA, each level for itself. The painted pages are unpacked from ASTC and packed as WebP without loss."""
 
-import argparse, hashlib, io, json, lzma, struct, subprocess, sys, tarfile, zlib
+import argparse, hashlib, io, json, lzma, struct, zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import astc_encoder as astc
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-RESOURCES = (
-    'apps/ios/Santiago/Resources',
-    'ios/Santiago/Resources',
-)  # (the second: where they were before the new folder layout, for an older --ref)
+MADE = ROOT / 'apps/ios/scripts/vehicles/made'
 PAGE = 1024
-VEHICLE, LANDMARK = b'SWV1', b'SWL1'
+VEHICLE = b'SWV1'
 # What a car's head keeps; its doors, cabs and colour are in vehicles.json.
 CAR = ('name', 'length', 'width', 'height', 'floor', 'lean', 'page', 'join', 'faces', 'turns')
 
@@ -113,93 +110,19 @@ def vehicle(data):
     return container(VEHICLE, {'id': head['id'], 'cars': cars}, streams), pages
 
 
-def landmark(data, name):
-    magic, version, count = struct.unpack_from('<4sHH', data)
-    if magic != b'SLM1' or version != 2:
-        raise SystemExit(f'{name}: not a landmark of version 2')
-    lon, lat, foot, top, reach, *rest = struct.unpack_from('<2d3f3ff3f3f', data, 8)
-    middle, step, low, high = rest[:3], rest[3], rest[4:7], rest[7:10]
-    ids, packed = struct.unpack_from('<HxxI', data, 76)
-    start = 84 + 24 * count + 16 * ids
-    raw = lzma.decompress(data[start : start + packed])
-    streams, levels, at = Streams(), [], 0
-    # (from far to near in the file, as here: who wants the far one has it first)
-    for k in reversed(range(count)):
-        corners, numbers, error, places, changes, looks = struct.unpack_from('<IIfIII', data, 84 + 24 * k)
-        if corners > 0xFFFF:
-            raise SystemExit(f'{name}: more corners than 16 bits name')
-        size = 5 * corners + 6 * places + 3 * changes + 5 * looks + 3 * numbers
-        levels.insert(
-            0,
-            {
-                'corners': corners,
-                'numbers': numbers,
-                'error': round(error, 4),
-                'places': places,
-                'changes': changes,
-                'looks': looks,
-                **streams.add(raw[at : at + size]),
-            },
-        )
-        at += size
-    if at != len(raw):
-        raise SystemExit(f'{name}: levels left over')
-    head = {
-        'id': name,
-        'lat': lat,
-        'lon': lon,
-        'foot': foot,
-        'top': top,
-        'reach': reach,
-        'middle': middle,
-        'step': step,
-        'low': low,
-        'high': high,
-        'levels': levels,
-    }
-    return container(LANDMARK, head, streams)
-
-
-def source(args):
-    """name -> bytes, of Vehicles/ and Landmarks/."""
-    if args.folder:
-        return {
-            str(p.relative_to(args.folder)): p.read_bytes()
-            for d in ('Vehicles', 'Landmarks')
-            for p in sorted((args.folder / d).iterdir())
-        }
-    for k, folder in enumerate(RESOURCES):
-        made = subprocess.run(
-            ['git', '-C', str(ROOT), 'archive', f'{args.ref}:{folder}', 'Vehicles', 'Landmarks'],
-            capture_output=True,
-            check=k == len(RESOURCES) - 1,
-        )
-        if made.returncode == 0:
-            break
-    tar = made.stdout
-    with tarfile.open(fileobj=io.BytesIO(tar)) as files:
-        return {m.name: files.extractfile(m).read() for m in files if m.isfile()}
-
-
 def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    cli.add_argument('--ref', default='origin/native-ios-dev')
-    cli.add_argument('--from', dest='folder', type=Path)
+    cli.add_argument('--from', dest='folder', type=Path, default=MADE)
     cli.add_argument('--out', type=Path, default=ROOT / 'data')
     cli.add_argument('--only', help='models with this in their name, without the lists: to try something out')
     cli.add_argument('--jobs', type=int, default=4)
     args = cli.parse_args()
-    files, written = source(args), {}
-    chosen = lambda folder, end: [
-        n for n in sorted(files) if n.startswith(folder) and n.endswith(end) and (not args.only or args.only in n)
-    ]
-
-    names = chosen('Vehicles/', '.svm')
+    written, names = {}, [p for p in sorted(args.folder.glob('*.svm')) if not args.only or args.only in p.name]
     models = {}
     with ThreadPoolExecutor(args.jobs) as pool:
-        made = list(pool.map(lambda n: vehicle(files[n]), names))
+        made = list(pool.map(lambda p: vehicle(p.read_bytes()), names))
     for name, (shapes, pages) in zip(names, made):
-        name = Path(name).stem
+        name = name.stem
         written[f'vehicles3d/{name}.bin'] = shapes
         for i, page in enumerate(pages):
             written[f'vehicles3d/{name}-{i}.webp'] = page
@@ -209,41 +132,28 @@ def main():
             'pages': [{'bytes': len(p), 'hash': digest(p)} for p in pages],
         }
 
-    listed = json.loads(files['Landmarks/landmarks.json'])
-    entries = []
-    for entry in listed['landmarks']:
-        if args.only and args.only not in entry['id']:
-            continue
-        shapes = written[f'landmarks3d/{entry["id"]}.bin'] = landmark(
-            files[f'Landmarks/{entry["id"]}.slm'], entry['id']
-        )
-        entries.append({**entry, 'bytes': len(shapes), 'hash': digest(shapes)})
-
     if not args.only:
         for name in ('vehicles.json', 'fleet.json'):
-            written[f'vehicles3d/{name}'] = files[f'Vehicles/{name}']
+            written[f'vehicles3d/{name}'] = (args.folder / name).read_bytes()
         written['vehicles3d/index.json'] = compact(
             {
                 'version': 1,
                 'models': models,
-                'lists': {n: digest(files[f'Vehicles/{n}']) for n in ('vehicles.json', 'fleet.json')},
+                'lists': {n: digest(written[f'vehicles3d/{n}']) for n in ('vehicles.json', 'fleet.json')},
             }
         )
-        written['landmarks3d/index.json'] = compact(
-            {'version': 1, 'materials': listed['materials'], 'landmarks': entries}
-        )
-    for folder in ('vehicles3d', 'landmarks3d'):
-        (args.out / folder).mkdir(parents=True, exist_ok=True)
-        # (a model that is gone in the app goes here, too)
-        if not args.only:
-            for old in (args.out / folder).iterdir():
-                if f'{folder}/{old.name}' not in written and old.suffix in ('.bin', '.webp', '.json'):
-                    old.unlink()
+    folder = args.out / 'vehicles3d'
+    folder.mkdir(parents=True, exist_ok=True)
+    # (a model that is gone in the app goes here, too)
+    if not args.only:
+        for old in folder.iterdir():
+            if f'vehicles3d/{old.name}' not in written and old.suffix in ('.bin', '.webp', '.json'):
+                old.unlink()
     for name, data in written.items():
         (args.out / name).write_bytes(data)
-    total = lambda end, folder='': sum(len(d) for n, d in written.items() if n.endswith(end) and n.startswith(folder))
+    total = lambda end: sum(len(d) for n, d in written.items() if n.endswith(end))
     print(
-        f'{len(models)} vehicles: shapes {total(".bin", "vehicles3d"):,}, pages {total(".webp"):,}; {len(entries)} landmarks {total(".bin", "landmarks3d"):,}; lists {total(".json"):,}; all {total(""):,} bytes'
+        f'{len(models)} vehicles: shapes {total(".bin"):,}, pages {total(".webp"):,}; lists {total(".json"):,}; all {total(""):,} bytes'
     )
 
 

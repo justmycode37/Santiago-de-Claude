@@ -40,7 +40,7 @@ While they walk at a station with a model and the app is in front, `TrackingStor
 - **Off the way** (1.2 s, up to 5 s where the filter is unsure by more than 6 m; by GPS alone 3 s, on stairs the way does not take at once) the way is worked out anew from where they are. Behind them stays where they went: the old way as far as they were on it, and from there on
   the graph to where they are, each point with its floor (`TripFollower.stationWay`). The way on gives the steps, the metres and the time; the street after the exit stays.
 - **The blue dot** stands where they are on the graph, and the camera with it, not at the fix (`MapModel.stands(inside:)`); 3 s after the station last knew, the fixes count again. What it stands
-  on ([The traveller's dot](map-3d.md#the-travellers-dot)) goes by that place and its level too. A place in the station counts as seen: whoever has got off a train has, also below ground without a fix (`TripFollower.lastSeen`).
+  on ([The traveller's dot](map-3d.md)) goes by that place and its level too. A place in the station counts as seen: whoever has got off a train has, also below ground without a fix (`TripFollower.lastSeen`).
 - **Near the end** (12 m) nothing is worked out again, and on the platform the way ends at nothing at all: who is there waits, walks up and down and gets on somewhere else. They are taken to stay on it until they take
   stairs. The station does not hold a ride back there: a fix along the train's line counts (`TripFollower.stationMatch`, `isThere`).
 - **Out in the street** the station lets go where the walk goes on outside or is not the station's own: GPS and the engine know better there.
@@ -456,7 +456,7 @@ steep starts (8 % and more over 30 m).
 - The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - Without a position "get off" comes 90 seconds before the arrival too; on the web five minutes.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
-- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md#the-travellers-dot)), inside a station with a model, where it stands on the station's ways, and for who is in a vehicle: then it is in that ("The vehicle they are in"). The web puts it on the way.
+- The blue dot stays where GPS has it (`Map/WhereYouAre`), but for the few metres it is beside the ride's line or the bridge it stands on ([The traveller's dot](map-3d.md)), inside a station with a model, where it stands on the station's ways, and for who is in a vehicle: then it is in that ("The vehicle they are in"). The web puts it on the way.
 - "Walk uphill", "Walk downhill" (below) is said in the app only, not on the lock screen, and not where the map started in 2D: there is no land then.
 - Without motion permission a walk has the level its way has there: GPS alone does not tell a passage from the platform over it.
 - Without the steps (no motion permission, or a map that is not in sight) who has come to the end of the way keeps it as long as they are within 100 m on that level, for a fix drifts to the next platform and stays there for seconds: that they really leave the platform again is noticed late.

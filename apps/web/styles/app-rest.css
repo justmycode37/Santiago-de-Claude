@@ -2132,7 +2132,7 @@ body.pin-armed #map canvas {
   cursor: crosshair;
 }
 /* Long press (or right click) on the map: start or end the trip there */
-.pf-pop.pin-menu .maplibregl-popup-content {
+.pf-pop.pin-menu .map-card-in {
   width: auto;
   padding: 5px;
   border-radius: 16px;
@@ -4944,16 +4944,13 @@ html:has(#settingsPage.open) .stv {
 }
 
 /* Tapped platform: name + next departures from exactly that platform / stop edge */
-.maplibregl-popup.pf-pop {
+.map-card.pf-pop {
   z-index: 5;
 } /* above event cards and your position */
-.pf-pop .maplibregl-popup-tip {
-  display: none;
-}
-.maplibregl-popup.pf-pop.pf-under {
+.map-card.pf-pop.pf-under {
   display: none;
 } /* (a stop's board under the vehicle followed from it: platforms.ts) */
-.pf-pop .maplibregl-popup-content {
+.pf-pop .map-card-in {
   /* (320 px: room for a destination like "Zürich Flughafen" beside its delay and platform; with a larger font size
          it grows with its text (--tz, see .pf-list time), up to the screen's width) */
   width: min(calc(320px * var(--tz, 1)), calc(100vw - 32px));
@@ -4970,7 +4967,7 @@ html:has(#settingsPage.open) .stv {
   font: inherit;
   font-size: 14px;
 }
-.pf-pop .maplibregl-popup-content:has(.pf-list) {
+.pf-pop .map-card-in:has(.pf-list) {
   overflow: hidden;
 }
 .pf-box {
@@ -5762,7 +5759,6 @@ body.following.ride-note-on.pace-note-on .follow-card {
   color: var(--bar-bg);
 }
 
-/* User location: accuracy halo + blue dot (no `position` on these: MapLibre's marker class keeps position:absolute) */
 /* Event cards floating over their location */
 .ev-card {
   width: 124px;

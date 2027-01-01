@@ -182,9 +182,9 @@ nonisolated enum BusyStation {
                     )
                     guard LiveGeo.project(c, onSegment: y[j].0, y[j].1)
                         .d < (a.vehicle.make.width + b.vehicle.make.width) / 2 - 0.5 else { continue }
-                    // (one over the other)
-                    if let p = a.ride?.sea(at: (a.along[i].0 + a.along[i].1) / 2),
-                       let q = b.ride?.sea(at: (b.along[j].0 + b.along[j].1) / 2), abs(p - q) > 3.5 { continue }
+                    // (one under the other)
+                    if a.tunnel.indices.contains(i), b.tunnel.indices.contains(j),
+                       a.tunnel[i] != b.tunnel[j] { continue }
                     isIn = true
                 }
             } }

@@ -54,7 +54,7 @@ const KINDS = [
   [/\/(styles|tiles)\//, 'style'],
   [/stations3d/, 'station models'],
   [/\/map-places\/|\/ski\/|\/mtb\//, 'add-ons'],
-  [/\/three-|station-view|station3d-solid/, '3D view'],
+  [/station-view/, '3D view'],
   [/platforms/, 'platforms'],
 ];
 const kindOf = (u) => (/\/fonts\//.test(u) ? 'fonts' : (KINDS.find(([re]) => re.test(u))?.[1] ?? 'app'));
@@ -81,19 +81,16 @@ function probe({ view, clock }) {
       .getEntries()
       .forEach((e) => (B.at.seen = Math.round(Math.min(B.at.seen ?? Infinity, e.renderTime || e.loadTime)))),
   ).observe({ type: 'element', buffered: true });
-  // (the ground is the engine's, docs/map-engine.md; what lies over it is MapLibre's)
   const isSatellite = () => document.documentElement.dataset.mapView === 'satellite';
-  const drawnTiles = () => window.mapEngine?.numbers[0] ?? 0;
-  const full = (m) => !!window.mapEngine?.covered && m.isStyleLoaded() && m.loaded() && m.areTilesLoaded();
+  const drawnTiles = () => window.map?.numbers[0] ?? 0;
   const timer = setInterval(() => {
     const m = window.map;
-    if (!m || typeof m.on !== 'function' || !window.mapEngine) return;
+    if (!m) return;
     clearInterval(timer);
     once('map');
     // (the engine draws the journey's line in the frame after it is told of it)
-    const engine = window.mapEngine,
-      update = engine.update.bind(engine);
-    engine.update = (channel, json) => {
+    const update = m.update.bind(m);
+    m.update = (channel, json) => {
       if (B.route && channel === 'transit.route' && json.length > 20) {
         const { sets, at } = B.route;
         sets.push(now());
@@ -104,24 +101,24 @@ function probe({ view, clock }) {
       }
       return update(channel, json);
     };
-    m.on('render', () => {
+    m.hear('drawn', () => {
       const R = B.route;
-      if (!B.at.full && m.getStyle?.() && window.mapEngine) {
+      if (!B.at.full) {
         once('style');
         if (drawnTiles()) once('firstTile'), once('seen');
-        if (drawnTiles() && full(m)) once('full');
+        if (drawnTiles() && m.covered) once('full');
       }
       if (B.sw && !B.sw.full && isSatellite() && drawnTiles()) {
         once('firstTile', B.sw);
-        if (full(m) && !document.querySelector('.satellite-cover')) once('full', B.sw);
+        if (m.covered && !document.querySelector('.satellite-cover')) once('full', B.sw);
       }
       if (!R?.sets.length) return;
-      if (m.isMoving()) delete R.at.full;
-      else if (R.at.line && (R.at.moved || now() - R.sets[0] > 150) && full(m))
+      if (m.moves) delete R.at.full;
+      else if (R.at.line && (R.at.moved || now() - R.sets[0] > 150) && m.covered)
         // (no move at all: the camera was there before the answer)
         once('full', R.at), once('drawn', R.at);
     });
-    m.on('moveend', () => B.route?.sets.length && (B.route.at.moved = now()));
+    m.hear('rests', () => B.route?.sets.length && (B.route.at.moved = now()));
   }, 4);
   window.__plan = ([title, lngLat]) => {
     B.route = { t0: now(), at: {}, sets: [] };

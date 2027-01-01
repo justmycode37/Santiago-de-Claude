@@ -133,6 +133,7 @@ class ControllerTest {
         // the area's runs and lift, and the lift again in the highlight colour
         assertEquals(c.area!!.tracks.size + 1 + 1, lines.size)
         assertEquals(SportsColors.HIGHLIGHT, lines.last().color)
+        assertEquals(listOf("open"), lines.mapNotNull { it.lift })
     }
 
     @Test

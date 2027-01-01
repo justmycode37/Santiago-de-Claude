@@ -2,9 +2,11 @@
 //! The rules crate turns the graph walk into instructions.
 mod access;
 mod change;
+pub mod cues;
 mod ends;
 pub mod file;
 mod floor;
+pub mod follow;
 pub mod identity;
 mod moved;
 mod numbers;
@@ -14,7 +16,7 @@ pub use change::{Change, Limits, Timing};
 pub use ends::End;
 pub use identity::platform_key;
 pub use moved::{Quay, Revision};
-pub use numbers::{floor_number, mapped_level, numbering};
+pub use numbers::{floor_number, level_number, mapped_level, numbering, Level, Signs};
 pub use search::{Route, Segment};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

@@ -36,7 +36,7 @@ struct LevelButton: View {
 
     static func spoken(_ f: MapLevels.Floor) -> String {
         SignedNumber
-            .spoken(String(localized: "Level \(f.tag), \(f.name)"))
+            .spoken(String(localized: "Level \(f.tag), \(f.said)"))
     }
 }
 
@@ -80,7 +80,7 @@ struct LevelFan: View {
             ForEach(s.floors) { f in
                 let isOn = levels.level == f.id, isHere = levels.here == f.id
                 line(
-                    Text(verbatim: f.name),
+                    Text(verbatim: f.said),
                     isOn: isOn,
                     spoken: Text(verbatim: LevelButton.spoken(f)),
                     value: isHere ? Text("You are here") : nil

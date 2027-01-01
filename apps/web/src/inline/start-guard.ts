@@ -1,5 +1,5 @@
 // A page that cannot start says so, instead of a search card and buttons over an empty map: in a browser too old to
-// read the page's script (Safari before 16.4), without WebGL 2 (MapLibre throws as the map is made), or when the page's script has not finished its start-up by DOMContentLoaded (main.ts
+// read the page's script (Safari before 16.4), without WebGL 2 (the map cannot be drawn), or when the page's script has not finished its start-up by DOMContentLoaded (main.ts
 // then sets data-started on <html>; a module runs before that event, and a slow download only delays it): it threw,
 // or it did not load and src/inline/updated.ts could not bring it with a reload (it calls startGaveUp() then). Errors
 // as such are not listened to: an extension's or a cross-origin script's would show the message over a working page.
@@ -14,7 +14,7 @@ import { LANGUAGE } from '../storage-names.ts';
   const root = document.documentElement;
   let shown: Failure | null = null;
 
-  // What our code and MapLibre are written with, and Safari reads only from 16.4: lookbehind in a regular expression, and
+  // What our code is written with, and Safari reads only from 16.4: lookbehind in a regular expression, and
   // static blocks in a class. A page that may not make code from text (a Content-Security-Policy) throws an EvalError
   // instead, which says nothing about the browser: only a SyntaxError does.
   const modern = (() => {

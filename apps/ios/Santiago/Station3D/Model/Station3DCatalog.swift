@@ -109,6 +109,15 @@ nonisolated enum Station3DCatalog {
         return StationLayout.key(uic: u)
     }
 
+    /// The model whose levels the map shows, or one of the few plans (`places.json`, which the map's engine reads too).
+    static func levelsKey(for station: String) -> String? {
+        modelKey(for: station) ?? layoutKey(for: station).flatMap { plansWithLevels.contains($0) ? $0 : nil }
+    }
+    private static let plansWithLevels: Set<String> = {
+        let rows = MapFiles.own("app:stations3d/places.json").flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return Set((rows as? [[Any]] ?? []).compactMap { $0.first as? String }.filter(StationLayout.isKey))
+    }()
+
     /// What the 3D view can show of a station: its model, else its layout.
     static func viewKey(for station: String) -> String? {
         modelKey(for: station) ?? layoutKey(for: station)

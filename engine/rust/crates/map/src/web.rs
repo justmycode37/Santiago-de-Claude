@@ -17,16 +17,14 @@ use wasm_bindgen::prelude::*;
 pub struct WebMap {
     map: Map,
     screen: Screen,
-    /// The signs, over what the page draws on the ground.
-    upper: Option<Screen>,
 }
 
-async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2], clear: bool) -> Result<(Screen, Gpu), String> {
+async fn show(canvas: web_sys::HtmlCanvasElement, size: [u32; 2]) -> Result<(Screen, Gpu), String> {
     let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
     how.backends = wgpu::Backends::GL;
     let instance = wgpu::Instance::new(how);
     let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| e.to_string())?;
-    Screen::new(&instance, surface, size, clear).await
+    Screen::new(&instance, surface, size).await
 }
 
 fn thing(fields: &[(&str, JsValue)]) -> JsValue {
@@ -41,10 +39,8 @@ fn thing(fields: &[(&str, JsValue)]) -> JsValue {
 #[wasm_bindgen]
 impl WebMap {
     /// - `ratio`: pixels a point; `width` and `height` are points
-    /// - `upper`: a second canvas, for the signs
     pub async fn start(
         canvas: web_sys::HtmlCanvasElement,
-        upper: Option<web_sys::HtmlCanvasElement>,
         style: String,
         camera: Vec<f64>,
         width: f64,
@@ -52,7 +48,7 @@ impl WebMap {
         ratio: f64,
     ) -> Result<WebMap, JsValue> {
         let size = [width, height].map(|v| (v * ratio).round() as u32);
-        let (screen, gpu) = show(canvas, size, false).await?;
+        let (screen, gpu) = show(canvas, size).await?;
         let at = Camera {
             middle: DVec2::ZERO,
             zoom: 0.,
@@ -61,17 +57,9 @@ impl WebMap {
             size: DVec2::new(width, height),
             covered: [0.; 4],
         };
-        let at = lay(&at, &camera, |_| 0.);
-        let mut map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
-        let upper = match upper {
-            Some(canvas) => {
-                let (screen, gpu) = show(canvas, size, true).await?;
-                map.set_upper(Some(gpu));
-                Some(screen)
-            }
-            None => None,
-        };
-        Ok(Self { map, screen, upper })
+        let at = camera[..].try_into().map_or(at, |to| at.with(to, |_| 0.));
+        let map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
+        Ok(Self { map, screen })
     }
 
     pub fn update(&mut self, channel: &str, json: &str) -> bool {
@@ -85,9 +73,6 @@ impl WebMap {
         self.map.resize(width, height, ratio);
         let size = [width, height].map(|v| (v * ratio).round() as u32);
         self.screen.resize(size);
-        if let Some(upper) = &mut self.upper {
-            upper.resize(size);
-        }
     }
     pub fn style(&mut self, style: &str) -> Result<(), JsValue> {
         Ok(self.map.set_style(style).map_err(|e| format!("{e:?}"))?)
@@ -96,15 +81,8 @@ impl WebMap {
     /// Goes on to `now` (seconds) and draws. - Returns: whether another frame has to follow though nothing happens.
     /// It throws where the graphics chip is gone: then the page begins again on a new canvas.
     pub fn frame(&mut self, now: f64) -> Result<bool, JsValue> {
-        let mut moves = self.map.step(now);
-        moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
-        if let Some(upper) = &mut self.upper {
-            moves |= upper.draw(|to, size| {
-                self.map.draw_upper(to, size);
-                false
-            })?;
-        }
-        Ok(moves)
+        let moves = self.map.step(now);
+        Ok(moves | self.screen.draw(|to, size| self.map.draw(to, size))?)
     }
 
     /// `{id, address}`: to be fetched; without an address: nobody waits for it any more.
@@ -180,11 +158,6 @@ impl WebMap {
     /// - Returns: seconds it takes
     pub fn travel(&mut self, camera: &[f64], covered: &[f64], how: u8, seconds: f64, x: f64, y: f64) -> f64 {
         let m = &mut self.map;
-        let mut to = lay(&m.camera, camera, |z| m.touch.lies(z));
-        to.covered = edges(covered).unwrap_or(to.covered);
-        if (x, y) != (0., 0.) {
-            to.hold(to.middle, to.centre() + DVec2::new(x, y));
-        }
         let how = match how {
             1 => How::Glide(seconds),
             2 => How::Fly(seconds),
@@ -192,6 +165,11 @@ impl WebMap {
             4 => How::Reveals,
             _ => How::AtOnce,
         };
+        let mut to = m.touch.to(&m.camera, camera.try_into().unwrap_or([f64::NAN; 5]), how);
+        to.covered = edges(covered).unwrap_or(to.covered);
+        if (x, y) != (0., 0.) {
+            to.hold(to.middle, to.centre() + DVec2::new(x, y));
+        }
         match m.touch.travel(&mut m.camera, to, how) {
             Way::Stays | Way::AtOnce => 0.,
             Way::Glides(s) | Way::Flies(s) => s,
@@ -290,10 +268,6 @@ impl WebMap {
 
 fn edges(e: &[f64]) -> Option<[f64; 4]> {
     e.try_into().ok().filter(|e: &[f64; 4]| e.iter().all(|v| v.is_finite()))
-}
-
-fn lay(c: &Camera, to: &[f64], lies: impl Fn(f64) -> f64) -> Camera {
-    to.try_into().map_or(*c, |to| c.with(to, lies))
 }
 
 /// What the worker does.

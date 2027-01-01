@@ -1,12 +1,10 @@
 import { incomingLink } from '../../incoming.ts';
-import * as maplibregl from 'maplibre-gl';
 import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
-import { map } from '../../app/map.ts';
+import { CH_BOUNDS, LIES, NO_ROOM, map } from '../../app/map.ts';
+import { ink, shapes, signs } from '../../app/shapes.ts';
 import { mapBarSpace } from '../../app/map-bar.ts';
 import { mapSpace } from '../../app/map-space.ts';
-import { overDraped } from '../../app/terrain.ts';
-import { lookIs13 } from '../../shell/look.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
@@ -20,7 +18,7 @@ import { nowMs } from '../../now.ts';
 import { SETTINGS } from '../../settings.ts';
 import { loadRules, rulesNow } from '../../rules.ts';
 import { swissDate, swissHm } from '../../swiss-time.ts';
-import { attrs, dropMap, hashId, mapOn, type ExtensionContext } from '../host.ts';
+import { attrs, hashId, type ExtensionContext } from '../host.ts';
 import {
   climb,
   decodeGpx,
@@ -51,11 +49,7 @@ const GLYPH = 'M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5';
 const KEEP_POINTS = 1500,
   KEEP_CHARS = 2e6,
   H = 64,
-  TICK_MS = 30_000,
-  SRC = 'hike',
-  NET = 'hike-net';
-const LAYER_IDS = ['hike-net', 'hike-casing', 'hike-line', 'hike-ends', 'hike-label'];
-const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+  TICK_MS = 30_000;
 interface RouteRow {
   id: string;
   name: string;
@@ -79,15 +73,13 @@ const rowOf = (id: string, label: string): RouteRow => ({
   ...splitTitle(label.replace(/<[^>]*>/g, '')),
 });
 const routesInView = async (signal: AbortSignal): Promise<RouteRow[]> => {
-  const b = map.getBounds(),
-    c = map.getCanvas(),
-    box = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(5)).join(',');
+  const box = map.bounds.map((v) => v.toFixed(5)).join(',');
   const q = qs({
     geometry: box,
     geometryType: 'esriGeometryEnvelope',
     layers: 'all:' + ROUTES,
     mapExtent: box,
-    imageDisplay: `${c.clientWidth},${c.clientHeight},96`,
+    imageDisplay: `${map.width},${map.height},96`,
     tolerance: '0',
     sr: '4326',
     returnGeometry: 'false',
@@ -110,11 +102,14 @@ const searchRoutes = async (text: string, signal: AbortSignal): Promise<RouteRow
   ).results.map((r) => rowOf(r.attrs.featureId, r.attrs.label));
 async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> {
   const j = await getJson<{
-    feature: { geometry: GeoJSON.LineString | GeoJSON.MultiLineString; properties: { label: string } };
+    feature: {
+      geometry: { type: 'LineString'; coordinates: LngLat[] } | { type: 'MultiLineString'; coordinates: LngLat[][] };
+      properties: { label: string };
+    };
   }>(`api/MapServer/${ROUTES}/${encodeURIComponent(featureId)}?geometryFormat=geojson&sr=4326&lang=en`, signal);
   await loadRules();
   const g = j.feature.geometry,
-    points = joinParts((g.type === 'LineString' ? [g.coordinates] : g.coordinates) as LngLat[][]);
+    points = joinParts(g.type === 'LineString' ? [g.coordinates] : g.coordinates);
   if (points.length < 2) throw new Error('A route without a line: ' + featureId);
   return { ...rowOf(featureId, j.feature.properties.label), points };
 }
@@ -169,130 +164,65 @@ function readMine(s: Storage): Hike[] {
   }
 }
 const writeMine = (s: Storage, list: Hike[]) => s.set('hikes', JSON.stringify(list));
-let trail: GeoJSON.FeatureCollection = EMPTY,
-  netShown = false;
-function trailData(hk: Hike | null): GeoJSON.FeatureCollection {
-  if (!hk) return EMPTY;
-  const pts = hk.points.map((p) => [p[0], p[1]]);
-  const pt = (coordinates: number[], kind: string, label: string): GeoJSON.Feature => ({
-    type: 'Feature',
-    properties: { kind, label },
-    geometry: { type: 'Point', coordinates },
-  });
-  return {
-    type: 'FeatureCollection',
-    features: [
-      { type: 'Feature', properties: { kind: 'line' }, geometry: { type: 'LineString', coordinates: pts } },
-      pt(pts.at(-1)!, 'end', 'End'),
-      pt(pts[0], 'start', 'Start'),
-    ],
-  };
-}
-function ensureLayers() {
-  try {
-    if (!map.getStyle()) return;
-    if (!map.getSource(NET))
-      map.addSource(NET, {
-        type: 'raster',
-        tileSize: 256,
-        maxzoom: 16,
-        attribution: '© swisstopo, SchweizMobil',
-        tiles: [`https://wmts.geo.admin.ch/1.0.0/${ROUTES}/default/current/3857/{z}/{x}/{y}.png`],
-      });
-    if (!map.getSource(SRC)) map.addSource(SRC, { type: 'geojson', data: trail });
-    const before = map.getLayersOrder().find((id) => id.startsWith('route-')),
-      cap = { 'line-cap': 'round', 'line-join': 'round' } as const;
-    const isEnd: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'end'];
-    const isLine: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'line'],
-      notLine: maplibregl.ExpressionSpecification = ['!=', ['get', 'kind'], 'line'];
-    const lw = (a: number, b: number): maplibregl.ExpressionSpecification => [
-      'interpolate',
-      ['linear'],
-      ['zoom'],
-      9,
-      a,
-      16,
-      b,
-    ];
-    const specs: maplibregl.LayerSpecification[] = [
-      {
-        id: 'hike-net',
-        type: 'raster',
-        source: NET,
-        layout: { visibility: netShown ? 'visible' : 'none' },
-        paint: { 'raster-opacity': 0.6 },
-      },
-      {
-        id: 'hike-casing',
-        type: 'line',
-        source: SRC,
-        filter: isLine,
-        layout: cap,
-        paint: { 'line-color': '#ffffff', 'line-width': lw(5, 10) },
-      },
-      {
-        id: 'hike-line',
-        type: 'line',
-        source: SRC,
-        filter: isLine,
-        layout: cap,
-        paint: { 'line-color': '#C55A82', 'line-width': lw(3, 6) },
-      },
-      {
-        id: 'hike-ends',
-        type: 'circle',
-        source: SRC,
-        filter: notLine,
-        paint: {
-          'circle-radius': 7,
-          'circle-color': ['case', isEnd, '#C55A82', '#ffffff'],
-          'circle-stroke-color': ['case', isEnd, '#ffffff', '#C55A82'],
-          'circle-stroke-width': 3,
-        },
-      },
-      {
-        id: 'hike-label',
-        type: 'symbol',
-        source: SRC,
-        filter: notLine,
-        layout: {
-          'text-field': ['get', 'label'],
-          'text-font': ['Frutiger Neue Regular'],
-          'text-size': 13,
-          'text-anchor': 'top',
-          'text-offset': [0, 1],
-          'text-allow-overlap': true,
-        },
-        paint: { 'text-color': '#C55A82', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
-      },
-    ];
-    // (new look: what is no line stands over all that lies on the land; between two such layers it would have the land drawn twice in every picture)
-    for (const s of specs)
-      if (!map.getLayer(s.id)) map.addLayer(s, lookIs13() && s.type !== 'line' ? overDraped() : before);
-  } catch {
-    /* style loading */
-  }
-}
 const drawTrail = (hk: Hike | null) => {
-  trail = trailData(hk);
-  (map.getSource(SRC) as maplibregl.GeoJSONSource | undefined)?.setData(trail);
+  const by = (far: number, near: number): [number, number][] => [
+      [9, far],
+      [16, near],
+    ],
+    line = hk?.points.map((p): LngLat => [p[0], p[1]]) ?? [],
+    ends = hk
+      ? ([
+          ['Start', line[0]],
+          ['End', line.at(-1)!],
+        ] as const)
+      : [];
+  shapes(
+    'hike',
+    hk
+      ? [
+          { lines: [line], stroke: ink('#ffffff'), width: by(5, 10), order: 10 },
+          { lines: [line], stroke: ink('#C55A82'), width: by(3, 6), order: 11 },
+          ...ends.map(([name, dot], i) => ({
+            dot,
+            radius: 7,
+            fill: ink(name === 'End' ? '#C55A82' : '#ffffff'),
+            stroke: ink(name === 'End' ? '#ffffff' : '#C55A82'),
+            width: 3,
+            order: 13 - i,
+          })),
+        ]
+      : [],
+  );
+  signs(
+    'hike',
+    ends.map(([name, at]) => ({ name, at, room: 10 })),
+  );
 };
-const showNetwork = (on: boolean) => {
-  netShown = on;
-  if (map.getLayer(NET)) map.setLayoutProperty(NET, 'visibility', on ? 'visible' : 'none');
-};
+/** All signed routes, as swisstopo draws them. */
+const showNetwork = (on: boolean) =>
+  map.update(
+    'overlay',
+    JSON.stringify(
+      on
+        ? {
+            address: `https://wmts.geo.admin.ch/1.0.0/${ROUTES}/default/current/3857/{z}/{x}/{y}.png`,
+            deepest: 16,
+            box: CH_BOUNDS.flat(),
+            alpha: 0.6,
+          }
+        : null,
+    ),
+  );
 function fitHike(hk: Hike) {
-  const [p0] = hk.points,
-    b = hk.points.reduce(
-      (bb, p) => bb.extend([p[0], p[1]]),
-      new maplibregl.LngLatBounds([p0[0], p0[1]], [p0[0], p0[1]]),
-    );
-  const padding =
+  const free =
     window.innerWidth >= 700
       ? { top: 90, bottom: 40, left: mapSpace.sheet + 16, right: 40 }
       : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 48, left: 36, right: 36 };
-  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(b, { padding, maxZoom: 15, bearing: 0, pitch: 0, duration: 700 });
+  const to = map.fitting(
+    hk.points.map(([x, y]) => [x, y]),
+    { free, room: NO_ROOM, nearest: 15 },
+  );
+  map.fly({ ...to, pitch: LIES }, 700);
 }
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
@@ -524,7 +454,7 @@ export function activate(ctx: ExtensionContext): void {
     if (!isOpen() || shownCard) return;
     const text = search.value.trim();
     drawMine();
-    if (!text && map.getZoom() < 9) {
+    if (!text && map.zoom < 9) {
       listAsk.drop();
       return drawFound('On the map', [], 'Zoom in to see the hiking routes here, or search for one.');
     }
@@ -1008,16 +938,12 @@ export function activate(ctx: ExtensionContext): void {
   ctx.contribute('journey.ended', () => {
     if (!isOpen()) clearTrail();
   });
-  ensureLayers();
-  mapOn(ctx, map, [
-    ['moveend', onMove],
-    ['styledata', ensureLayers],
-  ]);
+  ctx.onDispose(map.hear('rests', onMove));
   ctx.onDispose(() => {
     stopPending();
     clearInterval(ticking);
     sheet.remove();
-    [trail, netShown] = [EMPTY, false];
-    dropMap(map, LAYER_IDS, [SRC, NET]);
+    drawTrail(null);
+    showNetwork(false);
   });
 }

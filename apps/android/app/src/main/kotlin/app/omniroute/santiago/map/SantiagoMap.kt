@@ -49,8 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.omniroute.santiago.map.levels.LevelPickerState
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.HillMap
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.tr
 import kante.v1.BBox
@@ -82,7 +82,6 @@ data class MapCamera(
  */
 @Stable
 class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
-    internal val hills = HillSnapshot()
     private var surface = java.lang.ref.WeakReference<MapSurface>(null)
 
     internal fun attach(view: MapSurface) {
@@ -92,7 +91,6 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
     internal fun detach(view: MapSurface) {
         if (surface.get() === view) {
             surface.clear()
-            stationCredits = emptyList()
             levels = null
         }
     }
@@ -116,10 +114,11 @@ class SantiagoMapState internal constructor(internal val snapshot: Bundle) {
         surface.get()?.panBy(delta.x, delta.y)
     }
 
+    /** What tells whether a walk begins uphill. */
+    internal val hills = HillMap { points, bounds -> surface.get()?.hill(points, bounds) }
+
     // A tap preview belongs to this view, not to the saved route or the layer filter.
     internal val popup = MapPopup()
-    // Active 3D station mesh credits reported by MapSurface, shared with relocated attribution.
-    internal var stationCredits by mutableStateOf<List<String>>(emptyList())
     // Active multi-level station state for the edge level picker (updated only on discrete level transitions).
     internal var levels by mutableStateOf<LevelPickerState?>(null)
     // Measured bottom-start credit size, shared when attribution is elevated above overlays.
@@ -209,7 +208,6 @@ fun SantiagoMap(
     showAttribution: Boolean = true,
     hiking: Boolean = false,
     stations3d: Boolean = true,
-    relief: Boolean = true,
     selectedPlace: Place? = null,
     state: SantiagoMapState = rememberSantiagoMapState(),
     platformStationId: String? = null,
@@ -290,7 +288,6 @@ fun SantiagoMap(
             buildings,
             hiking,
             stations3d,
-            relief,
             accuracy,
             tr("Could not load the map. Check your connection."),
             onTap,
@@ -304,7 +301,6 @@ fun SantiagoMap(
             onCameraChanged,
             onPlatform,
             onPinMove,
-            { credits -> if (state.stationCredits != credits) state.stationCredits = credits },
             explorer,
             overlay,
             hikePins,
@@ -330,7 +326,7 @@ fun SantiagoMap(
             val surfaceRef = remember(state) { MapSurfaceRef() }
             AndroidView<View>(
                 modifier = Modifier.fillMaxSize(),
-                // MapSurface owns initialization. Missing ABIs or an unavailable GL runtime
+                // MapSurface owns initialization. A missing library
                 // must leave search, saved items and timetables reachable.
                 factory = { context ->
                     fun unavailable(failure: Throwable): View {
@@ -338,7 +334,7 @@ fun SantiagoMap(
                         return View(context).apply { post { if (isAttachedToWindow) frame.onFailure(NO_MAP_RUNTIME) } }
                     }
                     try {
-                        MapSurface(context, state.snapshot, frame, state.hills).also {
+                        MapSurface(context, state.snapshot, frame).also {
                             surfaceRef.view = it
                             state.attach(it)
                         }
@@ -371,8 +367,7 @@ fun SantiagoMap(
                         .padding(start = 10.dp, bottom = maxOf(systemBottom, bottomInset)),
                 dark = dark || satellite,
                 hiking = hiking,
-                relief = relief && !satellite,
-                stationCredits = state.stationCredits,
+                stationCredits = state.levels.credits(),
                 onCreditSize = { if (state.creditSize != it) state.creditSize = it },
             )
         }
@@ -393,7 +388,6 @@ internal fun MapAttribution(
     modifier: Modifier,
     dark: Boolean,
     hiking: Boolean,
-    relief: Boolean,
     stationCredits: List<String>,
     contentAlignment: Alignment = Alignment.BottomStart,
     labelPadding: PaddingValues = PaddingValues(bottom = 6.dp),
@@ -427,13 +421,7 @@ internal fun MapAttribution(
             title = { Text(tr("Map")) },
             text = {
                 androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
-                    for ((name, link) in
-                        listOf(
-                            "© swisstopo" to "https://www.swisstopo.admin.ch/",
-                            "© OpenStreetMap contributors" to "https://www.openstreetmap.org/copyright",
-                            "opentransportdata.swiss" to "https://opentransportdata.swiss/",
-                            "MapLibre Native" to "https://maplibre.org/",
-                        )) {
+                    for ((name, link) in ALWAYS) {
                         TextButton(onClick = { runCatching { links.openUri(link) } }) {
                             Text(name, style = attributionTextStyle())
                         }
@@ -442,10 +430,9 @@ internal fun MapAttribution(
                         TextButton(onClick = { runCatching { links.openUri(HIKING_URL) } }) {
                             Text("$HIKING_CREDIT · Wanderland", style = attributionTextStyle())
                         }
-                    if (relief)
-                        TextButton(onClick = { runCatching { links.openUri(RELIEF_CREDITS_URL) } }) {
-                            Text(RELIEF_CREDIT, style = attributionTextStyle())
-                        }
+                    TextButton(onClick = { runCatching { links.openUri(RELIEF_CREDITS_URL) } }) {
+                        Text(RELIEF_CREDIT, style = attributionTextStyle())
+                    }
                     for (source in stationCredits) {
                         Text(
                             source,
@@ -459,6 +446,17 @@ internal fun MapAttribution(
             confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Close")) } },
         )
 }
+
+/** Whose survey the station is that one can look into, beside those the map always names. */
+internal fun LevelPickerState?.credits() = this?.sources.orEmpty().filter { it !in ALWAYS }
+
+/** Whose the map is wherever one looks. */
+private val ALWAYS =
+    mapOf(
+        "© swisstopo" to "https://www.swisstopo.admin.ch/",
+        "© OpenStreetMap contributors" to "https://www.openstreetmap.org/copyright",
+        "opentransportdata.swiss" to "https://opentransportdata.swiss/",
+    )
 
 @Stable
 private class MapSurfaceRef {
@@ -505,7 +503,6 @@ internal class MapFrame(
     val buildings: Boolean,
     val hiking: Boolean,
     val stations3d: Boolean,
-    val relief: Boolean,
     val accuracy: Float?,
     val error: String,
     val onTap: (Coord) -> Unit,
@@ -519,7 +516,6 @@ internal class MapFrame(
     val onCameraChanged: (Coord, Double, Double, Double) -> Unit,
     val onPlatform: (Place, String) -> Unit,
     val onPinMove: ((TripPin, Coord) -> Unit)?,
-    val onStationCredits: (List<String>) -> Unit,
     val explorer: VehicleExplorer?,
     val overlay: VehicleOverlay?,
     val hikePins: HikePins? = null,

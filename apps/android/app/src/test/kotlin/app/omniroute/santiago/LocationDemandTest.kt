@@ -18,7 +18,6 @@ class LocationDemandTest {
         bounds: BBox?,
         lock: Boolean,
         forward: Boolean,
-        terrain: Boolean,
         sheetCoversMap: Boolean = false,
         cameraHasSensor: Boolean = true,
     ) =
@@ -34,7 +33,6 @@ class LocationDemandTest {
                 hasFix,
                 point,
                 bounds,
-                terrain,
                 sheetCoversMap,
                 forward,
                 cameraHasSensor,
@@ -89,7 +87,6 @@ class LocationDemandTest {
         hasFix: Boolean = true,
         fixPoint: kante.v1.Coord? = bern,
         bounds: BBox? = bernBox,
-        terrainOpen: Boolean = false,
         sheetCoversMap: Boolean = false,
     ) =
         positionSubscription(
@@ -104,7 +101,6 @@ class LocationDemandTest {
                 hasFix,
                 fixPoint,
                 bounds,
-                terrainOpen,
                 sheetCoversMap,
             )
             .first
@@ -176,21 +172,20 @@ class LocationDemandTest {
         assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(Panel.Nearby, sheetCoversMap = true))
         assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(Panel.Onboard, sheetCoversMap = true))
 
-        // Dot off-screen, full-height sheet covering map, or 3D terrain drops to BACKGROUND_DOT (10 s BALANCED).
+        // Dot off-screen or full-height sheet covering map drops to BACKGROUND_DOT (10 s BALANCED).
         assertEquals(PositionMode.BACKGROUND_DOT, mode(null, bounds = zurichBox))
         assertEquals(PositionMode.BACKGROUND_DOT, mode(Panel.Results, sheetCoversMap = true))
-        assertEquals(PositionMode.BACKGROUND_DOT, mode(null, terrainOpen = true))
     }
 
     @Test
     fun compassStopsWhenMarkerIsOffScreenOrAnotherSensorOwnsIt() {
         // No fix yet: compass stays off.
         assertFalse(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, false, null, bernBox, false, false, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, false, null, bernBox, false, false),
         )
         // Dot inside visible bounds: compass on.
         assertTrue(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, bernBox, false, false, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, bernBox, false, false),
         )
         // Full-height sheet covering map: compass off.
         assertFalse(
@@ -202,21 +197,20 @@ class LocationDemandTest {
                 bernBox,
                 false,
                 false,
-                false,
                 sheetCoversMap = true,
             ),
         )
         // User panned to Zurich while dot is in Bern: compass off unless locked or face-forward.
         assertFalse(
-            needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, zurichBox, false, false, false),
+            needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, zurichBox, false, false),
         )
         assertTrue(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, true, false, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, true, false),
         )
         assertTrue(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, false, true, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, false, true),
         )
-        // Station 3D, AR camera and 3D terrain do not use the map's compass listener.
+        // Station 3D and AR camera do not use the map's compass listener.
         assertFalse(
             needsForegroundCompass(
                 Panel.Station("bern"),
@@ -226,7 +220,6 @@ class LocationDemandTest {
                 bernBox,
                 true,
                 true,
-                false,
             ),
         )
         assertFalse(
@@ -238,7 +231,6 @@ class LocationDemandTest {
                 bernBox,
                 true,
                 true,
-                false,
             ),
         )
         // Unless the camera finds no sensor of its own and turns with the map's heading.
@@ -250,7 +242,6 @@ class LocationDemandTest {
                     false,
                     null,
                     bernBox,
-                    false,
                     false,
                     false,
                     cameraHasSensor = false,
@@ -265,12 +256,10 @@ class LocationDemandTest {
                     bernBox,
                     false,
                     false,
-                    false,
                     cameraHasSensor = false,
                 ),
             )
         }
-        assertFalse(needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, bernBox, false, false, true))
     }
 
     @Test

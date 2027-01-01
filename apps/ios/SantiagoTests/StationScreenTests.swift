@@ -1,10 +1,9 @@
 // LOGIC_TEST
 import CoreLocation
 import XCTest
-import simd
 @testable import Santiago
 
-/// What the station screen says and draws: camera, cutaway, labels, the card's texts, the choices of "Find your way" and the
+/// What the station screen says: the card's texts, the choices of "Find your way" and the
 /// position within a station.
 final class StationScreenTests: XCTestCase {
     override func setUpWithError() throws {
@@ -12,7 +11,6 @@ final class StationScreenTests: XCTestCase {
     }
 
     private typealias XY = Station3D.XY
-    private typealias V3 = SIMD3<Float>
     private static let model: Station3D.Model = {
         let m = try! StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.utf8))
         return m
@@ -27,165 +25,23 @@ final class StationScreenTests: XCTestCase {
         ))
     }
 
-    // MARK: - Camera
-
-    private let view = StationCamera.Viewport(width: 390, height: 844, top: 120, bottom: 200, right: 64)
-    private func point(_ p: V3, _ c: StationCamera) -> SIMD2<Float> {
-        let q = StationCamera.projection(view, fov: StationCamera.fieldOfView, near: 1, far: 4000) * c.view * SIMD4(
-            p,
-            1
-        )
-        return SIMD2((q.x / q.w + 1) / 2 * view.width, (1 - q.y / q.w) / 2 * view.height)
-    }
-
-    func testTheFrameHoldsAllPointsClearOfTheCardAndTheButtons() {
-        let pts = [V3(-80, 0, 20), V3(-20, 0, 60), V3(10, 5, 0), V3(90, 5, -70)]
-        for c in [
-            StationCamera.frame(pts, in: view),
-            StationCamera.frame(pts, elev: 60, azimuth: 10, in: view),
-            StationCamera.frame(pts, elev: 42, around: 30, most: 60, pad: 1.1, in: view)
-        ] {
-            for p in pts {
-                let s = point(p, c)
-                XCTAssertTrue((0 ... (view.width - view.right)).contains(s.x), "\(s)")
-                XCTAssertTrue((view.top ... (view.height - view.bottom)).contains(s.y), "\(s)")
-            }
-        }
-        XCTAssertGreaterThan(
-            StationCamera.frame([V3(0, 0, 0), V3(1, 0, 0)], in: view).distance,
-            20,
-            "never nearer than a room"
-        )
-    }
-
-    func testARayGoesThroughItsPoint() throws {
-        let c = StationCamera.frame([V3(-40, 0, 0), V3(40, 0, 30)], in: view), g = try XCTUnwrap(c.ground(
-            120,
-            500,
-            in: view
-        )), s = point(g, c)
-        XCTAssertEqual(s.x, 120, accuracy: 0.5); XCTAssertEqual(s.y, 500, accuracy: 0.5)
-        XCTAssertNil(
-            StationCamera(target: .zero, distance: 50, yaw: 0, pitch: 0.1).ground(195, 0, in: view),
-            "above the horizon"
-        )
-    }
-
-    func testGestures() throws {
-        let start = StationCamera(target: V3(3, 0, 4), distance: 100, yaw: 0.4, pitch: 0.8), a = SIMD2<Float>(100, 400),
-            b = SIMD2<Float>(
-                180,
-                470
+    /// Every word the engine writes in a station has one in the app's language, with the same places for names and numbers.
+    func testTheWordsOfTheScene() {
+        for (english, own) in StationWords.all {
+            XCTAssertEqual(
+                own.components(separatedBy: "{}").count,
+                english.components(separatedBy: "{}").count,
+                english
             )
-        let held = try XCTUnwrap(start.ground(a.x, a.y, in: view))
-        var c = start
-        c.pan(from: a, to: b, in: view)
-        XCTAssertLessThan(
-            simd_distance(try XCTUnwrap(c.ground(b.x, b.y, in: view)), held),
-            0.05,
-            "the ground stays under the finger"
-        )
-        c = start; c.zoom(2, at: a, in: view)
-        XCTAssertEqual(c.distance, 50, accuracy: 0.01)
-        XCTAssertLessThan(simd_distance(try XCTUnwrap(c.ground(a.x, a.y, in: view)), held), 0.05)
-        c.zoom(100, at: a, in: view); XCTAssertEqual(c.distance, StationCamera.nearest, accuracy: 0.01)
-        c = start; c.turn(0.3, about: a, in: view)
-        XCTAssertEqual(c.distance, 100, accuracy: 0.01); XCTAssertEqual(
-            abs(StationCamera.wrap(c.yaw - start.yaw)),
-            0.3,
-            accuracy: 0.001
-        )
-        c = start; c.tilt(5); XCTAssertEqual(c.pitch, 1.5, accuracy: 0.001)
-        c.tilt(-5); XCTAssertEqual(c.pitch, 0.09, accuracy: 0.001)
-        c.hold(in: V3(-1, 0, -1), V3(1, 0, 1))
-        XCTAssertLessThan(simd_distance(c.target, V3(1, 0, 1)), 0.01); XCTAssertEqual(c.distance, 100, accuracy: 0.01)
-    }
-
-    func testTheFlightGoesTheShortWayRound() {
-        let a = StationCamera(target: .zero, distance: 100, yaw: 3, pitch: 0.6), b = StationCamera(
-            target: V3(10, 0, 0),
-            distance: 25,
-            yaw: -3,
-            pitch: 1
-        )
-        let m = a.towards(b, 0.5)
-        XCTAssertEqual(m.distance, 50, accuracy: 0.05)
-        XCTAssertEqual(abs(m.yaw), .pi, accuracy: 0.01)
-        XCTAssertEqual(a.towards(b, 1), b)
-        XCTAssertEqual(StationCamera.ease(0), 0); XCTAssertEqual(StationCamera.ease(0.5), 0.5); XCTAssertEqual(
-            StationCamera.ease(1),
-            1
-        )
-    }
-
-    // MARK: - Cutaway
-
-    func testTheCutawayTakesWhatStandsAboveTheWay() {
-        // along the underpass at −5, its ceiling (the platforms) at 0; then up a lift
-        let cut = StationCutaway(along: [V3(0, -4, 0), V3(40, -4, 0), V3(40, 1, 0)], ceilings: [0, 6], way: 1)
-        XCTAssertEqual(cut.pieces.count, 2)
-        XCTAssertEqual(cut.pieces[1].r, StationCutaway.shaftRadius)
-        // what the labels are told of it: the strip in plan, its radius, and the height above which it is open
-        let strip = cut.rows[0]
-        XCTAssertEqual(strip[0 ..< 5], [0, 0, 40, 0, StationCutaway.radius])
-        XCTAssertGreaterThan(strip[5], -4.9, "its own floor stays"); XCTAssertLessThan(strip[5], 0.5)
-        let map = cut.map(), i = Int((20 - map.origin.x) / map.metres), j = Int((0 - map.origin.y) / map.metres),
-            t = map.texels[j * map.width + i]
-        XCTAssertEqual(t.x, cut.pieces[0].y); XCTAssertLessThan(t.y, -10)
-        XCTAssertEqual(map.texels.count, map.width * map.height); XCTAssertLessThanOrEqual(
-            max(map.width, map.height),
-            322
-        )
-        XCTAssertGreaterThan(StationCutaway().map().texels[0].x, 1000)
-        // a slope is cut in parts, each at its own height
-        XCTAssertGreaterThan(
-            Set(StationCutaway(along: [V3(0, 0, 0), V3(30, 6, 0)], ceilings: [], way: 1).pieces.map(\.y)).count,
-            3
-        )
-    }
-
-    // MARK: - Labels
-
-    /// How many there are and which come first is Rust's (viewer/labels.rs); here: that it is asked with all it needs.
-    func testLabelsMakeRoomForWhatMatters() throws {
-        func l(_ style: StationLabel.Style, _ x: Float, _ priority: Int = 0) -> StationLabel {
-            StationLabel(style: style, text: "x", at: SIMD3(x, 0, 0), z: 0, priority: priority)
         }
-        // (from above, 1 m is 10 points)
-        var view = StationLabels.View(matrix: [0.02, 0, 0, 0, 0, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 0, 1],
-                                      size: SIMD2(1000, 1000))
-        view.route = true
-        func ask(_ labels: [StationLabel], size: SIMD2<Float>?) throws -> StationLabels.Answer {
-            let items = labels.map { StationLabels.Item($0, stretch: 1, size: size) }
-            return try StationLabels.place(JSONEncoder().encode(items), in: view)
-        }
-        let all = [l(.place, 0, 50), l(.next, 0), l(.start, 0), l(.shop, 0, 20), l(.platform(chosen: true), 20, 45),
-                   l(.end, -49)]
-        XCTAssertEqual(try ask(all, size: nil).measure, [0, 1, 2, 4, 5], "a shop does not matter enough")
-        let placed = try ask(all, size: SIMD2(60, 20)).placed
-        XCTAssertEqual(placed.map(\.index), [2, 5, 1, 4], "nothing over another")
-        XCTAssertEqual(placed.map(\.rank), [100, 100, 99, 95])
-        XCTAssertEqual(placed[0].y, 500)
-        XCTAssertEqual(placed[1].aside, 28, accuracy: 0.01, "it moves in from the edge")
-        XCTAssertEqual(placed[2].down, -26.5, accuracy: 0.01, "what is said now moves up over the other")
-        view.rider = SIMD3(0, 0, 20)
-        XCTAssertEqual(try ask([l(.next, 0)], size: SIMD2(60, 20)).placed.first?.y, 700, "it goes with who rides")
+        XCTAssertEqual(StationWords.all["In {} m"], "In {} m")
     }
 
-    func testTheNextChangeOfFloorIsAnnounced() throws {
-        let r = try way(), i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) })
-        XCTAssertEqual(StationLabels.manoeuvre(r, step: i, in: model.levels), i)
-        if i > 0 { XCTAssertEqual(StationLabels.manoeuvre(r, step: 0, in: model.levels), i) }
-        XCTAssertNil(StationLabels.manoeuvre(r, step: r.steps.count - 1, in: model.levels)
-            .flatMap { r.steps[$0].kind == .arrive ? nil : $0 })
-        XCTAssertEqual(
-            [StationLabels.signed(-1), StationLabels.signed(0), StationLabels.signed(1.5)],
-            ["−1", "0", "1.5"]
-        )
-        XCTAssertEqual(StationLabels.levelName(-1, model.levels), "−1 Underpass")
+    func testFloorsAndEscalators() {
+        XCTAssertEqual([-1, 0, 1.5].map { [Station3D.Level].signed($0) }, ["−1", "0", "1.5"])
         XCTAssertEqual(StationGlyph.symbol(.escalator, down: true), StationGlyph.escalatorDown)
-        XCTAssertTrue(StationGlyph.isDrawn(StationGlyph.symbol(.escalator))); XCTAssertFalse(StationGlyph
-            .isDrawn(StationGlyph.symbol(.stairs)))
+        XCTAssertTrue(StationGlyph.isDrawn(StationGlyph.symbol(.escalator)))
+        XCTAssertFalse(StationGlyph.isDrawn(StationGlyph.symbol(.stairs)))
         let box = StationGlyph.escalator(down: true, side: 24).boundingBox
         XCTAssertTrue(CGRect(x: 0, y: 0, width: 24, height: 24).contains(box))
     }
@@ -218,7 +74,8 @@ final class StationScreenTests: XCTestCase {
         )
         XCTAssertEqual(StationSay.level(-1, in: model.levels), "Level −1, Underpass")
         XCTAssertEqual(StationSay.level(4, in: model.levels), "Level 4")
-        let i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) }), s = r.steps[i]
+        let i = try XCTUnwrap(r.steps
+            .firstIndex { (StationRouter.markers([$0], in: model.levels)?[0].changes ?? false) }), s = r.steps[i]
         XCTAssertEqual(StationSay.change(s, in: model.levels), "Stairs down to −1")
         XCTAssertEqual(
             StationSay.step(i, of: r, in: model.levels),
@@ -228,24 +85,22 @@ final class StationScreenTests: XCTestCase {
     }
 
     func testWhereYouAreInWords() {
-        var u = StationFollower.State()
-        XCTAssertNil(StationSay.you(u, in: model.levels))
-        u.away = 2340; XCTAssertEqual(
-            StationSay.you(u, in: model.levels)?.text,
-            "You’re about 2.3 km from this station."
-        )
-        u.away = 420; XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "You’re about 400 m from this station.")
-        u.away = nil; u.visible = true; u.accuracy = 12.4
-        XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "Floor unknown · ±12 m")
-        u.levelProbs = [0: 0.55, -1: 0.41, 1: 0.04]
-        XCTAssertEqual(StationSay.you(u, in: model.levels)?.text, "Floor unsure: 0 55 % or −1 41 % · ±12 m")
-        u.level = 0; u.levelProb = 0.58
-        XCTAssertEqual(StationSay.you(u, in: model.levels), .init(text: "Probably level 0 (58 %) · ±12 m", sure: false))
-        u.levelProb = 0.9; u.onWay = true
-        XCTAssertEqual(
-            StationSay.you(u, in: model.levels),
-            .init(text: "You: level 0 · ±12 m · on the way", sure: true)
-        )
+        var u = StationYou()
+        func says() -> StationSay.You? {
+            StationSay.you(u, in: model.levels)
+        }
+        XCTAssertNil(says())
+        u.fix = .init(xy: .zero)
+        u.place.away = 2340; XCTAssertEqual(says()?.text, "You’re about 2.3 km from this station.")
+        u.place.away = 420; XCTAssertEqual(says()?.text, "You’re about 400 m from this station.")
+        u.place = .init(visible: true, accuracy: 12.4)
+        XCTAssertEqual(says()?.text, "Floor unknown · ±12 m")
+        u.fix?.levelProbs = [0: 0.55, -1: 0.41, 1: 0.04]
+        XCTAssertEqual(says()?.text, "Floor unsure: 0 55 % or −1 41 % · ±12 m")
+        u.fix?.level = 0; u.fix?.levelProb = 0.58
+        XCTAssertEqual(says(), .init(text: "Probably level 0 (58 %) · ±12 m", sure: false))
+        u.fix?.levelProb = 0.9; u.place.onWay = true
+        XCTAssertEqual(says(), .init(text: "You: level 0 · ±12 m · on the way", sure: true))
     }
 
     func testFindYourWay() throws {
@@ -262,9 +117,9 @@ final class StationScreenTests: XCTestCase {
                 .route(model, from: first.endpoint, to: g.endpoint(from: first.at), prefs: .init(day: "2026-12-08")),
             g.title
         ) }
-        var u = StationFollower.State()
+        var u = StationYou()
         XCTAssertNil(StationChoices.you(u))
-        u.visible = true; u.xy = XY(1, 2); u.levelProbs = [0: 0.4, -1: 0.6]
+        u = .init(fix: .init(xy: XY(1, 2), levelProbs: [0: 0.4, -1: 0.6]), place: .init(visible: true))
         XCTAssertEqual(StationChoices.you(u)?.endpoint, .position(XY(1, 2), level: -1))
     }
 
@@ -403,20 +258,12 @@ final class StationScreenTests: XCTestCase {
         )
         XCTAssertEqual(m.floors(of: nil).map(\.id), [1, 0.5, 0, -0.5, -1])
         XCTAssertEqual(m.floors(of: r).map(\.id), [0.5, 0])
-        let solid = Station3D.Solid(key: "half", name: "", levels: levels)
-        let plan = try StationPlan.build(m, solid, route: r, look: .init(dark: false)).plan
-        XCTAssertEqual(plan.world.focus?.levels, [0, 0.5])
         // half a floor up is a change of floor (Zurich Airport and Arosa: 0.5 to 1, Felsberg: -0.5 to -1)
         let up = step(.stairs, 0, 1, 0.5, 1), down = step(.ramp, 0, 1, -0.5, -1)
-        XCTAssertTrue(StationLabels.changesFloor(up, in: levels)); XCTAssertEqual(
-            StationLabels.arrow(up, in: levels),
-            "↑"
-        )
-        XCTAssertTrue(StationLabels.changesFloor(down, in: levels)); XCTAssertEqual(
-            StationLabels.arrow(down, in: levels),
-            "↓"
-        )
-        XCTAssertFalse(StationLabels.changesFloor(up, in: whole))
+        func changes(_ s: StationRouter.Step, _ levels: [Station3D.Level]) -> Bool {
+            StationRouter.markers([s], in: levels)?[0].changes ?? false
+        }
+        XCTAssertTrue(changes(up, levels)); XCTAssertTrue(changes(down, levels)); XCTAssertFalse(changes(up, whole))
         var last = r
         last.steps[1] = up
         XCTAssertEqual(StationSay.changesOfFloor(last, in: levels).count, 1)

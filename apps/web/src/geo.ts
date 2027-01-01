@@ -21,7 +21,7 @@ export function latLon(p?: LngLat | null): { lat: number; lon: number } | undefi
 export function latLon(p?: LngLat | null) {
   return p ? { lat: p[1], lon: p[0] } : undefined;
 }
-export const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const lerpLL = (a: Ll, b: Ll, t: number): LngLat => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 export const kxAt = (lat: number) => M_PER_DEG * Math.cos(lat * RAD);
 export const distM = (a: Ll, b: Ll) => Math.hypot((b[0] - a[0]) * kxAt((a[1] + b[1]) / 2), (b[1] - a[1]) * M_PER_DEG);
 export const offset = (p: Ll, east: number, north: number): LngLat => [
@@ -44,6 +44,7 @@ export const distKm = (a: Ll, b: Ll) =>
   );
 export const boxAround = (p: Ll, half: number): [w: number, s: number, e: number, n: number] =>
   ((dx, dy) => [p[0] - dx, p[1] - dy, p[0] + dx, p[1] + dy])(half / kxAt(p[1]), half / M_PER_DEG);
+export const inBox = (p: Ll, [w, s, e, n]: readonly number[]) => p[0] >= w && p[0] <= e && p[1] >= s && p[1] <= n;
 export const localFrame = (origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame =>
   ((o: [number, number], kx: number) => ({
     origin: o,
@@ -180,8 +181,6 @@ export const tilesInBox = (box: readonly [number, number, number, number], z: nu
     Array.from({ length: x1 - x0 + 1 }, (_, dx) =>
       Array.from({ length: y1 - y0 + 1 }, (_, dy) => `${x0 + dx}/${y0 + dy}`),
     ).flat())(tileOf([box[0], box[3]], z), tileOf([box[2], box[1]], z));
-export const tileLng = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
-export const tileLat = (y: number, z: number) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) / RAD;
 export const metresPerPixel = (lat: number, zoom: number, tileSize = 512) =>
   (EQUATOR_M * Math.cos(lat * RAD)) / (tileSize * 2 ** zoom);
 type Place = { title?: string; lngLat: Ll; kanteId?: string };

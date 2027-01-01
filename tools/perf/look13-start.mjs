@@ -17,6 +17,7 @@ import zlib from 'node:zlib';
 import {
   CHROME_EXE,
   ENGINE,
+  GPU,
   recorded,
   cacheWrite,
   cli,
@@ -107,17 +108,8 @@ function probe({ clock, look }) {
       return !!hit && (el.contains(hit) || hit.contains(el));
     },
     departures: () => !!document.querySelector(look === '13' ? '.look-dep' : '.home-line'),
-    map: () => {
-      const m = window.map;
-      return (
-        !!m?.loaded &&
-        !!m.style?.tileManagers &&
-        Object.keys(m.style.tileManagers).length > 0 &&
-        m.loaded() &&
-        m.areTilesLoaded()
-      );
-    },
-    houses: () => (window.buildings3d?.cells?.() ?? 0) > 0,
+    map: () => !!window.map?.covered,
+    houses: () => JSON.parse(window.map?.hit('scenery.state', 0, 0) ?? '{}').cells > 0,
   };
   const step = () => {
     for (const [k, test] of Object.entries(tests))
@@ -370,7 +362,7 @@ async function visit({ profile, look, size, name, args, shots, id, trace, map })
     permissions: ['geolocation'],
     geolocation: { longitude: BERN[0], latitude: BERN[1], accuracy: 12 },
     locale: 'en-GB',
-    args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...args],
+    args: [...GPU, ...args],
   });
   try {
     const page = ctx.pages()[0] ?? (await ctx.newPage()),
@@ -446,9 +438,10 @@ async function visit({ profile, look, size, name, args, shots, id, trace, map })
             return null;
           };
         document.querySelectorAll('.look-tab')[1].click();
-        const houses = await until(() => (window.buildings3d?.cells() ?? 0) > 0 && !window.map.isMoving());
-        window.map.jumpTo({ center: [7.4391, 46.9486], zoom: 17.8 });
-        const vehicle = await until(() => (window.models3d?.whole ?? 0) + (window.models3d?.simple ?? 0) > 0);
+        const cells = () => JSON.parse(map.hit('scenery.state', 0, 0) ?? '{}').cells,
+          houses = await until(() => cells() > 0 && !map.moves);
+        map.go({ center: [7.4391, 46.9486], zoom: 17.8 });
+        const vehicle = await until(() => JSON.parse(map.hit('vehicles.state', 0, 0) ?? '{}').triangles > 0);
         return { 'tap to houses': houses, 'tap to vehicle': vehicle };
       });
       Object.assign(out, near);

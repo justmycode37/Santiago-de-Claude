@@ -237,7 +237,6 @@ case "$cmd" in
     grep -qE 'static let ours = AppContact\(name: "[^"]+", email: "[^"]+", page: "[^"]+"\)' "$here/Santiago/Settings/Model/AppContact.swift" ||
       echo "WARNING: nobody to contact. Name, mail and support page are missing in Santiago/Settings/Model/AppContact.swift: Settings shows no contact, and the privacy page not who is responsible nor how a shared journey is deleted"
     ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
-    "$here/scripts/shaders/check.sh" || exit 1
     du -sh "$a"
     ;;
   starts) # (some faults only the optimised app has, and no test shows them)

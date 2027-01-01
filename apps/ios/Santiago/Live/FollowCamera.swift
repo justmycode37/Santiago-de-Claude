@@ -34,8 +34,7 @@ final class FollowCamera {
     @ObservationIgnored private var seen: (
         fixAt: Double?,
         place: CLLocationCoordinate2D,
-        at: Double,
-        mode: Kante_V1_Mode?
+        at: Double
     )?
     /// How near it would be without them, and how much nearer they chose.
     @ObservationIgnored private var usual = FollowCam.walkZoom
@@ -158,7 +157,6 @@ final class FollowCamera {
         if let carried, stood.map({ LiveGeo.distM($0.at, carried) < Self.creeps }) != true { stood = (carried, now) }
         return MapSteer(
             shot: glide!.shot(at: now, with: carried),
-            mode: seen?.mode,
             isVehicle: carried != nil,
             isStill: glide!.isStill(at: now) && (carried == nil || now - stood!.since > Self.standsS)
         )
@@ -192,7 +190,7 @@ final class FollowCamera {
                 onRide: here.onRide,
                 at: time
             )
-            (seen, wasUnseen) = ((here.fixAt, here.position, time, here.mode), false)
+            (seen, wasUnseen) = ((here.fixAt, here.position, time), false)
             app.map
                 .goAlong(at: FollowCam.dotAt, by: self, chosen: { [weak self] in
                     self?.chose($0, $1, byHand: $2)
@@ -207,9 +205,8 @@ final class FollowCamera {
                 speed: isNew || FixGlide.stands(here.speed) ? here.speed : nil,
                 accuracy: here.accuracy,
                 at: time
-            ) { seen = (here.fixAt, here.position, time, here.mode) }
+            ) { seen = (here.fixAt, here.position, time) }
         }
-        seen?.mode = here.mode
         if let turn { g.turn(to: turn.deg, deadband: turn.deadband, onRide: here.onRide) }
         // (how near it is on foot is chosen from what the sheet leaves free: that is no to and fro)
         g.lie(zoom: near, pitch: tilt, at: time, atOnce: wasUnseen)

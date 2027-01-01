@@ -10,7 +10,6 @@ import { withRules } from '../apps/web/tests/test-util.mts';
 import type { Formation } from '../apps/web/src/gen/kante/v1/engine_pb.js';
 import { tileOf } from '../apps/web/src/geo.ts';
 import type { Vehicle } from '../apps/web/src/kante-api.ts';
-import { DrawnLines, RAIL_CLASSES, railBridges, tileLines } from '../apps/web/src/live-lines.ts';
 import { RoadDesk, RoadsAhead } from '../apps/web/src/roads.ts';
 import {
   KANTE_LIVE,
@@ -33,7 +32,6 @@ export interface Drawn {
   mode: string;
   cars: [[number, number], [number, number]][];
   tunnel?: boolean[];
-  tunnelNearest?: boolean[];
 }
 export interface Layout {
   name: string;
@@ -94,14 +92,12 @@ async function vehicleReplay(args: string[]) {
         .split('\n')
         .find((s) => s.startsWith(pre));
     const marks = packed && JSON.parse(packed.slice(pre.length).trim().replace(/;$/, ''));
-    const rails = new DrawnLines(),
-      fleet = new VehicleFleet<LayoutVehicle>();
+    const fleet = new VehicleFleet<LayoutVehicle>();
     let perf = 0,
       list: LayoutVehicle[] = [],
       known = false;
     const clock = makeClock({ now: () => perf, perf: () => perf, param: null, fromSwiss });
     KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(marks, ll, line));
-    KANTE_LIVE.setRailBridges((pts) => railBridges(pts, rails));
     let see: KanteBbox | null = null;
     const coming: unknown[] = [],
       file = async (address: string) => {
@@ -111,11 +107,7 @@ async function vehicleReplay(args: string[]) {
           .map(Number);
         return new Response((await tile(x, y)) as Uint8Array<ArrayBuffer>);
       },
-      desk = new RoadDesk(
-        (m) => roads.answer(m),
-        ([x, y], b) => rails.add(`${x}/${y}`, tileLines(b, 14, x, y, 'transportation', RAIL_CLASSES)),
-        file,
-      ),
+      desk = new RoadDesk((m) => roads.answer(m), file),
       roads = new RoadsAhead({
         rules: rulesNow,
         rulesUrl: () => '',
@@ -131,7 +123,6 @@ async function vehicleReplay(args: string[]) {
         see = box;
         roads.look();
         while (coming.length) await coming.shift();
-        KANTE_LIVE.linesCame();
       },
       answer(vs, t, atMs) {
         clock.noteT(t, atMs);
@@ -156,9 +147,6 @@ async function vehicleReplay(args: string[]) {
             k: P.k,
             mode: String(P.v.line.mode),
             tunnel: P.tunnel,
-            tunnelNearest: P.make.rail
-              ? P.cars!.map(([a, b]) => rails.tunnelAt([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], a, b))
-              : undefined,
             cars: P.cars!.map(
               ([a, b]) =>
                 [
@@ -212,7 +200,7 @@ async function vehicleReplay(args: string[]) {
     stopAt: number;
     fast: boolean;
   };
-  type FlagState = [boolean[], number[], boolean[], number[]];
+  type FlagState = [boolean[], number[]];
   const tracks = new Map<string, Track>(),
     by = new Map<string, Stat>(),
     flags = new Map<string, FlagState>();
@@ -284,12 +272,11 @@ async function vehicleReplay(args: string[]) {
         return !(Math.min(...a) > Math.max(...b) - 0.1 || Math.min(...b) > Math.max(...a) - 0.1);
       }),
     );
-  const tickFlags = (cur: boolean[], prev: boolean[], at: number[], s: number, out: number[], off: number) =>
+  const tun = [0, 0];
+  const tickFlags = (cur: boolean[], prev: boolean[], at: number[], s: number) =>
     cur.forEach((x, j) => {
-      if (x !== prev[j])
-        [out[off], out[off + 1], at[j], prev[j]] = [out[off] + 1, out[off + 1] + (s - at[j] < 5 ? 1 : 0), s, x];
+      if (x !== prev[j]) [tun[0], tun[1], at[j], prev[j]] = [tun[0] + 1, tun[1] + (s - at[j] < 5 ? 1 : 0), s, x];
     });
-  const tun = [0, 0, 0, 0];
   let cpu = 0,
     frames = 0,
     drawnMax = 0,
@@ -313,19 +300,9 @@ async function vehicleReplay(args: string[]) {
         hl = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (m[0] < view[0] * kx || m[0] > view[2] * kx || m[1] < view[1] * KY || m[1] > view[3] * KY) continue;
       now.add(d.k);
-      if (d.tunnel && d.tunnelNearest) {
-        const fl = ensure(
-          flags,
-          d.k,
-          (): FlagState => [
-            d.tunnel!.slice(),
-            d.tunnel!.map(() => -1e9),
-            d.tunnelNearest!.slice(),
-            d.tunnel!.map(() => -1e9),
-          ],
-        );
-        tickFlags(d.tunnel, fl[0], fl[1], s, tun, 0);
-        tickFlags(d.tunnelNearest, fl[2], fl[3], s, tun, 2);
+      if (d.tunnel) {
+        const fl = ensure(flags, d.k, (): FlagState => [d.tunnel!.slice(), d.tunnel!.map(() => -1e9)]);
+        tickFlags(d.tunnel, fl[0], fl[1], s);
       }
       const tr = tracks.get(d.k),
         st = stat(d.mode);
@@ -414,10 +391,7 @@ async function vehicleReplay(args: string[]) {
     for (const k of Object.keys(all) as (keyof Stat)[]) all[k] += x[k];
   }
   row('all', all);
-  if (tun[0] || tun[2])
-    console.log(
-      `  tunnels: changes ${tun[0]}, flickers ${tun[1]}; nearest-line: changes ${tun[2]}, flickers ${tun[3]}`,
-    );
+  if (tun[0]) console.log(`  tunnels: changes ${tun[0]}, flickers ${tun[1]}`);
 }
 async function formationParity(args: string[]) {
   withRules();

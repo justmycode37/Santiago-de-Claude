@@ -1,5 +1,4 @@
 import CoreLocation
-import MapLibre
 import Network
 import UIKit
 
@@ -43,30 +42,19 @@ final class MapKeep {
         tidy()
     }
 
-    /// Clears what MapLibre keeps of the map (hiking routes, and all of it before there was `MapFiles`) after something was forgotten. What was not
-    /// done when the app ended is done at the next start.
+    /// Deletes what was forgotten, and what versions before this one kept of the map (`MapFiles.before`). What was not done when the app ended is done at the next start.
     func tidy() {
         let last = clearing
         clearing = Task { [files] in
             await last?.value
             await Self.sweep(files)
-            let gone = files.gone
-            guard !gone.isEmpty else { return }
-            try? await Task.sleep(for: .seconds(2)) // (after what is seen)
-            let store = MLNOfflineStorage.shared
-            // (the packs are read when they are first asked for)
-            for _ in 0 ..< 50 where store.packs == nil { try? await Task.sleep(for: .milliseconds(100)) }
-            guard let packs = store.packs else { return }
-            do {
-                for p in packs where p.state != .invalid { try await store.removePack(p) }
-                try await store.clearAmbientCache()
-                files.cleared(gone)
-            } catch {} // (its sign stays: again at the next start)
         }
     }
     @concurrent private static func sweep(_ files: MapFiles) async {
         files.open()
         files.sweep()
+        for old in MapFiles.before { try? FileManager.default.removeItem(at: old) }
+        files.cleared(files.gone)
     }
 
     /// Low Data Mode, or no network at all.

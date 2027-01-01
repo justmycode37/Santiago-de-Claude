@@ -29,7 +29,6 @@ export type RuleName =
   | 'ride'
   | 'roads'
   | 'saved-trips'
-  | 'scene'
   | 'search-intent'
   | 'share'
   | 'sight'
@@ -41,7 +40,6 @@ export type RuleName =
   | 'timeline'
   | 'tracking'
   | 'trails'
-  | 'tunnels'
   | 'vehicle-feed'
   | 'vehicle-map'
   | 'ways';

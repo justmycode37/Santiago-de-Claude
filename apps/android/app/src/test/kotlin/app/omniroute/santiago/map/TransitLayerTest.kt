@@ -87,7 +87,6 @@ class TransitLayerTest {
             buildings = false,
             hiking = hiking,
             stations3d = false,
-            relief = false,
             accuracy = null,
             error = "",
             onTap = {},
@@ -103,7 +102,6 @@ class TransitLayerTest {
             onPinMove = { pin, _ -> done += "moved $pin" },
             vias = vias,
             follow = follow,
-            onStationCredits = {},
             explorer = null,
             overlay = null,
             popup = popup,
@@ -150,11 +148,11 @@ class TransitLayerTest {
 
     @Test
     fun theEngineIsToldThatStationsOpenNothing() {
-        layer.stops(frame(), emptySet())
+        layer.bind(frame())
         assertFalse((last("stops") as JSONObject).getBoolean("still"))
-        layer.stops(frame(), emptySet())
-        assertEquals(1, said.size)
-        layer.stops(frame(onBaseStop = null), emptySet())
+        layer.bind(frame())
+        assertEquals(1, said.count { it.first == "transit.stops" })
+        layer.bind(frame(onBaseStop = null))
         assertTrue((last("stops") as JSONObject).getBoolean("still"))
     }
 
@@ -177,11 +175,11 @@ class TransitLayerTest {
     fun aPlaceLookedForComesBeforeTheVehicleOnIt() {
         val cafe = Place.newBuilder().setId("cafe").setName("Rosengarten").setPos(bern).build()
         val shown = frame(places = listOf(cafe))
-        layer.bind(shown, emptySet())
+        layer.bind(shown)
         hit = mark("search", id = "cafe")
         assertEquals("place cafe", tap(shown, on = true))
         // One that is gone from the list since the last picture opens nothing.
-        layer.bind(frame(), emptySet())
+        layer.bind(frame())
         assertEquals("", tap())
     }
 
@@ -257,7 +255,7 @@ class TransitLayerTest {
                 .addVia(via("st:c", "Spiez"))
                 .build()
         val shown = frame(journey = journey)
-        layer.bind(shown, emptySet())
+        layer.bind(shown)
         val pins = last("endpoints") as JSONArray
         val said = (0 until pins.length()).map { pins.getJSONObject(it) }.associate { it.getString("id") to it }
         assertEquals(setOf("end", "via1"), said.keys)
@@ -283,7 +281,7 @@ class TransitLayerTest {
     fun aViaStaysWhereItWasPutWhileNoJourneyGoesThere() {
         val via = Via.newBuilder().setPlace(PlaceRef.newBuilder().setName("Dropped pin").setPos(bern)).build()
         fun movable(frame: MapFrame): Map<String, Boolean> {
-            layer.bind(frame, emptySet())
+            layer.bind(frame)
             val pins = last("endpoints") as JSONArray
             return (0 until pins.length())
                 .map { pins.getJSONObject(it) }
@@ -301,7 +299,7 @@ class TransitLayerTest {
 
     @Test
     fun aScreenReaderHearsOfStairsAndOpensWhatATapOpens() {
-        layer.bind(frame(), emptySet())
+        layer.bind(frame())
         val words = last("words") as JSONObject
         assertEquals("Lift", words.getString("lift"))
         assertEquals("{way}, up to level {level}", words.getString("up"))
@@ -338,20 +336,6 @@ class TransitLayerTest {
     }
 
     @Test
-    fun theGroundUnderAnOpenLevelIsToldOnceAndGivenBack() {
-        layer.cover(emptyList(), 24.0)
-        assertTrue(said.isEmpty())
-        val squares = listOf(bern, coord(46.949, 7.44))
-        repeat(3) { layer.cover(squares, 24.0) }
-        assertEquals(1, said.size)
-        val cover = last("cover") as JSONObject
-        assertEquals("[[7.439,46.948],[7.44,46.949]]", cover.getJSONArray("at").toString())
-        assertEquals(24, cover.getInt("side"))
-        layer.cover(emptyList(), 24.0)
-        assertEquals(0, (last("cover") as JSONObject).getJSONArray("at").length())
-    }
-
-    @Test
     fun aPlaceSaysWhatItIsInEveryLanguageItsNameMayBeIn() {
         val wc = Place.newBuilder().setName("Toilets (Stadt Bern)").setCategory("Toilets").setPos(bern)
         val kinds = placeKinds(wc.build(), "fr")
@@ -361,7 +345,7 @@ class TransitLayerTest {
         assertTrue("Defibrillator (AED)" in placeKinds(aed, "en"))
         val station = wc.setKind(PlaceKind.PLACE_KIND_STATION).build()
         assertTrue(placeKinds(station, "en").isEmpty())
-        layer.bind(frame(places = listOf(wc.setKind(PlaceKind.PLACE_KIND_POI).build()), language = "de"), emptySet())
+        layer.bind(frame(places = listOf(wc.setKind(PlaceKind.PLACE_KIND_POI).build()), language = "de"))
         val pin = (last("search") as JSONArray).getJSONObject(0)
         assertTrue(pin.getJSONArray("kinds").length() > 0)
     }
@@ -369,7 +353,7 @@ class TransitLayerTest {
     @Test
     fun aDroppedPinIsCalledSoInTheAppsLanguage() {
         val pin = Place.newBuilder().setName("Dropped pin").setKind(PlaceKind.PLACE_KIND_COORD).setPos(bern).build()
-        layer.bind(frame(places = listOf(pin), language = "de"), emptySet())
+        layer.bind(frame(places = listOf(pin), language = "de"))
         assertEquals("Gesetzte Stecknadel", (last("search") as JSONArray).getJSONObject(0).getString("name"))
     }
 }

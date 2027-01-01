@@ -52,7 +52,7 @@ struct MapCameraFrame {
 }
 
 /// The map as the rest of the app sees it: what it shows and how to move it (docs/map.md). `Map/` alone touches
-/// MapLibre's view; a feature draws through a `MapLayer`.
+/// the engine's view; a feature draws through a `MapLayer`.
 @Observable
 final class MapModel {
     // MARK: What it shows (once it has come to rest)
@@ -68,8 +68,6 @@ final class MapModel {
     var region: MKCoordinateRegion? { viewport?.region }
     var visibleBounds: GeoBox? { viewport?.bounds }
     var zoom: Double { viewport?.zoom ?? start.zoom }
-    /// As near as it was put, though it may be out of the way of a mountain just now, for what it follows.
-    var chosenZoom: Double { viewport == nil ? zoom : host?.chosenZoom ?? zoom }
     var heading: Double { viewport?.heading ?? 0 }
     var pitch: Double { viewport?.pitch ?? 0 }
     var is3D: Bool { Self.has3D ? in3D : pitch > 5 }
@@ -164,7 +162,7 @@ final class MapModel {
             go?.resume()
         }
     }
-    /// Whether there is a world in 3D to look across: without it the map opens flat, and "3D" only tilts it.
+    /// Whether the map opens tilted from near: without it it opens flat, and "3D" only tilts it.
     #if DEBUG
         // (`dev.sh shot … -- -santiago.world NO`; the tests ask for it where they need it)
         static let has3D = UserDefaults.standard
@@ -182,10 +180,10 @@ final class MapModel {
         }
     }
     /// Why the map is flat although nobody chose that; nil once 3D is on again. The setting says so.
-    private(set) var fall: WorldDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
+    private(set) var fall: MapDiary.Fall? { didSet { defaults.set(fall?.rawValue, forKey: Self.fallKey) } }
     private static let fallKey = "santiago.world.fall"
 
-    /// The iPhone does not keep up with the world, however little is drawn of it. (Never while the map goes along with a vehicle, a trip or the traveller: who follows
+    /// The iPhone does not keep up with the map in 3D. (Never while the map goes along with a vehicle, a trip or the traveller: who follows
     /// something in 3D goes on seeing it so. It is asked again every ten seconds of movement.)
     func giveUp3D() {
         guard in3D, !isFollowing else { return }
@@ -196,10 +194,10 @@ final class MapModel {
     /// At the start, with the setting: was the app gone the last time while 3D was on the screen, the map begins flat.
     /// - Returns: what the setting is from here on
     func startAgain(_ wants3D: Bool) -> Bool {
-        var start = WorldDiary.Start.asChosen, wants3D = wants3D
+        var start = MapDiary.Start.asChosen, wants3D = wants3D
         // (what was too slow in another version may not be in this one)
         if fall == .slow,
-           WorldDiary.last(in: defaults).map({ $0.build != WorldDiary.app }) ?? false
+           MapDiary.last(in: defaults).map({ $0.build != MapDiary.app }) ?? false
         { (wants3D, fall) = (
             true,
             nil
@@ -209,48 +207,40 @@ final class MapModel {
         #else
             let isScene = false
         #endif
-        if Self.has3D, !isScene { start = WorldDiary.start(in: defaults) }
+        if Self.has3D, !isScene { start = MapDiary.start(in: defaults) }
         in3D = Self.has3D && wants3D && start == .asChosen
         if start == .off { fall = .ended }
         return wants3D && start != .off
     }
-    @ObservationIgnored private lazy var ahead = WorldAhead.last(in: defaults)
+    @ObservationIgnored private lazy var ahead = EarlyMap.last(in: defaults)
     /// The app is in front. (iOS also starts it in the background, for a button or a notice: that is no start without a look at the map.)
-    /// - Returns: whether it was not until now
-    @discardableResult private func begins() -> Bool {
-        guard !hasBegun else { return false }
+    private func begins() {
+        guard !hasBegun else { return }
         hasBegun = true
-        ahead.start(build: WorldDiary.app)
+        ahead.start(build: MapDiary.app)
         ahead.keep(in: defaults)
-        return true
     }
     @ObservationIgnored private var hasBegun = false
     /// Somebody has looked at the map since the app was started.
     @ObservationIgnored private(set) var wasLookedAt = false
-    /// In this start, or in the one before.
-    var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
-    /// Low Power Mode is on, or the phone is hot: 3D is not made ahead, and the map itself a little later (`MadeAhead`).
+    /// Low Power Mode is on, or the phone is hot: a map in 3D is not made ahead, and a flat one a little later (`EarlyMap`).
     static var isSparing: Bool {
         let p = ProcessInfo.processInfo
         return p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical
     }
 
-    /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who has looked at the map,
-    /// or who uses it when the background came before it was done: not at each return.
-    func mayMake3DAhead() -> Bool {
-        let isFirst = begins()
-        return ahead.may(isSparing: Self.isSparing) && (isFirst || wasLookedAt || usesMap && !wasMadeAhead)
+    /// Whether a map in 3D is made before anybody looks at it; asked with the app in front.
+    func mayMakeAhead() -> Bool {
+        begins()
+        return ahead.may(isSparing: Self.isSparing)
     }
     /// (Before `begins` the mark is still the last start's, which is to be read first: the map is laid out, and may even fall asleep, before anything is made.)
-    func makes3DAhead(_ now: Bool) {
+    func makesAhead(_ now: Bool) {
         if hasBegun, ahead.making(now) { ahead.keep(in: defaults) }
     }
-    func made3DAhead() {
-        guard hasBegun, ahead.isMaking else { return }
-        wasMadeAhead = true
-        if ahead.made() { ahead.keep(in: defaults) }
+    func madeAhead() {
+        if hasBegun, ahead.isMaking, ahead.made() { ahead.keep(in: defaults) }
     }
-    @ObservationIgnored private var wasMadeAhead = false
     func looksAtMap() {
         begins()
         wasLookedAt = true
@@ -265,7 +255,6 @@ final class MapModel {
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
     /// While a station's own ways say where they are: what the last fix said. (`here` is the place on the ways then.)
     @ObservationIgnored private var outside: (at: CLLocationCoordinate2D, accuracy: Double?)?
-    @ObservationIgnored private var outsideFix: Footing.Fix?
     @ObservationIgnored private var isInside = false
 
     /// The vehicle the traveller is in, and how many metres ahead of its middle: the dot is at that place in it, on its track and as high, wherever the fixes are.
@@ -280,9 +269,6 @@ final class MapModel {
     }
     /// The place is forgotten: then nobody is in a vehicle either.
     @ObservationIgnored var forgotten: () -> Void = {}
-    /// The last one, for a map that is made after it (`DotStand`).
-    @ObservationIgnored private(set) var fix: Footing.Fix?
-
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
 
@@ -429,7 +415,6 @@ final class MapModel {
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
     ///   - pitch: 0 is how the map lies: flat, in 3D as it was chosen
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
-    ///   - over: where that stands which it follows, if the camera looks at another place, as at the way ahead: in 3D the map is as high as the land there
     func setCamera(
         center: CLLocationCoordinate2D? = nil,
         zoom: Double? = nil,
@@ -438,8 +423,7 @@ final class MapModel {
         pitch: Double? = nil,
         duration: TimeInterval = 0.6,
         curve: Curve = .smooth,
-        by follower: AnyObject? = nil,
-        over: CLLocationCoordinate2D? = nil
+        by follower: AnyObject? = nil
     ) {
         if let follower { guard hasCamera(follower) else { return } } else { moves += 1; endFollowing() }
         viewChosen = true
@@ -450,8 +434,7 @@ final class MapModel {
             heading: heading,
             pitch: pitch,
             duration: duration,
-            curve: curve,
-            over: over
+            curve: curve
         ) }
     }
 
@@ -491,14 +474,6 @@ final class MapModel {
         )
     }
 
-    /// A tap where nothing is.
-    func onEmptyTap(_ owner: AnyObject, _ then: @escaping (CLLocationCoordinate2D) -> Void) {
-        tapListeners.add(
-            owner,
-            then
-        )
-    }
-
     /// While set, a tap picks a point of the map and nothing else ("Pick a spot on the map").
     @ObservationIgnored var pickPoint: ((CLLocationCoordinate2D) -> Void)?
 
@@ -530,28 +505,8 @@ final class MapModel {
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
     /// - Parameters:
     ///   - speed: metres a second; nil: not known
-    ///   - course: which way they go, degrees from north
-    ///   - height: metres above the sea, and how far that may be off
-    func located(
-        _ c: CLLocationCoordinate2D,
-        accuracy: Double? = nil,
-        speed: Double? = nil,
-        course: Double? = nil,
-        height: (sea: Double, off: Double)? = nil
-    ) {
-        let f = Footing.Fix(
-            at: c,
-            time: CACurrentMediaTime(),
-            accuracy: accuracy ?? 10,
-            altitude: height?.sea,
-            vertical: height?.off,
-            speed: speed,
-            course: course
-        )
-        if isInside { (outside, outsideFix) = ((c, accuracy), f) } else {
-            fix = f
-            here = (host?.stand.take(f) ?? c, accuracy)
-        }
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
+        if isInside { outside = (c, accuracy) } else { here = (c, accuracy) }
         host?.travellerChanged()
         let isOnTheMap = Self.switzerland.contains(c)
         keeper.place(c, speed: speed, isKept: isOnTheMap)
@@ -572,35 +527,17 @@ final class MapModel {
         }
     }
 
-    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof, and stand on what is at that place on that level (`Footing`). nil: the fixes count again.
-    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil, level: Double = 0) {
+    /// They walk through a station whose ways are known: they are here on them, whatever the fixes say below its roof. nil: the fixes count again.
+    func stands(inside c: CLLocationCoordinate2D?, accuracy: Double? = nil, level _: Double = 0) {
         guard c != nil || isInside else { return }
-        if !isInside { (outside, outsideFix) = (here, fix) }
+        if !isInside { outside = here }
         isInside = c != nil
         if let c {
-            guard c.latitude != here?.at.latitude || c.longitude != here?.at.longitude || accuracy != here?
-                .accuracy || fix?.goes != .walks(under: level < 0) else { return }
-            let f = Footing.Fix(
-                at: c,
-                time: CACurrentMediaTime(),
-                accuracy: min(accuracy ?? 5, 5),
-                goes: .walks(under: level < 0)
-            )
-            fix = f
-            _ = host?.stand.take(f)
+            guard here.map({ $0.at.isSame(as: c) && $0.accuracy == accuracy }) != true else { return }
             here = (c, accuracy)
         } else {
-            fix = outsideFix
-            here = outside.map { o in (outsideFix.flatMap { host?.stand.take($0) } ?? o.at, o.accuracy) }
-            (outside, outsideFix) = (nil, nil)
+            (here, outside) = (outside, nil)
         }
-        host?.travellerChanged()
-    }
-
-    /// More of the world in 3D is there now: the dot belongs on the bridge beside which it was put. (Inside a station it is where the station's ways are.)
-    func stands(at c: CLLocationCoordinate2D) {
-        guard !isInside, let was = here, LiveGeo.distM(was.at, c) > 0.5 else { return }
-        here = (c, was.accuracy)
         host?.travellerChanged()
     }
 
@@ -608,7 +545,7 @@ final class MapModel {
     func forgetPlace() {
         keeper.forgetPlace()
         if follow != .none { follow = .none }
-        (here, outside, facing, fix, outsideFix, isInside) = (nil, nil, nil, nil, nil, false)
+        (here, outside, facing, isInside) = (nil, nil, nil, false)
         forgotten()
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
@@ -631,11 +568,10 @@ final class MapModel {
     @ObservationIgnored let gestureListeners = Listeners<MapGesture>()
     @ObservationIgnored let moveListeners = Listeners<MapCameraFrame>()
     @ObservationIgnored let pressListeners = Listeners<CLLocationCoordinate2D>()
-    @ObservationIgnored let tapListeners = Listeners<CLLocationCoordinate2D>()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        fall = defaults.string(forKey: Self.fallKey).flatMap(WorldDiary.Fall.init)
+        fall = defaults.string(forKey: Self.fallKey).flatMap(MapDiary.Fall.init)
         style = defaults.string(forKey: Self.styleKey).flatMap(MapStyleChoice.init) ?? .standard
         if let p = defaults.array(forKey: Self.placeKey) as? [Double], p.count == 2,
            case let c = CLLocationCoordinate2D(latitude: p[0], longitude: p[1]), Self.switzerland.contains(c)
@@ -658,8 +594,17 @@ final class MapModel {
         else { Task { @MainActor in host?.close() } }
     }
 
-    /// The world in 3D, once the map has one.
-    var world: (any MapWorld)? { host?.world }
+    /// The land of the map, once there is one (`HillWatch`).
+    var world: (any MapLand)? {
+        #if DEBUG
+            if let debugLand { return debugLand }
+        #endif
+        return host?.view.engine
+    }
+    #if DEBUG
+        /// The tests' own.
+        @ObservationIgnored var debugLand: (any MapLand)?
+    #endif
 
     func hostView() -> MapHost {
         if let host { return host }
@@ -691,7 +636,7 @@ final class MapModel {
             y: $0.freeRect.midY
         )) } ?? center }
         func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? {
-            host?.projection()?.point(c)
+            host?.view.engine.spot(c)?.at
         }
     #endif
 

@@ -8,10 +8,19 @@ import kante.v1.Journey
 import kante.v1.Trip
 import kotlin.math.max
 import kotlin.math.min
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** A GPX track, a ski route or another path in travel order; colors are six-digit CSS hex. */
-data class MapTrail(val points: List<Coord>, val color: String, val dashed: Boolean = false)
+/**
+ * A GPX track, a ski route or another path in travel order; colors are six-digit CSS hex. [lift]: it is one, "open" or
+ * "closed", and from near the engine shows its ropes instead.
+ */
+data class MapTrail(
+    val points: List<Coord>,
+    val color: String,
+    val dashed: Boolean = false,
+    val lift: String? = null,
+)
 
 internal data class SignText(
     val platform: String = "Platform",
@@ -34,7 +43,6 @@ internal data class RouteInput(
     val dark: Boolean,
     val activeLeg: Int?,
     val labels: SignText,
-    val profiles: List<StationProfile> = emptyList(),
     val friend: Journey? = null,
 )
 
@@ -78,82 +86,34 @@ internal class Bounds {
     }
 }
 
-internal const val EMPTY_FEATURES = """{"type":"FeatureCollection","features":[]}"""
-
-internal data class Shapes(
-    val json: String = EMPTY_FEATURES,
-    val bounds: Bounds = Bounds(),
-    val walks: List<StationWalk> = emptyList(),
-)
-
-private class Features {
-    private val output = StringBuilder("""{"type":"FeatureCollection","features":[""")
-    private val bounds = Bounds()
-    private var first = true
-
-    private fun feature(type: String, properties: Array<out Pair<String, Any>>) {
-        if (!first) output.append(',')
-        first = false
-        output.append("""{"type":"Feature","properties":{""")
-        properties.forEachIndexed { index, (key, value) ->
-            if (index > 0) output.append(',')
-            output.append(JSONObject.quote(key)).append(':')
-            when (value) {
-                is Number,
-                is Boolean -> output.append(value)
-                else -> output.append(JSONObject.quote(value.toString()))
-            }
-        }
-        output.append("""},"geometry":{"type":"$type","coordinates":""")
-    }
-
-    private fun coordinate(lon: Double, lat: Double) {
-        output.append('[').append(lon).append(',').append(lat).append(']')
-    }
-
-    fun point(lon: Double, lat: Double, vararg properties: Pair<String, Any>) {
-        feature("Point", properties)
-        coordinate(lon, lat)
-        output.append("}}")
-    }
-
-    fun point(point: Coord, vararg properties: Pair<String, Any>) {
-        if (point.usable()) {
-            bounds.add(point)
-            this.point(point.lon, point.lat, *properties)
-        }
-    }
-
-    fun line(points: List<Coord>, vararg properties: Pair<String, Any>) {
-        if (points.size < 2 || points.any { !it.usable() } || points.all { it == points[0] }) return
-        feature("LineString", properties)
-        output.append('[')
-        points.forEachIndexed { i, point ->
-            bounds.add(point)
-            if (i > 0) output.append(',')
-            coordinate(point.lon, point.lat)
-        }
-        output.append("]}}")
-    }
-
-    fun finish() = Shapes(output.append("]}").toString(), bounds)
-}
-
-internal fun roadPortalShapes(portals: List<Coord>): String {
-    val features = Features()
-    for (point in portals) features.point(point)
-    return features.finish().json
-}
+/** Something the planner or a sheet shows on the ground: a channel's message, and where it lies. */
+internal class Shapes(val json: String, val bounds: Bounds)
 
 private val hexColor = Regex("#[A-Fa-f0-9]{6}")
 
-internal fun trailShapes(trails: List<MapTrail>): Shapes {
-    val features = Features()
-    for (trail in trails) {
+/** Paths under the journey: one of a kind of its own is dashed, the others have an edge. */
+internal fun trailShapes(trails: List<MapTrail>, dark: Boolean): Shapes {
+    val bounds = Bounds()
+    val shapes = JSONArray()
+    trails.forEach { trail ->
+        val points = trail.points
+        if (points.size < 2 || points.any { !it.usable() } || points.all { it == points[0] }) return@forEach
+        points.forEach(bounds::add)
+        val line = JSONArray().put(JSONArray(points.map { JSONArray().put(it.lon).put(it.lat) }))
+        fun stroke(color: String, alpha: Double, width: Int, order: Int) =
+            JSONObject()
+                .put("lines", line)
+                .put("stroke", JSONArray(color.drop(1).chunked(2).map { it.toInt(16) / 255.0 } + alpha))
+                .put("width", width)
+                .put("order", order)
         val color = trail.color.takeIf(hexColor::matches) ?: "#097568"
-        features.line(trail.points, "color" to color, "dashed" to trail.dashed)
+        if (trail.dashed)
+            shapes.put(
+                stroke(color, 1.0, 4, 1).put("dash", JSONArray("[1.4,1]")).put("butt", true).putOpt("lift", trail.lift),
+            )
+        else shapes.put(stroke(if (dark) "#0b0d10" else "#ffffff", 0.93, 7, 0)).put(stroke(color, 1.0, 4, 1))
     }
-    return features.finish()
+    return Shapes(shapes.toString(), bounds)
 }
 
 internal data class PlatformSelection(val stationId: String, val ref: String)

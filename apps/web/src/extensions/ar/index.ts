@@ -1,4 +1,4 @@
-import { map } from '../../app/map.ts';
+import { LIES, map } from '../../app/map.ts';
 import { showLoadFailed, showToast } from '../../toast.ts';
 import { load } from '../../lazy.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
@@ -414,11 +414,11 @@ function arOpen() {
       const st = PLATFORMS.get(String(id));
       if (!st) return;
       pauseFollowCam();
-      map.flyTo({
+      map.fly({
         center: (i != null && st.edges[i] ? st.edges[i] : st.edges[0]).ll,
-        zoom: Math.max(map.getZoom(), 18),
+        zoom: Math.max(map.zoom, 18),
         bearing: 0,
-        pitch: 0,
+        pitch: LIES,
       });
       openPlatform({ properties: { id: String(id), i } });
     },

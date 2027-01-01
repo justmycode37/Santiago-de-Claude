@@ -190,7 +190,6 @@ class MapAttributionRtlTest {
                         modifier = Modifier.align(Alignment.BottomStart).testTag("rtl-attr"),
                         dark = false,
                         hiking = true,
-                        relief = true,
                         stationCredits = stationCredits,
                     )
                 }
@@ -248,7 +247,6 @@ class MapAttributionRtlTest {
             "contributors",
         )
         assertLtrSequence("opentransportdata.swiss", measureText("opentransportdata.swiss"), "opentransportdata.swiss")
-        assertLtrSequence("MapLibre Native", measureText("MapLibre Native"), "MapLibre", "Native")
         val hikingDialog = "$HIKING_CREDIT · Wanderland"
         assertLtrSequence(hikingDialog, measureText(hikingDialog), "©", "FEDRO", "+", "canton", "·", "Wanderland")
         assertLtrSequence(
@@ -288,7 +286,6 @@ class MapAttributionRtlTest {
                         modifier = Modifier.align(Alignment.TopStart).testTag("rtl-base"),
                         dark = true,
                         hiking = false,
-                        relief = false,
                         stationCredits = emptyList(),
                         contentAlignment = Alignment.TopStart,
                     )
@@ -314,7 +311,7 @@ class MapAttributionRtlTest {
         ui.waitForIdle()
         ui.onNodeWithText("© swisstopo").assertIsDisplayed()
         ui.onNodeWithText("$HIKING_CREDIT · Wanderland").assertDoesNotExist()
-        ui.onNodeWithText(RELIEF_CREDIT).assertDoesNotExist()
+        ui.onNodeWithText(RELIEF_CREDIT).assertIsDisplayed()
         val closeLabel = AppLocalization.engine(host.get()).translate("Close")
         ui.onNodeWithText(closeLabel).performClick()
         ui.waitForIdle()
@@ -326,7 +323,6 @@ class MapAttributionRtlTest {
                         modifier = Modifier.align(Alignment.BottomStart).testTag("ltr-base"),
                         dark = false,
                         hiking = false,
-                        relief = false,
                         stationCredits = emptyList(),
                     )
                 }
@@ -358,7 +354,6 @@ class MapAttributionRtlTest {
                             modifier = Modifier.align(Alignment.BottomStart).testTag("rtl-large-font"),
                             dark = false,
                             hiking = true,
-                            relief = true,
                             stationCredits = listOf(stationCredit),
                         )
                     }

@@ -17,26 +17,8 @@
   <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <!-- build: src/inline/theme.ts -->
-  <!-- three.js for the 3D station view (station3d-solid.js imports 'three'; loaded only when a station opens in 3D),
-       published with the site: the build writes these addresses (unpkg's, of the version in package.json, which it
-       checks) as its folder three-<hash>/ (scripts/build.mts). Before any modulepreload: Firefox fails those that come
-       ahead of it, though the file arrives, and src/lazy.ts would ask for each again -->
-  <script type="importmap">
-    { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.min.js",
-                   "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
-  </script>
   <!-- Which look (docs/look-13.md). Both before the first stylesheet, which a script waits for: what the look needs is asked for at once -->
   <!-- build: src/inline/look.ts -->
-  <!-- MapLibre for the map, published with the site: the build writes these addresses (unpkg's, of the version in
-       package.json, which it checks) as its folder maplibre-<hash>/, and the page's script imports it from there
-       (scripts/build.mts); fetched straight away, on the page's own connection. MapLibre starts its worker only once
-       the map is made, from its address next to the library: preloaded here, it comes alongside the library instead
-       of after it, and the worker finds it in the browser's cache (Safari only once it has finished downloading,
-       which it has by then). -->
-  <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs" crossorigin media="(min-width: 1000px)" />
-  <link rel="preload" as="fetch" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl-worker.mjs?v=6.19.0" crossorigin media="(min-width: 1000px)" fetchpriority="low" />
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" media="print" onload="this.media='all'" />
-  <noscript><link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" /></noscript>
   <!-- build: src/inline/text-zoom.ts -->
   <!-- build: src/inline/first-visit.ts -->
   <!-- Open the connections the app needs while the page is still loading (map tiles; search and timetable: the engine,
@@ -121,13 +103,13 @@
        would select the word and open the copy bar, over the map's own long press (a trip from or to there). The text
        of the sheets and the popups can still be selected. manipulation: no wait for a second tap of a double tap
        on a button, also when the zoom is forced on in Chrome's accessibility settings. */
-    button, .maplibregl-marker { -webkit-user-select: none; user-select: none; }
+    button, .map-mark { -webkit-user-select: none; user-select: none; }
     /* Nor where a finger drags a sheet: its top, the whole journey sheet while it is not up to the top (a drag from
        anywhere on it moves it), and its footer; nor the map's credits beside it, or a row of the search. Held a
        moment before moving (as one does to grab a sheet), Android selected the times and the line instead, with its
        copy bar, and the sheet stayed where it was. A place's address, phone and hours (its sheet's body) and the
        steps of a journey up to the top can still be selected and copied. */
-    .sheet-top, .ps-top, .kj.ksheet:not([data-detent="full"]), .sheet-foot, .map-foot, .maplibregl-ctrl-attrib, .results > li {
+    .sheet-top, .ps-top, .kj.ksheet:not([data-detent="full"]), .sheet-foot, .map-foot, .results > li {
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     }
     /* (a field in them is typed in and pasted into as anywhere: the fares' CHF fields in the journey's foot) */
@@ -144,16 +126,18 @@
       overscroll-behavior: none;
     }
     #map { position: fixed; inset: 0; }
-    .maplibregl-map { font: 12px/20px "Helvetica Neue", Arial, Helvetica, sans-serif; overflow: hidden; position: relative; -webkit-tap-highlight-color: rgb(0 0 0 / 0); }
-    .maplibregl-canvas { position: absolute; left: 0; top: 0; }
-    .maplibregl-canvas-container.maplibregl-interactive { cursor: grab; user-select: none; }
-    .maplibregl-marker { position: absolute; top: 0; left: 0; will-change: transform; }
+    .map-face { position: absolute; inset: 0; overflow: hidden; cursor: grab; outline: none; font: 12px/20px "Helvetica Neue", Arial, Helvetica, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+    .map-face:active { cursor: grabbing; }
+    .map-face:focus-visible { box-shadow: inset 0 0 0 3px var(--accent-ink); }
+    .map-mark { position: absolute; top: 0; left: 0; will-change: transform; }
+    .map-card { position: absolute; top: 0; left: 0; will-change: transform; }
+    .map-box { position: absolute; top: 0; left: 0; pointer-events: none; box-sizing: border-box; border: 2px dashed var(--accent-ink); background: rgb(0 100 255 / .08); }
     /* The map as last seen here until it is drawn (src/inline/map-picture.ts) */
     #mapPicture { position: fixed; top: 0; left: 0; max-width: none; pointer-events: none; will-change: transform; }
     #map #mapPicture { position: absolute; top: 0; left: 0; pointer-events: none; }
     /* Keep labels and route colours readable while the imagery is on its way. */
     #map.satellite-loading::after {
-      content: ""; position: absolute; inset: var(--margin, 0px); z-index: 6; pointer-events: none;
+      content: ""; position: absolute; inset: 0; z-index: 6; pointer-events: none;
       background: linear-gradient(110deg, transparent 23%, rgba(110,170,231,.13) 48%, rgba(171,217,255,.23) 54%, transparent 77%);
       animation: satellite-sweep 1.85s ease-in-out infinite;
     }
@@ -161,10 +145,9 @@
       from { transform: translateX(-100%); }
       to { transform: translateX(100%); }
     }
-    #map.satellite-margin { --margin: 48px; inset: calc(-1 * var(--margin)); }
     .satellite-cover {
-      position: absolute; inset: var(--margin, 0px); background: var(--page-bg);
-      width: calc(100% - 2 * var(--margin, 0px)); height: calc(100% - 2 * var(--margin, 0px));
+      position: absolute; inset: 0; background: var(--page-bg);
+      width: 100%; height: 100%;
     }
     /* Installed on an iPhone (iOS 26, WebKit bug 301108): with the map under the status bar the page is first made
        shorter than the screen by the status bar's height, and the fixed map stops short of the bottom. A page as tall
@@ -188,7 +171,6 @@
     :root[data-theme="dark"] .edge-shade { display: none; }
     /* On a tour link the map stays covered until the introduction is over (onboarding.js, onboarding.css) */
     :root[data-onboarding] body::before { content: ""; position: fixed; inset: 0; z-index: 79; background: var(--page-bg); }
-    .maplibregl-control-container { display: none; }
 
     /* Shared round floating button */
     .fab {

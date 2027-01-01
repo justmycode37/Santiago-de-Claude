@@ -1,5 +1,6 @@
 //! One picture of the map, without a screen: `picture <style.json> <out.png> <lon> <lat> <zoom> [bearing pitch] [w h
-//! ratio] [cache folder] [channel=data.json …]`. What it fetches it keeps in the folder, so a second run needs no network.
+//! ratio] [cache folder] [channel=data.json …]`. In place of a file the data itself can stand there, and `wait=2` lets it go on
+//! for two seconds. What it fetches it keeps in the folder, so a second run needs no network.
 use kante_map::{mercator, wanted, Answer, Ask, Camera, Gpu, Map};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -44,51 +45,107 @@ fn main() {
         map.update("land", "true");
         map.touch.set_tilt(Some(kante_map::Tilt { chosen: camera.pitch, from: camera.zoom.min(14.) }));
     }
+    let (mut now, mut built, mut tiles) = (0., 0., 0);
+    // (until it is done, or for so many seconds: `wait=2.5`)
+    let mut run = |map: &mut Map, seconds: Option<f64>| {
+        let end = seconds.map(|s| now + s);
+        for turn in 0.. {
+            now += 0.1;
+            map.step(now);
+            for ask in map.asks() {
+                if let Ask::Fetch { id, address } = ask {
+                    map.answer(id, fetch(&cache, &address));
+                }
+            }
+            while let Some(job) = map.job() {
+                let t = Instant::now();
+                let done = job.run();
+                built += t.elapsed().as_secs_f64();
+                tiles += 1;
+                map.built(job.stamp, job.id, done);
+            }
+            let moves = map.draw(&view, pixels);
+            if end.map_or(!moves && map.is_whole(), |end| now >= end) {
+                break;
+            }
+            assert!(turn < 1000, "it is never done");
+        }
+        now
+    };
+    let mut is_done = false;
     for layer in args.iter().skip(11) {
         let (channel, file) = layer.split_once('=').expect("channel=file");
-        assert!(map.update(channel, &std::fs::read_to_string(file).expect("the layer's data")), "{channel}");
+        is_done = channel == "wait";
+        if is_done {
+            run(&mut map, file.parse().ok());
+            continue;
+        }
+        let data =
+            if file.starts_with('{') { file.into() } else { std::fs::read_to_string(file).expect("the layer's data") };
+        assert!(map.update(channel, &data), "{channel}");
     }
-    let (mut now, mut built, mut tiles) = (0., 0., 0);
-    for turn in 0.. {
-        now += 0.1;
-        map.step(now);
-        for ask in map.asks() {
-            if let Ask::Fetch { id, address } = ask {
-                map.answer(id, fetch(&cache, &address));
-            }
-        }
-        while let Some(job) = map.job() {
-            let t = Instant::now();
-            let done = job.run();
-            built += t.elapsed().as_secs_f64();
-            tiles += 1;
-            map.built(job.stamp, job.id, done);
-        }
-        let moves = map.draw(&view, pixels);
-        if !moves && map.is_whole() {
-            break;
-        }
-        assert!(turn < 1000, "it is never done");
-    }
+    let now = if is_done { run(&mut map, Some(0.1)) } else { run(&mut map, None) };
     eprintln!(
         "{tiles} tiles, {:.1} ms each; [tiles, looks, signs, quads] {:?}",
         built / tiles as f64 * 1e3,
         map.numbers()
     );
-    let t = Instant::now();
+    for channel in
+        ["stations.state", "scenery.state", "scenery.dug", "scenery.bridges", "levels.state", "station.state"]
+    {
+        eprintln!("{channel} {}", map.hit(channel, glam::DVec2::ZERO).unwrap_or_default());
+    }
+    let (t, camera) = (Instant::now(), map.camera);
     for i in 0..200 {
         map.camera.zoom += 1e-5;
         map.step(now + 0.01 * f64::from(i));
         map.draw(&view, pixels);
     }
     eprintln!("{:.2} ms of the processor a frame", t.elapsed().as_secs_f64() * 1e3 / 200.);
+    // (one after the other: the quickest is what it takes if nobody else wants the chip)
+    let mut least = f64::MAX;
+    for i in 200..400 {
+        let done = wgpu::PollType::Wait { submission_index: None, timeout: None };
+        device.poll(done.clone()).unwrap();
+        map.camera.zoom += 1e-5;
+        map.step(now + 0.01 * f64::from(i));
+        let t = Instant::now();
+        map.draw(&view, pixels);
+        device.poll(done).unwrap();
+        least = least.min(t.elapsed().as_secs_f64());
+    }
+    eprintln!("{:.2} ms a frame with the chip", least * 1e3);
+    if let Some(state) = map.hit("vehicles.state", glam::DVec2::ZERO) {
+        eprintln!("vehicles: {state}");
+    }
     map.camera = camera;
     map.step(now + 3.);
     map.draw(&view, pixels);
     save(&device, &queue, &target, pixels, Path::new(&args[1]));
 }
 
+/// What comes with an app: `app:<path>`, or some bytes of it, `app:<path>#<from>-<to>` (docs/map-engine.md).
+fn of_the_app(path: &str) -> Option<Vec<u8>> {
+    let (path, part) = path.split_once('#').map_or((path, None), |(p, r)| (p, r.split_once('-')));
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../apps/ios/Santiago/Resources");
+    let name = Path::new(path).file_name()?;
+    let folders = ["Data/Map", "Stations", "Landmarks", "Models", "Data"].map(|f| root.join(f).join(name));
+    let data = root.join("../../../../data").join(path);
+    let file = std::fs::read([root.join(path), data].iter().chain(&folders).find(|f| f.exists())?).ok()?;
+    let Some((from, to)) = part else { return Some(file) };
+    file.get(from.parse().ok()?..to.parse().ok()?).map(<[u8]>::to_vec)
+}
+
 fn fetch(cache: &Path, address: &str) -> Answer {
+    if let Some(path) = address.strip_prefix("app:") {
+        return of_the_app(path).map_or_else(
+            || {
+                eprintln!("nothing at {address}");
+                Answer::Nothing
+            },
+            Answer::File,
+        );
+    }
     let name: String = address.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' }).collect();
     let file = cache.join(name);
     if !file.exists() {

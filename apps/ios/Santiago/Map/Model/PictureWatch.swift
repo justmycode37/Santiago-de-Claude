@@ -94,7 +94,7 @@ nonisolated struct PictureWatch {
         return .lookAgain(after: s)
     }
 
-    /// The map is seen again. MapLibre need not ask anew for what is missing. → whether it is to be looked at after `patience`.
+    /// The map is seen again. The map need not ask anew for what is missing. → whether it is to be looked at after `patience`.
     mutating func seen(at now: Double) -> Bool {
         guard isPutOff else { return false }
         isPutOff = false

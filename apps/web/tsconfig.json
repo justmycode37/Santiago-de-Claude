@@ -8,7 +8,7 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    // the global maplibregl namespace, for its types (src/types/vendor.d.ts); at run time modules import 'maplibre-gl'
+    // the global THREE namespace, for its types (src/types/app.d.ts)
     "allowUmdGlobalAccess": true,
     "types": [],
     "noEmit": true,

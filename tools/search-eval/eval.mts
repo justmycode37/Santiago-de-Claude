@@ -316,17 +316,12 @@ const mockMod = (spec: string, exports: Record<string, unknown>) =>
 const nothing = () => {},
   view = { at: [7.4474, 46.948] as LngLat, km: 1.5, typed: '' },
   distM = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
-const bounds = (dLat = view.km / Math.SQRT2 / 111.195, dLng = dLat / Math.cos((view.at[1] * Math.PI) / 180)) => {
-  const [w, s, e, n] = [view.at[0] - dLng, view.at[1] - dLat, view.at[0] + dLng, view.at[1] + dLat];
-  return {
-    getWest: () => w,
-    getSouth: () => s,
-    getEast: () => e,
-    getNorth: () => n,
-    getNorthEast: () => ({ toArray: () => [e, n] }),
-    contains: (pt: LngLat) => pt[0] >= w && pt[0] <= e && pt[1] >= s && pt[1] <= n,
-  };
+const bounds = (): [w: number, s: number, e: number, n: number] => {
+  const dLat = view.km / Math.SQRT2 / 111.195,
+    dLng = dLat / Math.cos((view.at[1] * Math.PI) / 180);
+  return [view.at[0] - dLng, view.at[1] - dLat, view.at[0] + dLng, view.at[1] + dLat];
 };
+const sees = ([x, y]: LngLat, [w, s, e, n] = bounds()) => x >= w && x <= e && y >= s && y <= n;
 const element = (): Record<string, unknown> => ({
   querySelector: element,
   addEventListener: nothing,
@@ -369,7 +364,18 @@ const skipKeys = new Set(rules<string[]>('search-intent', { flow: { skipKeys: tr
 const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href),
   PLATFORMS = loadPlatformMap(platformKey, new URL('data/stops/platforms.js', ROOT));
 for (const [file, exp] of Object.entries<Record<string, unknown>>({
-  'map.ts': { map: { getCenter: () => ({ toArray: () => [...view.at] }), getBounds: bounds } },
+  'map.ts': {
+    mapBox: element(),
+    map: {
+      get center() {
+        return view.at;
+      },
+      get bounds() {
+        return bounds();
+      },
+      sees,
+    },
+  },
   'location.ts': { gpsOn: () => false, userLngLat: null },
   'search-pins.ts': { render: nothing, filled: { field: null, street: '', place: '' } },
   'map-places.ts': {
@@ -377,8 +383,7 @@ for (const [file, exp] of Object.entries<Record<string, unknown>>({
     PLACES_NEAR_KM: 2,
     ensurePlacesNear: async (pt: LngLat, km: number) => loadAround(pt, km),
     loadPlaces: async () => {
-      const b = bounds();
-      loadBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+      loadBox(...bounds());
       return loadAround(view.at, 10);
     },
     GROUP_BY_KEY: Object.fromEntries(MAP_LAYERS.GROUPS.map((g: { key: string }) => [g.key, g])),
@@ -411,19 +416,6 @@ Object.assign(globalThis, {
     baseURI: 'http://localhost/',
   },
 });
-function StubMarker(this: unknown) {}
-Object.assign(StubMarker.prototype, {
-  setLngLat() {
-    return this;
-  },
-  addTo() {
-    return this;
-  },
-  remove() {
-    return this;
-  },
-});
-mockMod('maplibre-gl', { Marker: StubMarker });
 const page: { search(text: string): Promise<void>; clearSearchAnswers(): void } = await import(
   new URL('search-places.ts', APP).href
 );
@@ -691,7 +683,6 @@ if (!PAGE_SUITE) {
         .slice(0, 30);
       await recordedDetails(found);
       [view.at, view.km] = [c.at, 1.5];
-      const vBounds = bounds();
       const rank = (list: PlaceSearchResult[], lim: number) =>
         list
           .map((p) => ({
@@ -699,7 +690,7 @@ if (!PAGE_SUITE) {
             s:
               (p.score || 0) -
               (distM(c.at, p.lngLat) / 1000) * 0.6 -
-              (vBounds.contains(p.lngLat) ? 0 : 3) +
+              (sees(p.lngLat) ? 0 : 3) +
               (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0),
           }))
           .sort((a, b) => b.s - a.s)

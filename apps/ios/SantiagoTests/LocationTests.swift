@@ -212,22 +212,9 @@ final class LocationTests: XCTestCase {
             "and the last one counts again when the station says nothing any more"
         )
         XCTAssertEqual(map.here?.accuracy, 50)
-        // What the dot stands on goes by that place and its level, not by what a fix says meanwhile, nor by what comes of the world for that fix.
-        map.stands(inside: platform, accuracy: 4, level: -1)
-        map.located(later, accuracy: 30, height: (400, 5))
-        map.stands(at: later)
-        XCTAssertEqual(map.fix?.goes, .walks(under: true))
-        XCTAssertNil(map.fix?.altitude)
-        XCTAssertEqual(map.fix?.at.latitude, platform.latitude)
-        XCTAssertEqual(map.here?.at.latitude, platform.latitude)
-        map.stands(inside: platform, accuracy: 4, level: 0)
-        XCTAssertEqual(map.fix?.goes, .walks(under: false), "the same place, a level higher")
-        map.stands(inside: nil)
-        XCTAssertEqual(map.fix?.altitude, 400, "the last fix again")
         map.stands(inside: platform)
         map.forgetPlace()
         XCTAssertNil(map.here)
-        XCTAssertNil(map.fix)
     }
 
     func testTheMapForgetsItToo() throws {

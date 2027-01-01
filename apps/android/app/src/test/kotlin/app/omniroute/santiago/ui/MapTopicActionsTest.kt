@@ -119,7 +119,7 @@ class MapTopicActionsTest {
     ) {
         ui.mainClock.autoAdvance = true
         model.home()
-        model.terrainOpen = false
+        model.move(pitch = 0.0, animate = false)
         mounts++
         host.get().setContent {
             val input = if (keyboard) KeyboardMode else LocalInputModeManager.current
@@ -142,6 +142,10 @@ class MapTopicActionsTest {
         }
         ui.waitForIdle()
     }
+
+    /** The map was asked to lie down on the land. */
+    private val Planner.liesTilted
+        get() = camera?.tilt == 60.0
 
     private fun openLayers() {
         ui.onNodeWithContentDescription("Maps").performClick()
@@ -218,14 +222,14 @@ class MapTopicActionsTest {
                 )
             }
 
-            // Tapping Terrain opens 3D terrain and dismisses popover.
+            // Tapping it tilts the map and dismisses popover.
             terrain.performClick()
             ui.waitForIdle()
-            assertTrue("dark=$dark terrain opened", model.terrainOpen)
+            assertTrue("dark=$dark terrain opened", model.liesTilted)
             ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(0)
 
             // Reopen and verify Add-ons pushes Panel.Addons and dismisses popover.
-            ui.runOnIdle { model.terrainOpen = false }
+            ui.runOnIdle { model.move(pitch = 0.0, animate = false) }
             openLayers()
             ui.onNodeWithContentDescription("Add-ons").performClick()
             ui.waitForIdle()
@@ -301,10 +305,10 @@ class MapTopicActionsTest {
         ui.onNodeWithContentDescription("3D terrain").requestFocus().assertIsFocused()
         ui.onRoot().performKeyInput { pressKey(Key.Enter) }
         ui.waitForIdle()
-        assertTrue("Enter on focused 3D terrain opens terrain", model.terrainOpen)
+        assertTrue("Enter on focused 3D terrain opens terrain", model.liesTilted)
         ui.onAllNodesWithTag(TOPICS_POPOVER_TAG, useUnmergedTree = true).assertCountEquals(0)
 
-        ui.runOnIdle { model.terrainOpen = false }
+        ui.runOnIdle { model.move(pitch = 0.0, animate = false) }
         openLayers()
         ui.onNodeWithContentDescription("Add-ons").requestFocus().assertIsFocused()
         ui.onRoot().performKeyInput { pressKey(Key.Enter) }
@@ -339,7 +343,7 @@ class MapTopicActionsTest {
             repeat(4) { frame() }
 
             if (targetDesc == "3D terrain") {
-                assertTrue("Hold-to-scrub on 3D terrain must open terrain", model.terrainOpen)
+                assertTrue("Hold-to-scrub on 3D terrain must open terrain", model.liesTilted)
             } else {
                 assertEquals("Hold-to-scrub on Add-ons must open Add-ons", Panel.Addons, model.panel)
             }

@@ -206,6 +206,17 @@ nonisolated final class Station3DLoader: Sendable {
         }
     }
 
+    /// A station's file as it is, for the map's engine, which reads it itself: "zurich.js", "zurich.solid.js", "layouts/85030.json".
+    func file(_ path: String) async throws -> Data {
+        let name = (path as NSString).lastPathComponent
+        let key = path.hasPrefix("layouts/") ? "rail-\(name.prefix(5))00" : String(name.prefix { $0 != "." })
+        return try await load(path, key) { data in
+            // (a page of a captive portal, or half a file, is none)
+            let first = data.first, last = data.last { $0 > UInt8(ascii: " ") }
+            return first != UInt8(ascii: "<") && [UInt8(ascii: "}"), UInt8(ascii: ";")].contains(last) ? data : nil
+        }
+    }
+
     /// Reads a station's files ahead, so that its view opens at once.
     func preload(_ key: String) async {
         async let m = try? model(key)

@@ -4,22 +4,22 @@ use kurbo::{BezPath, PathEl, Shape};
 use std::sync::LazyLock;
 
 type Colour = [u8; 4];
-pub(super) fn rgba(rgb: u32, alpha: f64) -> Colour {
+pub(crate) fn rgba(rgb: u32, alpha: f64) -> Colour {
     let [_, r, g, b] = rgb.to_be_bytes();
     [r, g, b, (alpha * 255.).round() as u8]
 }
 fn xy(p: DVec2) -> [f32; 2] {
     p.as_vec2().to_array()
 }
-pub(super) fn stroke(f: &mut Frame<'_>, a: DVec2, b: DVec2, width: f64, c: Colour) {
+pub(crate) fn stroke(f: &mut Frame<'_>, a: DVec2, b: DVec2, width: f64, c: Colour) {
     let n = (b - a).normalize_or_zero().perp() * (width / 2.);
     f.triangle([a - n, a + n, b + n].map(xy), c);
     f.triangle([b + n, b - n, a - n].map(xy), c);
 }
-pub(super) fn disc(f: &mut Frame<'_>, p: DVec2, r: f64, c: Colour) {
+pub(crate) fn disc(f: &mut Frame<'_>, p: DVec2, r: f64, c: Colour) {
     plate(f, p, DVec2::splat(r), r, c);
 }
-fn plate(f: &mut Frame<'_>, p: DVec2, half: DVec2, r: f64, c: Colour) {
+pub(crate) fn plate(f: &mut Frame<'_>, p: DVec2, half: DVec2, r: f64, c: Colour) {
     // (from the end of the last corner: the right side is a part of the outline too)
     let mut prev = p + half.with_y(r - half.y);
     let steps = if r <= 3. { 3 } else { 5 };
@@ -70,7 +70,7 @@ pub(super) fn ribbon(f: &mut Frame<'_>, points: &[(DVec2, f64)], colours: &[Colo
 }
 
 /// A sign's strokes round its middle, from a drawing of 24 by 24.
-pub(super) type Art = Vec<(DVec2, DVec2)>;
+pub(crate) type Art = Vec<(DVec2, DVec2)>;
 type Paths = FxHashMap<String, Art>;
 static GLYPHS: LazyLock<Paths> = LazyLock::new(|| {
     let paths: FxHashMap<String, String> =
@@ -98,7 +98,7 @@ fn strokes(path: &BezPath) -> Art {
     lines
 }
 /// A sign by its name in shared/map-glyphs.json, or as the paths and circles of an SVG.
-pub(super) fn art(key: &str) -> Art {
+pub(crate) fn art(key: &str) -> Art {
     if key.contains('<') {
         let mut lines = vec![];
         for tag in key.split('<').skip(1) {
@@ -132,7 +132,7 @@ pub(super) fn art(key: &str) -> Art {
     };
     GLYPHS.get(id).cloned().unwrap_or_default()
 }
-fn glyph(f: &mut Frame<'_>, p: DVec2, lines: &Art, r: f64, c: Colour) {
+pub(crate) fn glyph(f: &mut Frame<'_>, p: DVec2, lines: &Art, r: f64, c: Colour) {
     if lines.is_empty() {
         disc(f, p, r * 0.32, c);
     }
@@ -149,9 +149,9 @@ fn drop(f: &mut Frame<'_>, tip: DVec2, head: DVec2, r: f64, c: Colour) {
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
-pub(super) struct Rect([f64; 4]);
+pub(crate) struct Rect([f64; 4]);
 impl Rect {
-    fn new(p: DVec2, h: DVec2) -> Self {
+    pub(super) fn new(p: DVec2, h: DVec2) -> Self {
         Self([p.x - h.x, p.y - h.y, p.x + h.x, p.y + h.y])
     }
     pub(super) fn center(self) -> DVec2 {
@@ -188,8 +188,8 @@ pub(super) enum Icon<'a> {
     Board(&'a str, &'a str),
     Level(bool, &'a str, &'a Art),
     Door,
-    /// Only a name: another mark stands there.
-    Name,
+    /// Only a name: another mark stands there, so wide from its middle.
+    Name(f64),
 }
 pub(super) struct Mark<'a> {
     p: DVec2,
@@ -273,7 +273,7 @@ impl<'a> Mark<'a> {
             }
             Icon::Level(_, s, _) => DVec2::new(text(s, 12.) / 2. + 19., 10.),
             Icon::Door => DVec2::splat(5.),
-            Icon::Name => DVec2::ZERO,
+            Icon::Name(r) => DVec2::splat(r),
         };
         Rect::new(p, h)
     }
@@ -293,7 +293,7 @@ impl<'a> Mark<'a> {
             disc(f, p, r + 5., rgba(v.accent(), 0.28));
         }
         match self.icon {
-            Icon::Name => {}
+            Icon::Name(_) => {}
             Icon::Pin(outline) => {
                 let head = p - DVec2::Y * 3.;
                 drop(f, self.p, head, 12., accent);
@@ -378,6 +378,18 @@ impl<'a> Scene<'a> {
         self.marks.sort_by_key(|m| (m.priority, m.order));
         let mut taken = vec![];
         let mut shown = vec![];
+        // A town's name stays where signs of the host come.
+        let gives = |m: &Mark| m.priority == super::signs::PRIORITY && !m.selected;
+        let hold = |f: &mut Frame<'_>, m: &Mark, r: Rect| {
+            let r = r.0.map(|x| x as f32);
+            if gives(m) {
+                f.give(r);
+            } else {
+                f.reserve(r);
+            }
+        };
+        let places: Vec<Rect> = f.places().iter().map(|r| Rect(*r)).collect();
+        let free = |m: &Mark, r: &Rect| !gives(m) || !places.iter().any(|p| r.meets(*p));
         // Reserve icons first, then try each name on all four sides. Nothing
         // behind the sheet should block a visible name on its other side.
         let mut same = FxHashMap::default();
@@ -392,7 +404,7 @@ impl<'a> Scene<'a> {
             let heart = Rect::new(rect.center(), rect.half() * if matches!(m.icon, Icon::Found(_)) { 0.5 } else { 1. });
             if matches!(m.icon, Icon::Glyph(..) | Icon::Found(_))
                 && !m.selected
-                && taken.iter().any(|&x| heart.meets(x))
+                && (taken.iter().any(|&x| heart.meets(x)) || !free(&m, &rect))
             {
                 continue;
             }
@@ -400,6 +412,7 @@ impl<'a> Scene<'a> {
                 (hit.rect, hit.selected) = (rect, m.selected);
             }
             taken.push(rect);
+            hold(f, &m, rect);
             shown.push((m, rect));
         }
         for (m, rect) in shown.iter().rev() {
@@ -431,7 +444,7 @@ impl<'a> Scene<'a> {
                 (label.inside(safe) && !avoid.boxes.iter().any(|&x| label.meets(x))).then_some((side, label))
             };
             let candidates = || sides.get(&id).copied().into_iter().chain(order).filter_map(fits);
-            let free = candidates().find(|(_, label)| !taken.iter().any(|&x| label.meets(x)));
+            let free = candidates().find(|(_, label)| !taken.iter().any(|&x| label.meets(x)) && free(m, label));
             // (what is chosen says its name, even over its neighbours)
             let Some((side, label)) = free.or_else(|| candidates().next().filter(|_| m.selected)) else { continue };
             let colour = if matches!(m.icon, Icon::Stop(..) | Icon::Edge(_)) {
@@ -449,13 +462,11 @@ impl<'a> Scene<'a> {
                 f.reserve_name(label.0.map(|x| x as f32));
             }
             taken.push(label);
+            hold(f, m, label);
             next.insert(id, side);
         }
         let hits = shown.into_iter().filter_map(|(m, _)| m.hit).collect();
         *sides = next;
-        for rect in taken {
-            f.reserve(rect.0.map(|x| x as f32));
-        }
         hits
     }
 }

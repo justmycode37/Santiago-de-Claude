@@ -14,6 +14,20 @@ pub fn numbering() -> Value {
     })
 }
 
+/// A floor of a station as its file has it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Level {
+    pub id: f64,
+    #[serde(default)]
+    pub name: String,
+    pub number: Option<f64>,
+}
+/// - `levels`: the lowest first
+pub fn level_number(levels: &[Level], at: f64) -> f64 {
+    let floors: Vec<_> = levels.iter().map(|l| (l.id, l.number.unwrap_or(l.id))).collect();
+    floor_number(&floors, at)
+}
+
 /// The number on the signs for a level, or for a place on the stairs between
 /// two. `floors` are the surveyed levels with their numbers, the lowest first.
 pub fn floor_number(floors: &[(f64, f64)], at: f64) -> f64 {
@@ -41,6 +55,7 @@ pub fn mapped_level(lat: f64, lon: f64, level: f64) -> f64 {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Numbers {
     /// The surveyed floors with their numbers, the lowest first.
     floors: Vec<(f64, f64)>,
@@ -68,17 +83,29 @@ impl Numbers {
     }
 }
 
-impl Station {
-    /// The surveyed floor of a number, or the place between two on the stairs.
-    /// Two floors with one number are told apart by where one walks. None: unknown.
+/// What tells the floors of a station from the numbers on its signs, for one who has not the station itself.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Signs {
+    numbers: Numbers,
+    /// The pieces of its ways, but for the lifts.
+    ways: Vec<[Point; 2]>,
+}
+impl Signs {
+    /// `Station::floor_of`.
     pub fn floor_of(&self, number: f64, at: Option<Point>) -> Option<f64> {
-        if self.numbers.plain || !number.is_finite() {
+        self.numbers.floor(number, at, self.ways.iter().copied())
+    }
+}
+impl Numbers {
+    /// - `ways`: the pieces of the station's ways, but for the lifts
+    fn floor(&self, number: f64, at: Option<Point>, ways: impl Iterator<Item = [Point; 2]> + Clone) -> Option<f64> {
+        if self.plain || !number.is_finite() {
             return Some(number).filter(|n| n.is_finite());
         }
         let (low, share) = (number.floor(), number - number.floor());
-        let mut found = self.numbers.named(low);
+        let mut found = self.named(low);
         if share > 0. {
-            let up = self.numbers.named(low + 1.);
+            let up = self.named(low + 1.);
             found = found.iter().flat_map(|a| up.iter().map(move |b| a + (b - a) * share)).collect();
         }
         if let [one] = found[..] {
@@ -86,12 +113,8 @@ impl Station {
         }
         let at = at?;
         let away = |level: f64| {
-            self.edges
-                .iter()
-                .flatten()
-                .filter(|e| e.kind != Elevator)
-                .filter_map(|e| {
-                    let (a, b) = (self.nodes[e.a], self.nodes[e.b]);
+            ways.clone()
+                .filter_map(|[a, b]| {
                     let q = along(a, b, project(a, b, at));
                     ((q[2] - level).abs() < 0.26).then(|| distance(q, at))
                 })
@@ -99,6 +122,22 @@ impl Station {
         };
         let near = found.into_iter().map(|l| (away(l), l)).min_by(|a, b| a.0.total_cmp(&b.0))?;
         near.0.is_finite().then_some(near.1)
+    }
+}
+
+impl Station {
+    /// The surveyed floor of a number, or the place between two on the stairs.
+    /// Two floors with one number are told apart by where one walks. None: unknown.
+    pub fn floor_of(&self, number: f64, at: Option<Point>) -> Option<f64> {
+        self.numbers.floor(number, at, self.steps())
+    }
+    fn steps(&self) -> impl Iterator<Item = [Point; 2]> + Clone + '_ {
+        let walked = self.edges.iter().flatten().filter(|e| e.kind != Elevator);
+        walked.map(|e| [self.nodes[e.a], self.nodes[e.b]])
+    }
+    /// The same for one who has not the station. `None`: its floors have the numbers of its signs.
+    pub fn signs(&self) -> Option<Signs> {
+        (!self.numbers.plain).then(|| Signs { numbers: self.numbers.clone(), ways: self.steps().collect() })
     }
 
     /// A place of a query with its surveyed level. Hosts pass on a `number`

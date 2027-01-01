@@ -234,7 +234,7 @@ function replan(d: PlanData) {
   setField('to', to.title);
   destMarker.show(to.lngLat, to.title);
   setPlanOpen(true);
-  map.jumpTo({ center: to.lngLat, zoom: Math.max(map.getZoom(), 13) });
+  map.go({ center: to.lngLat, zoom: Math.max(map.zoom, 13) });
   void whenLocated().then(go);
 }
 function reopenJourney(d: JourneyData | undefined, follow: boolean) {

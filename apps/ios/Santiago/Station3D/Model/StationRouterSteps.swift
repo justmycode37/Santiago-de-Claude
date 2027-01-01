@@ -92,8 +92,4 @@ nonisolated extension StationRouter {
         )
         return Rules.ask(.stationSteps, ["cues": request])
     }
-
-    static func beacon(_ ahead: Double) -> Int? {
-        Rules.ask(.stationSteps, ["beacon": ahead])
-    }
 }

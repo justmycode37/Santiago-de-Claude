@@ -1,8 +1,17 @@
 import CoreLocation
 import Foundation
 
+/// The ways a vehicle lies on, one after the other: its rear may still be on the one it came, its front already on the next. Metres are counted from where `now` begins, before that they
+/// are negative: the same metres its parts are laid by (`VehicleLayout.Placed.along`).
+nonisolated struct RideWay: Hashable, Sendable {
+    var behind: EncodedPath?, now: EncodedPath, next: EncodedPath?
+    var mode: Kante_V1_Mode
+    /// Metres of `now` and of `behind`.
+    var length: Double, back: Double
+}
+
 /// A vehicle's hop as the shared fleet is told of it, and one by itself that no map moves: a preview, or where one would be.
-/// Rust measures the track and lays out the whole vehicle, over the ways beside its own too; the paths stay here, for tunnels and heights.
+/// Rust measures the track and lays out the whole vehicle, over the ways beside its own too; the paths stay here, for heights.
 nonisolated final class VehicleBodies {
     let paths: HopPaths
     var stopMark: ((CLLocationCoordinate2D, String) -> CLLocationCoordinate2D?)? {

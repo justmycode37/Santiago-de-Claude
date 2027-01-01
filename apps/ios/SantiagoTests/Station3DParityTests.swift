@@ -371,21 +371,7 @@ final class Station3DParityTests: XCTestCase {
             XCTAssertEqual(m.layoutNote, c["note"] as? String, uic)
             XCTAssertEqual(m.attribution, c["by"] as? [String], uic)
             XCTAssertEqual(m.levels.map(\.id), c["levels"] as? [Double], uic)
-            XCTAssertEqual(
-                [s.slabs.count, s.walls.count, s.labels.count, s.tracks.count, s.connectors.count, s.rooms.count,
-                 s.shell.count],
-                c["n"] as? [Int],
-                uic
-            )
-            func sum(_ a: [Double]) -> Double {
-                a.reduce(0, +)
-            }
-            let shell = sum(s.shell.map { $0.top + $0.base })
-            let ways = sum(s.connectors.map { c -> Double in
-                (c.zs.first ?? 0) + (c.pts.first?.z ?? 0) + Double(c.steps ?? 0)
-            })
-            let z: [Double] = [sum(s.slabs.map(\.z)), sum(s.tracks.map(\.z)), shell, ways]
-            for (a, b) in zip(z, c["z"] as! [Double]) { XCTAssertEqual(a, b, accuracy: 0.02, uic) }
+            XCTAssertEqual(s.labels.count, (c["n"] as? [Int])?[2], uic)
             let w = c["walk"] as! JSON, coords = (w["coords"] as! [[Double]]).map { CLLocationCoordinate2D(
                 latitude: $0[1],
                 longitude: $0[0]

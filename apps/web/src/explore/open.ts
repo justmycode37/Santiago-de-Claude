@@ -1,6 +1,6 @@
 // On from Explore into the rest of the app: the journey that was promised, the ski area or the hike on the map, the place, the event; and the engine's answers.
 import { recoverWatch } from '../app/location.ts';
-import { map } from '../app/map.ts';
+import { LIES, map } from '../app/map.ts';
 import { openPlaceResult, showDestinationJourney, startHere } from '../app/trip-ends.ts';
 import { modeOf, type LineMode } from '../app/journey-steps.ts';
 import { KANTE } from '../engine.ts';
@@ -118,14 +118,17 @@ export async function openArea(sport: 'ski' | 'mtb', id: string, door: LngLat | 
     );
   go('map');
   if (box)
-    map.fitBounds(
-      [
-        [box[0], box[1]],
-        [box[2], box[3]],
-      ],
-      { padding: { top: 90, bottom: 170, left: map.getPadding().left ? 0 : 24, right: 24 }, maxZoom: 14 },
-    );
-  else if (door) map.easeTo({ center: door, zoom: 13 });
+    map.fly({
+      ...map.fitting(
+        [
+          [box[0], box[1]],
+          [box[2], box[3]],
+        ],
+        { free: { top: 90, bottom: 170, left: 24, right: 24 }, nearest: 14 },
+      ),
+      pitch: LIES,
+    });
+  else if (door) map.go({ center: door, zoom: 13 }, 500);
 }
 export const openHike = async (id: string) => {
   if (await ready('hiking')) LAYERS.openAddress('#hike/' + encodeURIComponent('s:' + id));

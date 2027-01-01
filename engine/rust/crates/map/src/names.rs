@@ -31,9 +31,6 @@ impl Quad {
     pub(crate) fn triangle([middle, half, turn]: [[f32; 2]; 3], colour: [u8; 4]) -> Self {
         Self { middle, half, turn, colour, picture: [0; 4], edge: [-2., 0.] }
     }
-    pub(crate) fn picture([middle, half, turn]: [[f32; 2]; 3], at: [u16; 4], alpha: u8) -> Self {
-        Self { middle, half, turn, colour: [255, 255, 255, alpha], picture: at, edge: [-3., 0.] }
-    }
 }
 
 /// The signs of a tile that is in sight.
@@ -243,6 +240,7 @@ impl Names {
 
     /// Which signs are seen from here on.
     /// - `taken`: what lies over the map: left, top, right, bottom.
+    /// - `giving`: the same of what makes way for the names of towns and villages.
     /// - Returns: whether all their letters are here.
     pub fn choose(
         &mut self,
@@ -250,14 +248,17 @@ impl Names {
         eye: &Eye,
         letters: &mut Letters,
         sprite: &Sprite,
-        taken: &[[f64; 4]],
+        [taken, giving]: [&[[f64; 4]]; 2],
     ) -> bool {
         let camera = eye.camera;
         let zoom = camera.zoom;
         let mut room = Taken::new(camera.size);
-        for t in taken {
-            let (low, high) = (DVec2::new(t[0], t[1]), DVec2::new(t[2], t[3]));
-            room.take(Room((low + high) / 2., (high - low) / 2.));
+        let mut given = Taken::new(camera.size);
+        for (from, to) in [(taken, &mut room), (giving, &mut given)] {
+            for t in from {
+                let (low, high) = (DVec2::new(t[0], t[1]), DVec2::new(t[2], t[3]));
+                to.take(Room((low + high) / 2., (high - low) / 2.));
+            }
         }
         if self.blocks.len() > 6000 {
             self.blocks.clear();
@@ -294,6 +295,7 @@ impl Names {
         for c in candidates {
             let source = &sources[c.source];
             let kind = &source.kinds[usize::from(c.sign.look)];
+            let is_free = |room: &Taken, r: &Room| room.is_free(r) && (kind.is_place || given.is_free(r));
             let now = *now[c.source][usize::from(c.sign.look)].get_or_insert_with(|| Now::of(kind, zoom, sprite));
             let text = match c.sign.text.at(zoom) {
                 Value::Text(t) => t,
@@ -361,7 +363,7 @@ impl Names {
                     let turn = now.icon_turn + if kind.icon_turns { -camera.bearing.to_radians() } else { 0. };
                     Room::turned(at + turned(now.icon_off(), turn), now.icon_half(), turn, now.icon_room)
                 });
-                if icon_box.is_some_and(|b| !room.is_free(&b)) {
+                if icon_box.is_some_and(|b| !is_free(&room, &b)) {
                     continue;
                 }
                 let follows = kind.text_turns && is_line;
@@ -372,13 +374,13 @@ impl Names {
                         let Some(letters) = follow(line, *share, b, now.scale(), eye) else { continue };
                         let half = f64::from(now.size) * 0.5;
                         boxes.extend(letters.iter().map(|l| Room(l.0, DVec2::splat(half + now.room))));
-                        boxes.iter().all(|b| room.is_free(b)).then_some(anchors[0])
+                        boxes.iter().all(|b| is_free(&room, b)).then_some(anchors[0])
                     }
                     (Some(b), false) => anchors.iter().copied().find(|a| {
                         let turn = text_turn(kind, &now, camera);
                         let (off, half) = stands_at(b, a, &now);
                         let r = Room::turned(at + turned(off, turn), half, turn, now.room);
-                        let free = room.is_free(&r);
+                        let free = is_free(&room, &r);
                         if free {
                             boxes = vec![r];
                         }
@@ -499,6 +501,20 @@ impl Names {
         moves
     }
 
+    /// Where the names of towns and villages stand: left, top, right, bottom.
+    pub fn places(&self, eye: &Eye, sprite: &Sprite) -> Vec<[f64; 4]> {
+        let mut out = vec![];
+        for s in self.shown.iter().filter(|s| s.is_there && s.kind.is_place) {
+            let (Stand::Spot(place), Some(block)) = (&s.stand, &s.block) else { continue };
+            let Some((at, share)) = eye.spot(*place) else { continue };
+            let now = Now::of(&s.kind, eye.camera.zoom, sprite).away(share);
+            let (off, half) = stands_at(block, &s.anchor, &now);
+            let (low, high) = (at + off - half, at + off + half);
+            out.push([low.x, low.y, high.x, high.y]);
+        }
+        out
+    }
+
     /// Whether a sign stands there that is all seen.
     pub fn count(&self) -> usize {
         self.shown.iter().filter(|s| s.is_there).count()
@@ -560,7 +576,7 @@ fn along(line: &[DVec2], mut far: f64) -> (DVec2, DVec2) {
 
 /// Where each letter of a name along a line has its middle, and how it is turned; `None` where the line is too short or
 /// too bent there.
-fn follow(line: &[DVec2], share: f64, block: &Block, scale: f32, eye: &Eye) -> Option<Vec<(DVec2, f64)>> {
+pub(crate) fn follow(line: &[DVec2], share: f64, block: &Block, scale: f32, eye: &Eye) -> Option<Vec<(DVec2, f64)>> {
     let scale = f64::from(scale);
     let half = f64::from(block.size[0]) * scale / 2.;
     // The piece of the line that is needed, on the screen: from the middle both ways.
@@ -754,4 +770,72 @@ pub(crate) fn write_letters(
 
 fn byte(v: f32) -> u8 {
     (v * 255.).round().clamp(0., 255.) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::build::Sign;
+    use crate::rule::{Bits, Rule};
+    use crate::style::{Paint, Style};
+
+    #[test]
+    fn a_village_keeps_its_name_where_the_host_has_a_sign() {
+        let layer = |of: &str| {
+            serde_json::json!({"id": of, "type": "symbol", "source": "map", "source-layer": of,
+                "layout": {"text-field": of, "text-font": ["F"]}})
+        };
+        let style = serde_json::json!({"sources": {"map": {"type": "vector", "tiles": ["t"]}},
+            "layers": [layer("poi"), layer("place")]});
+        let style = Style::read(&style.to_string()).unwrap();
+        let kinds: Vec<_> = (style.layers.iter())
+            .map(|l| {
+                let Paint::Sign(rules) = &l.paint else { panic!() };
+                let (least, most) = (Bits(0.), Bits(99.));
+                let is_place = l.from == "place";
+                Arc::new(SignKind {
+                    least,
+                    most,
+                    text_turns: false,
+                    icon_turns: false,
+                    is_place,
+                    look: rules.look.clone(),
+                })
+            })
+            .collect();
+        let sign = |layer: u16, x: f32| Sign {
+            layer,
+            look: layer,
+            rank: 0.,
+            text: Rule::Value(Value::Text(["Café", "Wengen"][usize::from(layer)].into())),
+            place: Place::Spot([x, EXTENT / 2.]),
+        };
+        let signs = [sign(0, EXTENT * 0.25), sign(1, EXTENT * 0.75)];
+        let id = TileId { z: 0, x: 0, y: 0 };
+        let camera = crate::Camera {
+            middle: DVec2::splat(0.5),
+            zoom: 0.,
+            bearing: 0.,
+            pitch: 0.,
+            size: DVec2::splat(512.),
+            covered: [0.; 4],
+        };
+        let eye = Eye::new(&camera, None);
+        let mut letters = Letters::new();
+        letters.add(("F".into(), 0), None);
+        let mut chosen = |room: [&[[f64; 4]]; 2]| {
+            let mut names = Names::default();
+            let sources = [Source { id, signs: &signs, kinds: &kinds }];
+            assert!(names.choose(&sources, &eye, &mut letters, &Sprite::none(), room));
+            let texts: Vec<_> = names.shown.iter().map(|s| s.text.to_string()).collect();
+            (texts, names.places(&eye, &Sprite::none()))
+        };
+        let all = [[0., 0., 512., 512.]];
+        let (texts, places) = chosen([&[], &[]]);
+        assert_eq!(texts, ["Wengen", "Café"].map(String::from).into_iter().rev().collect::<Vec<_>>());
+        let [[l, t, r, b]] = places[..] else { panic!("{places:?}") };
+        assert_eq!(((l + r) / 2., (t + b) / 2.), (384., 256.));
+        assert_eq!(chosen([&[], &all]).0, ["Wengen"]);
+        assert!(chosen([&all, &[]]).0.is_empty());
+    }
 }

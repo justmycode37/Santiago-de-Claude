@@ -14,7 +14,7 @@ import {
   type StationRouteStopRef,
 } from './station-route.ts';
 import { isRailLayout } from './station-layout.ts';
-import { load, reloadNote } from './lazy.ts';
+import { reloadNote } from './lazy.ts';
 import {
   Station3D,
   hasSolid,
@@ -26,7 +26,7 @@ import {
   type Station3DOpenOptions,
   type Station3DUser,
 } from './station3d.ts';
-import type { SolidChange, SolidOptions, SolidUserState, SolidView } from './station3d-solid.ts';
+import { openScene, type SceneChange, type SceneUser, type StationScene } from './station-scene.ts';
 import {
   planCoach,
   sameBerth,
@@ -48,7 +48,6 @@ import { KANTE } from './engine.ts';
 import { LAYERS } from './layers.ts';
 import { defineKey } from './store.ts';
 import { swissHm } from './swiss-time.ts';
-type SolidModule = { open(o: SolidOptions): Promise<SolidView> };
 type Snap = 'peek' | 'half' | 'full';
 type Fn = (d: unknown) => void;
 type Kid = Node | string | null | false | undefined;
@@ -155,7 +154,6 @@ const SECTOR_MISSING_WHY: Record<string, string> = {
 };
 // ---- Loading & WebGL probe
 let cssP: Promise<void> | null = null,
-  rendererP: Promise<SolidModule> | null = null,
   canDraw = false;
 const has = (key: string) => (isRailLayout(key) ? !!window.STATION_LAYOUT_IDS?.includes(key.slice(5)) : hasSolid(key));
 const loadCss = (): Promise<void> =>
@@ -172,11 +170,6 @@ const loadCss = (): Promise<void> =>
     };
     document.head.appendChild(l);
   }));
-const loadRenderer = (): Promise<SolidModule> =>
-  (rendererP ||= (load(import.meta.url, () => import('./station3d-solid.ts')) as Promise<SolidModule>).catch((e) => {
-    rendererP = null;
-    throw e;
-  }));
 const loadStation = (key: string): Promise<void> =>
   isRailLayout(key)
     ? loadRailLayout(key)
@@ -187,7 +180,7 @@ const webgl = (): boolean => {
   if (canDraw) return true;
   try {
     const c = document.createElement('canvas'),
-      gl = c.getContext('webgl2') || c.getContext('webgl');
+      gl = c.getContext('webgl2');
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
     return (canDraw = !!gl);
   } catch {
@@ -264,7 +257,7 @@ const icon = (name: string, size = 18): SVGSVGElement =>
       `<svg class="stv-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ` +
       `stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`,
   }).content.firstChild as SVGSVGElement;
-const levelText = (v: SolidView, id: number, sep = ', ') =>
+const levelText = (v: StationScene, id: number, sep = ', ') =>
   ((lv) => `Level ${levelTag(v.levels, id)}${lv?.name ? sep + lv.name : ''}`)(v.levels.find((l) => l.id === id));
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 const mins = (s: number) => (s < 45 ? 'under a minute' : `${Math.round(s / 60)} min`);
@@ -276,7 +269,7 @@ const uniqBy = <T>(items: T[], keyOf: (x: T) => string) => [...new Map(items.map
 // ---- Overlay state
 type Ui = ReturnType<typeof shell>;
 let ui: Ui | null = null,
-  view: SolidView | null = null,
+  view: StationScene | null = null,
   cur: { key: string; opts: Station3DOpenOptions; returnFocus: HTMLElement | null } | null = null;
 let seq = 0,
   userAt = 0,
@@ -285,7 +278,7 @@ let seq = 0,
   classSeq = 0,
   user: Station3DUser | null = null,
   doneFor: StationRouteResult | null = null;
-let lastChange: SolidChange = { route: null, step: -1, focusLevel: null },
+let lastChange: SceneChange = { route: null, step: -1, focusLevel: null, playing: false, pov: false },
   listOpen = false,
   sources = '',
   snap: Snap = 'half',
@@ -479,7 +472,7 @@ const insetsSoon = () => {
   insetTimer = window.setTimeout(insets, 30);
 };
 function insets() {
-  if (!ui || !view?.setInsets || ui.sheet.classList.contains('dragging')) return;
+  if (!ui || !view || ui.sheet.classList.contains('dragging')) return;
   const R = ui.root.getBoundingClientRect(),
     hb = ui.head.getBoundingClientRect(),
     sb = ui.sheet.getBoundingClientRect();
@@ -620,8 +613,8 @@ function open(opts: Station3DOpenOptions) {
     emit('error', { code, message });
   };
   if (!webgl()) return fail('nowebgl', NO_WEBGL);
-  Promise.all([loadCss(), loadStation(opts.key), loadRenderer()])
-    .then(async ([, , mod]) => {
+  Promise.all([loadCss(), loadStation(opts.key)])
+    .then(async () => {
       if (id !== seq || !ui) return;
       const model = window.STATION3D![opts.key],
         solid = window.STATION3D_SOLID?.[opts.key];
@@ -636,13 +629,13 @@ function open(opts: Station3DOpenOptions) {
       if (from && to && solid && !model.layoutNote)
         await soon(StationRoute.shape(model, solid, from, to, opts.prefs || {}));
       if (id !== seq || !ui) return;
-      const v = await mod.open({
+      const v = await openScene({
         mount: ui.mount,
         key: opts.key,
         from: from && to ? from : null,
         to: from && to ? to : null,
         prefs: opts.prefs || null,
-        platformRef,
+        platform: platformRef,
         journeyRoute: walk
           ? stationJourneyRoute(model, walk, platform ? model.levels.find((l) => l.z === platform.z)?.id : undefined)
           : null,
@@ -685,7 +678,7 @@ function open(opts: Station3DOpenOptions) {
       setSnap(snap, true);
       insets();
       if (v.route && lastChange.step < 0 && lastChange.focusLevel == null) v.whole();
-      if (v.user) renderYou(v.user);
+      renderYou(v.user);
       emit('open', { key: opts.key, route: v.route, focus: null });
     })
     .catch((e: Error) => {
@@ -694,10 +687,10 @@ function open(opts: Station3DOpenOptions) {
         msg = String(e?.message || e);
       if (reload) return fail('updated', reload);
       if (/WebGL context/i.test(msg)) return fail('nowebgl', ((canDraw = false), NO_WEBGL));
-      const three = /three|import|module|station3d-solid/i.test(msg);
+      const program = /import|module|program/i.test(msg);
       fail(
-        three ? 'three' : 'model',
-        three
+        program ? 'program' : 'model',
+        program
           ? 'Check your connection, then try again.'
           : "This station's 3D model could not be loaded. Check your connection, then try again.",
       );
@@ -785,8 +778,13 @@ const syncFloors = () =>
           : lastChange.focusLevel === +b.dataset.l!,
       ),
     );
-const goStep = (i: number) =>
-  view?.route && (i < 0 ? view.whole() : view.step(Math.min(view.route.steps.length - 1, i)));
+const goStep = (i: number) => {
+  if (!view?.route) return;
+  // (one after the other, however fast they are asked for)
+  if (i === lastChange.step + 1) view.next();
+  else if (i === lastChange.step - 1) view.prev();
+  else view.step(i);
+};
 type StepMarker = ReturnType<typeof StationRoute.markers>[number];
 const stepMeta = (s: StationRouteStep, i: number, n: number, m: StepMarker) =>
   [
@@ -847,7 +845,7 @@ function render() {
   insetsSoon();
 }
 function renderGuide(
-  v: SolidView,
+  v: StationScene,
   r: StationRouteResult | null,
   step: number,
   focusLevel: number | null,
@@ -892,18 +890,17 @@ function renderGuide(
       'stv-btn stv-icon stv-play',
       onState ? 'Pause the play-through' : 'Play the way through',
       { 'aria-pressed': onState },
-      () => (v.playing ? v.pause() : v.play()),
+      () => (onState ? v.pause() : v.play()),
       icon(onState ? 'pause' : 'play', 18),
     );
   const povBtn = (onState: boolean) =>
     btnA(
       'stv-btn stv-icon stv-pov',
       onState ? 'Leave first person' : 'Walk it in first person',
-      { 'aria-pressed': onState, hidden: !v.pov || (!onState && !(cur && cur.opts.firstPerson !== false)) },
+      { 'aria-pressed': onState, hidden: !onState && cur?.opts.firstPerson === false },
       () => {
-        const next = !v.povOn;
-        v.pov(next);
-        if (next) v.play();
+        v.pov(!onState);
+        if (!onState) v.play();
       },
       icon('eye', 18),
     );
@@ -991,15 +988,15 @@ function renderGuide(
   const me = btnA(
     'stv-btn stv-icon stv-me',
     'Follow my position',
-    { hidden: !v.user?.visible },
+    { hidden: !v.user.visible },
     () => {
-      const next = !v.user?.follow;
+      const next = !v.user.follow;
       v.follow(next);
       if (next) v.locate();
     },
     icon('me', 18),
   );
-  setPressed(me, !!v.user?.follow);
+  setPressed(me, v.user.follow);
   const lb = btnA(
     'stv-btn stv-icon stv-listb',
     listOpen ? 'Hide all steps' : 'All steps',
@@ -1058,7 +1055,7 @@ function renderGuide(
     );
 }
 /** What the station announces for the day of the way (works, closed tracks). */
-const announcements = (v: SolidView) =>
+const announcements = (v: StationScene) =>
   StationRoute.closures(v.model, prefs()?.date).notices.map((n) => div('stv-meta', n.text));
 function endName(r: StationRouteResult): string | HTMLElement {
   const s = r.toStop,
@@ -1076,7 +1073,7 @@ function unpick() {
   [picked, pickNote, focusNext] = [null, [], 'from'];
   view?.plan(null, null, prefs());
 }
-function wayPicker(v: SolidView): HTMLElement | null {
+function wayPicker(v: StationScene): HTMLElement | null {
   const m = v.model,
     p0 = prefs(),
     closed = StationRoute.closures(m, p0?.date);
@@ -1091,10 +1088,10 @@ function wayPicker(v: SolidView): HTMLElement | null {
   }));
   const youStart = (): { end: StationRouteEndpoint; xy: XY } | null => {
     const u = view?.user;
-    if (!u?.visible || u.outside || u.x == null || u.y == null) return null;
+    if (!u?.xy) return null;
     const lv =
       u.level ?? (u.levelProbs ? +(Object.entries(u.levelProbs).sort((a, b) => b[1] - a[1])[0]?.[0] ?? NaN) : null);
-    return { end: { xy: [u.x, u.y], level: lv != null && !Number.isNaN(lv) ? lv : null }, xy: [u.x, u.y] };
+    return { end: { xy: u.xy, level: lv != null && !Number.isNaN(lv) ? lv : null }, xy: u.xy };
   };
   const you = youStart();
   pickYou = !!you;
@@ -1235,9 +1232,9 @@ const planCtx = (): CoachPlanContext => ({
 });
 const vehicleTitle = (t: Station3DTrain) =>
   `${t.mode === 'tram' ? 'Tram' : t.mode === 'bus' ? 'Bus' : ''} ${t.line || t.category}`.trim();
-const isStale = (id: number, v: SolidView, st: TrainState, ask?: number) =>
+const isStale = (id: number, v: StationScene, st: TrainState, ask?: number) =>
   id !== seq || view !== v || !trainStates.includes(st) || (ask != null && ask !== classSeq);
-function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
+function startTrains(v: StationScene, opts: Station3DOpenOptions, id: number) {
   [classNow, aimedKey] = [CLASS_KEY.get(), ''];
   classSeq++;
   trainStates = [opts.alight, opts.board]
@@ -1255,7 +1252,6 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
     bo = trainStates.find((x) => x.train.role === 'board');
   if (al && bo && sameBerth(al.train, bo.train)) trainStates[0].hidden = true;
   for (const st of trainStates) draw(v, st);
-  overviewAgain(v);
   renderTrain();
   for (const st of trainStates)
     if (st.train.mode === 'train') {
@@ -1267,7 +1263,7 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
       choose(v, st, id);
     }
 }
-function choose(v: SolidView, st: TrainState, id: number) {
+function choose(v: StationScene, st: TrainState, id: number) {
   const ask = classSeq;
   planCoach(st.train, planCtx()).then((plan) => {
     if (isStale(id, v, st, ask)) return;
@@ -1275,7 +1271,7 @@ function choose(v: SolidView, st: TrainState, id: number) {
     applyTrains();
   });
 }
-function draw(v: SolidView, st: TrainState) {
+function draw(v: StationScene, st: TrainState) {
   const t = st.train,
     end = endOf(t),
     s = st.shown,
@@ -1295,8 +1291,6 @@ function draw(v: SolidView, st: TrainState) {
     nearest: !!p?.nearest,
     target: st.target,
     sector: door?.sector || null,
-    crowd: s?.crowd || null,
-    cls: classNow,
     door: door ? { xy: door.xy, inside: door.inside } : null,
     pose: t.mode === 'train' ? null : { uic: end.uic, ref: end.ref, ll: end.ll, heading: end.heading },
     title: vehicleTitle(t),
@@ -1322,17 +1316,12 @@ function applyTrains() {
     const aim = (e: Station3DEndpoint, d: { stop: StationRouteStopRef } | null) =>
       d ? ({ ...(e as object), ...d } as StationRouteEndpoint) : e;
     const busy = lastChange.step >= 0 || lastChange.focusLevel != null || lastChange.pov || lastChange.playing;
-    (busy ? v.reaim : v.plan).call(v, aim(from, fromDoor), aim(to, toDoor), prefs());
+    v[busy ? 'reaim' : 'plan'](aim(from, fromDoor), aim(to, toDoor), prefs());
     floorsRail();
     syncFloors();
-    if (!busy) overviewAgain(v);
-  } else overviewAgain(v);
+  }
   renderTrain();
 }
-const overviewAgain = (v: SolidView) => {
-  if (trainStates.some((s) => s.layout?.cars.length) && v.route && lastChange.step < 0 && lastChange.focusLevel == null)
-    v.whole();
-};
 const coachName = (c: TrainCoach) =>
   COACH_KIND[c.kind] || (c.cls === 12 ? '1st and 2nd class' : c.cls === 1 ? '1st class' : '2nd class');
 const classSwitch = () =>
@@ -1658,32 +1647,31 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
   return { el: card, said: lines.map((x) => (typeof x === 'string' ? x : x.cloneNode(true))) };
 }
 // ---- Live user position
-function ringFloors(u: SolidUserState | null | undefined) {
+function ringFloors(u: SceneUser) {
   if (!ui) return;
-  const probs = (u?.visible && u.levelProbs) || {};
+  const probs = u.levelProbs || {};
   for (const b of ui.floors.querySelectorAll<HTMLButtonElement>('.stv-floor[data-l]')) {
     const id = +b.dataset.l!;
-    b.style.setProperty('--p', ((probs as Record<string, number>)[id] || 0).toFixed(3));
-    b.classList.toggle('here', !!(u?.visible && u.level != null && Math.round(u.level) === id));
+    b.style.setProperty('--p', (probs[id] || 0).toFixed(3));
+    b.classList.toggle('here', u.level != null && Math.round(u.level) === id);
   }
 }
-function renderYou(u: SolidUserState) {
+function renderYou(u: SceneUser) {
   if (!ui || !view) return;
-  if (!!(u?.visible && !u.outside && u.x != null && u.y != null) !== pickYou && ui.guide.querySelector('.stv-find'))
-    render();
+  if (!!u.xy !== pickYou && ui.guide.querySelector('.stv-find')) render();
   const me = ui.guide.querySelector<HTMLButtonElement>('.stv-me');
-  if (me) setPressed(Object.assign(me, { hidden: !u?.visible }), !!u?.follow);
+  if (me) setPressed(Object.assign(me, { hidden: !u.visible }), u.follow);
   ringFloors(u);
   const t = ui.you;
   t.className = 'stv-you';
-  if (!u || (!u.visible && !u.outside)) return void (t.textContent = '');
-  if (u.outside)
+  if (!u.visible && u.far == null) return void (t.textContent = '');
+  if (u.far != null)
     return void ([t.className, t.textContent] = [
       'stv-you off',
-      `You’re about ${u.far! > 1500 ? (u.far! / 1000).toFixed(1) + ' km' : Math.round(u.far! / 50) * 50 + ' m'} from this station.`,
+      `You’re about ${u.far > 1500 ? (u.far / 1000).toFixed(1) + ' km' : Math.round(u.far / 50) * 50 + ' m'} from this station.`,
     ]);
   const acc = `±${Math.round(u.acc || 0)} m`,
-    top = Object.entries((u.visible && u.levelProbs) || {})
+    top = Object.entries(u.levelProbs || {})
       .sort((a, b) => b[1] - a[1])
       .slice(0, 2)
       .filter(([, p]) => p >= 0.05);
@@ -1699,8 +1687,7 @@ function renderYou(u: SolidUserState) {
       'stv-you unsure',
       `Probably level ${levelTag(view.levels, u.level)} (${Math.round(u.levelProb * 100)} %) · ${acc}`,
     ];
-  else
-    t.textContent = `You: level ${levelTag(view.levels, u.level)} · ${acc}${u.mode === 'route' ? ' · on the way' : ''}`;
+  else t.textContent = `You: level ${levelTag(view.levels, u.level)} · ${acc}${u.onWay ? ' · on the way' : ''}`;
 }
 export const StationView = {
   has,
@@ -1715,9 +1702,9 @@ export const StationView = {
   on: on as <K extends keyof Station3DEventMap>(name: K, fn: (detail: Station3DEventMap[K]) => void) => () => void,
   off: off as <K extends keyof Station3DEventMap>(name: K, fn: (detail: Station3DEventMap[K]) => void) => void,
   preload: (key: string): Promise<boolean> =>
-    Promise.all([loadCss(), loadStation(key), loadRenderer()]).then(
+    Promise.all([loadCss(), loadStation(key)]).then(
       () => true,
       () => false,
     ),
-  _view: (): SolidView | null => view,
+  _view: (): StationScene | null => view,
 };

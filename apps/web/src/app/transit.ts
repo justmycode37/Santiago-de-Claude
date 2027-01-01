@@ -1,8 +1,8 @@
 // The traveller's map: stops, pins, places and the route go to the engine as plain records, and it says what was tapped.
 // How they look, what makes way for what and where a finger hits them is in engine/rust/crates/map/src/transit.
-import { engine, map } from './map.ts';
+import { map, mapBox } from './map.ts';
 
-export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'change' | 'zoom';
+export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'change' | 'sign' | 'zoom';
 export interface TransitHit {
   kind: TransitKind;
   id: string;
@@ -23,29 +23,24 @@ interface Point {
   y: number;
 }
 export const transit = (key: string, value: unknown) =>
-  engine.update(`transit.${key}`, JSON.stringify({ [key]: value ?? null }));
+  map.update(`transit.${key}`, JSON.stringify({ [key]: value ?? null }));
 export const transitHit = ({ x, y }: Point): TransitHit | null =>
-  ((found) => (found ? (JSON.parse(found) as TransitHit) : null))(engine.hit('transit', x, y));
+  ((found) => (found ? (JSON.parse(found) as TransitHit) : null))(map.hit('transit', x, y));
 /** What the last frame shows. */
-const allShown = () => JSON.parse(engine.hit('transit', -1, -1) ?? '[]') as TransitHit[];
+const allShown = () => JSON.parse(map.hit('transit', -1, -1) ?? '[]') as TransitHit[];
 
-/** Where the rides of the route lie open on the ground, not in a tunnel; null until the engine is there. */
-export function openRides(): LngLat[][] | null {
-  const told = engine.hit('transit.rides', 0, 0);
-  if (!told) return null;
-  return (JSON.parse(told) as { lines: number[][] }).lines.map((l) =>
-    Array.from({ length: l.length / 2 }, (_, i): LngLat => [l[2 * i], l[2 * i + 1]]),
-  );
-}
-
-/** Whether the journey is looked at as a whole, so that the map steps back. */
-export const isQuiet = () => engine.hit('transit.quiet', 0, 0) === 'true';
-
+/** Whose signs they are goes before the bar of their id (shapes.ts). */
+export const signTaps = new Map<string, (id: string, hit: TransitHit) => void>();
 /** What a tap opens, told by whoever sent the record. */
-export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>> = {};
+export const transitTaps: Partial<Record<TransitKind, (hit: TransitHit) => void>> = {
+  sign: (hit) => {
+    const bar = hit.id.indexOf('/');
+    signTaps.get(hit.id.slice(0, bar))?.(hit.id.slice(bar + 1), hit);
+  },
+};
 
-const stops = { open: '', platform: '', hidden: [] as string[] };
-/** The open board's stop and platform, and the stops whose platforms stand open as a level of their station. */
+const stops = { open: '', platform: '' };
+/** The open board's stop and platform. */
 export const showStops = (now: Partial<typeof stops>) => transit('stops', Object.assign(stops, now));
 
 /** An end of the trip on the map, or a stop on its way. */
@@ -86,11 +81,11 @@ let held: { id: string; pointer: number; from: Point; grip: Point; at: LngLat | 
 export const holdsPin = () => !!held;
 
 function listen(grabbed: () => void) {
-  const box = map.getCanvasContainer(),
-    canvas = map.getCanvas();
+  const box = map.face,
+    isMap = (e: Event) => e.target === map.ground;
   const pointOf = (e: PointerEvent): Point =>
-    ((r) => ({ x: e.clientX - r.left, y: e.clientY - r.top }))(canvas.getBoundingClientRect());
-  const cursor = (name: string) => canvas.style.cursor !== name && (canvas.style.cursor = name);
+    ((r) => ({ x: e.clientX - r.left, y: e.clientY - r.top }))(box.getBoundingClientRect());
+  const cursor = (name: string) => box.style.cursor !== name && (box.style.cursor = name);
   const end = (e: PointerEvent, cancelled: boolean) => {
     const h = held;
     if (h?.pointer !== e.pointerId) return;
@@ -104,13 +99,13 @@ function listen(grabbed: () => void) {
       'pointerdown',
       (e) => {
         if (held) return void (held.pointer !== e.pointerId && end({ pointerId: held.pointer } as PointerEvent, true));
-        if (e.button || e.ctrlKey || e.target !== canvas) return;
+        if (e.button || e.ctrlKey || !isMap(e)) return;
         const from = pointOf(e),
           hit = transitHit(from);
         if (!hit?.movable) return;
         e.stopPropagation();
-        canvas.setPointerCapture(e.pointerId);
-        const tip = map.project(hit.at);
+        box.setPointerCapture(e.pointerId);
+        const tip = map.spot(hit.at);
         held = { id: hit.id, pointer: e.pointerId, from, grip: { x: tip.x - from.x, y: tip.y - from.y }, at: null };
       },
     ],
@@ -119,13 +114,13 @@ function listen(grabbed: () => void) {
       (e) => {
         const p = pointOf(e);
         if (held?.pointer !== e.pointerId) {
-          if (e.pointerType === 'mouse' && !e.buttons && e.target === canvas) cursor(transitHit(p) ? 'pointer' : '');
+          if (e.pointerType === 'mouse' && !e.buttons && isMap(e)) cursor(transitHit(p) ? 'pointer' : '');
           return;
         }
         e.stopPropagation();
         if (!held.at && Math.hypot(p.x - held.from.x, p.y - held.from.y) <= SLOP) return;
         if (!held.at) grabbed();
-        held.at = map.unproject([p.x + held.grip.x, p.y + held.grip.y]).toArray() as LngLat;
+        held.at = map.place({ x: p.x + held.grip.x, y: p.y + held.grip.y });
         transit('drag', { id: held.id, at: held.at });
       },
     ],
@@ -189,7 +184,7 @@ function sendAvoided() {
   avoided = now;
 }
 function avoid() {
-  const { left, top } = map.getCanvas().getBoundingClientRect();
+  const { left, top } = map.face.getBoundingClientRect();
   still = feet.flatMap((el) => {
     const r = el.getBoundingClientRect();
     return r.width && el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false
@@ -200,11 +195,11 @@ function avoid() {
 }
 
 export function start(grabbed: () => void) {
-  map.getContainer().append(spoken);
+  mapBox.append(spoken);
   listen(grabbed);
-  map.on('moveend', speakPins);
-  for (const event of ['moveend', 'resize', 'idle'] as const) map.on(event, avoid);
-  map.on('move', () => covers.size && sendAvoided());
+  map.hear('rests', speakPins);
+  for (const event of ['rests', 'resized', 'whole'] as const) map.hear(event, avoid);
+  map.hear('moves', () => covers.size && sendAvoided());
   // (they go once they were read, and with the page that is open)
   for (const el of feet) el.addEventListener('transitionend', avoid);
   new MutationObserver(avoid).observe(document.documentElement, { attributes: true });

@@ -36,7 +36,7 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 
 One function in `apps/web/src/onboarding.ts`, `startDemo(host, onState)`, is the only place that knows what the demo is.
 It plays a fixed journey (no timetable request, the same at any time of day) in three acts inside `host`, on one
-MapLibre map of its own with the app's map style, tilted, with the houses standing up. A card at the top says what the
+map of its own ([the engine's](map-engine.md)) with the app's map style, tilted, with the houses standing up. A card at the top says what the
 app tells you at that moment; the map follows you and turns with the way you go.
 
 | Act | What you see |

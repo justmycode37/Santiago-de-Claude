@@ -100,7 +100,6 @@ const { journeyEl } = installSheetMocks(body, el, {
     platformPopup,
     PLATFORMS: new Map([['8599999', { mode: 'train', name: STATION }]]),
   },
-  'terrain.ts': { overDraped: () => undefined },
   '../extensions/ski/day-sheet.ts': { startDay: nothing }, // (its own page parts are not loaded here)
   'pill.ts': {
     candidateOf: () => null,

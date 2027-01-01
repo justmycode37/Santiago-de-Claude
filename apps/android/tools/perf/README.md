@@ -44,12 +44,12 @@ Results (raw `.pftrace`, sidecars, `summary.json`, `summary.txt`) are written to
 
 ## Columns
 - `app_ms/s`: total app CPU running time (ms per wall second) from Perfetto `sched_slice`.
-- `main`, `RT`, `GL`, `other`: app CPU ms/s split into main thread, HWUI `RenderThread`, MapLibre GL thread (`RenderThread <N>` / the one with `Santiago.replay`), and all other threads (per-thread breakdown in `summary.json`).
+- `main`, `RT`, `GL`, `other`: app CPU ms/s split into main thread, HWUI `RenderThread`, the thread `map`, on which the engine draws, and all other threads (per-thread breakdown in `summary.json`).
 - `SF`, `guest`: SurfaceFlinger and total non-idle guest CPU ms/s.
-- `mapFPS`, `uiFPS`: MapLibre SurfaceView buffer latches/s and app window latches/s.
+- `mapFPS`, `uiFPS`: buffer latches/s of the map's surface and app window latches/s.
 - `jank`: late/janky UI frames from `actual_frame_timeline_slice` (`App Deadline Missed`, `Dropped Frame`, `Late Present`, `on_time_finish=0`).
 - `t_p50/p95`: p50/p95 frame interval (ms) while a finger is down (API 37 `dispatchInputEvent MotionEvent <ACTION> deviceId=...`).
-- `ms/mF`: app CPU ms per MapLibre map frame (`gl_ms_per_map_frame` also in JSON).
+- `ms/mF`: app CPU ms per frame of the map (`gl_ms_per_map_frame` also in JSON).
 - `GC`: top-level ART GC slice count (`dalvik` atrace).
 - `netKB`: rx + tx KB delta for the app UID (`dumpsys netstats --poll` + `detail`).
 - `hostGPU%`: **rough** host `nvidia-smi` GPU utilization % median — NOT guest GPU time.

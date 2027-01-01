@@ -1,11 +1,14 @@
 package app.omniroute.santiago.stations
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** Offline de/fr/it wording of generic level and entrance names in the station models. */
 class StationLevelNamesTest {
+    @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
+
     private fun lv(en: String, lang: String) = translateStationLevelName(en, lang)
 
     private fun en(en: String, lang: String) = translateStationEntranceName(en, lang)
@@ -148,5 +151,28 @@ class StationLevelNamesTest {
         assertNull(en("Neuengasse", "fr"))
         assertNull(en("Meret Oppenheim-Platz (Postpasserelle)", "it"))
         assertNull(en("Bahnhofstrasse (Rigibahn tower)", "de"))
+    }
+
+    @Test
+    fun floorsAreCalledWhatTheSignsCallThem() {
+        val model = StationScript.model(File("../../../data/stations3d/zurich.js").readText(), "zurich")
+        // Platform 31 is on −4 of the signs, which the survey calls −5.
+        val lowest = model.levels.single { it.name == "Löwenstrasse" }
+        assertEquals("−4 · Löwenstrasse", formatFloorChipLabel(lowest, "en"))
+        assertEquals("−4", model.levels.tag(lowest.id))
+        assertEquals("−1", model.levels.tag(-1.0))
+        // (on the stairs between two floors the shared rules tell)
+        val floors =
+            listOf(Station3D.Level(-5.0, -16.0, "", number = -4.0), Station3D.Level(-4.0, -12.0, "", number = -3.5))
+        assertEquals("−3.8", floors.tag(-4.6))
+        fun stop(ref: String) = StationRouter.Endpoint.Stop(StationRouter.StopRef("8503000", ref))
+        val day = StationRouter.Prefs(day = StationRouterTest.DAY)
+        val route = requireNotNull(model.rules.route(stop("7"), stop("31"), day))
+        assertEquals("−4", routeFloorChanges(route).last().toLevelTag)
+        val rail = selectRailFloors(model.levels, route, focusLevel = null, indoorShown = null)
+        assertEquals("−4", rail.last().tag)
+        assertEquals("Level −4, Löwenstrasse", rail.last().displayName)
+        val last = route.steps.indexOfLast { it.toLevel == lowest.id && it.level != lowest.id }
+        assertEquals(-4.0, route.markers[last].toNumber, 0.0)
     }
 }

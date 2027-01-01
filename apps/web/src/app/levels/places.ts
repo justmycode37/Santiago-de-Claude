@@ -1,64 +1,41 @@
-// Which stations have levels to choose from, and the first look whether the map is at one: only then the rest is loaded (index.ts).
-import type { Map as MapLibre } from 'maplibre-gl';
-import { distM } from '../../geo.ts';
+// The levels of the stations are the engine's (docs/map-engine.md, "Levels of a station"). This much is there from the start: which stations have some, and the first look
+// whether the map is at one. Only then the rest is loaded (index.ts).
 import { load } from '../../lazy.ts';
+import { map } from '../map.ts';
 import type { Place } from './matching.ts';
-import { near } from './near.ts';
 
-/** Metres beside a station within which it is looked for. */
-const ROOM = 120,
-  AGAIN_MS = 10_000;
-let asked: Promise<Place[]> | null = null,
-  known: Place[] = [];
+const told = <T>(part: string) => JSON.parse(map.hit(`levels.${part}`, 0, 0) ?? 'null') as T | null;
 /** By name. */
 export function stations(): Promise<Place[]> {
-  asked ??= fetch(new URL('stations3d/places.json', document.baseURI))
-    .then((r) =>
-      r.ok ? (r.json() as Promise<Place[]>) : Promise.reject(new Error(`stations3d/places.json: ${r.status}`)),
-    )
-    .then((all) => (known = all))
-    .catch((e: unknown) => {
-      asked = null;
-      throw e;
-    });
-  return asked;
-}
-/** The one a place is at, of those that are known already. */
-export function nearest(p: LngLat): string | null {
-  let best: string | null = null,
-    least = 1;
-  for (const [key, , lng, lat, reach] of known) {
-    // (a degree of latitude, before the exact way)
-    if (Math.abs(lat - p[1]) > 0.02) continue;
-    const d = distM(p, [lng, lat]) / (reach + ROOM);
-    if (d < least) [best, least] = [key, d];
-  }
-  return best;
+  return new Promise((done, failed) => {
+    const look = () => {
+        const all = told<Place[]>('places');
+        if (!all && !map.failed) return;
+        off.forEach((fn) => fn());
+        if (all?.length) done(all);
+        else failed(new Error('No list of stations'));
+      },
+      off = [map.hear('drawn', look), map.hear('failed', look)];
+    look();
+    map.wake();
+  });
 }
 const all = () => load(import.meta.url, () => import('./index.ts'));
-/** Waits, once the map has come to rest, for one of them. */
-export function start(map: MapLibre) {
-  let isAsking = false,
-    next = 0;
-  const look = async () => {
-    if (isAsking || Date.now() < next || !near({ zoom: map.getZoom() }).asks) return;
+export function start() {
+  map.update('levels', '{"on":true}');
+  let isAsking = false;
+  const off = map.hear('rests', async () => {
+    if (isAsking || !told<{ station: unknown }>('state')?.station) return;
     isAsking = true;
     try {
-      if (!known.length) await stations();
-      const c = map.getCenter();
-      if (!nearest([c.lng, c.lat])) return;
-      const { start } = await all();
-      map.off('idle', look);
-      start();
+      (await all()).start();
+      off();
     } catch (e) {
-      // (without a connection: a little later again)
-      next = Date.now() + AGAIN_MS;
-      console.warn(e);
+      console.warn(e); // (without a connection: after the next movement again)
     } finally {
       isAsking = false;
     }
-  };
-  map.on('idle', look);
+  });
 }
 /** Shows a station on the map, with its levels to choose from. */
 export const showStation = async (key: string) => {

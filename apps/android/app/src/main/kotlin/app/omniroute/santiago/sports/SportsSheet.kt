@@ -248,7 +248,7 @@ fun SportsSheet(
                 withContext(Dispatchers.Default) {
                     mapLinesFor(area, showRoutes, options, chosen, picked, status, roads, dark)
                         .filter { it.points.size >= 2 }
-                        .map { MapTrail(it.points.map { p -> coord(p.lat, p.lon) }, it.color, it.dashed) }
+                        .map { MapTrail(it.points.map { p -> coord(p.lat, p.lon) }, it.color, it.dashed, it.lift) }
                 }
         }
     LaunchedEffect(lines) { routes(lines) }

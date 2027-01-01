@@ -1,5 +1,4 @@
 import { STARTUP } from '../startup-policy.ts';
-import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
@@ -102,7 +101,7 @@ import {
   type JourneyOrigin,
   type JourneyVia,
 } from './state.ts';
-import { map, openedOnFallback } from './map.ts';
+import { LIES, map, openedOnFallback, type To } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -153,7 +152,7 @@ const byId = (id: string) => document.getElementById(id)!,
 const tripIsLive = (t: Trip) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(t));
 const clearOpen = () => [openDirs, openStops, openWays].forEach((s) => s.clear());
 const ridesOfConn = (c: Journey) => c.parts.filter(isRide);
-const flyTo = (center: LngLat, zoom: number) => map.flyTo({ center, zoom, bearing: 0, pitch: 0, speed: 1.4 });
+const flyTo = (center: LngLat, zoom: number) => map.fly({ center, zoom, bearing: 0, pitch: LIES });
 const setA = <E extends Element>(el: E, attrs: Record<string, string | number>) => (
   Object.entries(attrs).forEach(([k, v]) => el.getAttribute(k) !== String(v) && el.setAttribute(k, String(v))), el
 );
@@ -805,8 +804,7 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   }
 }
 export function mapPadding() {
-  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode'))
-    return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
+  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return map.room;
   const hgt = window.innerHeight,
     top = Math.max(56, topUiBottom()) + 40;
   const covered =
@@ -824,28 +822,21 @@ const FLIGHT_ZOOMS = 3,
   LOOK_THERE_MS = 500,
   NEAR_PX = 28,
   CLEAR_PX = 16;
-const boundsOf = (coords: LngLat[]) =>
-  coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-const fitOptions = (maxZoom: number) => ({
-  padding: mapPadding(),
-  absolutePadding: true,
-  maxZoom,
-  bearing: 0,
-  pitch: 0,
-});
+/** The view that shows them all in what is free of the sheet, flat on north. */
+const fitting = (coords: LngLat[], nearest: number): To | undefined => {
+  const free = mapPadding(),
+    to = map.fitting(coords, { free, room: free, nearest });
+  return to && { ...to, pitch: LIES };
+};
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
-  if (!coords.length) return;
-  const box = boundsOf(coords),
-    options = fitOptions(maxZoom),
-    zoom = map.cameraForBounds?.(box, options)?.zoom ?? map.getZoom();
+  const to = fitting(coords, maxZoom);
   // Far out or in it cuts: a flight asks for the tiles of every zoom it passes, megabytes nobody gets to see, before those it ends at
-  map.fitBounds(box, { ...options, duration: Math.abs(zoom - map.getZoom()) > FLIGHT_ZOOMS ? 0 : 700 });
+  if (to) map.fly(to, Math.abs(to.zoom! - map.zoom) > FLIGHT_ZOOMS ? 0 : 700);
 }
-type Aim = { center?: maplibregl.LngLatLike; zoom?: number; padding?: Partial<maplibregl.PaddingOptions> };
 /** Where the camera went as this journey was asked for: both its ends in view, whose tiles then come while the engine plans. */
-let aimed: { req: number; at: Aim } | null = null;
+let aimed: { req: number; at: To } | null = null;
 export function fitEnds(from: LngLat, to: LngLat) {
-  const at = map.cameraForBounds?.(boundsOf([from, to]), fitOptions(15.5));
+  const at = fitting([from, to], 15.5);
   aimed = at ? { req: journey.req, at } : null;
   fitCoords([from, to], 15.5);
 }
@@ -853,28 +844,30 @@ export function fitEnds(from: LngLat, to: LngLat) {
 function inAim(coords: LngLat[], maxZoom: number): boolean {
   const at = aimed?.req === journey.req && coords.length ? aimed.at : null;
   aimed = null;
-  const box = at && boundsOf(coords),
-    want = box && map.cameraForBounds(box, fitOptions(maxZoom));
-  if (!at || !box || !want || want.zoom! - at.zoom! > 0.6) return false;
+  const want = at && fitting(coords, maxZoom);
+  if (!at || !want || want.zoom! - at.zoom! > 0.6) return false;
   // In px from the middle of the view it ends at, flat and north up, wherever the camera is on its way there
-  const middle = maplibregl.LngLat.convert(at.center!),
+  const [lng0, lat0] = at.center!,
     world = 512 * 2 ** at.zoom!;
-  const away = ({ lng, lat }: maplibregl.LngLat) => ({
-    x: (mercX(lng) - mercX(middle.lng)) * world,
-    y: (mercY(lat) - mercY(middle.lat)) * world,
+  const away = ([lng, lat]: LngLat) => ({
+    x: (mercX(lng) - mercX(lng0)) * world,
+    y: (mercY(lat) - mercY(lat0)) * world,
   });
-  const off = away(map.getCenter());
+  const off = away(map.center);
   if (
-    !map.isMoving() &&
-    (Math.abs(map.getZoom() - at.zoom!) > 0.05 || Math.hypot(off.x, off.y) > 4 || map.getPitch() || map.getBearing())
+    !map.moves &&
+    (Math.abs(map.zoom - at.zoom!) > 0.05 ||
+      Math.hypot(off.x, off.y) > 4 ||
+      Math.abs(map.pitch - map.lies(map.zoom)) > 1 ||
+      map.bearing)
   )
     return false; // moved by hand meanwhile
   const p = mapPadding(),
-    is = { top: 0, bottom: 0, left: 0, right: 0, ...((map.isMoving() && at.padding) || map.getPadding()) }; // (where the middle lies)
+    is = { ...map.room, ...(map.moves && at.room) }; // (where the middle lies)
   const x = (innerWidth + is.left - is.right) / 2,
     y = (innerHeight + is.top - is.bottom) / 2;
   const low = innerWidth < 700 ? sheet.y - CLEAR_PX : innerHeight - p.bottom + NEAR_PX; // (the sheet grows a little with its list: no reason to move)
-  return [box.getNorthWest(), box.getSouthEast()]
+  return coords
     .map(away)
     .every(
       (q) =>
@@ -932,7 +925,7 @@ export async function startJourney(
   closeLine();
   stopFollowing();
   const prevOrigin = replanned ? keptOrigin(journey.origin) : null,
-    centre = map.getCenter().toArray() as LngLat;
+    centre = map.center;
   const here = fixComing() ? null : hereLately(),
     fromYou = !origin && !searchState.tripStart && !here,
     centreNow = fromYou && !prevOrigin;
@@ -940,7 +933,7 @@ export async function startJourney(
       !rulesNow() ||
       !planDecision({
         launch: {
-          zoom: map.getZoom(),
+          zoom: map.zoom,
           mapChosen: !openedOnFallback || viewChosenYet(),
           distanceM: distM(centre, r.lngLat),
         },
@@ -1017,7 +1010,7 @@ export async function startJourney(
     setMsg('Where are you starting from? Pick a start above, or turn on location.');
     inputs.from.placeholder = 'Where from?';
     if (first) {
-      if (replanned) flyTo(r.lngLat, Math.max(map.getZoom(), 14));
+      if (replanned) flyTo(r.lngLat, Math.max(map.zoom, 14));
       uncoverSearch();
       inputs.from.focus();
       const off = onFix(() =>
@@ -1086,7 +1079,7 @@ export async function startJourney(
     const choices = new Map([opts.best, opts.shared].map((j) => [j?.id, j]));
     const selected = opening.selected == null ? null : choices.get(opening.selected);
     if (selected) {
-      // its line first: the list and MapLibre's own line take far longer
+      // its line first: the list and the map's own line take far longer
       try {
         previewRoute(buildSteps(selected, r.title));
       } catch (e) {

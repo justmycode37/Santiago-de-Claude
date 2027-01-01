@@ -34,7 +34,7 @@ nonisolated final class VehicleRoster: Sendable {
     static let shared: VehicleRoster? = {
         #if DEBUG
             let folder = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
-                .map { URL(fileURLWithPath: $0).deletingLastPathComponent().appending(path: "Vehicles") }
+                .map { URL(fileURLWithPath: $0).appending(path: "../../../../../data/vehicles3d").standardizedFileURL }
         #else
             let folder: URL? = nil
         #endif
@@ -42,7 +42,7 @@ nonisolated final class VehicleRoster: Sendable {
             let url = folder?.appending(path: name + ".json") ?? Bundle.main.url(
                 forResource: name,
                 withExtension: "json",
-                subdirectory: "Vehicles"
+                subdirectory: "vehicles3d"
             ) ?? Bundle.main.url(forResource: name, withExtension: "json")
             return url.flatMap { try? Data(contentsOf: $0) }
         }

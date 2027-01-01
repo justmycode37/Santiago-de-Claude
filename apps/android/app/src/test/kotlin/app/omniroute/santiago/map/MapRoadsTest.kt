@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Buses on the map's roads, through the fleet that the map and the 3D view draw. */
+/** Buses on the map's roads, through the fleet that the map draws. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class MapRoadsTest {
@@ -46,7 +46,7 @@ class MapRoadsTest {
 
     /** What the threads that bring files have to do. */
     private val work = ArrayDeque<Runnable>()
-    private val asked = mutableListOf<Pair<String, Boolean>>()
+    private val asked = mutableListOf<String>()
 
     // (one process answers all tests: the tiles are forgotten, but a way that was laid stays so. Each has its own.)
     @Before
@@ -63,9 +63,9 @@ class MapRoadsTest {
 
     private fun JSONArray.places() = List(length()) { i -> getJSONArray(i).let { it.getDouble(0) to it.getDouble(1) } }
 
-    private fun roads(file: ByteArray?, loads: Boolean = true, isDear: Boolean = false) =
-        MapRoads(work::add, loads, { isDear }) { address, isLocal ->
-            asked += address to isLocal
+    private fun roads(file: ByteArray?) =
+        MapRoads(work::add) { address ->
+            asked += address
             file
         }
 
@@ -94,7 +94,7 @@ class MapRoadsTest {
             .build()
     }
 
-    private fun Fleet.see(nowMs: Long, tilted: Boolean = false): List<JSONObject> {
+    private fun Fleet.see(nowMs: Long): List<JSONObject> {
         val (lat, lon) = sent[2]
         val bounds =
             BBox.newBuilder().setSouthWest(coord(lat - 1e-4, lon - 1e-4)).setNorthEast(coord(lat + 1e-4, lon + 1e-4))
@@ -106,7 +106,6 @@ class MapRoadsTest {
                 30.0,
                 2f,
                 edgeMarginM = 2_000.0,
-                tilted = tilted,
             ),
         )
         return VehiclePicture(this).rows
@@ -135,7 +134,7 @@ class MapRoadsTest {
         val fleet = Fleet(roads(tile)).told(listOf(bus("a")), 30)
         assertEquals("it is not shown where it will not stay", 0, fleet.see(1_000L).size)
         work()
-        assertTrue("$asked", asked.any { "/14/8530/5766" in it.first } && asked.all { it.second })
+        assertTrue("$asked", asked.any { "/14/8530/5766" in it })
         fleet.see(1_100L)
         work()
         val placed = fleet.see(1_200L).single()
@@ -157,30 +156,5 @@ class MapRoadsTest {
         }
         assertTrue("$shownAt", shownAt in 1_500L..3_500L)
         assertEquals("$asked", 4, asked.size)
-    }
-
-    /** The 3D view has another ground: what is loaded for the buses there. */
-    private fun loaded(isDear: Boolean = false): List<String> {
-        asked.clear()
-        val fleet = Fleet(roads(tile, loads = false, isDear)).told(listOf(bus("c")), 30)
-        for (at in 1_000L..30_000L step 500) {
-            fleet.see(at, tilted = true)
-            work()
-        }
-        assertTrue("it is looked for in any case", asked.isNotEmpty())
-        return asked.filterNot { it.second }.map { it.first }
-    }
-
-    @Test
-    fun the3DViewLoadsTheTileOfABusInViewOnce() {
-        assertEquals(
-            listOf("https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/14/8530/5766.pbf"),
-            loaded(),
-        )
-    }
-
-    @Test
-    fun nothingIsLoadedWithDataSaver() {
-        assertEquals(emptyList<String>(), loaded(isDear = true))
     }
 }

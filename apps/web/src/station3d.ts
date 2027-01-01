@@ -48,7 +48,7 @@ export interface Station3DUser {
   levelSure?: boolean;
   at?: number;
 }
-export type Station3DErrorCode = 'nowebgl' | 'model' | 'three' | 'none' | 'updated';
+export type Station3DErrorCode = 'nowebgl' | 'model' | 'program' | 'none' | 'updated';
 export interface Station3DEventMap {
   open: {
     key: string;
@@ -99,8 +99,7 @@ let indexP: Promise<void> | null = null,
   view: typeof StationView | null = null,
   router: typeof StationRoute | null = null;
 let indoorP: Promise<void> | null = null,
-  svLoading: Promise<typeof StationView> | null = null,
-  rendererP: Promise<unknown> | null = null;
+  svLoading: Promise<typeof StationView> | null = null;
 let user: Station3DUser | null | undefined,
   userAt = 0,
   wanted: Station3DOpenOptions | null = null,
@@ -418,28 +417,9 @@ const loadView = (): Promise<typeof StationView> =>
       svLoading = null;
     },
   ));
-function loadRenderer() {
-  if (rendererP) return;
-  if (navigator.onLine)
-    try {
-      const im = JSON.parse(document.querySelector('script[type="importmap"]')?.textContent || '{}').imports as
-        | Record<string, string>
-        | undefined;
-      if (im?.three)
-        [
-          im.three,
-          ...(im['three/addons/']
-            ? [im['three/addons/'] + 'controls/OrbitControls.js', im['three/addons/'] + 'utils/BufferGeometryUtils.js']
-            : []),
-        ].forEach((href) => fetch(href, { mode: 'cors', credentials: 'same-origin' }).catch(() => {}));
-    } catch {}
-  rendererP = load(import.meta.url, () => import('./station3d-solid.ts')).catch(() => {
-    rendererP = null;
-  });
-}
 function failed(
   opts: Station3DOpenOptions,
-  err: Station3DEventMap['error'] = { code: 'three', message: 'Check your connection, then try again.' },
+  err: Station3DEventMap['error'] = { code: 'program', message: 'Check your connection, then try again.' },
 ) {
   if (wanted !== opts) return;
   wanted = null;
@@ -463,7 +443,6 @@ export const Station3D = {
   },
   open(opts: Station3DOpenOptions): void {
     wanted = opts;
-    loadRenderer();
     loadView()
       .then((sv) => sv.ready().then(() => sv))
       .then(
@@ -503,7 +482,6 @@ export const Station3D = {
     ),
   preload: (key?: string | null, withIndoor = true): Promise<boolean> => (
     withIndoor && loadIndoor(),
-    loadRenderer(),
     loadView()
       .then((sv) => sv.ready().then(() => (key && sv.has(key) ? sv.preload(key) : false)))
       .catch(() => false)

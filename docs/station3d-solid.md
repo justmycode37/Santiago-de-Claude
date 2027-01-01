@@ -1,6 +1,6 @@
 # The inside of a station in 3D (continuous view)
 
-The [shared viewer](shared-logic.md#the-3d-station-viewer) in Rust makes the scene, the trains, the way, the walk and the camera's framing for all three apps. `apps/web/src/station3d-solid.ts`, `StationSceneController.swift` and `StationRenderer.kt` draw it and handle gestures. The values below are Rust's unless a file is named.
+The [shared viewer](shared-logic.md#the-3d-station-viewer) in Rust makes the scene, the trains, the way, the walk and the camera's framing for all three apps. The [map's engine](map-engine.md#one-station-by-itself) draws it, decides what is shown and takes the fingers: a second map with that one scene in it. The web (`apps/web/src/station-scene.ts`) and Android (`StationViewState.kt`, `StationSurface.kt`) show it so; `StationSceneController.swift` is the iPhone's own renderer, until its app asks the engine too. The values below are Rust's unless a file is named.
 
 In the app this is the **3D stations** add-on (Settings › Add-ons; `apps/web/src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
 
@@ -19,11 +19,11 @@ python tools/build_station_layouts.py switzerland.osm.pbf --traffic traffic-poin
 node apps/web/tests/test_station_route.mts
 ```
 
-Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`data/stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
+Use fresh cache paths when updating inputs. The generated database in `data/stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`data/stations3d/layouts-<hash>/<uic>.json`, the same form with only that station, in a folder named by the content of all of them), and the app fetches only the stations it shows. A generated layout's key is `rail-<UIC>`, e.g. `rail-8509251` for Samedan. The engine takes the pack it is in.
 
-`station3d-solid.html?key=zurich` shows a station as **one building at true heights**, not as floors pulled apart:
+A station is shown as **one building at true heights**, not as floors pulled apart:
 
-- floors as slabs at their real heights (stretched ×2.2 upwards by default, so the floors read; ↕ switches to 1×),
+- floors as slabs at their real heights (stretched ×2.2 upwards from above, so the floors read),
   with the **wells** cut out where stairs and escalators go up or down through them;
 - every **escalator** as a band with chevrons in its running direction (teal = up, orange = down, grey = unknown) on a
   closed truss, with glass balustrades and a handrail; every **stair** as a solid flight: all its steps (from
@@ -54,7 +54,7 @@ The step at hand, the train and the notices are one **sheet** at the bottom. It 
 lines at most and its buttons first, then where to get on), is dragged up by its grip (or anywhere on it that is not a button) to half the
 screen (the coaches, the legend) or to all of it (with the list of steps), and remembers the size. In first person and
 while the way plays it drops to its smallest by itself and comes back after. The view frames the way in what the sheet
-leaves free (the camera's centre is moved up by an off-centre projection, `setInsets`; not in first person, so the
+leaves free (the host says what covers the picture, `room`; not in first person, so the
 horizon stays put), and labels under the sheet are not shown.
 
 ### Find your way
@@ -82,14 +82,14 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
   behind and above it; the card and the sign change as it reaches each step. The timeline is made of the router's
   seconds per step, so a lift ride (no metres) takes its time too. A drag, a step button or a floor pauses it. With
   reduced motion it goes step by step (every 3.5 s) instead.
-- **Where you are** (`setUser`, fed by the app's GPS and the indoor position of `station3d.ts`): a blue puck with its
+- **Where you are** (`station.you`, fed by the app's GPS and the indoor position of `station3d.ts`): a blue puck with its
   accuracy and heading. On the way (within 25 m, accuracy 40 m or better) it also sets the step at hand: after two
   fixes on a new step or 3 m into it, never within 20 s of you stepping through the way yourself, and without moving
   the camera. The ◎ button follows you (a drag stops it).
 
 - **First person** (👁 in the card, then ▶; in the app only with Settings › *First-person walk-through* on, off by default): the play-through at eye height (1.65 m) and true heights (1×), with fog
   for what is far; below ground the distance is dark (a tunnel, a hall's far end), at street level it is the sky. The
-  model is closed and dressed for it (small canvas textures drawn once, `surfaces()`):
+  model is closed and dressed for it (tiles, panels and light strips are drawn by the shader):
   - **walls** as high as the room (to the floor that lies over it, at most 3.4 m — not merely the next level of the
     table: Zürich's −3 is 1.8 m above −4, elsewhere): below ground the walls the **cadastral survey** measured (where
     its outline of an underground building or underpass runs within 1.5 m of the floor's edge; the floor is drawn on up
@@ -126,9 +126,6 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
     nearest side), and wherever the result would cross any of them the way keeps its own line. The answer to `world`
     carries it, and the drawn way and the playback take it from there.
 
-  First person's shader programs are compiled ahead, while the view is idle (`prewarm`), and the trains' skins are
-  uploaded when they are made: entering first person and a train coming into view do not stop the view.
-
   The eye looks where the way goes 7 m ahead (2.5 m on stairs and escalators, pitch at most 20°), turning by yaw and
   pitch. In a lift you stand in its car, drawn round the eye: steel doors with glass in them, glass sides (the floors
   go by), a handrail, a light in the ceiling, and over the doors its display (the way it goes, the floor it passes);
@@ -145,8 +142,7 @@ covering every Swiss station in [station3d-research.md](https://github.com/justm
 When the walk ends at a platform to board a train, that train stands at the platform as a hologram: its coaches,
 their classes, where to get on (the walk is aimed at that sector) and how full each class is expected to be. See
 [train-formation.md](train-formation.md). It stands on its rails (on the track bed, under the platform's edge) and fades into the
-fog in first person. When the journey gives no train there (the view opened from a platform, the presets of the
-development page), a **typical train** stands at the platform the way ends or starts at: four plain coaches round where
+fog in first person. When the journey gives no train there (the view opened from a platform), a **typical train** stands at the platform the way ends or starts at: four plain coaches round where
 the way arrives, quieter, with no classes and no boarding zone, single-deck on narrow-gauge track; without sectors in the
 model (Bern's RBS platforms) it stands along the platform's own walkway. The shimmer redraws the view only while a train
 is in view. Trains at other platforms are not drawn: they would read as yours.
@@ -1009,31 +1005,19 @@ second, 3 m of noise), as the indoor position would feed it, and `&follow=1` has
 This is the app's only 3D view of a station. The page reaches it through `Station3D`, a small stand-in
 (`apps/web/src/station3d.ts`) that loads the view (`apps/web/src/station-view.ts`, with `import()`) the first time a station is
 opened: the view in an overlay over the map, with the walk step by step and the indoor position. The map's
-platform cards and the journey's walks and changes open it. `apps/web/station3d-solid.html` above is the same renderer on a
-page of its own, for development. (An earlier viewer with floors pulled apart and a first-person walk,
+platform cards and the journey's walks and changes open it. (An earlier viewer with floors pulled apart and a first-person walk,
 `station3d.js`, was removed in November 2026.)
 
 What an opening waits for, and how it is kept short:
 
-- **The code.** At a tap the stand-in fetches the view, the renderer (`apps/web/src/station3d-solid.ts`) and three.js (its
-  file and the two addons from the import map, with `fetch()` into the browser's cache: a failed modulepreload would
-  be remembered until a reload) all at once, not one after the other as each asks for the next. They start already
-  when a finger goes down on a "3D view" button (`pointerdown`, about a tenth of a second before the click). A
-  journey through a modelled station gets them, and the station's model, 2.5 s after it shows (`Station3D.preload`);
-  zooming the map in to a station loads its model for the x-ray anyway.
-- **The shaders.** The first frame needs a shader program for each kind of material. They are compiled before it,
-  in parallel where the browser can (KHR_parallel_shader_compile), while the loading card stays up: compiled inside
-  the first frame they held the page for most of the opening. The view waits for them 2 s at most, and not on a
-  lost WebGL context; the first frame makes what is left.
-- **A later opening.** A closed view's renderer, its WebGL context and its shader programs are kept for the next
-  opening (one at most; a lost context is not reused). The closed view's geometry and textures are freed when it
-  closes, and its drawing buffer shrunk to a pixel; its materials are kept, emptied, until the next view has made
-  its own, first person's too (made while the view is idle), so the programs they share are not made again. Whether
-  WebGL works is asked once, and the context made to ask is let go at once (iOS Safari keeps only a few contexts
-  alive); when three.js cannot make a context later, the view says WebGL is missing and asks again next time.
-- **A lost WebGL context.** When the browser gives a lost context back (`webglcontextrestored`), the view draws
-  again at once; three makes its buffers, textures and programs again for that frame. Before, it stayed empty until
-  the next drag.
+- **The code.** At a tap the stand-in fetches the view. The engine's program is there already where the map has been drawn; the
+  station's two files are asked for by the view, for the way through it, and by the engine, which gets them
+  from the browser's cache. All starts already when a finger goes down on a "3D view" button (`pointerdown`, about a tenth of a second before
+  the click). A journey through a modelled station gets it 2.5 s after it shows (`Station3D.preload`).
+- **The model.** The engine builds it in the worker that reads the map's tiles, so the page does not stand still. The
+  loading card stays until the first picture (`ready` in `station.state`).
+- **The way's line** over the floors comes a moment after the way and takes its place, wherever one is on it (`stays`).
+- **A lost WebGL context.** The host makes the engine anew and says again what it was last told on each channel, as for the map.
 
 `node tools/perf/benches.mjs station3d <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
 card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
@@ -1041,7 +1025,7 @@ fresh browser, and once more for the same station (`again`). `--throttle` slows 
 and the processor 4×; `--press` taps as a finger does (the click 100 ms after the pointerdown); `--journey` taps
 "3D view" in a planned trip; `--reopen` opens Bern, closes it, opens it again, then Zürich HB, in one page. It
 needs a perf harness outside the repo: playwright-core (`PW`), Chrome for Testing (`CHROME`) and recordings of the
-external requests (three.js, the base map) to replay (`REPLAY_DIR`).
+external requests (the base map) to replay (`REPLAY_DIR`).
 
 ## Zürich HB
 

@@ -388,7 +388,6 @@ constructor(
     var travelOptions by mutableStateOf<PlanOptions?>(null)
     var highlightedLeg by mutableStateOf<Int?>(null)
     var satellite by mutableStateOf(false)
-    var terrainOpen by mutableStateOf(false)
     private var centerState by mutableStateOf(coord(46.948, 7.4474))
     var center: Coord
         get() = centerState
@@ -795,7 +794,6 @@ constructor(
 
     fun push(next: Panel) {
         cancelNearestBoard()
-        terrainOpen = false
         explorer.close()
         val top = panel
         // Widget and timetable place objects can differ for the same station.
@@ -1969,10 +1967,11 @@ constructor(
         if (destination != null) route()
     }
 
-    fun openTerrain() {
+    /** Lays the map on the land, or flat again. */
+    fun tiltMap() {
         if (panel == Panel.Settings) back()
         gesture()
-        terrainOpen = true
+        move(center, zoom, bearing, if (tilt > 5.0) 0.0 else 60.0)
     }
 
     fun selectMap(satellite: Boolean) {

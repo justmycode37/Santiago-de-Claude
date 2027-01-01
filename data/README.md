@@ -27,7 +27,7 @@ Run from the top of the repository. Raw downloads go to `data/raw/`, which git i
   python3 tools/station3d_av.py all
   python3 tools/station3d_clear.py zurich   # per station: keeps the walking graph out of wells, lift shafts and walls
   ```
-- **Stations' buildings (`data/map/station-buildings.json`)**, the swisstopo buildings the tilted map shades as a station's (requires `pip install DracoPy shapely numpy`; see [docs/map-terrain.md](../docs/map-terrain.md)):
+- **Stations' buildings (`data/map/station-buildings.json`)**, the swisstopo buildings the iPhone's world shades as a station's (requires `pip install DracoPy shapely numpy`; see [world-stations.md](../apps/ios/docs/world-stations.md)):
   ```bash
   python3 tools/build_station_buildings.py
   ```

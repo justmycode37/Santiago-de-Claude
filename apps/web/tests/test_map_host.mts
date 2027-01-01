@@ -1,201 +1,270 @@
-// The clear surface over the map (apps/web/src/map-engine/production.ts): the engine alone moves the camera, and the app hears of each
-// movement once.   node --experimental-test-module-mocks apps/web/tests/test_map_host.mts
-import { deepEq, eq, fakeModule, fakePkg, finish, group, loadMod, SRC_URL, test } from './test-util.mts';
+// The map's host (apps/web/src/map-engine/map-engine.ts) round a program that only notes what it is told: who hears of which movement, what is told anew on
+// a new canvas, and what is asked for.   node apps/web/tests/test_map_host.mts
+import { assert, deepEq, eq, finish, group, loadMod, SRC_URL, settle, test, testAsync } from './test-util.mts';
+import type { MapEngine as Host } from '../src/map-engine/map-engine.ts';
 
-type View = number[];
-type Data = { originalEvent?: object; tag?: string };
-type To = {
-  center?: [number, number];
-  zoom?: number;
-  bearing?: number;
-  pitch?: number;
-  padding?: Record<string, number>;
-};
-interface How {
-  onFrame(goesOn: boolean): void;
-  onFingers(e: unknown[]): void;
-  onInput(e: object): void;
-  onFail(e: unknown): void;
-}
-let how!: How;
-const asked: unknown[][] = [],
-  said: string[] = [];
+type View = [number, number, number, number, number];
 /** What the engine would do is given by hand. */
-type Look = { view: View; covered: number[] };
-const engine = {
-  look: undefined as Look | undefined,
-  moves: false,
-  covered: false,
-  elevation: 0,
-  failed: false,
-  takes: 0,
-  travel(view: View, covered: number[] | undefined, way: number, seconds: number, aside: number[]): number {
-    asked.push(['travel', view, covered, way, seconds, aside]);
-    if (engine.look && !engine.takes) engine.put(view, covered);
-    return engine.takes;
-  },
-  put(view: View, covered?: number[]) {
-    const was: Look | undefined = this.look;
-    this.look = { view: view.map((v, i) => (Number.isNaN(v) ? was!.view[i] : v)), covered: covered ?? was!.covered };
-  },
-  follow: (to: object | null) => void asked.push(['follow', to]),
-  recentre: (covered: number[]) => void asked.push(['recentre', covered]),
-  draw() {},
-  update() {},
-  remove() {},
-};
-fakeModule(
-  'map-engine/map-engine.ts',
-  {
-    MapEngine: function (_: unknown, h: How) {
-      return ((how = h), engine);
-    },
-  },
-  SRC_URL,
-); // prettier-ignore
-fakePkg('maplibre-gl', {
-  LngLat: Object.assign(function () {}, { convert: ([lng, lat]: number[]) => ({ lng, lat }) }),
-  LngLatBounds: {},
-});
+class Program {
+  static all: Program[] = [];
+  told: unknown[][] = [];
+  view: View;
+  covered = [0, 0, 0, 0];
+  flags = 0;
+  state = 0;
+  takes = 0;
+  lost = false;
+  events_: unknown[][] = [];
+  asks_: { id: number; address?: string }[] = [];
+  answers: [number, string | undefined, boolean][] = [];
+  constructor(view: Float64Array) {
+    this.view = [...view] as View;
+    Program.all.push(this);
+  }
+  static start = async (_c: unknown, _style: string, view: Float64Array) => new Program(view);
+  now = () => Float64Array.of(...this.view, 400, 800, ...this.covered, 0, 0, 0, this.state, this.flags, 0);
+  frame(): boolean {
+    if (this.lost) throw new Error('the chip is gone');
+    return this.flags > 0;
+  }
+  travel(view: Float64Array, covered: Float64Array, how: number, seconds: number): number {
+    this.told.push(['travel', how, seconds]);
+    if (!this.takes) this.view = this.view.map((v, i) => (Number.isNaN(view[i]) ? v : view[i])) as View;
+    this.covered = [...covered];
+    return this.takes;
+  }
+  update = (channel: string, json: string) => (this.told.push(['update', channel, json]), true);
+  style = (s: string) => void this.told.push(['style', s]);
+  follow = (...a: unknown[]) => void this.told.push(['follow', a[0]]);
+  recentre = (c: Float64Array) => void (this.told.push(['recentre', [...c]]), (this.covered = [...c]));
+  events = () => this.events_.splice(0);
+  asks = () => this.asks_.splice(0);
+  answer = (id: number, file: Uint8Array | undefined, failed: boolean) =>
+    void this.answers.push([id, file && new TextDecoder().decode(file), failed]);
+  bounds = () => Float64Array.of(7, 46, 8, 47);
+  place = () => Float64Array.of(...this.view.slice(0, 2));
+  job = () => undefined;
+  resize() {}
+  calm() {}
+  tilt() {}
+  free() {}
+}
+Object.assign(globalThis, { MapProgram: Program });
+const page = (name: string) => `data:text/javascript,${encodeURIComponent(name)}`,
+  frames: FrameRequestCallback[] = [],
+  fetched: [string, HeadersInit | undefined][] = [];
+class Canvas extends EventTarget {
+  style = {};
+  remove() {}
+}
+class Box extends EventTarget {
+  style: Record<string, string> = {};
+  clientWidth = 400;
+  clientHeight = 800;
+  prepend() {}
+  getBoundingClientRect = () => ({ left: 0, top: 0 });
+}
+let comes = 0;
 Object.assign(globalThis, {
-  document: { baseURI: 'http://localhost/' },
-  __MAP_SCRIPT__: 'a.js',
-  __MAP_WASM__: 'a.wasm',
-  __TILES_WORKER__: 'b.js',
-  MouseEvent: class {},
-  WheelEvent: class {},
+  document: { baseURI: 'http://localhost/', createElement: () => new Canvas() },
+  location: { href: 'http://localhost/' },
+  devicePixelRatio: 2,
+  matchMedia: () => ({ matches: false }),
+  requestAnimationFrame: (fn: FrameRequestCallback) => frames.push(fn),
+  cancelAnimationFrame: (n: number) => void delete frames[n - 1],
+  addEventListener() {},
+  removeEventListener() {},
+  ResizeObserver: class {
+    observe() {}
+    disconnect() {}
+  },
+  Worker: class {
+    postMessage() {}
+  },
+  fetch: async (url: string | URL, how?: RequestInit) => {
+    if (String(url) === 'wasm') {
+      if (comes-- > 0) throw new TypeError('offline');
+      return new Response();
+    }
+    fetched.push([String(url), how?.headers]);
+    return new Response('0123456789', { status: String(url).endsWith('none') ? 404 : 200 });
+  },
 });
+WebAssembly.compileStreaming = async (r) => (await r, {} as WebAssembly.Module);
+const { MapEngine, LIES } = (await loadMod('map-engine/map-engine.ts', SRC_URL)) as {
+  MapEngine: typeof Host;
+  LIES: number;
+};
+const script = page(
+    'export default async () => {}; export const WebMap = globalThis.MapProgram; export const WebTiles = null;',
+  ),
+  make = () =>
+    new MapEngine(new Box() as never, {
+      script,
+      wasm: 'wasm',
+      worker: 'w',
+      style: 'light',
+      view: [7, 47, 15, 0, 0],
+      input: true,
+    }),
+  next = () => frames.splice(0).forEach((fn) => fn?.(performance.now())),
+  /** What is heard of it, in short. */
+  listen = (map: Host) => {
+    const said: string[] = [];
+    for (const e of ['starts', 'rests'] as const)
+      map.hear(e, ({ hand, who }) => said.push(e + (hand ? '*' : '') + (who ? ` ${who}` : '')));
+    map.hear('hand', ({ does }) => said.push(does));
+    return () => said.splice(0).join(', ');
+  };
 
-/** MapLibre, as far as it says that it moves. */
-const at = {
-    view: [7, 47, 15, 0, 0] as View,
-    pad: { left: 0, top: 0, right: 0, bottom: 0 },
-    data: null as Data | null,
-  },
-  on = new Map<string, (() => void)[]>(),
-  fire = (type: string, e?: Data | null) => (
-    said.push(type + (e?.originalEvent ? '*' : '') + (e?.tag ? ` ${e.tag}` : '')), on.get(type)?.forEach((fn) => fn())
-  );
-const put = ({ center = [at.view[0], at.view[1]], zoom, bearing, pitch, padding }: To) => {
-  at.view = [...center, zoom ?? at.view[2], bearing ?? at.view[3], pitch ?? at.view[4]];
-  Object.assign(at.pad, padding);
-  on.get('move')?.forEach((fn) => fn());
-};
-const camera = {
-  easeTo(to: To, data?: Data) {
-    if (!at.data) fire('movestart', (at.data = data ?? {}));
-    put(to);
-  },
-  flyTo: (to: To, _data?: Data) => put(to),
-  jumpTo(to: To, data?: Data) {
-    this.stop();
-    fire('movestart', data);
-    put(to);
-    fire('moveend', data);
-  },
-  stop() {
-    const { data } = at;
-    at.data = null;
-    if (data) fire('moveend', data);
-  },
-  cameraForBounds: () => undefined,
-};
-const map = {
-  _camera: camera,
-  getCanvasContainer: () => ({ addEventListener() {} }),
-  getCanvas: () => ({}),
-  getContainer: () => ({ clientWidth: 400, clientHeight: 800 }),
-  getCenter: () => ({ lng: at.view[0], lat: at.view[1] }),
-  getZoom: () => at.view[2],
-  getBearing: () => at.view[3],
-  getPitch: () => at.view[4],
-  getPadding: () => at.pad,
-  getCenterElevation: () => engine.elevation,
-  setCenterClampedToGround() {},
-  setTransformCameraUpdate() {},
-  redraw() {},
-  triggerRepaint() {},
-  fire,
-  once() {},
-  on: (type: string, fn: () => void) => void on.set(type, [...(on.get(type) ?? []), fn]),
-};
-const { mountGround } = await loadMod('map-engine/production.ts', SRC_URL);
-const host = mountGround(map as never, 'light'),
-  frame = (view: View, moves: boolean) => (engine.put(view), (engine.moves = moves), how.onFrame(moves)),
-  news = () => said.splice(0).join(', '),
-  last = () => asked.splice(0).at(-1)!;
-
-group('The clear surface over the map');
-test('while the program is on its way the surface moves by itself, and the engine begins there', () => {
-  camera.jumpTo({ center: [8, 46], zoom: 14 });
-  deepEq(last().slice(0, 3), ['travel', [8, 46, 14, 0, 0], [0, 0, 0, 0]]);
-  eq(news(), 'movestart, moveend');
-  engine.look = { view: [8, 46, 14, 0, 0], covered: [0, 0, 0, 0] };
+group('The host of the map');
+await testAsync('while the program is on its way the map moves flat, and the engine begins there', async () => {
+  const map = make(),
+    news = listen(map);
+  map.update('scenery', '{}');
+  map.go({ center: [8, 46], zoom: 14, room: { bottom: 200 } }, 500, 'mine');
+  eq(news(), 'starts mine, rests mine');
+  deepEq([map.center, map.zoom, map.room.bottom, map.isThere], [[8, 46], 14, 200, false]);
+  // (what is under the middle of what is left free)
+  const { x, y } = map.spot([8, 46]);
+  deepEq([Math.round(x), Math.round(y)], [200, 300]);
+  await settle();
+  const engine = Program.all.at(-1)!;
+  deepEq([map.isThere, engine.view, engine.covered], [true, [8, 46, 14, 0, 0], [0, 0, 0, 200]]);
+  deepEq(engine.told[0], ['update', 'scenery', '{}']);
 });
-test('the app asks the engine, which is not told of its own frames again', () => {
+const map = make(),
+  news = listen(map);
+await settle();
+const engine = Program.all.at(-1)!,
+  frame = (view: View, moves: boolean) => (([engine.view, engine.flags] = [view, moves ? 1 : 0]), map.wake(), next());
+test('a movement is heard of once at its start and once at its end, with its word', () => {
+  frame([7, 47, 15, 0, 0], false);
+  news();
   engine.takes = 0.6;
-  camera.easeTo({ center: [8.1, 46.1], zoom: 15 }, { tag: 'mine' });
-  deepEq(last(), ['travel', [8.1, 46.1, 15, NaN, 0], [0, 0, 0, 0], 1, 0.5, [0, 0]]);
-  for (const x of [8.02, 8.05, 8.09]) frame([x, 46.05, 14.5, 0, 0], true);
-  eq(asked.length, 0);
-  eq(news(), 'movestart mine');
+  map.go({ center: [8.1, 46.1] }, 600, 'mine');
+  for (const x of [7.5, 7.8]) frame([x, 46.5, 15, 0, 0], true);
+  eq(news(), 'starts mine');
   frame([8.1, 46.1, 15, 0, 0], false);
-  eq(news(), 'moveend mine');
-  deepEq(at.view, [8.1, 46.1, 15, 0, 0]);
-});
-test('at once is at once', () => {
+  eq(news(), 'rests mine');
   engine.takes = 0;
-  camera.jumpTo({ center: [8.2, 46.2], padding: { bottom: 300 } }, { tag: 'jump' });
-  eq(news(), 'movestart jump, moveend jump');
-  deepEq([at.view.slice(0, 2), at.pad.bottom], [[8.2, 46.2], 300]);
+  map.go({ zoom: 12, pitch: LIES }, 0, 'jump');
+  eq(news(), 'starts jump, rests jump');
+  eq(map.zoom, 12, 'at once is at once');
+  frame([8.1, 46.1, 12.1, 0, 0], false);
+  eq(news(), 'starts, rests', 'what it does by itself is nobody’s');
 });
 test("a hand ends the app's movement, and a movement of the app that of a hand", () => {
   engine.takes = 2;
-  camera.flyTo({ center: [9, 47] }, { tag: 'far' });
+  map.fly({ center: [9, 47] }, undefined, 'far');
   frame([8.5, 46.6, 12, 0, 0], true);
-  how.onInput({});
-  how.onFingers(['taken', 'drags']);
+  engine.events_ = [['taken', 'drags']];
   frame([8.51, 46.6, 12, 0, 0], true);
   frame([8.52, 46.6, 12, 0, 0], true);
-  eq(news(), 'movestart far, moveend far, movestart*, dragstart*');
-  camera.easeTo({ zoom: 13 }, { tag: 'mine' });
-  eq(news(), 'moveend*, movestart mine');
+  eq(news(), 'starts far, rests far, starts*, drags');
+  map.go({ zoom: 13 }, 300, 'mine');
+  eq(news(), 'rests*, starts mine');
   frame([8.52, 46.6, 13, 0, 0], false);
-  eq(news(), 'moveend mine');
-  frame([8.53, 46.6, 13, 0, 0], false);
-  eq(news(), 'movestart, moveend', 'what it does by itself is nobody’s');
+  eq(news(), 'rests mine');
 });
 test('it goes along with something, and what covered the map before does so again', () => {
-  const [bottom, padding, ride] = [at.pad.bottom, { left: 0, top: 90, right: 0, bottom: 420 }, { tag: 'ride' }];
-  host.follow({ center: [8.6, 46.6], padding, seconds: 0.9 }, ride);
-  deepEq(last(), [
-    'follow',
-    { at: [8.6, 46.6], zoom: undefined, bearing: undefined, covered: [0, 90, 0, 420], seconds: 0.9 },
+  engine.told = [];
+  map.cover({ left: 0, top: 0, right: 0, bottom: 300 });
+  map.follow({ center: [8.6, 46.6], room: { top: 90 }, seconds: 0.9 }, 'ride');
+  frame([8.55, 46.6, 13, 0, 0], true);
+  map.follow({ center: [8.7, 46.6], room: { top: 90 }, seconds: 0.5 }, 'ride');
+  frame([8.6, 46.6, 13, 0, 0], true);
+  eq(news(), 'starts ride', 'one movement as long as it goes along');
+  map.letGo();
+  map.letGo();
+  deepEq(engine.told, [
+    ['recentre', [0, 0, 0, 300]],
+    ['follow', 8.6],
+    ['follow', 8.7],
+    ['follow', NaN],
+    ['recentre', [0, 0, 0, 300]],
   ]);
-  engine.put([8.55, 46.6, 13, 0, 0], [0, 40, 0, 400]);
-  engine.moves = true;
-  how.onFrame(true);
-  eq(news(), 'movestart ride');
-  host.follow({ center: [8.7, 46.6], padding, seconds: 0.5 }, ride);
-  eq(news(), '', 'one movement as long as it goes along');
-  asked.length = 0;
-  host.letGo();
-  deepEq(asked.splice(0), [
-    ['follow', null],
-    ['recentre', [0, 0, 0, bottom]],
-  ]);
-  host.letGo();
-  eq(asked.length, 0);
+  frame([8.6, 46.6, 13, 0, 0], false);
+  eq(news(), 'rests ride');
 });
-test('an engine that cannot draw is said, also to who asks later', () => {
-  const { error } = console;
+await testAsync('files are the network’s or the site’s own, whole or some bytes of them', async () => {
+  engine.asks_ = [
+    { id: 1, address: 'https://tiles.test/1' },
+    { id: 2, address: 'app:stations/stops.bin#2-5' },
+    { id: 3, address: 'https://tiles.test/none' },
+  ];
+  frame([8.6, 46.6, 13, 0, 0], false);
+  await settle();
+  deepEq(fetched.splice(0), [
+    ['https://tiles.test/1', {}],
+    ['http://localhost/stations/stops.bin', { Range: 'bytes=2-4' }],
+    ['https://tiles.test/none', {}],
+  ]);
+  // (this server knows no ranges; and what is not there is no failure)
+  deepEq(
+    engine.answers.sort(([a], [b]) => a - b),
+    [
+      [1, '0123456789', false],
+      [2, '234', false],
+      [3, undefined, false],
+    ],
+  );
+});
+await testAsync('it is whole once all is drawn and nothing moves', async () => {
+  let whole = 0;
+  map.whenWhole(() => whole++);
+  engine.state = 2;
+  frame([8.6, 46.6, 13, 0, 0], true);
+  eq(whole, 0);
+  frame([8.6, 46.6, 13, 0, 0], false);
+  eq(whole, 1);
+  assert(map.isWhole);
+});
+await testAsync('a chip that is taken away gets all it was told again, but not for ever', async () => {
+  const { error } = console,
+    failed: unknown[] = [];
   console.error = () => {};
-  let [now, later] = [0, 0];
-  host.onFailed(() => now++);
-  how.onFail(new Error('no graphics'));
+  map.hear('failed', (e) => failed.push(e));
+  map.update('scenery', '{"houses":true}');
+  const count = Program.all.length;
+  for (let i = 0; i < 4; i++) {
+    Program.all.at(-1)!.lost = true;
+    map.wake();
+    next();
+    await settle();
+  }
   console.error = error;
-  engine.failed = true;
-  host.onFailed(() => later++);
-  deepEq([now, later], [1, 1]);
+  eq(Program.all.length, count + 3);
+  assert(Program.all.at(-1)!.told.some(([what, , json]) => what === 'update' && json === '{"houses":true}'));
+  eq(failed.length, 1);
+  assert(map.failed);
+  let later = 0;
+  map.whenWhole(() => later++);
+  eq(later, 1, 'who asks later hears at once');
+});
+await testAsync('a program that does not come is asked for again, and that is said once', async () => {
+  const { error } = console,
+    timer = globalThis.setTimeout,
+    again: [() => void, number][] = [];
+  console.error = () => {};
+  comes = 2;
+  Object.assign(globalThis, { setTimeout: (fn: () => void, ms: number) => again.push([fn, ms]) });
+  const late = make();
+  let failures = 0;
+  late.hear('failed', () => failures++);
+  const wait = () => new Promise<void>((done) => timer(done, 5));
+  await wait();
+  again.shift()![0]();
+  await wait();
+  eq(again[0][1], 4000, 'each time later');
+  again.shift()![0]();
+  await wait();
+  Object.assign(globalThis, { setTimeout: timer });
+  console.error = error;
+  eq(failures, 1);
+  assert(late.isThere);
+  late.wake();
+  next();
+  assert(!late.failed);
 });
 finish('map_host');

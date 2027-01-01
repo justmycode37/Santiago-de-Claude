@@ -1,0 +1,17 @@
+[package]
+name = "kante-scenery"
+edition.workspace = true
+version.workspace = true
+
+# Nothing of a graphics chip here: its tests take a second.
+[dependencies]
+bincode.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+glam = { version = "0.30", features = ["bytemuck", "serde"] }
+kante-house.workspace = true
+kante-tile.workspace = true
+kante-works.workspace = true
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true

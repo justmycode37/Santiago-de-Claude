@@ -1,46 +1,18 @@
 #!/bin/bash
-# Makes the tour's film again (docs/tour.md): each shot of tour-film.json by day and by night, picture by picture with the app's own renderer, then all of them in one
-# file each, small enough for the app, and the pictures out of it. For when the world, the vehicles or the look of the map have changed. Takes hours, and a gigabyte.
-# Usage: scripts/tour-film.sh [shot …]     (what is finished is kept, ~/Library/Caches/santiago-tour-film, as long as its lines in tour-film.json are the same; the shots named are
-# made anew in any case; with ONLY="shot …" it draws those and leaves the rest and the joining for later). Broken off, it goes on from the last finished shot. It stops by itself when less than 14 GB are free.
+# Joins the tour's film (docs/tour.md) from the shots of tour-film.json, one film each by day (<shot>.mov) and by night (<shot>-dark.mov), into one file each, small
+# enough for the app, and takes the pictures out of it.
+# Usage: scripts/tour-film.sh     (the shots lie in ~/Library/Caches/santiago-tour-film/shots; how they are drawn: docs/tour.md, "Making it again")
 # Needs ffmpeg with libx265, and uv.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-kept="$HOME/Library/Caches/santiago-tour-film"
-masters="$kept/shots"
+masters="$HOME/Library/Caches/santiago-tour-film/shots"
 out="$here/Santiago/Resources/Tour"
-mkdir -p "$masters"
-work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
-[ "$(df -g / | awk 'NR==2 { print $4 }')" -ge 14 ] || {
-  echo "less than 14 GB free" >&2; exit 1
-}
-# (the trains that stand close to the camera, much finer than the app has them)
-"$("$here/scripts/vehicles/setup.sh")" "$here/scripts/vehicles/film.py" "$kept/vehicles"
-"$here/scripts/test-logic.sh" --filter TourFilmTests >/dev/null || {
-  echo "it does not build: scripts/test-logic.sh --filter TourFilmTests says why" >&2; exit 1
-} # (without a plan it only builds)
-# (one run for all that is not there yet as the plan has it now: broken off, it goes on with the first shot that is not finished)
-left=$(python3 - "$here/scripts/tour-film.json" "$masters" "$@" <<'PY'
+python3 - "$here/scripts/tour-film.json" "$masters" <<'PY' || exit 1
 import json, os, sys
-plan, folder, only = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3:]
-size, shots = {k: v for k, v in plan.items() if k != "shots"}, []
-for dark in (False, True):
-    for s in plan["shots"]:
-        if os.environ.get("ONLY") and s["name"] not in os.environ["ONLY"].split(): continue
-        s = dict(s, dark=dark); film = f"{folder}/{s['name']}{'-dark' if dark else ''}.mov"; note = film[:-3] + "json"; now = json.dumps([size, s], sort_keys=True)
-        if os.path.exists(film) and s["name"] not in only and os.path.exists(note) and open(note).read() == now: continue
-        if os.path.exists(film): os.remove(film)
-        open(note, "w").write(now); shots.append(s)
-json.dump(dict(plan, shots=shots), open(f"{folder}/plan.json", "w"))
-print(len(shots))
+names = [s["name"] + dark for dark in ("", "-dark") for s in json.load(open(sys.argv[1]))["shots"]]
+missing = [n for n in names if not os.path.exists(f"{sys.argv[2]}/{n}.mov")]
+if missing: sys.exit(f"these shots are missing in {sys.argv[2]}: " + " ".join(missing))
 PY
-)
-echo "$left shots to make"
-[ "$left" = 0 ] || (cd "$work" && TOUR_FILM_VEHICLES="$kept/vehicles" SANTIAGO_RESOURCES="$here/Santiago/Resources/Data" TOUR_FILM="$masters/plan.json" TOUR_FILM_OUT="$masters" nice -n 15 swift test --skip-build --filter TourFilmTests 2>&1 |
-  grep --line-buffered -E "FILM|TROUBLE|NO FORM|error") || {
-    echo "stopped: start it again and it goes on from there" >&2; exit 1
-  }
-[ -z "${ONLY:-}" ] || exit 0
 # (what the pages play, `TourReel.scenes` and `TourShot`: the first page's places, joined into a round, and the trip)
 reel="$here/Santiago/Onboarding/Model/TourReel.swift"
 places=$(sed -n '/static let scenes/,/]/p' "$reel" | grep -oE 'name: "[a-z]+"' | cut -d'"' -f2)
@@ -86,5 +58,5 @@ for look in light dark; do
     picture "$masters/$n$end.mov" "$(echo "$seconds - 0.03" | bc)" "$n-$look"
   done
 done
-rm -f "$masters/still.png" "$masters/list" "$masters/plan.json"
+rm -f "$masters/still.png" "$masters/list"
 du -ch "$out"/tour-*.mov "$out"/tour-*.heic | tail -1

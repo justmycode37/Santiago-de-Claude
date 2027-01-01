@@ -147,14 +147,14 @@ nonisolated struct StationChoices: Sendable {
     }
 
     /// Where you are as a start, once your position is known.
-    static func you(_ u: StationFollower.State) -> Start? {
-        guard u.visible, u.away == nil, let xy = u.xy else { return nil }
-        let level = u.level ?? u.levelProbs.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
+    static func you(_ u: StationYou) -> Start? {
+        guard u.visible, let fix = u.fix else { return nil }
+        let level = fix.level ?? fix.levelProbs?.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
         return Start(
             id: "you",
             name: String(localized: "Where you are"),
-            endpoint: .position(xy, level: level),
-            at: xy,
+            endpoint: .position(fix.xy, level: level),
+            at: fix.xy,
             said: String(localized: "where you are")
         )
     }

@@ -150,37 +150,6 @@ nonisolated struct ValueGlide: Sendable {
     }
 }
 
-/// How high the ground under what is followed is to be taken: not each embankment and each gorge under a bridge, but the way as a whole.
-nonisolated struct GroundGlide: Sendable {
-    private var glide: ValueGlide?, last = 0.0, sea = 0.0
-    /// Seconds it takes over, and the metres a second it climbs at most: no train does more.
-    static let over = 4.0, most = 9.0
-
-    mutating func height(_ sea: Double, at now: Double) -> Double {
-        let dt = now - last
-        last = now
-        guard sea.isFinite else { return glide?.shown ?? 0 }
-        // (finer land has come: that is no climb, and must not take minutes)
-        let leaps = abs(sea - self.sea) > 150
-        self.sea = sea
-        guard var g = glide, dt < 1 else { glide = ValueGlide(sea, takes: Self.over, most: Self.most); return sea }
-        g.wanted = sea
-        if leaps { g.leap(to: sea) } else { g.step(max(0, dt)) }
-        glide = g
-        return g.shown
-    }
-    mutating func leap() {
-        glide = nil
-    }
-    /// Of two heights one place may have, that which goes on from the last one; at first `a`.
-    func nearer(_ a: Double?, _ b: Double?) -> Double? {
-        guard let a, let b else { return a ?? b }
-        return glide != nil && abs(b - sea) < abs(a - sea) ? b : a
-    }
-    /// It climbs no more.
-    var isStill: Bool { glide.map { $0.goal == $0.wanted && abs($0.shown - $0.goal) < 0.02 } ?? true }
-}
-
 /// The whole camera, frame by frame.
 nonisolated struct FollowGlide: Sendable {
     struct View: Sendable, Equatable { var heading: Double, zoom: Double, pitch: Double }

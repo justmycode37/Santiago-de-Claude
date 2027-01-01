@@ -77,8 +77,6 @@ class StationJourneyWalkTest {
         assertTrue("only the part in the station", r.points.first().x - middle.x < 2000)
         assertEquals(r.points.size, r.dists.size)
         assertEquals(r.points.size - 1, r.edges.size)
-        // The 3D view can go along it.
-        assertTrue(StationPlayClock(StationWalk.through(station.model, r), false).total > 0)
     }
 
     @Test
@@ -105,8 +103,7 @@ class StationJourneyWalkTest {
             )
         suspend fun shown(walk: StationJourneyWalk?): StationViewState {
             val s = state(walk)
-            s.loaded = station
-            s.computeRoute()
+            s.open("rail-$uic", station)
             while (s.routing) kotlinx.coroutines.delay(5)
             return s
         }
@@ -129,7 +126,7 @@ class StationJourneyWalkTest {
                 setFrom(this.from.toBuilder().setQuay(quay(from)))
                 setTo(this.to.toBuilder().setQuay(quay(to)))
             }
-        val index = StationCatalog.Index(mapOf("8507000" to "bern"), setOf("bern"), setOf(uic, "8507000"), "layouts-1")
+        val index = StationCatalog.Index(mapOf("8507000" to "bern"), setOf("bern"), setOf(uic, "8507000"))
         val walk = way()
         fun offered(vararg legs: kante.v1.Leg): Triple<String, Boolean, Int>? {
             val parts = trip("trip", *legs).parts()

@@ -133,21 +133,18 @@ final class SportMapLayer: MapLayer {
                 ))
             }
             let closed = shown.closed[a.id] ?? []
-            for isClosed in [false, true] {
-                let lines = a.lifts.indices.filter { closed.contains($0) == isClosed }
-                    .map { a.lifts[$0].path.map(\.coordinate) }
-                guard !lines.isEmpty else { continue }
+            for (i, l) in a.lifts.enumerated() {
                 out.append(MapShape(
-                    id: "\(a.id)|lifts\(isClosed ? "-closed" : "")",
-                    geometry: .lines(lines),
+                    id: "lift|\(a.id)|\(i)",
+                    geometry: .line(l.path.map(\.coordinate)),
                     stroke: .init(.lift, night: night),
                     width: .init([(10, 0.8), (15, 2)]),
-                    alpha: (isClosed ? 0.3 : 1) * dim,
+                    alpha: (closed.contains(i) ? 0.3 : 1) * dim,
                     band: .lines,
-                    on: .rope,
-                    isClosed: isClosed,
                     zooms: from,
-                    order: 20
+                    order: 20,
+                    rank: .line,
+                    lift: closed.contains(i) ? .closed : .open
                 ))
             }
             if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
@@ -244,26 +241,6 @@ final class SportMapLayer: MapLayer {
     }
 
     // MARK: Taps
-
-    /// The lifts near the finger: they are drawn together, so the map cannot tell them apart.
-    func hits(at point: CGPoint) -> [MapHit<String>] {
-        guard let surface, store.isOn, surface.camera.zoom >= Self.from else { return [] }
-        let at = SportPoint(surface.coordinate(at: point)),
-            reach = MapTapPicker.reach * 2 * surface.camera.metresPerPoint / SportGeo.mPerDeg
-        return shown.areas.flatMap { a -> [MapHit<String>] in
-            guard a.box.contains(at, margin: reach) else { return [] }
-            return a.lifts.enumerated().compactMap { i, l in
-                guard SportGeo.beside(l.path, at).d < reach * SportGeo.mPerDeg * 2 else { return nil }
-                let d = MapTapPicker.distance(point, toLine: l.path.map { surface.point(for: $0.coordinate) }) - 4
-                return d <= MapTapPicker.reach ? MapHit(
-                    rank: .line,
-                    distance: max(0, d),
-                    target: "lift|\(a.id)|\(i)",
-                    centre: d + 4
-                ) : nil
-            }
-        }
-    }
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let p = id.split(separator: "|").map(String.init)

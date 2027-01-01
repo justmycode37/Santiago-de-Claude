@@ -25,6 +25,13 @@ final class VehicleDrive {
     func placed() -> VehicleLayout.Placed? {
         layout.place(last, clock: clock) { _, _ in .yes }.first
     }
+    /// Which of the ways it was told it goes on.
+    func way() -> EncodedPath? {
+        struct Picture: Encodable { var clock: Double, zoom = 16.0, sights = ["a": VehicleLayout.Seen.yes.rawValue] }
+        struct Rides: Decodable { struct Row: Decodable { var ride: VehicleBodies.Ride }; var rows: [Row] }
+        let said: Rides? = layout.ask(["place": Picture(clock: clock)])
+        return said?.rows.first.flatMap { layout.bodies.paths.path($0.ride.now) }
+    }
 }
 
 extension VehicleHop {

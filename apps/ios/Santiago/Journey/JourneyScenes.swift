@@ -277,8 +277,8 @@ extension View {
         private static func holdPin(_ app: AppModel) {
             let host = app.map.hostView()
             guard let at = host.surfaces.lazy
-                .compactMap({ $0.layer?.marks().first { $0.kind == .endpoint && $0.id == "end" }?.coordinate }).first
-            else { return }
+                .compactMap({ ($0.layer as? JourneyMapLayer)?.pins.first { $0.id == "end" }?.at })
+                .first.map({ CLLocationCoordinate2D(pair: $0) }) else { return }
             let foot = host.view.point(for: at), head = CGPoint(x: foot.x, y: foot.y - 18)
             if host.lift(at: head) { host.drag(to: CGPoint(
                 x: host.view.bounds.width * 0.55,

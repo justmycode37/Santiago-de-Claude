@@ -6,6 +6,8 @@ use crate::mesh::{Mesh, Vertex};
 use crate::rule::{Asked, Bits, Rule, Value};
 use crate::style::{Paint, Placement, SignLook, Style};
 use crate::tile::{self, Kind, Spot, EXTENT};
+use crate::tunnels;
+use kante_station::Order;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -45,20 +47,65 @@ pub struct SignKind {
     pub most: Bits,
     pub text_turns: bool,
     pub icon_turns: bool,
+    /// The name of a town or a village: a host's signs make way for it.
+    pub is_place: bool,
     pub look: SignLook,
 }
 
-/// What of a tile a job makes: its areas, lines and signs; the pixels of a picture from the air; the metres of its land.
+/// What a job makes of a file: the areas, lines and signs of a tile; the pixels of a picture from the air; the metres of the
+/// land; the buildings of a cell; the shapes or a painted page of a kind of vehicle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum What {
     Ground,
     Photo,
     Land,
+    Houses,
+    Station,
+    Vehicle,
+    /// The levels of a station (src/levels).
+    Levels,
+    /// A picture the host lays over the ground.
+    Overlay,
+    Trees,
+    /// A level of detail of one.
+    Landmark,
+    /// Those of a neighbourhood.
+    Cableways,
+    /// The land and the streets at the start of a walk (src/hill.rs).
+    Hill,
+    /// A station by itself (src/viewer.rs).
+    Viewer,
+    /// Where the country's bridges are, and the floors of its tunnels (src/ways.rs).
+    Ways,
+    /// What is dug into the ground of a square (src/dug.rs).
+    Dug,
+    /// The bridges of a square, the long ones or the others (src/bridges.rs).
+    Bridges,
+}
+impl What {
+    /// By their numbers, by which a browser's workers are told of them.
+    const ALL: [Self; 16] = {
+        use What::*;
+        [
+            Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Viewer,
+            Ways, Dug, Bridges,
+        ]
+    };
+    /// It is for a layer or an overlay, and the same in every style.
+    pub fn is_of_layers(self) -> bool {
+        !matches!(self, Self::Ground | Self::Photo | Self::Land)
+    }
+}
+impl Built {
+    /// It is the same in every style.
+    pub fn is_of_layers(&self) -> bool {
+        self.raw.as_ref().is_some_and(|(what, _)| what.is_of_layers())
+    }
 }
 impl From<u8> for What {
     fn from(n: u8) -> Self {
-        [Self::Ground, Self::Photo, Self::Land][usize::from(n.min(2))]
+        Self::ALL.get(usize::from(n)).copied().unwrap_or(Self::Ground)
     }
 }
 
@@ -89,7 +136,7 @@ impl House {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Built {
-    /// Of a photo or the land; empty: the file could not be read.
+    /// Of anything but the ground; empty: the file could not be read.
     pub raw: Option<(What, Vec<u8>)>,
     #[serde(skip)]
     pub vertices: Vec<Vertex>,
@@ -146,6 +193,19 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Ground => return build(style, id, files),
         What::Photo => file.and_then(crate::photo::decode),
         What::Land => file.and_then(|f| crate::land::decode(f, id)),
+        What::Houses => file.and_then(crate::houses::read),
+        What::Trees => crate::trees::read(id, files),
+        What::Landmark => file.and_then(|f| crate::landmarks::read(f, id)),
+        What::Station => file.zip(files.get(1).and_then(Option::as_deref)).and_then(|(f, o)| Order::make(o, f)),
+        What::Vehicle => file.and_then(|f| crate::vehicles::read(f, id)),
+        What::Levels => crate::levels::read(files),
+        What::Overlay => file.and_then(crate::photo::decode_overlay),
+        What::Cableways => crate::cableways::read(id, files),
+        What::Ways => crate::ways::read(id, files),
+        What::Dug => file.and_then(crate::dug::read),
+        What::Bridges => file.and_then(crate::bridges::read),
+        What::Hill => crate::hill::read(style, files),
+        What::Viewer => crate::viewer::read(files),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }
@@ -157,8 +217,15 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
         .iter()
         .enumerate()
         .map(|(i, file)| {
-            let wanted = |name: &str| style.layers.iter().any(|l| l.source == i && l.from == name);
-            file.as_ref().and_then(|b| tile::read(b, wanted).ok()).unwrap_or_default()
+            let is_drawn = |name: &str| style.layers.iter().any(|l| l.source == i && l.from == name);
+            let signs_tunnels = id.z >= tunnels::FROM && is_drawn(tunnels::MOUTHS);
+            let wanted = |name: &str| is_drawn(name) || signs_tunnels && name == tunnels::STREETS;
+            let mut layers = file.as_ref().and_then(|b| tile::read(b, wanted).ok()).unwrap_or_default();
+            if signs_tunnels {
+                let streets = layers.iter().find(|l| l.name == tunnels::STREETS);
+                layers.extend(streets.map(|l| tunnels::mouths(l, id)));
+            }
+            layers
         })
         .collect();
     // A tile is drawn from its own zoom on, and for a little while further out, until a coarser one is there. The deepest
@@ -237,6 +304,7 @@ pub fn build(style: &Style, id: TileId, files: &[Option<Vec<u8>>]) -> Built {
                         most: Bits(layer.most),
                         text_turns: rules.text_turns,
                         icon_turns: rules.icon_turns,
+                        is_place: layer.from == "place",
                         look,
                     };
                     let Some(look) = kinds.of(kind) else { continue };
@@ -378,6 +446,13 @@ impl Built {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_makes_what_was_asked_for() {
+        for (n, what) in What::ALL.into_iter().enumerate() {
+            assert_eq!((what as usize, What::from(n as u8)), (n, what));
+        }
+    }
 
     #[test]
     fn pieces_of_a_street_are_one_line() {

@@ -35,10 +35,7 @@ import app.omniroute.santiago.kante.EngineInFront
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.live.EngineReady
-import app.omniroute.santiago.map.BaseMap
 import app.omniroute.santiago.map.MapKeep
-import app.omniroute.santiago.map.MapStyles
-import app.omniroute.santiago.map.StyleKey
 import app.omniroute.santiago.now.NowCache
 import app.omniroute.santiago.sports.Sport
 import app.omniroute.santiago.sports.SportsSpeed
@@ -108,7 +105,6 @@ class MainActivity : ComponentActivity() {
             hasFix = fix != null,
             fixPoint = fix?.point,
             bounds = model.bounds,
-            terrainOpen = model.terrainOpen,
             sheetCoversMap = sheetCoversMap(),
             faceForward = model.faceForward,
             cameraHasSensor = cameraHasSensor,
@@ -173,11 +169,6 @@ class MainActivity : ComponentActivity() {
                 handleLink(incoming)
             }
             if (first && model.panel == null && Follow.state.value != null) model.openGuidance()
-            if (first && model.settings.onboarded && model.panel == null) {
-                val styleKey = activeStyleKey()
-                val app = applicationContext
-                launch(Dispatchers.IO) { MapStyles.prewarm(app, styleKey) }
-            }
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 model.effects.collect { action ->
                     val required = buildList {
@@ -222,19 +213,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         window.decorView.post { EngineInFront.existing()?.firstFrameDrawn() }
-    }
-
-    private fun activeStyleKey(): StyleKey {
-        val dark =
-            when (model.settings.theme) {
-                "dark" -> true
-                "light" -> false
-                else ->
-                    (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                        Configuration.UI_MODE_NIGHT_YES
-            }
-        val base = if (model.satellite) BaseMap.AERIAL else if (dark) BaseMap.NIGHT else BaseMap.DAY
-        return StyleKey.of(base, dark)
     }
 
     override fun onStart() {
@@ -299,8 +277,7 @@ class MainActivity : ComponentActivity() {
         Follow.setAppVisible(false)
         if (!isChangingConfigurations) {
             EngineInFront.existing()?.stopped()
-            val styleKey = if (model.ready) activeStyleKey() else null
-            MemoryTrim.onUiHidden(styleKey)
+            MemoryTrim.onUiHidden()
             backgroundTrimJob?.cancel()
             // After 15 s in the background, release larger reloadable indexes (platforms, place tiles)
             // without penalizing quick task switches back to the map.
@@ -314,7 +291,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        MemoryTrim.onTrimMemory(level, if (model.ready) activeStyleKey() else null)
+        MemoryTrim.onTrimMemory(level)
         EngineInFront.existing()?.onTrimMemory(level)
     }
 

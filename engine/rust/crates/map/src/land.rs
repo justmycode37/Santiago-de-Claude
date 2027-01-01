@@ -1,17 +1,19 @@
 //! The shape of the land under the tilted map: heights from open elevation tiles, the meshes the ground is laid over, and
 //! how high a place is for whatever stands on it (`Eye`). Flat, the map has none of it.
 use crate::camera::{lon_lat, Camera, TileId};
-use glam::{DMat4, DVec2, DVec3};
+use crate::ways::Ways;
+use glam::{DMat4, DVec2, DVec3, DVec4};
 use rustc_hash::FxHashMap;
 
 /// Mapterhorn's tiles: in Switzerland swisstopo's swissALTI3D. Terrarium: metres in red, green and blue.
 const ADDRESS: &str = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
-const DEEPEST: u8 = 13;
+pub(crate) const DEEPEST: u8 = 13;
 pub const SIDE: usize = 512;
 /// Metres round the earth.
-const ROUND: f64 = 40_075_016.686;
-/// Squares of a mesh on each side.
-const GRID: usize = 32;
+pub(crate) const ROUND: f64 = 40_075_016.686;
+/// Squares of a mesh on each side; and of one that has holes in it, whose land has to meet the finer one that lies in them
+/// (src/dug.rs).
+const GRIDS: [usize; 2] = [32, 64];
 /// How far a mesh hangs down at its edges, as a share of its side: it closes the gaps to a coarser neighbour.
 const SKIRT: f64 = 0.03;
 /// Metres the land may stand over the way to the eye before it hides something.
@@ -36,8 +38,8 @@ pub fn of(cell: TileId) -> TileId {
     cell.up_to(DEEPEST.min(cell.z.saturating_sub(1)))
 }
 
-/// A file as metres, four bytes each, and after them its `slopes`; it runs where the tiles are built.
-pub fn decode(file: &[u8], id: TileId) -> Option<Vec<u8>> {
+/// A file as metres; it runs where the tiles are built.
+pub fn metres(file: &[u8]) -> Option<Vec<f32>> {
     let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(file)).ok()?;
     if d.dimensions() != (SIDE as u32, SIDE as u32) {
         return None;
@@ -46,7 +48,11 @@ pub fn decode(file: &[u8], id: TileId) -> Option<Vec<u8>> {
     let mut pixels = vec![0; d.output_buffer_size()?];
     d.read_image(&mut pixels).ok()?;
     let metres = |p: &[u8]| f32::from(p[0]) * 256. + f32::from(p[1]) + f32::from(p[2]) / 256. - 32768.;
-    let all: Vec<f32> = pixels.chunks_exact(wide).map(metres).collect();
+    Some(pixels.chunks_exact(wide).map(metres).collect())
+}
+/// The same with four bytes each, and after them its `slopes`.
+pub fn decode(file: &[u8], id: TileId) -> Option<Vec<u8>> {
+    let all = metres(file)?;
     let mut out: Vec<u8> = all.iter().flat_map(|m| m.to_le_bytes()).collect();
     out.extend(slopes(&all, id));
     Some(out)
@@ -86,17 +92,25 @@ impl Heights {
         let span = metres.iter().fold([f32::MAX, f32::MIN], |[a, b], v| [a.min(*v), b.max(*v)]);
         Self { metres, span, slopes, used }
     }
-    /// - `at`: 0…1 from its corner in the north-west
     fn at(&self, at: DVec2) -> f64 {
-        let most = SIDE as f64 - 1.;
-        // (a pixel's height is that of its middle)
-        let p = (at * SIDE as f64 - 0.5).clamp(DVec2::ZERO, DVec2::splat(most));
-        let (x, y) = (p.x as usize, p.y as usize);
-        let (x1, y1) = ((x + 1).min(SIDE - 1), (y + 1).min(SIDE - 1));
-        let (fx, fy) = (p.x.fract(), p.y.fract());
-        let h = |x: usize, y: usize| f64::from(self.metres[y * SIDE + x]);
-        (h(x, y) * (1. - fx) + h(x1, y) * fx) * (1. - fy) + (h(x, y1) * (1. - fx) + h(x1, y1) * fx) * fy
+        height(&self.metres, at)
     }
+}
+/// - `metres`: of a tile. `at`: 0…1 from its corner in the north-west
+pub fn height(metres: &[f32], at: DVec2) -> f64 {
+    let most = SIDE as f64 - 1.;
+    // (a pixel's height is that of its middle)
+    let p = (at * SIDE as f64 - 0.5).clamp(DVec2::ZERO, DVec2::splat(most));
+    let (x, y) = (p.x as usize, p.y as usize);
+    let (x1, y1) = ((x + 1).min(SIDE - 1), (y + 1).min(SIDE - 1));
+    let (fx, fy) = (p.x.fract(), p.y.fract());
+    let h = |x: usize, y: usize| f64::from(metres[y * SIDE + x]);
+    (h(x, y) * (1. - fx) + h(x1, y) * fx) * (1. - fy) + (h(x, y1) * (1. - fx) + h(x1, y1) * fx) * fy
+}
+
+/// The elevation tile a place is in.
+pub fn deepest(p: DVec2) -> TileId {
+    TileId::at(p, DEEPEST)
 }
 
 #[derive(Default)]
@@ -105,10 +119,14 @@ pub struct Land {
     pub tiles: FxHashMap<TileId, Option<Heights>>,
     /// Metres above the sea of the plane the camera turns about.
     pub elevation: f64,
+    /// How much more one sees than the camera's lens takes in; 0: no more.
+    pub wider: f64,
     /// Between which heights the ground in sight lay in the last frame, metres above the sea.
     pub span: Option<[f64; 2]>,
     /// When the elevation last followed the ground.
     pub since: Option<f64>,
+    /// What carries a way over the land, and through it.
+    pub(crate) ways: Ways,
 }
 
 impl Land {
@@ -124,9 +142,7 @@ impl Land {
     }
     /// Metres above the sea; `None`: not known yet.
     pub fn height(&self, p: DVec2) -> Option<f64> {
-        let side = f64::from(DEEPEST).exp2();
-        let t = TileId { z: DEEPEST, x: (p.x * side).max(0.) as u32, y: (p.y * side).max(0.) as u32 };
-        let (t, h) = self.tile(t)?;
+        let (t, h) = self.tile(deepest(p))?;
         let (low, side) = t.square();
         Some(h.at((p - low) / side))
     }
@@ -135,15 +151,16 @@ impl Land {
         self.tile(of(cell))
     }
     /// The corners of a cell's mesh: 0…1 across and down it, and metres above the sea; with a skirt round it.
-    pub fn mesh(&self, cell: TileId) -> Vec<[f32; 3]> {
+    pub fn mesh(&self, cell: TileId, is_fine: bool) -> Vec<[f32; 3]> {
+        let grid = GRIDS[usize::from(is_fine)];
         let under = self.under(cell);
         let (corner, side) = cell.square();
         let down = side * ROUND * SKIRT;
-        let last = GRID + 2;
+        let last = grid + 2;
         let mut out = Vec::with_capacity((last + 1) * (last + 1));
         for j in 0..=last {
             for i in 0..=last {
-                let share = |i: usize| (i.clamp(1, GRID + 1) - 1) as f64 / GRID as f64;
+                let share = |i: usize| (i.clamp(1, grid + 1) - 1) as f64 / grid as f64;
                 let at = DVec2::new(share(i), share(j));
                 let height = under.map_or(self.elevation, |(t, h)| {
                     let (low, wide) = t.square();
@@ -156,8 +173,8 @@ impl Land {
         out
     }
     /// The triangles of every mesh.
-    pub fn triangles() -> Vec<u16> {
-        let wide = GRID + 3;
+    pub fn triangles(is_fine: bool) -> Vec<u16> {
+        let wide = GRIDS[usize::from(is_fine)] + 3;
         let mut out = Vec::with_capacity((wide - 1) * (wide - 1) * 6);
         for j in 0..wide - 1 {
             for i in 0..wide - 1 {
@@ -182,7 +199,9 @@ pub struct Eye<'a> {
 impl<'a> Eye<'a> {
     pub fn new(camera: &'a Camera, land: Option<&'a Land>) -> Self {
         let metre = camera.world() / (ROUND * lon_lat(camera.middle)[1].to_radians().cos());
-        Self { camera, clip: camera.clip(), land, metre }
+        let wider = land.map_or(0., |l| l.wider);
+        let lens = if wider > 0. { DMat4::from_scale(DVec3::new(1. / wider, 1. / wider, 1.)) } else { DMat4::IDENTITY };
+        Self { camera, clip: lens * camera.clip(), land, metre }
     }
     /// Whether the ground has heights: what is long has to follow them.
     pub fn has_land(&self) -> bool {
@@ -203,7 +222,8 @@ impl<'a> Eye<'a> {
         // (a tenth of its own height over the ground)
         below.map_or(0., |g| (g - plane - 0.9 * eye.z / self.metre).max(0.))
     }
-    fn round(&self, p: DVec2) -> DVec3 {
+    /// Points of the world round the middle.
+    pub fn round(&self, p: DVec2) -> DVec3 {
         ((p - self.camera.middle) * self.camera.world()).extend(self.height(p) * self.metre)
     }
     /// Points of the screen, and how far away it is (1: as the middle). `None`: behind the eye.
@@ -213,6 +233,11 @@ impl<'a> Eye<'a> {
     /// The same, so many points of the world over the ground.
     pub fn over(&self, p: DVec2, up: f64) -> Option<(DVec2, f64)> {
         self.camera.on_screen(&self.clip, self.round(p) + DVec3::Z * up)
+    }
+    /// The same of what is so many metres above the sea there.
+    pub fn at(&self, p: DVec2, sea: f64) -> Option<(DVec2, f64)> {
+        let at = (p - self.camera.middle) * self.camera.world();
+        self.camera.on_screen(&self.clip, at.extend((sea - self.plane()) * self.metre))
     }
     /// The same of what is seen: `None` behind a hill too.
     pub fn see(&self, p: DVec2) -> Option<(DVec2, f64)> {
@@ -268,19 +293,62 @@ impl<'a> Eye<'a> {
         false
     }
 
+    /// From metres east and north of a place, and above the sea, to points of the world round the middle (`Camera::clip`).
+    pub fn metres(&self, place: DVec2) -> DMat4 {
+        let c = self.camera;
+        let flat = c.world() / (ROUND * lon_lat(place)[1].to_radians().cos());
+        let down = self.land.map_or(0., |l| l.elevation) * self.metre;
+        DMat4::from_translation(((place - c.middle) * c.world()).extend(-down))
+            * DMat4::from_scale(DVec3::new(flat, -flat, self.metre))
+    }
+    /// The same to the clip space.
+    pub fn clip(&self, place: DVec2) -> DMat4 {
+        self.clip * self.metres(place)
+    }
+    /// Points a metre of a place is on the screen, times how far away that is (the fourth number in the clip space).
+    pub fn pixels(&self, place: DVec2) -> f64 {
+        self.camera.world() / (ROUND * lon_lat(place)[1].to_radians().cos()) * self.camera.far()
+    }
+    /// Metres above the sea of what heights are told from (`height`).
+    pub fn plane(&self) -> f64 {
+        self.land.map_or(0., |l| l.elevation)
+    }
+    /// Whether any of a box can be seen, a hill or not: from `low` to `high`, metres round `place` and above the sea.
+    pub fn sees(&self, place: DVec2, ends: [DVec3; 2]) -> bool {
+        let to = self.clip(place);
+        let corners: [DVec4; 8] =
+            std::array::from_fn(|i| to * DVec4::new(ends[i & 1].x, ends[i >> 1 & 1].y, ends[i >> 2].z, 1.));
+        // (all of it on the far side of one edge of the picture)
+        !(corners.iter().all(|c| c.x < -c.w)
+            || corners.iter().all(|c| c.x > c.w)
+            || corners.iter().all(|c| c.y < -c.w)
+            || corners.iter().all(|c| c.y > c.w)
+            || corners.iter().all(|c| c.z < 0.))
+    }
+    /// The line of sight through a point of the screen, points of the world round the middle: from the nearest there can be
+    /// to beyond all that stands on the map.
+    pub fn ray(&self, at: DVec2) -> [DVec3; 2] {
+        let c = self.camera;
+        let at = DVec2::new(at.x / c.size.x * 2. - 1., 1. - at.y / c.size.y * 2.);
+        let back = self.clip.inverse();
+        [0., 0.9999].map(|depth| back.project_point3(at.extend(depth)))
+    }
+    /// Metres above the sea; `None`: not known yet.
+    pub fn ground(&self, p: DVec2) -> Option<f64> {
+        self.land.and_then(|l| l.height(p))
+    }
+    pub(crate) fn ways(&self) -> Option<&'a Ways> {
+        self.land.map(|l| &l.ways)
+    }
+    /// The tile that is from: another one, and what stands there has to stand anew.
+    pub fn under(&self, p: DVec2) -> Option<TileId> {
+        self.land.and_then(|l| Some(l.tile(deepest(p))?.0))
+    }
+
     /// The cells of the ground in sight.
     pub fn cells(&self, deepest: u8) -> Vec<TileId> {
         let span = self.land.and_then(|l| l.span.map(|s| s.map(|h| (h - l.elevation) * self.metre)));
         self.camera.tiles_between(deepest, span.unwrap_or_default())
-    }
-    /// From 0…1 across and down a cell, and metres above the sea, to the clip space.
-    pub fn cell(&self, cell: TileId) -> DMat4 {
-        let (low, side) = cell.square();
-        let world = self.camera.world();
-        let down = self.land.map_or(0., |l| l.elevation) * self.metre;
-        self.clip
-            * DMat4::from_translation(((low - self.camera.middle) * world).extend(-down))
-            * DMat4::from_scale(DVec3::new(side * world, side * world, self.metre))
     }
 }
 
@@ -324,11 +392,11 @@ mod tests {
 
     #[test]
     fn a_mesh_hangs_down_at_its_edges_and_its_triangles_are_all_there() {
-        let mesh = Land { elevation: 500., ..Default::default() }.mesh(TileId { z: 14, x: 8530, y: 5762 });
-        assert_eq!(mesh.len(), (GRID + 3) * (GRID + 3));
-        assert!(mesh[0][2] < 440. && mesh[GRID + 4] == [0., 0., 500.]);
-        let all = Land::triangles();
-        assert_eq!(all.len(), (GRID + 2) * (GRID + 2) * 6);
+        let mesh = Land { elevation: 500., ..Default::default() }.mesh(TileId { z: 14, x: 8530, y: 5762 }, false);
+        assert_eq!(mesh.len(), (GRIDS[0] + 3) * (GRIDS[0] + 3));
+        assert!(mesh[0][2] < 440. && mesh[GRIDS[0] + 4] == [0., 0., 500.]);
+        let all = Land::triangles(false);
+        assert_eq!(all.len(), (GRIDS[0] + 2) * (GRIDS[0] + 2) * 6);
         assert_eq!(usize::from(*all.iter().max().unwrap()), mesh.len() - 1);
     }
 

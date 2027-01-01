@@ -122,7 +122,7 @@ final class RideRecorder {
         (file, began, leftAt, wasIn, isOn) = (new, now.timeIntervalSince1970, nil, false, true)
         note(
             .head(.init(
-                app: WorldDiary.app,
+                app: MapDiary.app,
                 system: ProcessInfo.processInfo.operatingSystemVersionString,
                 began: began
             )),

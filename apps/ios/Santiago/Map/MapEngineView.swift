@@ -1,6 +1,7 @@
 #if canImport(KanteEngine)
     import CoreLocation
     import KanteEngine
+    import Network
     import QuartzCore
     import UIKit
 
@@ -32,12 +33,6 @@
     final class MapEngineView: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
 
-        /// The names and the layers' marks (docs/map-engine.md, "Two surfaces"): to be laid over what else is drawn on the ground.
-        let above = Signs()
-        final class Signs: UIView {
-            override class var layerClass: AnyClass { CAMetalLayer.self }
-        }
-
         /// The camera has moved, or something else covers the map's edges.
         var onLook: (KanteMapNow) -> Void = { _ in }
         /// A hand begins to move the map, also a wheel, or a tap that zooms or tilts it.
@@ -68,18 +63,46 @@
         /// The map as it is this moment.
         var now: KanteMapNow { kante_map_now(map) }
 
-        /// - Parameter size: until it is laid out
-        init(style: String, look: KanteMapView, size: CGSize = CGSize(width: 402, height: 874)) {
+        /// A station by itself in place of the map (docs/map-engine.md, "One station by itself").
+        private let station: String?
+        /// Where its files are from.
+        private let files: (URL) async throws -> (Data, Int)
+
+        /// - Parameters:
+        ///   - size: until it is laid out
+        ///   - station: only this one is shown, with nothing round it: its key
+        init(
+            style: String,
+            look: KanteMapView = KanteMapView(lon: 0, lat: 0, zoom: 16, bearing: 0, pitch: 0),
+            size: CGSize = CGSize(width: 402, height: 874),
+            station: String? = nil,
+            files: @escaping (URL) async throws -> (Data, Int) = { try await MapFiles.shared.file($0) }
+        ) {
             self.style = style
+            (self.station, self.files) = (station, files)
             map = kante_map_new(nil, size.width, size.height, 1, style, look)
             told = kante_map_now(map)
             super.init(frame: CGRect(origin: .zero, size: size))
             isMultipleTouchEnabled = true
             isOpaque = true
-            above.isOpaque = false
-            above.isUserInteractionEnabled = false
-            // (marks and names stand on the land where the map is tilted)
-            update(channel: "land", json: "true")
+            // (its frame goes out with UIKit's own, so that the app's markers never are a frame ahead of it or behind)
+            (layer as? CAMetalLayer)?.presentsWithTransaction = true
+            if let station {
+                update(channel: "station", ["open": ["key": station]])
+            } else {
+                // (marks and names stand on the land where the map is tilted)
+                update(channel: "land", json: "true")
+                tellSupply()
+            }
+            network.pathUpdateHandler = { [weak self] path in
+                let isConstrained = path.isConstrained
+                Task { @MainActor in
+                    guard let self, self.isConstrained != isConstrained else { return }
+                    self.isConstrained = isConstrained
+                    self.tellSupply()
+                }
+            }
+            network.start(queue: .global(qos: .utility))
             for (g, kind) in [(swipes, UIScrollTypeMask.continuous), (wheel, .discrete)] {
                 g.allowedScrollTypesMask = kind
                 g.allowedTouchTypes = []
@@ -89,6 +112,8 @@
             tellCalm()
             for (name, does) in [
                 (UIAccessibility.reduceMotionStatusDidChangeNotification, #selector(tellCalm)),
+                (.NSProcessInfoPowerStateDidChange, #selector(powerChanged)),
+                (ProcessInfo.thermalStateDidChangeNotification, #selector(powerChanged)),
                 (UIApplication.willEnterForegroundNotification, #selector(cameBack)),
                 (UIApplication.didBecomeActiveNotification, #selector(cameBack)),
                 (UIApplication.didReceiveMemoryWarningNotification, #selector(trim)),
@@ -106,14 +131,35 @@
 
         isolated deinit {
             link?.invalidate()
+            network.cancel()
             alarm?.task.cancel()
             loads.values.forEach { $0.cancel() }
             kante_map_free(map)
         }
 
+        // MARK: What stands on the land
+
+        private let network = NWPathMonitor()
+        /// Data have to last.
+        private var isConstrained = false
+        /// (from any thread)
+        @objc private nonisolated func powerChanged() {
+            Task { @MainActor [weak self] in self?.tellSupply() }
+        }
+        /// How much of the buildings, trees and stations there is to be: all, or less on a phone that is hot or saves its battery.
+        private func tellSupply() {
+            guard station == nil else { return }
+            let much = MapModel.isSparing ? 0.6 : 1
+            update(channel: "scenery", json: "{\"houses\":true,\"much\":\(much),\"lean\":\(isConstrained)}")
+            update(channel: "stations", json: "{\"stations\":true,\"much\":\(much),\"lean\":\(isConstrained)}")
+        }
+
+        /// Something lies over all of it: nothing has to glide or shimmer.
+        var isCovered = false { didSet { if isCovered != oldValue { tellCalm() } } }
+
         /// Nothing glides while Reduce Motion is on.
         @objc private func tellCalm() {
-            kante_map_calm(map, UIAccessibility.isReduceMotionEnabled)
+            kante_map_calm(map, UIAccessibility.isReduceMotionEnabled || isCovered)
             wake()
         }
 
@@ -127,6 +173,15 @@
         @objc private func trim() {
             kante_map_trim(map)
         }
+        /// Nobody sees it for long: it gives back all of the map, and begins again with what it was told when it is seen again.
+        func letGo() {
+            isShown = false
+            givenBack += 1
+            _ = kante_map_show_on(map, nil)
+            kante_map_trim(map)
+        }
+        /// How many times it did.
+        private(set) var givenBack = 0
         private var isBehind: Bool { UIApplication.shared.applicationState == .background }
 
         // MARK: The layer
@@ -137,7 +192,6 @@
             if frame.size != size { frame.size = size }
             let ratio = max(traitCollection.displayScale, 1)
             layer.contentsScale = ratio
-            above.layer.contentsScale = ratio
             kante_map_resize(map, size.width, size.height, ratio)
         }
 
@@ -147,9 +201,6 @@
             guard !isHidden, bounds.width > 0, bounds.height > 0, window != nil, !isBehind else { return }
             if !isShown {
                 isShown = true
-                if above.superview != nil {
-                    _ = kante_map_show_above(map, Unmanaged.passUnretained(above.layer).toOpaque())
-                }
                 _ = kante_map_show_on(map, Unmanaged.passUnretained(layer).toOpaque())
             }
             // (now, not with the next frame: until then the old picture would be stretched)
@@ -162,7 +213,10 @@
             link = nil
             guard window != nil else { return }
             // (weak: a link keeps its target)
-            let l = CADisplayLink(target: Beat { [weak self] in self?.step(to: $0) }, selector: #selector(Beat.fire))
+            let l = CADisplayLink(target: Beat { [weak self] time, lasts in
+                self?.beat = lasts
+                self?.step(to: time)
+            }, selector: #selector(Beat.fire))
             l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             l.add(to: .main, forMode: .common)
             link = l
@@ -170,12 +224,12 @@
         }
 
         private final class Beat: NSObject {
-            private let does: (Double) -> Void
-            init(_ does: @escaping (Double) -> Void) {
+            private let does: (_ time: Double, _ lasts: Double) -> Void
+            init(_ does: @escaping (_ time: Double, _ lasts: Double) -> Void) {
                 self.does = does
             }
             @objc func fire(_ link: CADisplayLink) {
-                does(link.targetTimestamp)
+                does(link.targetTimestamp, link.targetTimestamp - link.timestamp)
             }
         }
 
@@ -183,7 +237,6 @@
 
         override var isHidden: Bool {
             didSet {
-                above.isHidden = isHidden
                 if isHidden { link?.isPaused = true } else { setNeedsLayout(); wake() }
             }
         }
@@ -191,13 +244,16 @@
         /// It draws, and what is sent somewhere is seen on its way.
         var isRunning: Bool { window != nil && !isHidden }
 
+        /// Seconds from one frame of the screen to the next, as it goes now.
+        private(set) var beat = 1 / 60.0
+
         private func wake() {
             if !isHidden { link?.isPaused = false }
         }
 
         private func step(to time: Double) {
             guard !isBehind else { link?.isPaused = true; return }
-            let again = kante_map_frame(map, time)
+            let again = MapCost.time("engine") { kante_map_frame(map, time) }
             link?.isPaused = !again
             fetch()
             var x = 0.0, y = 0.0
@@ -256,16 +312,14 @@
             let tile = url.pathExtension == "jpeg" && parts.count == 3 ?
                 PictureWatch.Tile(x: parts[1], y: parts[2], z: parts[0]) : nil
             if let tile { onPicture(tile, nil) }
-            loads[id] = Task { [weak self] in
+            loads[id] = Task { [weak self, files] in
                 var file: Data?, hasFailed = false
                 do {
-                    let (data, answer) = try await MapFiles.shared.file(url)
-                    // (a file of the app's own has no status: it is there, or reading it throws)
-                    let status = url.isFileURL ? 200 : answer
+                    let (data, status) = try await files(url)
                     if (200 ..< 300).contains(status), status != 204 { file = data }
                     hasFailed = status >= 500 || status == 429
                 } catch {
-                    hasFailed = !url.isFileURL
+                    hasFailed = true
                 }
                 guard !Task.isCancelled else { return }
                 if let tile { self?.onPicture(tile, file != nil) }
@@ -332,6 +386,11 @@
             if kante_map_update(map, channel, json) { wake() }
         }
 
+        func update(channel: String, _ value: some Encodable) {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            update(channel: channel, json: String(decoding: data, as: UTF8.self))
+        }
+
         func hit(channel: String, at point: CGPoint) -> String? {
             kante_map_hit(map, channel, point.x, point.y).map { String(cString: $0) }
         }
@@ -341,9 +400,18 @@
             kante_map_finger(map, 3, 0, 0, 0, CACurrentMediaTime())
         }
 
-        /// Another ground covers the engine's wholly, or other names stand in place of its own.
-        func hide(ground: Bool, names: Bool) {
-            update(channel: "hides", json: "[\(ground), \(names)]")
+        /// Where a place is on the screen this moment, on the land as it is drawn, and whether a hill stands before it; nil: behind the eye.
+        func spot(_ c: CLLocationCoordinate2D) -> (at: CGPoint, isHidden: Bool)? {
+            var x = 0.0, y = 0.0
+            let found = kante_map_spot(map, c.longitude, c.latitude, &x, &y)
+            return found == 0 ? nil : (CGPoint(x: x, y: y), found == 2)
+        }
+
+        /// The place of the ground at a point of the screen; nil: there is sky.
+        func place(at p: CGPoint) -> CLLocationCoordinate2D? {
+            var lon = 0.0, lat = 0.0
+            guard kante_map_place(map, p.x, p.y, &lon, &lat) else { return nil }
+            return CLLocationCoordinate2D(latitude: lat, longitude: lon)
         }
 
         /// Whether two fingers turn the map.

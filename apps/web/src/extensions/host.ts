@@ -72,21 +72,6 @@ export function hashId(url: URL, prefix: '#hike/' | '#event/'): string {
   if (link?.kind === 'event' && prefix === '#event/') return link.id;
   return '';
 }
-export function mapOn(
-  ctx: ExtensionContext,
-  m: maplibregl.Map,
-  bindings: readonly (readonly [string, () => void] | readonly [string, string, () => void])[],
-): void {
-  const bind = (on: boolean) => bindings.forEach((b) => (m[on ? 'on' : 'off'] as (...args: unknown[]) => void)(...b));
-  bind(true);
-  ctx.onDispose(() => bind(false));
-}
-export function dropMap(m: maplibregl.Map, layers: readonly string[], sources: readonly string[]): void {
-  try {
-    for (const id of [...layers].reverse()) if (m.getLayer(id)) m.removeLayer(id);
-    for (const id of sources) if (m.getSource(id)) m.removeSource(id);
-  } catch {}
-}
 const append = <T extends Element>(el: T, ...kids: (Node | string | false | null | undefined)[]): T => (
   el.append(...kids.filter((k): k is Node | string => !!k)), el
 );

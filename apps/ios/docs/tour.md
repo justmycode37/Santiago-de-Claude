@@ -1,6 +1,6 @@
 # The tour and the first start
 
-Code: `Santiago/Onboarding`. The tour is a full-screen cover: a **film made beforehand with the app's own renderer**, with the app's own words over it. No map, no 3D world and no request while it is up; the map behind it sleeps (`MapPage.away`), and on the first start it is only made afterwards.
+Code: `Santiago/Onboarding`. The tour is a full-screen cover: a **film made beforehand**, with the app's own words over it. No map, no 3D world and no request while it is up; the map behind it sleeps (`MapPage.away`), and on the first start it is only made afterwards.
 
 **When it comes** (`TourPlan.comesByItself`): by itself once, on the first start after the installation in which the app was opened for itself. A link, a widget, a shortcut or
 a share opened it: they get what they asked for, and `LocationCard` asks for the location. Whoever answers that has no tour any more, but in Settings › Take a tour; whoever leaves it open gets the tour the next time.
@@ -41,21 +41,17 @@ From one place of the round to the next the picture goes out of focus and comes 
 An `AVPlayer` without a sound (the film has no audio track, so music goes on) plays it; what the guide says follows from the film's second (`TourReel.card`), in the reader's language. It stands in the background, and
 nothing plays that cannot be stopped. With Reduce Motion and where the film cannot be opened each shot is a picture for as long as it would play. Whose land and houses it shows is said in Settings, with the map's sources, and not over the film.
 
-**Making it again**, when the world, the vehicles or the look of the map have changed:
+**Making it again**, when the world, the vehicles or the look of the map have changed. `scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it.
+The film there is was drawn from it by the app's own 3D renderer of before 2027, which is gone (its last state, with `TourFilmTests` and the parts made for the film alone, is in the commit before "The iPhone's map
+is the shared engine alone"). A new one is drawn by the map's engine ([map-engine.md](../../../docs/map-engine.md)): a tool in Rust beside `engine/rust/crates/map/examples/picture.rs`, which already draws one
+picture without a screen, takes the plan, puts the camera where each picture has it, waits until all in sight is there (`state` 2) and hands the pictures to `ffmpeg`, one 10-bit film for each shot by day and by
+night. Nobody has written it yet: it is needed when the film is to change. `scripts/vehicles/film.py` makes the Giruno finer than the app has it, for a camera a few metres away. Then
 
 ```
-apps/ios/scripts/tour-film.sh [shot …]
+apps/ios/scripts/tour-film.sh
 ```
 
-`scripts/tour-film.json` says where each camera is, second by second: metres along a track, to its right and above it. `TourFilmTests` (it does nothing without a plan) draws every picture with `WorldRenderer`, all
-of it at its finest and at four times the pixels, and once more from the sun for the shadows; `TourFilmFinish` adds those, the soft shade where things meet, sky, haze, water, and lamps at night. It runs on the
-Mac, without a simulator. A picture is only taken when all of its ground, houses and stations are there; what does not come within five minutes ends the run, so no hole gets into the film. Broken off, the script
-goes on from the last finished shot; under 14 GB of free disk it stops. `ONLY="walk ride"` before it draws only those and joins nothing yet. Each picture is drawn a little wider than the film and cut, so that a lake and the soft shade are right up to its border. The land keeps one shape for the whole shot (`LandTree.path`): each tile is as fine as the nearest place the eye comes past asks for. Before every picture it asks for `santiago-ios-locks/quiet-lock` (in `$TMPDIR`): whoever measures on the same Mac holds that lock, and it waits. All is 10 bit from the renderer to the file, with a very light grain, or the sky would have steps. `isFilm` in the world's parts, `WorldUniforms.forward`, `sink` and `bareCliffs` (no lines of the map on cliffs and lakes) are for it alone. The film and its pictures together stay under 30 MB.
-
-So close to the ground some things are too coarse on the map, and the film builds them itself (`FilmSet`, `set` in the plan): a levelled bed with sleepers and rails by the Walensee, and the snow beside it; the mouth
-of the Landwasser tunnel. `FilmHouses` puts windows into the houses' walls, at night some of them lit: how many and which is made up. A platform's white line goes round softly where the station's data has a
-corner (`StationPart.isFilm`). Every train is there in its whole shape, however many there are (`TrafficPart.isFilm`). The Giruno is one of its own, too (`scripts/vehicles/film.py`, kept with the film's
-files, never in the app): its nose is smooth and what is painted on it are areas with exact borders, where the app's has a picture of 40 pixels a metre. Its windscreen mirrors the sky and the edge of a roof, and its paint shines a little (`shining` in `ModelShader`, materials 4 and 5: no vehicle of the app has them). Rails have a bright running surface, a head, a web and a foot (`WorldStationMesh.steel`, `FilmSetPart`), and go round without a corner (`WorldStationMesh.rounded`). `lamps` in the plan says where a train's lamps are. The driver sits in the dark. The lakes mirror what stands behind them. Of the cableways those on the mountains behind St. Moritz are there, with the app's own ropes and masts. None of it is in the app's map.
+joins the shots, makes them small enough for the app (film and pictures together under 30 MB) and takes the pictures out of them.
 
 **What is in it is true.** The stations, the line and its bridges are the data's, the trains the ones of `fleet.json`. The trains of `TourTrips` are the timetable's direct ones from Bern to Zürich HB: IC 8 or IC 81 at two past and IC 1 at 31 past, from
 05:29 to 23:31, with their platforms (`TourTrips.timetable`); with 560 m to the station at the pace that is set. The trip is made with one train on every page: the next IC 1 from platform 8, where the film walks to (`TourTrips.trip`); the page

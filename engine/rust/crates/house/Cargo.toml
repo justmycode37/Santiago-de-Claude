@@ -1,0 +1,11 @@
+[package]
+name = "kante-house"
+edition.workspace = true
+version.workspace = true
+
+# Nothing of a graphics chip here: its tests take seconds.
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true

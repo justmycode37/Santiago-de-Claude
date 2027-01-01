@@ -94,6 +94,19 @@ pub const EXTENT: f32 = 4096.;
 const MOST_POINTS: usize = 4_000_000;
 
 impl Layer {
+    /// One of points that are in no file.
+    pub fn of_points(name: &str, points: &[Spot]) -> Self {
+        // (in halves of a unit, which is less than one sees)
+        let all: Vec<_> = points.iter().map(|p| p.map(|v| (v * 2.).round() as i32)).collect();
+        let mut shape = vec![(all.len() as u32) << 3 | 1];
+        let mut last = [0; 2];
+        for p in &all {
+            shape.extend([0, 1].map(|i| ((p[i] - last[i]) << 1 ^ (p[i] - last[i]) >> 31) as u32));
+            last = *p;
+        }
+        let features = vec![Feature { kind: Kind::Point, tags: vec![], shape }];
+        Self { name: name.into(), extent: 2. * EXTENT, keys: vec![], values: vec![], features }
+    }
     pub fn value(&self, f: &Feature, key: &str) -> Option<&Value> {
         let key = self.keys.iter().position(|k| k == key)? as u32;
         let pair = f.tags.as_chunks::<2>().0.iter().find(|p| p[0] == key)?;

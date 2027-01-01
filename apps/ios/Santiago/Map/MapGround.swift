@@ -26,18 +26,20 @@ final class MapGround {
     var origin: CGPoint? { view.center }
 
     /// The map moved: to where its place is now.
-    func follow(_ project: MapProjection) {
-        guard let p = project.point(place),
-              host.view.bounds.insetBy(dx: -4000, dy: -4000).contains(p) else { recentre(project); return }
+    func follow() {
+        guard let p = host.view.engine.spot(place)?.at,
+              host.view.bounds.insetBy(dx: -4000, dy: -4000).contains(p) else { recentre(); return }
         view.center = p
     }
 
     /// Brings it back to the middle of the screen when the map has moved on, also on the way.
-    func recentre(_ project: MapProjection) {
+    func recentre() {
         let b = host.view.bounds
-        if let p = project.point(place), b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
-        place = host.view.coordinate(at: CGPoint(x: b.midX, y: b.midY))
-        if let p = project.point(place) { view.center = p }
+        if let p = host.view.engine.spot(place)?.at,
+           b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
+        guard let middle = host.view.engine.place(at: CGPoint(x: b.midX, y: b.midY)) else { return }
+        place = middle
+        view.center = host.view.point(for: middle)
     }
 
     #if DEBUG

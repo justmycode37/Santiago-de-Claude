@@ -1,4 +1,4 @@
-"""The app's file of a vehicle, `<id>.svm` (read by `World/Model/VehicleModel.swift`), and its pictures.
+"""A vehicle as it is made, `<id>.svm` (read by `tools/convert-ios-models.py`), and its pictures.
 
 `SVM2`, the length of the head (u32), the head (JSON), then what it names: each page (LZMA, as an xz stream), all shapes in one piece (deflate) and the pictures from above (PNG). A corner is 16 bytes: x (from the car's middle), y, z in
 millimetres (3 × i16), material and openness (2 × u8), normal (3 × i8, 127 = 1), which axle it turns about to stay level (u8; 0: none), then either u and v in the page (2 × u16) or red, green, blue and gloss (4 × u8).

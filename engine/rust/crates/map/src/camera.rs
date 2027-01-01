@@ -57,6 +57,10 @@ impl Camera {
     pub fn far(&self) -> f64 {
         self.size.y / 2. / (LENS / 2.).tan()
     }
+    /// To the nearest there can be; what is nearer is cut off.
+    pub fn nearest(&self) -> f64 {
+        self.size.y / 50.
+    }
     /// Where the middle is on the screen.
     pub fn centre(&self) -> DVec2 {
         let [left, top, right, bottom] = self.covered;
@@ -66,8 +70,8 @@ impl Camera {
     /// From points of the world round the middle (y to the south, z up) to the clip space.
     pub fn clip(&self) -> DMat4 {
         let far = self.far();
-        // Up to where the ground is looked at, however flat; what is nearer than a fiftieth of the height is cut off.
-        let lens = DMat4::perspective_rh(LENS, self.size.x / self.size.y, self.size.y / 50., far * 100.);
+        // (up to where the ground is looked at, however flat)
+        let lens = DMat4::perspective_rh(LENS, self.size.x / self.size.y, self.nearest(), far * 100.);
         let off = (self.centre() - self.size / 2.) / self.size * 2.;
         let moved = DMat4::from_translation(DVec3::new(off.x, -off.y, 0.));
         moved
@@ -260,6 +264,11 @@ pub struct TileId {
 }
 
 impl TileId {
+    /// The one of a level that a place of the world is in.
+    pub fn at(p: DVec2, z: u8) -> Self {
+        let p = (p * f64::from(z).exp2()).max(DVec2::ZERO);
+        Self { z, x: p.x as u32, y: p.y as u32 }
+    }
     /// Its corner in the north-west, and its side.
     pub fn square(self) -> (DVec2, f64) {
         let side = f64::from(self.z).exp2().recip();

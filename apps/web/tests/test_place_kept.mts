@@ -40,12 +40,7 @@ async function bundleMain(): Promise<string> {
   return built.outputFiles[0].text;
 }
 
-const LAST = '[8.5403,47.3779]',
-  STYLE = {
-    version: 8,
-    sources: { base: { type: 'vector', tiles: ['https://tiles.test/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 14 } },
-    layers: [{ id: 'land', type: 'fill', source: 'base', 'source-layer': 'land' }],
-  };
+const LAST = '[8.5403,47.3779]';
 const settle = () => new Promise((r) => setTimeout(r, 20));
 interface Visit {
   state: 'granted' | 'denied' | 'prompt';
@@ -95,7 +90,7 @@ function visit({ state, granted, script, answer }: Visit) {
     removeEventListener: nothing,
     matchMedia: () => ({ matches: false, addEventListener: nothing }),
     requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
-    // (4 s until MapLibre came, half a second for the browser's answer)
+    // (4 s until the map came, half a second for the browser's answer)
     setTimeout: (fn: () => void, ms = 0) => setTimeout(fn, ms / 20),
     clearTimeout,
     URL,
@@ -109,7 +104,7 @@ function visit({ state, granted, script, answer }: Visit) {
     Blob,
     fetch: async (url: string) => {
       asked.push(String(url));
-      return new Response(JSON.stringify(STYLE));
+      return new Response('');
     },
   };
   g.window = g.self = g;
@@ -120,7 +115,7 @@ function visit({ state, granted, script, answer }: Visit) {
     asked,
     opened,
     picture,
-    tiles: () => asked.filter((a) => a.startsWith('https://tiles.test/')),
+    tiles: () => asked.filter((a) => a.endsWith('.pbf')),
   };
 }
 /** (Zürich is in column 8580 of the tiles) */

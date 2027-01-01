@@ -2,13 +2,13 @@ import Foundation
 
 /// Where a train, a tram or a bus stands in a station, as the shared rules place it (engine/rust/crates/rules/src/formation/berth.rs): its parts on the track as
 /// stretches along the platform, in metres.
-nonisolated struct TrainLayout: Sendable, Decodable {
+nonisolated struct TrainLayout: Sendable, Codable {
     typealias XY = Station3D.XY
-    enum Kind: String, Sendable, Decodable { case train, tram, bus }
+    enum Kind: String, Sendable, Codable { case train, tram, bus }
 
     struct Sector: Sendable,
-        Decodable { var name: String; var s0: Double; var s1: Double; var a: XY; var b: XY; var mid: XY }
-    struct Car: Sendable, Decodable {
+        Codable { var name: String; var s0: Double; var s1: Double; var a: XY; var b: XY; var mid: XY }
+    struct Car: Sendable, Codable {
         var coach: TrainCoach?
         /// Index into the coaches given; from 1000 on for a train laid out without its formation; -1: a part of a tram or
         /// bus.

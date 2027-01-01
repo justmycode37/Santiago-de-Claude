@@ -124,7 +124,6 @@ class VehicleStepTimingTest {
             buildings = false,
             hiking = false,
             stations3d = false,
-            relief = false,
             accuracy = null,
             error = "",
             onTap = {},
@@ -138,7 +137,6 @@ class VehicleStepTimingTest {
             onCameraChanged = { _, _, _, _ -> },
             onPlatform = { _, _ -> },
             onPinMove = null,
-            onStationCredits = {},
             explorer = null,
             overlay = null,
         )
@@ -341,7 +339,7 @@ class VehicleStepTimingTest {
             view.stepFleetForTest(originLat, originLon, zoom = zoom, pxPerMetre = pxPerM, visibleBounds = box(100.0))
         assertTrue("delay $delay", delay >= 500L)
 
-        view.onCameraMove()
+        view.onCameraMove(MapNow(DoubleArray(MapNow.NUMBERS), 1.0, box(100.0)))
         assertFalse(view.cameraRests)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(

@@ -415,7 +415,7 @@ frame by frame, is `apps/web/src/live.ts` (its body as rigid carriages, kept beh
 back); buses are laid onto the roads the base map draws, on every platform by the shared rules
 ([buses on their roads](shared-logic.md#buses-on-their-roads); on the web in a worker: `apps/web/src/roads.ts`, `apps/web/src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. On the tilted map
-they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-appswebsrcappvehicle-3dts)).
+they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d)).
 At most 24 of those tiles (zoom 14) are held, the nearest the map's middle first: when more are needed,
 the ones out of view go and those in view stay, so a vehicle does not lose its road as the map moves. Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
@@ -675,11 +675,9 @@ north up. Two fingers dragged down lay the map flat, dragged up tilt it again (a
 springs back): the camera follows on that way, still turned the way you go, and the choice is kept on the device
 (`followFlat`) for later trips. Leaving the trip puts the map back north up and flat.
 
-**Two fingers** zoom the map and, twisted on purpose, turn it (`apps/web/src/geo.ts`, put in place of MapLibre's own
-test in `apps/web/src/app/map.ts`). MapLibre turns the map once the fingers have moved some 25 px along their circle (about
-10° for fingers 300 px apart), and a pinch to zoom always turns a little, so the map turned (and a followed vehicle or
-the follow camera let go) while you only meant to zoom. Now a turn starts once the line between the fingers has
-turned 20° since they touched, or more while the fingers are close together: never less than MapLibre's 25 px along
+**Two fingers** zoom the map and, twisted on purpose, turn it ([`touch.rs`](../engine/rust/crates/map/src/touch.rs)). A pinch
+to zoom always turns a little, and the map must not turn with it (nor let go of a followed vehicle). A turn starts once the line between the fingers has
+turned 20° since they touched, or more while the fingers are close together: never less than 25 px along
 their circle at the spread they have now (48° for fingers 60 px apart, where a zoom-in starts; at most 90°), so
 fingers that touched close together and spread into a twist need only what that spread needs. A gesture that has
 zoomed 0.35 levels (the fingers 27 % further apart or 22 % closer) without ever turning 10° only zooms until the

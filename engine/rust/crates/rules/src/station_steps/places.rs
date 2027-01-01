@@ -1,6 +1,6 @@
 //! Public station names, signs and polygons, prepared once with the graph.
 use super::*;
-use kante_ways::{platform_key, Area, End};
+use kante_ways::{level_number, platform_key, Area, End, Level};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Default)]
@@ -173,13 +173,6 @@ struct Region {
     name: Option<Place>,
 }
 
-#[derive(Deserialize)]
-pub(crate) struct Level {
-    pub(super) id: f64,
-    #[serde(default)]
-    name: String,
-    number: Option<f64>,
-}
 fn level_info(levels: &[Level], at: f64) -> Option<&Level> {
     levels
         .iter()
@@ -187,10 +180,6 @@ fn level_info(levels: &[Level], at: f64) -> Option<&Level> {
         .filter(|l| (l.id - at).abs() < 0.5 && !l.name.is_empty())
 }
 
-pub(super) fn level_number(levels: &[Level], at: f64) -> f64 {
-    let floors: Vec<_> = levels.iter().map(|l| (l.id, l.number.unwrap_or(l.id))).collect();
-    kante_ways::floor_number(&floors, at)
-}
 pub(super) fn level_name(levels: &[Level], at: f64) -> String {
     if let Some(l) = level_info(levels, at) {
         return articled(&l.name);

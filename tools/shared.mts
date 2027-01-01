@@ -240,11 +240,6 @@ const COPIES: Copy[] = [
     make: () => node('apps/ios/scripts/build-station3d-index.mjs'),
   },
   {
-    from: 'data/map/station-buildings.json',
-    to: [`${DATA}/Map/station-buildings.bin`],
-    make: () => node('apps/ios/scripts/build-station-buildings.mjs'),
-  },
-  {
     from: 'data/stops/platforms.js',
     to: [PLATFORMS],
     make: () => fs.writeFileSync(at(PLATFORMS), node('apps/web/scripts/build.mts', '--pack-platforms')),

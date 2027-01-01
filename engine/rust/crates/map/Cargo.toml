@@ -6,9 +6,14 @@ version.workspace = true
 [dependencies]
 base64 = "0.22"
 kante-coach.workspace = true
+kante-house.workspace = true
 kante-line = { path = "../line" }
+kante-scenery.workspace = true
+kante-station.workspace = true
 kante-tile.workspace = true
 kante-tunnel = { path = "../tunnel" }
+kante-ways.workspace = true
+kante-works.workspace = true
 kurbo = "0.13"
 bytemuck = { version = "1", features = ["derive"] }
 bincode.workspace = true

@@ -1,11 +1,8 @@
 /// <reference types="geojson" />
-import type * as MapLibre from 'maplibre-gl';
-import type * as Three from 'three';
+
+export {};
 
 declare global {
-  export import maplibregl = MapLibre;
-  export import THREE = Three;
-
   function clearInterval(id: number | null | undefined): void;
   function clearTimeout(id: number | null | undefined): void;
 
@@ -44,7 +41,6 @@ declare global {
   var scriptFailed: (src: string) => void;
   var startGaveUp: (() => void) | undefined;
   var EARLY_PLATFORMS: Promise<Response> | null | undefined;
-  var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
   var BUILD: { commit: string; committed: string; repo: string } | undefined;
 
   type StopImagesSource = 'commons' | 'panoramax' | 'mapillary';

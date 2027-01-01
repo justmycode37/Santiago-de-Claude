@@ -31,7 +31,7 @@ struct Acknowledgement: Identifiable {
 
 /// A licence whose text the app has with it, as its publisher wrote it.
 enum LicenceText: String, CaseIterable {
-    case apache = "apache-2.0", odbl = "odbl-1.0", maplibre = "maplibre-bsd-2"
+    case apache = "apache-2.0", odbl = "odbl-1.0"
 
     struct Paragraph: Equatable {
         var text: String
@@ -157,14 +157,13 @@ extension Acknowledgement {
               notice: "Copyright (c) Meta Platforms, Inc. and affiliates.", licence: "Apache License 2.0",
               text: .apache,
               pages: [page("github.com/facebookresearch/dinov2", "https://github.com/facebookresearch/dinov2")]),
-        .init(name: "MapLibre Native",
+        .init(name: "wgpu",
               use: "Draws the map.",
-              notice: "Copyright (c) 2021 MapLibre contributors\nCopyright (c) 2018-2021 MapTiler.com\nCopyright (c) 2014-2020 Mapbox",
-              licence: "BSD 2-Clause License", text: .maplibre,
-              pages: [page("maplibre.org", "https://maplibre.org/")]),
+              notice: "Copyright (c) 2026 The gfx-rs developers", licence: "Apache License 2.0", text: .apache,
+              pages: [page("wgpu.rs", "https://wgpu.rs/")]),
         .init(name: "Draco",
               use: "The format in which the shapes of swisstopo’s 3D buildings are packed.",
-              change: "Written anew in Swift, and only the part that reads them.",
+              change: "Written anew in Rust, and only the part that reads them.",
               notice: "Copyright 2016 The Draco Authors (Google LLC)", licence: "Apache License 2.0", text: .apache,
               pages: [page("github.com/google/draco", "https://github.com/google/draco")]),
         .init(name: "SwiftProtobuf",

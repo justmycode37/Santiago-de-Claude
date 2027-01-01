@@ -33,7 +33,8 @@ enum class MapState {
  * all of that from these numbers (`KanteMapNow` in kante_map.h), on any thread and without the map. Here lengths are
  * pixels, there they are points.
  */
-class MapNow internal constructor(private val n: DoubleArray, private val density: Double) {
+class MapNow
+internal constructor(private val n: DoubleArray, private val density: Double, private val inSight: BBox? = null) {
     val look
         get() = MapEngineLook(n[0], n[1], n[2], n[3], n[4])
 
@@ -67,13 +68,15 @@ class MapNow internal constructor(private val n: DoubleArray, private val densit
     internal val due
         get() = n[DUE]
 
-    /** West, south, east and north of all ground in sight. */
-    val box: BBox
-        get() {
-            val b = DoubleArray(4)
-            MapEngineLibrary.nowBounds(n, b)
-            return BBox.newBuilder().setSouthWest(coord(b[1], b[0])).setNorthEast(coord(b[3], b[2])).build()
+    /** All ground in sight. ([inSight] is a test's, which has no engine.) */
+    val box: BBox by lazy {
+        inSight?.let {
+            return@lazy it
         }
+        val b = DoubleArray(4)
+        MapEngineLibrary.nowBounds(n, b)
+        BBox.newBuilder().setSouthWest(coord(b[1], b[0])).setNorthEast(coord(b[3], b[2])).build()
+    }
 
     /** None behind the eye. */
     fun spot(p: Coord): PointF? {
@@ -128,10 +131,7 @@ class MapNow internal constructor(private val n: DoubleArray, private val densit
     }
 }
 
-/**
- * Whether the map may be called ready, and why not. The ground and its names are the engine's, the layers over them a
- * style of their own: one of the two is no map yet.
- */
+/** Whether the map may be called ready, and why not. */
 internal class MapReadiness(private val say: (Says) -> Unit) {
     enum class Says {
         READY,
@@ -141,29 +141,17 @@ internal class MapReadiness(private val say: (Says) -> Unit) {
         NO_MAP,
     }
 
-    private var overlay = false
     private var engine = MapState.WAITS
     private var said: Says? = null
 
-    fun overlay(loaded: Boolean) {
-        overlay = loaded
-        // (said again when it is there after all)
-        if (!loaded) said = null
-        next()
-    }
-
     fun engine(state: MapState) {
         engine = state
-        next()
+        if (state == MapState.FAILED) tell(Says.NO_MAP) else if (state == MapState.WHOLE) tell(Says.READY)
     }
 
     /** It has been [MapState.HELD_UP] for a while. Once it was ready, what is missing at its edge is no failure. */
     fun late() {
         if (engine == MapState.HELD_UP && said == null) tell(Says.NO_FILES)
-    }
-
-    private fun next() {
-        if (engine == MapState.FAILED) tell(Says.NO_MAP) else if (overlay && engine == MapState.WHOLE) tell(Says.READY)
     }
 
     private fun tell(what: Says) {

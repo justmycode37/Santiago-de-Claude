@@ -42,6 +42,9 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.HIKING_CREDIT
+import app.omniroute.santiago.map.LevelName
+import app.omniroute.santiago.map.LevelPickerFloor
+import app.omniroute.santiago.map.LevelPickerState
 import app.omniroute.santiago.map.MapAttribution
 import app.omniroute.santiago.map.RELIEF_CREDIT
 import app.omniroute.santiago.map.SantiagoMapState
@@ -528,11 +531,24 @@ class MapControlsAndAttributionLayoutTest {
         assertNoOverlap("Wide Locate", locateBounds, "Wide VehicleExplorerCard", cardBounds)
     }
 
+    /** A station one can look into, by whose survey. */
+    private fun station(vararg sources: String) =
+        LevelPickerState(
+            "bern",
+            "Bern",
+            sources.toList(),
+            listOf(LevelPickerFloor(0.0, "0", LevelName("level", "0"))),
+            selectedId = null,
+            hereId = null,
+            byHand = false,
+            expanded = false,
+        )
+
     @Test
     fun relocatedAttributionReusesMapAttributionAndRetainsStationCredits() {
         val mapState =
             SantiagoMapState(Bundle()).apply {
-                stationCredits = listOf("© SBB CFF FFS · Bern 3D", "© Stadt Bern")
+                levels = station("© SBB CFF FFS · Bern 3D", "© Stadt Bern")
             }
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         host.get().setContent {
@@ -574,7 +590,6 @@ class MapControlsAndAttributionLayoutTest {
         ui.onNodeWithText("© swisstopo").assertIsDisplayed()
         ui.onNodeWithText("© OpenStreetMap contributors").assertIsDisplayed()
         ui.onNodeWithText("opentransportdata.swiss").assertIsDisplayed()
-        ui.onNodeWithText("MapLibre Native").assertIsDisplayed()
         ui.onNodeWithText(RELIEF_CREDIT).assertIsDisplayed()
         ui.onNodeWithText("© SBB CFF FFS · Bern 3D").assertIsDisplayed()
         ui.onNodeWithText("© Stadt Bern").assertIsDisplayed()
@@ -597,7 +612,6 @@ class MapControlsAndAttributionLayoutTest {
                         modifier = Modifier.align(Alignment.BottomStart).testTag("shared-hiking-attr"),
                         dark = false,
                         hiking = true,
-                        relief = true,
                         stationCredits = listOf("© SBB CFF FFS · Zürich HB"),
                     )
                 }
@@ -616,7 +630,7 @@ class MapControlsAndAttributionLayoutTest {
     fun shortPhoneMapLayersKeepsRelocatedAttributionClearOfSearchAndPopover() {
         val mapState =
             SantiagoMapState(Bundle()).apply {
-                stationCredits = listOf("© SBB CFF FFS · Short screen")
+                levels = station("© SBB CFF FFS · Short screen")
             }
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         host.get().setContent {
@@ -667,7 +681,7 @@ class MapControlsAndAttributionLayoutTest {
     fun wideLandscapeMapLayersKeepsBottomAttributionClickableAboveDismissScrim() {
         val mapState =
             SantiagoMapState(Bundle()).apply {
-                stationCredits = listOf("© SBB CFF FFS · Wide 3D")
+                levels = station("© SBB CFF FFS · Wide 3D")
             }
         model.settings.update(model.settings.prefs.copy(alternativeSettings = true))
         host.get().setContent {

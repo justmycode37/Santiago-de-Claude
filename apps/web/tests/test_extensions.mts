@@ -52,6 +52,7 @@ import {
   withMocks,
   withRules,
 } from './test-util.mts';
+import { FakeMark } from './fake-map.mts';
 
 withRules();
 await loadRules();
@@ -2061,19 +2062,19 @@ await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async 
   );
   const appStubs: [string, string[]][] = [
     ['map.ts', ['map']],
+    ['shapes.ts', ['shapes', 'signs', 'shapeHit']],
     ['platforms.ts', ['addMapTap', 'platformPopup']],
     ['state.ts', ['journey', 'popup', 'sameOrigin', 'searchState']],
     ['pill.ts', ['startJourney']],
     ['sheet.ts', ['chainIcon', 'h', 'kBadge', 'kBtn', 'kIcon', 'kSaid', 'nameSpan']],
     ['trip-ends.ts', ['sameEnds', 'showDestinationJourney']],
     ['location.ts', ['hereLately', 'onceHere']],
-    ['terrain.ts', ['overDraped']],
     ['journey-nav.ts', ['planLayer']],
   ];
   const srcStubs: [string, string[]][] = [
     ['engine-journey.ts', ['KanteJourney']],
     ['now.ts', ['nowMs']],
-    ['theme.ts', ['currentTheme']],
+    ['theme.ts', ['currentTheme', 'onThemeChange']],
     ['dom.ts', ['mk']],
     ['toast.ts', ['hideToast', 'showToast']],
     ['layers.ts', ['LAYERS']],
@@ -2144,6 +2145,7 @@ await testAsync('a ski route from where you are waits for a new position in plac
     {
       document: { baseURI: 'http://localhost/', body: any, documentElement: any, activeElement: null },
       ResizeObserver: any,
+      MutationObserver: any,
       getComputedStyle: any,
       innerHeight: 800,
       requestAnimationFrame: nothing,
@@ -2162,9 +2164,9 @@ await testAsync('a ski route from where you are waits for a new position in plac
       withMocks(
         [
           ['map.ts', { map: any }],
+          ['shapes.ts', all('shapes signs shapeHit')],
           ['platforms.ts', all('addMapTap platformPopup')],
           ['pill.ts', all('startJourney')],
-          ['terrain.ts', all('overDraped')],
           ['journey-nav.ts', all('planLayer')],
           ['state.ts', { journey: {}, popup: {}, sameOrigin: nothing, searchState: {} }],
           ['trip-ends.ts', all('sameEnds showDestinationJourney')],
@@ -2188,7 +2190,7 @@ await testAsync('a ski route from where you are waits for a new position in plac
           ],
           ['engine-journey.ts', all('KanteJourney'), SRC_URL],
           ['now.ts', all('nowMs'), SRC_URL],
-          ['theme.ts', all('currentTheme'), SRC_URL],
+          ['theme.ts', all('currentTheme onThemeChange'), SRC_URL],
           ['dom.ts', all('mk'), SRC_URL],
           ['toast.ts', all('hideToast showToast'), SRC_URL],
           ['layers.ts', all('LAYERS'), SRC_URL],
@@ -2558,30 +2560,6 @@ async function withEvents(
   await withMocks(
     [
       [
-        'maplibre-gl',
-        {
-          Marker: class {
-            element: { words: string };
-            constructor(o: { element: { words: string } }) {
-              this.element = o.element;
-            }
-            at: LngLat = [0, 0];
-            setLngLat(at: LngLat) {
-              this.at = at;
-              return this;
-            }
-            getLngLat = () => this.at;
-            getElement = () => this.element;
-            addTo() {
-              shown.add(this);
-              return this;
-            }
-            remove = () => void shown.delete(this);
-          },
-        },
-        'pkg',
-      ],
-      [
         'sheet.ts',
         {
           h: (_tag: string, _class: string | null, ...inside: (string | { words: string } | false)[]) => ({
@@ -2599,12 +2577,9 @@ async function withEvents(
         'map.ts',
         {
           map: {
-            getZoom: () => 15,
-            getMaxZoom: () => 20,
-            getContainer: () => ({ clientWidth: 1000, clientHeight: 800 }),
+            width: 1000,
             // (a thousandth of a degree is a point)
-            project: ([lng, lat]: LngLat) => ({ x: (lng - 8) * 1000, y: (48 - lat) * 1000 }),
-            on: nothing,
+            spot: ([lng, lat]: LngLat) => ({ x: (lng - 8) * 1000, y: (48 - lat) * 1000 }),
           },
         },
       ],
@@ -2671,7 +2646,7 @@ async function withEvents(
             tap: (id) => taps.get(id)!(),
             told,
             marks,
-            cards: () => [...shown].map((m) => m.element.words),
+            cards: () => [...FakeMark.shown].map((m) => (m.element as { words: string }).words),
           });
         },
       ),

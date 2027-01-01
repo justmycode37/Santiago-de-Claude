@@ -27,10 +27,7 @@ something new.
    crashed a second after every start in a town, with all tests green.
 
 `scripts/dev.sh archive` builds the same release archive without signing and checks that the privacy manifest, the icon
-and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) or if the testing tools are in it, and fails if the 3D shader pack is missing, corrupt, or out of date.
-
-A mail **ITMS-90683** may come after the upload, about a missing `NSLocationAlwaysAndWhenInUseUsageDescription`: MapLibre contains the call that asks for "Always", the app
-never makes it. As a warning it can be left. Only if the upload is refused for it, add the key to `Santiago/Info.plist` with the text of `NSLocationWhenInUseUsageDescription`.
+and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) or if the testing tools are in it.
 
 ## Answers
 

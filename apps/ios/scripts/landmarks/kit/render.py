@@ -5,7 +5,7 @@ import numpy as np
 from .materials import MATERIALS, rgb
 from .ray import Scene
 
-LOOKS = {  # drawn light and dark: the app's own tones and light (WorldLook in World/Render/WorldPart.swift), without cast shadows
+LOOKS = {  # drawn light and dark: the app's own tones and light, without cast shadows
     'light': dict(
         sky=(243, 242, 240),
         land=(243, 242, 240),

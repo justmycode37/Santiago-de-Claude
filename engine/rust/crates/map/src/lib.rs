@@ -1,17 +1,24 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
-mod art;
+mod bridges;
 mod build;
+mod cableways;
 mod camera;
-mod dark;
+mod cut;
+mod drawn;
+mod dug;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 mod flight;
 mod gpu;
+mod hill;
 #[cfg(not(target_arch = "wasm32"))]
 mod host;
+mod houses;
 mod land;
+mod landmarks;
 pub mod layers;
 mod letters;
+mod levels;
 mod look;
 mod map;
 mod mesh;
@@ -19,19 +26,29 @@ mod names;
 mod now;
 mod photo;
 mod rule;
+mod scenery;
 mod screen;
+mod shapes;
 mod sprite;
+mod stations;
 mod style;
 mod touch;
 pub mod transit;
+mod trees;
+mod tunnels;
 pub mod vehicles;
+mod viewer;
+mod ways;
 #[cfg(target_arch = "wasm32")]
 mod web;
+mod world;
 
 use kante_tile as tile;
+pub use kante_works::Goes;
 
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};
+pub use cut::{Cut, Holes, Masks};
 pub use flight::How;
 pub use gpu::{wanted, Gpu};
 pub use land::Eye;
@@ -41,3 +58,4 @@ pub use rule::Unknown;
 pub use screen::Screen;
 pub use style::Style;
 pub use touch::{Event, Hand, Lead, Tilt, Touch};
+pub use world::{Kind, Pass, Program, Solid, Stage, World};

@@ -90,9 +90,6 @@ struct FollowGlideTests {
         func since(_ i: Int) -> Film {
             Film(shots: Array(shots[i...]))
         }
-        static func heights(_ h: [Double]) -> (v: Double, a: Double) {
-            Film().most(h)
-        }
     }
     /// What the eye takes for one calm motion.
     private static func isCalm(_ f: Film) -> Bool {
@@ -216,53 +213,6 @@ struct FollowGlideTests {
         #expect(g.isStill(at: 20.25))
     }
 
-    /// Into a tunnel the land goes up to the mountain and the rails go on; over somebody else's tunnel it is the other way round.
-    @Test func inATunnelTheCameraStaysWithTheRails() {
-        var g = GroundGlide(), h: [Double] = []
-        for k in 0 ..< 600 {
-            let m = Double(k) / 2, rock = m > 100 ? 500 + min((m - 100) * 4, 600) : 500
-            h.append(g.height(g.nearer(m > 100 ? 500 + (m - 100) * 0.01 : nil, rock)!, at: Double(k) / 60))
-        }
-        #expect(h.allSatisfy { abs($0 - 500) < 3 })
-        #expect(g.nearer(-200, 503) == 503, "a line over a tunnel")
-        #expect(GroundGlide().nearer(500, 1100) == 500, "begun in one")
-        // without the tunnel's height: up at a train's pace, and not in one leap once it is 150 m
-        var up = GroundGlide(), last = 500.0, most = 0.0
-        for k in 0 ..< 1200 { let x = up.height(500 + min(Double(k), 600), at: Double(k) / 60); most = max(
-            most,
-            abs(x - last)
-        ); last = x }
-        #expect(most < 0.5)
-        let finer = up.height(300, at: 20)
-        #expect(finer == 300, "finer land is there at once")
-    }
-
-    /// A viaduct 40 m over its gorge, where the ground is asked for between the pillars too, and embankments: the plane under the camera goes along with the way as a whole.
-    @Test func theGroundGoesOverBridgesSoftly() {
-        var g = GroundGlide(), h: [Double] = [], raw: [Double] = [], t = 0.0
-        while t < 40 {
-            t += Self.rate
-            let m = 25 * t,
-                sea = 500 + m * 0.02 + (Int(m / 60) % 4 == 3 ? 6 : 0) + ((400 ..< 415).contains(m) ? -40 : 0)
-            raw.append(sea)
-            h.append(g.height(sea, at: t))
-        }
-        let f = Film.heights(h)
-        #expect(f.v < 9 && f.a < 25 && Film.heights(raw).v > 300)
-        #expect(abs(h.last! - raw.last!) < 7)
-    }
-
-    /// Crest after crest between the camera and the train: it goes back once, and is near again once there has been room for a while.
-    @Test func outOfTheWayOfAMountainItDoesNotGoInAndOut() {
-        var y = MapYield(), all: [Double] = []
-        for k in 0 ..< 200 { let t = Double(k) / 10; all.append(y.needs(
-            t < 10 ? (Int(t) % 2 == 0 ? 0.8 : 0.1) : 0,
-            at: t
-        )) }
-        #expect(zip(all, all.dropFirst()).filter { $0 != $1 }.count <= 2, "out, and back")
-        #expect(all[50] == 0.8 && all.last == 0)
-        #expect(y.needs(0.5, at: 21) == 0.5, "out at once")
-    }
 }
 
 // MARK: On a trip

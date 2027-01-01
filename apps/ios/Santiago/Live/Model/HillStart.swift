@@ -1,22 +1,16 @@
 import CoreLocation
 import Foundation
 
-// The shared slope rule chooses the places to sample. The map supplies only what it has already loaded.
+// The shared slope rule chooses the places to sample. The map's engine looks what the land and the streets there are like.
 nonisolated extension WalkCues {
     enum Hill: String, Codable, Sendable {
         case up, down
         var text: String { self == .up ? String(localized: "Walk uphill") : String(localized: "Walk downhill") }
     }
 
-    struct Street: Sendable { var a: CLLocationCoordinate2D, b: CLLocationCoordinate2D, isSeparated: Bool }
-
     private static func point(_ p: CLLocationCoordinate2D) -> [Double] {
         [p.longitude, p.latitude]
     }
-    private static func place(_ p: [Double]) -> CLLocationCoordinate2D {
-        .init(latitude: p[1], longitude: p[0])
-    }
-
     private struct Position: Encodable {
         var origin: [Double], p: [Double], acc: Double, age: Double, metres: Double
     }
@@ -40,8 +34,7 @@ nonisolated extension WalkCues {
     }
 
     struct HillSamples: Decodable, Sendable {
-        var land: [[Double]], points: [[Double]], checks: [[Double]], bounds: [[Double]]
-        var coverage: [CLLocationCoordinate2D] { land.map(WalkCues.place) }
+        var points: [[Double]], checks: [[Double]], bounds: [[Double]]
     }
 
     static func hillSamples(_ w: WalkParts) -> HillSamples? {
@@ -55,20 +48,15 @@ nonisolated extension WalkCues {
         return Rules.ask(.slope, ["sample": way])
     }
 
-    private struct Segment: Encodable { var a: [Double], b: [Double], separated: Bool }
-    private struct Cue: Encodable { var rise: Hill, checks: [[Double]], streets: [Segment] }
+    /// How high the land is at the points, metres above the sea, and the streets inside the bounds.
+    struct HillGround: Decodable, Sendable {
+        struct Street: Codable, Sendable { var a: [Double], b: [Double], separated: Bool }
+        var heights: [Double?], streets: [Street]
+    }
+    private struct Cue: Encodable { var rise: Hill, checks: [[Double]], streets: [HillGround.Street] }
 
-    static func hill(_ plan: HillSamples, height: (CLLocationCoordinate2D) -> Double?,
-                     streets: () -> [Street]) -> Hill?
-    {
-        let heights = plan.points.map { height(place($0)) }
-        guard let rise: Hill = Rules.ask(.slope, ["rise": heights]) else { return nil }
-        let lo = plan.bounds[0], hi = plan.bounds[1]
-        let pieces = streets().compactMap { s -> Segment? in
-            guard min(s.a.longitude, s.b.longitude) <= hi[0], max(s.a.longitude, s.b.longitude) >= lo[0],
-                  min(s.a.latitude, s.b.latitude) <= hi[1], max(s.a.latitude, s.b.latitude) >= lo[1] else { return nil }
-            return Segment(a: point(s.a), b: point(s.b), separated: s.isSeparated)
-        }
-        return Rules.ask(.slope, ["cue": Cue(rise: rise, checks: plan.checks, streets: pieces)])
+    static func hill(_ plan: HillSamples, on ground: HillGround) -> Hill? {
+        guard let rise: Hill = Rules.ask(.slope, ["rise": ground.heights]) else { return nil }
+        return Rules.ask(.slope, ["cue": Cue(rise: rise, checks: plan.checks, streets: ground.streets)])
     }
 }

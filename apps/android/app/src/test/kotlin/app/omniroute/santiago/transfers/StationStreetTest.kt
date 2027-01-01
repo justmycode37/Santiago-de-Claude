@@ -29,7 +29,7 @@ class StationStreetTest {
     private val options = PlanOptions.newBuilder().setTransferMarginS(30).build()
 
     private fun point(node: Int): Coord {
-        val (lat, lon) = model.toLatLng(model.graph.nodes[node].xy)
+        val (lat, lon) = model.toLatLng(model.nodes[node].xy)
         return coord(lat, lon)
     }
 
