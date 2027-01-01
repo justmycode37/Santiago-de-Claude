@@ -18,6 +18,8 @@ def adb(*words, **more):
 
 def screen():
     for _ in range(3):
+        # (while something moves it writes none, and the last one would be read again)
+        adb("shell", "rm", "-f", "/sdcard/ui.xml")
         adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
         text = adb("exec-out", "cat", "/sdcard/ui.xml").decode("utf8", "replace")
         if "<node" in text:
