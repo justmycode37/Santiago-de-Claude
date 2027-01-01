@@ -98,13 +98,11 @@ impl World {
                 }
                 for sign in [-1., 1.] {
                     let s = sign * half;
-                    if ramp && low < -0.5 && top <= 0. && top > low + 1. {
-                        if self.pov {
-                            let lo = at(0., s, -0.12);
-                            let hi = at(1., s, -0.12);
-                            let cap = top - 0.025;
-                            concrete(m, [lo, hi, p(xy(hi), cap), p(xy(lo), cap)], self.c("bed"))
-                        }
+                    if self.pov && ramp && low < -0.5 && top <= 0. && top > low + 1. {
+                        let lo = at(0., s, -0.12);
+                        let hi = at(1., s, -0.12);
+                        let cap = top - 0.025;
+                        concrete(m, [lo, hi, p(xy(hi), cap), p(xy(lo), cap)], self.c("bed"))
                     }
                     let pov = self.pov;
 
