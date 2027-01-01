@@ -446,6 +446,19 @@ class FollowRideTest {
         pumpUntil("cancelled walking detour") { !engine.held.containsValue("PlanWalk") }
     }
 
+    @Test
+    fun aRefusedPauseDoesNotLeaveTheNextWalkWaitingForACancelledAnswer() {
+        Follow.preferences(false, false, false, app, PlanOptions.getDefaultInstance())
+        val at = startOffRouteWalk()
+        pumpUntil("first detour") { engine.held.containsValue("PlanWalk") }
+        refusing("\"walkPaused\":true") { Follow.setAppVisible(false) }
+        pumpUntil("cancelled detour") { !engine.held.containsValue("PlanWalk") }
+
+        Follow.setAppVisible(true)
+        for (s in 28..40 step 2) at(s, 80.0)
+        pumpUntil("new detour") { engine.held.containsValue("PlanWalk") }
+    }
+
     /** It is said for as long as an answer would count, not until the engine has given one. */
     @Test
     fun reroutingEndsWhenTheyAreOnTheWayAgain() {

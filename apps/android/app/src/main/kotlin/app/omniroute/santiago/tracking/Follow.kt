@@ -769,6 +769,7 @@ object Follow {
             val next = routing.updated(options)
             if (routing === next) return
             setRouting(next)
+            walkJob?.cancel()
             refreshTransfers()
             save(app, this)
         }
@@ -808,6 +809,7 @@ object Follow {
         private fun syncJobs() {
             if (!visible && !serviceOn) {
                 tickJob?.cancel()
+                walkJob?.cancel()
                 liveJob?.cancel()
                 transferJob?.cancel()
                 ownJob?.cancel()
@@ -1330,6 +1332,8 @@ object Follow {
             Following.Host(
                 offset = clockOffset,
                 isSeen = visible || serviceOn,
+                // Keep a cancellation pending if the previous message was refused.
+                walkCancelled = walkJob?.isCancelled == true,
                 isOnline = !offline,
                 offers = true,
                 startsElsewhere = startsElsewhere,
@@ -1359,7 +1363,10 @@ object Follow {
             }
             val view = reply.show ?: return reply
             // The rules also invalidate walks on reroutes and routing preference changes.
-            if (!view.asking) walkJob?.cancel()
+            if (!view.asking) {
+                walkJob?.cancel()
+                walkJob = null
+            }
             reply.walk?.let(::reroute)
             reply.look?.let(::lookAround)
             reply.plan?.let(::propose)
