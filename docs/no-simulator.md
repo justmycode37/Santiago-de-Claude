@@ -14,7 +14,8 @@ seen by any of them, and what is tried by hand instead.
 | Android | JVM tests, and that the app is built | Gradle |
 
 Somebody has to be logged in at the screen of the Mac that runs the app's tests. GitHub's Macs are; they have Reduce Motion turned on, with which the map flies
-nowhere, so the job turns it off.
+nowhere, so the job turns it off where UIKit reads it (`com.apple.Accessibility`), and `test-app.sh` asks UIKit before it builds anything. What the app does with
+Reduce Motion is therefore checked by no test in the app.
 
 **How many need the app.** 611 tests, held in [app-tests.max](../apps/ios/scripts/app-tests.max): a check lets that number only fall. About 100 is the aim, once what they
 check is in Rust ([below](#what-goes-next)).

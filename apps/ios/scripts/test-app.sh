@@ -18,9 +18,6 @@ esac
 [ "$(stat -f %Su /dev/console)" != root ] || {
   echo "Nobody is logged in at this Mac's screen: the app cannot open a window" >&2; exit 3
 }
-[ "$(defaults read com.apple.universalaccess reduceMotion 2>/dev/null)" != 1 ] || {
-  echo "Reduce Motion is on here, and the map flies nowhere: defaults write com.apple.universalaccess reduceMotion -bool false" >&2; exit 3
-}
 compgen -G "$here/KanteEngine/KanteEngine.xcframework/ios-arm64*-maccatalyst" >/dev/null || {
   echo "No library for macOS: scripts/build-engine.sh aarch64-apple-ios-macabi" >&2; exit 3
 }
@@ -30,6 +27,21 @@ batches=$(python3 "$here/scripts/app-tests.py" batches "$@") || {
 }
 rm -rf "$out"
 mkdir -p "$out"
+
+# With Reduce Motion the map flies nowhere. UIKit is asked, as the app asks it: macOS keeps the setting in two places, and they may differ.
+sdk="$(xcrun --sdk macosx --show-sdk-path)" support="$sdk/System/iOSSupport"
+echo 'import UIKit; exit(UIAccessibility.isReduceMotionEnabled ? 7 : 0)' >"$out/calm.swift"
+xcrun swiftc -target arm64-apple-ios26.0-macabi -sdk "$sdk" -Fsystem "$support/System/Library/Frameworks" -I "$support/usr/lib/swift" \
+  -L "$support/usr/lib/swift" -o "$out/calm" "$out/calm.swift" && "$out/calm"
+case $? in
+  0) ;;
+  7)
+    echo "Reduce Motion is on for the app: defaults write com.apple.Accessibility ReduceMotionEnabled -bool false" >&2; exit 3
+    ;;
+  *)
+    echo "UIKit could not be asked about Reduce Motion" >&2; exit 3
+    ;;
+esac
 
 # (one heavy job at a time on a Mac, as in scripts/dev.sh; 75 is lockf's word for a taken one)
 alone() {

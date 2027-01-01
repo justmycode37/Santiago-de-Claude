@@ -141,6 +141,8 @@ jobs:
           set +e
           # (GitHub turns both on in its Macs; with the first the map flies nowhere, and there is no glass with the second)
           for it in reduceMotion reduceTransparency; do defaults write com.apple.universalaccess $it -bool false; done
+          # (the same two as UIKit reads them: what is written above does not reach it)
+          for it in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do defaults write com.apple.Accessibility $it -bool false; done
           SANTIAGO_DERIVED="$PWD/dd" apps/ios/scripts/test-app.sh | tee app.txt; ok=${PIPESTATUS[0]}
           { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$ok"
