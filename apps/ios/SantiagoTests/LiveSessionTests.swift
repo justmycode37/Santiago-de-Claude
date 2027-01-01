@@ -508,6 +508,39 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
+    // DIAG begin
+    func testDiagDownhill() async throws {
+        try RulesDoor.open()
+        for mode in ["none", "once", "second", "real"] {
+            let land = Land()
+            land.isKnown = true
+            app = made(); restart()
+            app.map.debugLand = land
+            if mode != "real" { app.location.pretend(nil) }
+            var real: [String] = []
+            app.location.listen("diag") { l in real.append(String(format: "%.1f:%.5f,%.5f±%.0f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000), l.coordinate.latitude, l.coordinate.longitude, l.horizontalAccuracy)) }
+            list("a", in: 10, walk: 600)
+            func fix(_ c: CLLocationCoordinate2D) {
+                app.location.onFix?(CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+            }
+            let sim = CLLocationCoordinate2D(latitude: 46.9490, longitude: 7.4390)
+            tracking.start(journeyID: "a")
+            if mode == "once" { fix(sim) }
+            let began = Date(); var last = Date(), turns = 0, said = ""
+            while Date().timeIntervalSince(began) < 12 {
+                if mode == "second", Date().timeIntervalSince(last) > 1 { last = Date(); fix(sim) }
+                fix(Town.at(-600, 0)); turns += 1
+                let now = "\(tracking.guidance?.headline ?? "-")|\(String(describing: tracking.guidance?.kind))|km \(tracking.follower?.track.map { "\($0.i) \(Int($0.kmIn * 1000))" } ?? "-")|asks \(land.asks)"
+                if now != said { said = now; print("DIAG", mode, String(format: "%.2f", Date().timeIntervalSince(began)), turns, now) }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            print("DIAG", mode, "end", turns, said, "real", real.count, real.prefix(20))
+            app.location.stopListening("diag")
+            tracking.stop()
+        }
+    }
+    // DIAG end
+
     /// "Walk downhill" at the start of a walk comes as soon as the land there is known, and is looked up once.
     func testTheFirstStepsDownhill() async throws {
         try RulesDoor.open()
