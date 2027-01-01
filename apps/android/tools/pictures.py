@@ -40,11 +40,11 @@ def find(words):
 
 
 def seek(words, wide, high):
-    for _ in range(8):
+    for _ in range(12):
         box = find(words)
         if box and box[3] < high * 0.9:
             break
-        adb("shell", "input", "swipe", *(str(int(v)) for v in (wide / 2, high * 0.75, wide / 2, high * 0.4)), "600")
+        adb("shell", "input", "swipe", *(str(int(v)) for v in (wide / 2, high * 0.75, wide / 2, high * 0.5)), "2000")
         time.sleep(1.5)
     tap(words)
 
