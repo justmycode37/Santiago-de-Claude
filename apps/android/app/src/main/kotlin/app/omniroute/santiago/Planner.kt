@@ -1370,6 +1370,7 @@ constructor(
         if (panel is Panel.Search) stack.removeAt(stack.lastIndex)
         searchRun++
         answered = null
+        categoryHandoff = null
         SearchFill.clear()
         query = text.take(200)
         frameNextSearch = false
@@ -1390,14 +1391,22 @@ constructor(
         ensureCategories()
     }
 
+    private var categoryHandoff: List<Any?>? = null
+
     fun showCategory(c: Category) {
         if (panel !is Panel.Search) search(false)
+        val typed = category == null
+        val kept = searchReply?.takeIf { typed && it.category == c && answered == searchInputs() }
+        val openNow = typed && (kept?.openNow ?: splitOpenNow(query).second)
         frameNextSearch = true
         category = c
-        query = ""
-        searchReply = null
+        if (!openNow) query = ""
+        searchReply = kept
         searchArea = null
-        pins = emptyList()
+        answered = kept?.let { searchInputs() }
+        categoryHandoff = answered
+        pins = kept?.items.orEmpty()
+        if (kept != null) frameSearchOnce(kept.items)
         if (settings.prefs.searchHistory) library.category(c.id, c.label)
     }
 
@@ -1411,6 +1420,7 @@ constructor(
     }
 
     fun closeCategory() {
+        categoryHandoff = null
         frameNextSearch = false
         category = null
         query = ""
@@ -1438,6 +1448,13 @@ constructor(
         val inputs = searchInputs()
         fun reply() = searchResponse(run, searchRun, inputs, searchInputs())
         val again = searchAgain != searchedAgain && answered == inputs
+        // Only the first composition of the map may reuse the typed answer. Back and Retry need fresh data.
+        val handoff = categoryHandoff
+        categoryHandoff = null
+        if (handoff == inputs && answered == inputs && searchReply != null && !again) {
+            searchBusy = false
+            return
+        }
         searchedAgain = searchAgain
         searchSince = networkReturns
         val text = query.trim()
@@ -1476,6 +1493,7 @@ constructor(
                     here = fix?.takeIf { it.current }?.point,
                     categories = categories,
                     fill = fill,
+                    around = if (category != null && searchArea == null) searchReply?.around else null,
                 )
             currentCoroutineContext().ensureActive()
             // The page can change before the frame which cancels this request.

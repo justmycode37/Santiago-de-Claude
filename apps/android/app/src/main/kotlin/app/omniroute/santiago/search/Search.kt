@@ -279,6 +279,7 @@ internal suspend fun lookup(
     here: Coord? = null,
     categories: List<Category> = emptyList(),
     fill: Pair<String, String>? = null,
+    around: Place? = null,
 ): SearchResults =
     withContext(Dispatchers.Default) {
         val rawText = query.trim().take(200)
@@ -290,10 +291,12 @@ internal suspend fun lookup(
 
         if (category != null) {
             val cap = 40
+            val near = around?.pos ?: center
+            val radius = if (around == null) 5000 else 2500
             try {
-                val found = ofKind(client, category, center, text, area, openNow = openNow)
+                val found = ofKind(client, category, near, text, area, radius = radius, openNow = openNow)
                 prewarmPlaceFacts(found, swissNow())
-                return@withContext SearchResults(found, category = category, openNow = openNow)
+                return@withContext SearchResults(found, category = category, around = around, openNow = openNow)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: java.io.IOException) {
@@ -303,12 +306,12 @@ internal suspend fun lookup(
                 // only the bundled map places that are this kind of place: none (not a guess) when the bundle has no
                 // such kind
                 val word = if (category.tags.isEmpty()) category.words.firstOrNull().orEmpty() else bundleWord(category)
-                val bundled = bundledPlaces(context, word, center, area, cap)
+                val bundled = bundledPlaces(context, word, near, area, cap)
                 val matched = if (category.tags.isEmpty()) bundled else bundledOfKind(category, bundled)
                 val now = swissNow()
                 val items = (if (openNow) filterOpenFirst(matched, now) else matched).take(cap)
                 prewarmPlaceFacts(items, now)
-                SearchResults(items, offline = true, category = category, openNow = openNow)
+                SearchResults(items, offline = true, category = category, around = around, openNow = openNow)
             }
         }
 
