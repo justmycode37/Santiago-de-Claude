@@ -37,19 +37,6 @@
                 app.detent = .peek
                 go(app, at, or: bern, zoom: 15, style: .satellite)
             },
-            // Satellite and back a few times, another page, the side menu over the photo; ends over the photo
-            "satellite-switch": { app, _ in
-                app.detent = .peek
-                app.settings.settings.liveVehicles = false
-                func wait(_ s: Double = 1) async {
-                    try? await Task.sleep(for: .seconds(s))
-                }
-                go(app, "", or: bern, zoom: 15)
-                await wait(3)
-                for style in [MapStyleChoice.satellite, .standard, .satellite] { app.map.style = style; await wait() }
-                for page in [AppPage.now, .map, .explore, .map] { app.page = page; await wait() }
-                for _ in 0 ..< 2 { app.menu.open(); await wait(); app.menu.close(); await wait() }
-            },
             "map-3d": { app, at in
                 app.detent = .peek
                 go(

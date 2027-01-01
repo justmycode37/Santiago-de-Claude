@@ -147,10 +147,10 @@ struct EventDetailScreen: View {
     @ViewBuilder
     private func related(_ event: CommunityEvent) -> some View {
         let now = AppClock.now
-        let all = events.events(at: event).filter { $0.id != event.id }.map { EventsScreen.Item($0, now: now) }
+        let all = events.events(at: event).filter { $0.id != event.id }.map { EventList.Item($0, now: now) }
             .sorted { $0.day < $1.day }
         let dates = event.isOneDate ? all.filter { $0.event.title == event.title && $0.event.isOneDate } : []
-        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } })
+        let others = EventList.folded(all.filter { item in !dates.contains { $0.id == item.id } })
             .map { $0.worded(withDistance: false) }
         if !dates.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) {

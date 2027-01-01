@@ -138,4 +138,4 @@ there.** What a thing is used for is translated; names, notices and licences are
 
 ## Tests
 
-`ClockTests`, `LanguageTests`, `SettingsTests`, `WalkPaceTests`, `SourcesTests` (on the Mac: `scripts/test-logic.sh`); in the simulator: `LanguageLookupTests`.
+`ClockTests`, `LanguageTests`, `SettingsTests`, `WalkPaceTests`, `SourcesTests` (on the Mac: `scripts/test-logic.sh`); in the app (`scripts/test-app.sh`): `LanguageLookupTests`.

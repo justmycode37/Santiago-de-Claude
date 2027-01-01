@@ -4,7 +4,7 @@ import PackageDescription
 
 let package = Package(
     name: "KanteEngine",
-    platforms: [.iOS(.v26)],
+    platforms: [.iOS(.v26), .macCatalyst(.v26)],
     products: [.library(name: "KanteEngine", targets: ["KanteEngine"])],
     targets: [.binaryTarget(name: "KanteEngine", path: "KanteEngine.xcframework")]
 )

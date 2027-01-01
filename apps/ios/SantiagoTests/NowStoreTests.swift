@@ -50,6 +50,7 @@ final class NowStoreTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.location.beExact()
         search = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults))
         search.saved.setRole(.home, place("Home street", 46.9527, 7.4525))
         search.saved.setRole(.work, place("Work street", 46.9466, 7.4641))
@@ -662,6 +663,7 @@ final class NowStoreTests: XCTestCase {
 
     func testWithoutAPositionNothingIsAsked() async {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.location.beExact()
         let s = newStore()
         s.update()
         await s.refresh()
@@ -793,6 +795,7 @@ final class NowStoreTests: XCTestCase {
     /// Without a fix the page rests for longer and longer, but one that comes is noticed at once.
     func testAGoodFixEndsTheRest() async {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.location.beExact()
         fix(46.95, 7.44, accuracy: 3000)
         let began = ContinuousClock.now, rest = Task { [app] in await app!.location.rest(20) }
         try? await Task.sleep(for: .milliseconds(200))
@@ -806,6 +809,7 @@ final class NowStoreTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - last, .seconds(5))
         // it ends by itself where none comes
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.location.beExact()
         fix(46.95, 7.44, accuracy: 3000) // (the simulator's own place is left aside)
         let start = ContinuousClock.now
         await app.location.rest(0.5)
@@ -813,6 +817,7 @@ final class NowStoreTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
         // and the page that is left does not wait for one
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.location.beExact()
         fix(46.95, 7.44, accuracy: 3000)
         let left = Task { [app] in await app!.location.rest(20) }, at = ContinuousClock.now
         try? await Task.sleep(for: .milliseconds(100))

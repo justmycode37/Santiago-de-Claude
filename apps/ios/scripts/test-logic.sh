@@ -1,8 +1,7 @@
 #!/bin/bash
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
-# SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
-# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
-# feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# SwiftPM. Only the sources that need no UIKit and show nothing are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
+# feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the app (test-app.sh), and their number may only fall (app-tests.py).
 # What the camera read is matched by the shared rules in Rust (engine/rust/crates/rules): cargo builds them as a small library that these tests load
 # (SantiagoTests/RulesDoor.swift). Without cargo (rustup.rs) the camera's tests fail and say so.
 # The rules of the translations (check-strings.mjs) are checked first.
@@ -36,8 +35,8 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do
   n=$((n + 1))
   ln -s "$d" "$work/Sources/Santiago/Model$n"
 done
-# (stores that need neither the app's model nor a screen)
-for f in Map/MapWatch Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
+# (the app's words in the language of Settings, and stores that need neither the app's model nor a screen)
+for f in Design/LocalizedControls Map/MapWatch Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
 # (a copy of the resources the logic reads)
@@ -108,7 +107,7 @@ both() {
   echo "TIMES: built in $((start - build_start)) s, tested in $tested s"
   # (nobody waits longer than that for tests: the SLOW ones are to be made faster, or to move into Rust)
   [ $tested -le 300 ] || echo "TIMES: OVER THE LIMIT of five minutes"
-  # What failed once more, alone, as in the simulator: a busy Mac is no fault of the app, and is said.
+  # What failed once more, alone: a busy Mac is no fault of the app, and is said.
   [ $ok = 0 ] || {
     again=$(cat "$shares"/*.log | perl -ne 'print "$1/$2\n" if /^Test Case .-\[\w+\.(\w+) (\w+)\]. failed/; print "/$1\\(\n" if /^✘ Test (\w+)\(.*? failed after/' | sort -u)
     [ -n "$again" ] && [ "$(echo "$again" | wc -l)" -le 10 ] &&

@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import CoreGraphics
 import Testing
 @testable import Santiago

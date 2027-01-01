@@ -73,13 +73,7 @@ nonisolated enum TripList {
 /// trip has gone on and they have let the list alone for a while, or until they ask for the way back themselves. (No view is drawn for it.)
 nonisolated final class TripListKeeper {
     /// Seconds after the last touch in which somebody may still be reading.
-    static let pause: Double = {
-        #if DEBUG
-            let d = UserDefaults.standard // (the test with a finger does not wait that long)
-            if d.object(forKey: "santiago.list-pause") != nil { return d.double(forKey: "santiago.list-pause") }
-        #endif
-        return 30
-    }()
+    static let pause: Double = 30
 
     /// A finger is on it, or it still runs from one.
     var isHeld = false { didSet { if isHeld != oldValue { touched = clock() } } }

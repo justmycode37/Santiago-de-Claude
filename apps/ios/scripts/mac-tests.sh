@@ -2,10 +2,9 @@
 # The iPhone tests on one Mac, for whoever asks and from any computer: the one way to run them. One commit at a time, in the order they were asked
 # for. The Mac fetches the commit from GitHub itself, so push first: nothing is copied to it.
 #
-#   scripts/mac-tests.sh            before a merge, the pushed commit of this branch: all the logic, all that needs the app, and one tap through each thing that
-#                                   everybody does. Waits for its turn, shows what happens, ends with PASSED, FAILED or STOPPED and why
-#   scripts/mac-tests.sh <branch>   the last commit of that branch
-#   scripts/mac-tests.sh main       after a merge: finish the full set, including the slow screens and widgets. A clean branch run counts on the same tree.
+#   scripts/mac-tests.sh            the pushed commit of this branch: all the logic, and all that needs the app, which runs on the Mac itself (test-app.sh: somebody has to be
+#                                   logged in at its screen). Waits for its turn, shows what happens, ends with PASSED, FAILED or STOPPED and why
+#   scripts/mac-tests.sh <branch>   the last commit of that branch, or of main
 #   scripts/mac-tests.sh status     what runs, what waits, and the last results
 #
 # On another computer than the Mac once: git config --global santiago.mac <its name for ssh>
@@ -32,17 +31,16 @@ send() {
 
 # The line: files <time>+<branch, / as +> that hold the commit. Only --ask and --done change it, one at a time, under the lock `line`.
 ticket_of() { ls "$home/queue" | branch="${1//\//+}" awk '{ b = $0; sub(/^[0-9]+\+/, "", b) } b == ENVIRON["branch"] { print; exit }'; }
-with_commit() { grep -lxF "$2" "$home/queue"/* 2>/dev/null | grep "-$([ "$1" = main ] || echo v)e" '+main$' | head -1 | xargs basename 2>/dev/null; } # the place in the line of commit $2 of $1
+with_commit() { grep -lxF "$1" "$home/queue"/* 2>/dev/null | head -1 | xargs basename 2>/dev/null; } # the place in the line of commit $1
 line() { ls "$home/queue" | sort -t+ -k1,1n; }
-of() { [ "$1" = main ] && echo "$2.whole" || echo "$2"; } # the name of the result of commit $2 of branch $1: main has more tests
-work() {                                                  # starts the one that works through the line, unless it is there
+work() { # starts the one that works through the line, unless it is there
   [ -n "$(ls "$home/queue")" ] || return 0
   nohup caffeinate -is lockf -kst 2 "$home/working" bash "$home/mac-tests.sh" --work >>"$home/work.log" 2>&1 </dev/null &
 }
 
-# Process $1 with the app in its simulator, which is nobody's child, and all that they started, also in groups of their own (as SwiftPM starts the tests, which it leaves behind when it is stopped)
+# Process $1 with the app it tests, which is nobody's child, and all that they started, also in groups of their own (as SwiftPM starts the tests, which it leaves behind when it is stopped)
 own() {
-  ps -axo pid=,ppid= | awk -v all="$1 $(pgrep -f "Devices/($(paste -sd '|' "$dd/parts/simulator" 2>/dev/null || echo none))/.*/Santiago" | tr '\n' ' ')" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
+  ps -axo pid=,ppid= | awk -v all="$1 $(pgrep -f "$dd/Build/Products/.*/Santiago.app/" | tr '\n' ' ')" '{ of[$2] = of[$2] " " $1 } END { for (n = split(all, p, " "); i < n;) { printf "%s ", p[++i]; m = split(of[p[i]], k, " "); for (j = 1; j <= m; j++) p[++n] = k[j] } }'
 }
 
 # step <minutes> <name> command …: false when it failed, 9 when it was stopped (why: in $why)
@@ -57,11 +55,11 @@ step() {
   set +m
   while kill -0 $pid 2>/dev/null; do
     sleep 10
-    new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$logic/test.log.others" "$dd"/parts/*.log 2>/dev/null)
+    new=$(stat -f '%m %z' "$logs/$name.log" "$logic/test.log" "$dd"/app-tests/*.log 2>/dev/null)
     if [ "$new" != "$seen" ]; then seen=$new since=$SECONDS; fi
     if ((SECONDS - report >= 60)); then
       report=$SECONDS
-      latest=$(ls -t "$logs/$name.log" "$logic/test.log" "$logic/test.log.others" "$dd"/parts/*.log 2>/dev/null | head -1)
+      latest=$(ls -t "$logs/$name.log" "$logic/test.log" "$dd"/app-tests/*.log 2>/dev/null | head -1)
       say "$name $((SECONDS - start)) s: ${latest##*/}, no change for $((SECONDS - since)) s, $(room) GB free"
     fi
     big=$(top -l 1 -o mem -n 8 -stats pid,mem,command | own=" $(own $pid) " awk '
@@ -88,108 +86,25 @@ step() {
   cp "$logic/test.log" "$logs/$name-tests.log" 2>/dev/null
   [ -z "$why" ] || {
     say "$name was stopped after $(((SECONDS - start) / 60)) min: $why. The last it wrote:"
-    tail -n 3 "$(ls -t "$logs/$name.log" "$logic/test.log" "$dd"/parts/*.log 2>/dev/null | head -1)" | cut -c1-300 | sed 's/^/  /' >>"$result"
+    tail -n 3 "$(ls -t "$logs/$name.log" "$logic/test.log" "$dd"/app-tests/*.log 2>/dev/null | head -1)" | cut -c1-300 | sed 's/^/  /' >>"$result"
     return 9
   }
-  grep -aE '^(FAILED|SHAKY|PART .* STOPPED|NOT TESTED|error:|✘|THE BUILD FAILED)|error:|Test Case .*failed|Test run with|Executed [0-9]+ test|^[A-Za-z]+: [0-9]+ passed' "$logs/$name.log" | sed 's/^/  /' | head -80 >>"$result"
+  grep -aE '^(FAILED|SHAKY|INCOMPLETE|NOT TESTED|TIMES|THE BUILD FAILED)|error:|✘|Test Case .*failed|Test run with|Executed [0-9]+ test|^[0-9]+ of [0-9]+ passed' "$logs/$name.log" | sed 's/^/  /' | head -80 >>"$result"
   say "$name $([ $ok = 0 ] && echo passed || echo failed) after $((SECONDS - start)) s"
   return $ok
 }
 say() { echo "$(date +%H:%M) $*" >>"$result"; }
 room() { df -g "$home" | tail -1 | awk '{ print $4 }'; }
 
-# The merge commit usually has another ID but exactly the same files. Include the
-# runner and tools outside the checkout too. Missing evidence means a fresh run.
-inputs() {
-  # A local filter or external fixture may change the cases without changing their count.
-  local dir=$1
-  if compgen -e | grep -E '^(TEST_RUNNER_)?(SIGN_PHOTOS|WALK_ONLY|STATIONS|STATION_WITHOUT|STATION3D_PARITY|OWN_NONE|OWN_BREAKS|SEARCH_REPLAY|RIDE_LOG|WIDGET_LOOKS|TRIP_STATES|SANTIAGO_CHECK_SHADER_PACK)$' >/dev/null; then return 1; fi
-  [ -s "$logic/Package.resolved" ] &&
-    [ "$runner" = "$(shasum <"$code/apps/ios/scripts/mac-tests.sh")" ] &&
-    [ -d "$dir/Products/Debug-iphonesimulator/Santiago.app" ] &&
-    [ -s "$(ls -t "$dir"/Products/*.xctestrun | head -1)" ] || return 1
-  {
-    git -C "$code" rev-parse "$sha^{tree}" &&
-      echo "$runner" &&
-      sw_vers -buildVersion &&
-      xcodebuild -version &&
-      xcrun --sdk iphonesimulator --show-sdk-build-version &&
-      xcrun simctl list -j | python3 -c '
-import json, sys
-info = json.load(sys.stdin)
-builds = {r["identifier"]: r["buildversion"] for r in info["runtimes"] if r["isAvailable"]}
-phones = sorted((d["name"], d["udid"], runtime, builds[runtime])
-                for runtime, devices in info["devices"].items() for d in devices
-                if d["isAvailable"] and d["name"] in ("Santiago A", "Santiago B"))
-if [p[0] for p in phones] != ["Santiago A", "Santiago B"]: sys.exit(1)
-print(phones)' &&
-      (cd "$code/engine/rust" && rustc -Vv) &&
-      node --version &&
-      shasum <"$logic/Package.resolved" &&
-      tar -cf - -C "$dir" Products
-  } | shasum -a 256 | cut -d' ' -f1
-}
-
-# A receipt is published only after both the logic and every simulator group
-# passed on the first attempt. The job log identifies the commit that ran them.
-record_quick() {
-  local key part
-  [ ! -e "$dd/failed" ] || return 1
-  grep -axq PASSED "$logs/logic.log" && ! grep -aq '^SHAKY' "$logs/logic.log" && [ ! -e "$dd/parts/again.log" ] || return 1
-  for part in "$dd"/parts/[0-9]*.tests; do
-    grep -aq '^Passed: ' "${part%.tests}.result" || return 1
-  done
-  cat "$dd"/parts/[0-9]*.covered >"$logs/selected" &&
-    grep -q '^-only-testing:SantiagoTests/' "$logs/selected" &&
-    grep -q '^-only-testing:SantiagoUITests/' "$logs/selected" || return 1
-  # APFS clones share unchanged blocks. Only replace a good build after verifying its successor.
-  if cp -cRp "$dd/Build/Products" "$logs/" && touch "$logs/Products" && key=$(inputs "$logs") &&
-    { echo "$key" && shasum -a 256 <"$logs/selected"; } >"$logs/verified"; then
-    ls -td "$home"/logs/*/Products | tail -n +3 | while read -r old; do rm -rf "$old"; done
-  else
-    rm -rf "${logs:?}/Products"
-    return 1
-  fi
-}
-
-verified_quick() {
-  local key dir
-  for dir in "$home"/logs/*; do
-    [ -s "$dir/selected" ] && [ -f "$dir/verified" ] && [ -d "$dir/Products" ] || continue
-    key=$(inputs "$dir") || continue
-    { echo "$key" && shasum -a 256 <"$dir/selected"; } | cmp -s - "$dir/verified" || continue
-    tail -1 "$home/results/${dir##*/}" | grep -q '^PASSED ' || continue
-    echo "$dir/selected"
-    return 0
-  done
-  return 1
-}
-
-# Before a merge: the logic on the Mac itself while the app is built, then the app in the simulator. (The logic's build goes first: one at a time.)
-quick() {
-  local logic_pid ok
-  "$code/apps/ios/scripts/test-logic.sh" >"$logs/logic.log" 2>&1 &
-  logic_pid=$!
-  # The first Swift build writes here after taking the build lock. Rust setup can take longer than the build itself.
-  while [ ! -s "$logic/test.log" ] && kill -0 "$logic_pid" 2>/dev/null; do sleep 1; done
-  # (a test that taps through the app and was changed is run too)
-  SANTIAGO_AFTER=$logic_pid "$code/apps/ios/scripts/dev.sh" test-all quick $(git -C "$code" diff --name-only "origin/main...$sha" -- apps/ios/SantiagoUITests | xargs -n1 basename)
-  ok=$?
-  wait "$logic_pid" || ok=1
-  cat "$logs/logic.log"
-  return $ok
-}
-
 test_one() { # the commit $sha of $branch: writes $result, whose last line is the outcome
-  local bad=0 s behind covered=""
+  local bad=0 s behind
   say "$branch ${sha:0:9}, $(room) GB free"
   step 20 fetch bash "$home/mac-tests.sh" --fetch "$sha" && [ "$(git -C "$code" rev-parse HEAD)" = "$sha" ] || {
     echo "STOPPED: this commit could not be fetched from GitHub: ${why:-$(tail -1 "$logs/fetch.log")}" >>"$result"; return
   }
   behind=$(git -C "$code" rev-list --count "$sha..origin/main")
   [ "$behind" = 0 ] || say "NOTE: main has $behind commits that this one does not: what is tested is not what a merge would give"
-  rm -rf "$dd/parts" "$logic/test.log"
-  [ "$(room)" -ge 6 ] || rm -rf "${home:?}"/logs/*/Products
+  rm -rf "$dd/app-tests" "$logic/test.log"
   # A warm run used up to 2 GiB. Allow a further GiB above the 3 GiB stop,
   # so a nearly full disk does not force two complete Swift builds every time.
   if [ -d "$dd/Build/Products" ] && [ -d "$logic/.build" ] && [ "$(room)" -ge 6 ]; then
@@ -200,20 +115,14 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
       echo "STOPPED: only $(room) GB of the disk are free, 8 are needed for a clean build" >>"$result"; return
     }
   fi
-  if [ "$branch" = main ] && covered=$(verified_quick); then
-    say "reusing the build, logic and simulator checks from $(basename "$(dirname "$covered")" | cut -c1-9)"
-  fi
-  # The simulator app and extensions link the Rust library.
-  for s in engine $([ "$branch" = main ] && echo logic app || echo quick); do
-    if [ -n "$covered" ] && { [ "$s" = engine ] || [ "$s" = logic ]; }; then continue; fi
+  for s in engine logic app; do
     case $s in
-      engine) step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-sim ;;
+      engine) step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-macabi ;;
       logic) step 40 $s "$code/apps/ios/scripts/test-logic.sh" ;;
-      app) SANTIAGO_COVERED="$covered" step 180 $s "$code/apps/ios/scripts/dev.sh" test-all ;;
-      quick) step 60 $s quick ;;
+      app) step 60 $s "$code/apps/ios/scripts/test-app.sh" ;;
     esac
     case $? in
-      0) if [ "$s" = quick ]; then record_quick || say "no reusable result for this run"; fi ;;
+      0) ;;
       9)
         echo "STOPPED: $s, $why" >>"$result"; return
         ;;
@@ -223,17 +132,17 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
         ;;
     esac
   done
-  mkdir -p "$logs/parts"
-  cp "$dd"/parts/*.log "$logs/parts/" 2>/dev/null
+  cp -R "$dd/app-tests" "$logs/" 2>/dev/null
+  rm -rf "$logs"/app-tests/*.xcresult
   [ $bad = 0 ] && echo "PASSED ${sha:0:9} $(date '+%F %H:%M')" >>"$result" || echo "FAILED ${sha:0:9} $(date '+%F %H:%M'), logs on the Mac: $logs" >>"$result"
 }
 
 case "${1:-}" in
   --ask) # <branch> <commit>
-    result="$home/results/$(of "$2" "$3")"
+    result="$home/results/$3"
     if tail -1 "$result" 2>/dev/null | grep -q '^PASSED'; then exit 0; fi
     if [ -s "$result" ] && ! tail -1 "$result" | grep -qE "$over"; then exit 0; fi # (it runs)
-    [ -z "$(with_commit "$2" "$3")" ] || exit 0
+    [ -z "$(with_commit "$3")" ] || exit 0
     ticket=$(ticket_of "$2")
     rm -f "$result"
     echo "$3" >"$home/ticket" && mv "$home/ticket" "$home/queue/${ticket:-$(date +%s)+${2//\//+}}"
@@ -253,11 +162,11 @@ case "${1:-}" in
     ;;
   --show) # <branch> <commit> <lines already shown>
     work
-    result="$home/results/$(of "$2" "$3")"
+    result="$home/results/$3"
     n=$(cat "$result" 2>/dev/null | wc -l)
     # (shorter than what was shown: it was asked for and tested again meanwhile)
     if [ $n -gt 0 ] && [ $n -lt "$4" ]; then tail -1 "$result" | grep -E "$over"; elif [ $n -gt 0 ]; then tail -n +$(($4 + 1)) "$result"; else
-      ticket=$(with_commit "$2" "$3")
+      ticket=$(with_commit "$3")
       if [ -n "$ticket" ]; then echo "waits: $(line | grep -nxF "$ticket" | cut -d: -f1). in the line"; else echo "STOPPED: a newer commit of the branch took its place"; fi
     fi
     exit
@@ -270,20 +179,19 @@ case "${1:-}" in
     line | while read -r t; do
       sha=$(cat "$home/queue/$t")
       branch=$(echo "${t#*+}" | tr + /)
-      echo "  $branch ${sha:0:9}: $(tail -1 "$home/results/$(of "$branch" "$sha")" 2>/dev/null || echo waits)"
+      echo "  $branch ${sha:0:9}: $(tail -1 "$home/results/$sha" 2>/dev/null || echo waits)"
     done
     echo "last results:"
     ls -t "$home/results" | head -8 | while read -r r; do ! grep -qE "$over" "$home/results/$r" || echo "  $(head -1 "$home/results/$r" | cut -d' ' -f2,3 | tr -d ,) $(tail -1 "$home/results/$r")"; done
     exit
     ;;
   --work)
-    unset SANTIAGO_COVERED TEST_RUNNER_TRIP_STATES TEST_RUNNER_WIDGET_LOOKS
     # Use the same per-user Swift build and lock directories even over SSH.
     TMPDIR=$(getconf DARWIN_USER_TEMP_DIR) || exit 1
     export TMPDIR
-    # Both the simulator library and the rules used by Swift tests survive the next clean checkout.
+    # The app's library and the rules used by Swift tests survive the next clean checkout.
     export CARGO_TARGET_DIR="$home/engine.noindex"
-    # Leave memory for the logic tests and simulators on the 8 GB runner.
+    # Leave some memory on the 8 GB runner.
     export SANTIAGO_BUILD_JOBS=4
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:$HOME/.cargo/bin:$PATH" SANTIAGO_DERIVED="$home/derived.noindex" # (named so, Spotlight leaves it alone: it took a whole core beside the tests)
     runner=$(shasum <"$0") || exit 1
@@ -295,7 +203,7 @@ case "${1:-}" in
     done
     while ticket=$(line | head -1) && [ -n "$ticket" ]; do
       sha=$(cat "$home/queue/$ticket") branch=$(echo "${ticket#*+}" | tr + /)
-      result="$home/results/$(of "$branch" "$sha")" logs="$home/logs/$(of "$branch" "$sha")"
+      result="$home/results/$sha" logs="$home/logs/$sha"
       if [ ${#sha} = 40 ] && [ ! -s "$result" ]; then
         rm -rf "$logs"
         mkdir -p "$logs"

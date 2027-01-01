@@ -1,6 +1,7 @@
 name: iOS
 
-# The native app's tests (apps/ios/), on GitHub's Macs: the same Xcode and iOS as on the developers' ones, several branches at once.
+# The native app's tests (apps/ios/), on GitHub's Macs, and that it compiles for the iPhone. Nothing here starts a simulator to test something
+# (docs/no-simulator.md); only the job for pictures, asked for by hand, has one.
 on:
   push:
     branches: [native-ios-dev]
@@ -8,12 +9,10 @@ on:
   pull_request:
     branches: [native-ios-dev, main]
     paths: ["apps/ios/**", "shared/**", "engine/rust/**", "engine/proto/**", "package.json", "data/stations3d/*.js", ".github/client-key.sh", ".github/workflows/ios.yml"]
-  schedule:
-    - cron: "23 2 * * *" # All currently enabled simulator tests, including every UI slice.
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app, pictures or vehicles"
+        description: "all, logic, app, compile, pictures or vehicles"
         default: all
       scenes:
         description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
@@ -27,10 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PR_BASE: ${{ github.event.pull_request.base.sha }}
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  # One test of Swift Testing at a time: side by side they saw each other's language, and those that wait for a time ran out of it
-  TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 1
 
 jobs:
   logic:
@@ -40,11 +36,15 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 2 } # The PR merge and its parents, for test selection.
+        with: { fetch-depth: 2 } # The PR merge and its parents: how many tests needed the app before.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+      - name: No more tests need the app than before
+        env: { PR_BASE: "${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}" }
+        run: python3 apps/ios/scripts/app-tests.py count | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # (with pipefail)
       - uses: actions/cache@v6
         with:
           path: ~/Library/Caches/Santiago
@@ -52,9 +52,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2 # (the camera's tests ask the shared rules, engine/rust/crates/rules)
         with:
           workspaces: engine/rust
-      - name: Select logic tests
-        run: python3 apps/ios/scripts/ci-tests.py logic >> "$GITHUB_ENV"
-      - name: The logic, without a simulator
+      - name: The logic, without the app
         env: { SANTIAGO_TEST_PROCESSES: 3 } # All its CPUs: nobody else works on this Mac.
         run: |
           set +e
@@ -79,16 +77,49 @@ jobs:
             crashes
           retention-days: 5
 
-  build:
-    name: Build simulator tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' }}
-    runs-on: macos-26
-    timeout-minutes: 60
-    outputs:
-      parts: ${{ steps.plan.outputs.parts }}
+  # The Rust library, made on Linux, which is quicker and waits for no Mac: a static one needs nothing of Apple's. Without what makes it small, which takes most of the time.
+  library:
+    name: Library (${{ matrix.target }})
+    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' || inputs.only == 'compile' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        target: [aarch64-apple-ios-macabi, aarch64-apple-ios]
     steps:
       - uses: actions/checkout@v7
-        with: { fetch-depth: 2 } # The PR merge and its parents, for test selection.
+      - id: inputs
+        run: echo "key=$(bash .github/client-key.sh .github/workflows/ios.yml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: library
+        with:
+          path: libkante_client.a
+          key: ${{ matrix.target }}-${{ steps.inputs.outputs.key }}
+      - uses: Swatinem/rust-cache@v2
+        if: steps.library.outputs.cache-hit != 'true'
+        with: { workspaces: engine/rust, key: "${{ matrix.target }}" }
+      - name: Build
+        if: steps.library.outputs.cache-hit != 'true'
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+          CARGO_PROFILE_RELEASE_DEBUG: 0
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+        working-directory: engine/rust
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo rustc --release --locked -p kante-client --lib --crate-type staticlib --target ${{ matrix.target }}
+          mv target/${{ matrix.target }}/release/libkante_client.a ../..
+      - uses: actions/upload-artifact@v4
+        with: { name: "library-${{ matrix.target }}", path: libkante_client.a, if-no-files-found: error, retention-days: 1 }
+
+  app:
+    name: App tests, in the app built for macOS
+    needs: library
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -101,124 +132,65 @@ jobs:
         with:
           path: dd/SourcePackages
           key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - id: inputs
-        run: |
-          echo "key=$({ xcodebuild -version; bash .github/client-key.sh apps/ios/scripts/build-engine.sh apps/ios/KanteEngine/include; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: library
-        with:
-          path: apps/ios/KanteEngine/KanteEngine.xcframework
-          key: ios-simulator-${{ steps.inputs.outputs.key }}
-      - name: Generate Swift messages and build the Rust library
-        run: |
-          if [[ "${{ steps.library.outputs.cache-hit }}" == true ]]; then
-            node apps/ios/scripts/generate-proto.mjs
-          else
-            apps/ios/scripts/build-engine.sh aarch64-apple-ios-sim
-          fi
-      - name: Build
-        run: |
-          set -o pipefail
-          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS Simulator' \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build-for-testing > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
-          grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
-      - name: Select simulator tests and package the build
-        id: plan
-        run: |
-          products=dd/Build/Products
-          python3 apps/ios/scripts/ci-tests.py "$products"
-          # Xcode resolves __TESTROOT__ relative to the test plan. Keep that layout, symlinks,
-          # hidden files and executable bits intact, without the package and compiler caches.
-          cd "$products"
-          plans=(*.xctestrun)
-          [[ ${#plans[@]} == 1 && -s "${plans[0]}" && -x Debug-iphonesimulator/Santiago.app/Santiago ]]
-          tar -cf "$GITHUB_WORKSPACE/simulator.tar" "${plans[0]}" Debug-iphonesimulator ./*.args
-      - uses: actions/upload-artifact@v4
-        with:
-          name: simulator-products
-          path: simulator.tar
-          compression-level: 1
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: simulator-build-log, path: build.txt, retention-days: 5 }
-
-  app:
-    name: App tests in the simulator (${{ matrix.part }})
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.build.outputs.parts) }}
-    steps:
-      - uses: actions/checkout@v7 # RepoFiles and other test fixtures use the source tree.
-        with: { fetch-depth: 2 }
-      - name: Select exhaustive tests
-        run: python3 apps/ios/scripts/ci-tests.py logic >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
-        with: { name: simulator-products }
-      - name: Unpack test products
+        with: { name: library-aarch64-apple-ios-macabi }
+      - name: The Rust library as Xcode takes it
+        run: xcodebuild -create-xcframework -library libkante_client.a -headers apps/ios/KanteEngine/include -output apps/ios/KanteEngine/KanteEngine.xcframework
+      - name: Build and test
         run: |
-          mkdir -p dd/Build/Products
-          tar -xf simulator.tar -C dd/Build/Products
-      - name: Simulator
-        run: |
-          id=$(xcrun simctl create "Santiago A" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
-          echo "SIM=$id" >> "$GITHUB_ENV"
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
-          # (as `emptied` in apps/ios/scripts/dev.sh: without a location the Now page has one row that asks for it, and no cards for NowSwipeTests)
-          xcrun simctl install "$id" dd/Build/Products/Debug-iphonesimulator/Santiago.app
-          xcrun simctl privacy "$id" grant location app.omniroute.santiago; xcrun simctl privacy "$id" grant motion app.omniroute.santiago || true
-          xcrun simctl location "$id" set 46.9490,7.4390
-      - name: Test
-        env:
-          PART: ${{ matrix.part }}
-        # (a test run on these Macs may hang before its first test: it is begun again then, and says every few minutes how far it is)
-        run: |
-          products=dd/Build/Products
-          tests=()
-          while IFS= read -r arg; do tests+=("$arg"); done < "$products/$PART.args"
-          [[ ${#tests[@]} -gt 0 ]]
           set +e
-          began='^Test Case .* started|^◇ Test |^Test case .* (passed|failed)'; done='^Test Case .* (passed|failed)|^[✔✘] Test [^r]|^Test case .* (passed|failed)'
-          for try in 1 2 3; do
-            rm -rf tests.xcresult; start=$SECONDS; said=0
-            perl -e 'alarm shift; exec @ARGV' 5100 xcodebuild -xctestrun "$products"/*.xctestrun -destination "id=$SIM" -resultBundlePath tests.xcresult \
-              "${tests[@]}" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 180 test-without-building > "test-$try.txt" 2>&1 &
-            pid=$!; hung=
-            while kill -0 $pid 2>/dev/null; do
-              sleep 10; s=$((SECONDS - start))
-              if [ $((s / 180)) -gt $said ]; then said=$((s / 180)); echo "$s s: $(grep -caE "$done" "test-$try.txt") tests done; $(grep -aE "$began" "test-$try.txt" | tail -1 | cut -c1-160)"; fi
-              if [ $s -gt 480 ] && ! grep -qaE "$began" "test-$try.txt"; then hung=1; kill $pid; sleep 10; kill -9 $pid 2>/dev/null; fi
-            done
-            wait "$pid"; status=$?
-            [ -n "$hung" ] || break
-            if [ "$try" = 3 ]; then status=1; break; fi
-            echo "No test had begun after 8 minutes: once more"; tail -5 "test-$try.txt"
-            xcrun simctl shutdown "$SIM"; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null
-            xcrun simctl uninstall "$SIM" app.omniroute.santiago; xcrun simctl install "$SIM" dd/Build/Products/Debug-iphonesimulator/Santiago.app
-            xcrun simctl privacy "$SIM" grant location app.omniroute.santiago; xcrun simctl location "$SIM" set 46.9490,7.4390
-          done
-          [ -f tests.xcresult/Info.plist ] || grep -aE '^Test Case .* failed|^✘ Test |: error: ' "test-$try.txt" | sort -u | cut -c1-400
-          xcrun xcresulttool get test-results summary --path tests.xcresult 2> /dev/null | python3 -c '
-          import json, sys
-          try: d = json.load(sys.stdin)
-          except ValueError: sys.exit("It was stopped before its end; what had failed until then is above, the rest in the log.")
-          for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:400])
-          print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
-          sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)' | tee app.txt; ok=${PIPESTATUS[1]}
+          # (GitHub turns both on in its Macs; with the first the map flies nowhere, and there is no glass with the second)
+          for it in reduceMotion reduceTransparency; do defaults write com.apple.universalaccess $it -bool false; done
+          # (the same two as UIKit reads them: what is written above does not reach it)
+          for it in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do defaults write com.apple.Accessibility $it -bool false; done
+          SANTIAGO_DERIVED="$PWD/dd" apps/ios/scripts/test-app.sh | tee app.txt; ok=${PIPESTATUS[0]}
           { echo '### App tests'; echo '```'; cat app.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          # A partial result bundle can contain only passing tests even if the runner crashed.
-          [ "$status" = 0 ] || exit "$status"
           exit "$ok"
       - uses: actions/upload-artifact@v4
-        if: ${{ !success() }}
-        with: { name: "app-logs-${{ matrix.part }}", path: "*.txt", retention-days: 5 }
+        if: failure()
+        with:
+          name: app-log
+          path: |
+            dd/app-tests/*.log
+            dd/app-tests/*.json
+          retention-days: 5
 
+  # What the tests above do not compile: the app as the iPhone gets it, its widgets and the Share extension. Nothing of it is run.
+  compile:
+    name: The app and its extensions compile for iOS
+    needs: library
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/Santiago
+          key: protoc-swift-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/scripts/generate-proto.mjs') }}
+      - uses: actions/cache@v6
+        with:
+          path: dd/SourcePackages
+          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - uses: actions/download-artifact@v4
+        with: { name: library-aarch64-apple-ios }
+      - name: The Rust library as Xcode takes it
+        run: xcodebuild -create-xcframework -library libkante_client.a -headers apps/ios/KanteEngine/include -output apps/ios/KanteEngine/KanteEngine.xcframework
+      - name: Compile
+        run: |
+          node apps/ios/scripts/generate-proto.mjs
+          xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO -skipMacroValidation build > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
+          for name in SantiagoWidgets SantiagoShare; do [ -d dd/Build/Products/Debug-iphoneos/Santiago.app/PlugIns/$name.appex ] || { echo "no $name"; exit 1; }; done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: compile-log, path: build.txt, retention-days: 5 }
+
+  # Pictures of the app for people to look at, in a simulator. No check waits for it.
   pictures:
     name: Pictures
     if: ${{ inputs.only == 'pictures' }}

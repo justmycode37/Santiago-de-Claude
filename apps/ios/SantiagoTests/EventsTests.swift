@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import CoreLocation
 import XCTest
 @testable import Santiago
@@ -63,7 +64,7 @@ final class EventsTests: XCTestCase {
             event("near", when: "12 Jan 2027 · 18:00–19:00", lat: 46.91)
         ]
         let here = CLLocationCoordinate2D(latitude: 46.9, longitude: 8.0)
-        let nearest = EventsScreen.arrange(all, query: "", range: nil, order: .nearest, here: here, now: now)
+        let nearest = EventList.arrange(all, query: "", range: nil, order: .nearest, here: here, now: now)
         XCTAssertEqual(nearest.map(\.id), ["near", "dec", "café"])
         XCTAssertEqual(nearest.map(\.more), [0, 2, 0])
         XCTAssertTrue(
@@ -72,7 +73,7 @@ final class EventsTests: XCTestCase {
         )
         XCTAssertEqual(nearest[0].worded(withDistance: false).place, "Venue 1 · Zürich")
         XCTAssertEqual(
-            EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id),
+            EventList.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id),
             ["dec", "near", "café"]
         )
         let february = (
@@ -80,7 +81,7 @@ final class EventsTests: XCTestCase {
             to: EventDates.iso("2027-02-28T23:59:59+01:00")!
         )
         XCTAssertEqual(
-            EventsScreen
+            EventList
                 .arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now)
                 .map(\.id),
             ["feb"]
@@ -100,7 +101,7 @@ final class EventsTests: XCTestCase {
             event("course", when: "05 Dec 2025 – 31 Dec 2026 · Session times by arrangement"),
             event("late", when: "1 Mar 2027 · 10:00–11:00")
         ]
-        let rows = EventsScreen.arrange(
+        let rows = EventList.arrange(
             all,
             query: "",
             range: nil,

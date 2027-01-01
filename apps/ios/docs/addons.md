@@ -48,4 +48,4 @@ the answer into words. They are in the engine's library: all builds [link it](en
 
 ## Tests
 
-`EventRulesTests`, `FaresTests`, `SettingsTests` (add-ons) on the Mac; `EventsTests` in the simulator.
+`EventRulesTests`, `FaresTests`, `SettingsTests` (add-ons) and `EventsTests`, with `scripts/test-logic.sh`.

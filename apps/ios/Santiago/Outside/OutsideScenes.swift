@@ -25,8 +25,6 @@
             "outside-activity": { _, name in await TripSample.start(name.isEmpty ? "ride" : name) },
             "outside-lock": { _, _ in show { LockWall() } },
             "outside-empty": { _, _ in show { EmptyWall() } },
-            // what the real widgets on the simulator's own Home Screen need (SantiagoUITests/WidgetLookTests): places, a journey that leaves in so many minutes, a stop; outside-fill:none takes it away
-            "outside-fill": { app, minutes in await fill(app, minutes) },
             "outside-siri": { _, _ in show { BoardSnippet(shown: .sample(now: .now, words: .own)).background(
                 Palette.card,
                 in: .rect(cornerRadius: 28)
@@ -70,62 +68,6 @@
                 press(items[i], scene, delegate)
             },
         ]
-
-        private static func fill(_ app: AppModel, _ minutes: String) async {
-            let store = OutsideStore.shared, saved = app.journeys.saved
-            for old in saved.list() { saved.remove(old.id) }
-            if minutes == "none" { SearchScenes.empty(); store.forgetStops() } else {
-                SearchScenes.fill()
-                let j = OutsideJourney.sample(now: Date.now.timeIntervalSince1970, ahead: (Double(minutes) ?? 24) * 60)
-                func end(_ name: String, _ lat: Double, _ lon: Double) -> JourneyEnd {
-                    JourneyEnd(
-                        title: name,
-                        latitude: lat,
-                        longitude: lon
-                    )
-                }
-                func hm(_ t: Double) -> String {
-                    SwissTime.clock(UInt32(t))
-                }
-                let lines = ["\(hm(j.leave)) – \(hm(j.arrive)) · " + j.rides.map(\.label).joined(separator: " → ")] + j
-                    .rides.map { "\(hm($0.dep)) \($0.from) → \(hm($0.arr)) \($0.to) · \($0.label)" }
-                _ = saved.toggle(SavedJourneyDraft(
-                    journey: SharedJourney(
-                        from: end("Münchenbuchsee", 47.0226, 7.4497),
-                        to: end("Uster", 47.3505, 8.7185),
-                        arriveBy: false,
-                        at: Int(j.leave),
-                        rides: "st:made|0|st:up|1",
-                        description: lines.joined(separator: "\n")
-                    ),
-                    dep: Int(j.leave),
-                    arr: Int(j.arrive)
-                ))
-                // (the app tells the places and the journey itself)
-                try? await Task.sleep(for: .seconds(5))
-                if let id = saved.list().first?.id {
-                    var sample = j
-                    sample.id = id
-                    for i in sample.rides.indices { sample.rides[i].ask = nil }
-                    _ = store.tell([sample])
-                    store.keep(OutsideHeard(rides: sample.rides, at: Date.now.timeIntervalSince1970 + 1,
-                                            tried: Date.now.timeIntervalSince1970), of: id)
-                }
-                let now = Date.now, ways = PlaceShown.sample(.own, now: now).compactMap(\.way)
-                store.tell(ways: [
-                    OutsidePlace.home: .init(ways: [ways[0]], asked: now.timeIntervalSince1970),
-                    OutsidePlace.work: .init(ways: [ways[1]], asked: now.timeIntervalSince1970)
-                ])
-                store.remember(OutsideStop(uic: "8503125", name: "Uster"))
-                WidgetCenter.shared.reloadAllTimelines()
-            }
-            show {
-                Text(verbatim: "filled \(store.journeys.count) \(store.state.places.count) \(store.isShared)").padding(
-                    .top,
-                    200
-                ).frame(maxHeight: .infinity, alignment: .top)
-            }
-        }
 
         private static func press(
             _ item: UIApplicationShortcutItem,

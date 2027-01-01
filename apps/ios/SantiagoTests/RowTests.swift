@@ -2,7 +2,8 @@ import SwiftUI
 import XCTest
 @testable import Santiago
 
-/// Rows and heads as wide and high as they are drawn, with the letters of the iPhone.
+/// Rows and heads as wide and high as they are drawn. On a Mac text has one size, whatever is asked for: of very large letters these tests say something only on
+/// an iPhone (docs/no-simulator.md).
 @MainActor
 final class RowTests: XCTestCase {
     private func size(_ v: some View, width: CGFloat = 2000, _ type: DynamicTypeSize = .large) -> CGSize {
@@ -10,53 +11,6 @@ final class RowTests: XCTestCase {
             width: width,
             height: 2000
         ))
-    }
-
-    /// "Leave in 48 min" beside "Remind me" stays on one line, in every language, on the narrowest iPhone too: the platform stands under it, and the delay goes there where
-    /// there is no room for it either.
-    func testHowSoonItIsStaysOnOneLineBesideRemindMe() {
-        let said: [(text: String, bells: [String])] = [
-            ("Leave in 48 min", ["Remind me", "Reminder set"]),
-            ("Leave now", ["Remind me"]),
-            ("Losgehen in 48 min", ["Erinnern", "Erinnerung gesetzt"]),
-            ("Partir dans 48 min", ["Me rappeler", "Rappel activé"]),
-            ("Parti tra 48 min", ["Ricordamelo", "Promemoria attivo"])
-        ]
-        let stop = Town.stop(1, "a", "Bern", Town.at(0, 0), at: 1_800_000_000)
-        var platform = QuayInfo(JourneyRide(legs: [Town.ride("S44", stop, stop, mode: .rail).ride]), arrival: false)
-        (platform.label, platform.sectors) = ("13", "A–C")
-        for s in said {
-            for bell in s.bells {
-                for late in [0, 3, 12] {
-                    let row = FirstActionRow(
-                        action: .init(text: s.text, state: late > 0 ? .late : .plain, late: late, platform: platform),
-                        hasBell: true
-                    ) {
-                        Button(bell) {}.buttonStyle(.chip(on: false, haptic: nil)).fixedSize()
-                    }
-                    let room = size(row).height
-                    XCTAssertGreaterThan(room, 40, "two lines")
-                    // (late, with the reminder set, on the narrowest: the delay has a line of its own; two lines of words would be higher)
-                    for width in [335.0, 353, 362] { XCTAssertLessThan(
-                        size(row, width: width).height,
-                        late > 0 ? 70 : room + 4,
-                        "\(s.text) +\(late) \(bell) \(width)"
-                    ) }
-                }
-            }
-        }
-        // (with the largest letters but those for accessibility the button goes under it, and no word breaks)
-        let row = FirstActionRow(
-            action: .init(text: "Losgehen in 48 min", state: .plain, late: 0, platform: platform),
-            hasBell: true
-        ) { Button("Erinnerung gesetzt") {}.buttonStyle(.chip(on: true, haptic: nil)).fixedSize() }
-        XCTAssertLessThan(size(row, width: 335, .xxxLarge).height, 125)
-        // (without the button all of it is one line, as far as there is room)
-        let alone = FirstActionRow(
-            action: .init(text: "Leave in 5 min", state: .late, late: 3, platform: platform),
-            hasBell: false
-        ) { EmptyView() }
-        XCTAssertLessThan(size(alone, width: 335).height, 30)
     }
 
     /// The symbol before a row's words has room for itself as the letters grow; at the accessibility sizes the words have the row.
@@ -184,119 +138,12 @@ final class RowTests: XCTestCase {
         }
     }
 
-    /// As it is drawn: near its corner there is the button around three lines, and the ground around the end of a capsule.
-    func testAButtonOfThreeLinesIsDrawnAsABlock() async throws {
-        let window =
-            UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    .first))
-        window.overrideUserInterfaceStyle = .light
-        window.isHidden = false
-        defer { window.isHidden = true }
-        /// How far the picture is from white there.
-        func ink(_ x: CGFloat, _ y: CGFloat) -> Double {
-            let format = UIGraphicsImageRendererFormat()
-            (format.scale, format.preferredRange) = (1, .standard)
-            let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
-                window.drawHierarchy(
-                    in: window.bounds.offsetBy(dx: -x, dy: -y),
-                    afterScreenUpdates: true
-                )
-            }
-            guard let cg = image.cgImage else { return 0 }
-            var p = [UInt8](repeating: 0, count: 4)
-            CGContext(
-                data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            return 1 - Double(p[0]) / 255
-        }
-        for (text, isBlock) in [("A\nB\nC\nD", true), ("A\nB", false)] {
-            let button = Button {} label: { Text(verbatim: text).frame(width: 220) }.mainButton()
-                .environment(\.dynamicTypeSize, .accessibility3)
-            let wide = size(button)
-            window.rootViewController = UIHostingController(rootView: ZStack(alignment: .topLeading) {
-                Color.white
-                button.fixedSize().offset(x: 40, y: 200)
-            }.ignoresSafeArea())
-            // (13 pt from either side: within a corner of 28, outside of the end of a capsule so high)
-            let isIn = isBlock ? 13.0 : 7
-            await eventually("\(text): drawn, with the right corner") {
-                ink(40 + wide.width / 2, 212) > 0.4 && (ink(40 + isIn, 200 + isIn) > 0.4) == isBlock
-            }
-        }
-    }
-
     /// What the journeys say is as wide as what the search says, one over the other.
     func testBothNoticesAreOfOneWidth() {
         let bar = { (isWide: Bool) in JourneyNoticeBar(text: "Gespeichert", isWide: isWide) {} }
         XCTAssertLessThan(size(bar(false), width: 343).width, 200)
         XCTAssertEqual(size(bar(true), width: 343).width, 343, accuracy: 1)
         XCTAssertEqual(size(bar(false), width: 343, .accessibility1).width, 343, accuracy: 1)
-    }
-
-    /// Two notices at once stay on a small iPhone's screen with the largest letters, and keep them where they have room.
-    func testTwoNoticesStayOnTheScreen() {
-        let text = "Diese Verbindung ist vorbei und kann nicht mehr gespeichert werden."
-        let both = VStack(spacing: 8) { ForEach(0 ..< 2, id: \.self) { _ in JourneyNoticeBar(text: text) {} } }
-        func height(_ v: some View, _ type: DynamicTypeSize, in room: CGFloat) -> CGFloat {
-            UIHostingController(rootView: v.environment(\.dynamicTypeSize, type))
-                .sizeThatFits(in: CGSize(width: 343, height: room)).height
-        }
-        let whole = height(both, .accessibility5, in: 2000)
-        XCTAssertGreaterThan(whole, 500)
-        XCTAssertLessThanOrEqual(height(RoomyNotices { both }, .accessibility5, in: 500), 500)
-        XCTAssertEqual(height(RoomyNotices { both }, .accessibility5, in: 2000), whole, accuracy: 1)
-    }
-
-    /// The arrow in a saved journey's title never has a line to itself.
-    func testTheArrowOfATitleIsNotAlone() {
-        func plain(_ names: [String], _ width: CGFloat) -> CGFloat {
-            size(Text(verbatim: "\(names[0]) →\u{A0}\(names[1])").font(.headline).lineLimit(4), width: width, .xxxLarge)
-                .height
-        }
-        func title(_ names: [String], _ width: CGFloat) -> CGFloat {
-            size(TwoEnds(names: names).font(.headline), width: width, .xxxLarge).height
-        }
-        let line = size(Text(verbatim: "Bern").font(.headline), .xxxLarge).height
-        // (as wide as the longer name alone: the arrow has no room before it)
-        for names in [["Bern", "Herzogenbuchsee"], ["Thun", "Oberdiessbach"]] {
-            let width = size(Text(verbatim: names[1]).font(.headline), .xxxLarge).width.rounded(.up) + 4
-            XCTAssertGreaterThan(plain(names, width), line * 2.5, "alone on the second of three")
-            XCTAssertLessThan(title(names, width), line * 2.5, "\(names)")
-        }
-        // (where the second name has room beside it all stays as it is)
-        XCTAssertEqual(title(["Bern", "Zürich HB"], 150), plain(["Bern", "Zürich HB"], 150), accuracy: 1)
-        // (both too long for it: smaller letters)
-        let long = ["Niederweningen", "Oberdiessbach"],
-            width = size(Text(verbatim: long[0]).font(.headline), .xxxLarge).width.rounded(.up) + 4
-        XCTAssertLessThan(title(long, width), line * 2.1)
-    }
-
-    /// In the small widget a long destination is not much smaller than its line: with large letters the line gives way first.
-    func testADestinationIsAsLargeAsItsLine() throws {
-        let badge = try XCTUnwrap(BoardShown.sample(now: .now, words: .own).first).badge(.own)
-        func height(_ to: String, _ type: DynamicTypeSize) -> CGFloat {
-            size(BoardGoes(badge: badge, to: to), width: 134, type).height
-        }
-        for type in [DynamicTypeSize.large, .xxxLarge, .accessibility1] {
-            XCTAssertEqual(height("Zug", type), size(TripBadge(badge: badge), type).height, accuracy: 1, "\(type)")
-        }
-        XCTAssertEqual(height("Rapperswil", .large), size(TripBadge(badge: badge)).height, accuracy: 1)
-        let small = size(TripBadge(badge: badge, isCompact: true), .xxxLarge)
-        XCTAssertEqual(height("Rapperswil", .xxxLarge), small.height, accuracy: 1)
-        let name = size(FittedLine(text: "Rapperswil", size: 16, isTall: true), width: 134 - 5 - small.width, .xxxLarge)
-        XCTAssertGreaterThan(name.height, (small.height - 2) * 0.85)
-        // (a short one is as large as it can be, not only as small as it may be)
-        func picture(_ v: some View) -> Data? {
-            ImageRenderer(content: v.frame(width: 134, alignment: .leading).environment(\.dynamicTypeSize, .xxxLarge))
-                .uiImage?.pngData()
-        }
-        let short = try XCTUnwrap(picture(BoardGoes(badge: badge, to: "Zug")))
-        XCTAssertEqual(short, picture(HStack(spacing: 7) {
-            TripBadge(badge: badge)
-            FittedLine(text: "Zug", size: 16, isTall: true).foregroundStyle(EnvironmentValues().tripInk.ink)
-        }))
     }
 
     /// An empty search field asks in one word where the whole question would be cut.
@@ -374,7 +221,7 @@ final class RowTests: XCTestCase {
             let row = ClockAndSign(sign: sign) {
                 Text(verbatim: "24 min").font(.system(size: 28)).lineLimit(1).minimumScaleFactor(0.75)
             }
-            XCTAssertLessThanOrEqual(size(row, width: 134).width, 134.5, sign)
+            XCTAssertLessThanOrEqual(size(row, width: 134).width, 135, sign) // (a Mac has whole points)
         }
         // (a usual one keeps its size, and the clock gives way: they are as high together as the sign alone)
         for sign in ["7", "12"] {
@@ -393,24 +240,6 @@ final class RowTests: XCTestCase {
                 XCTAssertLessThan(size(hint, width: 122).height, 86, "\(letters) \(text)")
             }
         }
-    }
-
-    /// What is chosen is read in full with very large text, under the title.
-    func testAChoiceIsReadInFull() {
-        let row = { (chosen: String) in
-            ChoicePicker(selection: .constant(0), chosen: Text(verbatim: chosen)) { Text(verbatim: chosen).tag(0)
-            } title: { Text(verbatim: "Abo") }
-        }
-        let short = size(row("GA"), width: 300, .accessibility5).height
-        XCTAssertGreaterThan(
-            size(row("Halbtax-Abonnement für Jugendliche"), width: 300, .accessibility5).height,
-            short + 50
-        )
-        XCTAssertGreaterThanOrEqual(
-            short,
-            size(Text(verbatim: "Abo"), .accessibility5).height + size(Text(verbatim: "GA"), .accessibility5).height,
-            "under the title"
-        )
     }
 
     /// With very large text where a ride goes to has the card's width: no name of one word in pieces beside the badge.

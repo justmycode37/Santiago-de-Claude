@@ -176,7 +176,7 @@ no longer know exactly where you are (`HikeStore.know`).
 ## Tests and scenes
 
 On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRouterTests`, `OutdoorsTripTests`, `OutdoorsTrackingTests`,
-`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsHikeProgressTests`, `OutdoorsSkiDayTests`, `OutdoorsSkiDayStoreTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the simulator: `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests` (they need the app).
+`OutdoorsPisteMapTests`, `OutdoorsHikingTests`, `OutdoorsHikeProgressTests`, `OutdoorsSkiDayTests`, `OutdoorsSkiDayStoreTests`, `OutdoorsStoresTests`, `OutdoorsScreensTests`. In the app (`scripts/test-app.sh`): `OutdoorsDetourTests`, `OutdoorsPlaceActionsTests`.
 
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 

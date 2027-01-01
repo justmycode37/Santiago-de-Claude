@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import XCTest
 @testable import Santiago
 

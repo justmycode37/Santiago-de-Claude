@@ -73,6 +73,22 @@ Another way to the destination begins where `show.onward.start` says: `vehicle` 
 
 The scenarios are tested [through this door](../engine/rust/crates/rules/src/follow/tests.rs) in milliseconds. An app tests only what it does itself.
 
+Somebody also [uses all of it for a day](../engine/rust/crates/client/src/traveller/mod.rs), without a phone: the local engine, its session, the planner and `follow` are the real ones, over a made-up valley whose trams, trains and buses really move. The test has the clock, the positions, the connection, what is stored and how long an answer takes. Known faults are [written down](../engine/rust/crates/client/src/traveller/scenes.rs) as days. In [other days](../engine/rust/crates/client/src/traveller/chance.rs) anything happens, and these always hold:
+
+- A journey they ended does not come back, and an answer never takes the place of one to a later question.
+- Another way begins where they were seen, or at a stop or in a vehicle that they can have come to from there.
+- The app starts again with the same journey, and with what was known of its rides.
+- An offer they took ends in exactly one of `install`, `rejected` and `lost`.
+
+A day is the same each time. One that goes wrong is made as short as it can be, and the test says how to go through it again:
+
+```sh
+cd engine/rust
+cargo test -p kante-client traveller                                 # all of it
+TRAVELLER_DAYS=1000 cargo test -p kante-client whatever_happens      # more days than usual
+TRAVELLER='[{"go":1006},"hop",{"go":620},"accept"]' cargo test -p kante-client whatever_happens
+```
+
 ### The vehicles of a map
 
 Which vehicles are on a map, where each of them is and how it lies there is one [fleet](../engine/rust/crates/rules/src/vehicle_map/fleet.rs) for each map. `{"fleet": [0, "open"]}` gives its number, and every later question has that in front. What it answers with are rows for the `vehicles` channel of [the map's engine](map-engine.md#vehicles), which draws them, gives their badges room and says which one a finger means.

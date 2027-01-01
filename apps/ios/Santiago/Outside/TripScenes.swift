@@ -328,7 +328,7 @@
             ]
         }
 
-        /// Asks iOS for a real one, as it looks on the real Lock Screen (SantiagoUITests/LiveActivityLookTests).
+        /// Asks iOS for a real one, as it looks on the real Lock Screen.
         static func start(_ name: String) async {
             for a in Activity<TripActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
             guard let s = all.first(where: { $0.name == name }) else { return }

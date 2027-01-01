@@ -147,7 +147,6 @@ struct TripEditor: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(end == .from ? "Starting point" : end.isVia ? "Via stop" : "Destination")
             .accessibilityValue(Text(verbatim: [name, detail].compactMap { $0 }.joined(separator: ", ")))
             .accessibilityHint("Opens the search")

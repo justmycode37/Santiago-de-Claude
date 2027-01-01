@@ -19,11 +19,7 @@ struct ExplorePage: View {
     @State private var underClock = UnderClock()
     @State private var notesHeight: CGFloat = 0
     private let gallery = ExploreGallery.shared
-    #if DEBUG
-        @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
-    #else
-        @State private var store = ExploreStore()
-    #endif
+    @State private var store = ExploreStore()
 
     var body: some View {
         GeometryReader { g in

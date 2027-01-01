@@ -11,15 +11,13 @@ final class ExampleTripsTests: XCTestCase {
     func testEveryExampleIsThere() throws {
         let made = try names()
         XCTAssertGreaterThan(made.count, 20)
-        #if targetEnvironment(simulator) || os(macOS)
-            let there = try FileManager.default.contentsOfDirectory(
-                at: RepoFiles.root.appendingPathComponent(Self.folder),
-                includingPropertiesForKeys: [.isDirectoryKey]
-            )
-            .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
-            .map(\.lastPathComponent).sorted()
-            XCTAssertEqual(made, there)
-        #endif
+        let there = try FileManager.default.contentsOfDirectory(
+            at: RepoFiles.root.appendingPathComponent(Self.folder),
+            includingPropertiesForKeys: [.isDirectoryKey]
+        )
+        .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
+        .map(\.lastPathComponent).sorted()
+        XCTAssertEqual(made, there)
     }
 
     func testEveryExampleIsShownAsInTheOtherApps() async throws {

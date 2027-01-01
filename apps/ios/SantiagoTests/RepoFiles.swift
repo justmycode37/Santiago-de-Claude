@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 @testable import Santiago
 
-/// Files of the repository a test reads (the web app's benches, recordings of what it answers): beside this file in the
-/// simulator, by the app's resources when `scripts/test-logic.sh` runs the tests on the Mac; not there on a phone.
+/// Files of the repository a test reads (the web app's benches, recordings of what it answers): beside this file, or by the
+/// app's resources when `scripts/test-logic.sh` runs the tests.
 nonisolated enum RepoFiles {
     static let root: URL = {
         if let r = ProcessInfo.processInfo
@@ -16,13 +16,7 @@ nonisolated enum RepoFiles {
     }()
 
     static func data(_ path: String) throws -> Data {
-        let url = root.appendingPathComponent(path)
-        #if targetEnvironment(simulator) || os(macOS)
-            return try Data(contentsOf: url) // (they belong there: a missing one is a failure, not a test left out)
-        #else
-            guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("\(path) is not on the phone") }
-            return try Data(contentsOf: url)
-        #endif
+        try Data(contentsOf: root.appendingPathComponent(path))
     }
 
     static func json<T: Decodable>(_ path: String, as: T.Type = T.self) throws -> T {

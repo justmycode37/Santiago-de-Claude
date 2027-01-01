@@ -124,7 +124,6 @@ enum Haptics {
     private static func give(_ h: Haptic) {
         #if DEBUG
             log.debug("\(String(describing: h), privacy: .public)")
-            write(h)
         #endif
         switch h.feel {
         case .selection: selection.selectionChanged()
@@ -162,14 +161,6 @@ enum Haptics {
     }
 
     #if DEBUG
-        /// A line each in the file SANTIAGO_HAPTICS names, for the UI tests.
-        private static func write(_ h: Haptic) {
-            guard let path = ProcessInfo.processInfo.environment["SANTIAGO_HAPTICS"],
-                  let file = FileHandle(forWritingAtPath: path) else { return }
-            file.seekToEndOfFile()
-            file.write(Data("\(h)\n".utf8))
-            try? file.close()
-        }
         /// The simulator has no haptics: `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt.
         private static let log = Logger(subsystem: "app.omniroute.santiago", category: "haptics")
     #endif
