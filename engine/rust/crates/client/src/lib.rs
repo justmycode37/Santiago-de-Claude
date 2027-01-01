@@ -1,17 +1,17 @@
 //! The engine in a browser or on a phone: the shared query implementation (`kante-answer`) over the timetable of the whole country
 //! and those parts of the map that a question needs.
 use anyhow::{bail, ensure, Context, Result};
-use kante_answer::{answers, file, overlay::Overlay, pb, state::Moved, App, Finite, Status};
-use kante_core::{ground::Cell, Ground};
+use kante_answer::{answers, file, overlay::Overlay, pb, App, Finite, Status};
+use kante_core::Ground;
 use kante_raptor::Router;
+use kante_walk::tiled::{DetailTile, TiledStore, WalkTile};
 use prost::Message;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{atomic::Ordering::Relaxed, Arc};
 
 pub mod base;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
-pub mod ground;
 #[cfg(any(target_os = "android", target_vendor = "apple"))]
 pub use kante_map::ffi as map;
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,15 +19,15 @@ pub mod pack;
 mod places;
 pub mod session;
 mod suggest;
-use ground::{Square, Tile};
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
 pub const FORMAT: u32 = 4;
-/// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
-/// comes in; and unpacked.
-const WAYS_JOINED: usize = 15_000;
-const WAYS_KEPT: usize = 40_000;
+/// Tile-native walk (`w/`) edge budgets and detail (`d/`) tile budgets between queries and at rest.
+const MAX_WALK_EDGES: usize = 120_000;
+const MAX_DETAIL_TILES: usize = 48;
+const REST_WALK_EDGES: usize = 40_000;
+const REST_DETAIL_TILES: usize = 16;
 /// Bound the working set of a single query, including long intercity walks.
 const WAYS_AT_MOST: usize = 300_000;
 /// Lines of rides, in blocks of 256 hops (fewer total hops in RAM than before).
@@ -47,18 +47,11 @@ pub enum Answer {
 pub struct Engine {
     pub app: App,
     ground: Arc<Ground>,
+    store: Arc<TiledStore>,
     release: u64,
     trips: u64,
-    lifts: (f32, Vec<f32>),
-    cells: BTreeMap<String, Cell>,
-    /// `stale`: not all of the squares that the question needs are in the network yet; `ways`: how many it has.
-    tiles: Vec<Loaded>,
-    stale: bool,
-    ways: usize,
-    question: u64,
     /// `WAYS_AT_MOST`, or fewer where there is less memory.
     pub ways_at_most: usize,
-    ids: ground::Ids,
     places: Local,
     /// The blocks of `shapes` that are loaded, the oldest first.
     shapes: Vec<usize>,
@@ -69,13 +62,6 @@ pub struct Engine {
     /// Where it may keep what it has unpacked.
     #[cfg(not(target_arch = "wasm32"))]
     folder: Option<std::path::PathBuf>,
-}
-
-/// `asked`: the last question that needed it.
-struct Loaded {
-    cell: Cell,
-    tile: Square,
-    asked: u64,
 }
 
 impl Engine {
@@ -130,20 +116,16 @@ impl Engine {
         let places = Local::new(map.near, map.text, ground.clone(), release);
         app.search = Some(Box::new(places.clone()));
         app.ground = Some(ground.clone());
-        let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
-        let mut e = Engine {
+        let store = Arc::new(TiledStore::new(ground.clone(), map.lifts, map.hours_str));
+        app.walk = Some(kante_walk::WalkRouter::tiled(store.clone()));
+        app.doors = Some(kante_link::doors::DoorIndex::tiled(store.clone()));
+        Ok(Engine {
             app,
             ground,
+            store,
             release,
             trips: map.trips,
-            lifts: map.lifts,
-            cells,
-            tiles: Vec::new(),
-            stale: true,
-            ways: 0,
-            question: 0,
             ways_at_most: WAYS_AT_MOST,
-            ids: Default::default(),
             places,
             shapes: Vec::new(),
             occupancy: None,
@@ -151,83 +133,11 @@ impl Engine {
             was: None,
             #[cfg(not(target_arch = "wasm32"))]
             folder: None,
-        };
-        e.join()?;
-        Ok(e)
+        })
     }
 
-    /// Of the squares that the answers looked at: this question's.
-    fn note_used(&mut self) {
-        let used = self.ground.take_used();
-        for t in self.tiles.iter_mut().filter(|t| used.contains(&t.cell)) {
-            t.asked = self.question;
-        }
-    }
-
-    fn join(&mut self) -> Result<()> {
-        if !self.stale {
-            return Ok(());
-        }
-        self.note_used();
-        self.tiles.sort_by_key(|t| std::cmp::Reverse(t.asked));
-        let upto = |most: usize| {
-            let mut ways = 0;
-            self.tiles
-                .iter()
-                .take_while(|t| {
-                    ways += t.tile.ways();
-                    t.asked == self.question || ways <= most
-                })
-                .count()
-        };
-        let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
-        self.tiles.truncate(kept);
-        self.ways = self.tiles[..joined].iter().map(|t| t.tile.ways()).sum();
-        self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
-        // (the old network makes room for the new one)
-        let hours = self.app.walk.take().map_or_else(Vec::new, |w| w.graph().attrs.edge_hours.to_vec());
-        self.app.doors = None;
-        note("tiles");
-        let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
-        let part = ground::join(&tiles, &self.ground, &self.lifts)?;
-        let links = &mut self.app.links.as_mut().context("no links")?.links;
-        for l in links.iter_mut() {
-            l.snap_edge = u32::MAX;
-        }
-        // What was found of the places asked about before still holds.
-        let (old, new) = (std::mem::replace(&mut self.ids, part.ids), &self.ids);
-        let hours_now = &part.walk.graph().attrs.edge_hours;
-        let edge = |e: u32| new.edge_at(old.edge(e)?);
-        self.app.reaches.get_mut().move_to(&Moved {
-            edge: &edge,
-            door: &|d| new.door_at(old.door(d)?),
-            hours: &|h| {
-                let e = edge(hours.get(h as usize)?[0])?;
-                hours_now.binary_search_by_key(&e, |x| x[0]).ok().map(|i| hours_now[i][1])
-            },
-        });
-        for (s, e) in part.stops {
-            links[s as usize].snap_edge = e;
-        }
-        (self.app.walk, self.app.doors) = (Some(part.walk), Some(part.doors));
-        self.stale = false;
-        note("joined");
-        Ok(())
-    }
-
-    /// How much of the map this question needs, so far.
-    fn asks_for(&self) -> usize {
-        self.tiles.iter().filter(|t| t.asked == self.question).map(|t| t.tile.ways()).sum()
-    }
     fn is_too_much(&self) -> bool {
-        self.asks_for() > self.ways_at_most
-    }
-
-    /// Whether this square is here: then it will be in the network.
-    fn recall(&mut self, cell: Cell) -> bool {
-        let Some(t) = self.tiles.iter_mut().find(|t| t.cell == cell) else { return false };
-        (t.asked, self.stale) = (self.question, true);
-        true
+        self.store.walk_edges_current() > self.ways_at_most
     }
 
     /// A file that was wanted. `None`: there is no such file, or it cannot be had.
@@ -251,16 +161,36 @@ impl Engine {
             (kind, rest) => {
                 let data = data.with_context(|| format!("{name} is missing"))?;
                 match kind {
-                    "ground" => {
-                        let cell = *self.cells.get(name).context("no such square")?;
-                        // (of what is too much no more is unpacked: `ask` says so)
-                        if !self.is_too_much() && !self.recall(cell) {
-                            self.tiles.push(Loaded {
-                                cell,
-                                tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
-                                asked: self.question,
-                            });
-                            self.stale = true;
+                    "w" => {
+                        let tid: u16 = rest.parse().context("bad walk tile id")?;
+                        ensure!((tid as usize) < self.ground.index().len(), "no such walk tile");
+                        if !self.is_too_much() && self.store.get_walk(tid).is_none() {
+                            let raw = file::read_v4(data, self.release, |r| {
+                                let n = r.get_u32()? as usize;
+                                let mut b = vec![0u8; n];
+                                r.get_bytes(&mut b)?;
+                                Ok(b)
+                            })?
+                            .1;
+                            let tile = WalkTile::decode(&raw)?;
+                            ensure!(tile.id == tid, "walk tile id mismatch");
+                            self.store.insert_walk(tile);
+                        }
+                    }
+                    "d" => {
+                        let tid: u16 = rest.parse().context("bad detail tile id")?;
+                        ensure!((tid as usize) < self.ground.index().len(), "no such detail tile");
+                        if !self.is_too_much() && self.store.get_detail(tid).is_none() {
+                            let raw = file::read_v4(data, self.release, |r| {
+                                let n = r.get_u32()? as usize;
+                                let mut b = vec![0u8; n];
+                                r.get_bytes(&mut b)?;
+                                Ok(b)
+                            })?
+                            .1;
+                            let tile = DetailTile::decode(&raw)?;
+                            ensure!(tile.id == tid, "detail tile id mismatch");
+                            self.store.insert_detail(tile);
                         }
                     }
                     "shapes" => {
@@ -343,23 +273,16 @@ impl Engine {
         if self.was.is_none() {
             self.places.trim();
             self.trim_shapes(SHAPES_KEPT);
-            self.note_used();
-            self.question += 1;
-            // (what a large question needed does not stay)
-            self.stale |= self.ways > WAYS_KEPT;
+            self.ground.next_question();
+            self.store.evict_lru_edges(MAX_WALK_EDGES, MAX_DETAIL_TILES);
             self.app.router.remember(true);
         }
         let answer = loop {
-            // (also what was there already)
-            self.note_used();
             if self.is_too_much() {
-                self.tiles.retain(|t| t.asked != self.question);
-                self.stale = true;
-                self.join()?;
+                self.store.evict_current_question();
                 self.drop_question();
                 return Ok(Answer::Wants(vec![kante_search::near::OUTSIDE_COVERAGE.into()]));
             }
-            self.join()?;
             self.ground.take();
             if matches!(method, "Vehicles" | "Due" | "GetTrip")
                 && self.profiles.0.is_some()
@@ -374,11 +297,6 @@ impl Engine {
             wants.retain(|w| lines || !w.starts_with("shapes/"));
             if wants.is_empty() {
                 break answer;
-            }
-            // Some may only not be in the network.
-            wants.retain(|w| self.cells.get(w).copied().is_none_or(|c| !self.recall(c)));
-            if wants.is_empty() {
-                continue;
             }
             // Every round has to bring something new.
             let had = self.was.get_or_insert_default();
@@ -450,13 +368,8 @@ impl Engine {
         kante_core::pool::trim(std::time::Duration::ZERO);
         self.places.rest();
         self.trim_shapes(SHAPES_AT_REST);
-        if self.ways > WAYS_KEPT || self.tiles.iter().map(|t| t.tile.ways()).sum::<usize>() > WAYS_KEPT {
-            self.note_used();
-            self.question += 1;
-            self.stale = true;
-            // (if it fails, it is done with the next question, which then says so)
-            let _ = self.join();
-        }
+        self.ground.next_question();
+        self.store.evict_lru_edges(REST_WALK_EDGES, REST_DETAIL_TILES);
         kante_core::pool::released();
     }
     /// Its last day is over, by the clock of the device.
@@ -476,7 +389,7 @@ impl Engine {
     /// How many ways the network has.
     #[cfg(feature = "mem")]
     pub fn ways(&self) -> usize {
-        self.ways
+        self.store.walk_edges_loaded()
     }
     /// What of the memory is for what, each of it let go of in turn (examples/memory.rs).
     #[cfg(all(feature = "mem", not(target_arch = "wasm32")))]
@@ -488,11 +401,9 @@ impl Engine {
             out.push((what, left.saturating_sub(now)));
             left = now;
         };
-        let Engine { app, ground, tiles, ids, places, cells, lifts, .. } = self;
+        let Engine { app, ground, store, places, .. } = self;
         kante_core::pool::trim(std::time::Duration::ZERO);
         was("scratch between searches", &mut out);
-        drop(tiles);
-        was("squares of the map, unpacked", &mut out);
         let App {
             tt,
             router,
@@ -511,10 +422,8 @@ impl Engine {
             ground: g,
             ..
         } = app;
-        drop((walk, ids));
-        was("network of ways", &mut out);
-        drop(doors);
-        was("doors", &mut out);
+        drop((walk, doors, store));
+        was("walk & detail tiles", &mut out);
         drop(reaches);
         was("walks round places", &mut out);
         drop((search, places));
@@ -535,7 +444,7 @@ impl Engine {
         was("router: days and bounds", &mut out);
         drop(tt);
         was("timetable", &mut out);
-        drop((ground, g, cells, lifts));
+        drop((ground, g));
         was("the rest", &mut out);
         out
     }
@@ -763,83 +672,8 @@ mod web {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ground::{Edge, House, HouseDoor, Node};
-    use kante_core::{slope::EdgeSlope, BBox, DoorAttach, EdgeKind, Footpaths, LatLon, WalkEdge};
-
-    /// Ways from 0 to 1 and 1 to 2 … of the whole map's nodes `from..=to`, each with a point between its ends and a house beside it.
-    fn square(from: u32, to: u32) -> Square {
-        with_stops(from, to, vec![(from, from)])
-    }
-    fn with_stops(from: u32, to: u32, stops: Vec<(u32, u32)>) -> Square {
-        let at = |n: u32| LatLon { lat: 470_000_000 + n as i32 * 1000, lon: 75_000_000 };
-        let (n, step) = (to - from + 1, |i: u32| if i == 0 { from } else { 1 });
-        let edge = |a: u32| Edge {
-            id: step(a),
-            edge: WalkEdge {
-                a,
-                b: a + 1,
-                geom_off: 0,
-                name: a,
-                flags: 0,
-                len_dm: 111,
-                kind: EdgeKind::Footway,
-                level_a: Default::default(),
-                level_b: Default::default(),
-                steps: 0,
-            },
-            way: 1000 + from + a,
-            attr: 0,
-            kerb: 0,
-            mark: 0,
-            hours: ((from + a) % 2 == 1).then(|| format!("Mo {}", from + a)),
-            slope: ((from + a) % 2 == 0).then(|| EdgeSlope { up_dm: (from + a) as u16 + 1, ..Default::default() }),
-            long_dm: None,
-            ends: true,
-            steps: vec![LatLon { lat: 500, lon: (from + a) as i32 }],
-        };
-        let house = |i: u32| House {
-            id: step(i),
-            origin: at(from + i),
-            ring: vec![[0, 0], [1, 0], [(from + i) as i16, 1]],
-            doors: (0..=(from + i) % 2)
-                .map(|d| HouseDoor {
-                    at: LatLon { lat: 1, lon: d as i32 },
-                    flags: 0,
-                    addr: format!("Weg {}", from + i),
-                    attach: vec![DoorAttach::new(from + i, 0.5, 2., false, None)],
-                })
-                .collect(),
-        };
-        Tile {
-            nodes: (0..n).map(|i| Node { id: step(i), pos: at(from + i), flags: 0, attr: 0, turns: 0 }).collect(),
-            edges: (0..n - 1).map(edge).collect(),
-            names: (0..n - 1).map(|a| format!("Weg {}", from + a)).collect(),
-            stops,
-            houses: (0..n - 1).map(house).collect(),
-            ..Default::default()
-        }
-        .unpack()
-        .unwrap()
-    }
-
-    /// What is there in ids of the whole map, for networks that are put together differently to be compared.
-    fn all_of(j: &ground::Joined) -> Vec<String> {
-        let (g, d) = (j.walk.graph(), &j.doors.doors);
-        let ways = g.edges.iter().enumerate().map(|(i, e)| {
-            let i = i as u32;
-            let id = j.ids.edge(i).unwrap();
-            let hours = g.attrs.edge_hours.iter().find(|h| h[0] == i).map(|h| &g.attrs.hours[h[1] as usize]);
-            let ends = (g.nodes[e.a as usize], g.nodes[e.b as usize]);
-            format!("{id} {} {ends:?} {:?} {hours:?} {:?}", g.edge_name(i), g.edge_geom(i), g.slopes.get(i as usize))
-        });
-        let doors = (0..d.doors.len() as u32).map(|n| {
-            let at: Vec<_> = d.attach_of(n).iter().map(|a| j.ids.edge(a.edge)).collect();
-            format!("{:?} {} {:?} {at:?}", j.ids.door(n), d.addr_of(n), d.doors[n as usize].pos)
-        });
-        let rings = (0..d.buildings.len() as u32).map(|b| format!("{:?}", d.ring_slice(b)));
-        let stops = j.stops.iter().map(|&(s, e)| format!("{s} at {:?}", j.ids.edge(e)));
-        ways.chain(doors).chain(rings).chain(stops).collect()
-    }
+    use kante_core::{BBox, Footpaths, LatLon};
+    use std::collections::BTreeMap;
 
     /// 30 December 2026 and the days round it, with a stop at either end, where nothing runs.
     fn two_stops() -> kante_core::Timetable {
@@ -1015,6 +849,7 @@ mod tests {
         let map = base::Map {
             cells: Vec::new(),
             lifts: Default::default(),
+            hours_str: Default::default(),
             walk_bbox: BBox::empty(),
             walks_abroad: false,
             trips: 1,
@@ -1096,36 +931,124 @@ mod tests {
     }
 
     #[test]
-    fn squares_that_overlap_are_one_map() {
-        let (ground, lifts) = (Arc::new(Ground::new([])), Default::default());
-        let of = |squares: &[&Square]| all_of(&ground::join(squares, &ground, &lifts).unwrap());
-        let whole = of(&[&square(0, 9)]);
-        assert_eq!(whole.iter().filter(|l| l.contains("Mo ")).count(), 4);
-        let (a, b, c) = (square(0, 5), square(3, 7), square(6, 9));
-        for squares in [[&a, &b, &c], [&c, &a, &b]] {
-            let these = of(&squares);
-            assert_eq!(these[..these.len() - 3], whole[..whole.len() - 1]);
-            assert_eq!(these[these.len() - 3..], ["0 at Some(0)", "3 at Some(3)", "6 at Some(6)"]);
+    fn tiled_walk_and_detail_roundtrip_matches_full_router() -> Result<()> {
+        use kante_core::{walk::*, LatLon, WalkEdge, WalkGraph};
+        use kante_walk::{SnapOptions, WalkRouter};
+        let mut g = WalkGraph::default();
+        let n = 12u32;
+        for i in 0..n {
+            g.nodes.push(LatLon { lat: 469_500_000 + i as i32 * 800, lon: 74_400_000 + (i as i32 % 2) * 100 });
+            g.node_flags.push(0);
         }
+        g.names.push("");
+        g.names.push("Bahnhofstrasse");
+        for i in 0..n - 1 {
+            let geom_off = g.geom.len() as u32;
+            g.geom.push(g.nodes[i as usize]);
+            g.geom.push(g.nodes[i as usize + 1]);
+            let d = g.nodes[i as usize].dist_m(&g.nodes[i as usize + 1]);
+            g.edges.push(WalkEdge {
+                a: i,
+                b: i + 1,
+                geom_off,
+                name: 1,
+                flags: 0,
+                len_dm: (d * 10.0).round() as u16,
+                kind: EdgeKind::Footway,
+                level_a: LEVEL_NONE,
+                level_b: LEVEL_NONE,
+                steps: 0,
+            });
+            g.edge_way.push(1);
+        }
+        let full = WalkRouter::new(Arc::new(g));
+        let links = LinkData::default();
+        let w_files = std::sync::Mutex::new(BTreeMap::new());
+        let d_files = std::sync::Mutex::new(BTreeMap::new());
+        let (cells, _stop_edges, hours_str) = kante_walk::tiled::build_tiles(
+            &full,
+            None,
+            &links,
+            |tid, wt| {
+                w_files.lock().unwrap().insert(tid, wt.encode());
+                Ok(())
+            },
+            |tid, dt| {
+                d_files.lock().unwrap().insert(tid, dt.encode());
+                Ok(())
+            },
+        )?;
+        let (w_files, d_files) = (w_files.into_inner().unwrap(), d_files.into_inner().unwrap());
+        let ground = Arc::new(Ground::new(cells));
+        let store = Arc::new(TiledStore::new(ground.clone(), full.lifts(), hours_str));
+        for (&tid, raw) in &w_files {
+            let wt = WalkTile::decode(raw)?;
+            assert_eq!(wt.id, tid);
+            store.insert_walk(wt);
+        }
+        for (&tid, raw) in &d_files {
+            let dt = DetailTile::decode(raw)?;
+            assert_eq!(dt.id, tid);
+            store.insert_detail(dt);
+        }
+        let tiled = WalkRouter::tiled(store);
+        let prof = WalkProfile::normal(DEFAULT_SPEED_MPS);
+        let opts = SnapOptions { max_dist_m: 50.0, profile: Some(prof), ..Default::default() };
+        let p0 = full.graph().nodes[0];
+        let p1 = full.graph().nodes[(n - 1) as usize];
+        let s0_full = full.snap(p0, &opts).unwrap();
+        let s1_full = full.snap(p1, &opts).unwrap();
+        let s0_tiled = tiled.snap(p0, &opts).unwrap();
+        let s1_tiled = tiled.snap(p1, &opts).unwrap();
+        let r_full = full.route(&s0_full, &s1_full, &prof).unwrap();
+        let r_tiled = tiled.route(&s0_tiled, &s1_tiled, &prof).unwrap();
+        assert!((r_full.dist_m - r_tiled.dist_m).abs() < 0.2, "dist {} vs {}", r_full.dist_m, r_tiled.dist_m);
+        assert!((r_full.cost.var_m - r_tiled.cost.var_m).abs() < 0.2);
+        assert_eq!(r_full.steps.len(), r_tiled.steps.len());
+        assert_eq!(r_full.steps[1].name, r_tiled.steps[1].name);
+        let m_full = full.one_to_many(&s0_full, &[s1_full], &prof, 600.0);
+        let m_tiled = tiled.one_to_many(&s0_tiled, &[s1_tiled], &prof, 600.0);
+        assert!((m_full[0].unwrap().var_m - m_tiled[0].unwrap().var_m).abs() < 0.2);
+        assert!(!ground.short());
+        Ok(())
     }
 
     #[test]
     fn too_much_of_the_map_is_rejected_and_does_not_stay() {
         let mut e = engine();
-        e.ways_at_most = 12;
-        let bare = |from, to| with_stops(from, to, Vec::new());
-        let loaded = |x: i32, tile: Square, asked| Loaded { cell: (x, 0, 1), tile, asked };
-        // In the middle of a question, with one square of the question before.
-        (e.question, e.was) = (5, Some(Default::default()));
-        e.tiles = vec![loaded(1, bare(0, 9), 5), loaded(2, bare(20, 25), 5), loaded(3, bare(30, 32), 4)];
+        e.ways_at_most = 0;
+        let ground = Arc::new(Ground::new(vec![(0, 0, 1000)]));
+        let store = Arc::new(TiledStore::new(ground.clone(), Default::default(), Default::default()));
+        store.insert_walk(WalkTile {
+            id: 0,
+            n0: 2,
+            lift_from: 2,
+            n: 2,
+            ns: 2,
+            pos: vec![LatLon::from_deg(47.0, 7.5), LatLon::from_deg(47.001, 7.5)],
+            orig: Vec::new(),
+            arc_off: vec![0, 0, 0],
+            arcs: Vec::new(),
+            slopes: Vec::new(),
+            arc_hours: Vec::new(),
+            jun_of: vec![u16::MAX; 2],
+            jun_base: Vec::new(),
+            jun_off: Vec::new(),
+            jun_deg: Vec::new(),
+            jun_max: Vec::new(),
+            jun_cost: Vec::new(),
+            edge_ia: vec![0],
+            edge_ib: vec![1],
+            edge_fwd: vec![u32::MAX],
+            edge_back: vec![u32::MAX],
+        });
+        e.ground = ground;
+        e.store = store;
+        e.was = Some(Default::default());
         let Answer::Wants(w) = e.ask("Prepare", &[]).unwrap() else { panic!("expected a coverage limit") };
-        assert_eq!((w, e.ways, e.tiles.len()), (vec![kante_search::near::OUTSIDE_COVERAGE.to_owned()], 2, 1));
-        // The next one is asked as ever, and a pause lets go of what is large.
+        assert_eq!(w, vec![kante_search::near::OUTSIDE_COVERAGE.to_owned()]);
+        assert_eq!(e.store.walk_edges_loaded(), 0);
         assert!(e.was.is_none() && !e.is_too_much());
-        e.tiles = vec![loaded(1, bare(0, WAYS_KEPT as u32 + 1), 5)];
-        (e.ways, e.stale) = (WAYS_KEPT + 1, false);
-        e.rest();
-        assert_eq!((e.ways, e.tiles.len()), (0, 0));
     }
 
     #[test]

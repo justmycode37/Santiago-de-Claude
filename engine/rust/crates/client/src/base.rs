@@ -10,11 +10,12 @@ use kante_search::{near::NearCatalog, shards};
 use kante_shapes::{Block, Shapes};
 use serde::{Deserialize, Serialize};
 
-/// `lifts`: of the whole walking network, see `WalkRouter::part`. `trips`: `Timetable::trips_fingerprint`.
+/// `lifts`: of the whole walking network. `trips`: `Timetable::trips_fingerprint`.
 #[derive(Serialize, Deserialize)]
 pub struct Map {
     pub cells: Vec<Cell>,
     pub lifts: (f32, Vec<f32>),
+    pub hours_str: flat::Strs,
     pub walk_bbox: BBox,
     pub walks_abroad: bool,
     pub trips: u64,
@@ -158,13 +159,16 @@ pub fn get_bounds(r: &mut InV4) -> Result<PrecomputedBounds> {
 
 /// Where the boarding points join the walking network. Columnar delta-coded for speed & size.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn put_links(w: &mut OutV4, l: &LinkData) -> Result<()> {
+pub fn put_links(w: &mut OutV4, l: &LinkData, stop_edges: &[u32]) -> Result<()> {
     let links = &l.links;
+    ensure!(stop_edges.len() == links.len(), "stop_edges length mismatch");
     w.put_u32(links.len() as u32)?;
-    let (mut llat, mut llon) = (0i32, 0i32);
-    for x in links.iter() {
+    let (mut llat, mut llon, mut ledge) = (0i32, 0i32, 0u32);
+    for (x, &edge) in links.iter().zip(stop_edges) {
         w.put_u8(x.matched as u8)?;
         if x.matched != LinkMatch::None {
+            w.put_i32(edge.wrapping_sub(ledge) as i32)?;
+            ledge = edge;
             w.put_i32(x.snap_pos.lat.wrapping_sub(llat))?;
             w.put_i32(x.snap_pos.lon.wrapping_sub(llon))?;
             (llat, llon) = (x.snap_pos.lat, x.snap_pos.lon);
@@ -187,7 +191,7 @@ pub fn put_links(w: &mut OutV4, l: &LinkData) -> Result<()> {
 pub fn get_links(r: &mut InV4) -> Result<kante_answer::state::StopLinks> {
     let n = r.get_u32()? as usize;
     let mut links = Vec::with_capacity(n);
-    let (mut llat, mut llon) = (0i32, 0i32);
+    let (mut llat, mut llon, mut ledge) = (0i32, 0i32, 0u32);
     for _ in 0..n {
         let matched = match r.get_u8()? {
             0 => LinkMatch::None,
@@ -215,6 +219,7 @@ pub fn get_links(r: &mut InV4) -> Result<kante_answer::state::StopLinks> {
                 pad: 0,
             });
         } else {
+            ledge = ledge.wrapping_add(r.get_i32()? as u32);
             llat = llat.wrapping_add(r.get_i32()?);
             llon = llon.wrapping_add(r.get_i32()?);
             let snap_frac = r.get_f32_le()?;
@@ -230,7 +235,7 @@ pub fn get_links(r: &mut InV4) -> Result<kante_answer::state::StopLinks> {
             };
             links.push(FlatStopLink {
                 osm_id: 0,
-                snap_edge: u32::MAX,
+                snap_edge: ledge,
                 snap_frac,
                 snap_pos: LatLon { lat: llat, lon: llon },
                 snap_dist_m,
@@ -327,7 +332,7 @@ pub mod kept {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
     /// One more with every change to how any of it is laid out, and to what `read` above makes of the file `base`.
-    const LAYOUT: u32 = 3;
+    const LAYOUT: u32 = 4;
     type Ids<'a> = (
         &'a Vec<(String, String)>,
         &'a std::collections::BTreeMap<u32, String>,

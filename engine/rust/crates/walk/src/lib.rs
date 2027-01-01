@@ -3,9 +3,10 @@
 macro_rules! cdef { ($v:vis $t:ty; $($n:ident = $e:expr),+ $(,)?) => { $($v const $n: $t = $e;)+ }; }
 
 mod search;
+pub mod tiled;
 use kante_core::*;
 use net::index;
-pub use net::{rules, LevelJoin, LevelJoinKind};
+pub use net::{rules, LevelJoin, LevelJoinKind, NO_EDGE};
 pub use search::{Heading, TURN_BACK_S};
 use serde::Serialize;
 use std::sync::Arc;
@@ -36,6 +37,7 @@ pub struct WalkRouter {
     net: net::Net,
     crumbs: index::Crumbs,
     islands: index::Crumbs,
+    tiled: Option<Arc<tiled::TiledStore>>,
     last_closed: std::sync::Mutex<Option<(WalkTime, Arc<[u32]>)>>,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -154,7 +156,6 @@ pub struct IndexStats {
     pub junctions: usize,
     pub search_states: usize,
 }
-const SNAP_FIRST_M: f32 = 60.0;
 impl WalkRouter {
     fn build_index(graph: &WalkGraph, release: bool) -> WalkIndex {
         let drop_pages = |both: bool| {
@@ -178,37 +179,29 @@ impl WalkRouter {
     }
     pub fn new(graph: Arc<WalkGraph>) -> Self {
         let WalkIndex { grid, net, crumbs, islands, .. } = Self::build_index(&graph, false);
-        WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
+        WalkRouter { graph, grid, net, crumbs, islands, tiled: None, last_closed: Default::default() }
+    }
+    pub fn tiled(store: Arc<tiled::TiledStore>) -> Self {
+        WalkRouter {
+            graph: Arc::new(WalkGraph::default()),
+            grid: index::Grid::empty(),
+            net: net::Net::empty(),
+            crumbs: index::Crumbs::default(),
+            islands: index::Crumbs::default(),
+            tiled: Some(store),
+            last_closed: Default::default(),
+        }
+    }
+    pub fn tiled_store(&self) -> Option<&Arc<tiled::TiledStore>> {
+        self.tiled.as_ref()
     }
     pub fn index(graph: &WalkGraph) -> WalkIndex {
         Self::build_index(graph, true)
     }
-    /// A part of a network, whose nodes and edges are in the order they have in the whole one. Walks in it are those in
-    /// the whole one, unless `ground` notes that something was missing. `marks` and `lifts`: those of the whole one.
-    /// `turns`: what `turns_at` says of each node there.
-    pub fn part(
-        graph: Arc<WalkGraph>,
-        ground: Arc<Ground>,
-        marks: &[u8],
-        lifts: (f32, Vec<f32>),
-        turns: &[&[u8]],
-    ) -> Self {
-        let (grid, mut net) = (index::Grid::build(&graph, true), net::Net::build_with(&graph, turns));
-        (net.lift_slack_m, net.lift_reach_m) = (lifts.0, lifts.1.into());
-        net.part = Some(net::Part::new(&graph, ground));
-        let flags = |bit: u8| index::Crumbs::from_flags(marks.iter().map(|m| m & bit != 0));
-        let (crumbs, islands) = (flags(1), flags(2));
-        WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
-    }
-    /// What only the whole network tells of an edge (for `part`).
-    pub fn mark(&self, edge: u32) -> u8 {
-        u8::from(self.crumbs.contains(edge)) | u8::from(self.islands.contains(edge)) << 1
-    }
-    /// What it costs to go from one way at a node to another (for `part`). Empty: nothing.
-    pub fn turns_at(&self, node: u32) -> Vec<u8> {
-        self.net.node_matrix(&self.graph, node, net::rules::on()).unwrap_or_default()
-    }
     pub fn lifts(&self) -> (f32, Vec<f32>) {
+        if let Some(store) = &self.tiled {
+            return store.lifts.clone();
+        }
         (self.net.lift_slack_m, self.net.lift_reach_m.to_vec())
     }
     pub fn with_index(graph: Arc<WalkGraph>, ix: WalkIndex) -> Option<Self> {
@@ -217,18 +210,14 @@ impl WalkRouter {
         }
         let WalkIndex { grid, mut net, crumbs, islands, .. } = ix;
         net.adopt();
-        Some(WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() })
+        Some(WalkRouter { graph, grid, net, crumbs, islands, tiled: None, last_closed: Default::default() })
     }
     fn snap_k(&self, p: LatLon, opts: &SnapOptions, skip: Option<&index::Crumbs>, k: usize) -> Vec<Snap> {
+        if let Some(store) = &self.tiled {
+            return tiled::snap_k(store, p, opts, skip.is_some(), k);
+        }
         let mut out = Vec::with_capacity(k.min(64) + 1);
         self.grid.nearest(&self.graph, &self.crumbs, skip, p, opts, k, &mut out);
-        if let Some(part) = &self.net.part {
-            let far = if out.len() == k { out.last().map_or(0.0, |s| s.dist_m) } else { opts.max_dist_m };
-            // (while not even what is around it is loaded, that may do)
-            if part.ground.covers(&BBox::around(p, far.min(SNAP_FIRST_M))) {
-                part.ground.covers(&BBox::around(p, far * 1.01 + 1.0));
-            }
-        }
         out
     }
     fn route_mode(
@@ -239,16 +228,78 @@ impl WalkRouter {
         w: bool,
         h: Option<&Heading>,
     ) -> Option<(usize, usize, WalkPath, f32)> {
+        if let Some(store) = &self.tiled {
+            let (i, j, legs, score) = tiled::route_between(store, f, t, p, w, h)?;
+            return Some((i, j, tiled::build_path(store, &f[i].0, &t[j].0, p, &legs), score));
+        }
         let (i, j, legs, score) = search::route_between(&self.graph, &self.net, f, t, p, w, h)?;
         Some((i, j, path::build(self, &f[i].0, &t[j].0, p, &legs), score))
     }
     pub fn graph(&self) -> &Arc<WalkGraph> {
         &self.graph
     }
+    pub fn edge_basic(&self, e: u32) -> Option<(EdgeKind, u16, Level2)> {
+        if let Some(store) = &self.tiled {
+            let (t, i) = store.detail_for_edge(e)?;
+            let ed = &t.edges[i];
+            return Some((ed.kind, ed.flags, ed.level_a));
+        }
+        let ed = self.graph.edges.get(e as usize)?;
+        Some((ed.kind, ed.flags, ed.level_a))
+    }
+    pub fn edge_way(&self, e: u32) -> u32 {
+        if let Some(store) = &self.tiled {
+            return store.detail_for_edge(e).map_or(0, |(t, i)| t.edge_way[i]);
+        }
+        self.graph.edge_way.get(e as usize).copied().unwrap_or(0)
+    }
+    pub fn edge_is_apart(&self, e: u32) -> bool {
+        if let Some(store) = &self.tiled {
+            return store.detail_for_edge(e).is_some_and(|(t, i)| t.is_apart(i));
+        }
+        let g = &*self.graph;
+        g.attrs.fits(g)
+            && g.edges.get(e as usize).is_some_and(|ed| {
+                matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy)
+                    && ed.flags & EF_HAS_SIDEWALK == 0
+                    && g.attrs.edge(e) & EA_SIDEWALK_SEPARATE != 0
+            })
+    }
+    pub fn edge_is_busy_carriageway(&self, e: u32) -> bool {
+        if let Some(store) = &self.tiled {
+            return store.detail_for_edge(e).is_some_and(|(t, i)| {
+                t.edges[i].kind == EdgeKind::RoadBusy
+                    || t.road_class(i) >= RC_TERTIARY
+                    || t.edge_attr[i] & EA_SIDEWALK_SEPARATE != 0
+            });
+        }
+        let g = &*self.graph;
+        let attrs = g.attrs.fits(g).then_some(&g.attrs);
+        g.edges.get(e as usize).is_some_and(|ed| {
+            ed.kind == EdgeKind::RoadBusy
+                || attrs.is_some_and(|a| a.road(e) >= RC_TERTIARY || a.edge(e) & EA_SIDEWALK_SEPARATE != 0)
+        })
+    }
+    pub fn with_edge_geom<R>(&self, e: u32, f: impl FnOnce(&[LatLon]) -> R) -> R {
+        if let Some(store) = &self.tiled {
+            return match store.detail_for_edge(e) {
+                Some((t, i)) => f(t.edge_geom(i)),
+                None => f(&[]),
+            };
+        }
+        if (e as usize) < self.graph.edges.len() {
+            f(self.graph.edge_geom(e))
+        } else {
+            f(&[])
+        }
+    }
     pub fn snap(&self, p: LatLon, opts: &SnapOptions) -> Option<Snap> {
         self.snap_k(p, opts, None, 1).pop()
     }
     pub fn on_island(&self, edge: u32) -> bool {
+        if let Some(store) = &self.tiled {
+            return tiled::on_island(store, edge);
+        }
         self.islands.contains(edge)
     }
     pub fn set_stops(&mut self, edges: &[u32]) {
@@ -261,15 +312,21 @@ impl WalkRouter {
         self.snap_k(p, opts, None, k)
     }
     pub fn usable(&self, edge: u32, profile: &WalkProfile) -> bool {
+        if let Some(store) = &self.tiled {
+            return tiled::usable(store, edge, profile);
+        }
         let opts = SnapOptions { max_dist_m: 0.0, level: None, profile: Some(*profile), exclude_kinds: 0 };
         self.graph.edges.get(edge as usize).is_some_and(|ed| index::edge_allowed(edge, ed, &opts, &self.crumbs))
     }
     pub fn snap_at(&self, edge: u32, frac: f32) -> Snap {
         let frac = frac.clamp(0.0, 1.0);
+        if let Some(store) = &self.tiled {
+            return Snap { edge, frac, pos: tiled::point_on_edge(store, edge, frac), dist_m: 0.0 };
+        }
         Snap { edge, frac, pos: path::point_on_edge(&self.graph, edge, frac), dist_m: 0.0 }
     }
     pub fn one_to_many(&self, f: &Snap, t: &[Snap], p: &WalkProfile, max_s: f32) -> Vec<Option<WalkCost>> {
-        search::one_to_many(&self.graph, &self.net, f, t, p, max_s)
+        self.many_to_many(&[(*f, 0.0, 0.0)], t, p, max_s)
     }
     pub fn many_to_many(
         &self,
@@ -278,7 +335,11 @@ impl WalkRouter {
         p: &WalkProfile,
         max_s: f32,
     ) -> Vec<Option<WalkCost>> {
-        search::many_to_many(&self.graph, &self.net, f, t, p, max_s)
+        let speed = p.speed_mps.max(0.05);
+        self.many_to_many_raw(f, t, p, max_s)
+            .into_iter()
+            .map(|r| r.filter(|r| walk_secs(r.1.var_m, r.1.fix_s, speed) <= max_s + 1e-3).map(|r| r.1))
+            .collect()
     }
     pub fn many_to_many_raw(
         &self,
@@ -287,6 +348,9 @@ impl WalkRouter {
         p: &WalkProfile,
         max_s: f32,
     ) -> Vec<Option<(usize, WalkCost, f32)>> {
+        if let Some(store) = &self.tiled {
+            return tiled::many_to_many_mode(store, f, t, p, max_s, false);
+        }
         search::many_to_many_raw(&self.graph, &self.net, f, t, p, max_s)
     }
     pub fn arcs_at(&self, node: u32) -> Vec<(u32, u32, u32, u8, f32, u8)> {
@@ -326,6 +390,9 @@ impl WalkRouter {
         self.route_mode(&plain(froms), &plain(tos), profile, true, None)
     }
     pub fn closed_ways(&self, at: Option<WalkTime>) -> Arc<[u32]> {
+        if let Some(store) = &self.tiled {
+            return store.closed_ways(at);
+        }
         let Some(t) = at else { return Arc::from([]) };
         if let Some((lt, ways)) = &*self.last_closed.lock().unwrap_or_else(|e| e.into_inner()) {
             if *lt == t {
@@ -337,9 +404,15 @@ impl WalkRouter {
         ways
     }
     pub fn closed_among(&self, ways: &[u32], at: Option<WalkTime>) -> Vec<u32> {
+        if let Some(store) = &self.tiled {
+            return store.closed_among(ways, at);
+        }
         self.net.closed_among(ways, at)
     }
     pub fn hours_within(&self, f: &[(Snap, f32, f32)], t: &[Snap], p: &WalkProfile, max_s: f32) -> Vec<u32> {
+        if let Some(store) = &self.tiled {
+            return tiled::hours_within(store, f, t, p, max_s);
+        }
         search::hours_within(&self.graph, &self.net, f, t, p, max_s)
     }
     pub fn quickest_many(
@@ -351,15 +424,27 @@ impl WalkRouter {
     ) -> Vec<Option<(usize, WalkCost)>> {
         let (f, speed): (Vec<_>, f32) =
             (froms.iter().map(|&(s, m, _)| (s, m, 0.0)).collect(), profile.speed_mps.max(0.05));
-        search::many_to_many_mode(&self.graph, &self.net, &f, targets, profile, max_time_s, true)
-            .into_iter()
+        let raw = if let Some(store) = &self.tiled {
+            tiled::many_to_many_mode(store, &f, targets, profile, max_time_s, true)
+        } else {
+            search::many_to_many_mode(&self.graph, &self.net, &f, targets, profile, max_time_s, true)
+        };
+        raw.into_iter()
             .map(|r| r.filter(|r| walk_secs(r.1.var_m, r.1.fix_s, speed) <= max_time_s + 0.5).map(|r| (r.0, r.1)))
             .collect()
     }
     pub fn route(&self, f: &Snap, t: &Snap, p: &WalkProfile) -> Option<WalkPath> {
+        if let Some(store) = &self.tiled {
+            return tiled::route_between(store, &[(*f, 0.0, 0.0)], &[(*t, 0.0, 0.0)], p, false, None)
+                .map(|(_, _, l, _)| tiled::build_path(store, f, t, p, &l));
+        }
         search::route(&self.graph, &self.net, f, t, p).map(|l| path::build(self, f, t, p, &l))
     }
     pub fn route_edges(&self, from: &Snap, to: &Snap, p: &WalkProfile) -> Option<Vec<(u32, f32, f32)>> {
+        if let Some(store) = &self.tiled {
+            return tiled::route_between(store, &[(*from, 0.0, 0.0)], &[(*to, 0.0, 0.0)], p, false, None)
+                .map(|(_, _, l, _)| l.iter().filter(|l| l.edge != net::NO_EDGE).map(|l| (l.edge, l.f0, l.f1)).collect());
+        }
         search::route(&self.graph, &self.net, from, to, p)
             .map(|l| l.iter().filter(|l| l.edge != net::NO_EDGE).map(|l| (l.edge, l.f0, l.f1)).collect())
     }
@@ -367,8 +452,8 @@ impl WalkRouter {
         self.net.transition(&self.graph, node, e_in, e_out)
     }
     pub fn edges_in(&self, bbox: &BBox) -> Vec<u32> {
-        if let Some(part) = &self.net.part {
-            part.ground.covers(bbox);
+        if let Some(store) = &self.tiled {
+            return tiled::edges_in(store, bbox);
         }
         self.grid.edges_in(&self.graph, bbox)
     }
@@ -414,20 +499,21 @@ pub mod kerb {
         pub cross_end: bool,
         pub len_m: f32,
     }
-    pub(crate) fn piece(
-        g: &WalkGraph,
-        e: u32,
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn piece_raw(
+        ed: &WalkEdge,
+        road: u8,
+        k: u8,
         rev: bool,
         v0: u32,
         v1: u32,
         len_m: f32,
         cross_end: bool,
     ) -> Option<KerbPiece> {
-        let ed = &g.edges[e as usize];
         if !matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) || ed.flags & (EF_INDOOR | EF_AREA) != 0 {
             return None;
         }
-        let by_size = match g.attrs.road(e) {
+        let by_size = match road {
             RC_MINOR => 5.0,
             RC_TERTIARY => 6.5,
             RC_SECONDARY => 7.0,
@@ -435,7 +521,6 @@ pub mod kerb {
             RC_TRUNK => 8.0,
             _ => return None,
         };
-        let k = g.attrs.kerb(e);
         let tagged_w = ((k & KB_WIDTH) >> KB_WIDTH_SHIFT) as f32;
         let (half, tagged) = ((if tagged_w > 0.0 { tagged_w } else { by_size }) / 2.0, k & KB_TAGGED != 0);
         let (mut l, mut r) = (k & KB_LEFT != 0, k & KB_RIGHT != 0);
@@ -462,6 +547,17 @@ pub mod kerb {
             cross_end,
             len_m,
         })
+    }
+    pub(crate) fn piece(
+        g: &WalkGraph,
+        e: u32,
+        rev: bool,
+        v0: u32,
+        v1: u32,
+        len_m: f32,
+        cross_end: bool,
+    ) -> Option<KerbPiece> {
+        piece_raw(&g.edges[e as usize], g.attrs.road(e), g.attrs.kerb(e), rev, v0, v1, len_m, cross_end)
     }
     type Xy = (f64, f64);
     fn sub(a: Xy, b: Xy) -> Xy {
@@ -700,8 +796,51 @@ pub(crate) mod path {
             ed.level_b
         }
     }
-    fn edge_slice(g: &WalkGraph, e: u32, f0: f32, f1: f32, cum: &mut Vec<f32>, out: &mut Vec<(LatLon, f32)>) {
-        let (pts, start) = (g.edge_geom(e), out.len());
+    pub(crate) trait DetailSource {
+        fn edge_view(&self, e: u32) -> WalkEdge;
+        fn edge_geom(&self, e: u32) -> &[LatLon];
+        fn edge_way(&self, e: u32) -> u32;
+        fn edge_name(&self, e: u32) -> &str;
+        fn edge_slope(&self, e: u32) -> Option<slope::EdgeSlope>;
+        fn kerb_piece(&self, e: u32, rev: bool, v0: u32, v1: u32, len_m: f32, cross_end: bool) -> Option<crate::kerb::KerbPiece>;
+        fn node_flag(&self, node: u32) -> u8;
+        fn visit_incident_edges(&self, node: u32, f: impl FnMut(u32) -> bool) -> bool;
+    }
+    struct FullDetailView<'a> {
+        g: &'a WalkGraph,
+        net: &'a crate::net::Net,
+    }
+    impl DetailSource for FullDetailView<'_> {
+        fn edge_view(&self, e: u32) -> WalkEdge {
+            self.net.edge_view(self.g, e)
+        }
+        fn edge_geom(&self, e: u32) -> &[LatLon] {
+            self.g.edge_geom(e)
+        }
+        fn edge_way(&self, e: u32) -> u32 {
+            self.g.edge_way.get(e as usize).copied().unwrap_or(0)
+        }
+        fn edge_name(&self, e: u32) -> &str {
+            self.g.edge_name(e)
+        }
+        fn edge_slope(&self, e: u32) -> Option<slope::EdgeSlope> {
+            (self.g.slopes.len() == self.g.edges.len()).then(|| self.g.slopes.get(e as usize))
+        }
+        fn kerb_piece(&self, e: u32, rev: bool, v0: u32, v1: u32, len_m: f32, cross_end: bool) -> Option<crate::kerb::KerbPiece> {
+            if self.g.attrs.kerb.len() != self.g.edges.len() {
+                return None;
+            }
+            crate::kerb::piece(self.g, e, rev, v0, v1, len_m, cross_end)
+        }
+        fn node_flag(&self, node: u32) -> u8 {
+            self.g.node_flags.get(node as usize).copied().unwrap_or(0)
+        }
+        fn visit_incident_edges(&self, node: u32, f: impl FnMut(u32) -> bool) -> bool {
+            self.net.visit_incident_edges(node, f)
+        }
+    }
+    fn edge_slice(pts: &[LatLon], f0: f32, f1: f32, cum: &mut Vec<f32>, out: &mut Vec<(LatLon, f32)>) {
+        let start = out.len();
         if pts.len() < 2 {
             let p = pts.first().copied().unwrap_or(LatLon::NONE);
             return out.extend([(p, f0), (p, f1)]);
@@ -760,12 +899,30 @@ pub(crate) mod path {
         }
     }
     pub(crate) fn build(r: &WalkRouter, from: &Snap, to: &Snap, profile: &WalkProfile, legs: &[Leg]) -> WalkPath {
-        let g = &**r.graph();
+        build_with(&FullDetailView { g: &**r.graph(), net: &r.net }, from, to, profile, legs)
+    }
+    pub(crate) fn build_with<D: DetailSource>(
+        src: &D,
+        from: &Snap,
+        to: &Snap,
+        profile: &WalkProfile,
+        legs: &[Leg],
+    ) -> WalkPath {
         let ((mut geometry, mut levels), (mut pieces, mut cum, mut pts)) =
             ((vec![from.pos], vec![LEVEL_NONE]), (Vec::with_capacity(legs.len()), Vec::new(), Vec::new()));
         let (mut cost, mut dist_m, mut up, mut down, mut climb_m, mut descent_m) =
             (WalkCost::default(), 0f32, 0f32, 0f32, 0f32, 0f32);
-        let slopes = (g.slopes.len() == g.edges.len()).then_some(&g.slopes);
+        let mut names = vec![String::new()];
+        let mut intern_name = |s: &str| -> u32 {
+            if s.is_empty() {
+                return 0;
+            }
+            if let Some(i) = names.iter().position(|x| x == s) {
+                return i as u32;
+            }
+            names.push(s.to_owned());
+            (names.len() - 1) as u32
+        };
         for leg in legs {
             (cost.var_m, cost.fix_s) = (cost.var_m + leg.var_m, cost.fix_s + leg.fix_s);
             let leg_cost = WalkCost { var_m: leg.var_m, fix_s: leg.fix_s };
@@ -795,14 +952,14 @@ pub(crate) mod path {
                 continue;
             }
             let (ed, rev, scale, d) =
-                (&r.net.edge_view(g, leg.edge), leg.f0 > leg.f1, (leg.f1 - leg.f0).abs(), leg.len_m);
+                (&src.edge_view(leg.edge), leg.f0 > leg.f1, (leg.f1 - leg.f0).abs(), leg.len_m);
             dist_m += d;
-            if let Some(sl) = slopes {
-                let (u, dn) = sl.get(leg.edge as usize).climb(rev);
+            if let Some(sl) = src.edge_slope(leg.edge) {
+                let (u, dn) = sl.climb(rev);
                 (climb_m, descent_m) = (climb_m + u * scale, descent_m + dn * scale);
             }
             pts.clear();
-            edge_slice(g, leg.edge, leg.f0, leg.f1, &mut cum, &mut pts);
+            edge_slice(src.edge_geom(leg.edge), leg.f0, leg.f1, &mut cum, &mut pts);
             let v0 = geometry.len() as u32 - 1;
             for (i, &(p, f)) in pts.iter().enumerate() {
                 let l = level_at(ed, f);
@@ -844,13 +1001,14 @@ pub(crate) mod path {
             if cat == Cat::Walk && ed.level_a != LEVEL_NONE && ed.level_b != LEVEL_NONE && ed.level_a != ed.level_b {
                 cat = Cat::Ramp(if (ed.level_b > ed.level_a) != rev { Dir::Up } else { Dir::Down });
             }
+            let name = intern_name(src.edge_name(leg.edge));
             pieces.push(Piece {
                 cat,
                 edge: leg.edge,
                 cls: leg.cls,
                 kind: ed.kind,
                 flags: ed.flags,
-                name: ed.name,
+                name,
                 dist: d,
                 cost: leg_cost,
                 l0,
@@ -919,7 +1077,7 @@ pub(crate) mod path {
                 .0
                 .min(255) as u8
         };
-        let steps = steps::build(g, &r.net, &geometry, &levels, &pieces);
+        let steps = steps::build_with(src, &names, &geometry, &levels, &pieces);
         let mut covered: Vec<(u32, u32, Cover)> = Vec::new();
         for p in pieces.iter().filter(|p| p.edge != NO_EDGE && p.v1 > p.v0) {
             let Some(c) = Cover::of(p.kind, p.flags) else { continue };
@@ -928,21 +1086,14 @@ pub(crate) mod path {
                 _ => covered.push((p.v0, p.v1, c)),
             }
         }
-        let kerb = if g.attrs.kerb.len() == g.edges.len() {
-            pieces
-                .iter()
-                .filter(|p| p.edge != NO_EDGE && p.v1 > p.v0)
-                .filter_map(|p| {
-                    let cross_end = g
-                        .node_flags
-                        .get(p.end_node as usize)
-                        .is_some_and(|f| f & (NF_CROSSING | NF_CROSSING_SIGNALS) != 0);
-                    crate::kerb::piece(g, p.edge, p.rev, p.v0, p.v1, p.dist, cross_end)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let kerb = pieces
+            .iter()
+            .filter(|p| p.edge != NO_EDGE && p.v1 > p.v0)
+            .filter_map(|p| {
+                let cross_end = src.node_flag(p.end_node) & (NF_CROSSING | NF_CROSSING_SIGNALS) != 0;
+                src.kerb_piece(p.edge, p.rev, p.v0, p.v1, p.dist, cross_end)
+            })
+            .collect();
         WalkPath {
             cost,
             dist_m,
@@ -966,8 +1117,8 @@ pub(crate) mod path {
 /// Turn-by-turn instruction grouping and wording.
 pub(crate) mod steps {
     use crate::{
-        net::{lvl0, Net, C_X, C_Y, NO_EDGE, NO_NODE},
-        path::{Cat, Dir, Piece},
+        net::{lvl0, C_X, C_Y, NO_EDGE, NO_NODE},
+        path::{Cat, DetailSource, Dir, Piece},
         PathStep, StepKind, WalkCost,
     };
     use kante_core::{
@@ -987,9 +1138,9 @@ pub(crate) mod steps {
         p0: usize,
         p1: usize,
     }
-    struct Ctx<'a> {
-        g: &'a WalkGraph,
-        net: &'a Net,
+    struct Ctx<'a, D: DetailSource> {
+        src: &'a D,
+        names: &'a [String],
         geom: &'a [LatLon],
         pieces: &'a [Piece],
         cum: Vec<f32>,
@@ -1069,7 +1220,7 @@ pub(crate) mod steps {
     ) -> PathStep {
         PathStep { kind, text, dist_m, cost, name, level, to_level, from, to }
     }
-    impl<'a> Ctx<'a> {
+    impl<'a, D: DetailSource> Ctx<'a, D> {
         fn point_at(&self, d: f32) -> LatLon {
             polyline::point_at(self.geom, &self.cum, d)
         }
@@ -1089,7 +1240,7 @@ pub(crate) mod steps {
             Some(d)
         }
         fn way(&self, p: &Piece) -> u32 {
-            self.g.edge_way.get(p.edge as usize).copied().unwrap_or(0)
+            self.src.edge_way(p.edge)
         }
         fn same_area(&self, a: &Piece, b: &Piece) -> bool {
             let open = |p: &Piece| matches!(p.kind, EdgeKind::Pedestrian | EdgeKind::Platform);
@@ -1105,7 +1256,7 @@ pub(crate) mod steps {
                 return false;
             }
             let mut deg = 0usize;
-            self.net.visit_incident_edges(a.end_node, |_| {
+            self.src.visit_incident_edges(a.end_node, |_| {
                 deg += 1;
                 deg >= 3
             });
@@ -1154,17 +1305,20 @@ pub(crate) mod steps {
             let (na, nb) = (self.name(a), self.name(b));
             na == nb || (na == 0 && self.dist(a) < ABSORB_M) || (nb == 0 && self.dist(b) < ABSORB_M)
         }
-        fn crossed_street(&self, gr: &Group) -> &'a str {
+        fn crossed_street(&self, gr: &Group) -> String {
             if let Some(p) = self.pieces[gr.p0..gr.p1].iter().find(|p| p.cat == Cat::Cross && p.name != 0) {
-                return &self.g.names[p.name as usize];
+                return self.names[p.name as usize].clone();
             }
-            let road_at = |node: u32| -> Option<&'a str> {
+            let road_at = |node: u32| -> Option<String> {
                 let mut found = None;
                 if node != NO_NODE {
-                    self.net.visit_incident_edges(node, |e| {
-                        let ed = &self.g.edges[e as usize];
-                        if matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) && ed.name != 0 {
-                            found = Some(&self.g.names[ed.name as usize]);
+                    self.src.visit_incident_edges(node, |e| {
+                        let ed = self.src.edge_view(e);
+                        if matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) {
+                            let nm = self.src.edge_name(e);
+                            if !nm.is_empty() {
+                                found = Some(nm.to_string());
+                            }
                         }
                         found.is_some()
                     });
@@ -1172,24 +1326,24 @@ pub(crate) mod steps {
                 found
             };
             let cross: Vec<usize> = (gr.p0..gr.p1).filter(|&i| self.pieces[i].cat == Cat::Cross).collect();
-            let (Some(&first), Some(&last)) = (cross.first(), cross.last()) else { return "" };
+            let (Some(&first), Some(&last)) = (cross.first(), cross.last()) else { return String::new() };
             cross[..cross.len() - 1]
                 .iter()
                 .find_map(|&i| road_at(self.pieces[i].end_node))
                 .or_else(|| road_at(if first > 0 { self.pieces[first - 1].end_node } else { NO_NODE }))
                 .or_else(|| road_at(self.pieces[last].end_node))
-                .unwrap_or("")
+                .unwrap_or_default()
         }
     }
-    pub(crate) fn build(
-        g: &WalkGraph,
-        net: &Net,
+    pub(crate) fn build_with<D: DetailSource>(
+        src: &D,
+        names: &[String],
         geom: &[LatLon],
         levels: &[Level2],
         pieces: &[Piece],
     ) -> Vec<PathStep> {
         let n = pieces.len();
-        let mut cx = Ctx { g, net, geom, pieces, cum: polyline::cum_m(geom), ev: vec![Ev::None; n.max(1)] };
+        let mut cx = Ctx { src, names, geom, pieces, cum: polyline::cum_m(geom), ev: vec![Ev::None; n.max(1)] };
         let (zero, last_v, total, start_level) =
             (WalkCost::default(), geom.len() as u32 - 1, *cx.cum.last().unwrap(), levels[0]);
         let heading = (total >= 2.0 && pieces.first().map(|p| p.cat) != Some(Cat::Lift))
@@ -1211,8 +1365,7 @@ pub(crate) mod steps {
             {
                 continue;
             }
-            let nf =
-                if a.end_node != NO_NODE { g.node_flags.get(a.end_node as usize).copied().unwrap_or(0) } else { 0 };
+            let nf = if a.end_node != NO_NODE { src.node_flag(a.end_node) } else { 0 };
             let (door, tunnel) =
                 (nf & (NF_ENTRANCE | NF_DOOR) != 0, (if inside(b) { b } else { a }).flags & EF_TUNNEL != 0);
             let walkish = |c: Cat| matches!(c, Cat::Walk | Cat::Platform | Cat::Cross);
@@ -1309,7 +1462,7 @@ pub(crate) mod steps {
             }
         }
         let (mut last_walk, mut arrive_from) = (None::<(usize, String)>, None::<(u32, f32, WalkCost)>);
-        let push_event = |cx: &Ctx, gr: &Group, v1: u32, out: &mut Vec<PathStep>| {
+        let push_event = |cx: &Ctx<D>, gr: &Group, v1: u32, out: &mut Vec<PathStep>| {
             let (kind, base) = match if gr.p1 < n { cx.ev[gr.p1 - 1] } else { Ev::None } {
                 Ev::Enter { door, tunnel } => (
                     StepKind::Enter,
@@ -1396,7 +1549,7 @@ pub(crate) mod steps {
                 Cat::Walk => {
                     let ni = cx.name(gr);
                     if ni != 0 {
-                        name = g.names[ni as usize].to_string();
+                        name = names[ni as usize].clone();
                     }
                     let (tunnel, bridge, indoor) = (
                         cx.mostly(gr, |p| p.flags & EF_TUNNEL != 0),
@@ -1469,7 +1622,7 @@ pub(crate) mod steps {
                 }
                 Cat::Platform => (StepKind::Platform, format!("Walk {} along the platform", fmt_dist(dist))),
                 Cat::Cross => {
-                    name = cx.crossed_street(gr).to_string();
+                    name = cx.crossed_street(gr);
                     let how = if ps.iter().any(|p| p.cat == Cat::Cross && p.cls & C_X != 0) {
                         " at the traffic lights"
                     } else if ps.iter().any(|p| p.cat == Cat::Cross && p.cls & C_Y != 0) {
@@ -1524,7 +1677,7 @@ pub(crate) mod steps {
                     } else if known(level) {
                         " to ground level".into()
                     } else if let Some(ni) = next_name {
-                        format!(" to {}", &g.names[ni as usize])
+                        format!(" to {}", &names[ni as usize])
                     } else {
                         String::new()
                     };
@@ -1577,7 +1730,8 @@ pub(crate) mod net {
         cell::RefCell,
         sync::{OnceLock, RwLock},
     };
-    cdef!(pub(crate) u32; NO_EDGE = u32::MAX >> 1, NO_NODE = u32::MAX);
+    pub const NO_EDGE: u32 = u32::MAX >> 1;
+    pub(crate) const NO_NODE: u32 = u32::MAX;
     cdef!(pub(crate) u8;
         C_KIND = 0x0f, C_WC_BLOCK = 1 << 4, C_ROUGH = 1 << 5, C_X = 1 << 6, C_Y = 1 << 7,
         K_BOARD = 12, K_ALIGHT = 13, K_JUMP = 14, TURN_UNITS = 4, TURN_BACK_UNITS = 8, TRANS_BLOCKED = u8::MAX,
@@ -1935,9 +2089,6 @@ pub(crate) mod net {
         pub eh_idx: Arr<u32>,
         #[serde(skip)]
         parsed_hours: RwLock<FxHashMap<u32, Option<Hours>>>,
-        /// `None`: this is the whole network.
-        #[serde(skip)]
-        pub part: Option<Part>,
     }
     #[derive(Default, serde::Serialize, serde::Deserialize)]
     pub(crate) struct Junctions {
@@ -1950,9 +2101,15 @@ pub(crate) mod net {
     }
     #[derive(Clone, Copy)]
     pub(crate) struct JunRow {
-        off: usize,
-        deg: usize,
-        k: usize,
+        pub(crate) off: usize,
+        pub(crate) deg: usize,
+        pub(crate) k: usize,
+    }
+    impl JunRow {
+        #[inline]
+        pub(crate) const fn new(off: usize, deg: usize, k: usize) -> Self {
+            Self { off, deg, k }
+        }
     }
     impl Junctions {
         #[inline]
@@ -2109,56 +2266,33 @@ pub(crate) mod net {
         }));
         Some((kind, vec![l, LEVEL_NONE]))
     }
-    /// Where only a part of the network is loaded. `rough`: nodes of which something is missing, and the node it is
-    /// missing at. What a node costs to pass depends on its edges, on those of its
-    /// neighbours, and on the length of a crossing or stairs it is on.
-    pub struct Part {
-        pub ground: std::sync::Arc<kante_core::Ground>,
-        rough: FxHashMap<u32, u32>,
-    }
-    impl Part {
-        pub fn new(g: &WalkGraph, ground: std::sync::Arc<kante_core::Ground>) -> Part {
-            let mut rough: FxHashMap<u32, u32> =
-                (0..g.nodes.len() as u32).filter(|&n| !ground.holds(g.nodes[n as usize])).map(|n| (n, n)).collect();
-            let chain: Vec<&WalkEdge> =
-                g.edges.iter().filter(|e| matches!(e.kind, EdgeKind::Crossing | EdgeKind::Steps)).collect();
-            let spread = |rough: &mut FxHashMap<u32, u32>, e: &WalkEdge| match (
-                rough.get(&e.a).copied(),
-                rough.get(&e.b).copied(),
-            ) {
-                (Some(n), None) => rough.insert(e.b, n).is_none(),
-                (None, Some(n)) => rough.insert(e.a, n).is_none(),
-                _ => false,
-            };
-            let mut changed = true;
-            while changed {
-                changed = false;
-                for edge in chain.iter() {
-                    changed |= spread(&mut rough, edge);
-                }
-            }
-            let next: Vec<_> = g
-                .edges
-                .iter()
-                .filter_map(|e| match (rough.get(&e.a), rough.get(&e.b)) {
-                    (Some(&n), None) => Some((e.b, n)),
-                    (None, Some(&n)) => Some((e.a, n)),
-                    _ => None,
-                })
-                .collect();
-            rough.extend(next);
-            Part { ground, rough }
-        }
-    }
     impl Net {
-        /// To be told of every node a search passes.
-        #[inline]
-        pub fn pass(&self, g: &WalkGraph, node: u32) {
-            if let Some(part) = &self.part {
-                if let Some(&n) = part.rough.get(&self.orig_node(node)) {
-                    let p = g.nodes[n as usize];
-                    part.ground.beyond(p);
-                }
+        pub fn empty() -> Net {
+            Net {
+                id: 0,
+                n0: 0,
+                n: 0,
+                orig: Arr::default(),
+                arc_off: vec![0u32].into(),
+                arcs: Arr::default(),
+                remap_edge: Arr::default(),
+                remap_ends: Arr::default(),
+                lift_slack_m: 0.0,
+                lift_reach_m: Arr::default(),
+                n_lift_nodes: 0,
+                lift_from: 0,
+                join_node: Arr::default(),
+                join_kind: Arr::default(),
+                join_off: vec![0u32].into(),
+                join_levels: Arr::default(),
+                joins_cache: OnceLock::new(),
+                flipped: Arr::default(),
+                jun: Junctions::default(),
+                ns: 0,
+                hours_str: Strs::new(),
+                eh_edge: Arr::default(),
+                eh_idx: Arr::default(),
+                parsed_hours: RwLock::new(FxHashMap::default()),
             }
         }
         #[inline]
@@ -2489,7 +2623,6 @@ pub(crate) mod net {
                 (Strs::new(), Vec::new(), Vec::new())
             };
             let mut net = Net {
-                part: None,
                 id: 0,
                 n0,
                 n,
@@ -2911,6 +3044,21 @@ pub(crate) mod net {
             })
         }
         impl Grid {
+            pub fn empty() -> Grid {
+                Grid {
+                    lat0: 0,
+                    lon0: 0,
+                    kx: 1.0,
+                    ky: 1.0,
+                    cell: 25.0,
+                    inv: 1.0 / 25.0,
+                    nx: 0,
+                    ny: 0,
+                    off: vec![0u32].into(),
+                    items: Arr::default(),
+                    blocks: Vec::new(),
+                }
+            }
             pub fn build(g: &WalkGraph, part: bool) -> Grid {
                 let none = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
                 let mut bb = g

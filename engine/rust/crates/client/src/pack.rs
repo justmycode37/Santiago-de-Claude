@@ -1,5 +1,5 @@
 //! Writes a release's files for the browser from what `kante build` made.
-use crate::{base, ground::cut};
+use crate::base;
 use anyhow::{ensure, Context, Result};
 use kante_answer::file;
 use kante_core::*;
@@ -53,9 +53,31 @@ pub fn pack(
         *s = (s.0 + 1, s.1 + data.len() as u64);
         Ok(())
     };
-    let cells = cut::cut(walk, app.doors.as_ref(), links, |cell, tile| {
-        save(&ground::file_of(cell), file::write_one(release, &tile)?)
-    })?;
+    let (cells, stop_edges, hours_str) = kante_walk::tiled::build_tiles(
+        walk,
+        app.doors.as_ref().map(|d| &d.doors),
+        links,
+        |tid, wt| {
+            let enc = wt.encode();
+            save(
+                &ground::walk_file(tid),
+                file::write_v4(release, |w| {
+                    w.put_u32(enc.len() as u32)?;
+                    w.put_bytes(&enc)
+                })?,
+            )
+        },
+        |tid, dt| {
+            let enc = dt.encode();
+            save(
+                &ground::detail_file(tid),
+                file::write_v4(release, |w| {
+                    w.put_u32(enc.len() as u32)?;
+                    w.put_bytes(&enc)
+                })?,
+            )
+        },
+    )?;
     for (name, paths) in [("few", &app.fp_few), ("step-free", &app.fp_step_free)] {
         save(&format!("footpaths/{name}"), file::write_v4(release, |w| base::put_footpaths(w, paths))?)?;
     }
@@ -86,6 +108,7 @@ pub fn pack(
     let map = base::Map {
         cells,
         lifts: walk.lifts(),
+        hours_str,
         walk_bbox: app.walk_bbox,
         walks_abroad: app.walks_abroad,
         trips,
@@ -98,7 +121,7 @@ pub fn pack(
             file::put(w, &map)?;
             base::put_timetable(w, tt)?;
             base::put_bounds(w, &bounds)?;
-            base::put_links(w, links)?;
+            base::put_links(w, links, &stop_edges)?;
             base::put_footpaths(w, &app.fp_normal)?;
             base::put_shapes(w, &shapes)
         })?,

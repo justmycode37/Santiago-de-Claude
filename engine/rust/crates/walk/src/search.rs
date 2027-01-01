@@ -5,12 +5,17 @@ use crate::{
     WalkCost,
 };
 use kante_core::*;
+#[derive(Default)]
 pub(crate) struct Heap {
     v: Vec<u64>,
 }
 impl Heap {
     #[inline]
-    fn push(&mut self, key: f32, node: u32) {
+    pub(crate) fn clear(&mut self) {
+        self.v.clear();
+    }
+    #[inline]
+    pub(crate) fn push(&mut self, key: f32, node: u32) {
         let (x, mut i) = ((key.to_bits() as u64) << 32 | node as u64, self.v.len());
         self.v.push(x);
         while i > 0 {
@@ -24,7 +29,7 @@ impl Heap {
         self.v[i] = x;
     }
     #[inline]
-    fn pop(&mut self) -> Option<(f32, u32)> {
+    pub(crate) fn pop(&mut self) -> Option<(f32, u32)> {
         let top = *self.v.first()?;
         let (x, n) = (self.v.pop().unwrap(), self.v.len());
         if n > 0 {
@@ -180,7 +185,7 @@ static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(||
     table_for: None,
     targets: Vec::new(),
 });
-fn bound_slack(p: &WalkProfile) -> f32 {
+pub(crate) fn bound_slack(p: &WalkProfile) -> f32 {
     let base = if p.wheelchair {
         2.0
     } else if p.stairs == StairsPref::Avoid {
@@ -306,9 +311,6 @@ pub(crate) fn hours_within(
     max_time_s: f32,
 ) -> Vec<u32> {
     let mut out = Vec::new();
-    if net.part.is_some() {
-        return (0..net.hours_str.len() as u32).collect();
-    }
     if !net.has_hours() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 {
         return out;
     }
@@ -359,30 +361,6 @@ pub(crate) fn hours_within(
     out.sort_unstable();
     out.dedup();
     out
-}
-pub(crate) fn one_to_many(
-    g: &WalkGraph,
-    net: &Net,
-    from: &Snap,
-    targets: &[Snap],
-    profile: &WalkProfile,
-    max_time_s: f32,
-) -> Vec<Option<WalkCost>> {
-    many_to_many(g, net, &[(*from, 0.0, 0.0)], targets, profile, max_time_s)
-}
-pub(crate) fn many_to_many(
-    g: &WalkGraph,
-    net: &Net,
-    froms: &[(Snap, f32, f32)],
-    targets: &[Snap],
-    profile: &WalkProfile,
-    max_time_s: f32,
-) -> Vec<Option<WalkCost>> {
-    let speed = profile.speed_mps.max(0.05);
-    many_to_many_raw(g, net, froms, targets, profile, max_time_s)
-        .into_iter()
-        .map(|r| r.filter(|r| walk_secs(r.1.var_m, r.1.fix_s, speed) <= max_time_s + 1e-3).map(|r| r.1))
-        .collect()
 }
 pub(crate) fn many_to_many_raw(
     g: &WalkGraph,
@@ -451,7 +429,6 @@ pub(crate) fn many_to_many_mode(
                 break;
             }
             let v = node_of(st, n, u);
-            net.pass(g, v);
             if st[v as usize][S_MARK] == gen && (u >= n || u == v) {
                 (st[v as usize][S_MARK], remaining) = (0, remaining - 1);
                 let sl = net.jun.of(v).map_or(0.0, |j| {
@@ -550,13 +527,13 @@ pub struct Heading {
 }
 cdef!(pub f32; TURN_BACK_S = 60.0, TURN_BACK_NEAR_M = 25.0, TURN_BACK_FROM_DEG = 100.0, TURN_BACK_FULL_DEG = 145.0);
 #[derive(Clone, Copy)]
-struct TurnFrame {
+pub(crate) struct TurnFrame {
     frame: LocalFrame,
     ux: f32,
     uy: f32,
 }
 impl TurnFrame {
-    fn new(h: &Heading) -> Option<TurnFrame> {
+    pub(crate) fn new(h: &Heading) -> Option<TurnFrame> {
         h.deg.is_finite().then(|| TurnFrame {
             frame: LocalFrame::new(h.at),
             ux: h.deg.to_radians().sin(),
@@ -564,16 +541,16 @@ impl TurnFrame {
         })
     }
     #[inline]
-    fn place(&self, lat: i32, lon: i32) -> (f32, f32) {
+    pub(crate) fn place(&self, lat: i32, lon: i32) -> (f32, f32) {
         let (dx, dy) = self.frame.xy32(LatLon { lat, lon });
         (dx * self.ux + dy * self.uy, dx * dx + dy * dy)
     }
     #[inline]
-    fn near(p: (f32, f32)) -> bool {
+    pub(crate) fn near(p: (f32, f32)) -> bool {
         p.1 < TURN_BACK_NEAR_M * TURN_BACK_NEAR_M
     }
     #[inline]
-    fn cost(tail: (f32, f32), head: (f32, f32)) -> f32 {
+    pub(crate) fn cost(tail: (f32, f32), head: (f32, f32)) -> f32 {
         if !Self::near(tail) || Self::near(head) {
             return 0.0;
         }
@@ -715,7 +692,6 @@ pub(crate) fn route_between(
             if key > d + f32::from_bits(su[S_H]) {
                 continue;
             }
-            net.pass(g, v);
             if st[v as usize][S_MARK] == gen {
                 for &(node, slot, k, c, fwd) in &fins {
                     if node == v {

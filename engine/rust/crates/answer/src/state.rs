@@ -189,32 +189,7 @@ fn push_lru<T>(q: &mut VecDeque<T>, v: T) {
     q.push_back(v);
 }
 
-/// Where the ways, the doors and the ways' hours of one network are in another.
-pub struct Moved<'a> {
-    pub edge: &'a dyn Fn(u32) -> Option<u32>,
-    pub door: &'a dyn Fn(u32) -> Option<u32>,
-    pub hours: &'a dyn Fn(u32) -> Option<u32>,
-}
-
 impl ReachCache {
-    /// Another network, in which all that these reaches passed is the same: those stay that end on ways it has.
-    pub fn move_to(&mut self, to: &Moved) {
-        let all = |h: &[u32]| h.iter().map(|&h| (to.hours)(h)).collect::<Option<Arc<[u32]>>>();
-        self.deps.retain_mut(|(_, d)| all(d).map(|new| *d = new).is_some());
-        let deps = &self.deps;
-        self.kept.retain_mut(|(key, closed, r)| {
-            let mut new = Reach { stops: r.stops.clone(), end: r.end.clone(), via: r.via.clone() };
-            let here = new.end.joins.iter_mut().all(|j| {
-                let (edge, door) = ((to.edge)(j.snap.edge), j.door.map(to.door));
-                j.snap.edge = edge.unwrap_or_default();
-                j.door = door.flatten();
-                edge.is_some() && door != Some(None)
-            });
-            (*closed, *r) = (closed.iter().filter_map(|&h| (to.hours)(h)).collect(), Arc::new(new));
-            here && deps.iter().any(|(k, _)| k == key)
-        });
-        self.warm.clear();
-    }
     fn get(&mut self, key: &ReachKey, closed: &[u32], deps: Option<&[u32]>) -> Option<Arc<Reach>> {
         if let Some(i) = self
             .kept
@@ -429,8 +404,7 @@ impl App {
     /// Where a boarding point joins the walking network.
     pub fn snap(&self, s: StopIdx) -> Option<Snap> {
         let snap = self.link(s)?.snap();
-        if let Some(ground) = self.ground.as_ref().filter(|_| snap.edge == u32::MAX) {
-            ground.covers(&BBox { min: snap.pos, max: snap.pos });
+        if snap.edge == u32::MAX || snap.edge == kante_walk::NO_EDGE {
             return None;
         }
         Some(snap)
@@ -441,7 +415,7 @@ impl App {
     /// Has a part of the map that is about to be needed loaded at once, not piece by piece.
     pub fn ahead(&self, area: BBox) {
         if let Some(g) = &self.ground {
-            g.covers(&area);
+            g.covers_walk(&area);
         }
     }
     pub fn station_end(&self, st: StationIdx) -> Endpoint {
@@ -644,7 +618,6 @@ impl App {
         if let Some(r) = hit {
             return (r, 0);
         }
-        let deps = deps.filter(|_| self.ground.is_none()); // (of a part of the map there may be more by now)
         let (had, (search, best, near, end)) = (deps.is_some(), self.reach_ends(ep, profile, max_s, to_here));
         let (r, found) = match deps {
             Some(d) => {
@@ -688,7 +661,6 @@ impl App {
             let mut c = self.reaches.lock();
             (c.lookup(&k_near, &closed, warm), c.lookup(&k_far, &closed, warm))
         };
-        let (d_near, d_far) = if self.ground.is_some() { (None, None) } else { (d_near, d_far) };
         match (hit_n, hit_f) {
             (Some(rn), Some(rf)) => (rn, rf, 0),
             (Some(rn), None) => {

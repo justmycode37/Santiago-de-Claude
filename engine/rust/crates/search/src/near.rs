@@ -13,7 +13,7 @@ pub type NearCell = (u8, i32, i32);
 const CELL: (i32, i32) = (500_000, 750_000);
 /// Adaptive quadtree for `near/`: split down to zoom 3 (~690 m × 710 m) in dense cities.
 const MAX_Z: u8 = 3;
-const SPLIT_AT: usize = 600;
+const SPLIT_AT: usize = 1200;
 
 fn cell_of(p: LatLon) -> Cell {
     (p.lat.div_euclid(CELL.0), p.lon.div_euclid(CELL.1))

@@ -280,17 +280,17 @@ impl App {
 
     fn walk_door(&self, door: u32) -> Option<pb::WalkDoor> {
         let ix = self.doors.as_ref()?;
-        let (d, addr) = (&ix.doors.doors[door as usize], ix.doors.addr_of(door));
-        let wc = match ix.doors.door_wheelchair(door) {
+        let (pos, kind, addr, wc_code) = ix.door_meta(door)?;
+        let wc = match wc_code {
             DOOR_WC_YES => pb::Wheelchair::Yes,
             DOOR_WC_NO => pb::Wheelchair::No,
             DOOR_WC_LIMITED => pb::Wheelchair::Limited,
             _ => pb::Wheelchair::Unspecified,
         };
         Some(pb::WalkDoor {
-            pos: Some(wire::ll_of(d.pos)),
-            kind: door_kind(ix.doors.door_kind(door).as_str()) as i32,
-            addr: (!addr.is_empty()).then(|| addr.into_owned()),
+            pos: Some(wire::ll_of(pos)),
+            kind: door_kind(kind.as_str()) as i32,
+            addr: (!addr.is_empty()).then_some(addr),
             wheelchair: wc as i32,
         })
     }
@@ -341,12 +341,18 @@ impl App {
             (leg.geometry, leg.levels) = (wire::path_ll(&[a.pos, a.pos]), vec![pb::Floor { level: None }; 2]);
             return wire::WalkOut { walk: leg, unsure_end, drawn_s };
         }
-        if self.ground.is_some() && a.pos.dist_m(&b.pos) < 5000.0 {
-            let mut way = BBox::around(a.pos, 50.0);
-            for p in [BBox::around(b.pos, 50.0).min, BBox::around(b.pos, 50.0).max] {
-                way.extend(&p);
+        if let Some(g) = &self.ground {
+            let d = a.pos.dist_m(&b.pos);
+            if d < 5000.0 {
+                let mut way = BBox::around(a.pos, 50.0);
+                for p in [BBox::around(b.pos, 50.0).min, BBox::around(b.pos, 50.0).max] {
+                    way.extend(&p);
+                }
+                g.covers_walk(&way);
+                if d < 800.0 {
+                    g.covers_detail(&way);
+                }
             }
-            self.ahead(way);
         }
         match self.walk.as_ref().and_then(|w| ends::walk_within(w, &a.end, &b.end, profile, limit)) {
             Some(w) => {

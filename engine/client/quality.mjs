@@ -28,7 +28,8 @@ const DAY = process.env.DAY || '2027-01-11';
 const BASE = Math.floor(Date.parse(`${DAY}T00:00:00+01:00`) / 1000);
 const VERBOSE = Boolean(process.env.VERBOSE);
 const SUITE = process.env.SUITE || 'full';
-const DEV = SUITE === 'dev';
+const SMOKE = SUITE === 'smoke';
+const DEV = SUITE === 'dev' || SMOKE;
 
 const oldC = client(srcOld);
 const newC = client(srcNew);
@@ -159,7 +160,10 @@ const optionVariants = [
   ['window-2h', {}, { choose: { windowS: 7200 } }],
   ['no-choose', {}, { choose: undefined }],
 ];
-for (const [vName, opts, extra] of optionVariants) {
+const selectedVariants = SMOKE
+  ? optionVariants.filter(([n]) => ['default', 'wheelchair', 'avoid-stairs', 'hills-avoid', 'arrive-by', 'less-walking'].includes(n))
+  : optionVariants;
+for (const [vName, opts, extra] of selectedVariants) {
   const nPairs = DEV ? 1 : 3;
   for (let pi = 0; pi < nPairs; pi++) {
     const [pName, f, t] = matrixPairs[(pi + optionVariants.findIndex((x) => x[0] === vName)) % matrixPairs.length];
@@ -168,7 +172,7 @@ for (const [vName, opts, extra] of optionVariants) {
 }
 
 // 2. Day & night (rush, midday, late evening, midnight, deep night 01:45, early morning 04:45)
-for (const hour of DEV ? [7.5, 25.75] : [4.75, 7.5, 13.25, 18.75, 23.85, 25.75]) {
+for (const hour of SMOKE ? [25.75] : DEV ? [7.5, 25.75] : [4.75, 7.5, 13.25, 18.75, 23.85, 25.75]) {
   addPlan(`time:${hour}h:Bern→Zürich`, c(COORDS.bernCenter), c(COORDS.zurichHb), hour);
   if (!DEV) {
     addPlan(`time:${hour}h:across-Bern`, c(COORDS.bernHome), c(COORDS.bernWork), hour);
@@ -178,25 +182,29 @@ for (const hour of DEV ? [7.5, 25.75] : [4.75, 7.5, 13.25, 18.75, 23.85, 25.75])
 
 // 3. Vias (station via stay=0, station via stay=1200, coord via stay=600, 2 vias)
 addPlan('via:station-0', c(COORDS.bernCenter), c(COORDS.zurichHb), 9.0, {}, { via: [{ place: { id: stByName('Olten').id }, stayS: 0 }] });
-addPlan('via:station-stay', c(COORDS.bernCenter), c(COORDS.zurichHb), 10.0, {}, { via: [{ place: { id: stByName('Luzern').id }, stayS: 1200 }] });
-addPlan('via:coord-stay', c(COORDS.bernHome), c(COORDS.zurichOerlikon), 11.0, {}, { via: [{ place: c(COORDS.baselSbb), stayS: 600 }] });
-addPlan('via:two-vias', c(COORDS.geneveCornavin), c(COORDS.stGallen), 8.0, {}, {
-  via: [
-    { place: { id: stByName('Bern').id }, stayS: 600 },
-    { place: { id: stByName('Zürich HB').id }, stayS: 900 },
-  ],
-});
-addPlan('via:arrive-by', c(COORDS.bernCenter), c(COORDS.zurichHb), 14.0, {}, { arriveBy: true, via: [{ place: { id: stByName('Aarau').id }, stayS: 600 }] });
+if (!SMOKE) {
+  addPlan('via:station-stay', c(COORDS.bernCenter), c(COORDS.zurichHb), 10.0, {}, { via: [{ place: { id: stByName('Luzern').id }, stayS: 1200 }] });
+  addPlan('via:coord-stay', c(COORDS.bernHome), c(COORDS.zurichOerlikon), 11.0, {}, { via: [{ place: c(COORDS.baselSbb), stayS: 600 }] });
+  addPlan('via:two-vias', c(COORDS.geneveCornavin), c(COORDS.stGallen), 8.0, {}, {
+    via: [
+      { place: { id: stByName('Bern').id }, stayS: 600 },
+      { place: { id: stByName('Zürich HB').id }, stayS: 900 },
+    ],
+  });
+  addPlan('via:arrive-by', c(COORDS.bernCenter), c(COORDS.zurichHb), 14.0, {}, { arriveBy: true, via: [{ place: { id: stByName('Aarau').id }, stayS: 600 }] });
+}
 
 // 4. Endpoint types: station ID, station exact=true, address/POI ID, coord
 addPlan('end:st-to-st', { id: stByName('Bern').id }, { id: stByName('Zürich HB').id }, 9.25);
-addPlan('end:st-exact-to-coord', { id: stByName('Bern').id, exact: true }, c(COORDS.zurichUni), 9.5);
-addPlan('end:coord-to-st', c(COORDS.bernHome), { id: stByName('Basel SBB').id }, 10.25);
-for (let i = 0; i < resolvedAddrs.length; i++) {
+if (!SMOKE) {
+  addPlan('end:st-exact-to-coord', { id: stByName('Bern').id, exact: true }, c(COORDS.zurichUni), 9.5);
+  addPlan('end:coord-to-st', c(COORDS.bernHome), { id: stByName('Basel SBB').id }, 10.25);
+}
+for (let i = 0; i < (SMOKE ? Math.min(1, resolvedAddrs.length) : resolvedAddrs.length); i++) {
   const a = resolvedAddrs[i];
   const b = resolvedAddrs[(i + 1) % resolvedAddrs.length];
   addPlan(`end:addr-${i}`, a, b, 11.5 + i);
-  addPlan(`end:addr-to-coord-${i}`, a, c(COORDS.bernWork), 12.5 + i);
+  if (!SMOKE) addPlan(`end:addr-to-coord-${i}`, a, c(COORDS.bernWork), 12.5 + i);
 }
 
 // 5. Mountain, village, rural long-walk, and border geography
@@ -213,7 +221,7 @@ const geoTrips = [
   ['geo:Chiasso→Lugano', COORDS.chiasso, COORDS.lugano],
   ['geo:Basel→Genève', COORDS.baselKlein, COORDS.geneveCarouge],
 ];
-for (const [label, a, b] of DEV ? geoTrips.slice(0, 5) : geoTrips) {
+for (const [label, a, b] of SMOKE ? [geoTrips[0], geoTrips[6]] : DEV ? geoTrips.slice(0, 5) : geoTrips) {
   addPlan(label, c(a), c(b), 10.0);
   if (!DEV) addPlan(`${label}:stepfree`, c(a), c(b), 14.0, { stairs: 3, escalators: false });
 }
@@ -225,7 +233,7 @@ const near = (p, m) => ({
   latE7: p.latE7 + Math.round((r() - 0.5) * m * 180),
   lonE7: p.lonE7 + Math.round((r() - 0.5) * m * 260),
 });
-const nRandom = Number(process.env.N_RANDOM) || (DEV ? 10 : 80);
+const nRandom = process.env.N_RANDOM ? Number(process.env.N_RANDOM) : SMOKE ? 2 : DEV ? 10 : 80;
 for (let i = 0; i < nRandom; i++) {
   const s1 = pick(stations);
   const s2 = pick(stations);

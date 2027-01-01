@@ -24,9 +24,6 @@ pub(crate) const VERTICAL: u32 = kind_bit(EdgeKind::Steps) | kind_bit(EdgeKind::
 pub(crate) fn is_apart(g: &WalkGraph, e: u32) -> bool {
     g.attrs.fits(g) && g.attrs.edge(e) & EA_SIDEWALK_SEPARATE != 0 && g.edges[e as usize].flags & EF_HAS_SIDEWALK == 0
 }
-pub(crate) fn edge_way(g: &WalkGraph, e: u32) -> u32 {
-    g.edge_way.get(e as usize).copied().unwrap_or(0)
-}
 pub(crate) fn dedup<T: Ord>(mut v: Vec<T>) -> Vec<T> {
     v.sort_unstable();
     v.dedup();
@@ -948,7 +945,7 @@ pub mod register {
 
 /// Buildings and their doors: built once ([`build`] → [`Doors`]) and looked up at query time ([`DoorIndex`]).
 pub mod doors {
-    use crate::{dedup, edge_way, is_apart, register::Address, IdGrid, VERTICAL};
+    use crate::{dedup, is_apart, register::Address, IdGrid, VERTICAL};
     use kante_core::{
         geo::{grid::FrozenGrid, planar, LatLon},
         walk::*,
@@ -979,27 +976,28 @@ pub mod doors {
         if !kante_walk::rules::is_on(kante_walk::rules::LINES) || p.dist_m(&q) < 1.0 {
             return None;
         }
-        let (g, len, mut bb) = (router.graph(), p.dist_m(&q), kante_core::geo::BBox::empty());
+        let (len, mut bb) = (p.dist_m(&q), kante_core::geo::BBox::empty());
         for pt in [p, q] {
             bb.extend(&pt);
         }
-        let ((pp, qq), way, attrs, mut found) =
-            ((p.xy(), q.xy()), edge_way(g, target), g.attrs.fits(g).then_some(&g.attrs), None);
+        let ((pp, qq), way, mut found) = ((p.xy(), q.xy()), router.edge_way(target), None);
         for e in router.edges_in(&bb) {
-            let ed = &g.edges[e as usize];
+            let Some((kind, flags, level_a)) = router.edge_basic(e) else { continue };
             if e == target
-                || !matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy)
-                || ed.flags & (EF_TUNNEL | EF_BRIDGE | EF_INDOOR) != 0
-                || !matches!(ed.level_a, LEVEL_NONE | 0)
-                || (way != 0 && g.edge_way[e as usize] == way)
+                || !matches!(kind, EdgeKind::Road | EdgeKind::RoadBusy)
+                || flags & (EF_TUNNEL | EF_BRIDGE | EF_INDOOR) != 0
+                || !matches!(level_a, LEVEL_NONE | 0)
+                || (way != 0 && router.edge_way(e) == way)
             {
                 continue;
             }
-            if g.edge_geom(e).windows(2).any(|w| {
-                planar::hit(pp, qq, w[0].xy(), w[1].xy()).is_some_and(|t| t * len > 0.5 && t * len < len - 0.5)
-            }) {
-                let busy = ed.kind == EdgeKind::RoadBusy
-                    || attrs.is_some_and(|a| a.road(e) >= RC_TERTIARY || a.edge(e) & EA_SIDEWALK_SEPARATE != 0);
+            let hits = router.with_edge_geom(e, |pts| {
+                pts.windows(2).any(|w| {
+                    planar::hit(pp, qq, w[0].xy(), w[1].xy()).is_some_and(|t| t * len > 0.5 && t * len < len - 0.5)
+                })
+            });
+            if hits {
+                let busy = router.edge_is_busy_carriageway(e);
                 found = Some(found.unwrap_or(false) || busy);
             }
         }
@@ -1443,9 +1441,17 @@ pub mod doors {
         grid: FrozenGrid<u32>,
         rail_grid: FrozenGrid<u32>,
         pub register_doors: usize,
-        /// `None`: all houses are loaded.
+        /// `Some`: tile-native client store (`d/{id}.bin`). `None`: monolithic whole-country `doors`.
         #[serde(skip)]
-        pub ground: Option<std::sync::Arc<kante_core::Ground>>,
+        pub tiled: Option<std::sync::Arc<kante_walk::tiled::TiledStore>>,
+    }
+    pub(crate) fn leaves_in_doors(doors: &Doors, a: LatLon, q: LatLon, b: u32) -> bool {
+        let ((p, q), (origin, packed), mut rs) = ((a.xy(), q.xy()), doors.ring_slice(b), RingScratch::default());
+        let (len, (nr, _)) = (planar::dist(p, q).max(1e-3), rs.decode(origin, packed));
+        let (rings, steps) = (&rs.rings[..nr], (len / 0.05).ceil() as usize);
+        (0..=steps)
+            .map(|k| planar::lerp(p, q, (k as f32 * 0.05).min(len) / len))
+            .any(|x| !planar::in_rings(x, rings) && planar::rings_dist(x, rings) > 0.3)
     }
     impl DoorIndex {
         pub fn new(doors: Doors) -> Self {
@@ -1462,19 +1468,108 @@ pub mod doors {
             }
             let register_doors =
                 doors.door_flags.iter().filter(|&&f| DoorKind::from_u8(f & 0x0f) == DoorKind::Address).count();
-            DoorIndex { doors, grid: grid.0.freeze(), rail_grid: rg.0.freeze(), register_doors, ground: None }
+            DoorIndex { doors, grid: grid.0.freeze(), rail_grid: rg.0.freeze(), register_doors, tiled: None }
         }
-        fn within(&self, g: &FrozenGrid<u32>, bb: [f32; 4]) -> Vec<u32> {
-            if let Some(ground) = &self.ground {
-                ground.covers(&kante_core::BBox {
-                    min: LatLon::from_xy(bb[0], bb[1]),
-                    max: LatLon::from_xy(bb[2], bb[3]),
+        pub fn tiled(store: std::sync::Arc<kante_walk::tiled::TiledStore>) -> Self {
+            DoorIndex {
+                doors: Doors::default(),
+                grid: IdGrid::new(CELL).0.freeze(),
+                rail_grid: IdGrid::new(CELL).0.freeze(),
+                register_doors: 0,
+                tiled: Some(store),
+            }
+        }
+        pub fn door_pos(&self, door: u32) -> Option<LatLon> {
+            if let Some(store) = &self.tiled {
+                return store.detail_for_door(door).map(|(t, di)| t.doors.doors[di as usize].pos);
+            }
+            self.doors.doors.get(door as usize).map(|d| d.pos)
+        }
+        pub fn door_wheelchair(&self, door: u32) -> u8 {
+            if let Some(store) = &self.tiled {
+                return store.detail_for_door(door).map_or(DOOR_WC_UNKNOWN, |(t, di)| t.doors.door_wheelchair(di));
+            }
+            if (door as usize) < self.doors.door_flags.len() {
+                self.doors.door_wheelchair(door)
+            } else {
+                DOOR_WC_UNKNOWN
+            }
+        }
+        pub fn door_meta(&self, door: u32) -> Option<(LatLon, DoorKind, String, u8)> {
+            if let Some(store) = &self.tiled {
+                return store.detail_for_door(door).map(|(t, di)| {
+                    (
+                        t.doors.doors[di as usize].pos,
+                        t.doors.door_kind(di),
+                        t.doors.addr_of(di).into_owned(),
+                        t.doors.door_wheelchair(di),
+                    )
                 });
             }
+            let d = self.doors.doors.get(door as usize)?;
+            Some((
+                d.pos,
+                self.doors.door_kind(door),
+                self.doors.addr_of(door).into_owned(),
+                self.doors.door_wheelchair(door),
+            ))
+        }
+        pub(crate) fn tiled_buildings_at(&self, p: LatLon) -> Vec<(std::sync::Arc<kante_walk::tiled::DetailTile>, u32)> {
+            let Some(store) = &self.tiled else { return Vec::new() };
+            let geo_bb = kante_core::BBox { min: p, max: p };
+            store.ground.covers_detail(&geo_bb);
+            let (q, mut rs, mut out, mut seen) = (p.xy(), RingScratch::default(), Vec::new(), Vec::new());
+            let mut tids = Vec::new();
+            store.ground.index().tiles_in(&geo_bb, &mut tids);
+            let dt = store.detail_tiles_read();
+            for tid in tids {
+                let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_ref()) else { continue };
+                store.ground.touch_detail(tid);
+                for b in in_box(&tile.bldg_grid, [q.0, q.1, q.0, q.1]) {
+                    let gid = tile.bldg_ids[b as usize];
+                    if seen.contains(&gid) {
+                        continue;
+                    }
+                    let (origin, packed) = tile.doors.ring_slice(b);
+                    let (nr, [bx0, by0, bx1, by1]) = rs.decode(origin, packed);
+                    if nr > 0
+                        && q.0 >= bx0
+                        && q.0 <= bx1
+                        && q.1 >= by0
+                        && q.1 <= by1
+                        && planar::in_rings(q, &rs.rings[..nr])
+                    {
+                        seen.push(gid);
+                        out.push((tile.clone(), b));
+                    }
+                }
+            }
+            out
+        }
+        fn within(&self, g: &FrozenGrid<u32>, bb: [f32; 4]) -> Vec<u32> {
             in_box(g, bb)
         }
         pub fn crosses_track(&self, a: LatLon, b: LatLon) -> bool {
             let (p, q, bb) = seg_box(a, b);
+            if let Some(store) = &self.tiled {
+                let geo_bb =
+                    kante_core::BBox { min: LatLon::from_xy(bb[0], bb[1]), max: LatLon::from_xy(bb[2], bb[3]) };
+                store.ground.covers_detail(&geo_bb);
+                let mut tids = Vec::new();
+                store.ground.index().tiles_in(&geo_bb, &mut tids);
+                let dt = store.detail_tiles_read();
+                for tid in tids {
+                    let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_deref()) else { continue };
+                    store.ground.touch_detail(tid);
+                    if in_box(&tile.rail_grid, bb).into_iter().any(|s| {
+                        planar::hit(p, q, tile.doors.rails[s as usize][0].xy(), tile.doors.rails[s as usize][1].xy())
+                            .is_some()
+                    }) {
+                        return true;
+                    }
+                }
+                return false;
+            }
             self.within(&self.rail_grid, bb).into_iter().any(|s| {
                 planar::hit(p, q, self.doors.rails[s as usize][0].xy(), self.doors.rails[s as usize][1].xy()).is_some()
             })
@@ -1486,6 +1581,9 @@ pub mod doors {
             self.doors.rings_of(b).iter().map(|r| r.iter().map(LatLon::xy).collect()).collect()
         }
         pub fn buildings_at(&self, p: LatLon) -> Vec<u32> {
+            if self.tiled.is_some() {
+                return self.tiled_buildings_at(p).into_iter().map(|(t, b)| t.bldg_ids[b as usize]).collect();
+            }
             let (q, mut rs) = (p.xy(), RingScratch::default());
             self.within(&self.grid, [q.0, q.1, q.0, q.1])
                 .into_iter()
@@ -1508,13 +1606,7 @@ pub mod doors {
             self.through_except(a, b, arcade_m, u32::MAX)
         }
         pub fn leaves(&self, a: LatLon, q: LatLon, b: u32) -> bool {
-            let ((p, q), (origin, packed), mut rs) =
-                ((a.xy(), q.xy()), self.doors.ring_slice(b), RingScratch::default());
-            let (len, (nr, _)) = (planar::dist(p, q).max(1e-3), rs.decode(origin, packed));
-            let (rings, steps) = (&rs.rings[..nr], (len / 0.05).ceil() as usize);
-            (0..=steps)
-                .map(|k| planar::lerp(p, q, (k as f32 * 0.05).min(len) / len))
-                .any(|x| !planar::in_rings(x, rings) && planar::rings_dist(x, rings) > 0.3)
+            leaves_in_doors(&self.doors, a, q, b)
         }
         pub fn through_except(&self, a: LatLon, b: LatLon, arcade_m: f32, skip: u32) -> bool {
             let (p, q, bb) = seg_box(a, b);
@@ -1523,6 +1615,29 @@ pub mod doors {
                 return false;
             }
             let (limit, mut rs) = ((1.0 - arcade_m / len).max(0.0), RingScratch::default());
+            if let Some(store) = &self.tiled {
+                let geo_bb =
+                    kante_core::BBox { min: LatLon::from_xy(bb[0], bb[1]), max: LatLon::from_xy(bb[2], bb[3]) };
+                store.ground.covers_detail(&geo_bb);
+                let mut tids = Vec::new();
+                store.ground.index().tiles_in(&geo_bb, &mut tids);
+                let dt = store.detail_tiles_read();
+                for tid in tids {
+                    let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_deref()) else { continue };
+                    store.ground.touch_detail(tid);
+                    for bi in in_box(&tile.bldg_grid, bb) {
+                        if tile.bldg_ids[bi as usize] == skip {
+                            continue;
+                        }
+                        let (origin, packed) = tile.doors.ring_slice(bi);
+                        let (nr, aabb) = rs.decode(origin, packed);
+                        if nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.th) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
             self.within(&self.grid, bb).into_iter().filter(|&bi| bi != skip).any(|bi| {
                 let (origin, packed) = self.doors.ring_slice(bi);
                 let (nr, aabb) = rs.decode(origin, packed);
@@ -1549,8 +1664,9 @@ pub mod doors {
 pub mod ends {
     use crate::{
         dedup,
-        doors::{addr_holds, crosses_carriageway, line_weight_crossing_m, line_weight_m, DoorIndex, NO_STEP},
-        edge_way, is_apart,
+        doors::{
+            addr_holds, crosses_carriageway, leaves_in_doors, line_weight_crossing_m, line_weight_m, DoorIndex, NO_STEP,
+        },
     };
     use kante_core::{geo::LatLon, walk::*};
     use kante_walk::{SnapOptions, WalkCost, WalkPath, WalkRouter};
@@ -1582,14 +1698,13 @@ pub mod ends {
         pub on_track: bool,
         pub heading: Option<kante_walk::Heading>,
     }
-    fn line_pen(g: &WalkGraph, edge: u32, dist_m: f32, wall: bool, crosses: Option<bool>, speed: f32) -> f32 {
-        let busy = g.edges[edge as usize].kind == EdgeKind::RoadBusy
-            || (kante_walk::rules::is_on(kante_walk::rules::LINES) && is_apart(g, edge));
+    fn line_pen(router: &WalkRouter, edge: u32, dist_m: f32, wall: bool, crosses: Option<bool>, speed: f32) -> f32 {
+        let busy = router.edge_basic(edge).is_some_and(|(k, _, _)| k == EdgeKind::RoadBusy)
+            || (kante_walk::rules::is_on(kante_walk::rules::LINES) && router.edge_is_apart(edge));
         (line_weight_crossing_m(dist_m, busy, wall, crosses) - dist_m) / speed
     }
-    fn on_ground(g: &WalkGraph, s: &Snap) -> bool {
-        let f = g.edges[s.edge as usize].flags;
-        f & EF_BRIDGE == 0 && (f & EF_TUNNEL == 0 || f & EF_COVERED != 0)
+    fn on_ground(router: &WalkRouter, s: &Snap) -> bool {
+        router.edge_basic(s.edge).is_some_and(|(_, f, _)| f & EF_BRIDGE == 0 && (f & EF_TUNNEL == 0 || f & EF_COVERED != 0))
     }
     fn doubt_of(wall_or_floor: bool, dist_m: f32) -> u8 {
         if wall_or_floor {
@@ -1600,11 +1715,11 @@ pub mod ends {
             0
         }
     }
-    fn off_floor(g: &WalkGraph, s: &Snap) -> bool {
-        !on_ground(g, s) && s.dist_m > 3.0
+    fn off_floor(router: &WalkRouter, s: &Snap) -> bool {
+        !on_ground(router, s) && s.dist_m > 3.0
     }
-    fn wall_and_track(g: &WalkGraph, doors: Option<&DoorIndex>, pos: LatLon, s: &Snap) -> (bool, bool) {
-        let arc = if g.edges[s.edge as usize].flags & EF_COVERED != 0 { 5.0 } else { 0.0 };
+    fn wall_and_track(router: &WalkRouter, doors: Option<&DoorIndex>, pos: LatLon, s: &Snap) -> (bool, bool) {
+        let arc = if router.edge_basic(s.edge).is_some_and(|(_, f, _)| f & EF_COVERED != 0) { 5.0 } else { 0.0 };
         doors.map_or((false, false), |ix| (ix.through(pos, s.pos, arc), ix.crosses_track(pos, s.pos)))
     }
     fn line_join_ex(
@@ -1616,16 +1731,15 @@ pub mod ends {
         floor: bool,
         off_pen: bool,
     ) -> Join {
-        let ((g, speed), (wall, track)) =
-            ((router.graph(), profile.speed_mps.max(0.05)), wall_and_track(router.graph(), doors, pos, &s));
+        let (speed, (wall, track)) = (profile.speed_mps.max(0.05), wall_and_track(router, doors, pos, &s));
         let (doubt, crosses) =
             (doubt_of(wall || track || floor, s.dist_m), crosses_carriageway(router, pos, s.pos, s.edge));
-        let pen_s = line_pen(g, s.edge, s.dist_m, wall || track, crosses, speed)
+        let pen_s = line_pen(router, s.edge, s.dist_m, wall || track, crosses, speed)
             + if off_pen && floor { OFF_GROUND_M / speed } else { 0.0 };
         Join { snap: s, extra_m: s.dist_m, pen_s, door: None, inside_m: 0.0, wall, unsure: doubt > 0, doubt }
     }
     fn line_join(router: &WalkRouter, doors: Option<&DoorIndex>, pos: LatLon, s: Snap, profile: &WalkProfile) -> Join {
-        line_join_ex(router, doors, pos, s, profile, off_floor(router.graph(), &s), false)
+        line_join_ex(router, doors, pos, s, profile, off_floor(router, &s), false)
     }
     pub fn snap_point(router: &WalkRouter, pos: LatLon, profile: &WalkProfile) -> Option<Snap> {
         const NO_BUSY: u32 = NO_STEP | (1 << EdgeKind::RoadBusy as u8);
@@ -1639,7 +1753,7 @@ pub mod ends {
         ] {
             let o = SnapOptions { max_dist_m, level, profile: Some(*profile), exclude_kinds };
             let s = if ground {
-                router.snap_candidates(pos, &o, 8).into_iter().find(|s| on_ground(router.graph(), s))
+                router.snap_candidates(pos, &o, 8).into_iter().find(|s| on_ground(router, s))
             } else {
                 router.snap(pos, &o)
             };
@@ -1660,13 +1774,13 @@ pub mod ends {
             .snap(pos, &base)
             .or_else(|| router.snap(pos, &SnapOptions { max_dist_m: 250.0, exclude_kinds: NO_STEP, ..base }))
     }
-    fn distinct_ways(g: &WalkGraph, cands: Vec<Snap>, ways: &mut Vec<u32>, limit: usize) -> Vec<Snap> {
+    fn distinct_ways(router: &WalkRouter, cands: Vec<Snap>, ways: &mut Vec<u32>, limit: usize) -> Vec<Snap> {
         let mut out = Vec::new();
         for s in cands {
             if out.len() == limit {
                 break;
             }
-            let way = edge_way(g, s.edge);
+            let way = router.edge_way(s.edge);
             if way != 0 && ways.contains(&way) {
                 continue;
             }
@@ -1676,11 +1790,11 @@ pub mod ends {
         out
     }
     pub fn point_candidates(router: &WalkRouter, pos: LatLon, profile: &WalkProfile) -> Vec<Snap> {
-        let (g, mut out) = (router.graph(), Vec::<Snap>::new());
+        let mut out = Vec::<Snap>::new();
         let add = |s: Snap, out: &mut Vec<Snap>| {
-            let way = g.edge_way.get(s.edge as usize).copied();
+            let way = router.edge_way(s.edge);
             if !out.iter().any(|o| {
-                o.edge == s.edge || (o.pos.dist_m(&s.pos) < 1.0 && g.edge_way.get(o.edge as usize).copied() == way)
+                o.edge == s.edge || (o.pos.dist_m(&s.pos) < 1.0 && router.edge_way(o.edge) == way)
             }) {
                 out.push(s);
             }
@@ -1695,8 +1809,8 @@ pub mod ends {
             profile: Some(*profile),
             exclude_kinds: NO_STEP,
         };
-        let mut ways: Vec<u32> = out.iter().filter_map(|s| g.edge_way.get(s.edge as usize).copied()).collect();
-        for s in distinct_ways(g, router.snap_candidates(pos, &opts, 32), &mut ways, 6) {
+        let mut ways: Vec<u32> = out.iter().map(|s| router.edge_way(s.edge)).collect();
+        for s in distinct_ways(router, router.snap_candidates(pos, &opts, 32), &mut ways, 6) {
             add(s, &mut out);
         }
         out
@@ -1708,7 +1822,7 @@ pub mod ends {
             profile: Some(*profile),
             exclude_kinds: NO_STEP | (1 << EdgeKind::Platform as u8),
         };
-        let mut out = distinct_ways(router.graph(), router.snap_candidates(pos, &opts, 32), &mut Vec::new(), 5);
+        let mut out = distinct_ways(router, router.snap_candidates(pos, &opts, 32), &mut Vec::new(), 5);
         if out.is_empty() {
             out.extend(snap_main(router, pos, profile));
         }
@@ -1732,9 +1846,7 @@ pub mod ends {
             if self.joins.iter().any(|j| !router.on_island(j.snap.edge)) {
                 return self;
             }
-            for s in
-                distinct_ways(router.graph(), router.snap_mainland(self.pos, &opts, 16), &mut Vec::new(), MAINLAND_WAYS)
-            {
+            for s in distinct_ways(router, router.snap_mainland(self.pos, &opts, 16), &mut Vec::new(), MAINLAND_WAYS) {
                 self.joins.push(line_join(router, doors, self.pos, s, profile));
             }
             self
@@ -1764,7 +1876,7 @@ pub mod ends {
         ) -> End {
             let mut end = End { on_track, ..End::exact(pos, snap) };
             if let (Some(j), false) = (end.joins.first_mut(), on_track) {
-                let (wall, track) = wall_and_track(router.graph(), doors, pos, &j.snap);
+                let (wall, track) = wall_and_track(router, doors, pos, &j.snap);
                 (j.wall, j.doubt) = (wall, doubt_of(wall || track, j.snap.dist_m));
                 j.unsure = j.doubt > 0;
             }
@@ -1783,27 +1895,30 @@ pub mod ends {
             profile: &WalkProfile,
             addr: Option<&str>,
         ) -> End {
-            let ((g, speed), mut end) =
-                ((router.graph(), profile.speed_mps.max(0.05)), End { pos, ..Default::default() });
-            let up = snap_point(router, pos, profile).is_some_and(|f| !on_ground(g, &f) && f.dist_m <= 3.0);
+            let (speed, mut end) = (profile.speed_mps.max(0.05), End { pos, ..Default::default() });
+            let up = snap_point(router, pos, profile).is_some_and(|f| !on_ground(router, &f) && f.dist_m <= 3.0);
             end.joins.extend(point_candidates(router, pos, profile).into_iter().map(|s| {
-                line_join_ex(router, doors, pos, s, profile, if up { s.dist_m > 3.0 } else { off_floor(g, &s) }, true)
+                line_join_ex(
+                    router,
+                    doors,
+                    pos,
+                    s,
+                    profile,
+                    if up { s.dist_m > 3.0 } else { off_floor(router, &s) },
+                    true,
+                )
             }));
             let Some(ix) = doors else { return end.off_islands(router, doors, profile) };
-            let ((d, strict, prefs), mut barred, mut open) = (
-                (
-                    &ix.doors,
-                    profile.wheelchair || profile.is_step_free(),
-                    kante_walk::rules::is_on(kante_walk::rules::DOORS),
-                ),
+            let ((strict, prefs), mut barred, mut open) = (
+                (profile.wheelchair || profile.is_step_free(), kante_walk::rules::is_on(kante_walk::rules::DOORS)),
                 0,
                 0,
             );
-            for b in ix.buildings_at(pos) {
+            let mut add_building = |d: &Doors, b_local: u32, b_global: u32, door_id: &dyn Fn(u32) -> u32| {
                 end.in_building = true;
-                let wanted =
-                    addr.filter(|a| prefs && !a.is_empty() && d.doors_of(b).any(|di| addr_holds(&d.addr_of(di), a)));
-                for di in d.doors_of(b) {
+                let wanted = addr
+                    .filter(|a| prefs && !a.is_empty() && d.doors_of(b_local).any(|di| addr_holds(&d.addr_of(di), a)));
+                for di in d.doors_of(b_local) {
                     let (door, dkind, dwc, dfaces) =
                         (&d.doors[di as usize], d.door_kind(di), d.door_wheelchair(di), d.door_faces(di));
                     if strict && dwc == DOOR_WC_NO {
@@ -1827,14 +1942,13 @@ pub mod ends {
                             0.0
                         };
                     let inside_m = pos.dist_m(&door.pos);
-                    let inside_wall =
-                        inside_m > 0.4 && (ix.through_except(pos, door.pos, 0.0, b) || ix.leaves(pos, door.pos, b));
+                    let inside_wall = inside_m > 0.4
+                        && (ix.through_except(pos, door.pos, 0.0, b_global)
+                            || leaves_in_doors(d, pos, door.pos, b_local));
                     let inside_pen =
                         if inside_wall { (line_weight_m(inside_m, false, true) - inside_m) / speed } else { 0.0 };
+                    let global_di = door_id(di);
                     for a in d.attach_of(di) {
-                        if let Some(ground) = ix.ground.as_ref().filter(|_| a.edge == u32::MAX) {
-                            ground.covers(&kante_core::BBox::around(door.pos, a.dist_m() + 1.0));
-                        }
                         if !router.usable(a.edge, profile) {
                             continue;
                         }
@@ -1844,19 +1958,29 @@ pub mod ends {
                         );
                         let crosses = a.crosses().filter(|_| kante_walk::rules::is_on(kante_walk::rules::LINES));
                         let pen_s =
-                            kind_m / speed + line_pen(g, a.edge, a.dist_m(), a.through(), crosses, speed) + inside_pen;
-                        let doubt = doubt_of(wall || off_floor(g, &snap), a.dist_m());
+                            kind_m / speed + line_pen(router, a.edge, a.dist_m(), a.through(), crosses, speed) + inside_pen;
+                        let doubt = doubt_of(wall || off_floor(router, &snap), a.dist_m());
                         end.joins.push(Join {
                             snap,
                             extra_m: inside_m + a.dist_m(),
                             pen_s,
-                            door: Some(di),
+                            door: Some(global_di),
                             inside_m,
                             wall,
                             unsure: doubt > 0,
                             doubt,
                         });
                     }
+                }
+            };
+            if ix.tiled.is_some() {
+                for (tile, b_local) in ix.tiled_buildings_at(pos) {
+                    let b_global = tile.bldg_ids[b_local as usize];
+                    add_building(&tile.doors, b_local, b_global, &|di| tile.door_ids[di as usize]);
+                }
+            } else {
+                for b in ix.buildings_at(pos) {
+                    add_building(&ix.doors, b, b, &|di| di);
                 }
             }
             end.no_step_free_door = barred > 0 && open == 0;
@@ -2074,7 +2198,7 @@ pub mod ends {
         pub step_free: bool,
     }
     pub fn draw(doors: Option<&DoorIndex>, a: &End, b: &End, w: &Walk) -> Drawn {
-        let (p, door_pos) = (&w.path, |d: u32| doors.map(|ix| ix.doors.doors[d as usize].pos));
+        let (p, door_pos) = (&w.path, |d: u32| doors.and_then(|ix| ix.door_pos(d)));
         let (lv0, lv1) =
             (p.levels.first().copied().unwrap_or(LEVEL_NONE), p.levels.last().copied().unwrap_or(LEVEL_NONE));
         let mut head = match w.from.door.and_then(&door_pos) {
@@ -2147,7 +2271,7 @@ pub mod ends {
             (real_tail > 0 && guess(&w.to, b)).then_some(path_end),
         );
         let barred =
-            |j: &Join| j.door.and_then(|d| doors.map(|ix| ix.doors.door_wheelchair(d) == DOOR_WC_NO)).unwrap_or(false);
+            |j: &Join| j.door.and_then(|d| doors.map(|ix| ix.door_wheelchair(d) == DOOR_WC_NO)).unwrap_or(false);
         let step_free = p.stairs_up == 0
             && p.stairs_down == 0
             && p.escalators == 0

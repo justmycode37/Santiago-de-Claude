@@ -44,6 +44,31 @@ pub enum EdgeKind {
     RoadBusy = 11,
 }
 
+impl EdgeKind {
+    #[inline]
+    pub const fn from_u8(v: u8) -> Self {
+        const ALL: [EdgeKind; 12] = [
+            EdgeKind::Footway,
+            EdgeKind::Sidewalk,
+            EdgeKind::Crossing,
+            EdgeKind::Path,
+            EdgeKind::Pedestrian,
+            EdgeKind::Steps,
+            EdgeKind::Escalator,
+            EdgeKind::Lift,
+            EdgeKind::Corridor,
+            EdgeKind::Platform,
+            EdgeKind::Road,
+            EdgeKind::RoadBusy,
+        ];
+        if (v as usize) < ALL.len() {
+            ALL[v as usize]
+        } else {
+            EdgeKind::Footway
+        }
+    }
+}
+
 // Edge flag bits (`WalkEdge::flags`).
 pub const EF_INDOOR: u16 = 1 << 0;
 pub const EF_TUNNEL: u16 = 1 << 1;
