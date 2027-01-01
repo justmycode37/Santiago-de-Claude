@@ -6,7 +6,7 @@ import Foundation
 /// Where someone is when they enter a station.
 struct StationStart { var level: Double, at: Station3D.XY }
 
-/// A phone that feels its way through a station. (No closures: the one that took the start went to a wrong address, as Xcode 26.6 compiles it.)
+/// A phone that feels its way through a station.
 protocol FeelsStation {
     /// - Parameter start: where they begin, the first time it is asked
     func reading(_ start: StationStart?, _ t: Double) async -> StationProgress.Reading?
