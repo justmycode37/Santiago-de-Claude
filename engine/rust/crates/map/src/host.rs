@@ -84,6 +84,9 @@ fn builders() -> (Sender<Job>, Receiver<Done>) {
 fn instance() -> wgpu::Instance {
     let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
     how.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL;
+    // The map draws nothing whose count the chip makes up. To check that, wgpu would compile shaders of its own while the
+    // map opens, and the app would wait for them.
+    how.flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
     wgpu::Instance::new(how)
 }
 
