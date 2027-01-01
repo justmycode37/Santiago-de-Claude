@@ -5,10 +5,12 @@ import app.omniroute.santiago.kante.MapFilesWire.Outcome
 import app.omniroute.santiago.kante.MapFilesWire.Shelf
 import app.omniroute.santiago.kante.SharedRules
 import java.io.File
+import java.io.FileFilter
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import okhttp3.OkHttpClient
@@ -74,6 +76,52 @@ class MapFilesTest {
             assertTrue("in time", System.nanoTime() < end)
             Thread.sleep(5)
         }
+    }
+
+    @Test
+    fun startupCleanupDoesNotDiscardATileBeingStored() {
+        val scan = CountDownLatch(1)
+        val publishing = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val delayedRoot =
+            object : File(folder.root, "map-files") {
+                override fun listFiles(filter: FileFilter?): Array<File>? {
+                    check(scan.await(10, TimeUnit.SECONDS))
+                    return super.listFiles(filter)
+                }
+            }
+        val abandoned = File(delayedRoot, "new-abandoned")
+        delayedRoot.mkdirs()
+        abandoned.writeText("partial")
+        val cache =
+            MapFiles(delayedRoot, { located }, network) {
+                // The first file has been renamed but still holds the publication lock.
+                publishing.countDown()
+                check(finish.await(10, TimeUnit.SECONDS))
+                time
+            }
+        val font = FutureTask { get(FONT, cache) }
+        val tile = FutureTask { get(BERN, cache) }
+        thread { font.run() }
+        try {
+            assertTrue(publishing.await(5, TimeUnit.SECONDS))
+            val writer = thread { tile.run() }
+            until {
+                writer.state == Thread.State.BLOCKED &&
+                    root.listFiles().orEmpty().any { it != abandoned && it.isFile && it.length() > 0 }
+            }
+            scan.countDown()
+            cache.flushForTests()
+            assertFalse(abandoned.exists())
+        } finally {
+            scan.countDown()
+            finish.countDown()
+        }
+        assertEquals("tile 1", font.get(5, TimeUnit.SECONDS).second)
+        assertEquals("tile 2", tile.get(5, TimeUnit.SECONDS).second)
+        isOnline = false
+        assertEquals("tile 2", get(BERN, open()).second)
+        assertEquals(2, asked.size)
     }
 
     @Test
