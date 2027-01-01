@@ -115,7 +115,7 @@
                 app,
                 trip
             ) },
-            // on its last ride, for a pull on the sheet's list (SantiagoUITests/SheetPullTests.swift)
+            // on its last ride, with the sheet half up
             "tracking-pull": { app, trip in sheet = .half; await follow(app, trip) { t in
                 t.steps.lastIndex { $0.kind == .ride }.map { (
                     $0,

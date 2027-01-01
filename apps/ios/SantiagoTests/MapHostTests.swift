@@ -816,6 +816,8 @@ struct MapHostTests {
     /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end,
     /// and the sign that stands there goes with it.
     @Test func aFlightIsLetFinish() async throws {
+        // (where that is on the map flies nowhere; a test cannot say it for its own app alone, so scripts/test-app.sh looks for it first)
+        try #require(!UIAccessibility.isReduceMotionEnabled, "this is about the map without Reduce Motion")
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             let far = Self.c(8.5700, 47.3950) // (across the town: to another one it would be there at once)

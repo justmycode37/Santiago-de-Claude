@@ -155,7 +155,6 @@ struct TourScreen: View {
             ).contentTransition(.opacity) }
                 .mainButton()
                 .frame(maxWidth: 480)
-                .accessibilityIdentifier("tour-next")
         }
         .padding(.horizontal, 24)
         .padding(.top, 4)

@@ -120,9 +120,6 @@ extension View {
                 app.detent = .large
             },
             // the timetable's page (App/Shell/ShellScenes.swift has "timetable", "timetable-start" and "timetable-journey")
-            "timetable-stand-in": { app, _ in
-                SearchScenes.fill(); app.settings.settings.liveVehicles = false; app.page = .now
-            }, // (for SantiagoUITests)
             "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
             "timetable-busy": { app, trip in app.page = .now; await pretend(
                 app,
@@ -362,7 +359,7 @@ extension View {
             kind: .stop
         )
 
-        /// A walk, three trains and two changes, the same at every hour and without the engine: for a list under a finger (SantiagoUITests/SheetPullTests.swift).
+        /// A walk, three trains and two changes, the same at every hour and without the engine.
         /// (The first walk is long: a busy Mac takes minutes for a test on it, and the trip goes on by the clock.)
         static func long(now: Date) -> Kante_V1_PlanResponse {
             let minute = now.kanteSeconds / 60 * 60

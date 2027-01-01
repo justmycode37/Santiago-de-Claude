@@ -8,11 +8,6 @@
         weak static var store: SearchStore?
 
         static let all: [String: DebugScene.Run] = [
-            // the search with answers of its own, for SantiagoUITests
-            "search-stand-in": { app, addon in
-                app.settings.settings.liveVehicles = false
-                if let addon = Addon(rawValue: addon) { OutdoorScenes.addons?.install(addon) }
-            },
             "search-start": { app, _ in fill(); start(app) },
             "search-first": { app, _ in start(app) },
             "search-newcomer": { app, _ in app.settings.settings.newcomer = true; start(app) },
@@ -39,20 +34,6 @@
             "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
             "place-full": { app, name in
                 await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large
-            },
-            // a sight, with no network needed (for SantiagoUITests)
-            "place-sight": { app, _ in
-                app.settings.settings.liveVehicles = false
-                let sight = KanteSearch.engineIcons["sight"]
-                var r = SearchResult(
-                    title: "Zytglogge",
-                    subtitle: "Attraction",
-                    kind: .building,
-                    origin: .kante,
-                    position: LatLon(lat: 46.9480, lon: 7.4478)
-                )
-                (r.iconOverride, r.category) = (sight, "Attraction")
-                store?.openCard(r)
             },
             "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
             "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
@@ -91,51 +72,6 @@
             "saved-places": { _, _ in fill(); store?.page = .saved },
             "search-history": { _, _ in fill(); store?.page = .history },
         ]
-
-        /// In the scenes "search-stand-in" and "timetable-stand-in" the app's place search: two sights, one station for all else, and no network.
-        static var standIn: PlaceSearch? {
-            guard ["search-stand-in", "timetable-stand-in"].contains(DebugScene.requested?.name) else { return nil }
-            return PlaceSearch(engine: FewPlaces(), memory: AnswerMemory())
-        }
-
-        private nonisolated struct FewPlaces: SearchEngine {
-            var isAvailable: Bool { true }
-            func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse {
-                // (one where the map begins, one far from there)
-                for (name, town, at) in [
-                    ("Zytglogge", "Bern", LatLon(lat: 46.9480, lon: 7.4478)),
-                    ("Kapellbrücke", "Luzern", LatLon(lat: 47.0517, lon: 8.3073))
-                ] where r.q == name {
-                    return .with {
-                        $0.results = [.with {
-                            ($0.id, $0.name, $0.kind, $0.detail, $0.icon) = (
-                                "poi:stand-in:\(name)",
-                                name,
-                                .poi,
-                                "Attraction · \(town)",
-                                "sight"
-                            )
-                            $0.pos = Kante_V1_Coord(at.coordinate)
-                        }]
-                    }
-                }
-                return .with {
-                    $0.results = [.with {
-                        ($0.id, $0.name, $0.kind, $0.modes, $0.distM) = (
-                            "st:Parentch:1:sloid:3000",
-                            "Zürich HB",
-                            .station,
-                            [.rail],
-                            95_900
-                        )
-                        $0.pos = Kante_V1_Coord(LatLon(lat: 47.3779, lon: 8.5403).coordinate)
-                    }]
-                }
-            }
-            func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place {
-                throw KanteError(reason: .off)
-            }
-        }
 
         private static func start(_ app: AppModel) {
             app.searching = true

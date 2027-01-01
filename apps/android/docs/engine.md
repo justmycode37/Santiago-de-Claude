@@ -69,7 +69,7 @@ alarm across widgets. Tapping opens the board. Widget broadcasts never open the 
 operations never call HTTP. The widget tests cover stored rows, language changes and timestamps.
 
 For on-device measurements, build the local question generator and install the app and instrumentation tests.
-Use an unlocked phone or emulator and an origin serving the release files.
+Use an unlocked phone and an origin serving the release files.
 
 ```bash
 engine/client/build.sh

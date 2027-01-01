@@ -217,5 +217,5 @@ For `scripts/dev.sh shot` (a trip is `from>to`, or `from>via+30>to` with 30 minu
 ## Tests
 
 `apps/ios/scripts/test-logic.sh` runs the tests that carry `// LOGIC_TEST` (everything in `Model/`) on the Mac with SwiftPM: it compiles `Kante/`, `Core/AppPlace.swift` and every feature's `Model/` folder, no
-simulator needed. `apps/ios/scripts/dev.sh test` runs them too, with `CoachOrderTests` and `JourneyStoreTests`, which has the whole store with an engine that
+app needed. `apps/ios/scripts/test-app.sh` runs `JourneyStoreTests`, which has the whole store with an engine that
 answers from the test.

@@ -20,7 +20,7 @@ struct ExplorePage: View {
     @State private var notesHeight: CGFloat = 0
     private let gallery = ExploreGallery.shared
     #if DEBUG
-        @State private var store = ExploreScenes.standIn == nil ? ExploreStore() : ExploreStore { ExploreData() }
+        @State private var store = ExploreStore()
     #else
         @State private var store = ExploreStore()
     #endif

@@ -1,4 +1,4 @@
-// LOGIC_TEST, and in the simulator (there it is not quite the same code)
+// LOGIC_TEST
 import CoreLocation
 import Testing
 @testable import Santiago

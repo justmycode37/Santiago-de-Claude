@@ -14,7 +14,7 @@ storage, device sensors, file downloads and UI lifecycles. The web and Android a
 | `Santiago/Kante` | The engine: its client (`Generated/` comes from `engine/proto`) and [the engine in the app](engine.md) |
 | `Santiago/Map` | The map: the host of [the engine all apps share](../../../docs/map-engine.md), its model, the layer protocol, the base layers |
 | `Santiago/<Feature>` | `Model/` (pure logic, `nonisolated`, no UI, tested), a store (`@Observable`), screens, its map layers |
-| `SantiagoTests`, `SantiagoUITests` | Swift Testing / XCTest unit tests; UI tests that walk through the app |
+| `SantiagoTests` | Swift Testing and XCTest: the logic, and what needs the app itself |
 | `docs` | A page per feature, with what is not ported and why |
 
 Rules:
@@ -110,72 +110,43 @@ photographs it. Every screen a feature adds gets a scene.
 ```bash
 cd apps/ios
 scripts/dev.sh build                 # errors and warnings only; the build must stay free of warnings
-scripts/dev.sh test                  # all unit tests in the simulator
-scripts/test-logic.sh                # the pure logic on the Mac; after a change --filter the suites it concerns
-scripts/dev.sh test-all quick        # what needs the app, on several simulators at once
-scripts/test-remote.sh logic         # either of them from a computer that is no Mac (or: app quick)
+scripts/test-logic.sh                # what needs no app; after a change --filter the suites it concerns
+scripts/build-engine.sh aarch64-apple-ios-macabi && scripts/test-app.sh   # what needs the app, built for macOS (or: test-app.sh NowStoreTests)
+scripts/test-remote.sh logic         # either of them from a computer that is no Mac (or: app)
 scripts/dev.sh shot home /tmp/home.png --dark
 scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pushed commit, tested there
-scripts/mac-tests.sh main            # after it: finish the full set, including the slower checks
 ```
 
-**Nobody waits longer than five minutes for the tests**, each of the two parts. Both deal their suites out to processes or simulators by how long
-each took the last time, and end with `TIMES`, which says so when it was longer, and a `SLOW` line for every suite of 20 seconds and more. Such a one is made
+No test starts a simulator. The app is built for macOS (Mac Catalyst) and its tests run in it, so somebody has to be logged in at that Mac's screen.
+Widgets, the Share extension and what only iOS does are not in it: [what no test sees](../../../docs/no-simulator.md). GitHub also compiles the app and
+both extensions for the iPhone, and runs nothing of that.
+
+**Few tests may need the app.** `scripts/app-tests.max` holds their number, and a check lets it only fall. A rule is tested in Rust; what is Swift but needs no
+view goes into a `Model/` folder and a file with the line `// LOGIC_TEST`. A page is opened in a window of the test and pressed by the names VoiceOver
+has for its buttons (`PressedTests`, `AppOnStage`).
+
+**Nobody waits longer than five minutes for the logic tests.** They are dealt out to processes by how long each took the last time, and end with `TIMES`,
+which says so when it was longer, and a `SLOW` line for every suite of 20 seconds and more. Such a one is made
 faster, or its rule is tested where it is, in Rust: rides that took ten minutes here take half a second there
 ([own](../../../engine/rust/crates/rules/tests/own/README.md)).
 
 - `SANTIAGO_TEST_PROCESSES`: processes for the logic, else two fewer than the Mac has CPUs.
-- `SANTIAGO_SIMULATORS`: simulators for the rest, else two. A virtual Mac without a graphics chip of its own bears only one, which is what
-  `test-remote.sh` starts; its tests take far longer than five minutes there, and those that need Apple's texture formats are left out.
+- `test-app.sh` gives its tests to the app in parts of 160 at most, since one app that runs them all keeps too much memory for a small Mac.
 - A test never waits for a fixed time where it can wait for what it is about, and one that draws on the map puts it into a window: outside of one the
   engine draws nothing, and the test waits until it gives up.
+- On a Mac a sheet over the whole app in a test's window does not get the app's stores, and the app ends. `AppOnStage` shows its page without the sheet.
 
-GitHub builds one simulator test bundle for all jobs on the same commit. [The test selector](../scripts/ci-tests.py)
-runs seven common interactions plus the affected screens on pull requests. SwiftPM covers the logic suites once.
-The simulator also exercises native integrations, platform-specific code and selected Rust bindings.
-Map and engine changes include the exhaustive geometry tests.
-
-The nightly run at 02:23 UTC and a manual iOS run with `only=all` include both full test hosts and all enabled UI tests.
-Changes to the test selection or workflow and an unavailable diff also trigger full coverage.
-The tour and one sheet gesture still require the separate Mac run.
-
-On a Mac, `mac-tests.sh` runs the suite. It takes one commit at
+On a Mac, `mac-tests.sh` runs both. It takes one commit at
 a time, fetched from GitHub, and ends with `PASSED`, `FAILED` or `STOPPED` and the reason. `mac-tests.sh status` shows the line.
-Queue the combined branch once it is ready. A newer commit replaces its own branch's ticket. Other branches wait their turn,
-including when the full run is under way. The worker picks up script updates between jobs.
+Queue the combined branch once it is ready. A newer commit replaces its own branch's ticket. Other branches wait their turn.
+The worker picks up script updates between jobs.
 
-| | Before a merge | `main`, after it |
-|---|---|---|
-| The logic (files with `// LOGIC_TEST`), on the Mac itself | all | all |
-| What needs the app (all other files), in the simulator | all | all |
-| Taps through the app (`SantiagoUITests`), each of which starts it anew | one of each thing everybody does (`taps` in `dev.sh`), and the files the branch changes | all: every page read out, the widgets on the Home Screen, slow fingers … |
-| Damaged files, with the memory watched | – | yes |
-
-The table gives the coverage. When the merge has exactly the branch's files, the Mac can finish the work with the same simulator
-build. It checks the Git tree, runner, tools, simulator runtimes, resolved packages, build products and list of tests against a clean branch
-pass in the recent logs. A missing or changed record, a failure or a test that needed a retry means a fresh run. On a match,
-`main` runs memory checks, app suites with skipped cases and each screen test that did not already pass. A skipped Lock Screen
-test leaves the Home Screen result intact. The two latest verified builds share disk blocks with the originals on APFS, so a job between the branch and
-its merge can use the build directory. The runner drops the saved builds when fewer than 6 GB are free.
-
-Files marked `LOGIC_TEST, and in the simulator` exercise different code on the two platforms. A new test belongs to the logic
-when it can. Add a screen test only for what no other test sees.
-
-A class with an `isolated deinit` has `@MainActor` written before it, though that is what it is anyway: `mac-tests.sh` builds with `-O`, and Swift 6.3.3
-then forgets it for the tests' module ("deinit is marked isolated, but containing class … is not isolated to an actor").
+A class with an `isolated deinit` has `@MainActor` written before it, though that is what it is anyway: with `-O` Swift 6.3.3
+forgets it for the tests' module ("deinit is marked isolated, but containing class … is not isolated to an actor").
 
 Why nothing is copied: `git archive` on Windows gives every line CR LF, which Swift reads as one character. A list read line by line was then one
 endless line, and the tests took 12.6 GB instead of 0.4 and never ended.
 
-`dev.sh` queues builds and simulators between checkouts, so several can work on one Mac. A new file in a source folder is in
+`dev.sh` and `test-app.sh` queue builds and runs between checkouts, so several can work on one Mac. A new file in a source folder is in
 the target by itself; `scripts/dev.sh gen` after a change to `project.yml`.
 
-A UI test whose tap did nothing: `unknown digitizer` and then `didn't see a previous touch down … skipping event` from `backboardd` in the
-simulator's log at that second (`xcrun simctl spawn <id> log show --info --debug --start … --end …`) mean the simulator lost the tap, not the
-app. Run the test again. (`already have a main display digitizer` alone says nothing: it is there with good taps too.)
-
-"The test runner hung before establishing connection", or a UI test in an app without its scene: a Live Activity left by an earlier run lets
-the system start the app itself just before the test does, without the test's variables. `SpringBoard` then logs `Received request to open
-"app.omniroute.santiago" from liveactivitiesd` before the test's own request. So `dev.sh test` first takes the app off its simulator (Santiago
-A or B: what is saved there is lost each time) and puts it on again with the permissions for location and motion, in Bern. If the system is
-first all the same, or no test has begun after 90 s, it breaks off, says so and starts once more. A test finds nothing of an earlier run.

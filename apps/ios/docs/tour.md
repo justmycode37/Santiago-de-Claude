@@ -62,6 +62,6 @@ Scenes: `tour`, `tour-page:<page>`, `tour-page:hello/3.5` and `tour-page:walk/4`
 `dev.sh shot tour-play tour.mp4 --film 75`), `tour-meter` (the same, and before it the map in 3D turned round once: frame times, the main thread's work and
 the most memory of each page, in the log and on the screen).
 
-Tests: `OnboardingTests` (logic), `TourUITests`.
+Tests: `OnboardingTests` (logic), `TourTests` and `PressedTests` (the tour gone through by its buttons).
 
 **Smooth.** What a page needs is there before it opens. The rows of "Know when to leave." are laid one after the other from 0.9 s into the first page on, as many as fit (`WhatFits`): built as the page opened, they had frames of up to 0.7 s. `tour-meter:search` enters "Say where to." twice (picture after 24 s) and says how many frames took over 33 ms, when the three longest came and how much of them the main thread worked. Measure while nobody builds.

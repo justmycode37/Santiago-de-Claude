@@ -94,4 +94,4 @@ it is next opened; after 15 minutes it only deletes it.
   extensions' own small catalogs.
 
 Pictures: `scripts/dev.sh shot outside-widgets out.png` (also `outside-lock`, `outside-empty`, `outside-share`, `outside-siri`, `outside-open:<link>`). They are drawn in the
-app. `SantiagoUITests/WidgetLookTests` puts the real ones on the simulator's Home Screen, photographs them and fails on an empty one.
+app. No test sees what iOS draws in the extension: put the real ones on a Home Screen after a change.

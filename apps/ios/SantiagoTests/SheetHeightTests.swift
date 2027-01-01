@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import SwiftUI
 import Testing
 @testable import Santiago

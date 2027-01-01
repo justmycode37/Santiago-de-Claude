@@ -103,9 +103,6 @@ final class SearchStore {
     ) {
         self.history = history
         self.saved = saved
-        #if DEBUG
-            let given = given ?? SearchScenes.standIn
-        #endif
         self.given = given
         let places = given ?? Self.placeSearch(engine)
         self.places = places

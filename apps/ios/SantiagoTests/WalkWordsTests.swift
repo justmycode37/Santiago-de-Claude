@@ -1,4 +1,4 @@
-// LOGIC_TEST, and in the simulator (there it is not quite the same code)
+// LOGIC_TEST
 import XCTest
 @testable import Santiago
 
@@ -106,52 +106,50 @@ final class WalkWordsTests: XCTestCase {
         XCTAssertGreaterThan(checked, 40)
     }
 
-    #if canImport(UIKit) // (the texts are looked up in the app's language by Design/LocalizedControls.swift, which the tests on the Mac do without)
-        private struct Catalog: Decodable {
-            struct Entry: Decodable { var localizations: [String: Localization]? }
-            struct Localization: Decodable { var stringUnit: Unit?; var variations: Variations? }
-            struct Unit: Decodable { var value: String }
-            struct Variations: Decodable { var plural: [String: Plural]? }
-            struct Plural: Decodable { var stringUnit: Unit }
-            var strings: [String: Entry]
-        }
+    private struct Catalog: Decodable {
+        struct Entry: Decodable { var localizations: [String: Localization]? }
+        struct Localization: Decodable { var stringUnit: Unit?; var variations: Variations? }
+        struct Unit: Decodable { var value: String }
+        struct Variations: Decodable { var plural: [String: Plural]? }
+        struct Plural: Decodable { var stringUnit: Unit }
+        var strings: [String: Entry]
+    }
 
-        /// In German, French and Italian no part of a sentence is left in English.
-        func testNothingStaysEnglish() throws {
-            let catalog = try JSONDecoder().decode(
-                Catalog.self,
-                from: Data(contentsOf: Self.ios.appending(path: "Santiago/Resources/Localizable.xcstrings"))
+    /// In German, French and Italian no part of a sentence is left in English.
+    func testNothingStaysEnglish() throws {
+        let catalog = try JSONDecoder().decode(
+            Catalog.self,
+            from: Data(contentsOf: Self.ios.appending(path: "Santiago/Resources/Localizable.xcstrings"))
+        )
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        let english =
+            try Regex(
+                #"\b(the|take|walk|turn|bear|head|start|cross|go|enter|leave|exit|change|level|stairs|steps?|lift not|ramp|along|through|across|under|and|to|on foot|heading|north|south|east|west)\b"#
             )
-            let before = AppText.shared.table
-            defer { AppText.shared.table = before }
-            let english =
-                try Regex(
-                    #"\b(the|take|walk|turn|bear|head|start|cross|go|enter|leave|exit|change|level|stairs|steps?|lift not|ramp|along|through|across|under|and|to|on foot|heading|north|south|east|west)\b"#
-                )
-                .ignoresCase()
-            for code in ["de", "fr", "it"] {
-                let folder = FileManager.default.temporaryDirectory.appending(
-                    path: "walk-words-\(UUID().uuidString)/\(code).lproj",
-                    directoryHint: .isDirectory
-                )
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
-                let texts = catalog.strings
-                    .compactMapValues { e in
-                        e.localizations?[code]
-                            .flatMap { $0.stringUnit?.value ?? $0.variations?.plural?["other"]?.stringUnit.value }
-                    }
-                try PropertyListEncoder().encode(texts).write(to: folder.appending(path: "Localizable.strings"))
-                AppText.shared.table = .init(
-                    language: try XCTUnwrap(AppLanguage.of(code)),
-                    bundle: try XCTUnwrap(Bundle(url: folder))
-                )
-                for s in said + saidOtherwise.keys + [oneStep] {
-                    let out = try XCTUnwrap(WalkWords.translated(s), s)
-                    XCTAssertNotEqual(out, s, code)
-                    XCTAssertNil(out.firstMatch(of: english), "\(code): “\(s)” is “\(out)”")
+            .ignoresCase()
+        for code in ["de", "fr", "it"] {
+            let folder = FileManager.default.temporaryDirectory.appending(
+                path: "walk-words-\(UUID().uuidString)/\(code).lproj",
+                directoryHint: .isDirectory
+            )
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+            let texts = catalog.strings
+                .compactMapValues { e in
+                    e.localizations?[code]
+                        .flatMap { $0.stringUnit?.value ?? $0.variations?.plural?["other"]?.stringUnit.value }
                 }
+            try PropertyListEncoder().encode(texts).write(to: folder.appending(path: "Localizable.strings"))
+            AppText.shared.table = .init(
+                language: try XCTUnwrap(AppLanguage.of(code)),
+                bundle: try XCTUnwrap(Bundle(url: folder))
+            )
+            for s in said + saidOtherwise.keys + [oneStep] {
+                let out = try XCTUnwrap(WalkWords.translated(s), s)
+                XCTAssertNotEqual(out, s, code)
+                XCTAssertNil(out.firstMatch(of: english), "\(code): “\(s)” is “\(out)”")
             }
         }
-    #endif
+    }
 }

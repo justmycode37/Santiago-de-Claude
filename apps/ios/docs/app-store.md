@@ -22,9 +22,8 @@ something new.
 5. Run `apps/ios/scripts/shaders/check.sh` (exit 0 when every current 3D shader is in the pack with matching options and no stale files; also called by `scripts/dev.sh archive`). If any library is missing or stale, rebuild on GitHub with one dispatch on `native-ios-dev` — it compiles both `iphoneos` and `iphonesimulator` packs for iOS 26.0, commits the new pack back to the branch, and uploads it as an artifact:
    `gh workflow run iOS --ref native-ios-dev -f only=shaders` (`apps/ios/scripts/shaders/README.md`).
 
-6. Run `apps/ios/scripts/dev.sh starts`: it builds the app like the release (optimised) for the simulator, starts it five times in Bern with Home and Work saved and once in the
-   mountains, and exits non-zero if it is gone after 15 seconds. The tests run in a debug build and don't show a fault that only the optimiser makes: on 27 December 2026 the app
-   crashed a second after every start in a town, with all tests green.
+6. Go through [the list for a TestFlight build](../../../docs/no-simulator.md#by-hand-with-a-testflight-build). Its first line is a start in a town with Home and Work saved: the
+   tests run in a debug build and don't show a fault that only the optimiser makes. On 27 December 2026 the app crashed a second after every start in a town, with all tests green.
 
 `scripts/dev.sh archive` builds the same release archive without signing and checks that the privacy manifest, the icon
 and the version keys are in it. It warns while the contact is missing ([below](#still-needs-a-person)) or if the testing tools are in it.

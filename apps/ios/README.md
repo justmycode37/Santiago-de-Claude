@@ -20,9 +20,10 @@ with `scripts/dev.sh gen`. Xcode discovers Swift files in the synced source fold
 
 ## Building and testing
 
-`scripts/dev.sh build` compiles for the simulator and `scripts/dev.sh test` runs the app tests.
-Without the simulator runtime, `scripts/typecheck.sh` compiles the sources against the simulator SDK
-and `scripts/test-logic.sh` runs the logic tests on macOS.
+No test needs a simulator. `scripts/test-logic.sh` runs what needs no app, `scripts/test-app.sh` the rest in the app built for macOS
+([how](docs/architecture.md#working-on-it), and [what that does not see](../../docs/no-simulator.md)).
+`scripts/dev.sh build` compiles for the iPhone's simulator, which `scripts/dev.sh shot` takes pictures in; `scripts/typecheck.sh` compiles
+the sources without its runtime.
 
 ## Swift messages
 

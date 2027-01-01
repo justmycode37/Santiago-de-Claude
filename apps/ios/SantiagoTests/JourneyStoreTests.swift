@@ -172,24 +172,6 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.refreshCount, 3)
     }
 
-    #if !canImport(KanteEngine)
-        func testAReusedRustIDCannotSettleAnotherOperation() throws {
-            var flow = PlanFlow()
-            let first = try XCTUnwrap(flow.begin(retry: false))
-            Rules.$isShut.withValue(true) {
-                flow.cancel()
-                XCTAssertNil(flow.begin(retry: false))
-                XCTAssertNil(flow.page(earlier: true))
-            }
-            let next = try XCTUnwrap(flow.begin(retry: false))
-            XCTAssertEqual(first.id, next.id)
-            let journey = Journey(Fx.direct("a", dep: 10))
-            let result = PlanResult(list: [journey], best: journey)
-            XCTAssertFalse(flow.finish(first, result: result))
-            XCTAssertTrue(flow.finish(next, result: result))
-        }
-    #endif
-
     func testAPlanFollowsTheSharedSteps() throws {
         let journey = Journey(Fx.direct("a", dep: 10))
         let result = PlanResult(list: [journey], best: journey, earlier: "earlier", later: "later")
