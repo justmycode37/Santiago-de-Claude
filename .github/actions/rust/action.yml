@@ -1,5 +1,5 @@
 name: What main has built in Rust
-description: Before a build, takes what the last run on main left of it, our own crates too; after it (keep), leaves it for the next. Nothing is kept of a pull request, which no other one would find.
+description: Before a build, takes what the last run on main left of it, our own crates too; after it (keep), leaves it for the next, in place of the one before. Nothing is kept of a pull request, which no other one would find.
 inputs:
   name: { description: "What is built", required: true }
   keep: { description: "After the build", default: "" }
@@ -36,3 +36,11 @@ runs:
           ~/.cargo/git
           engine/rust/target
         key: ${{ steps.of.outputs.key }}${{ github.sha }}
+    # (GitHub keeps 10 GB for all: those from before would soon have pushed out Gradle's. The job needs `actions: write` for it)
+    - if: inputs.keep != '' && github.ref == 'refs/heads/main'
+      shell: bash
+      env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+      run: |
+        gh cache list --ref "$GITHUB_REF" --key "rust-${{ inputs.name }}-" --sort created_at --order desc --limit 100 --json id,key \
+          -q '[.[] | select(.key | test("^rust-${{ inputs.name }}-[0-9a-f]{12}-"))][1:][].id' |
+          xargs -rn1 gh cache delete || echo "::warning::The caches from before are still there"

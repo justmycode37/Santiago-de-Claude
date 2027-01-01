@@ -67,6 +67,7 @@ jobs:
 
   engine:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: write } # (to take away the cache from before)
     defaults:
       run:
         working-directory: engine/rust
