@@ -1,8 +1,11 @@
 //! What a day on skis or a bike is like, through the door that the apps use (`session`), and the parts by themselves.
+mod app;
+mod day;
 mod lifts;
 mod map;
 mod session;
 mod speed;
+mod trip;
 mod watch;
 
 use super::area::{Area, Lift, Way};

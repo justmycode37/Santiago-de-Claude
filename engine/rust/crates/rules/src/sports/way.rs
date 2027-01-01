@@ -1,5 +1,6 @@
 //! Ways through an area: the quickest at each difficulty, and the area in which one is looked for.
 use super::area::Area;
+use super::trip::counted;
 use super::network::{Found, Request, Step};
 use super::wire::{Leg, LegKind, Ll, Pace, Route, Sport};
 
@@ -26,7 +27,7 @@ impl Routing<'_> {
                 harder && r.seconds < last.seconds - 60.
             });
             if is_worth {
-                out.push(r);
+                out.push(Route { counted: counted(self.sport, r.seconds, down), ..r });
             }
         }
         out
@@ -63,7 +64,7 @@ pub(super) fn build(area: &Area, sport: Sport, found: Found) -> Route {
     }
     let sum = |of: fn(&Leg) -> f64| merged.iter().map(of).sum();
     let (metres, up, down) = (sum(|l| l.metres), sum(|l| l.up), sum(|l| l.down));
-    Route { seconds: found.seconds, metres, up, down, hardest, legs: merged }
+    Route { seconds: found.seconds, counted: 0., metres, up, down, hardest, legs: merged }
 }
 fn same(a: &Leg, b: &Leg) -> bool {
     (a.kind, &a.name, &a.lift, a.grade) == (b.kind, &b.name, &b.lift, b.grade)

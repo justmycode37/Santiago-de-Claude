@@ -39,6 +39,8 @@ pub enum Action {
     At(At),
     /// How the lifts of an area are at this moment, as far as somebody told.
     Lifts(Lifts),
+    /// The areas of a name, or around a place of it.
+    Find(Find),
     /// The add-on is switched off. The answer: what is still to be kept.
     Stop(Ticket),
 }
@@ -46,7 +48,7 @@ pub enum Action {
 pub fn schema() -> serde_json::Value {
     use schemars::schema_for;
     serde_json::json!({"intent":schema_for!(Action),"actions":{
-        "step":schema_for!(Reply),"at":schema_for!(Here),"lifts":schema_for!(Option<LiftsNow>),"stop":schema_for!(Option<String>)}})
+        "step":schema_for!(Reply),"at":schema_for!(Here),"lifts":schema_for!(Option<LiftsNow>),"find":schema_for!(Vec<String>),"stop":schema_for!(Option<String>)}})
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -93,6 +95,11 @@ pub struct Now {
     pub busy: bool,
     /// The way that is shown.
     pub way: Option<Goal>,
+    /// The trip whose journeys are listed, unless it already has a way of `offer`.
+    pub trip: Option<Trip>,
+    /// The ski day that is planned. `locating`: where they are is being found out.
+    pub day: Option<Day>,
+    pub locating: bool,
     pub did: Did,
 }
 
@@ -116,6 +123,108 @@ pub struct Goal {
     pub from: Option<Ll>,
     /// It begins a journey: no lift is ridden down.
     pub down: bool,
+    /// When they want to leave on that trip. None: now.
+    pub leave: Option<f64>,
+}
+
+/// A place by its name. `id`: the engine's ("st:…").
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct End {
+    #[serde(default)]
+    pub name: String,
+    pub ll: Ll,
+    pub id: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Deserialize)]
+pub struct Trip {
+    /// Another number for each answer about its journeys.
+    pub n: u32,
+    pub from: End,
+    pub to: End,
+    /// None: now.
+    pub at: Option<f64>,
+    #[serde(default)]
+    pub arrive: bool,
+    #[serde(default)]
+    pub vias: Vec<Via>,
+    pub plans: Journeys,
+    /// The other add-on, skis or bikes, is on too: the season decides then.
+    #[serde(default)]
+    pub both: bool,
+}
+/// A stop on the way, and how long they stay there.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Via {
+    pub at: End,
+    #[serde(default)]
+    pub stay: f64,
+}
+/// As the engine on this device planned them. `best`: the one it recommends.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Journeys {
+    pub list: Vec<Journey>,
+    pub best: usize,
+    /// On foot all the way.
+    pub walk: Option<Journey>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Journey {
+    pub dep: f64,
+    pub arr: f64,
+    pub changes: u32,
+    /// It cannot be made: something of it is cancelled, or a change does not work out.
+    pub broken: bool,
+    /// A vehicle of it takes no bikes.
+    pub no_bikes: bool,
+    pub parts: Vec<Part>,
+}
+/// A walk, or a ride.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub dep: f64,
+    pub arr: f64,
+    /// A walk that ends at a stop on the way (`vias`).
+    pub via: bool,
+    pub ride: Option<Ride>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize)]
+pub struct Ride {
+    /// A cable car, a gondola or a funicular.
+    #[serde(default)]
+    pub cable: bool,
+    pub to: Option<End>,
+    /// The ids of the stations it calls at, its first and last among them.
+    #[serde(default)]
+    pub stops: Vec<String>,
+}
+
+/// A day on skis in an area.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Day {
+    pub area: String,
+    /// None: where they are.
+    pub from: Option<End>,
+    /// When to be at the lift. None: at the usual time.
+    pub at: Option<f64>,
+    /// As soon as possible instead.
+    pub soonest: bool,
+    /// So long they walk at most (s).
+    pub walk: f64,
+    /// The lift of the choice that they look at. None: the best.
+    pub pick: Option<usize>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -130,6 +239,33 @@ pub struct Did {
     pub choose: Option<usize>,
     /// They want to know which lifts of this area are open, also while `busy` is off. Nothing but `lifts` tells it then.
     pub lifts: Option<String>,
+    /// The answer to one of `plans`, and to `stops`.
+    pub plan: Option<Planned>,
+    pub stops: Option<Stops>,
+}
+/// None: nobody answered. `outside`: there is no timetable for that day.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Planned {
+    pub id: u64,
+    pub plans: Option<Journeys>,
+    #[serde(default)]
+    pub outside: bool,
+}
+/// The stop of a bus, train, tram or boat nearest to each place. None: which there are is not known.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Stops {
+    pub id: u64,
+    pub near: Option<Vec<Near>>,
+}
+/// Metres, none if it is farther than 800. `train`: there is one of a train.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Near {
+    pub m: Option<f64>,
+    pub train: bool,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -174,6 +310,11 @@ pub struct File {
 pub struct Reply {
     /// Files to read, each answered with `file` whatever came of it.
     pub ask: Vec<Ask>,
+    /// Journeys to plan on this device, each answered with `plan`. What came of them is kept until `done` has its id; one still asked for then is not needed.
+    pub plans: Vec<Plan>,
+    pub done: Vec<u64>,
+    /// The stops near these places, answered with `stops`.
+    pub stops: Option<StopsAsk>,
     /// To store in place of what is. Empty: what is stored goes.
     pub keep: Option<String>,
     /// What is stored is no history: put it aside first.
@@ -200,6 +341,27 @@ pub struct Ask {
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Plan {
+    pub id: u64,
+    pub from: End,
+    pub to: End,
+    /// None: now.
+    pub at: Option<f64>,
+    pub arrive: bool,
+    /// Through the stops of `trip`.
+    pub vias: bool,
+    /// The last way home on the evening of this day instead, if there is one.
+    pub evening: Option<String>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct StopsAsk {
+    pub id: u64,
+    pub at: Vec<Ll>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Show {
@@ -223,6 +385,118 @@ pub struct Show {
     pub finding: bool,
     /// Another number whenever `lifts` may say something else.
     pub lifts: u32,
+    pub offer: Option<Offer>,
+    pub day: Option<DayShown>,
+}
+/// A way on skis or by bike before or after a journey, quicker than without.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Offer {
+    /// It goes down to `stop`, where the journey begins. Else the journey goes to `stop`, and the way starts there.
+    pub down: bool,
+    pub stop: End,
+    pub area: String,
+    /// On skis or the bike, and with getting ready (s).
+    pub ride: f64,
+    pub counted: f64,
+    /// Down: when the journeys begin at `stop`.
+    pub then: Option<f64>,
+    /// The journey: of this answer, the how many-th. None: its walk.
+    pub plan: u64,
+    pub index: Option<usize>,
+    /// When they are there.
+    pub arrive: f64,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DayShown {
+    pub state: DayState,
+    /// When to be at the lift.
+    pub at: f64,
+    /// From where, and the time that the journeys were planned with (`at`, or when they asked for the soonest).
+    pub start: Option<End>,
+    pub time: f64,
+    /// The best one first. `picked`: the one that is looked at.
+    pub choices: Vec<Choice>,
+    pub picked: usize,
+    /// Not every station could be compared.
+    pub missing: bool,
+    pub lifts: Option<DayLifts>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DayState {
+    #[default]
+    Comparing,
+    Ready,
+    /// Neither where they are nor a start is known.
+    NoStart,
+    /// The area could not be read, or no valley station is known in it.
+    Lost,
+    NoStation,
+    /// Nothing is there in time. `lateToday`: it still goes at another time today.
+    Late,
+    LateToday,
+    /// Nothing goes there any more today.
+    NoWay,
+    /// There is no timetable for that day, or nobody answered.
+    NoTimetable,
+    Failed,
+}
+/// A valley station and the way there.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Choice {
+    /// Which lift of the area.
+    pub lift: usize,
+    /// As for an offer.
+    pub plan: u64,
+    pub index: Option<usize>,
+    pub dep: f64,
+    pub arr: f64,
+    pub changes: u32,
+    /// Its lift is closed on that day, as was told then.
+    pub shut: Option<Told>,
+    pub home: Home,
+    /// The answer with the last way home, where there is one.
+    pub back: Option<u64>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Home {
+    /// Only that of the one they look at is asked for.
+    #[default]
+    Unasked,
+    Asking,
+    Failed,
+    None,
+    Walk,
+    Known,
+}
+/// What is known of the lifts on that day. `today`: it is today.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DayLifts {
+    pub state: LiftsState,
+    pub open: Vec<String>,
+    pub closed: Vec<String>,
+    pub today: bool,
+    pub told: Option<Told>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LiftsState {
+    /// LiftRadar may not be asked yet: they have to want it (`did.lifts`).
+    MayAsk,
+    Asking,
+    Unknown,
+    /// Only reports of before.
+    NotYet,
+    Known,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -298,6 +572,8 @@ pub struct Ways {
     pub routes: Vec<Route>,
     pub chosen: usize,
     pub why: Option<Why>,
+    /// Of a way with `down`: when the journeys begin where it ends.
+    pub then: Option<f64>,
 }
 /// Why there is no way.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -316,6 +592,8 @@ pub enum Why {
 #[derive(Clone, Debug, Serialize)]
 pub struct Route {
     pub seconds: f64,
+    /// The same as part of a trip: with getting ready, in whole minutes (s).
+    pub counted: f64,
     pub metres: f64,
     pub up: f64,
     pub down: f64,
@@ -386,6 +664,14 @@ pub struct Lifts {
     pub now: f64,
     /// For a bike area the ski add-on, whose areas have some of the same lifts: what is closed there is closed here.
     pub ski: Option<u32>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Find {
+    pub id: u32,
+    pub text: String,
+    /// The stops that the app finds by that name.
+    pub stops: Vec<End>,
 }
 /// None: LiftRadar may not be asked. `asking`: its answer is on the way.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]

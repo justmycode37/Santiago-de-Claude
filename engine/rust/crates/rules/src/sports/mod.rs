@@ -1,12 +1,14 @@
 //! The ski and the bike add-on: which areas are read and shown, whether a day is measured and what of it is kept, the ways to a place and which lifts are open.
 //! One session for each add-on, by a number the app chose. The app tells how things stand (`Now`), does what the answer says (`Reply`) and draws. docs/shared-logic.md
 pub(super) mod area;
+mod day;
 mod lifts;
 mod network;
 mod piste;
 mod speed;
 #[cfg(test)]
 mod tests;
+mod trip;
 mod watch;
 mod way;
 pub(super) mod wire;
@@ -14,7 +16,7 @@ pub(super) mod wire;
 use crate::sessions::{lock, ticket, Sessions};
 use area::{distance, ranked, Area, Info, Sight, REACH_M};
 use chrono::Timelike;
-use kante_fares::day;
+use kante_fares::day as calendar;
 use lifts::{Page, Radar};
 use serde_json::{json, Value};
 use speed::{History, Stretch, Tracker};
@@ -52,6 +54,7 @@ pub(super) fn answer(input: &str) -> Result<Value, String> {
             let closed = q.ski.and_then(|id| SESSIONS.peek(id)).map(|ski| lock(&ski).closed(q.now));
             lock(&s).lifts(&q, closed)
         })),
+        Action::Find(q) => json!(SESSIONS.peek(q.id).map_or_else(Vec::new, |s| lock(&s).find(&q))),
         Action::Stop(q) => json!(SESSIONS.end(q.id).and_then(|s| {
             let mut s = lock(&s);
             (!s.unsaved.is_empty()).then(|| s.text())
@@ -113,6 +116,21 @@ struct Session {
     ways: Option<Ways>,
     /// It could not be looked for as an area was not there: done again from then on.
     again: f64,
+
+    offers: trip::Offers,
+    day: day::Planning,
+    /// The plans whose answers the app keeps.
+    held: BTreeSet<u64>,
+}
+
+/// The way down that is shown, as a part of a trip (s).
+fn counted(w: &Ways) -> Option<f64> {
+    w.routes.get(w.chosen).map(|r| r.counted)
+}
+/// When the journeys begin where it ends. It stays while the way takes as long as before.
+fn then(w: &mut Ways, goal: &Goal, now: f64) {
+    let leave = goal.leave.map_or(now, |t| t.max(now));
+    w.then = counted(w).filter(|_| goal.down).map(|s| trip::up(leave + s * 1000.));
 }
 
 /// What of the areas is around a place.
@@ -146,6 +164,12 @@ impl Session {
         self.look(q, &mut r);
         self.read_what_is_missing(q, &mut r);
         self.find_way(q, &mut r);
+        self.offers(q, &mut r);
+        self.plan_day(q, &mut r);
+        let held: BTreeSet<u64> = self.offers.held().chain(self.day.held()).collect();
+        let answered = q.did.plan.iter().map(|p| p.id).filter(|id| !self.held.contains(id));
+        r.done = self.held.iter().copied().chain(answered).filter(|id| !held.contains(id)).collect();
+        self.held = held;
         let asks_to_save = q.did.tap == Some(Tap::Leave) || (was != Level::Off && self.watch.level == Level::Off) || !self.track;
         if !self.unsaved.is_empty() && (asks_to_save || self.now >= self.since + SAVE_MS) {
             r.keep = Some(self.text());
@@ -184,7 +208,7 @@ impl Session {
         text
     }
     fn today(&self) -> Option<String> {
-        day::swiss(self.now as i64).map(day::written)
+        calendar::swiss(self.now as i64).map(calendar::written)
     }
     fn is_stopped(&self) -> bool {
         self.stopped.is_some() && self.stopped == self.today()
@@ -331,8 +355,10 @@ impl Session {
         let here = self.place(q).map(|p| self.areas_of(p, None)).unwrap_or_default();
         let goal = self.goal_areas();
         let open = self.list.iter().flatten().filter(|a| q.open.contains(&a.id)).cloned();
-        let shown: BTreeSet<String> = view.into_iter().chain(open).map(|a| a.id).collect();
-        let others: BTreeSet<String> = here.into_iter().chain(goal.iter().cloned()).map(|a| a.id).collect();
+        let day = self.list.iter().flatten().filter(|a| q.day.as_ref().is_some_and(|d| d.area == a.id)).cloned();
+        let shown: BTreeSet<String> = view.into_iter().chain(open).chain(day).map(|a| a.id).collect();
+        let trip = self.trip_areas(&self.offers);
+        let others: BTreeSet<String> = here.into_iter().chain(goal.iter().cloned()).chain(trip).map(|a| a.id).collect();
         for id in shown.union(&others) {
             if !self.areas.contains_key(id) && self.may_ask(&Want::Area(id.clone())) {
                 self.ask(Want::Area(id.clone()), format!("{folder}/{id}.json"), r);
@@ -446,7 +472,7 @@ impl Session {
             return false;
         };
         let Some(x) = self.tracker.step(self.sport, area, f, &sight) else { return false };
-        let Some(day) = day::swiss(f.t as i64).map(day::written) else { return false };
+        let Some(day) = calendar::swiss(f.t as i64).map(calendar::written) else { return false };
         if self.unsaved.is_empty() {
             self.since = self.now;
         }
@@ -456,7 +482,7 @@ impl Session {
     }
     fn watch_over(&mut self, q: &Now, around: &Around, reach: Option<f64>, fix: Option<&Fix>, measured: bool) {
         let acc = fix.map_or(0., |f| f.acc);
-        let hour = day::swiss_time(self.now as i64).map_or(12, |t| t.hour());
+        let hour = calendar::swiss_time(self.now as i64).map_or(12, |t| t.hour());
         let is_asked = matches!(q.did.tap, Some(Tap::Resume));
         let was = self.watch.level;
         let seen = Seen {
@@ -496,7 +522,11 @@ impl Session {
         }
         if let (Some(i), Some(w)) = (q.did.choose, &mut self.ways) {
             if i < w.routes.len() && i != w.chosen {
+                let was = counted(w);
                 w.chosen = i;
+                if counted(w) != was {
+                    then(w, &goal, self.now);
+                }
                 r.way = Some(w.clone());
             }
         }
@@ -512,7 +542,11 @@ impl Session {
             return;
         }
         self.finding = None;
-        let ways = self.ways(q, &goal, &named);
+        let mut ways = self.ways(q, &goal, &named);
+        ways.then = self.ways.as_ref().and_then(|w| w.then.filter(|_| counted(w) == counted(&ways)));
+        if ways.then.is_none() {
+            then(&mut ways, &goal, self.now);
+        }
         self.again = if ways.why == Some(Why::Lost) { self.now + RETRY_MS } else { 0. };
         r.way = Some(ways.clone());
         self.ways = Some(ways);
@@ -527,7 +561,7 @@ impl Session {
     }
     fn ways(&self, q: &Now, goal: &Goal, named: &[Info]) -> Ways {
         let mut w =
-            Ways { n: goal.n, area: String::new(), id: String::new(), from: None, routes: vec![], chosen: 0, why: Some(Why::Lost) };
+            Ways { n: goal.n, area: String::new(), id: String::new(), from: None, routes: vec![], chosen: 0, why: Some(Why::Lost), then: None };
         if named.is_empty() {
             w.why = Some(if self.list.is_some() { Why::Outside } else { Why::Lost });
             return w;
@@ -542,11 +576,13 @@ impl Session {
         Ways { area: p.area.name.clone(), id: p.area.id.clone(), from: p.from, routes: p.routes, chosen, ..w }
     }
     fn routes(&self, area: &Area, from: Ll, to: Ll, down: bool) -> Vec<Route> {
-        let waits = match day::swiss_time(self.now as i64) {
+        way::Routing { sport: self.sport, area, pace: self.pace, waits: &self.waits(area) }.options(from, to, down)
+    }
+    fn waits(&self, area: &Area) -> Vec<Option<f64>> {
+        match calendar::swiss_time(self.now as i64) {
             Some(at) if self.busy => lifts::waits(&area.lifts, self.radar.known(&area.id, self.now), at),
             _ => vec![],
-        };
-        way::Routing { sport: self.sport, area, pace: self.pace, waits: &waits }.options(from, to, down)
+        }
     }
 
     // MARK: What is shown
@@ -570,12 +606,16 @@ impl Session {
             lost: self.list.is_none() && !self.is_asked(&Want::Areas),
             finding: self.finding.is_some(),
             lifts: self.lifts.0,
+            offer: self.offer(),
+            day: self.show_day(q),
         };
         let save = (!self.unsaved.is_empty()).then_some(self.since + SAVE_MS);
         let patience = self.finding.map(|t| t + PATIENCE_MS).filter(|t| self.busy && *t > self.now);
         let again = (self.goal.is_some() && self.again > self.now).then_some(self.again);
-        let next = [self.ends, save, patience, again, ends].into_iter().flatten().min_by(f64::total_cmp);
-        r.wait = next.map(|t| ((t - self.now) / 1000.).max(0.1));
+        // (an offer names the first journey that they still get)
+        let minute = self.offers.is_shown().then(|| trip::up(self.now + 1.));
+        let next = [self.ends, save, patience, again, ends, minute, self.day.next()].into_iter().flatten().min_by(f64::total_cmp);
+        r.wait = if self.offers.is_busy() { Some(0.) } else { next.map(|t| ((t - self.now) / 1000.).max(0.1)) };
     }
 
     /// What one can do at a place.
@@ -609,7 +649,7 @@ impl Session {
     }
     fn lifts(&self, q: &Lifts, closed: Option<Vec<Vec<Ll>>>) -> Option<LiftsNow> {
         let area = self.areas.get(&q.area)?;
-        let at = day::swiss_time(q.now as i64)?;
+        let at = calendar::swiss_time(q.now as i64)?;
         if let Some(closed) = closed {
             let mut lifts = lifts::now_at(area, None, q.now, at);
             for (is, l) in lifts.iter_mut().zip(&area.lifts) {
