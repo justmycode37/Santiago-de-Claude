@@ -355,9 +355,9 @@ impl Session {
         }
         self.book.moved(by / 1000.);
         self.rebook = true;
-        self.m.last_seen = self.m.last_seen.map(|(i, km, t)| (i, km, t + by));
-        let known = self.restore.take().unwrap_or_else(|| self.restoring());
+        let (known, moved) = (self.restore.take().unwrap_or_else(|| self.restoring()), self.m.moved(by));
         self.afresh(Some(known));
+        self.m = moved;
         (self.near, self.crowded) = (Arc::default(), false);
         self.watch.apply(q.now, watch::Action::Clock, Default::default());
     }
@@ -792,8 +792,8 @@ impl Session {
 
 /// By how much a clock was put right, and not only gone on, that is `by` further ahead of the device's now and has moved by `moved`.
 fn jump(by: f64, moved: f64) -> f64 {
-    if by == 0. {
-        // (the device's was put back)
+    if by.abs() < SAME_MS {
+        // (the device's was put back; what is left of it is the time between reading the two)
         return if moved < -2000. { moved } else { 0. };
     }
     // (else the device's was put wrong or right with it, and this one goes on)

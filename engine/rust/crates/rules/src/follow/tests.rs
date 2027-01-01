@@ -253,6 +253,44 @@ fn a_clock_put_back_does_not_make_new_fixes_old() {
     assert!(app.at(110_000, AWAY)["walk"]["id"].is_number(), "each of them counts");
 }
 
+/// By the clock alone they would be on the train that left without them, and another way would begin there.
+#[test]
+fn where_they_left_the_way_outlives_a_clock_that_moves() {
+    // (the iPhone measures its offset anew each time, some tenths of a millisecond more or less are the same clock)
+    for (offset, by) in [(0., -30_000), (0.3, -30_000), (-2.4, -30_000), (30_000., 30_000)] {
+        let onward =
+            |out: &Value| (out["show"]["onward"]["start"].clone(), out["show"]["onward"]["restart"]["ll"].clone());
+        let mut app = journey();
+        for k in 0..5 {
+            app.at(400_000 + k * 2000, AWAY);
+        }
+        let there = (json!("restart"), json!(AWAY));
+        assert_eq!(onward(&app.tick(560_000)), there);
+        for k in [0, 1000, 5000] {
+            let out = app.with(560_000 + by + k, json!({ "offset": offset }));
+            assert_eq!(onward(&out), there, "{offset} {by} {k}");
+        }
+        // Still on the way, where a position last had them.
+        let mut app = journey();
+        app.at(100_000, [0., 0.001]);
+        let there = (json!("restart"), json!([0., 0.001]));
+        assert_eq!(onward(&app.tick(250_000)), there);
+        assert_eq!(onward(&app.with(250_000 + by, json!({ "offset": offset }))), there, "{offset} {by}");
+    }
+}
+
+/// The moments move with the clock that was put back, however little the offset is another one.
+#[test]
+fn a_clock_put_back_is_noticed_whatever_the_offset_does() {
+    for offset in [0., 0.3, -2.4] {
+        let mut app = journey();
+        app.q["rings"] = json!(true);
+        app.at(500_000, [0., 0.014]);
+        let out = app.with(470_000, json!({ "offset": offset }));
+        assert_eq!(out["alarms"][0]["kind"], "book", "booked anew by the new clock, {offset}: {out}");
+    }
+}
+
 #[test]
 fn getting_off_is_booked_said_and_taken_back() {
     let mut app = journey();
