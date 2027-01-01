@@ -46,11 +46,25 @@ internal object MapEngineLibrary {
 
     external fun error(map: Long): String
 
-    external fun travel(map: Long, view: DoubleArray, covered: DoubleArray?, how: Int, seconds: Double): Double
+    external fun travel(map: Long, view: DoubleArray, how: Int, seconds: Double): Double
 
-    external fun follow(map: Long, lon: Double, lat: Double, zoom: Double, covered: DoubleArray?, takes: Double)
+    external fun follow(map: Long, lon: Double, lat: Double, zoom: Double, takes: Double)
 
-    external fun recentre(map: Long, covered: DoubleArray)
+    external fun fit(
+        map: Long,
+        places: DoubleArray,
+        apart: DoubleArray,
+        nearest: Double,
+        bearing: Double,
+        how: Int,
+        seconds: Double,
+    ): Double
+
+    external fun cover(map: Long, covered: DoubleArray)
+
+    external fun choose(map: Long, lon: Double, lat: Double, isNew: Boolean)
+
+    external fun grip(map: Long, lon: Double, lat: Double): Boolean
 
     external fun pan(map: Long, dx: Double, dy: Double, takes: Double)
 
@@ -67,13 +81,4 @@ internal object MapEngineLibrary {
     external fun nowBounds(now: DoubleArray, to: DoubleArray)
 
     external fun nowMisses(now: DoubleArray, places: DoubleArray, edges: DoubleArray): Boolean
-
-    external fun nowFit(
-        now: DoubleArray,
-        places: DoubleArray,
-        edges: DoubleArray,
-        nearest: Double,
-        bearing: Double,
-        to: DoubleArray,
-    ): Boolean
 }

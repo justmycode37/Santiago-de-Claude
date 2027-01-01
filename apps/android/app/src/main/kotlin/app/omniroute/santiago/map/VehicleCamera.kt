@@ -10,13 +10,12 @@ import kotlin.math.max
  * position is sampled directly from the renderer a little ahead of time, so the camera takes the same turns and stops.
  * How it goes along, and which finger ends that, the engine decides.
  */
-internal class VehicleCamera(private val density: Float) {
+internal class VehicleCamera {
     private var session = -1L
     private var placedLine = false
     private var skipLineSession = -1L
     private var followsSince = -1L
     private var still = emptyList<Coord>()
-    private var previousInsets: DoubleArray? = null
     val active: Boolean
         get() = session >= 0
 
@@ -49,33 +48,19 @@ internal class VehicleCamera(private val density: Float) {
         still = emptyList()
     }
 
-    /**
-     * Let go, and take back the transient insets without moving the picture. [handoff]: something else moves it now.
-     */
-    fun finish(engine: MapEngineView, width: Int, height: Int, handoff: Boolean) {
-        val followed = followsSince >= 0
+    /** Nothing is explored any more. */
+    fun finish(engine: MapEngineView) {
+        if (followsSince >= 0) engine.letGo()
         setSession(-1L)
-        val old = restoredInsets(previousInsets, width, height)
-        previousInsets = null
-        if (followed) engine.letGo()
-        if (!handoff && old != null) engine.recentre(old)
     }
 
     /** Return the next poll delay, or null when the next change will come from a new answer. */
-    fun step(
-        engine: MapEngineView,
-        seen: MapNow,
-        frame: MapFrame,
-        markers: MapMarkers,
-        width: Int,
-        height: Int,
-    ): Long? {
+    fun step(engine: MapEngineView, seen: MapNow, frame: MapFrame, markers: MapMarkers): Long? {
         val state = frame.explorer ?: return null
         val overlay = frame.overlay ?: return null
         if (overlay.session != state.session) return null
         setSession(overlay.session)
         val now = SystemClock.elapsedRealtime()
-        val insets = cameraInsets(width, height, density, frame.topInset.value, frame.bottomInset.value)
         val animate = ValueAnimator.areAnimatorsEnabled()
 
         if (overlay.following && overlay.key != null && overlay.focus != null) {
@@ -86,12 +71,10 @@ internal class VehicleCamera(private val density: Float) {
             if (first) {
                 followsSince = now
                 still = emptyList()
-                keepInsets(seen)
             }
             engine.follow(
                 point,
                 if (first) max(NEAR, seen.zoom) else Double.NaN,
-                insets,
                 if (arrives) ARRIVES_MS / 1e3 else BEHIND_S,
             )
             return if (animate) STEP_MS else 1000L
@@ -120,15 +103,8 @@ internal class VehicleCamera(private val density: Float) {
             state.recenter(still.first())
         }
         followsSince = -1L
-        keepInsets(seen)
-        val nearest = if (line) 15.5 else NEAR
-        val there = seen.with(width, height, insets).fit(bounds.corners, insets, nearest, seen.bearing) ?: return null
-        engine.travel(there, insets, MapWay.GLIDES, 0.8)
+        engine.fit(bounds.corners, fitRoom(controls = false), if (line) 15.5 else NEAR, Double.NaN, MapWay.GLIDES, 0.8)
         return null
-    }
-
-    private fun keepInsets(seen: MapNow) {
-        if (previousInsets == null) previousInsets = seen.covered
     }
 
     private companion object {

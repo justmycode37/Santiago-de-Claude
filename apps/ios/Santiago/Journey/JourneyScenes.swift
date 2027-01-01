@@ -64,7 +64,7 @@ extension View {
             "journeys-pin-moved": { app, trip in
                 await all["journeys-pin-held"]!(app, trip)
                 try? await Task.sleep(for: .seconds(1))
-                app.map.hostView().letGo()
+                app.map.hostView().debugLetGo(at: held(app))
             },
             "journeys-walk": { app, trip in
                 await list(app, trip.isEmpty ? "46.9466,7.4440>46.9480,7.4590" : trip)
@@ -277,10 +277,11 @@ extension View {
                 .compactMap({ ($0.layer as? JourneyMapLayer)?.pins.first { $0.id == "end" }?.at })
                 .first.map({ CLLocationCoordinate2D(pair: $0) }) else { return }
             let foot = host.view.point(for: at), head = CGPoint(x: foot.x, y: foot.y - 18)
-            if host.lift(at: head) { host.drag(to: CGPoint(
-                x: host.view.bounds.width * 0.55,
-                y: host.view.bounds.height * 0.42
-            )) }
+            _ = host.debugHold(head, then: held(app))
+        }
+        private static func held(_ app: AppModel) -> CGPoint {
+            let size = app.map.hostView().view.bounds.size
+            return CGPoint(x: size.width * 0.55, y: size.height * 0.42)
         }
         private static func list(_ app: AppModel, _ trip: String) async {
             await DebugScene.plan(app, trip)

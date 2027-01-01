@@ -91,29 +91,8 @@ internal constructor(private val n: DoubleArray, private val density: Double, pr
         return if (MapEngineLibrary.nowPlace(n, x / density, y / density, at)) coord(at[1], at[0]) else null
     }
 
-    /** Whether what a search has found, the best first, has to be fitted between [insets]. */
-    fun misses(found: List<Coord>, insets: IntArray) = MapEngineLibrary.nowMisses(n, numbers(found), points(insets))
-
-    /** The view that shows them all between [insets], no nearer than [nearest]. */
-    fun fit(places: List<Coord>, insets: IntArray, nearest: Double, bearing: Double): MapEngineLook? {
-        val to = DoubleArray(5)
-        if (!MapEngineLibrary.nowFit(n, numbers(places), points(insets), nearest, bearing, to)) return null
-        return MapEngineLook(to[0], to[1], to[2], to[3], to[4])
-    }
-
-    /** The same map of another size, or covered by something else, for what is asked before its next frame. */
-    fun with(width: Int, height: Int, covered: IntArray? = null): MapNow {
-        val to = n.copyOf()
-        to[WIDTH] = width / density
-        to[WIDTH + 1] = height / density
-        covered?.forEachIndexed { i, v -> to[COVERED + i] = v / density }
-        return MapNow(to, density)
-    }
-
-    private fun points(insets: IntArray) = DoubleArray(4) { insets[it] / density }
-
-    private fun numbers(places: List<Coord>) =
-        DoubleArray(places.size * 2) { if (it % 2 == 0) places[it / 2].lon else places[it / 2].lat }
+    /** Whether what a search has found, the best first, has to be fitted between [edges] (dp). */
+    fun misses(found: List<Coord>, edges: DoubleArray) = MapEngineLibrary.nowMisses(n, found.numbers(), edges)
 
     override fun equals(other: Any?) = other is MapNow && n.contentEquals(other.n) && density == other.density
 
@@ -121,7 +100,6 @@ internal constructor(private val n: DoubleArray, private val density: Double, pr
 
     internal companion object {
         const val NUMBERS = 17
-        private const val WIDTH = 5
         private const val COVERED = 7
         private const val TILT = 12
         private const val STATE = 14
@@ -130,6 +108,9 @@ internal constructor(private val n: DoubleArray, private val density: Double, pr
         private const val HELD = 2
     }
 }
+
+/** Longitude and latitude of each. */
+internal fun List<Coord>.numbers() = DoubleArray(size * 2) { if (it % 2 == 0) this[it / 2].lon else this[it / 2].lat }
 
 /** Whether the map may be called ready, and why not. */
 internal class MapReadiness(private val say: (Says) -> Unit) {

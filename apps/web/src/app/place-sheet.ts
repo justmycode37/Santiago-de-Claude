@@ -6,8 +6,8 @@ import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
 import { areaChip, choosePlacePin, clearPlacePins, drawPlacePins, pointAtPlacePin } from './search-pins.ts';
 import { choose, setField, topUiBottom, tripLabel } from './trip-ends.ts';
-import { fitCoords, mapPadding } from './pill.ts';
-import { mapBarSpace } from './map-bar.ts';
+import { coverMap, mapCover, showAll } from './map-cover.ts';
+import { mapBarSpace } from './map-space.ts';
 import { SETTINGS } from '../settings.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
@@ -113,13 +113,17 @@ function setDetent(d: Detent, enter = false) {
   if (d !== 'full' || placeView.side) expanded.out();
   bodyCls.remove('sheet-high');
   bodyCls.toggle('places-full', ps.isOpen && d === 'full' && !placeView.side);
-  if (placeView.side) return void ([sheetEl.style.height, sheetEl.style.transform, placeView.covered] = ['', '', 0]);
+  if (placeView.side) {
+    [sheetEl.style.height, sheetEl.style.transform, placeView.covered] = ['', '', 0];
+    return coverMap();
+  }
   [ps.fullTop, sheetEl.style.height, placeView.covered] = [
     pos.full,
     `${innerHeight - pos.full}px`,
     innerHeight - pos[d],
   ];
   (enter ? enterSheet : moveSheet)(sheetEl, pos[d] - ps.fullTop);
+  coverMap();
   handleLabel();
 }
 function openPanel(fieldText?: string) {
@@ -231,13 +235,8 @@ export function showResults(list: PlaceList, fit = true): object {
   ps.listState = { list: { ...list, places }, scroll: 0 };
   drawPins(places, list.text);
   renderList(false);
-  if (fit && places.length && !places.slice(0, 5).some((r) => map.sees(r.lngLat)))
-    requestAnimationFrame(() =>
-      fitCoords(
-        places.slice(0, 8).map((r) => r.lngLat),
-        16,
-      ),
-    );
+  const at = places.map((r) => r.lngLat);
+  if (fit && map.misses(at, mapCover())) requestAnimationFrame(() => showAll(at.slice(0, 8), 16));
   return ps.listState;
 }
 function setHead(card: boolean, showBack: boolean, ...titleNodes: HTMLElement[]) {
@@ -315,7 +314,8 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
 function setSelected(r: SearchResult | null) {
   choosePlacePin(r);
   ps.cardMarker = (ps.cardMarker?.remove(), null);
-  if (!r) return;
+  placeView.card = !!r;
+  if (!r) return map.choose(undefined);
   const open = openOf(r);
   const b = Object.assign(
     h(
@@ -340,10 +340,8 @@ function setSelected(r: SearchResult | null) {
   );
 }
 function reveal(ll: LngLat) {
-  const pad = mapPadding(),
-    p = map.spot(ll);
-  if (p.x > pad.left && p.x < map.width - pad.right && p.y > pad.top + 170 && p.y < map.height - pad.bottom) return;
-  map.go({ center: ll, zoom: Math.max(map.zoom, 15.5), room: { ...pad, top: pad.top + 170 } }, 600);
+  map.reveal({ center: ll, zoom: Math.max(map.zoom, 15.5), room: mapCover() });
+  map.choose(ll, true);
 }
 export async function showPlace(r: SearchResult, fromList = false) {
   openPanel(fromList ? undefined : r.title);

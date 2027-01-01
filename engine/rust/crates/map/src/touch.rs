@@ -1,5 +1,6 @@
 //! What fingers, a mouse and the app itself do to the camera: one way of moving for every platform. The host passes on
 //! where fingers are and calls `step` before each frame.
+use crate::aim::{alike, bring_out, is_in_sight, lies_in, Aim, Goal, Late, SHEET};
 use crate::camera::{mercator, Camera};
 use crate::flight::{way, How, Path, Way};
 use glam::DVec2;
@@ -36,6 +37,10 @@ const SWIPE: f64 = 0.25;
 const SWIPE_REST: f64 = 0.18;
 const SWIPE_CLEAR: f64 = 4.;
 const SWIPE_OTHER: f64 = 3.;
+/// Points a finger moves something before that is moved, and how far the foot of it stands over the finger then: under it
+/// nobody sees where it points.
+const SLACK: f64 = 8.;
+const LIFT: f64 = 28.;
 /// Seconds after the last finger until the camera goes back to what it follows.
 const BACK: f64 = 0.35;
 /// Points from where it should be seen that are not worth a movement.
@@ -181,6 +186,8 @@ enum Doing {
         bearing: f64,
         pitch: f64,
     },
+    /// One finger moves something on the map, and not the map.
+    Carry(Load),
     /// Two fingers, not yet known what for.
     Two {
         from: [DVec2; 2],
@@ -198,6 +205,13 @@ enum Doing {
     },
 }
 
+impl Load {
+    /// Where its foot is seen, with the finger there.
+    fn seen(&self, finger: DVec2) -> DVec2 {
+        finger + self.foot - DVec2::Y * if self.is_up { self.lift } else { 0. }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Twist {
     /// `turned`: they have begun to, so zooming does not end it any more.
@@ -210,6 +224,40 @@ enum Twist {
         bearing: f64,
         from: DVec2,
     },
+}
+
+/// How something on the map was taken hold of (`Touch::grip`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grip {
+    Mouse,
+    /// A finger has just come down on it: it may still be a tap.
+    Finger,
+    /// It was pressed for a while: it is in the hand.
+    Press,
+}
+impl Grip {
+    /// As a host says it.
+    pub fn of(number: u8) -> Self {
+        match number {
+            0 => Self::Mouse,
+            1 => Self::Finger,
+            _ => Self::Press,
+        }
+    }
+}
+
+/// What a finger carries over the map, points of the screen.
+#[derive(Clone, Copy, Debug)]
+struct Load {
+    from: DVec2,
+    /// From the finger to its foot.
+    foot: DVec2,
+    lift: f64,
+    /// It has left its place, and it has gone somewhere.
+    is_up: bool,
+    is_moved: bool,
+    /// Where it may be let go.
+    free: [DVec2; 2],
 }
 
 /// A wheel's or a trackpad's movement. One of them turns the map or zooms: a hand never moves quite straight.
@@ -263,6 +311,11 @@ pub enum Event {
     Rests,
     /// It followed something (`Touch::follow`), and a hand took it away: only dragging and turning do.
     Released,
+    /// The foot of what a finger holds is there now (`Touch::grip`), points of the screen; it was let go there; or it goes
+    /// back to its place. `true`: it was not moved, that was a tap on it.
+    Carried(DVec2),
+    Dropped(DVec2),
+    PutBack(bool),
 }
 
 pub struct Touch {
@@ -273,6 +326,16 @@ pub struct Touch {
     glide: Option<Glide>,
     flight: Option<Flight>,
     following: Option<Following>,
+    /// What lies over the edges, as the app said last; `None`: it has said nothing yet.
+    edges: Option<[f64; 4]>,
+    aim: Option<Aim>,
+    /// The place of what is chosen on the map.
+    sign: Option<DVec2>,
+    late: Option<Late>,
+    /// Somebody sees the map: else nothing glides, and no time passes for where it was sent.
+    is_seen: bool,
+    /// There was a frame: before the first, nobody has seen where the camera is.
+    has_shown: bool,
     /// Not before: when the camera goes back to what it follows.
     back: f64,
     /// The time of the last thing that happened.
@@ -311,6 +374,12 @@ impl Default for Touch {
             glide: None,
             flight: None,
             following: None,
+            edges: None,
+            aim: None,
+            sign: None,
+            late: None,
+            is_seen: true,
+            has_shown: false,
             back: 0.,
             clock: 0.,
             is_told: false,
@@ -360,9 +429,15 @@ impl Touch {
     }
 
     /// Where a view is that the app asks for (longitude, latitude, zoom, bearing, pitch). What is no number stays as it is, and on
-    /// its way somewhere as it is there: a place that comes in the middle of it must not leave the map half as near.
+    /// its way somewhere as it is there; what lies over the edges is what was said last: a place that comes in the middle of it must not leave the map half as near.
     pub fn to(&self, camera: &Camera, view: [f64; 5], how: How) -> Camera {
         let ends = if how == How::AtOnce { *camera } else { self.ends(camera) };
+        let ends = match self.edges {
+            Some(covered) if alike(covered, ends.covered) => ends,
+            Some(covered) if self.is_aimed() => Camera { covered, ..ends },
+            Some(covered) => ends.recentred(covered),
+            None => ends,
+        };
         ends.with(view, |z| self.lies(z))
     }
     /// The camera once nothing moves it any more.
@@ -393,9 +468,18 @@ impl Touch {
             size: camera.size,
             ..to
         };
+        // (on its way to where that is seen, it goes on)
+        let is_shown = || is_in_sight(&self.ends(camera), to.middle, to.covered);
+        if how == How::Reveals && self.following.is_none() && self.is_gliding() && is_shown() {
+            self.cover(camera, to.covered);
+            return Way::Stays;
+        }
         self.following = None;
         self.let_loose();
-        let mut goes = way(camera, &to, how, least, self.glide.is_some() || self.flight.is_some());
+        let mut goes = way(camera, &to, how, least, self.is_gliding());
+        (self.edges, self.late) = (Some(to.covered), None);
+        let is_sent = goes != Way::Stays || how != How::Reveals;
+        self.aim = (is_sent && how != How::Steers).then(|| Aim::new(Goal::View(to)));
         if goes == Way::Stays {
             // (it may have been on its way to somewhere else)
             self.halt();
@@ -405,7 +489,7 @@ impl Touch {
             Some(t) if (t.at(to.zoom) - to.pitch).abs() < 0.5 => Some(t),
             _ => (to.pitch > 0.).then_some(Tilt { chosen: to.pitch, from: to.zoom.min(Tilt::FULL) }),
         };
-        if self.calm {
+        if self.calm || !self.is_seen {
             goes = Way::AtOnce;
         }
         match goes {
@@ -417,16 +501,47 @@ impl Touch {
                 self.has_jumped = true;
             }
             Way::Glides(takes) => self.glide(camera, to, takes),
-            Way::Flies(takes) => {
-                self.halt();
-                let path = Path::new(camera, &to, least);
-                self.flight = Some(Flight { from: *camera, to, path, takes, gone: 0. });
-            }
+            Way::Flies(takes) => self.fly(camera, to, takes),
         }
         goes
     }
+    fn fly(&mut self, camera: &Camera, to: Camera, takes: f64) {
+        self.halt();
+        let path = Path::new(camera, &to, self.least(camera));
+        self.flight = Some(Flight { from: *camera, to, path, takes, gone: 0. });
+    }
 
-    /// The camera goes along with something: to be called again as it moves on. It waits while fingers are on the map.
+    fn is_gliding(&self) -> bool {
+        self.glide.is_some() || self.flight.is_some()
+    }
+    /// Where it was sent still counts.
+    fn is_aimed(&self) -> bool {
+        self.aim.as_ref().is_some_and(Aim::is_fresh)
+    }
+    /// Whether anybody sees the map: behind another page, or with something over all of it, nobody does.
+    pub fn see(&mut self, on: bool) {
+        self.is_seen = on;
+    }
+    /// The camera where it will be once nothing that the app asked for moves it any more.
+    pub fn goal(&self, camera: &Camera) -> Camera {
+        let covered = self.edges.unwrap_or(camera.covered);
+        let aimed = self.aim.as_ref().filter(|_| self.is_gliding());
+        let to = aimed.and_then(|a| a.goal.with(camera, covered, |z| self.lies(z)));
+        to.unwrap_or_else(|| self.ends(camera))
+    }
+
+    /// The app sends the camera to where all `places` are seen: it is `travel` to there, and what comes over the map a
+    /// little later makes another view of it.
+    pub fn show(&mut self, camera: &mut Camera, goal: Goal, covered: Option<[f64; 4]>, how: How) -> Way {
+        let covered = covered.or(self.edges).unwrap_or(camera.covered);
+        let Some(to) = goal.with(camera, covered, |z| self.lies(z)) else { return Way::Stays };
+        let goes = self.travel(camera, to, how);
+        self.aim = Some(Aim::new(goal));
+        goes
+    }
+
+    /// The camera goes along with something: to be called again as it moves on. It waits while fingers are on the map, and
+    /// flies there first from far away.
     /// - `takes`: seconds until it is where it should be, about
     pub fn follow(&mut self, camera: &mut Camera, lead: Option<Lead>, takes: f64) {
         let is_sound =
@@ -444,6 +559,7 @@ impl Touch {
             return;
         }
         let nearer = self.following.map_or(0., |f| f.nearer);
+        (self.edges, self.aim, self.late) = (Some(lead.covered), None, None);
         self.following = Some(Following { lead, takes, is_due: true, nearer });
         self.go_along(camera);
     }
@@ -453,7 +569,7 @@ impl Touch {
 
     fn go_along(&mut self, camera: &mut Camera) {
         let Some(f) = &mut self.following else { return };
-        if !f.is_due || !self.fingers.is_empty() || self.clock < self.back {
+        if !f.is_due || !self.fingers.is_empty() || self.clock < self.back || self.flight.is_some() {
             return;
         }
         f.is_due = false;
@@ -472,14 +588,21 @@ impl Touch {
         if is_as_wanted && self.glide.is_none() && seen.is_some_and(|(p, _)| p.distance(to.centre()) < THERE) {
             return;
         }
-        if self.calm {
-            self.halt();
-            *camera = Camera { zoom: to.zoom.clamp(self.least(camera), self.most()), bearing: short(to.bearing), ..to };
-            self.keep(camera);
-            self.has_jumped = true;
-        } else {
-            self.flight = None;
-            self.glide(camera, to, takes);
+        let to = Camera { zoom: to.zoom.clamp(self.least(camera), self.most()), bearing: short(to.bearing), ..to };
+        let goes = if self.is_seen { way(camera, &to, How::Suits, self.least(camera), true) } else { Way::AtOnce };
+        match goes {
+            Way::Flies(takes) if !self.calm => {
+                // (it may be somewhere else by then)
+                self.following.iter_mut().for_each(|f| f.is_due = true);
+                self.fly(camera, to, takes);
+            }
+            Way::Stays | Way::Glides(_) if !self.calm => self.glide(camera, to, takes),
+            _ => {
+                self.halt();
+                *camera = to;
+                self.keep(camera);
+                self.has_jumped = true;
+            }
         }
     }
     /// The app moves the map now: fingers that did have to come down again.
@@ -505,28 +628,103 @@ impl Touch {
         }
     }
 
-    /// What lies over the map at its edges has changed; what is on its way goes on.
+    /// What lies over the map at its edges has changed: a card came, or a sheet goes up or down. What the camera goes along
+    /// with, or was sent to a moment ago, comes to the middle of what is free now. Else the picture stays where it is, and
+    /// only what is chosen comes out from under the card.
     pub fn cover(&mut self, camera: &mut Camera, covered: [f64; 4]) {
-        // (it is on its way there: the app has said so with where it goes)
-        let ends = self.glide.as_ref().map(|g| [g.to[4], g.to[5], g.to[6], g.to[7]]);
-        if ends.or(self.flight.map(|f| f.to.covered)) == Some(covered) {
+        if !covered.iter().all(|c| c.is_finite()) {
             return;
         }
-        camera.covered = covered;
-        if let Some(g) = &mut self.glide {
-            g.to[4..].copy_from_slice(&covered);
-            g.springs[4..].fill(Spring::default());
+        let was = self.edges.replace(covered).unwrap_or(camera.covered);
+        if alike(was, covered) {
+            return;
         }
-        if let Some(f) = &mut self.flight {
-            (f.from.covered, f.to.covered) = (covered, covered);
+        // (a station by itself has a camera of its own, which goes by what covers this one)
+        if self.free.is_some() {
+            *camera = camera.recentred(covered);
+            return;
+        }
+        if let Some(f) = &mut self.following {
+            (f.lead.covered, f.takes, f.is_due) = (covered, f.takes.max(SHEET), true);
+            return self.go_along(camera);
+        }
+        // (a flight is not begun anew in every frame of the sheet: it goes on to there once it has landed)
+        if self.flight.is_some() {
+            return;
+        }
+        if self.is_aimed() && self.fingers.is_empty() {
+            return self.go_on(camera, true);
+        }
+        self.late.get_or_insert(Late { was, is_new: false });
+        self.settle(camera);
+    }
+
+    /// What is chosen on the map, or has moved there; `None`: nothing. It stays in sight (`cover`).
+    /// - `is_new`: it was chosen this moment, and comes out from under what lies over it
+    pub fn choose(&mut self, camera: &mut Camera, place: Option<DVec2>, is_new: bool) {
+        self.sign = place.filter(|p| p.is_finite());
+        if let Some(place) = self.sign.filter(|_| is_new) {
+            // (the map may have been sent somewhere else a moment ago: from here on it shows this)
+            let is_there = |a: &Aim| matches!(&a.goal, Goal::View(c) if (c.middle - place).length() * c.world() < 1.);
+            if !self.is_gliding() && !self.aim.as_ref().is_some_and(is_there) {
+                self.aim = None;
+            }
+            let was = self.edges.unwrap_or(camera.covered);
+            self.late.get_or_insert(Late { was, is_new }).is_new = true;
+            self.settle(camera);
         }
     }
 
-    /// Something else covers the edges, and the picture stays where it is: another place is the middle now.
-    pub fn recentre(&mut self, camera: &mut Camera, covered: [f64; 4]) {
-        if self.glide.is_none() && self.flight.is_none() {
+    /// To where the camera was sent, as that looks with what lies over the edges now.
+    fn go_on(&mut self, camera: &mut Camera, glides: bool) {
+        let covered = self.edges.unwrap_or(camera.covered);
+        let Some(aim) = &self.aim else { return };
+        let Some(to) = aim.goal.with(camera, covered, |z| self.lies(z)) else { return };
+        self.aim = Some(Aim::new(aim.goal.clone()));
+        if glides && self.is_seen && self.has_shown {
+            return self.glide(camera, to, SHEET);
+        }
+        self.halt();
+        *camera = Camera { pitch: camera.pitch, ..to };
+        self.keep(camera);
+        self.has_jumped = true;
+    }
+
+    /// Once nothing moves the camera: it does what it could not when it was told.
+    fn settle(&mut self, camera: &mut Camera) {
+        if self.is_gliding() || self.push != DVec2::ZERO || !self.fingers.is_empty() || self.following.is_some() {
+            return;
+        }
+        let (Some(late), Some(covered)) = (self.late.take(), self.edges) else { return };
+        let out = self.sign.and_then(|p| bring_out(camera, p, covered, late));
+        // (tilted, another middle would be another picture: the camera keeps the one it has until it goes somewhere)
+        if camera.pitch < 0.05 {
             *camera = camera.recentred(covered);
             self.keep(camera);
+        }
+        if let Some(to) = out {
+            self.aim = Some(Aim::new(Goal::View(to)));
+            self.go_on(camera, true);
+        }
+    }
+
+    /// The map has another size: what it was sent to, or else what was in the middle, is in the middle of that too.
+    pub fn resized(&mut self, camera: &mut Camera, size: DVec2) {
+        if camera.size == size {
+            return;
+        }
+        let was = camera.recentred(self.edges.unwrap_or(camera.covered));
+        camera.size = size;
+        if self.free.is_some() {
+            return;
+        }
+        if let Some(f) = &mut self.following {
+            f.is_due = true;
+        } else if self.flight.is_none() && self.fingers.is_empty() {
+            if !self.aim.as_ref().is_some_and(|a| a.is_fresh() || matches!(a.goal, Goal::Places { .. })) {
+                self.aim = Some(Aim::new(Goal::View(was)));
+            }
+            self.go_on(camera, false);
         }
     }
 
@@ -550,7 +748,7 @@ impl Touch {
     }
     /// A hand has the map: it moves even while that hand is still.
     pub fn is_held(&self) -> bool {
-        !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. })
+        !matches!(self.doing, Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. } | Doing::Carry(_))
     }
     /// It moves, or a hand has it; also before the first frame of that. What was put elsewhere at once does not, though it glided before.
     pub fn is_moving(&self) -> bool {
@@ -567,9 +765,10 @@ impl Touch {
     pub fn chosen(&self) -> Option<Tilt> {
         self.chosen
     }
-    /// The time at which it goes back to what it follows, if it waits for that.
+    /// The time at which it goes back to what it follows, or looks whether where it was sent still counts, if it waits for that.
     pub fn due(&self) -> Option<f64> {
-        self.following.filter(|f| f.is_due && self.fingers.is_empty()).map(|_| self.back)
+        let goes_back = self.following.filter(|f| f.is_due && self.fingers.is_empty()).map(|_| self.back);
+        goes_back.or(self.aim.as_ref().and_then(|a| a.next))
     }
     pub fn set_tilt(&mut self, tilt: Option<Tilt>) {
         if tilt.is_some() != self.chosen.is_some() {
@@ -603,9 +802,11 @@ impl Touch {
     /// A finger or a button goes down. - `turns`: with the button that turns the map
     pub fn down(&mut self, camera: &Camera, id: i64, at: DVec2, now: f64, turns: bool) {
         self.clock = now;
+        self.put_back(false);
         self.fingers.retain(|f| f.id != id);
         self.fingers.push(Finger { id, at, way: vec![(now, at)] });
         self.halt();
+        self.aim = None;
         self.hands += 1;
         if let Some(f) = &mut self.following {
             f.is_due = true;
@@ -617,6 +818,31 @@ impl Touch {
         self.begin(now);
         if let Doing::Tap { again, .. } = &mut self.doing {
             *again = self.last_tap.is_some_and(|(p, t)| now - t < TAP && p.distance(at) < TAP_NEAR);
+        }
+    }
+
+    /// The finger that is down takes hold of something whose foot is seen at `foot`: from here on it moves that, and the map
+    /// stays. Held but not moved, or let go where it is not seen, it goes back; so it does once a second finger comes, and
+    /// both have the map.
+    /// - `covered`: what lies over the edges, for all that can be seen; `None`: as the camera has it
+    /// - Returns: whether there is such a finger
+    pub fn grip(&mut self, camera: &Camera, foot: DVec2, how: Grip, covered: Option<[f64; 4]>) -> bool {
+        let [Finger { at, .. }] = self.fingers[..] else { return false };
+        let free = camera.free(covered.or(self.edges).unwrap_or(camera.covered));
+        let lift = if how == Grip::Mouse { 0. } else { LIFT };
+        let load = Load { from: at, foot: foot - at, lift, is_up: how == Grip::Press, is_moved: false, free };
+        self.let_loose();
+        self.doing = Doing::Carry(load);
+        if load.is_up {
+            self.events.push(Event::Carried(load.seen(at)));
+        }
+        true
+    }
+    /// It goes back to its place.
+    fn put_back(&mut self, is_tap: bool) {
+        if let Doing::Carry(_) = self.doing {
+            self.doing = Doing::Nothing;
+            self.events.push(Event::PutBack(is_tap));
         }
     }
 
@@ -646,6 +872,14 @@ impl Touch {
                     self.doing = Doing::Look { last: at };
                 }
                 _ => {}
+            }
+            return;
+        }
+        if let Doing::Carry(load) = &mut self.doing {
+            load.is_moved |= at.distance(load.from) >= SLACK;
+            load.is_up |= load.is_moved;
+            if load.is_up {
+                self.events.push(Event::Carried(load.seen(at)));
             }
             return;
         }
@@ -741,7 +975,7 @@ impl Touch {
                 }
                 hold(camera, *place, (a + b) / 2.);
             }
-            Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. } | Doing::Look { .. } => {}
+            Doing::Nothing | Doing::Tap { .. } | Doing::Two { .. } | Doing::Look { .. } | Doing::Carry(_) => {}
         }
         self.keep(camera);
     }
@@ -774,6 +1008,15 @@ impl Touch {
             _ => DVec2::ZERO,
         });
         let at = self.finger(id).map(|f| f.at);
+        if let (Doing::Carry(load), Some(at)) = (self.doing, at) {
+            let foot = load.seen(at);
+            if load.is_moved && lies_in(load.free, foot) && camera.place(foot).is_some() {
+                self.doing = Doing::Nothing;
+                self.events.push(Event::Dropped(foot));
+            } else {
+                self.put_back(!load.is_up);
+            }
+        }
         self.clock = now;
         self.held = None;
         self.fingers.retain(|f| f.id != id);
@@ -820,6 +1063,7 @@ impl Touch {
 
     /// The system took the fingers away.
     pub fn cancel(&mut self) {
+        self.put_back(false);
         self.fingers.clear();
         self.held = None;
         self.doing = Doing::Nothing;
@@ -855,6 +1099,7 @@ impl Touch {
     /// `turns`: it is a trackpad's swipe, which sideways turns the map
     pub fn wheel(&mut self, camera: &Camera, at: DVec2, by: DVec2, turns: bool, now: f64) {
         self.clock = now;
+        self.aim = None;
         self.hands += 1;
         if self.looks() {
             return;
@@ -889,6 +1134,7 @@ impl Touch {
     pub fn zoom(&mut self, camera: &Camera, steps: f64, at: DVec2, takes: f64, now: f64) {
         self.let_loose();
         self.clock = now;
+        self.aim = None;
         self.hands += 1;
         if self.looks() {
             return;
@@ -899,7 +1145,7 @@ impl Touch {
 
     /// The app moves the map by points of the screen: what was at the middle is seen that far from it.
     pub fn pan(&mut self, camera: &mut Camera, by: DVec2, takes: f64) {
-        self.following = None;
+        (self.following, self.aim) = (None, None);
         self.let_loose();
         let mut to = *camera;
         let Some(place) = camera.place(camera.centre()) else { return };
@@ -943,11 +1189,16 @@ impl Touch {
         let seconds = self.last.map_or(1. / 60., |t| (now - t).clamp(0., 1. / 30.));
         let mut moves = false;
         self.clock = self.clock.max(now);
+        self.has_shown = true;
         self.go_along(camera);
         if let Some(mut f) = self.flight.take() {
             f.gone += seconds;
             if f.gone >= f.takes {
                 *camera = Camera { size: camera.size, pitch: camera.pitch, ..f.to };
+                // (the sheet has moved while it flew)
+                if self.edges.is_some_and(|e| !alike(e, f.to.covered)) {
+                    self.go_on(camera, true);
+                }
             } else {
                 let t = f.gone / f.takes;
                 let share = t * t * (3. - 2. * t);
@@ -1022,6 +1273,13 @@ impl Touch {
         }
         // (the tilt has moved what the fingers hold)
         self.lay(camera);
+        if !moves && !self.is_held() {
+            self.settle(camera);
+            moves = self.glide.is_some();
+        }
+        if let Some(aim) = self.aim.as_mut().filter(|_| !moves && self.is_seen) {
+            aim.look(now);
+        }
         self.last = moves.then_some(now);
         self.tell(moves || self.is_held());
         moves
@@ -1459,5 +1717,69 @@ mod tests {
         t.pan(&mut c, at(50., -80.), 0.);
         let is = c.see(&c.clip(), place).unwrap().0 - c.centre();
         assert!((is - at(50., -80.)).length() < 0.01, "{is}");
+    }
+
+    /// Something on the map at a point of the screen, and a finger that has just come down on it.
+    fn held(how: Grip) -> (Touch, Camera) {
+        let (mut t, mut c) = (Touch::default(), camera());
+        t.step(&mut c, 0.);
+        t.down(&c, 1, DVec2::new(200., 300.), 0., false);
+        assert!(t.grip(&c, DVec2::new(203., 320.), how, Some([0., 50., 0., 300.])));
+        (t, c)
+    }
+
+    #[test]
+    fn a_finger_carries_what_it_holds_and_not_the_map() {
+        let (mut t, mut c) = held(Grip::Finger);
+        let at = c;
+        t.moved(&mut c, 1, DVec2::new(205., 300.), 0.1);
+        assert!(t.events().is_empty(), "a finger is never quite still");
+        t.moved(&mut c, 1, DVec2::new(240., 300.), 0.2);
+        // (its foot stands over the finger, where it is seen)
+        assert_eq!(t.events(), [Event::Carried(DVec2::new(243., 292.))]);
+        t.moved(&mut c, 1, DVec2::new(202., 301.), 0.3);
+        t.up(&mut c, 1, 0.3);
+        let foot = DVec2::new(205., 293.);
+        assert_eq!(t.events(), [Event::Carried(foot), Event::Dropped(foot)], "moved there and almost back");
+        assert!(!t.step(&mut c, 0.4) && c == at && t.events().is_empty());
+        // The next finger has the map.
+        t.down(&c, 2, DVec2::new(200., 300.), 1., false);
+        t.moved(&mut c, 2, DVec2::new(240., 300.), 1.1);
+        assert_eq!(t.events(), [Event::Taken(Hand::Drags)]);
+        t.moved(&mut c, 2, DVec2::new(280., 300.), 1.2);
+        assert!(c.middle != at.middle);
+    }
+
+    #[test]
+    fn what_was_held_goes_back() {
+        // A tap.
+        let (mut t, mut c) = held(Grip::Finger);
+        t.up(&mut c, 1, 0.1);
+        assert_eq!(t.events(), [Event::PutBack(true)]);
+        // Pressed it is in the hand at once, and was no tap.
+        let (mut t, mut c) = held(Grip::Press);
+        t.up(&mut c, 1, 0.1);
+        assert_eq!(t.events(), [Event::Carried(DVec2::new(203., 292.)), Event::PutBack(false)]);
+        // Let go under the sheet.
+        let (mut t, mut c) = held(Grip::Mouse);
+        let under = DVec2::new(200., c.size.y - 290.);
+        t.moved(&mut c, 1, under, 0.1);
+        t.up(&mut c, 1, 0.1);
+        let foot = under + DVec2::new(3., 20.);
+        assert_eq!(t.events(), [Event::Carried(foot), Event::PutBack(false)], "a mouse hides nothing");
+        // The system takes the finger away.
+        let (mut t, mut c) = held(Grip::Finger);
+        t.moved(&mut c, 1, DVec2::new(240., 300.), 0.1);
+        t.cancel();
+        assert_eq!(t.events()[1..], [Event::PutBack(false)]);
+        // A second finger comes, and both have the map.
+        let (mut t, mut c) = held(Grip::Finger);
+        t.down(&c, 2, DVec2::new(300., 300.), 0.1, false);
+        t.moved(&mut c, 2, DVec2::new(380., 300.), 0.2);
+        t.moved(&mut c, 1, DVec2::new(120., 300.), 0.2);
+        assert_eq!(t.events(), [Event::PutBack(false), Event::Taken(Hand::Zooms)]);
+        // And without one there is nothing to hold it with.
+        let mut t = Touch::default();
+        assert!(!t.grip(&c, DVec2::ZERO, Grip::Press, None));
     }
 }

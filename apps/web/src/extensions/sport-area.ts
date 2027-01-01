@@ -1,5 +1,5 @@
 import { loadRules, rulesNow } from '../rules.ts';
-import { LIES, NO_ROOM, map, type Point, type Room } from '../app/map.ts';
+import { NO_ROOM, map, type Point, type Room } from '../app/map.ts';
 import { addMapTap, platformPopup, type MapTap } from '../app/platforms.ts';
 import {
   journey,
@@ -488,16 +488,13 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
   }
   const showWhole = (aid: string) => {
     const [w, so, e, n] = areas.find((a) => a.id === aid)!.b;
-    map.fly({
-      ...map.fitting(
-        [
-          [w, so],
-          [e, n],
-        ],
-        { free: { top: 90, bottom: 170, left: 24, right: 24 }, nearest: 14 },
-      ),
-      pitch: LIES,
-    });
+    map.show(
+      [
+        [w, so],
+        [e, n],
+      ],
+      { apart: { top: 90, bottom: 170, left: 24, right: 24 }, nearest: 14 },
+    );
   };
   /** The areas in sight: runs or trails, lifts and places. */
   function drawArea() {
@@ -718,13 +715,12 @@ export async function activateSportArea<A extends BaseArea, R extends BaseRoute>
     if (!s.options.length) return false;
     const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 70) + 16;
     const bottom = (s.panel ? s.panel.offsetHeight + (parseFloat(getComputedStyle(s.panel).bottom) || 0) : 0) + 64;
-    const k = Math.min(1, Math.max(0, innerHeight - 80) / (top + bottom));
     s.padBefore ??= map.room;
-    const to = map.fitting(
+    map.show(
       s.options.flatMap((r) => r.legs.flatMap((l) => l.c)),
-      { free: { top: top * k, left: 40, right: 72, bottom: bottom * k }, room: NO_ROOM, nearest: 16 },
+      { apart: { top, left: 40, right: 72, bottom }, room: NO_ROOM, nearest: 16, bearing: NaN },
+      700,
     );
-    map.fly({ ...to, bearing: undefined, pitch: LIES }, 700);
     return true;
   }
   function choose(o: number) {

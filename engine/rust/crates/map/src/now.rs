@@ -1,5 +1,6 @@
 //! The map as it was after a frame, in numbers: what a host asks of the camera, it can ask of them, on any thread and
 //! without the map. So no platform has projections, fits or thresholds of its own.
+use crate::aim::Goal;
 use crate::camera::{lon_lat, mercator, Camera};
 use crate::map::Map;
 use crate::touch::{Tilt, Touch};
@@ -134,6 +135,17 @@ impl Now {
         let is_seen = |p: &[f64; 2], edges| self.shows(std::slice::from_ref(p), edges);
         is_seen(first, [0.; 4]) && !is_seen(first, edges) || !places.iter().take(5).any(|p| is_seen(p, edges))
     }
+    /// To show all places so far `apart` from what is `covered` (`Touch::show`) would change nothing worth a move: from
+    /// north, and tilted as it was chosen to lie, they are seen already, about as large as they could be.
+    pub fn holds(&self, places: &[[f64; 2]], covered: [f64; 4], apart: [f64; 4], nearest: f64) -> bool {
+        let goal =
+            Goal::Places { places: places.iter().map(|p| mercator(p[0], p[1])).collect(), apart, nearest, bearing: 0. };
+        let is_plain = (self.pitch - self.lies(self.zoom)).abs() < 1. && self.bearing.abs() < 1.;
+        let best = || goal.with(&self.camera(), covered, |z| self.lies(z));
+        is_plain
+            && self.shows(places, covered.map(|c| c + WELL))
+            && best().is_some_and(|b| b.zoom - self.zoom <= LARGER)
+    }
     /// The view that shows all places between `edges`, no nearer than `nearest`, tilted as it was chosen to lie there:
     /// longitude, latitude, zoom, bearing, pitch. `None`: there are no places.
     pub fn fit(&self, places: &[[f64; 2]], edges: [f64; 4], nearest: f64, bearing: f64) -> Option<[f64; 5]> {
@@ -143,6 +155,10 @@ impl Now {
         Some([lon, lat, c.zoom, c.bearing, c.pitch])
     }
 }
+
+/// Points at the edges that stay free of what is seen well, and steps of zoom that would make it little larger.
+const WELL: f64 = 16.;
+const LARGER: f64 = 0.6;
 
 #[cfg(test)]
 mod tests {
@@ -166,6 +182,40 @@ mod tests {
         let [west, south, east, north] = n.bounds();
         assert!(west < there[0] && there[0] < east && south < there[1] && there[1] < north);
         assert_eq!((n.lies(15.), n.lies(10.)), (45., 0.));
+    }
+
+    #[test]
+    fn what_is_seen_well_needs_no_move() {
+        let size = DVec2::new(402., 874.);
+        let mut c =
+            Camera { middle: DVec2::ZERO, zoom: 9., bearing: 0., pitch: 0., size, covered: [0., 74., 0., 300.] };
+        let ends = [[7.40, 46.94], [7.48, 46.96]];
+        let goal = |places: &[[f64; 2]]| {
+            let places = places.iter().map(|p| mercator(p[0], p[1])).collect();
+            Goal::Places { places, apart: [38.; 4], nearest: 17., bearing: 0. }
+        };
+        c = goal(&ends).with(&c, c.covered, |_| 0.).unwrap();
+        let holds = |c: Camera, places: &[[f64; 2]]| {
+            Now::of(&c, &Touch::default(), State::Whole).holds(places, c.covered, [38.; 4], 17.)
+        };
+        assert!(holds(c, &ends));
+        assert!(holds(c, &[[7.396, 46.935], [7.48, 46.965]]), "a way that goes round a little");
+        assert!(
+            !holds(c, &[[7.34, 46.94], [7.48, 46.96]]) && !holds(c, &[[7.40, 46.80], [7.48, 46.96]]),
+            "out of sight"
+        );
+        assert!(!holds(Camera { zoom: c.zoom - 1., ..c }, &ends), "much too small");
+        assert!(!holds(Camera { bearing: 20., ..c }, &ends) && !holds(Camera { pitch: 45., ..c }, &ends));
+        // Tilted as it was chosen to lie there it is no other view, however much that is.
+        let mut tilted = Touch::default();
+        tilted.set_tilt(Some(Tilt { chosen: 30., from: 9. }));
+        let near = [[7.43, 46.948], [7.45, 46.952]];
+        let c = goal(&near).with(&c, c.covered, |z| tilted.lies(z)).unwrap();
+        let lies = |c: &Camera| Now::of(c, &tilted, State::Whole).holds(&near, c.covered, [38.; 4], 17.);
+        assert!(c.pitch > 20. && lies(&c) && !lies(&Camera { pitch: 0., ..c }));
+        // Both ends at one place: as near as it goes.
+        let here = [[7.4, 46.9], [7.4, 46.9]];
+        assert!(holds(goal(&here).with(&c, c.covered, |_| 0.).unwrap(), &here));
     }
 
     #[test]

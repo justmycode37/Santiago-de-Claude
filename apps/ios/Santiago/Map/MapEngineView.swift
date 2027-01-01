@@ -12,15 +12,21 @@
         case glides(Double)
         /// As suits the way: straight if it is near, in a flight if it is further, at once if it is far.
         case suits
+        /// At once, by who steers the camera in every frame.
+        case steers
 
         fileprivate var numbers: (how: Int32, seconds: Double) {
             switch self {
             case .atOnce: (0, 0)
             case .glides(let s): (1, s)
             case .suits: (3, 0)
+            case .steers: (5, 0)
             }
         }
     }
+
+    /// What becomes of something a finger has hold of (`MapEngineView.grip`).
+    enum MapHeld { case carried(CLLocationCoordinate2D), dropped(CLLocationCoordinate2D), putBack }
 
     /// What a hand does to the map.
     enum MapHand: Int { case drags, zooms, turns, tilts }
@@ -41,6 +47,7 @@
         var onTilt: (Bool) -> Void = { _ in }
         /// The camera went along with something (`follow`), and a hand took it away.
         var onReleased: () -> Void = {}
+        var onHeld: (MapHeld) -> Void = { _ in }
         /// After each frame: what of the map moves by itself, or by a hand, is in `now`.
         var onStep: () -> Void = {}
         /// With `failed`: why.
@@ -62,6 +69,8 @@
 
         /// The map as it is this moment.
         var now: KanteMapNow { kante_map_now(map) }
+        /// …and as it will be once nothing that it was told moves it any more.
+        var goal: KanteMapNow { kante_map_goal(map) }
 
         /// A station by itself in place of the map (docs/map-engine.md, "One station by itself").
         private let station: String?
@@ -193,6 +202,7 @@
             let ratio = max(traitCollection.displayScale, 1)
             layer.contentsScale = ratio
             kante_map_resize(map, size.width, size.height, ratio)
+            tell()
         }
 
         override func layoutSubviews() {
@@ -209,6 +219,7 @@
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            tellSeen()
             link?.invalidate()
             link = nil
             guard window != nil else { return }
@@ -237,12 +248,19 @@
 
         override var isHidden: Bool {
             didSet {
+                tellSeen()
                 if isHidden { link?.isPaused = true } else { setNeedsLayout(); wake() }
             }
         }
 
         /// It draws, and what is sent somewhere is seen on its way.
         var isRunning: Bool { window != nil && !isHidden }
+
+        /// Somebody sees it, if it is in a window: nothing glides where nobody does.
+        var isSeen = true { didSet { tellSeen() } }
+        private func tellSeen() {
+            kante_map_see(map, isSeen && isRunning)
+        }
 
         /// Seconds from one frame of the screen to the next, as it goes now.
         private(set) var beat = 1 / 60.0
@@ -262,6 +280,9 @@
                 case 2: MapHand(rawValue: Int(x)).map(onHand)
                 case 3, 4: onTilt(what == 4)
                 case 7: onReleased()
+                case 8: onHeld(.carried(CLLocationCoordinate2D(latitude: y, longitude: x)))
+                case 9: onHeld(.dropped(CLLocationCoordinate2D(latitude: y, longitude: x)))
+                case 10: onHeld(.putBack)
                 default: break
                 }
             }
@@ -395,9 +416,11 @@
             kante_map_hit(map, channel, point.x, point.y).map { String(cString: $0) }
         }
 
-        func cancelFingers() {
-            fingers.removeAll()
-            kante_map_finger(map, 3, 0, 0, 0, CACurrentMediaTime())
+        /// The finger that was held still on what stands at a place has hold of that now (`onHeld`), and not of the map.
+        /// - Parameter covered: what covers the edges in truth; let go there it goes back
+        func grip(_ c: CLLocationCoordinate2D, covered: UIEdgeInsets) -> Bool {
+            defer { wake() }
+            return kante_map_grip(map, c.longitude, c.latitude, 2, covered.numbers)
         }
 
         /// Where a place is on the screen this moment, on the land as it is drawn, and whether a hill stands before it; nil: behind the eye.
@@ -431,10 +454,22 @@
         /// - Parameters:
         ///   - to: `nan`: as it is, and for the pitch as it was chosen to lie there
         ///   - covered: what covers the edges there
-        /// - Returns: the seconds it takes; 0: it is there, and `now` says so
+        /// - Returns: the seconds it takes; -1: it is there at once, and `now` says so; 0: it was there already
         func travel(to: KanteMapView, covered: UIEdgeInsets, _ way: MapWay) -> Double {
             let (how, seconds) = way.numbers
             let takes = kante_map_travel(map, to, covered.numbers, how, seconds)
+            tell()
+            wake()
+            return takes
+        }
+
+        /// The same, to where all of them are seen so far `apart` from what covers the edges.
+        func fit(_ places: [CLLocationCoordinate2D], apart: CGFloat, nearest: Double, covered: UIEdgeInsets,
+                 _ way: MapWay) -> Double
+        {
+            let (how, seconds) = way.numbers
+            let takes = kante_map_fit(map, places.numbers, places.count, [Double](repeating: apart, count: 4), nearest,
+                                      0, covered.numbers, how, seconds)
             tell()
             wake()
             return takes
@@ -454,9 +489,16 @@
             wake()
         }
 
-        /// Something else covers the edges, and the picture stays where it is.
-        func recentre(_ covered: UIEdgeInsets) {
-            kante_map_recentre(map, covered.numbers)
+        /// Something else covers the edges.
+        func cover(_ covered: UIEdgeInsets) {
+            kante_map_cover(map, covered.numbers)
+            tell()
+            wake()
+        }
+
+        /// What is chosen on the map, which stays in sight; nil: nothing.
+        func choose(_ place: CLLocationCoordinate2D?, isNew: Bool) {
+            kante_map_choose(map, place?.longitude ?? .nan, place?.latitude ?? .nan, isNew)
             tell()
             wake()
         }
@@ -470,11 +512,12 @@
 
         #if DEBUG
             func debugTapTwice(at p: CGPoint) {
-                let time = CACurrentMediaTime()
-                for (k, what) in [0, 2, 0, 2].enumerated() {
-                    last += what == 0 ? 1 : 0
-                    kante_map_finger(map, Int32(what), last, p.x, p.y, time + Double(k) * 0.03)
-                }
+                for (k, what) in [0, 2, 0, 2].enumerated() { debugFinger(Int32(what), p, after: Double(k) * 0.03) }
+            }
+            /// Comes down (0), goes on (1), goes up (2), or the system takes it away (3).
+            func debugFinger(_ what: Int32, _ p: CGPoint, after: Double = 0) {
+                last += what == 0 ? 1 : 0
+                kante_map_finger(map, what, last, p.x, p.y, CACurrentMediaTime() + after)
                 wake()
             }
         #endif
@@ -500,32 +543,17 @@
                 .bearing && view.pitch == o.view.pitch && covered == o.covered && width == o.width && height == o.height
         }
 
-        /// The view that shows them all inside of `edges`, no nearer than `nearest`, tilted as the map was chosen to lie; nil: there are none.
-        func fit(_ places: [CLLocationCoordinate2D], in edges: UIEdgeInsets, nearest: Double, heading: Double = 0)
-            -> KanteMapView?
-        {
-            var view = KanteMapView.same
-            let found = withUnsafePointer(to: self) {
-                kante_now_fit($0, places.numbers, places.count, edges.numbers, nearest, heading, &view)
+        /// `MapEngineView.fit` would change nothing worth a move.
+        func holds(_ places: [CLLocationCoordinate2D], covered: UIEdgeInsets, apart: CGFloat, nearest: Double) -> Bool {
+            withUnsafePointer(to: self) {
+                kante_now_holds($0, places.numbers, places.count, covered.numbers, [Double](repeating: apart, count: 4),
+                                nearest)
             }
-            return found ? view : nil
         }
 
         /// Whether all of them are in the part that `edges` leave free.
         func shows(_ places: [CLLocationCoordinate2D], in edges: UIEdgeInsets) -> Bool {
             withUnsafePointer(to: self) { kante_now_shows($0, places.numbers, places.count, edges.numbers) }
-        }
-
-        /// The same map with something else over its edges, or looked at otherwise.
-        func covered(by edges: UIEdgeInsets) -> KanteMapNow {
-            var n = self
-            (n.left, n.top, n.right, n.bottom) = (edges.left, edges.top, edges.right, edges.bottom)
-            return n
-        }
-        func at(_ view: KanteMapView) -> KanteMapNow {
-            var n = self
-            n.view = view
-            return n
         }
 
         /// How it is chosen to lie at a zoom.

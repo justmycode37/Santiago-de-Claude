@@ -118,6 +118,8 @@ export const searchState = {
 export const placeView = {
   covered: 0,
   side: false,
+  /** Over the chosen place stands its card. */
+  card: false,
   close: null as (() => void) | null,
   directions: null as { to: string; go: () => void } | null,
 };

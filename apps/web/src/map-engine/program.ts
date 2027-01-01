@@ -8,6 +8,8 @@ export type Fingers =
   | ['tap', number, number]
   | ['taken', 'drags' | 'zooms' | 'turns' | 'tilts']
   | ['tilted', boolean]
+  | ['carried' | 'dropped', number, number]
+  | ['put back', boolean]
   | ['starts' | 'rests' | 'released', undefined?];
 /** `travel`: at once, straight there, in a flight, as suits the way, and that only if it is not seen already. */
 export const HOW = { atOnce: 0, glides: 1, flies: 2, suits: 3, reveals: 4 } as const;
@@ -48,7 +50,7 @@ export interface WebMap {
   wheel(x: number, y: number, dx: number, dy: number, now: number, turns: boolean): void;
   /** The map after the last frame, or as it was put since. */
   now(): Float64Array;
-  /** NaN: as it is; as a pitch: as it was chosen to lie at that zoom. - Returns: seconds it takes */
+  /** NaN: as it is; as a pitch: as it was chosen to lie at that zoom. - Returns: seconds it takes; 0 or less: it is there */
   travel(
     view: Float64Array,
     covered: Float64Array,
@@ -59,7 +61,25 @@ export interface WebMap {
     y: number,
   ): number;
   follow(lon: number, lat: number, zoom: number, bearing: number, covered: Float64Array, seconds: number): void;
-  recentre(covered: Float64Array): void;
+  /** To where all places are seen, so far `apart` from what covers the edges. `bearing`: NaN is as now. */
+  show(
+    places: Float64Array,
+    apart: Float64Array,
+    nearest: number,
+    bearing: number,
+    covered: Float64Array,
+    how: number,
+    seconds: number,
+  ): number;
+  /** That would change nothing worth a move. */
+  holds(places: Float64Array, apart: Float64Array, nearest: number, covered: Float64Array): boolean;
+  /** What a search has found, the best first, has to be shown. */
+  misses(places: Float64Array, free: Float64Array): boolean;
+  cover(covered: Float64Array): void;
+  /** NaN: nothing is chosen. */
+  choose(lon: number, lat: number, isNew: boolean): void;
+  /** The pointer that has just gone down holds what stands there. `how`: 0 a mouse, 1 a finger. */
+  grip(lon: number, lat: number, how: number, covered: Float64Array): boolean;
   /** What is there is seen so many px further right and down. */
   pan(dx: number, dy: number, takes: number): void;
   /** Where a place is on the screen, on the land; none behind the eye. */
@@ -67,13 +87,6 @@ export interface WebMap {
   place(x: number, y: number): Float64Array | undefined;
   /** West, south, east, north. */
   bounds(): Float64Array;
-  fit(
-    places: Float64Array,
-    free: Float64Array,
-    covered: Float64Array,
-    nearest: number,
-    bearing: number,
-  ): Float64Array | undefined;
   tilt(on: boolean): void;
   lies(zoom: number): number;
   calm(on: boolean): void;

@@ -572,14 +572,9 @@ internal fun DemoSketch(frame: DemoFrame, rideColor: Color, youAt: (Size) -> Off
     }
 }
 
-/** Where you are in the picture: the centre of the map's padded window (map/MapCamera.kt, cameraInsets). */
-internal fun puckPoint(size: Size, density: Float, topInsetDp: Float): Offset {
-    val insets =
-        app.omniroute.santiago.map.cameraInsets(size.width.toInt(), size.height.toInt(), density, topInsetDp, 0f)
-    val head = insets[1].toFloat()
-    val foot = insets[3].toFloat()
-    return Offset(size.width / 2f, head + (size.height - head - foot) / 2f)
-}
+/** Where you are in the picture: the middle of what the map's top inset leaves free. */
+internal fun puckPoint(size: Size, density: Float, topInsetDp: Float): Offset =
+    Offset(size.width / 2f, (topInsetDp * density + size.height) / 2f)
 
 /** The map's top inset that puts you about 62 % of the way down, so the tilted map shows more of the way ahead. */
 internal fun demoTopInset(heightDp: Float): Float = (heightDp * .24f - 8f).coerceAtLeast(0f)

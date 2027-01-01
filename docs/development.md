@@ -411,8 +411,8 @@ which tabs those are, the site's requests go through it unchanged): the site's o
 their names stay the browser's, so a new version of the site is never held back. Raise `VERSION` in it to start with
 empty caches.
 
-What covers the map (a card, the sheet, a column at the side) is its `room`: `cover()` says it, and every move and every
-fit keeps to what is left. When the journey ends or a line's vehicles close, `dropRoom()` in `apps/web/src/app/map.ts`
+What covers the map (a card, the sheet, a column at the side) is its `room`: `mapCover()` in `apps/web/src/app/map-cover.ts`
+works it out, `coverMap()` tells it whenever a sheet has another height, and every move and every fit keeps to what is left. When the journey ends or a line's vehicles close, `dropRoom()` in `apps/web/src/app/map.ts`
 sets it back to none and keeps the picture where it is.
 
 ## Time

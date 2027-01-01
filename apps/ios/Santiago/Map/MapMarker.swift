@@ -52,7 +52,7 @@ struct MapMarker: Identifiable, Equatable {
     var id: String
     var coordinate: CLLocationCoordinate2D
     var icon: MapIcon
-    /// Its name, shown beside it where there is room (`MapLabelLayout`).
+    /// Its name, shown beside it where there is room (`MapHost.placeNames`).
     var name: String?
     var nameStyle = MapNameStyle.place
     /// Whose name goes first where there is not room for all: smaller first.
@@ -219,7 +219,7 @@ final class PlacedMarker {
     private(set) var isOut = false
     private(set) var scale = 1.0
     private var fade = 1.0
-    /// Nothing more important lies where it would (`MapSignRoom`). A place's sign waits until that is known.
+    /// Nothing more important lies where it would (`MapHost.placeNames`). A place's sign waits until that is known.
     var hasRoom: Bool
     /// How strongly it is drawn where it has room.
     var strength: Double { isOut || isBehind ? 0 : marker.alpha * fade }
@@ -269,14 +269,6 @@ final class PlacedMarker {
     func iconRect(at p: CGPoint) -> CGRect {
         let i = marker.icon, k = scale * (marker.selected ? Self.grown : 1), w = i.size.width * k, h = i.size.height * k
         return CGRect(x: p.x - i.anchor.x * w, y: p.y - i.anchor.y * h, width: w, height: h)
-    }
-
-    /// What its name takes of the map, while it is shown and stays where it is.
-    func nameRoom(_ theme: MapTheme) -> NameRoom.Taken? {
-        guard let side = nameSide, coordinate.latitude == seenAt.latitude, coordinate.longitude == seenAt.longitude,
-              let size = marker.nameSize(theme, orMeasure: false) else { return nil }
-        let icon = iconRect(at: .zero), places = marker.nameRects(icon: icon, size: size)
-        return side < places.count ? NameRoom.Taken(at: coordinate, area: places[side].union(icon)) : nil
     }
 
     /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.

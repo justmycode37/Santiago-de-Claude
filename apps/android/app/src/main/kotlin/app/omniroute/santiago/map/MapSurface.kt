@@ -11,7 +11,6 @@ import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.SurfaceView
-import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -19,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import kante.v1.BBox
 import kante.v1.Coord
+import kante.v1.Place
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -34,27 +34,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Returning to the empty main map from a route auto-fit (via Planner's saved viewport restore) arrives on the same
- * frame the expanded planner bar begins collapsing (~184dp -> ~88dp). Resolve against the observed collapsed home top
- * inset so the restored center is not displaced downward by half the transient bar height difference (~48dp).
- */
-internal fun shouldUseHomeTopInsetOnRouteReturn(
-    command: MapCamera,
-    pending: Boolean,
-    fromRouteFit: Boolean,
-    emptyMainMap: Boolean,
-    vehicleActive: Boolean,
-): Boolean =
-    pending &&
-        !command.fit &&
-        command.target != null &&
-        !command.revealOnly &&
-        command.searchPoints.isEmpty() &&
-        fromRouteFit &&
-        emptyMainMap &&
-        !vehicleActive
-
-/**
  * The map of the app: a surface that the engine draws on, and what Android alone has for it. That is the app's
  * lifecycle, fingers, a screen reader, the display's rate, and the camera the planner asks for.
  */
@@ -67,11 +46,12 @@ internal class MapSurface(
     private val lowMemoryDevice = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
     private var savesData = false
     private val camera = CameraState(snapshot)
-    private var homeTopWidth = 0
-    private var homeTopHeight = 0
-    private var homeTopInset = Float.NaN
-    private var pendingRouteFit = false
-    private val vehicleCamera = VehicleCamera(dp)
+    /** What is over the edges, and what is chosen, as the engine was told. */
+    private var edges = frame.edges()
+    private var chosen: Place? = null
+    /** This map has not been sent anywhere yet: what was fitted before it was made is fitted again. */
+    private var isNew = true
+    private val vehicleCamera = VehicleCamera()
     private var vehicleTickPending = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var lifecycle: Lifecycle? = null
@@ -89,7 +69,7 @@ internal class MapSurface(
     private val late = Runnable { if (!released) readiness.late() }
     /** The map as it was drawn last. What is asked of the camera is asked of this. */
     private var seen: MapNow? = null
-    internal val engine =
+    internal val engine: MapEngineView =
         MapEngineView(
             context,
             frame.theme.styleName,
@@ -112,6 +92,10 @@ internal class MapSurface(
 
                 override fun onReleased() {
                     if (!released) vehicleCamera.released(frame.explorer)
+                }
+
+                override fun onHeld(now: MapHeld) {
+                    if (!released) transit.held(now, frame)
                 }
 
                 override fun onState(state: MapState, error: String?) {
@@ -172,11 +156,10 @@ internal class MapSurface(
     private val shapes = mutableMapOf<String, Shapes>()
     private var hiking = false
     private var lastViewport: Pair<BBox, Double>? = null
-    private val tapSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     init {
-        val edges = camera.edges(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
-        engine.update("viewport", "[[${edges.joinToString(",") { (it / dp).toString() }}],$rotates]")
+        engine.update("viewport", "[null,$rotates]")
+        engine.cover(edges)
         engine.update("land", "true")
         if (camera.look.pitch > FLAT) engine.tilt(true)
         surface.holder.addCallback(onSurface)
@@ -229,12 +212,14 @@ internal class MapSurface(
         }
         transit.bind(data)
         avoidControls()
+        tellCovered()
         markers.bind(data)
         levels.follow(data.follow)
         engine.show(data.theme.styleName)
         refreshGeometry(data)
         tellScenery()
         applyCamera()
+        tellChosen()
         updateVehicleCamera(changedTarget)
         reader.changesSoon()
     }
@@ -289,20 +274,32 @@ internal class MapSurface(
         }
     }
 
+    /** The sheet or the planner has another height: where the map was sent, and what is chosen, stays above that. */
+    private fun tellCovered() {
+        val now = frame.edges()
+        if (now.contentEquals(edges)) return
+        edges = now
+        engine.cover(now)
+    }
+
+    private fun tellChosen() {
+        val now = frame.selectedPlace?.takeIf { it.hasPos() && it.pos.usable() }
+        if (now?.id == chosen?.id && now?.pos == chosen?.pos) return
+        engine.choose(now?.pos, isNew = now != null && (now.id != chosen?.id || now.id.isEmpty()))
+        chosen = now
+    }
+
     private fun keepManualView() {
-        pendingRouteFit = false
+        isNew = false
         camera.keepManualView()
     }
 
     private fun applyCamera() {
-        val now = seen?.with(width, height) ?: return
+        val now = seen ?: return
         val command = frame.camera ?: return
         if (!started || released || width <= 0 || height <= 0) return
         val emptyMainMap = isEmptyMainMap(frame)
-        if (shouldClearRouteFitBounds(frame, emptyMainMap)) {
-            camera.clearRouteFitBounds()
-            pendingRouteFit = false
-        }
+        if (shouldClearRouteFitBounds(frame, emptyMainMap)) camera.clearRouteFitBounds()
         val vehicleActive = vehicleCamera.active || frame.explorer?.active == true
         val savedRoute = if (emptyMainMap && !vehicleActive) camera.routeFitBounds() else null
         val releasingRouteFit =
@@ -314,68 +311,22 @@ internal class MapSurface(
                 vehicleActive = vehicleActive,
                 shapeJobsPending = shapeJobs.isNotEmpty(),
             )
-        val resizing = !camera.pending(command)
-        val restoringRouteReturn =
-            shouldUseHomeTopInsetOnRouteReturn(
-                command = command,
-                pending = !resizing,
-                fromRouteFit = (camera.hasAutoFit() && savedRoute != null) || pendingRouteFit,
-                emptyMainMap = emptyMainMap,
-                vehicleActive = vehicleActive,
-            )
-        if (emptyMainMap && !releasingRouteFit && !restoringRouteReturn) {
-            val top = frame.topInset.value
-            if (top.isFinite() && top >= MIN_HOME_TOP_INSET_DP) {
-                if (homeTopWidth != width || homeTopHeight != height) {
-                    homeTopWidth = width
-                    homeTopHeight = height
-                    homeTopInset = top
-                } else {
-                    homeTopInset = if (homeTopInset.isFinite()) minOf(homeTopInset, top) else top
-                }
-            }
-        }
-        if (
-            resizing &&
-                !releasingRouteFit &&
-                (vehicleActive || !camera.needsRefit(command, width, height, frame.topInset.value))
-        )
-            return
+        val again = !camera.pending(command)
+        val fittingAnew = isNew && camera.hasAutoFit() && command.fit && !vehicleActive
+        if (again && !releasingRouteFit && !fittingAnew) return
         val bounds = Bounds()
         var routeFit = false
-        val fitTop =
-            if (releasingRouteFit || restoringRouteReturn) {
-                resolveHomeTopInset(
-                    frame.topInset.value,
-                    homeTopInset,
-                    homeTopWidth == width && homeTopHeight == height,
-                )
-            } else frame.topInset.value
-        val insets =
-            cameraInsets(
-                width,
-                height,
-                dp,
-                fitTop,
-                frame.bottomInset.value,
-                controlsAtEnd = command.fit || command.revealOnly,
-                rtl = layoutDirection == LAYOUT_DIRECTION_RTL,
-                creditHeightPx = frame.creditSize.height,
-            )
+        val room = fitRoom(rtl = layoutDirection == LAYOUT_DIRECTION_RTL, credit = frame.creditSize.height / dp)
         if (releasingRouteFit && savedRoute != null) {
             bounds.add(savedRoute)
         } else if (command.searchPoints.isNotEmpty()) {
-            if (!now.misses(command.searchPoints, insets)) {
-                pendingRouteFit = false
-                camera.record(command, width, height, frame.topInset.value)
+            if (!now.misses(command.searchPoints, DoubleArray(4) { edges[it] + room[it] })) {
+                sent(command)
                 return
             }
             command.searchPoints.forEach { bounds.add(it) }
         } else if (command.fit) {
-            if (shapeJobs.isNotEmpty()) {
-                if (frame.route.journey != null || frame.route.trip != null) pendingRouteFit = true
-                return
-            }
+            if (shapeJobs.isNotEmpty()) return
             val route = shapes[ROUTE]?.bounds
             val trails = shapes[TRAILS]?.bounds
             when {
@@ -396,24 +347,17 @@ internal class MapSurface(
         }
         if (vehicleCamera.active && (command.fit || command.target != null)) {
             if (frame.explorer?.following == true) frame.explorer?.close()
-            vehicleCamera.finish(engine, width, height, handoff = true)
+            vehicleCamera.finish(engine)
         }
-        pendingRouteFit = false
-        val asked = if (resizing && !releasingRouteFit) command.copy(animate = false) else command
-        val plan =
-            cameraPlan(asked, bounds, insets) { places, nearest, bearing ->
-                now.fit(places, insets, nearest, bearing)
-            } ?: return
-        camera.record(
-            asked,
-            width,
-            height,
-            fitTop,
-            routeBounds = if (routeFit) bounds else null,
-            trackFit = !releasingRouteFit,
-        )
-        if (plan.tilted != null && plan.tilted != now.tilted) engine.tilt(plan.tilted)
-        engine.travel(plan.to, plan.covered, plan.way, plan.seconds)
+        if (command.fit && bounds.empty) return
+        sent(command, routeBounds = if (routeFit) bounds else null, trackFit = !releasingRouteFit)
+        val asked = if (again && !releasingRouteFit) command.copy(animate = false) else command
+        engine.go(asked, bounds, room, now.tilted)
+    }
+
+    private fun sent(command: MapCamera, routeBounds: Bounds? = null, trackFit: Boolean = true) {
+        isNew = false
+        camera.record(command, routeBounds, trackFit)
     }
 
     private val vehicleTick =
@@ -423,10 +367,10 @@ internal class MapSurface(
                 val now = seen ?: return
                 if (released || !resumed || width <= 0 || height <= 0) return
                 if (frame.explorer?.active != true) {
-                    vehicleCamera.finish(engine, width, height, handoff = false)
+                    vehicleCamera.finish(engine)
                     return
                 }
-                val wait = vehicleCamera.step(engine, now, frame, markers, width, height)
+                val wait = vehicleCamera.step(engine, now, frame, markers)
                 if (vehicleCamera.active) keepManualView()
                 vehicleTickPending = postDelayed(this, wait ?: return)
             }
@@ -445,7 +389,7 @@ internal class MapSurface(
         val now = seen ?: return
         if (released || !started || width <= 0 || height <= 0) return
         positionPopup(dismissOutside = true)
-        camera.save(now.look, now.covered)
+        camera.save(now.look)
         val box = now.box
         val centre = now.centre
         markers.onCameraIdle(now)
@@ -596,14 +540,18 @@ internal class MapSurface(
 
     private fun touched(ev: MotionEvent): Boolean {
         frameRate?.busy()
-        if (!transit.touch(frame, ev, tapSlop, ::startGesture, ::unproject)) startGesture(ev)
+        val isFirst = ev.actionMasked == MotionEvent.ACTION_DOWN
+        if (isFirst) pin = transit.grip(PointF(ev.x, ev.y))
+        engine.onTouchEvent(ev)
+        val held = pin
+        if (held == null) taps.onTouchEvent(ev) else if (isFirst) engine.grip(held)
         return true
     }
 
-    private fun startGesture(ev: MotionEvent) {
-        engine.onTouchEvent(ev)
-        taps.onTouchEvent(ev)
-    }
+    /**
+     * Where the pin stands that the finger came down on, if it can be moved: it is that which moves, and not the map.
+     */
+    private var pin: Coord? = null
 
     /** A mouse's wheel. */
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
@@ -676,7 +624,7 @@ internal class MapSurface(
     private fun pauseMap() {
         if (!resumed) return
         // A full-screen panel may remove the view midway through a gesture, before idle.
-        if (width > 0 && height > 0) seen?.let { camera.save(it.look, it.covered) }
+        if (width > 0 && height > 0) seen?.let { camera.save(it.look) }
         removeCallbacks(vehicleTick)
         vehicleTickPending = false
         resumed = false
@@ -694,7 +642,6 @@ internal class MapSurface(
         if (released) return
         released = true
         removeCallbacks(late)
-        pendingRouteFit = false
         lifecycle?.removeObserver(this)
         lifecycle = null
         context.applicationContext.unregisterComponentCallbacks(this)

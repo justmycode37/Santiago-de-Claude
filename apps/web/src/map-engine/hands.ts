@@ -1,7 +1,7 @@
 // What a hand does with the map that its engine does not see (map-engine.ts has fingers, the mouse and the wheel): keys, a box drawn with Shift
 // round what is wanted, and a long press, or the right button, on a place.
 import { mk } from '../dom.ts';
-import { LEAST_ZOOM, MOST_ZOOM, NO_ROOM, type MapEngine, type Point } from './map-engine.ts';
+import { LEAST_ZOOM, MOST_ZOOM, type MapEngine, type Point } from './map-engine.ts';
 
 const STEP = 100,
   TURN = 15,
@@ -70,9 +70,8 @@ export function box(map: MapEngine): void {
         end();
         const [l, t, r, b] = sides();
         if (r - l < 3 || b - t < 3) return;
-        const corners = [l, r].flatMap((x) => [t, b].map((y) => map.place({ x, y }))),
-          view = map.fitting(corners, { free: map.room, bearing: map.bearing });
-        if (view) map.byHand(e, 'zooms', (who) => map.fly(view, undefined, who));
+        const corners = [l, r].flatMap((x) => [t, b].map((y) => map.place({ x, y })));
+        map.byHand(e, 'zooms', (who) => map.show(corners, { bearing: map.bearing }, undefined, who));
       },
       { signal },
     );

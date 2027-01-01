@@ -66,7 +66,7 @@ fakeModule('location.ts', {
     },
   },
 });
-fakeModule('pill.ts', { mapPadding: () => ({ left: 0, top: 0, right: 0, bottom: 200 }) });
+fakeModule('map-cover.ts', { mapCover: () => ({ left: 0, top: 0, right: 0, bottom: 200 }) });
 fakeModule('vehicle-follow.ts', { vehicleFollowing: () => now.vehicle });
 fakeModule('../compass.ts', {
   angDiff: (a: number, b: number) => ((b - a + 540) % 360) - 180,

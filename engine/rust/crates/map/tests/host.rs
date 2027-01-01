@@ -3,7 +3,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 use kante_map::ffi::*;
 use kante_map::Now;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::ptr::{null, null_mut};
 
 fn view(numbers: [f64; 5]) -> View {
@@ -71,11 +71,12 @@ fn it_fits_flies_and_asks_where_things_are() {
     assert_eq!((near.state, near.pitch), (0., 45.));
     let places = [[7.44, 46.95], [8.54, 47.38]];
     let (free, covered) = ([24., 100., 24., 330.], [0., 0., 0., 300.]);
-    let mut to = view([0.; 5]);
+    let apart = [24., 100., 24., 30.];
     unsafe {
         assert!(!kante_now_shows(&near, places.as_ptr(), 2, &free));
-        assert!(kante_now_fit(&near, places.as_ptr(), 2, &free, 16., 0., &mut to));
-        assert_eq!(kante_map_travel(h.map, to, null(), 3, 0.), 0., "so far it does not fly");
+        assert!(!kante_now_holds(&near, places.as_ptr(), 2, &covered, &apart, 16.));
+        let takes = kante_map_fit(h.map, places.as_ptr(), 2, &apart, 16., 0., &covered, 3, 0.);
+        assert_eq!(takes, -1., "so far it does not fly");
     }
     let far = h.rest();
     assert!(far.pitch < 1. && far.zoom < 10., "{far:?}");
@@ -123,7 +124,7 @@ fn it_goes_along_until_a_hand_takes_the_map() {
     let now = Now { bearing: 90., ..now };
     assert!(there(&h.rest()).iter().zip(there(&now)).all(|(a, b)| (a - b).abs() < 1e-6));
     // The sheet is gone, and nothing moves.
-    unsafe { kante_map_recentre(h.map, &[0.; 4]) };
+    unsafe { kante_map_cover(h.map, &[0.; 4]) };
     let free = h.rest();
     let (mut a, mut b) = ([0.; 2], [0.; 2]);
     unsafe {
@@ -149,4 +150,32 @@ fn a_text_that_is_no_style_is_said_and_the_map_lives() {
     assert_eq!(h.rest().state, 0.);
     // Without a map nothing happens.
     assert_eq!(unsafe { kante_map_now(null_mut()) }, Now::default());
+}
+
+/// What a host does before there is anything to draw on: it says what covers the map before the map has a size, and asks
+/// where its own signs have room.
+#[test]
+fn before_it_is_shown_the_middle_is_known_and_where_signs_go() {
+    let h = Host::new();
+    let (mut x, mut y) = (0., 0.);
+    let (channel, signs) = (
+        CString::new("signs").unwrap(),
+        CString::new(
+            r#"{"signs": [
+            {"id": "a", "at": [7.44, 46.95], "icon": [-9, -9, 9, 9], "names": [[11, -8, 60, 8]], "order": 1, "gives": true},
+            {"id": "b", "at": [7.44, 46.95], "icon": [-9, -9, 9, 9], "names": [], "order": 2, "gives": true}], "boxes": []}"#,
+        )
+        .unwrap(),
+    );
+    unsafe {
+        kante_map_resize(h.map, 1., 1., 3.);
+        kante_map_cover(h.map, &[0., 60., 0., 300.]);
+        kante_map_resize(h.map, 400., 800., 3.);
+        assert_eq!(kante_map_spot(h.map, 7.44, 46.95, &mut x, &mut y), 1);
+        assert!((x - 200.).abs() < 1e-6 && (y - 280.).abs() < 1e-6, "{x} {y}");
+        assert!(kante_map_hit(h.map, channel.as_ptr(), 0., 0.).is_null(), "it knows of none");
+        assert!(kante_map_update(h.map, channel.as_ptr(), signs.as_ptr()));
+        let said = CStr::from_ptr(kante_map_hit(h.map, channel.as_ptr(), 0., 0.));
+        assert_eq!(said.to_str(), Ok("[0,-2]"));
+    }
 }

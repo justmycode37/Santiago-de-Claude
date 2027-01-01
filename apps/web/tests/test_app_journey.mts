@@ -831,7 +831,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
         ['vehicle-follow.ts', stub(['stopFollowing'])],
         ['sheet.ts', { ...stub(['kIcon', 'setDetent', 'sheetDetent']), h: () => ({ setAttribute: nothing }) }],
         ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
-        ['pill.ts', stub(['fitCoords', 'fitJourney', 'goToStep', 'mapPadding'])],
+        ['map-cover.ts', stub(['mapCover', 'showAll'])],
+        ['pill.ts', stub(['fitJourney', 'goToStep'])],
         ['geo.ts', stub(['lengthKm']), SRC_URL],
         [
           'shared-journey.ts',

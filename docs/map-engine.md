@@ -91,14 +91,28 @@ It is the engine's on every platform. A host says what it wants, and reads after
 
 | | |
 | --- | --- |
-| `travel` | Goes to a place: at once, straight there, in a flight, or as suits the way. A pitch left open is the one the traveller chose for that zoom |
+| `travel` | Goes to a place: at once, straight there, in a flight, as suits the way, or only if the place is not well in sight. A pitch left open is the one the traveller chose for that zoom |
+| `show` (`kante_map_fit`) | The same, to where all given places are seen, `apart` from what covers the edges |
 | `follow` | Goes along with a place, told again as that moves on, north up or with a bearing. A hand that drags or turns the map ends it (event `released`); after one that zooms or tilts it goes back by itself, as near as the hand left it |
-| `recentre` | Something else covers the edges, and the picture stays |
+| `cover` | Something else covers the edges: a card came, a sheet goes up or down ([below](#under-a-card-or-a-sheet)) |
+| `choose` | The place of what is chosen, which stays in sight |
+| `grip` | The finger that is down takes hold of what stands at a place. It moves that and not the map, and the events say where its foot is (`carried`), where it was let go (`dropped`), or that it goes back: let go where it is not seen, not moved, or a second finger came (`put back`) |
 | `pan`, `zoom`, `tilt` | For buttons, keys and screen readers |
 | `calm` | Reduce Motion, at any time: nothing glides |
-| `fit`, `shows`, `misses`, `bounds`, `spot`, `place`, `lies` | Questions about a `Now`, on any thread and without the map |
+| `fit`, `shows`, `holds`, `misses`, `bounds`, `spot`, `place`, `lies` | Questions about a `Now`, on any thread and without the map. `holds`: to show these places would change nothing worth a move |
 
 A hand always wins: what the app asks for ends as soon as one drags the map. `starts` and `rests` are said once for each movement, however many things take part in it, so what waits for the map to rest is not woken in every frame. The flag `MOVES` in `Now` is there from the call that asks for a move, not only from its first frame.
+
+### Under a card or a sheet
+
+A card often comes later than the map was sent to its place, and nobody knows beforehand how high it gets. So a host only says what covers the edges as soon as that changes, in every frame of a sheet if it likes, and the engine decides ([`aim.rs`](../engine/rust/crates/map/src/aim.rs)):
+
+- What the map goes along with, or was sent to a moment ago, comes to the middle of what is free now. "A moment ago" ends with a hand on the map, or three looks at the map at rest, 0.4 s apart. They are looks and not a time: a card whose building holds up the frames is not too late.
+- A flight is not begun anew for it: it lands, and then goes on to there.
+- Else the picture stays, and only what is chosen comes out from under the card, up or down. What the traveller has moved away from stays away.
+- With Reduce Motion, or while nobody sees the map, all of that is there at once.
+
+[`aim/tests.rs`](../engine/rust/crates/map/src/aim/tests.rs) checks it over thousands of screens, cards and late frames, and that the rules the apps had before fail there.
 
 ## Layers
 
@@ -111,7 +125,7 @@ These channels are the engine's own:
 | Channel | |
 | --- | --- |
 | `viewport` | `[[left, top, right, bottom], turns]`: what covers the map at its edges, and whether two fingers turn it |
-| `obstacles` | `[[lon, lat, left, top, right, bottom], …]`: where the host writes something itself |
+| `signs` | `{signs, boxes}`: signs the host draws itself (`id`, `at`, its `icon` and where its name can go, as boxes from its place, and its `order`), and what of the host's lies over the map. `hit` gives a number for each: -2 it has no room, -1 its name has none, else which of `names` it has. The map's own names make room for them |
 | `land` | whether the tilted map has heights |
 | `shapes.<set>` | lines, areas and dots on the ground ([below](#shapes)) |
 | `overlay` | pictures over the ground ([below](#shapes)) |

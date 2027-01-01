@@ -1,10 +1,9 @@
 import { incomingLink } from '../../incoming.ts';
 import { mk } from '../../dom.ts';
 import { h, kBtn } from '../../app/sheet.ts';
-import { CH_BOUNDS, LIES, NO_ROOM, map } from '../../app/map.ts';
+import { CH_BOUNDS, NO_ROOM, map } from '../../app/map.ts';
 import { ink, shapes, signs } from '../../app/shapes.ts';
-import { mapBarSpace } from '../../app/map-bar.ts';
-import { mapSpace } from '../../app/map-space.ts';
+import { mapBarSpace, mapSpace } from '../../app/map-space.ts';
 import { setField, showDestinationJourney, topUiBottom } from '../../app/trip-ends.ts';
 import { clears, inputs } from '../../app/search.ts';
 import { endJourney } from '../../app/routing.ts';
@@ -214,15 +213,15 @@ const showNetwork = (on: boolean) =>
     ),
   );
 function fitHike(hk: Hike) {
-  const free =
+  const apart =
     window.innerWidth >= 700
       ? { top: 90, bottom: 40, left: mapSpace.sheet + 16, right: 40 }
       : { top: 110, bottom: (document.getElementById('hikeSheet')?.offsetHeight ?? 0) + 48, left: 36, right: 36 };
-  const to = map.fitting(
+  map.show(
     hk.points.map(([x, y]) => [x, y]),
-    { free, room: NO_ROOM, nearest: 15 },
+    { apart, room: NO_ROOM, nearest: 15 },
+    700,
   );
-  map.fly({ ...to, pitch: LIES }, 700);
 }
 const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {

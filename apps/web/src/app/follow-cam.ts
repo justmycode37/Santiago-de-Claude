@@ -1,7 +1,7 @@
 // Navigation follow camera, double-tap/two-finger tilt toggle, and north button.
 import { LEAST_ZOOM, LIES, MOST_ZOOM, NO_ROOM, map } from './map.ts';
 import { gpsOn, headingFor, userMarker } from './location.ts';
-import { mapPadding } from './pill.ts';
+import { mapCover } from './map-cover.ts';
 import { journey, tracking } from './state.ts';
 import { clamp, distM } from '../geo.ts';
 import { tripHere, tripLive } from './tracking.ts';
@@ -22,7 +22,7 @@ const ZOOM_WALK = 17.6,
   PITCH = 45,
   TILT_SLOP = 16,
   EVERY = 250,
-  DOT_AT = 0.7;
+  DOT_AT = 0.64;
 const FLAT_KEY = flagKey('followFlat'),
   northBtn = document.getElementById('northBtn')!,
   needle = northBtn.querySelector('svg')!;
@@ -55,7 +55,7 @@ function followZoom(onRide: boolean) {
 }
 const dotOffset = (): [number, number] =>
   ((p, h) => [(p.left - p.right) / 2, p.top + Math.max(0, h - p.top - p.bottom) * DOT_AT - h / 2])(
-    mapPadding(),
+    mapCover(),
     map.height,
   );
 function step(force = false) {

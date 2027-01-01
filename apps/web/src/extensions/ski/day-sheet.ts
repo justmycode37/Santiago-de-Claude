@@ -1,11 +1,11 @@
 import { incomingLink } from '../../incoming.ts';
-import { LIES, NO_ROOM, map } from '../../app/map.ts';
+import { NO_ROOM, map } from '../../app/map.ts';
 import { exitCategory } from '../../app/categories.ts';
 import { openSaved, planLayer } from '../../app/journey-nav.ts';
 import { stopName, fmtTime } from '../../app/journey-steps.ts';
 import { fixComing, hereLately, onFix, whenLocated } from '../../app/location.ts';
-import { mapBarSpace } from '../../app/map-bar.ts';
-import { fitEnds } from '../../app/pill.ts';
+import { mapBarSpace } from '../../app/map-space.ts';
+import { showAll } from '../../app/map-cover.ts';
 import { engineFailure, engineMessage, PLATFORMS, startPlatforms } from '../../app/platforms.ts';
 import { endJourney } from '../../app/routing.ts';
 import { startMarker } from '../../app/search.ts';
@@ -439,7 +439,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       setField('from', '');
       startMarker.show(null);
     }
-    fitEnds(from.lngLat, to.lngLat);
+    showAll([from.lngLat, to.lngLat], 15.5);
     away = true;
   }
   /** As the journeys say them: with the walk to the very platform, known a moment after the plan. */
@@ -723,21 +723,16 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     settle('mid');
   }
   const fitArea = (a: AreaInfo) =>
-    map.fly(
+    map.show(
+      [
+        [a.b[0], a.b[1]],
+        [a.b[2], a.b[3]],
+      ],
       {
-        ...map.fitting(
-          [
-            [a.b[0], a.b[1]],
-            [a.b[2], a.b[3]],
-          ],
-          {
-            free: wide()
-              ? { top: 90, bottom: 40, left: 460, right: 60 }
-              : { top: topUiBottom() + 16, left: 20, right: 20, bottom: innerHeight * 0.6 + 16 },
-            room: NO_ROOM,
-          },
-        ),
-        pitch: LIES,
+        apart: wide()
+          ? { top: 90, bottom: 40, left: 460, right: 60 }
+          : { top: topUiBottom() + 16, left: 20, right: 20, bottom: innerHeight * 0.6 + 16 },
+        room: NO_ROOM,
       },
       700,
     );

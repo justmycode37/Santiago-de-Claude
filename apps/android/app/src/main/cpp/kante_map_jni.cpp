@@ -143,7 +143,7 @@ MAP(void, wheel)(JNIEnv *, jobject, jlong handle, jdouble x, jdouble y, jdouble 
 MAP(jint, event)(JNIEnv *env, jobject, jlong handle, jdoubleArray at) {
     jdouble place[2] = {};
     const jint what = kante_map_event(shown(handle)->map, &place[0], &place[1]);
-    if (what == 1 || what == 2) env->SetDoubleArrayRegion(at, 0, 2, place);
+    if (what != 0) env->SetDoubleArrayRegion(at, 0, 2, place);
     return what;
 }
 
@@ -154,20 +154,27 @@ MAP(void, now)(JNIEnv *env, jobject, jlong handle, jdoubleArray to) {
 
 MAP(jstring, error)(JNIEnv *env, jobject, jlong handle) { return env->NewStringUTF(kante_map_error(shown(handle)->map)); }
 
-MAP(jdouble, travel)(JNIEnv *env, jobject, jlong handle, jdoubleArray to, jdoubleArray covered, jint how, jdouble seconds) {
-    const std::vector<double> edges = numbers(env, covered);
-    return kante_map_travel(shown(handle)->map, view(env, to), four(edges), how, seconds);
+MAP(jdouble, travel)(JNIEnv *env, jobject, jlong handle, jdoubleArray to, jint how, jdouble seconds) {
+    return kante_map_travel(shown(handle)->map, view(env, to), nullptr, how, seconds);
 }
 
-MAP(void, follow)(JNIEnv *env, jobject, jlong handle, jdouble lon, jdouble lat, jdouble zoom, jdoubleArray covered, jdouble takes) {
-    const std::vector<double> edges = numbers(env, covered);
-    kante_map_follow(shown(handle)->map, lon, lat, zoom, NAN, four(edges), takes);
+MAP(void, follow)(JNIEnv *env, jobject, jlong handle, jdouble lon, jdouble lat, jdouble zoom, jdouble takes) {
+    kante_map_follow(shown(handle)->map, lon, lat, zoom, NAN, nullptr, takes);
 }
 
-MAP(void, recentre)(JNIEnv *env, jobject, jlong handle, jdoubleArray covered) {
-    const std::vector<double> edges = numbers(env, covered);
-    kante_map_recentre(shown(handle)->map, four(edges));
+MAP(jdouble, fit)(JNIEnv *env, jobject, jlong handle, jdoubleArray places, jdoubleArray apart, jdouble nearest, jdouble bearing, jint how, jdouble seconds) {
+    const std::vector<double> all = numbers(env, places), room = numbers(env, apart);
+    return kante_map_fit(shown(handle)->map, all.data(), all.size() / 2, four(room), nearest, bearing, nullptr, how, seconds);
 }
+
+MAP(void, cover)(JNIEnv *env, jobject, jlong handle, jdoubleArray covered) {
+    const std::vector<double> edges = numbers(env, covered);
+    kante_map_cover(shown(handle)->map, four(edges));
+}
+
+MAP(void, choose)(JNIEnv *, jobject, jlong handle, jdouble lon, jdouble lat, jboolean isNew) { kante_map_choose(shown(handle)->map, lon, lat, isNew); }
+
+MAP(jboolean, grip)(JNIEnv *, jobject, jlong handle, jdouble lon, jdouble lat) { return kante_map_grip(shown(handle)->map, lon, lat, 1, nullptr); }
 
 MAP(void, pan)(JNIEnv *, jobject, jlong handle, jdouble dx, jdouble dy, jdouble takes) { kante_map_pan(shown(handle)->map, dx, dy, takes); }
 
@@ -208,14 +215,4 @@ MAP(jboolean, nowMisses)(JNIEnv *env, jobject, jdoubleArray now, jdoubleArray pl
     const KanteMapNow n = now_of(env, now);
     const std::vector<double> all = numbers(env, places), free = numbers(env, edges);
     return kante_now_misses(&n, all.data(), all.size() / 2, four(free));
-}
-
-MAP(jboolean, nowFit)(JNIEnv *env, jobject, jdoubleArray now, jdoubleArray places, jdoubleArray edges, jdouble nearest, jdouble bearing, jdoubleArray to) {
-    const KanteMapNow n = now_of(env, now);
-    const std::vector<double> all = numbers(env, places), free = numbers(env, edges);
-    KanteMapView v = {};
-    if (!kante_now_fit(&n, all.data(), all.size() / 2, four(free), nearest, bearing, &v)) return false;
-    const jdouble out[5] = {v.lon, v.lat, v.zoom, v.bearing, v.pitch};
-    env->SetDoubleArrayRegion(to, 0, 5, out);
-    return true;
 }

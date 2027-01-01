@@ -141,6 +141,11 @@ nonisolated struct GeoBox: Hashable, Sendable {
         longitude: (west + east) / 2
     ) }
 
+    var corners: [CLLocationCoordinate2D] {
+        [(west, south), (east, south), (east, north), (west, north)]
+            .map { CLLocationCoordinate2D(latitude: $0.1, longitude: $0.0) }
+    }
+
     func contains(lon: Double, lat: Double) -> Bool {
         lon >= west && lon <= east && lat >= south && lat <= north
     }
@@ -161,7 +166,7 @@ nonisolated struct GeoBox: Hashable, Sendable {
     }
 }
 
-/// Where the camera goes so that a box fits the free part of the map.
+/// How far down the map a latitude is, and back.
 nonisolated enum MapFit {
     /// How far down the world a latitude is on the map: 0 at the top, 1 at the bottom.
     static func mercatorY(_ lat: Double) -> Double {
@@ -170,50 +175,5 @@ nonisolated enum MapFit {
 
     static func latitude(mercatorY y: Double) -> Double {
         (2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi
-    }
-
-    /// - Parameters:
-    ///   - width: points free for the box, across and down
-    ///   - maxZoom: never closer than this (one stop would fill the screen otherwise)
-    static func camera(for box: GeoBox, width: Double, height: Double,
-                       maxZoom: Double) -> (center: CLLocationCoordinate2D, zoom: Double)
-    {
-        let top = mercatorY(box.north), bottom = mercatorY(box.south), y = (top + bottom) / 2
-        // (the world is 512 · 2^zoom points across)
-        let across = (box.east - box.west) / 360, down = bottom - top
-        let zx = across > 0 ? log2(Swift.max(width, 1) / (MapZoom.tile * across)) : MapZoom.max
-        let zy = down > 0 ? log2(Swift.max(height, 1) / (MapZoom.tile * down)) : MapZoom.max
-        let zoom = Swift.max(MapZoom.min, Swift.min(maxZoom, zx, zy))
-        return (CLLocationCoordinate2D(latitude: latitude(mercatorY: y), longitude: (box.west + box.east) / 2), zoom)
-    }
-
-    /// The box is seen already, about as large as it could be: the camera need not move for it.
-    /// - Parameters:
-    ///   - center: in the middle of the free part, north up and flat
-    ///   - width: of the free part, all of it
-    ///   - padding: what `camera(for:)` would leave free inside it
-    static func holds(
-        _ box: GeoBox,
-        at center: CLLocationCoordinate2D,
-        zoom: Double,
-        width: Double,
-        height: Double,
-        padding: Double,
-        maxZoom: Double
-    ) -> Bool {
-        let world = MapZoom.tile * pow(2, zoom), y = mercatorY(center.latitude)
-        let across = Swift.max(center.longitude - box.west, box.east - center.longitude) / 360 * world
-        let down = Swift.max(mercatorY(box.south) - y, y - mercatorY(box.north)) * world
-        guard across <= width / 2 - nearEdge, down <= height / 2 - nearEdge else { return false }
-        return camera(for: box, width: width - 2 * padding, height: height - 2 * padding, maxZoom: maxZoom)
-            .zoom - zoom <= 0.6
-    }
-    /// Points that stay free at the edges of what is seen well.
-    private static let nearEdge = 16.0
-
-    /// So far away that the map is there at once: a flight would ask for tiles of zooms nobody stops at.
-    /// - Parameter screens: how many heights of the map away, as it is now
-    static func isFar(screens: Double, zooms: Double) -> Bool {
-        screens > 3 || abs(zooms) > 3
     }
 }
