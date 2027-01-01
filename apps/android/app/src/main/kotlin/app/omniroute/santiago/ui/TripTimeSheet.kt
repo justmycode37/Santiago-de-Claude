@@ -247,14 +247,12 @@ internal fun TripTimeEditor(
         remember(draft.date, draft.time, draft.preferLaterOverlap) {
             resolveSwissDateTime(draft.date, draft.time, draft.preferLaterOverlap)
         }
-    var ranged by remember { mutableStateOf(initialWindow > 0) }
-    var until by remember {
-        mutableStateOf(
-            resolution.zoned.plusSeconds(if (initialWindow > 0) initialWindow.toLong() else 3600L).toLocalTime(),
-        )
+    var ranged by remember(initialDraft, initialWindow) { mutableStateOf(initialWindow > 0) }
+    var until by remember(initialDraft, initialWindow) {
+        mutableStateOf(stepSwissMinutes(initialDraft, if (initialWindow > 0) initialWindow / 60L else 60L))
     }
-    val endDay = if (until < draft.time) draft.date.plusDays(1) else draft.date
-    val end = resolveSwissDateTime(endDay, until)
+    val end = swissRangeEnd(resolution, until)
+    val endDay = end.zoned.toLocalDate()
     val span = end.epochSeconds - resolution.epochSeconds
     val canSubmit =
         draft.date in coverage &&
@@ -285,10 +283,12 @@ internal fun TripTimeEditor(
     val modeLabel = tr(if (draft.arriveBy) "Arrive by" else "Depart at")
     val summaryText =
         if (ranged) {
+            val showOffsets = resolution.isAutumnOverlap || end.isAutumnOverlap
+            fun label(value: SwissTimeResolution) =
+                formatSwissTime(value.zoned.toLocalTime()) +
+                    if (showOffsets) " (${formatUtcOffset(value.zoned.offset)})" else ""
             tr(if (draft.arriveBy) "Arrive" else "Leave") +
-                " · $dateChipText, $resolvedTimeText–" +
-                formatSwissTime(end.zoned.toLocalTime()) +
-                if (endDay != draft.date) " +1" else ""
+                " · $dateChipText, ${label(resolution)}–${label(end)}" + if (endDay != draft.date) " +1" else ""
         } else if (resolution.isAutumnOverlap) {
             "$modeLabel · $dateChipText, $resolvedTimeText (${formatUtcOffset(resolution.zoned.offset)})"
         } else {
@@ -474,7 +474,7 @@ internal fun TripTimeEditor(
                 androidx.compose.material3.TextButton(
                     onClick = {
                         ranged = !ranged
-                        if (ranged) until = resolution.zoned.plusHours(1).toLocalTime()
+                        if (ranged) until = stepSwissMinutes(draft, 60)
                     },
                 ) {
                     Text(tr(if (ranged) "Use one time" else "Time range"))
@@ -482,8 +482,8 @@ internal fun TripTimeEditor(
                 if (ranged) {
                     Text(tr(if (endDay == draft.date) "Until" else "Until tomorrow"), color = colors.barSecondary)
                     TripTimeClockEditorCard(
-                        time = until,
-                        onTimeChange = { until = it },
+                        time = until.time,
+                        onTimeChange = { until = until.copy(time = it, preferLaterOverlap = false) },
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
