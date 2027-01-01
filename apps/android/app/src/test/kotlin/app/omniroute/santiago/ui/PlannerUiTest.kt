@@ -404,6 +404,130 @@ class PlannerUiTest {
     }
 
     @Test
+    fun cancellingMapPinAfterLocationDenialRestoresTheOriginalCamera() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.bearing = 37.0
+            model.tilt = 31.0
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        val fit = ui.runOnIdle {
+            val camera = requireNotNull(model.camera)
+            assertTrue(camera.fit)
+            model.center = coord(47.1635, 7.9897)
+            model.zoom = 7.6
+            model.bearing = 0.0
+            model.tilt = 0.0
+            camera.id
+        }
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.locationDenied()
+            assertEquals(Panel.Search(true), model.panel)
+        }
+        ui.onNodeWithContentDescription("Choose on map").performClick()
+        ui.runOnIdle {
+            assertEquals(true, model.pinTarget)
+            assertNull(model.panel)
+            host.get().onBackPressedDispatcher.onBackPressed()
+        }
+        ui.runOnIdle {
+            assertNull(model.pinTarget)
+            assertNull(model.panel)
+            assertEquals(zurich, model.destination)
+            assertEquals(1, sent.size)
+            val camera = requireNotNull(model.camera)
+            assertEquals(bern.pos, camera.target)
+            assertTrue(camera.id > fit)
+            assertEquals(14.5, requireNotNull(camera.zoom), 0.0)
+            assertEquals(37.0, requireNotNull(camera.bearing), 0.0)
+            assertEquals(31.0, requireNotNull(camera.tilt), 0.0)
+        }
+    }
+
+    private fun clearStartOnOuting(sport: Panel.Addon) {
+        ui.runOnIdle {
+            model.settings.addon(sport.id, true)
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.push(sport)
+            model.origin = bern
+            model.sportDirections(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle { assertEquals(Locate.Start, model.waitingFor) }
+    }
+
+    private fun pressBack() {
+        ui.runOnIdle { host.get().onBackPressedDispatcher.onBackPressed() }
+        ui.waitForIdle()
+    }
+
+    @Test
+    fun closingThePlannerWhileWaitingForAReplacementStartReturnsToTheOuting() {
+        val sport = Panel.Addon("mtb")
+        clearStartOnOuting(sport)
+        ui.onNodeWithText("Close").performClick()
+        ui.runOnIdle {
+            assertSame(sport, model.panel)
+            assertNull(model.waitingFor)
+            assertNull(model.destination)
+            assertEquals(bern.pos, model.camera?.target)
+            assertEquals(14.5, model.camera?.zoom)
+            assertEquals(1, sent.size)
+        }
+    }
+
+    @Test
+    fun backAfterClosingOptionsStillReturnsToTheOuting() {
+        val sport = Panel.Addon("ski")
+        clearStartOnOuting(sport)
+        ui.onNodeWithText("Options").performClick()
+        ui.runOnIdle { assertEquals(Panel.Options, model.panel) }
+        pressBack()
+        ui.runOnIdle { assertNull(model.panel) }
+        pressBack()
+        ui.runOnIdle {
+            assertSame(sport, model.panel)
+            assertFalse(host.get().isFinishing)
+            assertNull(model.waitingFor)
+        }
+    }
+
+    @Test
+    fun denyingTheReplacementStartKeepsTheOutingAboveGuidance() {
+        val app = host.get().application
+        val sport = Panel.Addon("mtb")
+        try {
+            ui.runOnIdle {
+                Follow.start(app, offer().journeysList.single(), bern.name, zurich.name)
+                model.openGuidance()
+            }
+            clearStartOnOuting(sport)
+            ui.runOnIdle {
+                assertEquals(Panel.FollowRide, model.panel)
+                model.locationDenied()
+                assertEquals(Panel.Search(true), model.panel)
+            }
+            pressBack()
+            ui.runOnIdle {
+                assertSame(sport, model.panel)
+                assertTrue(model.back())
+                assertEquals(Panel.FollowRide, model.panel)
+                assertNotNull(Follow.state.value)
+                assertEquals(1, sent.size)
+            }
+        } finally {
+            Follow.stop(app)
+        }
+    }
+
+    @Test
     fun cancellingTheWaitForAReplacementStartReturnsToTheOriginalMap() {
         ui.runOnIdle {
             model.center = bern.pos

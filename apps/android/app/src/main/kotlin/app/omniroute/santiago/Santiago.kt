@@ -390,7 +390,12 @@ internal fun Santiago(
         }
     }
     BackHandler(
-        enabled = model.explorer.active || model.panel != null || model.pinTarget != null || model.waitingFor != null,
+        enabled =
+            model.explorer.active ||
+                model.panel != null ||
+                model.pinTarget != null ||
+                model.waitingFor != null ||
+                model.hasPendingOuting,
     ) {
         if (
             !model.explorer.active && model.panel is Panel.Search && model.category != null && model.pinTarget == null

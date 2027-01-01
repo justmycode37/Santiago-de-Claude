@@ -837,7 +837,7 @@ internal fun PlannerBar(
                                         onClick = {
                                             localExpanded = false
                                             onPlanExpandedChange?.invoke(false)
-                                            model.resetRoute()
+                                            model.closeResults()
                                         },
                                     )
                                 }

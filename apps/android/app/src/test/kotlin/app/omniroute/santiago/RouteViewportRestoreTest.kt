@@ -518,6 +518,31 @@ class RouteViewportRestoreTest {
     }
 
     @Test
+    fun choosingANewStartAfterPanningThePinKeepsTheNewViewport() {
+        simulateCameraIdle(model, bern.pos, zoom = 14.5)
+        model.origin = bern
+        model.choose(zurich)
+        awaitPlanDone()
+        model.clearStart()
+        model.locationDenied()
+        model.chooseOnMap(model.panel as Panel.Search)
+        model.mapGesture()
+        simulateCameraIdle(model, olten.pos, zoom = 15.2, bearing = 77.0, tilt = 18.0)
+        assertTrue(model.back())
+
+        model.swap()
+        assertEquals(zurich, model.origin)
+        model.choose(basel)
+        awaitPlanDone()
+        model.closeResults()
+        val camera = requireNotNull(model.camera)
+        assertEquals(olten.pos, camera.target)
+        assertEquals(15.2, camera.zoom)
+        assertEquals(77.0, camera.bearing)
+        assertEquals(18.0, camera.tilt)
+    }
+
+    @Test
     fun manualGestureAfterRouteFitRetainsUserViewportOnCloseAndBack() {
         simulateCameraIdle(model, bern.pos, zoom = 15.0)
         model.origin = bern
