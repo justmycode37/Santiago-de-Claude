@@ -2,6 +2,14 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
+extension LocationService {
+    /// "Precise Location" is on, and no place of its own comes in between: a Mac that was never asked says it is off.
+    func beExact() {
+        pretend(nil)
+        changed(authorization, isPrecise: true)
+    }
+}
+
 /// What the app does with the traveller's place, and what it forgets when it may not know it any more.
 @MainActor
 final class LocationTests: XCTestCase {
@@ -10,6 +18,7 @@ final class LocationTests: XCTestCase {
     /// A service that has a fix of its own; the simulator's answers do not come in between.
     private func known(accuracy: Double = 6) -> LocationService {
         let l = LocationService()
+        l.beExact()
         l.pretend(
             CLLocation(coordinate: bern, altitude: 540, horizontalAccuracy: accuracy, verticalAccuracy: 8, course: 90,
                        speed: 1, timestamp: Date()),

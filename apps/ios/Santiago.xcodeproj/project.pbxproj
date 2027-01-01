@@ -12,14 +12,14 @@
 		2B016768FE831C5BF2205C2B /* RuleName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61C9F037EF91C51537C7D5CC /* RuleName.swift */; };
 		2C136D6097DC85FE60430822 /* ShareScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7565F1997691CA03B9574278 /* ShareScreen.swift */; };
 		3214CE6B7621EB886DA4F319 /* LineColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E6020D492D1A25E532DEA5 /* LineColors.swift */; };
-		40C3FF42769FBC6415EDC0FE /* SantiagoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		40C3FF42769FBC6415EDC0FE /* SantiagoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4EEBCFA6C3ED2DBBAC6C1CDF /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 49E47DA796E459A167750A93 /* KanteEngine */; };
 		5D303EE0BCD630255E00E71F /* KanteEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 9DE469A9C3513E3236550C82 /* KanteEngine */; };
 		5D8659835262BAAD66990280 /* vehicles3d in Resources */ = {isa = PBXBuildFile; fileRef = B85CBB9D65BAA3EC77788AAF /* vehicles3d */; };
 		6F8E0C87CA0B7FC413636C0B /* Symbols.swift in Sources */ = {isa = PBXBuildFile; fileRef = D67C3B1F5DAA0AC0134FFBB2 /* Symbols.swift */; };
 		7352108029673F764A606E7C /* LineColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E6020D492D1A25E532DEA5 /* LineColors.swift */; };
 		80AA87E5C7422D93945E40AA /* SearchSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56DF4D5C741011034D765604 /* SearchSupport.swift */; };
-		80E5D3482E365B109167D7D9 /* SantiagoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DFC5552B5C6F642C278A2B70 /* SantiagoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		80E5D3482E365B109167D7D9 /* SantiagoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DFC5552B5C6F642C278A2B70 /* SantiagoShare.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		882C455BEAB08868246695DF /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
 		890831213CC5C23E209E4AD6 /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
 		89C2B533010FE95D23EAB68E /* places.json in Resources */ = {isa = PBXBuildFile; fileRef = CDC638518831D5ED3A1773DA /* places.json */; };
@@ -599,6 +599,7 @@
 		};
 		5F3BD57CF74B500AF48277D3 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
+			platformFilter = ios;
 			target = B8B2227EB0A7AD0558A2146C /* SantiagoShare */;
 			targetProxy = 1F04137DDFC18C3055C4A9A6 /* PBXContainerItemProxy */;
 		};
@@ -609,6 +610,7 @@
 		};
 		9B0E6197EEFD806250E7C11A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
+			platformFilter = ios;
 			target = E6EC460F9AEB5306F90080F4 /* SantiagoWidgets */;
 			targetProxy = BADB75ABFD71B667E3322038 /* PBXContainerItemProxy */;
 		};
@@ -631,6 +633,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago;
 				PRODUCT_NAME = Santiago;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -817,6 +820,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.tests;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Santiago.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Santiago";
 			};
@@ -900,6 +904,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago.tests;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Santiago.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Santiago";
 			};
@@ -938,6 +943,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = app.omniroute.santiago;
 				PRODUCT_NAME = Santiago;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;

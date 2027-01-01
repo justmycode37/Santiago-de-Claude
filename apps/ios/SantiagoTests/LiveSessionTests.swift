@@ -204,6 +204,7 @@ final class LiveSessionTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = made()
+        app.location.beExact()
         app.map.opened()
         fromHereToZug()
         (notices, rides) = (Notices(), Rides())
@@ -888,6 +889,7 @@ final class LiveSessionTests: XCTestCase {
     /// The app was ended and is opened again: nothing is left but what the device keeps.
     private func openAgain(here: CLLocationCoordinate2D? = nil, _ start: (() -> Void)? = nil) {
         app = made()
+        app.location.beExact()
         app.map.opened()
         if let here { app.location.pretend(CLLocation(
             coordinate: here,
@@ -1170,6 +1172,7 @@ final class LiveSessionTests: XCTestCase {
                 EngineClock.ahead = 0
                 rides = Rides()
                 app = made()
+                app.location.beExact()
                 app.map.opened()
                 app.settings.settings
                     .tripNotice =
