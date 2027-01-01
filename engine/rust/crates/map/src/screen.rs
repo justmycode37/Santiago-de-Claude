@@ -1,10 +1,13 @@
 //! What the map is seen on: a canvas, an Android window, a Metal layer. The host gives it its surface and its size.
 use crate::gpu::{wanted, Gpu};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
 
 /// So many frames in a row without a picture to draw in, and something is wrong that waiting does not mend.
 const MISSES: u32 = 90;
+/// So many frames may be with the chip at once, each with a megabyte of what only it needs. A screen that waits for its
+/// pictures sees to that itself, the iPhone simulator's does not.
+const AT_ONCE: u32 = 3;
 
 pub struct Screen {
     surface: Option<wgpu::Surface<'static>>,
@@ -15,6 +18,8 @@ pub struct Screen {
     size: [u32; 2],
     /// The graphics chip is gone.
     is_lost: Arc<AtomicBool>,
+    /// Frames that the chip has not finished.
+    unfinished: Arc<AtomicU32>,
     misses: u32,
     /// A test's, in place of a surface.
     #[cfg(test)]
@@ -53,6 +58,7 @@ impl Screen {
             format,
             size,
             is_lost,
+            unfinished: Arc::default(),
             misses: 0,
             #[cfg(test)]
             canvas: None,
@@ -87,7 +93,8 @@ impl Screen {
             texture_binding_view_dimension: None,
         }));
         let is_lost = Arc::default();
-        let out = Self { surface: None, adapter, device, queue, format, size, is_lost, misses: 0, canvas };
+        let unfinished = Arc::default();
+        let out = Self { surface: None, adapter, device, queue, format, size, is_lost, unfinished, misses: 0, canvas };
         Some((out, gpu))
     }
     #[cfg(test)]
@@ -130,6 +137,13 @@ impl Screen {
             return Ok(paint(&c.create_view(&Default::default()), self.size));
         }
         let Some(surface) = &self.surface else { return Ok(false) };
+        // (a browser paces its pages, and tells late what is finished)
+        if cfg!(not(target_arch = "wasm32")) && self.unfinished.load(Relaxed) >= AT_ONCE {
+            let _ = self.device.poll(wgpu::PollType::Poll);
+            if self.unfinished.load(Relaxed) >= AT_ONCE {
+                return Ok(true);
+            }
+        }
         let image = match surface.get_current_texture() {
             Success(t) | Suboptimal(t) => t,
             state => {
@@ -151,6 +165,11 @@ impl Screen {
         self.misses = 0;
         let moves = paint(&image.texture.create_view(&Default::default()), self.size);
         self.queue.present(image);
+        self.unfinished.fetch_add(1, Relaxed);
+        let unfinished = self.unfinished.clone();
+        self.queue.on_submitted_work_done(move || {
+            unfinished.fetch_sub(1, Relaxed);
+        });
         Ok(moves)
     }
 }
