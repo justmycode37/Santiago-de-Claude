@@ -19,6 +19,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * without instantiating network transports.
  */
 internal interface BoardDataSource {
+    /** Stable identity shared by formation requests using the same [KanteClient]. */
+    val formationSource: Any
+        get() = this
+
     /** How often the engine in the app was opened, where a board waits for that. */
     val opened: StateFlow<Int>?
         get() = null
@@ -37,6 +41,9 @@ internal interface BoardDataSource {
 }
 
 internal class KanteBoardDataSource(private val client: KanteClient) : BoardDataSource {
+    override val formationSource: Any
+        get() = client
+
     private val local = client.local
 
     override val opened = local?.opened
