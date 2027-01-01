@@ -124,6 +124,7 @@ nonisolated enum FollowWire {
         var startsElsewhere: Bool = false
         var steps: [Live]
         var version: Int
+        var walkPaused: Bool = false
     }
     struct Piece: Codable, Sendable {
         var km: Double

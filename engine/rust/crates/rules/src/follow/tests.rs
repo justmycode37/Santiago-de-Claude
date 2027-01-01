@@ -137,6 +137,37 @@ fn a_new_walk_takes_the_place_of_the_old_line_with_what_is_behind_them() {
 }
 
 #[test]
+fn pausing_walks_drops_the_late_answer_and_allows_a_fresh_request() {
+    let (mut app, old) = asking();
+    let answer = |ask: &Value| json!({"walk":{"id":ask["id"],"line":[AWAY,[0.,0.002]]}});
+    app.q["seen"] = json!(false);
+    app.q["walkPaused"] = json!(true);
+    let paused = app.did(107_500, answer(&old));
+    assert!(paused["take"].is_null());
+    assert_eq!(paused["show"]["asking"], false);
+    for t in [108_000, 112_000] {
+        assert!(app.at(t, AWAY)["walk"].is_null());
+    }
+
+    app.q["seen"] = json!(true);
+    app.q["walkPaused"] = json!(false);
+    app.at(113_000, AWAY);
+    let next = app.at(117_000, AWAY)["walk"].clone();
+    assert!(next["id"].is_number());
+    assert_ne!(old["id"], next["id"]);
+    assert!(app.did(117_100, answer(&old))["take"].is_null());
+    assert_eq!(app.did(117_200, answer(&next))["take"]["step"], 0);
+}
+
+#[test]
+fn a_background_host_can_still_answer_a_walk() {
+    let (mut app, ask) = asking();
+    app.q["seen"] = json!(false);
+    let out = app.did(107_500, json!({"walk":{"id":ask["id"],"line":[AWAY,[0.,0.002]]}}));
+    assert_eq!(out["take"]["step"], 0);
+}
+
+#[test]
 fn only_the_walk_asked_for_last_counts() {
     let (mut app, ask) = asking();
     let way = json!([AWAY, [0., 0.002]]);
