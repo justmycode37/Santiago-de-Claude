@@ -5,7 +5,7 @@ use kante_core::Ground;
 pub use kinds::Kinds;
 use rustc_hash::FxHashSet;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 type Cell = (i32, i32);
 pub type NearCell = (u8, i32, i32);
@@ -508,12 +508,36 @@ impl SearchIndex {
     }
 }
 
+struct LazyNear {
+    raw: Mutex<Option<(Box<[u8]>, fn(&[u8]) -> anyhow::Result<Near>)>>,
+    ready: OnceLock<Option<Near>>,
+}
+impl LazyNear {
+    fn ready(near: Near) -> Self {
+        let ready = OnceLock::new();
+        let _ = ready.set(Some(near));
+        Self { raw: Mutex::new(None), ready }
+    }
+    fn raw(bytes: Box<[u8]>, decode: fn(&[u8]) -> anyhow::Result<Near>) -> Self {
+        Self { raw: Mutex::new(Some((bytes, decode))), ready: OnceLock::new() }
+    }
+    #[inline]
+    fn get(&self) -> Option<&Near> {
+        self.ready
+            .get_or_init(|| {
+                let (bytes, decode) = self.raw.lock().unwrap().take()?;
+                decode(&bytes).ok()
+            })
+            .as_ref()
+    }
+}
+
 /// `SearchIndex::reverse` and `resolve` over the squares that are loaded.
 pub struct NearPlaces {
     catalog: NearCatalog,
     /// Internal quadtree nodes that have at least one leaf descendant.
     internal: FxHashSet<NearCell>,
-    have: FxHashMap<NearCell, Near>,
+    have: FxHashMap<NearCell, LazyNear>,
     kinds: FxHashMap<Cell, Kinds>,
     order: Vec<NearCell>,
     ground: Arc<Ground>,
@@ -545,18 +569,25 @@ impl NearPlaces {
     pub fn sources(&self) -> &[String] {
         &self.catalog.sources
     }
+    fn parse_cell(&self, file: &str) -> Option<NearCell> {
+        let rest = file.strip_prefix("near/")?;
+        let mut it = rest.split('_');
+        let (Some(z), Some(y), Some(x), None) = (it.next(), it.next(), it.next(), it.next()) else { return None };
+        let cell = (z.parse::<u8>().ok()?, y.parse::<i32>().ok()?, x.parse::<i32>().ok()?);
+        self.catalog.near_cells.binary_search(&cell).ok().map(|_| cell)
+    }
     pub fn add(&mut self, file: &str, near: Near) {
-        if let Some(rest) = file.strip_prefix("near/") {
-            let mut it = rest.split('_');
-            if let (Some(z), Some(y), Some(x), None) = (it.next(), it.next(), it.next(), it.next()) {
-                if let (Ok(z), Ok(y), Ok(x)) = (z.parse::<u8>(), y.parse::<i32>(), x.parse::<i32>()) {
-                    let cell = (z, y, x);
-                    if self.catalog.near_cells.binary_search(&cell).is_ok()
-                        && self.have.insert(cell, near).is_none()
-                    {
-                        self.order.push(cell);
-                    }
-                }
+        if let Some(cell) = self.parse_cell(file) {
+            if self.have.insert(cell, LazyNear::ready(near)).is_none() {
+                self.order.push(cell);
+            }
+        }
+    }
+    pub fn add_raw(&mut self, file: &str, bytes: Box<[u8]>, decode: fn(&[u8]) -> anyhow::Result<Near>) {
+        if let Some(cell) = self.parse_cell(file) {
+            if !self.have.contains_key(&cell) {
+                self.have.insert(cell, LazyNear::raw(bytes, decode));
+                self.order.push(cell);
             }
         }
     }
@@ -611,13 +642,23 @@ impl NearPlaces {
         }
         out.sort_unstable();
     }
+    /// Collect file names (`near/{z}_{y}_{x}`) of unloaded leaf cells touching `b`.
+    pub fn missing_in(&self, b: &BBox, out: &mut Vec<String>) {
+        let mut cells = Vec::new();
+        self.leaves_in(b, &mut cells);
+        for c in cells {
+            if !self.have.contains_key(&c) {
+                out.push(file_of(c));
+            }
+        }
+    }
     /// The squares that touch `b`, or `None` while one of them is missing.
     fn around(&self, b: &BBox) -> Option<Vec<&Near>> {
         let mut cells = Vec::new();
         self.leaves_in(b, &mut cells);
         let (mut out, mut whole) = (Vec::with_capacity(cells.len()), true);
         for c in cells {
-            match self.have.get(&c) {
+            match self.have.get(&c).and_then(LazyNear::get) {
                 Some(n) => out.push(n),
                 None => {
                     self.ground.want(file_of(c));

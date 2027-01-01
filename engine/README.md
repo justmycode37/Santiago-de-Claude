@@ -9,7 +9,8 @@ The apps plan, search, read departure boards and locate vehicles locally. The se
 
 | Path | What |
 |---|---|
-| `rust/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates |
+| `rust/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates; `docs/ROUTING-50X.md` documents the format-4 routing architecture and benchmarks |
+| `client/bench.mjs`, `client/quality.mjs` | Reproducible WASM speed (fast + simulated 4G) and 297-case quality comparison suites |
 | `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland, the building address register and the occupancy forecast (about 1 GB); `--elevation` swisstopo's terrain model, for hills (its URL: the build keeps the heights the walks read, some 400 MB) |
 | `scripts/plan.py` | Plans a trip from the command line |
 

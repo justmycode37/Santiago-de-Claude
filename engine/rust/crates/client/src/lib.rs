@@ -30,9 +30,9 @@ const REST_WALK_EDGES: usize = 40_000;
 const REST_DETAIL_TILES: usize = 16;
 /// Bound the working set of a single query, including long intercity walks.
 const WAYS_AT_MOST: usize = 300_000;
-/// Lines of rides, in blocks of 256 hops (fewer total hops in RAM than before).
-const SHAPES_KEPT: usize = 64;
-const SHAPES_AT_REST: usize = 16;
+/// Lines of rides, in blocks of 64 hops with lazy per-hop decode (much less RAM and download).
+const SHAPES_KEPT: usize = 128;
+const SHAPES_AT_REST: usize = 32;
 /// Without the map a walk is guessed from its length as the crow flies, which was up to 17 % too short: so much is added.
 const GUESSED: f32 = 1.25;
 
@@ -97,7 +97,8 @@ impl Engine {
         Ok(Some(e))
     }
     fn of(release: u64, base: base::Base) -> Result<Engine> {
-        let base::Base { map, tt, bounds, links, paths, shapes } = base;
+        let base::Base { map, tt, mut bounds, links, paths, shapes } = base;
+        let pre_walks = bounds.walks.take();
         ensure!(
             links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1,
             "links or footpaths of another timetable"
@@ -106,6 +107,9 @@ impl Engine {
         let mut app = App::new(tt.clone(), Router::with_bounds(tt, bounds), true);
         (app.links, app.fp_normal, app.walk_bbox, app.walks_abroad) =
             (Some(links), paths, map.walk_bbox, map.walks_abroad);
+        if let Some(pw) = pre_walks {
+            app.router.attach_walks(&app.fp_normal, pw);
+        }
         if !shapes.is_empty() {
             let blocks = (0..shapes.hop_kind.len().div_ceil(kante_shapes::BLOCK)).map(|_| None).collect();
             app.shapes = Some(kante_shapes::Shapes {
@@ -146,6 +150,9 @@ impl Engine {
             ("occupancy", day) => {
                 let (day, mut f) = (day.parse()?, self.app.occupancy.write());
                 let f = Arc::get_mut(&mut f).context("in use")?;
+                if f.days.is_none() {
+                    return Ok(());
+                }
                 if let Some(d) = data {
                     let compact = file::read_v4(d, 0, kante_answer::occupancy::Forecast::read_day_v4)?.1;
                     f.add_compact(compact);
@@ -164,41 +171,28 @@ impl Engine {
                     "w" => {
                         let tid: u16 = rest.parse().context("bad walk tile id")?;
                         ensure!((tid as usize) < self.ground.index().len(), "no such walk tile");
-                        if !self.is_too_much() && self.store.get_walk(tid).is_none() {
-                            let raw = file::read_v4(data, self.release, |r| {
-                                let n = r.get_u32()? as usize;
-                                let mut b = vec![0u8; n];
-                                r.get_bytes(&mut b)?;
-                                Ok(b)
-                            })?
-                            .1;
-                            let tile = WalkTile::decode(&raw)?;
-                            ensure!(tile.id == tid, "walk tile id mismatch");
-                            self.store.insert_walk(tile);
+                        file::check_v4_header(data, self.release)?;
+                        if !self.is_too_much() && !self.store.has_walk(tid) {
+                            self.store.insert_walk_raw(tid, data.into(), decode_walk_v4);
                         }
                     }
                     "d" => {
                         let tid: u16 = rest.parse().context("bad detail tile id")?;
                         ensure!((tid as usize) < self.ground.index().len(), "no such detail tile");
-                        if !self.is_too_much() && self.store.get_detail(tid).is_none() {
-                            let raw = file::read_v4(data, self.release, |r| {
-                                let n = r.get_u32()? as usize;
-                                let mut b = vec![0u8; n];
-                                r.get_bytes(&mut b)?;
-                                Ok(b)
-                            })?
-                            .1;
-                            let tile = DetailTile::decode(&raw)?;
-                            ensure!(tile.id == tid, "detail tile id mismatch");
-                            self.store.insert_detail(tile);
+                        file::check_v4_header(data, self.release)?;
+                        if !self.is_too_much() && !self.store.has_detail(tid) {
+                            self.store.insert_detail_raw(tid, data.into(), decode_detail_v4);
                         }
                     }
                     "shapes" => {
                         let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
-                        let n = rest.parse()?;
-                        *lazy.blocks.get_mut(n).context("no such block")? =
-                            Some(file::read_v4(data, self.release, base::get_shape_block)?.1);
-                        self.shapes.push(n);
+                        let n: usize = rest.parse()?;
+                        file::check_v4_header(data, self.release)?;
+                        let slot = lazy.blocks.get_mut(n).context("no such block")?;
+                        if slot.is_none() {
+                            *slot = Some(kante_shapes::LazyBlock::raw(data.into(), decode_shape_v4));
+                            self.shapes.push(n);
+                        }
                     }
                     "footpaths" => {
                         let paths = file::read_v4(data, self.release, base::get_footpaths)?.1;
@@ -312,6 +306,393 @@ impl Engine {
             Err(s) => Answer::Refused(s),
         })
     }
+    /// Predict missing tiles, places, footpaths, shapes, and occupancy for a `Plan` at `t = 0` so all
+    /// network fetches can run in a single parallel round-trip alongside `live/v4/now`.
+    pub fn prefetch(&mut self, method: &str, request: &[u8], lines: bool, want_occupancy: bool) -> Vec<String> {
+        use kante_core::{ground, BBox, LatLon, StairsPref};
+        if method != "Plan" || self.was.is_some() {
+            return Vec::new();
+        }
+        let Ok(asked) = to::<pb::PlanRequest>(request) else {
+            return Vec::new();
+        };
+        let opt = kante_answer::wire::options(asked.options.as_ref());
+        let profile = kante_answer::plan::profile_from(&opt);
+        let speed = profile.speed_mps.max(0.05);
+        let reach = kante_answer::plan::longest_walk(&opt);
+        let strict = asked.choose.as_ref().is_some_and(|c| c.strict_walk);
+        let far = if strict { reach } else { kante_answer::plan::far_reach(asked.arrive_by, &profile, reach, reach) };
+
+        let mut want = BTreeSet::<String>::new();
+        let mut tiles_buf = Vec::new();
+        let add_walk_bb = |ground: &Ground, bb: &BBox, want: &mut BTreeSet<String>, buf: &mut Vec<u16>| {
+            ground.index().tiles_in(bb, buf);
+            for &tid in buf.iter() {
+                if !ground.has_walk(tid) {
+                    want.insert(ground::walk_file(tid));
+                }
+            }
+        };
+        let add_detail_bb = |ground: &Ground, bb: &BBox, want: &mut BTreeSet<String>, buf: &mut Vec<u16>| {
+            ground.index().tiles_in(bb, buf);
+            for &tid in buf.iter() {
+                if !ground.has_detail(tid) {
+                    want.insert(ground::detail_file(tid));
+                }
+            }
+        };
+        let add_corridor = |a: LatLon,
+                            b: LatLon,
+                            want_d: bool,
+                            ground: &Ground,
+                            want: &mut BTreeSet<String>,
+                            buf: &mut Vec<u16>| {
+            let d = a.dist_m(&b);
+            if d < 5000.0 {
+                let mut wbb = BBox::around(a, 110.0);
+                let wb2 = BBox::around(b, 110.0);
+                wbb.extend(&wb2.min);
+                wbb.extend(&wb2.max);
+                ground.index().tiles_in(&wbb, buf);
+                for &tid in buf.iter() {
+                    if !ground.has_walk(tid) {
+                        want.insert(ground::walk_file(tid));
+                    }
+                }
+                if want_d && d < 1500.0 {
+                    let steps = ((d / 200.0).ceil() as usize).max(1);
+                    for i in 0..=steps {
+                        let t = i as f32 / steps as f32;
+                        let p = a.lerp(&b, t);
+                        ground.index().tiles_in(&BBox::around(p, 100.0), buf);
+                        for &tid in buf.iter() {
+                            if !ground.has_detail(tid) {
+                                want.insert(ground::detail_file(tid));
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        // Footpaths needed by walk options.
+        match profile.stairs {
+            StairsPref::Never if self.app.fp_step_free.off.is_empty() => {
+                want.insert("footpaths/step-free".into());
+            }
+            StairsPref::Ok if profile.escalators && !profile.wheelchair => {}
+            StairsPref::Never => {}
+            _ if self.app.fp_few.off.is_empty() => {
+                want.insert("footpaths/few".into());
+            }
+            _ => {}
+        }
+
+        // Resolve endpoint positions & predict initial `near/`, `d/`, and `w/` tiles.
+        let coord_of = |c: pb::Coord| -> Option<LatLon> {
+            let (lat, lon) = (c.lat(), c.lon());
+            (lat.is_finite() && (-85.0..=85.0).contains(&lat) && lon.is_finite() && (-180.0..=180.0).contains(&lon))
+                .then(|| LatLon::from_deg(lat, lon))
+        };
+        let resolve_pos = |p: &pb::PlaceRef, is_from: bool| -> Option<(LatLon, Option<kante_core::StationIdx>, bool)> {
+            if let Some(id) = p.id.as_deref() {
+                if let Some(st) = id.strip_prefix("st:") {
+                    if let Some(si) = self.app.station_by_id(st) {
+                        let st_opt = (!(is_from && p.exact)).then_some(si);
+                        return Some((self.app.tt.stations[si as usize].pos, st_opt, false));
+                    }
+                }
+            }
+            p.pos.and_then(coord_of).map(|pos| (pos, None, true))
+        };
+        let mut from_ep: Option<(LatLon, Option<kante_core::StationIdx>)> = None;
+        let mut to_ep: Option<(LatLon, Option<kante_core::StationIdx>)> = None;
+        let mut endpoints: Vec<(LatLon, Option<kante_core::StationIdx>, bool)> = Vec::with_capacity(2 + asked.via.len());
+        if let Some(pb::plan_request::Start::From(f)) = &asked.start {
+            if let Some(ep) = resolve_pos(f, true) {
+                from_ep = Some((ep.0, ep.1));
+                endpoints.push(ep);
+            }
+        }
+        if let Some(t) = &asked.to {
+            if let Some(ep) = resolve_pos(t, false) {
+                to_ep = Some((ep.0, ep.1));
+                endpoints.push(ep);
+            }
+        }
+        for v in &asked.via {
+            if let Some(p) = &v.place {
+                if let Some(ep) = resolve_pos(p, false) {
+                    endpoints.push(ep);
+                }
+            }
+        }
+
+        let mut near_missing = Vec::new();
+        for &(pos, st_opt, needs_near) in &endpoints {
+            if needs_near {
+                near_missing.clear();
+                self.places.predict_near(&BBox::around(pos, 160.0), &mut near_missing);
+                want.extend(near_missing.drain(..));
+            }
+            add_detail_bb(&self.ground, &BBox::around(pos, 40.0), &mut want, &mut tiles_buf);
+            let want_r_init = if st_opt.is_some() {
+                120.min(reach)
+            } else {
+                let radius_far = far as f32 * speed;
+                let mut d_min = f32::INFINITY;
+                self.app.stop_grid.around(pos, radius_far, |s| {
+                    let d = self.app.tt.stops[s as usize].pos.dist_m(&pos);
+                    if d <= radius_far && d < d_min {
+                        d_min = d;
+                    }
+                });
+                if d_min <= 220.0 {
+                    260.min(reach)
+                } else if d_min <= 300.0 {
+                    300.min(reach)
+                } else if d_min.is_finite() {
+                    (((d_min * 1.45 / speed).ceil() as kante_core::time::Secs) + 120).clamp(240.min(reach), far)
+                } else {
+                    240.min(reach)
+                }
+            };
+            let r_m = (want_r_init as f32 * speed).min(1500.0) + 45.0;
+            add_walk_bb(&self.ground, &BBox::around(pos, r_m), &mut want, &mut tiles_buf);
+        }
+        if let (Some((a, _)), Some((b, _))) = (from_ep, to_ep) {
+            let d = a.dist_m(&b);
+            if d <= 3500.0 {
+                // Sample along the straight corridor `a -> b` instead of a bloated axis-aligned box:
+                // covers river/track detours in 1 RTT while keeping detail tiles compact.
+                let steps = ((d / 250.0).ceil() as usize).max(1);
+                for i in 0..=steps {
+                    let p = a.lerp(&b, i as f32 / steps as f32);
+                    add_walk_bb(&self.ground, &BBox::around(p, 560.0), &mut want, &mut tiles_buf);
+                    add_detail_bb(&self.ground, &BBox::around(p, 180.0), &mut want, &mut tiles_buf);
+                }
+            }
+        }
+
+        // Fast-path for warm queries: if all endpoint files & footpaths are already resident, skip pre-plan!
+        let need_preplan = !want.is_empty();
+
+        let at = asked
+            .time
+            .and_then(|t| kante_answer::moment::Moment::try_from(i64::from(t)).ok())
+            .unwrap_or_else(kante_answer::moment::Moment::now);
+
+        // Speculatively prefetch occupancy forecast for the query's service day so live queries stay 1-RTT.
+        if want_occupancy {
+            let day = at.service_time().0;
+            let occ = self.app.occupancy.read();
+            let add_day = match (&occ.have, occ.days) {
+                (Some(have), Some((lo, hi))) => day >= lo && day <= hi && !have.contains(&day),
+                (None, None) => true,
+                _ => false,
+            };
+            if add_day {
+                want.insert(format!("occupancy/{day}"));
+            }
+        }
+
+        if !need_preplan {
+            return want.into_iter().collect();
+        }
+
+        // Ultra-fast single-departure scout (~1-3 ms) + same-corridor shape expansion:
+        // predicts shapes, transfer quays, and walk corridors for ALL winning journeys in Round 1
+        // without running a full multi-eval RAPTOR search twice.
+        if let (Some((from_pos, from_st)), Some((to_pos, to_st))) = (from_ep, to_ep) {
+            if asked.via.is_empty() && !asked.arrive_by {
+                let collect_stops = |pos: LatLon, st_opt: Option<kante_core::StationIdx>| -> Vec<(kante_core::StopIdx, kante_core::time::Secs)> {
+                    let mut cand: Vec<(kante_core::StopIdx, kante_core::time::Secs, f32)> = Vec::new();
+                    if let Some(st) = st_opt {
+                        for &s in &self.app.tt.stations[st as usize].stops {
+                            cand.push((s, 0, 0.0));
+                        }
+                    }
+                    let rad = (reach.min(420) as f32 * speed).max(300.0);
+                    self.app.stop_grid.around(pos, rad, |s| {
+                        let d = self.app.tt.stops[s as usize].pos.dist_m(&pos);
+                        if d <= rad && !cand.iter().any(|c| c.0 == s) {
+                            let secs = (d * 1.25 / speed).ceil() as kante_core::time::Secs + 30;
+                            if secs <= reach {
+                                cand.push((s, secs, d));
+                            }
+                        }
+                    });
+                    cand.sort_unstable_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+                    cand.truncate(6);
+                    // Include highest-weight hub station within `reach` (e.g. Basel SBB, Lausanne Gare).
+                    let wide = (reach as f32 * speed).min(5000.0);
+                    let mut best_hub: Option<(u32, kante_core::StationIdx, kante_core::time::Secs)> = None;
+                    self.app.stop_grid.around(pos, wide, |s| {
+                        let stop = &self.app.tt.stops[s as usize];
+                        let d = stop.pos.dist_m(&pos);
+                        if d <= wide {
+                            let secs = (d * 1.25 / speed).ceil() as kante_core::time::Secs + 30;
+                            if secs <= reach {
+                                let st = stop.station;
+                                let w = self.app.tt.stations[st as usize].weight;
+                                if w >= 50 && best_hub.is_none_or(|b| w > b.0) {
+                                    best_hub = Some((w, st, secs));
+                                }
+                            }
+                        }
+                    });
+                    if let Some((_, st, secs)) = best_hub {
+                        for &s in &self.app.tt.stations[st as usize].stops {
+                            if !cand.iter().any(|c| c.0 == s) {
+                                cand.push((s, secs, 0.0));
+                            }
+                        }
+                    }
+                    if cand.is_empty() {
+                        self.app.stop_grid.around(pos, wide, |s| {
+                            let d = self.app.tt.stops[s as usize].pos.dist_m(&pos);
+                            if d <= wide {
+                                let secs = (d * 1.25 / speed).ceil() as kante_core::time::Secs + 30;
+                                if secs <= reach {
+                                    cand.push((s, secs, d));
+                                }
+                            }
+                        });
+                        cand.sort_unstable_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+                        cand.truncate(16);
+                    }
+                    cand.sort_unstable_by_key(|c| c.0);
+                    cand.into_iter().map(|(s, t, _)| (s, t)).collect()
+                };
+                let acc = collect_stops(from_pos, from_st);
+                let egr = collect_stops(to_pos, to_st);
+                if !acc.is_empty() && !egr.is_empty() {
+                    let (qdate, qsec) = at.service_time();
+                    let fp = self.app.footpaths_for(&profile);
+                    let margin = opt.transfer_margin_s.clamp(0, 1800);
+                    let modes = if opt.modes == 0 { u16::MAX } else { opt.modes };
+                    let dist = from_pos.dist_m(&to_pos);
+                    let mut shape_blocks = Vec::new();
+                    let q = kante_raptor::Query {
+                        date: qdate,
+                        from: qsec,
+                        window: if dist < 15_000.0 { 1800 } else { 0 },
+                        access: &acc,
+                        access_late: &[],
+                        egress: &egr,
+                        footpaths: fp,
+                        walk_speed: speed,
+                        transfer_margin: margin,
+                        max_transfers: opt.max_transfers.unwrap_or(3).min(3),
+                        max_walk: reach,
+                        modes,
+                        max_arr: None,
+                        live: None,
+                        via: &[],
+                        onboard: None,
+                        rides: None,
+                        known: &[],
+                        eve: None,
+                    };
+                    let journeys = if q.window > 0 {
+                        self.app.router.plan_forward(&q, Some((3, 0)), None, &[])
+                    } else {
+                        self.app.router.plan(&q)
+                    };
+                    let mut corridor_pairs: Vec<(kante_core::StationIdx, kante_core::StationIdx, u16)> = Vec::new();
+                    let mut extra_shapes = 0usize;
+                    for j in journeys.iter().take(4) {
+                        for leg in &j.legs {
+                            match *leg {
+                                kante_raptor::Leg::Access { to, .. } => {
+                                    let sp = self.app.tt.stops[to as usize].pos;
+                                    add_corridor(from_pos, sp, true, &self.ground, &mut want, &mut tiles_buf);
+                                }
+                                kante_raptor::Leg::Egress { from, .. } => {
+                                    let sp = self.app.tt.stops[from as usize].pos;
+                                    add_corridor(sp, to_pos, true, &self.ground, &mut want, &mut tiles_buf);
+                                }
+                                kante_raptor::Leg::Transfer { from, to, .. } => {
+                                    let a = self.app.tt.stops[from as usize].pos;
+                                    let b = self.app.tt.stops[to as usize].pos;
+                                    add_corridor(a, b, true, &self.ground, &mut want, &mut tiles_buf);
+                                }
+                                kante_raptor::Leg::Ride { trip, from_pos: fp_i, to_pos: tp_i, .. } => {
+                                    if lines {
+                                        let pat = self.app.tt.trips[trip as usize].pattern;
+                                        let stops = self.app.tt.pattern_stops(pat);
+                                        let st_a = self.app.tt.stops[stops[fp_i as usize] as usize].station;
+                                        let st_b = self.app.tt.stops[stops[tp_i as usize] as usize].station;
+                                        let m_bit = self.app.tt.lines[self.app.tt.patterns[pat as usize].line as usize]
+                                            .mode
+                                            .bit();
+                                        if !corridor_pairs.contains(&(st_a, st_b, m_bit)) {
+                                            corridor_pairs.push((st_a, st_b, m_bit));
+                                        }
+                                        if let Some(sh) = &self.app.shapes {
+                                            shape_blocks.clear();
+                                            sh.missing_blocks(pat, fp_i as usize, tp_i as usize, &mut shape_blocks);
+                                            for &b in &shape_blocks {
+                                                if want.insert(format!("shapes/{b}")) {
+                                                    extra_shapes += 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    // Expand `shapes/` blocks to alternate patterns serving the same corridor `(st_a -> st_b)`
+                    // (e.g. IC1 + IC8 + IR16 between Bern and Zürich HB) in ~0.05 ms so all 6 journeys stay 1-RTT.
+                    if lines && extra_shapes < 24 {
+                        if let Some(sh) = &self.app.shapes {
+                            let tt = &self.app.tt;
+                            for &(st_a, st_b, m_bit) in &corridor_pairs {
+                                let mut seen_p = Vec::new();
+                                for &sa in &tt.stations[st_a as usize].stops {
+                                    for &(p, pos_a) in tt.stop_patterns(sa) {
+                                        if extra_shapes >= 24 {
+                                            break;
+                                        }
+                                        if tt.lines[tt.patterns[p as usize].line as usize].mode.bit() & m_bit == 0
+                                            || seen_p.contains(&p)
+                                        {
+                                            continue;
+                                        }
+                                        seen_p.push(p);
+                                        let ps = tt.pattern_stops(p);
+                                        if let Some(rel_b) = ps[pos_a as usize + 1..]
+                                            .iter()
+                                            .position(|&s| tt.stops[s as usize].station == st_b)
+                                        {
+                                            let pos_b = pos_a as usize + 1 + rel_b;
+                                            shape_blocks.clear();
+                                            sh.missing_blocks(p, pos_a as usize, pos_b, &mut shape_blocks);
+                                            for &b in &shape_blocks {
+                                                if extra_shapes < 24 && want.insert(format!("shapes/{b}")) {
+                                                    extra_shapes += 1;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Clear any footpaths/* want noted by footpaths_for if not already in want.
+                    for w in self.ground.take() {
+                        if lines || !w.starts_with("shapes/") {
+                            want.insert(w);
+                        }
+                    }
+                }
+            }
+        }
+        want.into_iter().collect()
+    }
+
     /// A `Plan` without the map: by the timetable, with every walk guessed from the distance and marked so (`Walk.approximate`). It wants no piece of the
     /// map, but still the footpaths between the stops for who cannot take stairs, and with `lines` those the vehicles run on.
     pub fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer> {
@@ -366,6 +747,7 @@ impl Engine {
             return;
         }
         kante_core::pool::trim(std::time::Duration::ZERO);
+        self.app.clear_walk_cache();
         self.places.rest();
         self.trim_shapes(SHAPES_AT_REST);
         self.ground.next_question();
@@ -463,6 +845,25 @@ extern "C" {
 #[cfg(not(all(target_arch = "wasm32", feature = "mem")))]
 fn note(_: &str) {}
 
+fn decode_walk_v4(tid: u16, data: &[u8]) -> Result<WalkTile> {
+    let raw = file::inflate_v4(data, 0)?.1;
+    let tile = WalkTile::decode(&raw)?;
+    ensure!(tile.id == tid, "walk tile id mismatch");
+    Ok(tile)
+}
+
+fn decode_detail_v4(tid: u16, data: &[u8]) -> Result<DetailTile> {
+    let raw = file::inflate_v4(data, 0)?.1;
+    let tile = DetailTile::decode(&raw)?;
+    ensure!(tile.id == tid, "detail tile id mismatch");
+    Ok(tile)
+}
+
+fn decode_shape_v4(data: &[u8]) -> Result<kante_shapes::DecodedBlock> {
+    let raw = file::inflate_v4(data, 0)?.1;
+    kante_shapes::DecodedBlock::parse(raw)
+}
+
 fn to<M: Message + Default + Finite>(request: &[u8]) -> Result<M> {
     let mut m = M::decode(request)?;
     m.finite();
@@ -542,6 +943,9 @@ mod web {
     impl Core for Engine {
         fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
             Engine::ask_with(self, method, request, lines).map_err(failed)
+        }
+        fn prefetch(&mut self, method: &str, request: &[u8], lines: bool, want_occupancy: bool) -> Vec<String> {
+            Engine::prefetch(self, method, request, lines, want_occupancy)
         }
         fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault> {
             Engine::estimate(self, request, lines).map_err(failed)

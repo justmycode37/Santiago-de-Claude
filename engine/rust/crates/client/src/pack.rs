@@ -59,23 +59,11 @@ pub fn pack(
         links,
         |tid, wt| {
             let enc = wt.encode();
-            save(
-                &ground::walk_file(tid),
-                file::write_v4(release, |w| {
-                    w.put_u32(enc.len() as u32)?;
-                    w.put_bytes(&enc)
-                })?,
-            )
+            save(&ground::walk_file(tid), file::write_v4_raw(release, &enc)?)
         },
         |tid, dt| {
             let enc = dt.encode();
-            save(
-                &ground::detail_file(tid),
-                file::write_v4(release, |w| {
-                    w.put_u32(enc.len() as u32)?;
-                    w.put_bytes(&enc)
-                })?,
-            )
+            save(&ground::detail_file(tid), file::write_v4_raw(release, &enc)?)
         },
     )?;
     for (name, paths) in [("few", &app.fp_few), ("step-free", &app.fp_step_free)] {
@@ -88,14 +76,14 @@ pub fn pack(
         .enumerate()
         .collect::<Vec<_>>()
         .par_iter()
-        .try_for_each(|(i, b)| save(&format!("shapes/{i}"), file::write_v4(release, |w| base::put_shape_block(w, b))?))?;
+        .try_for_each(|(i, b)| {
+            let enc = kante_shapes::encode_block(b);
+            save(&format!("shapes/{i}"), file::write_v4_raw(release, &enc)?)
+        })?;
     let queue = Mutex::new(Vec::new());
     let near = index.near(|name, near| {
         let encoded = near.encode_compact();
-        queue.lock().unwrap().push((name.to_owned(), file::write_v4(release, |w| {
-            w.put_u32(encoded.len() as u32)?;
-            w.put_bytes(&encoded)
-        })?));
+        queue.lock().unwrap().push((name.to_owned(), file::write_v4_raw(release, &encoded)?));
         Ok(())
     })?;
     for (name, data) in queue.into_inner().unwrap() {

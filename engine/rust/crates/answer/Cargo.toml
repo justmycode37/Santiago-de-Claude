@@ -28,6 +28,7 @@ web-time = "1"
 
 [build-dependencies]
 flate2.workspace = true
+kante-ways.workspace = true
 serde_json.workspace = true
 prost-build = { version = "0.14", default-features = false }
 protox = "0.10"

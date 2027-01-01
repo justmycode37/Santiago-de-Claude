@@ -436,6 +436,319 @@ impl Station {
         }
         mask
     }
+
+    /// Compact binary serialization of a pre-built `Station` (skips runtime JSON parsing & polygon checks).
+    pub fn encode_bin(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.nodes.len() * 24 + self.edges.len() * 48);
+        let put_u32 = |o: &mut Vec<u8>, mut v: u32| {
+            while v >= 0x80 {
+                o.push((v as u8) | 0x80);
+                v >>= 7;
+            }
+            o.push(v as u8);
+        };
+        let put_f64 = |o: &mut Vec<u8>, v: f64| o.extend_from_slice(&v.to_le_bytes());
+        let put_str = |o: &mut Vec<u8>, s: &str| {
+            put_u32(o, s.len() as u32);
+            o.extend_from_slice(s.as_bytes());
+        };
+        let put_val = |o: &mut Vec<u8>, v: &Value| {
+            let s = serde_json::to_string(v).unwrap_or_else(|_| "null".into());
+            put_str(o, &s);
+        };
+        let put_area = |o: &mut Vec<u8>, a: &Area| {
+            put_f64(o, a.level);
+            for b in a.bounds {
+                put_f64(o, b);
+            }
+            put_u32(o, a.refs.len() as u32);
+            for r in &a.refs {
+                put_str(o, r);
+            }
+            put_u32(o, a.rings.len() as u32);
+            for ring in &a.rings {
+                put_u32(o, ring.len() as u32);
+                for p in ring {
+                    put_f64(o, p[0]);
+                    put_f64(o, p[1]);
+                    put_f64(o, p[2]);
+                }
+            }
+        };
+        put_u32(&mut out, self.nodes.len() as u32);
+        for p in &self.nodes {
+            put_f64(&mut out, p[0]);
+            put_f64(&mut out, p[1]);
+            put_f64(&mut out, p[2]);
+        }
+        put_u32(&mut out, self.edges.len() as u32);
+        for e in &self.edges {
+            match e {
+                None => out.push(0),
+                Some(e) => {
+                    let k = |k: Kind| match k {
+                        Walk => 0u8,
+                        Stairs => 1,
+                        Escalator => 2,
+                        Ramp => 3,
+                        Elevator => 4,
+                    };
+                    let mut flags = 1u8;
+                    if e.oneway {
+                        flags |= 2;
+                    }
+                    if e.outdoor {
+                        flags |= 4;
+                    }
+                    if e.platform.is_some() {
+                        flags |= 8;
+                    }
+                    out.push(flags);
+                    put_u32(&mut out, e.a as u32);
+                    put_u32(&mut out, e.b as u32);
+                    out.push((k(e.kind) << 4) | k(e.run));
+                    put_f64(&mut out, e.len);
+                    put_f64(&mut out, e.rise);
+                    put_f64(&mut out, e.slope);
+                    put_f64(&mut out, e.heading);
+                    out.push(e.mask);
+                    out.push(e.entry);
+                    if let Some(p) = e.platform {
+                        put_u32(&mut out, p as u32);
+                    }
+                }
+            }
+        }
+        put_u32(&mut out, self.levels.len() as u32);
+        for &(a, b) in &self.levels {
+            put_f64(&mut out, a);
+            put_f64(&mut out, b);
+        }
+        out.push(u8::from(self.numbers.plain));
+        put_u32(&mut out, self.numbers.floors.len() as u32);
+        for &(a, b) in &self.numbers.floors {
+            put_f64(&mut out, a);
+            put_f64(&mut out, b);
+        }
+        put_u32(&mut out, self.platforms.len() as u32);
+        for a in &self.platforms {
+            put_area(&mut out, a);
+        }
+        put_val(&mut out, &Value::Array(self.stops.clone()));
+        put_val(&mut out, &Value::Array(self.entrances.clone()));
+        put_val(&mut out, &Value::Array(self.sectors.clone()));
+        put_u32(&mut out, self.stop_nodes.len() as u32);
+        for sn in &self.stop_nodes {
+            put_u32(&mut out, sn.len() as u32);
+            for &x in sn {
+                put_u32(&mut out, x as u32);
+            }
+        }
+        put_u32(&mut out, self.components.len() as u32);
+        for &c in &self.components {
+            put_u32(&mut out, c as u32);
+        }
+        put_u32(&mut out, self.main as u32);
+        put_u32(&mut out, self.closures.len() as u32);
+        for (v, es) in &self.closures {
+            put_val(&mut out, v);
+            put_u32(&mut out, es.len() as u32);
+            for &x in es {
+                put_u32(&mut out, x as u32);
+            }
+        }
+        put_u32(&mut out, self.halls.len() as u32);
+        for (a, v) in &self.halls {
+            put_area(&mut out, a);
+            put_val(&mut out, v);
+        }
+        out
+    }
+
+    pub fn decode_bin(data: &[u8]) -> Result<Self, String> {
+        let mut at = 0usize;
+        let get_u8 = |at: &mut usize| -> Result<u8, String> {
+            let b = *data.get(*at).ok_or("station bin truncated")?;
+            *at += 1;
+            Ok(b)
+        };
+        let get_u32 = |at: &mut usize| -> Result<u32, String> {
+            let (mut val, mut shift) = (0u32, 0u32);
+            loop {
+                let b = get_u8(at)?;
+                val |= ((b & 0x7f) as u32) << shift;
+                if b < 0x80 {
+                    return Ok(val);
+                }
+                shift += 7;
+                if shift >= 32 {
+                    return Err("station bin varint overflow".into());
+                }
+            }
+        };
+        let get_f64 = |at: &mut usize| -> Result<f64, String> {
+            let slice = data.get(*at..*at + 8).ok_or("station bin truncated f64")?;
+            *at += 8;
+            Ok(f64::from_le_bytes(slice.try_into().unwrap()))
+        };
+        let get_str = |at: &mut usize| -> Result<String, String> {
+            let n = get_u32(at)? as usize;
+            let slice = data.get(*at..*at + n).ok_or("station bin truncated str")?;
+            *at += n;
+            std::str::from_utf8(slice).map(str::to_owned).map_err(|_| "station bin invalid utf8".into())
+        };
+        let get_val = |at: &mut usize| -> Result<Value, String> {
+            let s = get_str(at)?;
+            serde_json::from_str(&s).map_err(|e| format!("station bin json: {e}"))
+        };
+        let get_area = |at: &mut usize| -> Result<Area, String> {
+            let level = get_f64(at)?;
+            let bounds = [get_f64(at)?, get_f64(at)?, get_f64(at)?, get_f64(at)?];
+            let n_refs = get_u32(at)? as usize;
+            let mut refs = Vec::with_capacity(n_refs);
+            for _ in 0..n_refs {
+                refs.push(get_str(at)?);
+            }
+            let n_rings = get_u32(at)? as usize;
+            let mut rings = Vec::with_capacity(n_rings);
+            for _ in 0..n_rings {
+                let n_pts = get_u32(at)? as usize;
+                let mut ring = Vec::with_capacity(n_pts);
+                for _ in 0..n_pts {
+                    ring.push([get_f64(at)?, get_f64(at)?, get_f64(at)?]);
+                }
+                rings.push(ring);
+            }
+            Ok(Area { level, refs, rings, bounds })
+        };
+        let n_nodes = get_u32(&mut at)? as usize;
+        let mut nodes = Vec::with_capacity(n_nodes);
+        for _ in 0..n_nodes {
+            nodes.push([get_f64(&mut at)?, get_f64(&mut at)?, get_f64(&mut at)?]);
+        }
+        let n_edges = get_u32(&mut at)? as usize;
+        let mut edges = Vec::with_capacity(n_edges);
+        let mut outgoing = vec![Vec::new(); n_nodes];
+        let mut incoming = vec![Vec::new(); n_nodes];
+        let dec_k = |b: u8| -> Result<Kind, String> {
+            match b {
+                0 => Ok(Walk),
+                1 => Ok(Stairs),
+                2 => Ok(Escalator),
+                3 => Ok(Ramp),
+                4 => Ok(Elevator),
+                _ => Err("station bin bad kind".into()),
+            }
+        };
+        for i in 0..n_edges {
+            let flags = get_u8(&mut at)?;
+            if flags == 0 {
+                edges.push(None);
+                continue;
+            }
+            let a = get_u32(&mut at)? as usize;
+            let b = get_u32(&mut at)? as usize;
+            if a >= n_nodes || b >= n_nodes {
+                return Err("station bin edge out of range".into());
+            }
+            let kr = get_u8(&mut at)?;
+            let kind = dec_k(kr >> 4)?;
+            let run = dec_k(kr & 0x0f)?;
+            let len = get_f64(&mut at)?;
+            let rise = get_f64(&mut at)?;
+            let slope = get_f64(&mut at)?;
+            let heading = get_f64(&mut at)?;
+            let mask = get_u8(&mut at)?;
+            let entry = get_u8(&mut at)?;
+            let platform = if flags & 8 != 0 { Some(get_u32(&mut at)? as usize) } else { None };
+            let oneway = flags & 2 != 0;
+            let outdoor = flags & 4 != 0;
+            edges.push(Some(Edge { a, b, kind, run, len, rise, slope, heading, oneway, outdoor, mask, entry, platform }));
+            outgoing[a].push(2 * i);
+            incoming[b].push(2 * i);
+            if !oneway {
+                outgoing[b].push(2 * i + 1);
+                incoming[a].push(2 * i + 1);
+            }
+        }
+        let n_levels = get_u32(&mut at)? as usize;
+        let mut levels = Vec::with_capacity(n_levels);
+        for _ in 0..n_levels {
+            levels.push((get_f64(&mut at)?, get_f64(&mut at)?));
+        }
+        let plain = get_u8(&mut at)? != 0;
+        let n_floors = get_u32(&mut at)? as usize;
+        let mut floors_v = Vec::with_capacity(n_floors);
+        for _ in 0..n_floors {
+            floors_v.push((get_f64(&mut at)?, get_f64(&mut at)?));
+        }
+        let numbers = numbers::Numbers { floors: floors_v, plain };
+        let n_plat = get_u32(&mut at)? as usize;
+        let mut platforms = Vec::with_capacity(n_plat);
+        for _ in 0..n_plat {
+            platforms.push(get_area(&mut at)?);
+        }
+        let arr = |v: Value| match v {
+            Value::Array(a) => Ok(a),
+            _ => Err("station bin expected array".to_string()),
+        };
+        let stops = arr(get_val(&mut at)?)?;
+        let entrances = arr(get_val(&mut at)?)?;
+        let sectors = arr(get_val(&mut at)?)?;
+        let n_sn = get_u32(&mut at)? as usize;
+        let mut stop_nodes = Vec::with_capacity(n_sn);
+        for _ in 0..n_sn {
+            let m = get_u32(&mut at)? as usize;
+            let mut v = Vec::with_capacity(m);
+            for _ in 0..m {
+                v.push(get_u32(&mut at)? as usize);
+            }
+            stop_nodes.push(v);
+        }
+        let n_comp = get_u32(&mut at)? as usize;
+        let mut components = Vec::with_capacity(n_comp);
+        for _ in 0..n_comp {
+            components.push(get_u32(&mut at)? as usize);
+        }
+        let main = get_u32(&mut at)? as usize;
+        let n_cl = get_u32(&mut at)? as usize;
+        let mut closures = Vec::with_capacity(n_cl);
+        for _ in 0..n_cl {
+            let v = get_val(&mut at)?;
+            let m = get_u32(&mut at)? as usize;
+            let mut es = Vec::with_capacity(m);
+            for _ in 0..m {
+                es.push(get_u32(&mut at)? as usize);
+            }
+            closures.push((v, es));
+        }
+        let n_halls = get_u32(&mut at)? as usize;
+        let mut halls = Vec::with_capacity(n_halls);
+        for _ in 0..n_halls {
+            halls.push((get_area(&mut at)?, get_val(&mut at)?));
+        }
+        if at != data.len() {
+            return Err("station bin trailing bytes".into());
+        }
+        Ok(Station {
+            nodes,
+            edges,
+            levels,
+            numbers,
+            platforms,
+            stops,
+            entrances,
+            sectors,
+            stop_nodes,
+            components,
+            main,
+            closures,
+            outgoing,
+            incoming,
+            halls,
+            floors: Default::default(),
+        })
+    }
 }
 
 #[cfg(test)]

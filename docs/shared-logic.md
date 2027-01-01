@@ -224,7 +224,7 @@ A question downloads the geographic files it misses. A tile URL can reveal an ar
 
 ### Release cutover
 
-Build the web worker and native libraries from the same revision. After `kante build --data DATA`, run `kante client --data DATA --out DATA/client` into an empty destination. The packer publishes the format 3 manifest last. Startup rejects missing metadata, a stale trip fingerprint and incomplete releases. Deploy the matching program and data together. Old apps that depend on retired RPCs cannot use them on this server. Old cached timetables have to be downloaded again. Offline upgrades need a connection for the first activation.
+Build the web worker and native libraries from the same revision. After `kante build --data DATA`, run `kante client --data DATA --out DATA/client` into an empty destination. The packer publishes the format 4 manifest last (`release.json`; during a zero-downtime transition from format 3, serve a dual manifest keeping top-level `format: 3` alongside a nested `"v4": { "format": 4, ... }` block and keep `/live/now` + `/live/occupancy/<day>` alongside `/live/v4/now` + `/live/v4/occupancy/<day>` — see [engine/docs/ROUTING-50X.md](../engine/docs/ROUTING-50X.md#zero-downtime-cutover-from-format-3-to-format-4)). Startup rejects missing metadata, a stale trip fingerprint and incomplete releases. Old cached timetables have to be downloaded again when a device upgrades from format 3 to format 4. Offline upgrades need a connection for the first activation.
 
 ## Platform parity
 

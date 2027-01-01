@@ -88,6 +88,9 @@ impl Core for Handle {
     fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
         self.run(|e| e.ask_with(method, request, lines))
     }
+    fn prefetch(&mut self, method: &str, request: &[u8], lines: bool, want_occupancy: bool) -> Vec<String> {
+        self.run(|e| Ok(e.prefetch(method, request, lines, want_occupancy))).unwrap_or_default()
+    }
     fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault> {
         self.run(|e| e.estimate(request, lines))
     }

@@ -6,9 +6,16 @@ use crate::{
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::timetable::{Pattern, Trip, TripTimes};
 use kante_core::{
-    walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF,
-    FLAG_NO_PICKUP, NONE,
+    walk_secs, DelayBounds, Footpaths, LiveView, Mode, PatternIdx, StopIdx, Timetable, TripIdx, TripLive,
+    FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE,
 };
+
+const TRUNK_MODES: u16 = (1 << Mode::Rail as u8)
+    | (1 << Mode::RackRail as u8)
+    | (1 << Mode::Metro as u8)
+    | (1 << Mode::Funicular as u8)
+    | (1 << Mode::Boat as u8)
+    | (1 << Mode::Cableway as u8);
 use rustc_hash::FxHashMap;
 use std::cell::Cell;
 use std::sync::atomic::Ordering;
@@ -473,7 +480,7 @@ struct BwdWork {
     seen: Vec<u32>,
     popped: Vec<u32>,
     pat_seen: Vec<u32>,
-    pat_trip: Vec<(TripIdx, TripIdx, i8, u16)>,
+    pat_trip: Vec<(TripIdx, TripIdx, i8, u16, Secs)>,
     heap: BwdRadix,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
 }
@@ -487,7 +494,7 @@ impl BwdWork {
         }
         if self.pat_seen.len() < n_pats {
             self.pat_seen.resize(n_pats, 0);
-            self.pat_trip.resize(n_pats, (0, NONE, 0, 0));
+            self.pat_trip.resize(n_pats, (0, NONE, 0, 0, Secs::MAX));
         }
         self.stamp = self.stamp.wrapping_add(1);
         if self.stamp == 0 {
@@ -503,7 +510,7 @@ impl BwdWork {
         self.heap.clear();
         let bytes = self.best.capacity() * 4
             + (self.seen.capacity() + self.popped.capacity() + self.pat_seen.capacity()) * 4
-            + self.pat_trip.capacity() * size_of::<(TripIdx, TripIdx, i8, u16)>()
+            + self.pat_trip.capacity() * size_of::<(TripIdx, TripIdx, i8, u16, Secs)>()
             + self.heap.heap_bytes();
         self.kept.set(bytes);
     }
@@ -583,6 +590,7 @@ struct Engine<'a> {
     has_direct_bits: bool,
     can_board_1: Vec<u64>,
     can_reach_1: Vec<u64>,
+    direct_end: Vec<u16>,
     bwd_cap: Secs,
     bwd_stamp: u32,
     bwd_w: Option<Box<BwdWork>>,
@@ -601,6 +609,7 @@ pub(crate) fn plan_forward(
     q: &Query,
     want: Option<(usize, Secs)>,
     safe_dep: Option<(Secs, usize)>,
+    access_slack: &[Secs],
 ) -> Vec<Journey> {
     if !q.via.is_empty() || q.onboard.is_some() || q.window <= 0 {
         return plan(rt, q);
@@ -608,8 +617,8 @@ pub(crate) fn plan_forward(
     if q.egress.is_empty() || q.access.is_empty() {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, &rt.pat_span, &rt.pat_through, q.date);
-    SCRATCH.with(|s| run_forward(rt, &days, q, s, &[(q.from, q.window, q.max_arr)], want, safe_dep))
+    let days = rt.days.set(&rt.tt, &rt.pat_meta, q.date);
+    SCRATCH.with(|s| run_forward(rt, &days, q, s, &[(q.from, q.window, q.max_arr)], want, safe_dep, access_slack))
 }
 
 pub(crate) fn plan_forward_intervals(
@@ -620,10 +629,11 @@ pub(crate) fn plan_forward_intervals(
     if !q.via.is_empty() || q.onboard.is_some() || q.egress.is_empty() || q.access.is_empty() || intervals.is_empty() {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, &rt.pat_span, &rt.pat_through, q.date);
-    SCRATCH.with(|s| run_forward(rt, &days, q, s, intervals, None, None))
+    let days = rt.days.set(&rt.tt, &rt.pat_meta, q.date);
+    SCRATCH.with(|s| run_forward(rt, &days, q, s, intervals, None, None, &[]))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_forward(
     rt: &Router,
     days: &DaySet,
@@ -632,6 +642,7 @@ fn run_forward(
     intervals: &[(Secs, Secs, Option<Secs>)],
     want: Option<(usize, Secs)>,
     safe_dep: Option<(Secs, usize)>,
+    access_slack: &[Secs],
 ) -> Vec<Journey> {
     let tt = &*rt.tt;
     let anchor_stop = q.access.first().or_else(|| q.egress.first()).map_or(0, |&(st, _)| st as usize);
@@ -686,13 +697,14 @@ fn run_forward(
         has_direct_bits: false,
         can_board_1: Vec::new(),
         can_reach_1: Vec::new(),
+        direct_end: Vec::new(),
         bwd_cap: Secs::MIN,
         bwd_stamp: 0,
         bwd_w: None,
     };
     let mut all = Vec::new();
     if e.set_egress() {
-        all = e.run_forward_loop(q, intervals, want, safe_dep);
+        all = e.run_forward_loop(q, intervals, want, safe_dep, access_slack);
     }
     if let Some(mut bw) = e.bwd_w.take() {
         bw.finish();
@@ -713,7 +725,7 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
     if (q.egress.is_empty() && !via_end) || (q.onboard.is_none() && q.access.is_empty() && !via_start) {
         return Vec::new();
     }
-    let days = rt.days.set(&rt.tt, &rt.pat_span, &rt.pat_through, q.date);
+    let days = rt.days.set(&rt.tt, &rt.pat_meta, q.date);
     if q.via.is_empty() {
         SCRATCH.with(|s| run::<1>(rt, &days, q, s))
     } else {
@@ -789,6 +801,7 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
         has_direct_bits: false,
         can_board_1: Vec::new(),
         can_reach_1: Vec::new(),
+        direct_end: Vec::new(),
         bwd_cap: Secs::MIN,
         bwd_stamp: 0,
         bwd_w: None,
@@ -1678,12 +1691,13 @@ impl<'a> Engine<'a> {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let h = &self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p);
+        let h = &self.days.pat_of(&self.rt.pat_meta, p);
         if h.mode & self.q.modes == 0 {
             return;
         }
         let check_others = self.needs_alternatives(h, p);
         let plain = !h.wraps();
+        let p_direct_end = if self.has_direct_bits { self.direct_end[p as usize] as usize } else { usize::MAX };
         count!(3);
         count!(4, n - start);
         let mut i = start;
@@ -1695,7 +1709,7 @@ impl<'a> Engine<'a> {
                 let (s, f) = (stops[i], flags[i]);
                 if f & FLAG_NO_PICKUP == 0 && self.s.sflags.get(s) & F_MARKED != 0 {
                     let si = self.s.stop_slot.get(s) as usize;
-                    let nk = if self.has_direct_bits && !self.can_board_1_stop(s) { k + 1 } else { k };
+                    let nk = if self.has_direct_bits && i >= p_direct_end { k + 1 } else { k };
                     let cap_hi = if nk > self.rounds {
                         Secs::MIN
                     } else if self.target_best[nk] < INF {
@@ -1751,7 +1765,7 @@ impl<'a> Engine<'a> {
                 }
                 if i + 1 < n && sf & F_MARKED != 0 && f & FLAG_NO_PICKUP == 0 {
                     let si = if loaded { slot } else { self.s.stop_slot.get(s) } as usize;
-                    let nk = if self.has_direct_bits && !self.can_board_1_stop(s) { k + 1 } else { k };
+                    let nk = if self.has_direct_bits && i >= p_direct_end { k + 1 } else { k };
                     let cap_hi = if nk > self.rounds {
                         Secs::MIN
                     } else if self.target_best[nk] < INF {
@@ -1820,7 +1834,7 @@ impl<'a> Engine<'a> {
         let pat = &self.patterns[p as usize];
         let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-        let h = &self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p);
+        let h = &self.days.pat_of(&self.rt.pat_meta, p);
         if h.mode & self.q.modes == 0 {
             return;
         }
@@ -1934,26 +1948,62 @@ impl<'a> Engine<'a> {
             for &(s, slot) in &marked {
                 let s = if N == 1 { s } else { s % self.s.n_stops as u32 };
                 let (all_len, si) = (days.boardable_len(tt, s), slot as usize);
-                let cap_hi = if N == 1 {
-                    let nk = if self.has_direct_bits && !self.can_board_1_stop(s) { k + 1 } else { k };
-                    if nk > self.rounds {
-                        continue;
-                    }
-                    if self.target_best[nk] < INF {
-                        self.target_best[nk].saturating_sub(self.min_egress).min(self.bwd_limit(s, nk))
+                let ready = self.s.lab[si][k - 1].ready;
+                let mut bound = self.s.hot[si].bound;
+                if N == 1 && self.has_direct_bits {
+                    let cap_non_direct = if k + 1 > self.rounds {
+                        Secs::MIN
+                    } else if self.target_best[k + 1] < INF {
+                        self.target_best[k + 1].saturating_sub(self.min_egress).min(self.bwd_limit(s, k + 1))
                     } else {
                         INF
+                    };
+                    let cap_direct = if !self.can_board_1_stop(s) {
+                        Secs::MIN
+                    } else if self.target_best[k] < INF {
+                        self.target_best[k].saturating_sub(self.min_egress).min(self.bwd_limit(s, k))
+                    } else {
+                        INF
+                    };
+                    let cap_any = cap_non_direct.max(cap_direct);
+                    bound = bound.min(cap_any);
+                    if ready >= bound {
+                        continue;
                     }
-                } else {
-                    INF
-                };
-                let bound = self.s.hot[si].bound.min(cap_hi);
-                let ready = self.s.lab[si][k - 1].ready;
-                if ready >= bound {
+                    // When only a direct-to-egress ride can beat `target_best[k]` (e.g. `target_best[2] >> target_best[3]`),
+                    // skip every non-direct pattern at this stop!
+                    if ready >= cap_non_direct {
+                        days.for_each_boardable_in(
+                            tt,
+                            &self.rt.pat_meta,
+                            s,
+                            modes,
+                            ready,
+                            bound,
+                            has_live,
+                            Some(&self.direct_end),
+                            |p, pos| enqueue(&mut self.s.queue_pos, &mut queue, p, pos),
+                        );
+                        continue;
+                    }
+                } else if N == 1 {
+                    let cap_hi = if self.target_best[k] < INF {
+                        self.target_best[k].saturating_sub(self.min_egress).min(self.bwd_limit(s, k))
+                    } else {
+                        INF
+                    };
+                    bound = bound.min(cap_hi);
+                    if ready >= bound {
+                        continue;
+                    }
+                } else if ready >= bound {
                     continue;
                 }
                 let mut listed =
-                    bound != INF && all_len > 1 && (!crate::COMPACT || all_len >= 12 || days.days[1].has_stop_departures(s));
+                    !(N == 1 && self.has_direct_bits)
+                        && bound != INF
+                        && all_len > 1
+                        && (!crate::COMPACT || all_len >= 24 || days.days[1].has_stop_departures(s));
                 if listed {
                     let (mut budget, list) = (2 * all_len + 8, tt.stop_patterns(s));
                     'days: for d in 0..3usize {
@@ -1991,11 +2041,17 @@ impl<'a> Engine<'a> {
                 }
                 if !listed {
                     count!(2, all_len);
-                    days.for_each_boardable(tt, s, |p, pos, mode| {
-                        if mode & modes != 0 {
-                            enqueue(&mut self.s.queue_pos, &mut queue, p, pos);
-                        }
-                    });
+                    days.for_each_boardable_in(
+                        tt,
+                        &self.rt.pat_meta,
+                        s,
+                        modes,
+                        ready,
+                        bound,
+                        has_live,
+                        None,
+                        |p, pos| enqueue(&mut self.s.queue_pos, &mut queue, p, pos),
+                    );
                 }
             }
         );
@@ -2028,8 +2084,14 @@ impl<'a> Engine<'a> {
     fn transfers<const N: usize>(&mut self, k: usize) {
         let mut improved = std::mem::take(&mut self.s.improved);
         #[cfg(test)]
-        if ORDERED.get() {
+        let ordered = ORDERED.get();
+        #[cfg(not(test))]
+        let ordered = false;
+        if ordered {
             improved.sort_unstable();
+        } else if N == 1 && improved.len() > 8 {
+            let lab = &self.s.lab;
+            improved.sort_unstable_by_key(|&(_, slot)| lab[slot as usize][k].ride);
         }
         let (onward, n_stops) = (k < self.rounds, self.s.n_stops);
         self.ready_stamp = self.next_stamp();
@@ -2058,15 +2120,23 @@ impl<'a> Engine<'a> {
                     if e.to == s || e.to as usize >= n_stops || e.fix_s as Secs > max_walk {
                         continue;
                     }
-                    let w = ceil_walk_secs(e.var_m, e.fix_s, speed);
+                    let board_k =
+                        if N == 1 && self.has_direct_bits && !self.can_board_1_stop(e.to) { k + 2 } else { k + 1 };
+                    if board_k > self.rounds || a.saturating_add(self.min_egress) >= self.target_best[board_k] {
+                        continue;
+                    }
+                    let bwd_lim = if N == 1 { self.bwd_limit(e.to, board_k) } else { INF };
+                    let a_fix = a.saturating_add(e.fix_s as Secs);
+                    if a_fix >= bwd_lim || a_fix.saturating_add(self.min_egress) >= self.target_best[board_k] {
+                        continue;
+                    }
+                    let w = if e.var_m == 0 { e.fix_s as Secs } else { ceil_walk_secs(e.var_m, e.fix_s, speed) };
                     if w > max_walk {
                         continue;
                     }
                     count!(9);
                     let cand = a + w;
-                    let board_k =
-                        if N == 1 && self.has_direct_bits && !self.can_board_1_stop(e.to) { k + 2 } else { k + 1 };
-                    if board_k > self.rounds || cand.saturating_add(self.min_egress) >= self.target_best[board_k] {
+                    if cand >= bwd_lim || cand.saturating_add(self.min_egress) >= self.target_best[board_k] {
                         continue;
                     }
                     let to_slot = self.s.stop_slot.get(off + e.to);
@@ -2142,7 +2212,7 @@ impl<'a> Engine<'a> {
         self.ride::<N>(1, &mut cur, sd.pos as usize);
         if self.q.window <= 0 {
             let p = self.trips[sd.trip as usize].pattern;
-            let h = &self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p);
+            let h = &self.days.pat_of(&self.rt.pat_meta, p);
             if self.needs_alternatives(h, p) {
                 self.ride_alternatives::<N>(1, h, p, sd.pos as usize, &first, sd.tau..INF);
             }
@@ -2153,11 +2223,11 @@ impl<'a> Engine<'a> {
     fn seeds_at(&self, s: StopIdx, a: Secs, walk: Secs, layer: u8, vstart: bool, seeds: &mut Vec<Seed>) {
         let (q, window) = (self.q, self.q.window.max(0));
         let r0 = q.from.saturating_add(walk);
-        self.days.for_each_boardable(self.tt, s, |p, pos, mode| {
+        self.days.for_each_boardable(self.tt, &self.rt.pat_meta, s, |p, pos, mode| {
             if mode & q.modes == 0 {
                 return;
             }
-            let (i, h) = (pos as usize, self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p));
+            let (i, h) = (pos as usize, self.days.pat_of(&self.rt.pat_meta, p));
             if window == 0 {
                 if let Some(first) = self.earliest(&h, p, i, r0, INF) {
                     seeds.push(Seed { tau: r0, trip: first.trip, pos, day: first.day, lv: lv(layer, vstart) });
@@ -2193,31 +2263,205 @@ impl<'a> Engine<'a> {
         timed!(17, self.collect(out));
     }
 
-    /// Goal-directed upper-bound scout for multi-transfer trips:
-    /// Phase 1 (zero heap, < 0.05 ms): direct 1-transfer meet (`min_rides == 2` seeds -> `pat_direct_end`)
-    /// to tighten `ub[2]` immediately before RAPTOR runs.
-    /// Phase 2 (bounded A*): tightens `ub[3..=rounds]` (e.g. faster 2-transfer routes).
-    /// Only follows valid scheduled/live trips and footpaths mirroring RAPTOR's `F_ACCESS`/`walkable` rules,
-    /// so tightening `target_best[j] = min(ub[j])` is 100% sound.
-    fn scout_ub(
+    /// Ultra-fast Phase-1 upper-bound scout BEFORE `other_seeds` runs Round 1 (< 0.15 ms):
+    /// establishes a tight `ub[2..=rounds]` via direct 1-transfer meet on top `mr == 2` seeds so
+    /// 80-95% of `other_seeds` are pruned before touching any stops.
+    fn scout_ub_direct(
         &mut self,
         t_cur: Secs,
         direct_seeds: &[(Secs, Secs, StopIdx, TripIdx, u16, i8, Secs, Secs)],
-        other_seeds: &[(Secs, Secs, StopIdx, TripIdx, u16, i8, Secs, Secs, u8, Secs, Secs, Secs)],
-        pat_direct_end: &FxHashMap<PatternIdx, u16>,
+        other_seeds: &[(Secs, Secs, StopIdx, TripIdx, u16, i8, Secs, Secs, u8)],
     ) {
-        use std::cmp::Reverse;
-        use std::collections::BinaryHeap;
-
-        if self.rounds < 2 || other_seeds.is_empty() {
+        if self.rounds < 2 || !self.has_direct_bits || other_seeds.is_empty() {
             return;
         }
         let mut ub = self.target_best;
-        let ref_best = ub[self.rounds].min(t_cur.saturating_add(4 * 3600));
-        let lb_cap = 10_800;
-        let mut stop_lb: FxHashMap<StopIdx, Secs> = FxHashMap::default();
+        let ref_best = ub[self.rounds].min(t_cur.saturating_add(6 * 3600));
+        let lb_cap = 21_600;
         let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
         let (speed, max_walk, n_stops) = (self.speed, self.q.max_walk, self.s.n_stops);
+        let mut stop_lb: FxHashMap<StopIdx, Secs> = FxHashMap::default();
+        let mut best_by_trip: FxHashMap<TripIdx, (Secs, bool, TripIdx, u16, i8)> = FxHashMap::default();
+
+        for &(dep, _, stop, trip, pos, day, ..) in direct_seeds {
+            let lb = *stop_lb.entry(stop).or_insert_with(|| self.lb.lb_val(stop, lb_cap, ref_best));
+            let score = dep.saturating_add(lb);
+            if score < ub[2] {
+                let is_trunk = (self.rt.pat_meta[self.trips[trip as usize].pattern as usize].mode & TRUNK_MODES) != 0;
+                best_by_trip
+                    .entry(trip)
+                    .and_modify(|e| {
+                        if score < e.0 {
+                            *e = (score, is_trunk, trip, pos, day);
+                        }
+                    })
+                    .or_insert((score, is_trunk, trip, pos, day));
+            }
+        }
+        for &(dep, _, stop, trip, pos, day, _, _, mr) in other_seeds {
+            if mr != 2 {
+                continue;
+            }
+            let lb = *stop_lb.entry(stop).or_insert_with(|| self.lb.lb_val(stop, lb_cap, ref_best));
+            let score = dep.saturating_add(lb);
+            if score < ub[2] {
+                let is_trunk = (self.rt.pat_meta[self.trips[trip as usize].pattern as usize].mode & TRUNK_MODES) != 0;
+                best_by_trip
+                    .entry(trip)
+                    .and_modify(|e| {
+                        if score < e.0 {
+                            *e = (score, is_trunk, trip, pos, day);
+                        }
+                    })
+                    .or_insert((score, is_trunk, trip, pos, day));
+            }
+        }
+        if best_by_trip.is_empty() {
+            return;
+        }
+        let mut all_m2: Vec<(Secs, bool, TripIdx, u16, i8)> = best_by_trip.into_values().collect();
+        let mut picked: FxHashMap<TripIdx, (Secs, u16, i8)> = FxHashMap::default();
+        let take_all = all_m2.len().min(16);
+        if all_m2.len() > take_all {
+            all_m2.select_nth_unstable_by_key(take_all - 1, |x| x.0);
+        }
+        for &(sc, _, tr, pos, day) in &all_m2[..take_all] {
+            picked.insert(tr, (sc, pos, day));
+        }
+        let mut trunk_m2: Vec<(Secs, TripIdx, u16, i8)> =
+            all_m2.iter().filter(|x| x.1).map(|x| (x.0, x.2, x.3, x.4)).collect();
+        let take_trunk = trunk_m2.len().min(12);
+        if trunk_m2.len() > take_trunk {
+            trunk_m2.select_nth_unstable_by_key(take_trunk - 1, |x| x.0);
+        }
+        for &(sc, tr, pos, day) in &trunk_m2[..take_trunk] {
+            picked.insert(tr, (sc, pos, day));
+        }
+        let mut m2: Vec<(Secs, TripIdx, u16, i8)> =
+            picked.into_iter().map(|(tr, (sc, pos, day))| (sc, tr, pos, day)).collect();
+        m2.sort_unstable_by_key(|x| x.0);
+
+        let can_transfer_at = |e: &Self, bs: StopIdx, cand: Secs| -> bool {
+            if e.s.sflags.get(bs) & F_ACCESS != 0 {
+                let sl = e.s.stop_slot.get(bs);
+                if sl != NONE && cand >= e.s.lab[sl as usize][0].ready {
+                    return false;
+                }
+            }
+            true
+        };
+        let mut tried_bs: FxHashMap<StopIdx, Secs> = FxHashMap::default();
+        let mut direct_pats: Vec<(PatternIdx, u16)> = Vec::new();
+        let mut bstops: Vec<(StopIdx, Secs)> = Vec::with_capacity(8);
+        for &(f, trip, pos, day) in &m2 {
+            if f >= ub[2] {
+                break;
+            }
+            let cur = self.inst(trip, day, pos);
+            let pat = &self.patterns[self.trips[trip as usize].pattern as usize];
+            let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
+            let (stops, flags, times) =
+                (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
+            for i in pos as usize + 1..n {
+                if flags[i] & FLAG_NO_DROPOFF != 0 || cur.skipped(i) {
+                    continue;
+                }
+                let s = stops[i];
+                if !self.can_reach_1_stop(s) {
+                    continue;
+                }
+                let ready = cur.arr(times, i).saturating_add(self.margin);
+                if ready.saturating_add(self.min_egress) >= ub[2] {
+                    continue;
+                }
+                bstops.clear();
+                if self.can_board_1_stop(s) && can_transfer_at(self, s, ready) {
+                    bstops.push((s, ready));
+                }
+                if let Some((fp_off, fp_edges)) = fp_slices {
+                    for &e in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
+                        if e.to == s
+                            || e.to as usize >= n_stops
+                            || e.fix_s as Secs > max_walk
+                            || !self.can_board_1_stop(e.to)
+                        {
+                            continue;
+                        }
+                        let w = ceil_walk_secs(e.var_m, e.fix_s, speed);
+                        if w <= max_walk {
+                            let cand = ready.saturating_add(w);
+                            if cand.saturating_add(self.min_egress) < ub[2] && can_transfer_at(self, e.to, cand) {
+                                bstops.push((e.to, cand));
+                            }
+                        }
+                    }
+                }
+                for &(bs, b_ready) in &bstops {
+                    if tried_bs.get(&bs).is_some_and(|&prev| b_ready >= prev) {
+                        continue;
+                    }
+                    tried_bs.insert(bs, b_ready);
+                    direct_pats.clear();
+                    self.days.for_each_boardable_in(
+                        self.tt,
+                        &self.rt.pat_meta,
+                        bs,
+                        self.q.modes,
+                        b_ready,
+                        ub[2],
+                        self.live.is_some(),
+                        Some(&self.direct_end),
+                        |p2, pos2| direct_pats.push((p2, pos2)),
+                    );
+                    for &(p2, pos2) in &direct_pats {
+                        let h = self.days.pat_of(&self.rt.pat_meta, p2);
+                        let Some(c2) = self.earliest(&h, p2, pos2 as usize, b_ready, ub[2]) else { continue };
+                        let pat2 = &self.patterns[p2 as usize];
+                        let (off2, n2) = (pat2.stops_off as usize, pat2.n_stops as usize);
+                        let (stops2, flags2) =
+                            (&self.pattern_stops[off2..off2 + n2], &self.pattern_flags[off2..off2 + n2]);
+                        for j in pos2 as usize + 1..n2 {
+                            let s2 = stops2[j];
+                            let sf2 = self.s.sflags.get(s2);
+                            if sf2 & F_EGRESS != 0 && flags2[j] & FLAG_NO_DROPOFF == 0 && !c2.skipped(j) {
+                                let slot = self.s.stop_slot.get(s2) as usize;
+                                let bound = c2.arr(times, j).saturating_add(self.s.egress[slot]).saturating_add(1);
+                                if bound < ub[2] {
+                                    for r in 2..=self.rounds {
+                                        ub[r] = ub[r].min(bound);
+                                    }
+                                }
+                            }
+                            if sf2 & F_ACCESS != 0 {
+                                let sl = self.s.stop_slot.get(s2);
+                                if sl != NONE && self.walkable(sl, flags2[j], &c2, j, n2) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.target_best = ub;
+    }
+
+    /// Ultra-lean Phase-2 trunk/direct A* scout initialized from Round-1 `self.s.marked` (~0.3-0.5 ms):
+    /// only expands same-station quays + `can_board_1_stop` neighbors and trunk/direct patterns (rural bus fallback),
+    /// finding tight `ub[3..=rounds]` (e.g. Basel -> Zürich -> Lugano) in <= 32 pops.
+    fn scout_ub_from_marked(&mut self, t_cur: Secs, min_lb_origin: Secs) {
+        use std::cmp::Reverse;
+        use std::collections::BinaryHeap;
+
+        if self.rounds < 2 || self.s.marked.is_empty() {
+            return;
+        }
+        let mut ub = self.target_best;
+        let ref_best = ub[self.rounds].min(t_cur.saturating_add(6 * 3600));
+        let lb_cap = 21_600;
+        let fp_slices = self.fp.map(|fp| (fp.off.as_slice(), fp.edges.as_slice()));
+        let (speed, max_walk, n_stops) = (self.speed, self.q.max_walk, self.s.n_stops);
+        let st_map = &self.rt.lb_graph.st;
 
         let can_transfer_at = |e: &Self, bs: StopIdx, cand: Secs| -> bool {
             if e.s.sflags.get(bs) & F_ACCESS != 0 {
@@ -2229,152 +2473,69 @@ impl<'a> Engine<'a> {
             true
         };
 
-        // Phase 1: Fast direct 1-transfer meet to establish tight `ub[2]` immediately, even when a
-        // much later direct train already made `ub[2]` finite with huge slack.
-        // Rank `min_rides == 2` seeds by `dep + min_lb_r1` (so IC/IR trains reaching far hubs beat local trams!).
-        let mut m2: Vec<(Secs, TripIdx, u16, i8)> = Vec::new();
-        if self.has_direct_bits && !pat_direct_end.is_empty() {
-            let mut best_by_trip: FxHashMap<TripIdx, (Secs, Secs, TripIdx, u16, i8)> = FxHashMap::default();
-            for &(dep, _, stop, trip, pos, day, ..) in direct_seeds {
-                let lb = *stop_lb.entry(stop).or_insert_with(|| self.lb.lb_val(stop, lb_cap, ref_best));
-                let score = dep.saturating_add(lb);
-                if score < ub[2] {
-                    best_by_trip
-                        .entry(trip)
-                        .and_modify(|e| {
-                            if score < e.0 {
-                                *e = (score, 0, trip, pos, day);
-                            }
-                        })
-                        .or_insert((score, 0, trip, pos, day));
-                }
-            }
-            for &(dep, _, stop, trip, pos, day, _, _, mr, hint_r1, _, min_lb_r1) in other_seeds {
-                if mr != 2 {
+        // Tiny direct check on top 12 `can_board_1` marked stops in case Round 1 discovered a better 1-transfer stop.
+        if self.has_direct_bits {
+            let mut m2: Vec<(Secs, StopIdx, Secs)> = Vec::new();
+            for &(s, slot) in &self.s.marked {
+                if !self.can_board_1_stop(s) {
                     continue;
                 }
-                let score = if hint_r1 < INF {
-                    dep.saturating_add(hint_r1)
-                } else {
-                    let lb = *stop_lb.entry(stop).or_insert_with(|| self.lb.lb_val(stop, lb_cap, ref_best));
-                    dep.saturating_add(lb)
-                };
-                if score < ub[2] {
-                    best_by_trip
-                        .entry(trip)
-                        .and_modify(|e| {
-                            if score < e.0 {
-                                *e = (score, min_lb_r1, trip, pos, day);
-                            }
-                        })
-                        .or_insert((score, min_lb_r1, trip, pos, day));
+                let ready = self.s.lab[slot as usize][1].ready;
+                if ready.saturating_add(self.min_egress) >= ub[2] {
+                    continue;
+                }
+                let lb = self.lb.lb_val(s, ub[2].saturating_sub(ready).min(lb_cap), ref_best);
+                let f = ready.saturating_add(lb);
+                if f < ub[2] {
+                    m2.push((f, s, ready));
                 }
             }
-            let mut all_m2: Vec<(Secs, Secs, TripIdx, u16, i8)> = best_by_trip.into_values().collect();
-            let mut picked: FxHashMap<TripIdx, (Secs, u16, i8)> = FxHashMap::default();
-            let take_score = all_m2.len().min(24);
-            if all_m2.len() > take_score {
-                all_m2.select_nth_unstable_by_key(take_score - 1, |x| x.0);
+            let take = m2.len().min(12);
+            if m2.len() > take {
+                m2.select_nth_unstable_by_key(take - 1, |x| x.0);
+                m2.truncate(take);
             }
-            for &(sc, _, tr, pos, day) in &all_m2[..take_score] {
-                picked.insert(tr, (sc, pos, day));
-            }
-            let take_hub = all_m2.len().min(16);
-            if all_m2.len() > take_hub {
-                all_m2.select_nth_unstable_by_key(take_hub - 1, |x| (x.1, x.0));
-            }
-            for &(sc, _, tr, pos, day) in &all_m2[..take_hub] {
-                picked.insert(tr, (sc, pos, day));
-            }
-            m2.extend(picked.into_iter().map(|(tr, (sc, pos, day))| (sc, tr, pos, day)));
             m2.sort_unstable_by_key(|x| x.0);
-            let mut tried_bs: FxHashMap<StopIdx, Secs> = FxHashMap::default();
             let mut direct_pats: Vec<(PatternIdx, u16)> = Vec::new();
-            let mut bstops: Vec<(StopIdx, Secs)> = Vec::with_capacity(8);
-            for &(f, trip, pos, day) in &m2 {
+            for &(f, bs, b_ready) in &m2 {
                 if f >= ub[2] {
                     break;
                 }
-                let cur = self.inst(trip, day, pos);
-                let pat = &self.patterns[self.trips[trip as usize].pattern as usize];
-                let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-                let (stops, flags, times) =
-                    (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-                for i in pos as usize + 1..n {
-                    if flags[i] & FLAG_NO_DROPOFF != 0 || cur.skipped(i) {
-                        continue;
-                    }
-                    let s = stops[i];
-                    if !self.can_reach_1_stop(s) {
-                        continue;
-                    }
-                    let a = cur.arr(times, i);
-                    let ready = a.saturating_add(self.margin);
-                    if ready.saturating_add(self.min_egress) >= ub[2] {
-                        continue;
-                    }
-                    bstops.clear();
-                    if self.can_board_1_stop(s) && can_transfer_at(self, s, ready) {
-                        bstops.push((s, ready));
-                    }
-                    if let Some((fp_off, fp_edges)) = fp_slices {
-                        for &e in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
-                            if e.to == s
-                                || e.to as usize >= n_stops
-                                || e.fix_s as Secs > max_walk
-                                || !self.can_board_1_stop(e.to)
-                            {
-                                continue;
-                            }
-                            let w = ceil_walk_secs(e.var_m, e.fix_s, speed);
-                            if w <= max_walk {
-                                let cand = ready.saturating_add(w);
-                                if cand.saturating_add(self.min_egress) < ub[2] && can_transfer_at(self, e.to, cand) {
-                                    bstops.push((e.to, cand));
+                direct_pats.clear();
+                self.days.for_each_boardable_in(
+                    self.tt,
+                    &self.rt.pat_meta,
+                    bs,
+                    self.q.modes,
+                    b_ready,
+                    ub[2],
+                    self.live.is_some(),
+                    Some(&self.direct_end),
+                    |p2, pos2| direct_pats.push((p2, pos2)),
+                );
+                for &(p2, pos2) in &direct_pats {
+                    let h = self.days.pat_of(&self.rt.pat_meta, p2);
+                    let Some(c2) = self.earliest(&h, p2, pos2 as usize, b_ready, ub[2]) else { continue };
+                    let pat2 = &self.patterns[p2 as usize];
+                    let (off2, n2) = (pat2.stops_off as usize, pat2.n_stops as usize);
+                    let (stops2, flags2, times) =
+                        (&self.pattern_stops[off2..off2 + n2], &self.pattern_flags[off2..off2 + n2], self.times);
+                    for j in pos2 as usize + 1..n2 {
+                        let s2 = stops2[j];
+                        let sf2 = self.s.sflags.get(s2);
+                        if sf2 & F_EGRESS != 0 && flags2[j] & FLAG_NO_DROPOFF == 0 && !c2.skipped(j) {
+                            let slot = self.s.stop_slot.get(s2) as usize;
+                            let bound = c2.arr(times, j).saturating_add(self.s.egress[slot]).saturating_add(1);
+                            if bound < ub[2] {
+                                for r in 2..=self.rounds {
+                                    ub[r] = ub[r].min(bound);
                                 }
                             }
                         }
-                    }
-                    for &(bs, b_ready) in &bstops {
-                        if tried_bs.get(&bs).is_some_and(|&prev| b_ready >= prev) {
-                            continue;
-                        }
-                        tried_bs.insert(bs, b_ready);
-                        direct_pats.clear();
-                        self.days.for_each_boardable(self.tt, bs, |p2, pos2, mode| {
-                            if mode & self.q.modes != 0
-                                && pat_direct_end.get(&p2).is_some_and(|&end| pos2 < end)
-                            {
-                                direct_pats.push((p2, pos2));
-                            }
-                        });
-                        for &(p2, pos2) in &direct_pats {
-                            let h = self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p2);
-                            let Some(c2) = self.earliest(&h, p2, pos2 as usize, b_ready, ub[2]) else {
-                                continue;
-                            };
-                            let pat2 = &self.patterns[p2 as usize];
-                            let (off2, n2) = (pat2.stops_off as usize, pat2.n_stops as usize);
-                            let (stops2, flags2) =
-                                (&self.pattern_stops[off2..off2 + n2], &self.pattern_flags[off2..off2 + n2]);
-                            for j in pos2 as usize + 1..n2 {
-                                let s2 = stops2[j];
-                                let sf2 = self.s.sflags.get(s2);
-                                if sf2 & F_EGRESS != 0 && flags2[j] & FLAG_NO_DROPOFF == 0 && !c2.skipped(j) {
-                                    let slot = self.s.stop_slot.get(s2) as usize;
-                                    let bound = c2.arr(times, j).saturating_add(self.s.egress[slot]).saturating_add(1);
-                                    if bound < ub[2] {
-                                        for r in 2..=self.rounds {
-                                            ub[r] = ub[r].min(bound);
-                                        }
-                                    }
-                                }
-                                if sf2 & F_ACCESS != 0 {
-                                    let sl = self.s.stop_slot.get(s2);
-                                    if sl != NONE && self.walkable(sl, flags2[j], &c2, j, n2) {
-                                        break;
-                                    }
-                                }
+                        if sf2 & F_ACCESS != 0 {
+                            let sl = self.s.stop_slot.get(s2);
+                            if sl != NONE && self.walkable(sl, flags2[j], &c2, j, n2) {
+                                break;
                             }
                         }
                     }
@@ -2382,88 +2543,54 @@ impl<'a> Engine<'a> {
             }
         }
 
-        // Phase 2: Bounded A* to find tighter multi-transfer (`k >= 3`) upper bounds (or `ub[2]` if Phase 1 missed).
-        if self.rounds < 3 && ub[2] < INF {
+        let tight_cut = t_cur.saturating_add(min_lb_origin).saturating_add(1800);
+        if self.rounds < 3 || ub[self.rounds] <= tight_cut {
             self.target_best = ub;
             return;
         }
-        let mut scored: Vec<(Secs, usize)> = Vec::with_capacity(other_seeds.len());
-        let mut min_f = INF;
-        for (idx, &(dep, _, stop, _, _, _, _, _, mr, _, hint_all, _)) in other_seeds.iter().enumerate() {
-            let need_k = (mr as usize).min(self.rounds);
-            if mr as usize > self.rounds {
+
+        let mut heap: BinaryHeap<Reverse<(Secs, Secs, u8, StopIdx)>> = BinaryHeap::with_capacity(64);
+        let mut best_arr: FxHashMap<(StopIdx, u8), Secs> = FxHashMap::default();
+        let mut best_st_init: FxHashMap<u32, (Secs, Secs, StopIdx)> = FxHashMap::default();
+        for &(s, slot) in &self.s.marked {
+            let ready = self.s.lab[slot as usize][1].ready;
+            let nk_lim = if self.has_direct_bits && !self.can_board_1_stop(s) { 3 } else { 2 };
+            if nk_lim > self.rounds || ready.saturating_add(self.min_egress) >= ub[nk_lim] {
                 continue;
             }
-            let f = if hint_all < INF {
-                dep.saturating_add(hint_all)
-            } else {
-                let lb = *stop_lb.entry(stop).or_insert_with(|| self.lb.lb_val(stop, lb_cap, ref_best));
-                dep.saturating_add(lb)
-            };
-            if f < min_f {
-                min_f = f;
-            }
-            if f < ub[need_k] {
-                scored.push((f, idx));
+            let need = ub[nk_lim].saturating_sub(ready).min(lb_cap);
+            let lb = self.lb.lb_val(s, need, ub[nk_lim].min(ref_best));
+            let f = ready.saturating_add(lb);
+            if f < ub[nk_lim] {
+                let st_u = st_map[s as usize];
+                best_st_init
+                    .entry(st_u)
+                    .and_modify(|e| {
+                        if (f, ready) < (e.0, e.1) {
+                            *e = (f, ready, s);
+                        }
+                    })
+                    .or_insert((f, ready, s));
             }
         }
-        // Skip A* if `ub[2]` is already finite and `ub[rounds]` is already within 20 min of the best lower bound.
-        if scored.is_empty() || (ub[2] < INF && ub[self.rounds] <= min_f.saturating_add(1200)) {
-            self.target_best = ub;
-            return;
+        let mut init_list: Vec<(Secs, Secs, StopIdx)> = best_st_init.into_values().collect();
+        let take = init_list.len().min(20);
+        if init_list.len() > take {
+            init_list.select_nth_unstable_by_key(take - 1, |x| x.0);
+            init_list.truncate(take);
         }
-        let take = scored.len().min(20);
-        if scored.len() > take {
-            scored.select_nth_unstable_by_key(take - 1, |x| x.0);
-            scored.truncate(take);
-        }
-        scored.sort_unstable_by_key(|x| x.0);
-
-        let mut heap: BinaryHeap<Reverse<(Secs, Secs, u8, StopIdx)>> = BinaryHeap::with_capacity(128);
-        let mut best_arr: FxHashMap<(StopIdx, u8), Secs> = FxHashMap::default();
-        for &(_, idx) in &scored {
-            let (_, _, _, trip, pos, day, ..) = other_seeds[idx];
-            let cur = self.inst(trip, day, pos);
-            let pat = &self.patterns[self.trips[trip as usize].pattern as usize];
-            let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
-            let (stops, flags, times) =
-                (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
-            for i in pos as usize + 1..n {
-                if flags[i] & FLAG_NO_DROPOFF != 0 || cur.skipped(i) {
-                    continue;
-                }
-                let a = cur.arr(times, i);
-                let s = stops[i];
-                let sf = self.s.sflags.get(s);
-                if sf & F_EGRESS != 0 {
-                    let slot = self.s.stop_slot.get(s) as usize;
-                    let at = a.saturating_add(self.s.egress[slot]);
-                    let bound = at.saturating_add(1);
-                    for j in 1..=self.rounds {
-                        ub[j] = ub[j].min(bound);
-                    }
-                }
-                let ready = a.saturating_add(self.margin);
-                let nk_lim = if self.has_direct_bits && !self.can_reach_1_stop(s) { 3 } else { 2 };
-                if nk_lim > self.rounds || ready.saturating_add(self.min_egress) >= ub[nk_lim] {
-                    continue;
-                }
-                let e = best_arr.entry((s, 1)).or_insert(INF);
-                if ready < *e {
-                    *e = ready;
-                    let need = ub[nk_lim].saturating_sub(ready).min(lb_cap);
-                    let lb = self.lb.lb_val(s, need, ub[nk_lim].min(ref_best));
-                    let f = ready.saturating_add(lb);
-                    if f < ub[nk_lim] {
-                        heap.push(Reverse((f, ready, 1, s)));
-                    }
-                }
-            }
+        for (f, ready, s) in init_list {
+            best_arr.insert((s, 1), ready);
+            heap.push(Reverse((f, ready, 1, s)));
         }
 
         let init_ub_r = ub[self.rounds];
+        let trunk_modes = self.q.modes & TRUNK_MODES;
+        let has_live = self.live.is_some();
         let mut pops = 0usize;
+        let mut best_st_pop: FxHashMap<(u32, u8), Secs> = FxHashMap::default();
         let mut board_stops: Vec<(StopIdx, Secs)> = Vec::with_capacity(16);
+        let mut pats: Vec<(PatternIdx, u16)> = Vec::with_capacity(24);
         while let Some(Reverse((f, ready, k, s))) = heap.pop() {
             let nk = k as usize + 1;
             if nk > self.rounds || f >= ub[nk] {
@@ -2472,46 +2599,93 @@ impl<'a> Engine<'a> {
             if best_arr.get(&(s, k)).is_some_and(|&b| ready > b) {
                 continue;
             }
+            let st_u = st_map[s as usize];
+            if best_st_pop.get(&(st_u, k)).is_some_and(|&prev| ready >= prev.saturating_add(90)) {
+                continue;
+            }
+            best_st_pop.entry((st_u, k)).and_modify(|p| *p = (*p).min(ready)).or_insert(ready);
             pops += 1;
             let got_better_r = ub[self.rounds] < init_ub_r;
-            if pops > 64 || (got_better_r && pops >= 16) || (ub[self.rounds] < INF && pops >= 32) {
+            if pops > 32 || (got_better_r && pops >= 10) || (ub[self.rounds] <= tight_cut && pops >= 6) {
                 break;
             }
             board_stops.clear();
-            if can_transfer_at(self, s, ready) {
+            if k == 1 || can_transfer_at(self, s, ready) {
                 board_stops.push((s, ready));
             }
-            if let Some((fp_off, fp_edges)) = fp_slices {
-                let s_lb = self.lb.lb_val(s, ub[nk].saturating_sub(ready).min(lb_cap), ub[nk].min(ref_best));
-                for &e in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
-                    if e.to == s || e.to as usize >= n_stops || e.fix_s as Secs > max_walk {
-                        continue;
-                    }
-                    let w = ceil_walk_secs(e.var_m, e.fix_s, speed);
-                    if w > max_walk {
-                        continue;
-                    }
-                    let cand = ready.saturating_add(w);
-                    let bk = if self.has_direct_bits && !self.can_board_1_stop(e.to) { nk + 1 } else { nk };
-                    if bk > self.rounds || cand.saturating_add(self.min_egress) >= ub[bk] || !can_transfer_at(self, e.to, cand)
-                    {
-                        continue;
-                    }
-                    let nb_lb = self.lb.lb_val(e.to, ub[bk].saturating_sub(cand).min(lb_cap), ub[bk].min(ref_best));
-                    if cand.saturating_add(nb_lb) < ub[bk] && nb_lb <= s_lb.saturating_add(60) {
+            // Only intra-station quays + direct-to-egress transfer stops: catches Basel SBB Tram -> Rail and
+            // Lugano Rail -> Funicular without wandering into hundreds of city bus/tram stops.
+            // Note: `k == 1` stops come from `self.s.marked`, which already include Round-1 footpath transfers,
+            // so never chain a second footpath when `k == 1`!
+            if k >= 2 {
+                if let Some((fp_off, fp_edges)) = fp_slices {
+                    for &e in &fp_edges[fp_off[s as usize] as usize..fp_off[s as usize + 1] as usize] {
+                        if e.to == s || e.to as usize >= n_stops || e.fix_s as Secs > max_walk {
+                            continue;
+                        }
+                        let direct_to = self.has_direct_bits && self.can_board_1_stop(e.to);
+                        if st_map[e.to as usize] != st_u && !direct_to {
+                            continue;
+                        }
+                        let w = ceil_walk_secs(e.var_m, e.fix_s, speed);
+                        if w > max_walk {
+                            continue;
+                        }
+                        let cand = ready.saturating_add(w);
+                        let bk = if self.has_direct_bits && !direct_to { nk + 1 } else { nk };
+                        if bk > self.rounds || cand.saturating_add(self.min_egress) >= ub[bk] || !can_transfer_at(self, e.to, cand)
+                        {
+                            continue;
+                        }
                         board_stops.push((e.to, cand));
                     }
                 }
             }
             for &(bs, b_ready) in &board_stops {
-                let mut pats: Vec<(PatternIdx, u16)> = Vec::new();
-                self.days.for_each_boardable(self.tt, bs, |p, pos, mode| {
-                    if mode & self.q.modes != 0 {
-                        pats.push((p, pos));
-                    }
-                });
-                for (p, pos) in pats {
-                    let h = self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p);
+                pats.clear();
+                // Trunk modes + direct-to-egress patterns first; fall back to all allowed modes at rural non-rail stops.
+                if trunk_modes != 0 {
+                    self.days.for_each_boardable_in(
+                        self.tt,
+                        &self.rt.pat_meta,
+                        bs,
+                        trunk_modes,
+                        b_ready,
+                        ub[nk],
+                        has_live,
+                        None,
+                        |p, pos| pats.push((p, pos)),
+                    );
+                }
+                let non_trunk = self.q.modes & !TRUNK_MODES;
+                if non_trunk != 0 && self.has_direct_bits && self.can_board_1_stop(bs) {
+                    self.days.for_each_boardable_in(
+                        self.tt,
+                        &self.rt.pat_meta,
+                        bs,
+                        non_trunk,
+                        b_ready,
+                        ub[nk],
+                        has_live,
+                        Some(&self.direct_end),
+                        |p, pos| pats.push((p, pos)),
+                    );
+                }
+                if pats.is_empty() && non_trunk != 0 {
+                    self.days.for_each_boardable_in(
+                        self.tt,
+                        &self.rt.pat_meta,
+                        bs,
+                        non_trunk,
+                        b_ready,
+                        ub[nk],
+                        has_live,
+                        None,
+                        |p, pos| pats.push((p, pos)),
+                    );
+                }
+                for &(p, pos) in &pats {
+                    let h = self.days.pat_of(&self.rt.pat_meta, p);
                     let Some(c) = self.earliest(&h, p, pos as usize, b_ready, ub[nk]) else { continue };
                     let pat = &self.patterns[p as usize];
                     let (off, n) = (pat.stops_off as usize, pat.n_stops as usize);
@@ -2566,6 +2740,7 @@ impl<'a> Engine<'a> {
     /// guided by exact forward CH lower bounds `fwd_ch` from `access`.
     /// When it returns `(true, pops)`, `self.bwd_stamp` is active and `bw.popped[u] == self.bwd_stamp`
     /// with `bw.best[u]` = exact latest time at station `u` that can still reach `egress` `< cap_arr`.
+    #[inline(never)]
     fn compute_bwd_bound(
         &mut self,
         t_min: Secs,
@@ -2591,7 +2766,7 @@ impl<'a> Engine<'a> {
         let times = self.times;
         let trip_times = self.trip_times;
         let days = self.days;
-        let pat_span = &self.rt.pat_span;
+        let pat_meta = &self.rt.pat_meta;
 
         let max_key = cap_arr.saturating_sub(1);
         if max_key < t_min {
@@ -2609,14 +2784,20 @@ impl<'a> Engine<'a> {
                     let ui = u as usize;
                     if bw.popped[ui] != stamp && (bw.seen[ui] != stamp || t_u > bw.best[ui]) {
                         let lb_u = fwd_ch.query_from_access(ch, u);
+                        bw.seen[ui] = stamp;
                         if lb_u < INF {
                             let key = t_u.saturating_sub(lb_u);
                             if key >= t_min {
                                 let dist = max_key.saturating_sub(key).max(0) as u32;
-                                bw.seen[ui] = stamp;
                                 bw.best[ui] = t_u;
                                 bw.heap.push(dist, t_u, u);
+                            } else {
+                                // Memoize the exact minimum `t_u` required for `u` to become viable so
+                                // subsequent out-of-corridor hits reject in 1 array load without touching CH.
+                                bw.best[ui] = t_min.saturating_add(lb_u).saturating_sub(1);
                             }
+                        } else {
+                            bw.best[ui] = INF;
                         }
                     }
                 }
@@ -2643,7 +2824,7 @@ impl<'a> Engine<'a> {
             }
             bw.popped[vi] = stamp;
             pops += 1;
-            if pops > 12_000 {
+            if pops > 4_500 {
                 self.bwd_stamp = 0;
                 return (false, pops);
             }
@@ -2658,7 +2839,7 @@ impl<'a> Engine<'a> {
                 });
             }
             let daytime = t_min >= 0 && t_v < tom_shift;
-            for a in days.station_alightable(tt, pat_span, lb_graph, v) {
+            for a in days.station_alightable(tt, pat_meta, lb_graph, v) {
                 let fast_d1 = daytime && (a.flags & crate::ALIGHT_LATE_YEST == 0) && a.min_t >= 0;
                 if fast_d1 {
                     if a.min_t > t_v {
@@ -2680,36 +2861,33 @@ impl<'a> Engine<'a> {
                 let mut stop_at_pos = 0usize;
                 let mut cached_hit: Option<(TripIdx, i8)> = None;
                 if !wraps && bw.pat_seen[pi] == stamp {
-                    let (prev_tr, next_tr, prev_day, prev_pos) = bw.pat_trip[pi];
+                    let (prev_tr, next_tr, prev_day, prev_pos, next_dep0) = bw.pat_trip[pi];
                     let next_day_ok =
                         prev_day >= 1 || t_v < a.min_t.saturating_add(days.shift(prev_day as i32 + 1));
                     let covered = next_day_ok
-                        && (next_tr == NONE || {
-                            let ntm = trip_times[next_tr as usize];
-                            let next_arr = times[ntm.off as usize + 2 * pos_u]
-                                + ntm.start
-                                + days.shift(prev_day as i32);
-                            t_v < next_arr
-                        });
+                        && (next_tr == NONE
+                            || t_v < next_dep0
+                            || {
+                                let ntm = trip_times[next_tr as usize];
+                                let next_arr = times[ntm.off as usize + 2 * pos_u]
+                                    + ntm.start
+                                    + days.shift(prev_day as i32);
+                                t_v < next_arr
+                            });
                     if covered {
-                        if prev_tr == NONE {
-                            if prev_pos >= pos {
-                                continue;
-                            }
-                        } else if prev_pos >= pos {
+                        if prev_pos >= pos {
                             continue;
+                        }
+                        let ptm = trip_times[prev_tr as usize];
+                        let prev_arr = times[ptm.off as usize + 2 * pos_u]
+                            + ptm.start
+                            + days.shift(prev_day as i32);
+                        if prev_arr <= t_v {
+                            stop_at_pos = prev_pos as usize;
+                            cached_hit = Some((prev_tr, prev_day));
+                            bw.pat_trip[pi] = (prev_tr, next_tr, prev_day, pos, next_dep0);
                         } else {
-                            let ptm = trip_times[prev_tr as usize];
-                            let prev_arr = times[ptm.off as usize + 2 * pos_u]
-                                + ptm.start
-                                + days.shift(prev_day as i32);
-                            if prev_arr <= t_v {
-                                stop_at_pos = prev_pos as usize;
-                                cached_hit = Some((prev_tr, prev_day));
-                                bw.pat_trip[pi] = (prev_tr, next_tr, prev_day, pos);
-                            } else {
-                                stop_at_pos = prev_pos as usize;
-                            }
+                            stop_at_pos = prev_pos as usize;
                         }
                     }
                 }
@@ -2740,7 +2918,11 @@ impl<'a> Engine<'a> {
                 }
                 let (d_lo, d_hi) = if fast_d1 { (1usize, 2usize) } else { (0usize, 3usize) };
                 for d in (d_lo..d_hi).rev() {
-                    if (a.flags >> d) & 1 == 0 {
+                    if d == 1 {
+                        if a.flags & 2 == 0 {
+                            continue;
+                        }
+                    } else if !days.days[d].has_any_trip(tt, p) {
                         continue;
                     }
                     let shift = days.shift(d as i32 - 1);
@@ -2751,26 +2933,36 @@ impl<'a> Engine<'a> {
                     {
                         continue;
                     }
-                    let col = days.column_day(tt, p, d, pos_u);
+                    let col = days.column_day_arr(tt, p, d, pos_u);
                     if col.trips.is_empty() {
                         continue;
                     }
                     let target = sub_shift(t_v, shift);
-                    let mut k = col.first_at(target.saturating_add(1));
-                    while k < col.trips.len() {
-                        let tm = trip_times[col.trips[k] as usize];
-                        if times[tm.off as usize + 2 * pos_u] + tm.start <= target {
-                            k += 1;
-                        } else {
-                            break;
+                    let k = if !col.vals.is_empty() {
+                        col.first_at(target.saturating_add(1))
+                    } else {
+                        let dep_col = days.column_day(tt, p, d, pos_u);
+                        let mut k = dep_col.first_at(target.saturating_add(1));
+                        while k < dep_col.trips.len() {
+                            let tm = trip_times[dep_col.trips[k] as usize];
+                            if times[tm.off as usize + 2 * pos_u] + tm.start <= target {
+                                k += 1;
+                            } else {
+                                break;
+                            }
                         }
-                    }
+                        k
+                    };
                     let day_i8 = d as i8 - 1;
-                    if k == 0 {
-                        if !wraps && bw.pat_seen[pi] != stamp {
-                            bw.pat_seen[pi] = stamp;
-                            bw.pat_trip[pi] = (NONE, col.trips[0], day_i8, pos);
+                    let dep0_of = |tr_id: TripIdx| -> Secs {
+                        if tr_id == NONE {
+                            Secs::MAX
+                        } else {
+                            let ntm = trip_times[tr_id as usize];
+                            times[ntm.off as usize] + ntm.start + shift
                         }
+                    };
+                    if k == 0 {
                         continue;
                     }
                     let tr = col.trips[k - 1];
@@ -2778,19 +2970,19 @@ impl<'a> Engine<'a> {
                     if !wraps {
                         if bw.pat_seen[pi] != stamp {
                             bw.pat_seen[pi] = stamp;
-                            bw.pat_trip[pi] = (tr, next_tr, day_i8, pos);
+                            bw.pat_trip[pi] = (tr, next_tr, day_i8, pos, dep0_of(next_tr));
                         } else {
-                            let (prev_tr, _, prev_day, prev_pos) = bw.pat_trip[pi];
+                            let (prev_tr, _, prev_day, prev_pos, _) = bw.pat_trip[pi];
                             if prev_tr != NONE && (day_i8, tr) <= (prev_day, prev_tr) {
                                 if pos <= prev_pos {
                                     break;
                                 }
                                 stop_at_pos = prev_pos as usize;
                                 if (day_i8, tr) == (prev_day, prev_tr) {
-                                    bw.pat_trip[pi] = (tr, next_tr, day_i8, pos);
+                                    bw.pat_trip[pi] = (tr, next_tr, day_i8, pos, dep0_of(next_tr));
                                 }
                             } else {
-                                bw.pat_trip[pi] = (tr, next_tr, day_i8, pos);
+                                bw.pat_trip[pi] = (tr, next_tr, day_i8, pos, dep0_of(next_tr));
                                 stop_at_pos = 0;
                             }
                         }
@@ -2852,6 +3044,7 @@ impl<'a> Engine<'a> {
         intervals: &[(Secs, Secs, Option<Secs>)],
         want: Option<(usize, Secs)>,
         safe_dep: Option<(Secs, usize)>,
+        access_slack: &[Secs],
     ) -> Vec<Journey> {
         #[derive(Clone, Copy)]
         struct SeedSrc {
@@ -2861,9 +3054,7 @@ impl<'a> Engine<'a> {
             min_rides: u8,
             total: Secs,
             walk: Secs,
-            hint_r1: Secs,
-            hint_all: Secs,
-            min_lb_r1: Secs,
+            slack: Secs,
             cached_from: Secs,
             cached_trip: TripIdx,
             cached_day: i8,
@@ -2873,17 +3064,25 @@ impl<'a> Engine<'a> {
 
         let n_stops = self.s.n_stops;
         self.s.acc_stops.clear();
+        let default_slack = want.map_or(0, |w| w.1);
+        let mut acc_slacks: Vec<Secs> = Vec::with_capacity(outer_q.access.len());
         let mut max_h: Secs = 0;
         let mut max_walk_acc: Secs = 0;
         for (n, &(s, secs)) in outer_q.access.iter().enumerate() {
             if (s as usize) < n_stops && secs >= 0 {
                 let h = outer_q.access_late.get(n).copied().unwrap_or(0).clamp(0, DAY);
+                let slk = access_slack.get(n).copied().unwrap_or(default_slack).max(0);
                 max_h = max_h.max(h);
                 max_walk_acc = max_walk_acc.max(secs);
                 let (total, mut slot) = (secs.saturating_add(h), self.s.stop_slot.get(s));
                 if slot != NONE && self.s.hot[slot as usize].sflags & F_ACCESS != 0 {
-                    if let Some(entry) = self.s.acc_stops.iter_mut().find(|x| x.0 == s && total < x.2) {
-                        (entry.2, entry.3) = (total, h);
+                    if let Some(pos_e) = self.s.acc_stops.iter().position(|x| x.0 == s) {
+                        if total < self.s.acc_stops[pos_e].2 {
+                            (self.s.acc_stops[pos_e].2, self.s.acc_stops[pos_e].3) = (total, h);
+                            acc_slacks[pos_e] = slk;
+                        } else if total == self.s.acc_stops[pos_e].2 {
+                            acc_slacks[pos_e] = acc_slacks[pos_e].max(slk);
+                        }
                     }
                 } else {
                     if slot == NONE {
@@ -2892,6 +3091,7 @@ impl<'a> Engine<'a> {
                     self.s.hot[slot as usize].sflags |= F_ACCESS;
                     *self.s.sflags.get_mut(s, 0) |= F_ACCESS;
                     self.s.acc_stops.push((s, slot, total, h));
+                    acc_slacks.push(slk);
                 }
             }
         }
@@ -2927,15 +3127,18 @@ impl<'a> Engine<'a> {
                 *e = prev_len;
             });
         }
-        // Build compact 1-ride station bitsets (`can_board_1`, `can_reach_1`) for tightening round-k pruning.
+        // Build compact 1-ride station bitsets (`can_board_1`, `can_reach_1`) and flat `direct_end[p]` for O(1) pruning.
         let n_st = self.rt.lb_graph.nodes();
         let words = n_st.div_ceil(64);
         self.can_board_1.clear();
         self.can_board_1.resize(words, 0);
+        self.direct_end.clear();
+        self.direct_end.resize(self.patterns.len(), 0);
         for (&p, &end) in &pat_direct_end {
             if self.tt.lines[self.patterns[p as usize].line as usize].mode.bit() & outer_q.modes == 0 {
                 continue;
             }
+            self.direct_end[p as usize] = end;
             let pat = &self.patterns[p as usize];
             let off = pat.stops_off as usize;
             let lim = (end as usize).min(pat.n_stops as usize);
@@ -2966,20 +3169,18 @@ impl<'a> Engine<'a> {
             max_iv_end.saturating_add(max_walk_acc).saturating_add(if self.live.is_some() { 3600 } else { 0 });
 
         let fast_ch = self.lb.has_fast_ch();
-        let acc_walk_of: FxHashMap<StopIdx, Secs> =
-            self.s.acc_stops.iter().filter(|x| x.3 == 0).map(|x| (x.0, x.2)).collect();
         let mut seed_srcs: Vec<SeedSrc> = Vec::with_capacity(self.s.acc_stops.len() * 4);
         for n in 0..self.s.acc_stops.len() {
             let (s, _, total, late) = self.s.acc_stops[n];
             let walk = total - late;
             let mut tmp_pats: Vec<(PatternIdx, u16)> = Vec::new();
-            self.days.for_each_boardable(self.tt, s, |p, pos, mode| {
+            self.days.for_each_boardable(self.tt, &self.rt.pat_meta, s, |p, pos, mode| {
                 if mode & outer_q.modes != 0 {
                     tmp_pats.push((p, pos));
                 }
             });
             for (p, pos) in tmp_pats {
-                let h = self.days.pat_of(self.tt, &self.rt.pat_span, &self.rt.pat_through, p);
+                let h = self.days.pat_of(&self.rt.pat_meta, p);
                 let active_in_span = (0..3usize).any(|d| {
                     let shift = self.days.shift(d as i32 - 1);
                     h.max + shift >= global_lo
@@ -2989,50 +3190,16 @@ impl<'a> Engine<'a> {
                 if !active_in_span {
                     continue;
                 }
-                let direct = pat_direct_end.get(&p).is_some_and(|&end| pos < end);
-                let pat = &self.patterns[p as usize];
-                let (off, np) = (pat.stops_off as usize, pat.n_stops as usize);
-                let (stops, flags) = (&self.pattern_stops[off..off + np], &self.pattern_flags[off..off + np]);
-                let mut reaches_1 = false;
-                let mut hint_r1 = INF;
-                let mut hint_all = INF;
-                let mut min_lb_r1 = INF;
-                if !direct {
-                    if fast_ch && pat.n_trips > 0 {
-                        let rel = self.tt.trip_times(pat.trips_off).rel;
-                        let dep_rel = rel[2 * pos as usize + 1];
-                        for j in pos as usize + 1..np {
-                            if flags[j] & FLAG_NO_DROPOFF != 0 {
-                                continue;
-                            }
-                            let sj = stops[j];
-                            let r1 = self.can_reach_1_stop(sj);
-                            if r1 {
-                                reaches_1 = true;
-                            }
-                            let dur = (rel[2 * j] - dep_rel).max(0);
-                            if acc_walk_of.get(&sj).is_some_and(|&aw| total.saturating_add(dur) >= aw) {
-                                continue;
-                            }
-                            let lb_j = self.lb.lb_val(sj, INF, INF);
-                            let sc = dur.saturating_add(lb_j);
-                            if sc < hint_all {
-                                hint_all = sc;
-                            }
-                            if r1 {
-                                if sc < hint_r1 {
-                                    hint_r1 = sc;
-                                }
-                                if lb_j < min_lb_r1 {
-                                    min_lb_r1 = lb_j;
-                                }
-                            }
-                        }
-                    } else if !h.through {
-                        reaches_1 = (pos as usize + 1..np)
-                            .any(|j| flags[j] & FLAG_NO_DROPOFF == 0 && self.can_reach_1_stop(stops[j]));
-                    }
-                }
+                let direct = self.direct_end[p as usize] > pos;
+                let reaches_1 = if !direct && !h.through {
+                    let pat = &self.patterns[p as usize];
+                    let (off, np) = (pat.stops_off as usize, pat.n_stops as usize);
+                    let (stops, flags) = (&self.pattern_stops[off..off + np], &self.pattern_flags[off..off + np]);
+                    (pos as usize + 1..np)
+                        .any(|j| flags[j] & FLAG_NO_DROPOFF == 0 && self.can_reach_1_stop(stops[j]))
+                } else {
+                    false
+                };
                 let min_rides = if direct {
                     1
                 } else if h.through || reaches_1 {
@@ -3050,9 +3217,7 @@ impl<'a> Engine<'a> {
                     min_rides,
                     total,
                     walk,
-                    hint_r1,
-                    hint_all,
-                    min_lb_r1,
+                    slack: acc_slacks[n],
                     cached_from: Secs::MAX,
                     cached_trip: NONE,
                     cached_day: 0,
@@ -3085,12 +3250,14 @@ impl<'a> Engine<'a> {
         } else {
             INF
         };
-        let bwd_walks = (fast_ch && self.live.is_none()).then(|| self.fp.map(|fp| self.rt.lb_graph.walks(fp))).flatten();
+        let mut bwd_walks = None;
 
         let mut heavy_near = false;
+        let mut bwd_fail_slack: Secs = INF;
+        let mut best_dur_seen: Secs = INF;
         let mut cached_bwd: Option<(Secs, Secs, u32)> = None;
         let mut direct_seeds: Vec<(Secs, Secs, StopIdx, TripIdx, u16, i8, Secs, Secs)> = Vec::new();
-        let mut other_seeds: Vec<(Secs, Secs, StopIdx, TripIdx, u16, i8, Secs, Secs, u8, Secs, Secs, Secs)> = Vec::new();
+        let mut other_seeds: Vec<(Secs, Secs, StopIdx, TripIdx, u16, i8, Secs, Secs, u8)> = Vec::new();
         let mut all: Vec<Journey> = Vec::new();
         // Intervals `(t_start, t_end, cap)` where the very first eval returned empty: any sub-interval
         // with `t_start' >= s && t_end' <= e && cap' <= c` is proven empty without re-running RAPTOR.
@@ -3113,7 +3280,11 @@ impl<'a> Engine<'a> {
                 }
             }
 
-            let mut eval_at = |e: &mut Self, t_cur: Secs, cap: [Secs; R]| -> ([Secs; R], Vec<Journey>) {
+            let mut eval_at = |e: &mut Self,
+                               t_cur: Secs,
+                               cap: [Secs; R],
+                               dom_cap: Option<(Secs, [Secs; R])>|
+             -> ([Secs; R], Vec<Journey>) {
                 let s = &mut *e.s;
                 for &st in &s.touched[n_init..] {
                     *s.stop_slot.get_existing_mut(st) = NONE;
@@ -3144,7 +3315,12 @@ impl<'a> Engine<'a> {
                     if r0 > r_max || r0.saturating_add(e.min_egress) >= top_cap {
                         continue;
                     }
-                    let req_cap = cap[src.min_rides as usize];
+                    let req_cap = match dom_cap {
+                        Some((last_dep, ref dcap)) if src.slack == 0 || t_cur > last_dep.saturating_add(src.slack) => {
+                            dcap[src.min_rides as usize]
+                        }
+                        _ => cap[src.min_rides as usize],
+                    };
                     if req_cap < INF && (r0.saturating_add(e.min_egress) >= req_cap || e.lb.prune(src.stop, r0, req_cap))
                     {
                         continue;
@@ -3155,7 +3331,7 @@ impl<'a> Engine<'a> {
                         }
                         (src.cached_trip, src.cached_day, src.cached_dep)
                     } else {
-                        let h = e.days.pat_of(e.tt, &e.rt.pat_span, &e.rt.pat_through, src.p);
+                        let h = e.days.pat_of(&e.rt.pat_meta, src.p);
                         match e.earliest(&h, src.p, src.pos as usize, r0, r_max.saturating_add(1)) {
                             Some(c) => {
                                 let dep = c.dep(e.times, src.pos as usize);
@@ -3173,7 +3349,17 @@ impl<'a> Engine<'a> {
                             }
                         }
                     };
-                    if dep.saturating_add(e.min_egress) >= req_cap {
+                    let req_cap = match dom_cap {
+                        Some((last_dep, ref dcap))
+                            if src.slack == 0 || (dep - src.total) > last_dep.saturating_add(src.slack) =>
+                        {
+                            dcap[src.min_rides as usize]
+                        }
+                        _ => req_cap,
+                    };
+                    if dep.saturating_add(e.min_egress) >= req_cap
+                        || (req_cap < INF && e.lb.prune(src.stop, dep, req_cap))
+                    {
                         continue;
                     }
                     if src.min_rides == 1 {
@@ -3189,14 +3375,61 @@ impl<'a> Engine<'a> {
                             r0,
                             r_max,
                             src.min_rides,
-                            src.hint_r1,
-                            src.hint_all,
-                            src.min_lb_r1,
                         ));
                     }
                 }
                 if direct_seeds.is_empty() && other_seeds.is_empty() {
                     return (e.target_best, Vec::new());
+                }
+                // Exact Pareto deduplication of `(trip, day)` seeds: boarding the exact same trip at a later
+                // stop with earlier/equal origin departure `tau` is strictly dominated.
+                if max_h == 0 && e.live.is_none() {
+                    if direct_seeds.len() > 1 {
+                        direct_seeds.sort_unstable_by(|a, b| {
+                            a.3.cmp(&b.3).then(a.5.cmp(&b.5)).then(a.4.cmp(&b.4)).then(b.1.cmp(&a.1))
+                        });
+                        let (mut w, mut prev_tr, mut prev_day, mut best_tau) = (0usize, NONE, i8::MIN, Secs::MIN);
+                        for i in 0..direct_seeds.len() {
+                            let x = direct_seeds[i];
+                            if x.3 != prev_tr || x.5 != prev_day {
+                                (prev_tr, prev_day, best_tau) = (x.3, x.5, x.1);
+                                direct_seeds[w] = x;
+                                w += 1;
+                            } else {
+                                let p = e.trips[x.3 as usize].pattern;
+                                let h = e.days.pat_of(&e.rt.pat_meta, p);
+                                if x.1 > best_tau || e.needs_alternatives(&h, p) {
+                                    best_tau = best_tau.max(x.1);
+                                    direct_seeds[w] = x;
+                                    w += 1;
+                                }
+                            }
+                        }
+                        direct_seeds.truncate(w);
+                    }
+                    if other_seeds.len() > 1 {
+                        other_seeds.sort_unstable_by(|a, b| {
+                            a.3.cmp(&b.3).then(a.5.cmp(&b.5)).then(a.4.cmp(&b.4)).then(b.1.cmp(&a.1))
+                        });
+                        let (mut w, mut prev_tr, mut prev_day, mut best_tau) = (0usize, NONE, i8::MIN, Secs::MIN);
+                        for i in 0..other_seeds.len() {
+                            let x = other_seeds[i];
+                            if x.3 != prev_tr || x.5 != prev_day {
+                                (prev_tr, prev_day, best_tau) = (x.3, x.5, x.1);
+                                other_seeds[w] = x;
+                                w += 1;
+                            } else {
+                                let p = e.trips[x.3 as usize].pattern;
+                                let h = e.days.pat_of(&e.rt.pat_meta, p);
+                                if x.1 > best_tau || e.needs_alternatives(&h, p) {
+                                    best_tau = best_tau.max(x.1);
+                                    other_seeds[w] = x;
+                                    w += 1;
+                                }
+                            }
+                        }
+                        other_seeds.truncate(w);
+                    }
                 }
 
                 let ready_base = t_cur.max(q_from);
@@ -3208,7 +3441,7 @@ impl<'a> Engine<'a> {
                     let first = cur;
                     e.ride::<1>(1, &mut cur, pos as usize);
                     let p = e.trips[trip as usize].pattern;
-                    let h = &e.days.pat_of(e.tt, &e.rt.pat_span, &e.rt.pat_through, p);
+                    let h = &e.days.pat_of(&e.rt.pat_meta, p);
                     if e.needs_alternatives(h, p) {
                         e.ride_alternatives::<1>(1, h, p, pos as usize, &first, r0..r_max.saturating_add(1));
                     }
@@ -3231,102 +3464,135 @@ impl<'a> Engine<'a> {
                     }
                 }
 
-                if e.rounds >= 2
-                    && !other_seeds.is_empty()
-                    && e.target_best[2] > Secs::MIN
-                    && !(q_max_arr.is_some() && cap[2] < INF)
-                {
-                    let need_scout = if e.target_best[2] == INF || e.target_best[e.rounds] == INF {
-                        true
-                    } else if fast_ch {
-                        let min_h = other_seeds
-                            .iter()
-                            .map(|x| x.0.saturating_add(x.10))
-                            .min()
-                            .unwrap_or(INF);
-                        e.target_best[2] > min_h.saturating_add(1200)
-                    } else {
-                        false
-                    };
-                    if need_scout {
-                        e.scout_ub(t_cur, &direct_seeds, &other_seeds, &pat_direct_end);
+                // Round-1-seeded Backward TD-A*: uses exact Round-1 `s.marked` ready times as `fwd_ch`
+                // sources, eliminating origin waiting slack + Round-1 dwell slack (4-8x fewer bwd pops).
+                let run_bwd_marked = |e: &mut Self,
+                                      cap_bwd_in: Secs,
+                                      heavy_near: bool,
+                                      bwd_fail_slack: &mut Secs,
+                                      cached_bwd: &mut Option<(Secs, Secs, u32)>,
+                                      fwd_ch: &mut FwdChGuard,
+                                      bwd_walks: &mut Option<std::borrow::Cow<'a, crate::lower_bounds::Walks>>| {
+                    if e.rounds < 2
+                        || e.live.is_some()
+                        || !fast_ch
+                        || cap_bwd_in >= INF
+                        || e.s.marked.len() < 32
+                    {
+                        return;
                     }
-                }
-                let mut bwd_empty = false;
-                if e.rounds >= 2 && !other_seeds.is_empty() && e.live.is_none() && fast_ch && e.target_best[2] < INF {
-                    let cap_bwd = e.target_best[2];
-                    let slack = cap_bwd.saturating_sub(t_cur.saturating_add(min_lb_origin));
-                    let want_bwd = if q_max_arr.is_some() {
-                        slack > 2400 && other_seeds.len() >= 150
-                    } else {
-                        other_seeds.len() >= 250 && (slack > 4200 || (heavy_near && slack > 2700))
-                    };
-                    if want_bwd {
-                        let reused = cached_bwd.filter(|&(t_p, c_p, _)| {
-                            t_cur >= t_p && cap_bwd <= c_p && c_p.saturating_sub(cap_bwd) <= 60
-                        });
-                        if let Some((_, c_p, st_p)) = reused {
-                            e.bwd_cap = c_p;
-                            e.bwd_stamp = st_p;
-                            let bw = e.bwd_w.as_deref().unwrap();
-                            let st = &e.rt.lb_graph.st;
-                            let any_acc = e.s.acc_stops.iter().any(|&(s, _, total, late)| {
-                                let walk = total - late;
-                                let r0 = t_cur.saturating_add(total).max(q_from.saturating_add(walk));
-                                let u = st[s as usize] as usize;
-                                bw.popped[u] == st_p && r0 <= bw.best[u]
+                    let mut t_base = INF;
+                    let mut min_r1_f = INF;
+                    for i in 0..e.s.marked.len() {
+                        let (st_s, slot) = e.s.marked[i];
+                        let r1 = e.s.lab[slot as usize][1].ready;
+                        if r1 < t_base {
+                            t_base = r1;
+                        }
+                        let lb_s = e.lb.lb_val(st_s, INF, cap_bwd_in);
+                        let f = r1.saturating_add(lb_s);
+                        if f < min_r1_f {
+                            min_r1_f = f;
+                        }
+                    }
+                    if min_r1_f >= cap_bwd_in {
+                        return;
+                    }
+                    let r1_slack = cap_bwd_in.saturating_sub(min_r1_f);
+                    let want_bwd = r1_slack > 500
+                        && r1_slack < bwd_fail_slack.saturating_sub(200)
+                        && (heavy_near || min_lb_origin >= 5400 || q_max_arr.is_some());
+                    if !want_bwd {
+                        return;
+                    }
+                    let Some(ch) = e.rt.lb_graph.ch.as_ref() else { return };
+                    if bwd_walks.is_none() {
+                        *bwd_walks = e.fp.map(|fp| e.rt.lb_graph.walks(fp));
+                    }
+                    if let (Some((t_p, c_p, st_p)), Some(fch)) = (*cached_bwd, fwd_ch.0.as_deref_mut()) {
+                        if cap_bwd_in <= c_p && c_p.saturating_sub(cap_bwd_in) <= 900 {
+                            let st_map = &e.rt.lb_graph.st;
+                            let dom_ok = e.s.marked.iter().all(|&(st_s, slot)| {
+                                let r1 = e.s.lab[slot as usize][1].ready;
+                                let lb_u = fch.query_from_access(ch, st_map[st_s as usize]);
+                                lb_u < INF && r1 >= t_p.saturating_add(lb_u)
                             });
-                            if !any_acc {
-                                bwd_empty = true;
-                            }
-                        } else if let Some(ch) = e.rt.lb_graph.ch.as_ref() {
-                            let fch = fwd_ch.0.get_or_insert_with(|| {
-                                let mut w = crate::ch::CH_WORK.take();
-                                w.init_access(ch, &e.rt.lb_graph.st, outer_q.access);
-                                w
-                            });
-                            let (ok, _) = e.compute_bwd_bound(t_cur, q_from, cap_bwd, fch, ch, bwd_walks.as_deref());
-                            if ok {
-                                let stamp = e.bwd_stamp;
-                                cached_bwd = Some((t_cur, cap_bwd, stamp));
-                                let bw = e.bwd_w.as_deref().unwrap();
-                                let st = &e.rt.lb_graph.st;
-                                let any_acc = e.s.acc_stops.iter().any(|&(s, _, total, late)| {
-                                    let walk = total - late;
-                                    let r0 = t_cur.saturating_add(total).max(q_from.saturating_add(walk));
-                                    let u = st[s as usize] as usize;
-                                    bw.popped[u] == stamp && r0 <= bw.best[u]
-                                });
-                                if !any_acc {
-                                    bwd_empty = true;
-                                }
-                            } else {
-                                cached_bwd = None;
+                            if dom_ok {
+                                e.bwd_cap = c_p;
+                                e.bwd_stamp = st_p;
+                                return;
                             }
                         }
                     }
+                    let fch = fwd_ch.0.get_or_insert_with(|| crate::ch::CH_WORK.take());
+                    let st_map = &e.rt.lb_graph.st;
+                    fch.init_forward_iter(
+                        ch,
+                        st_map,
+                        e.s.marked
+                            .iter()
+                            .map(|&(st_s, slot)| (st_s, e.s.lab[slot as usize][1].ready.saturating_sub(t_base))),
+                    );
+                    let (ok, _) = e.compute_bwd_bound(t_base, q_from, cap_bwd_in, fch, ch, bwd_walks.as_deref());
+                    if ok {
+                        *cached_bwd = Some((t_base, cap_bwd_in, e.bwd_stamp));
+                    } else {
+                        *bwd_fail_slack = (*bwd_fail_slack).min(r1_slack);
+                        *cached_bwd = None;
+                    }
+                };
+
+                // Phase 1 (< 0.15 ms): establish tight `ub[2]` BEFORE `other_seeds` runs Round 1.
+                if e.rounds >= 2
+                    && !other_seeds.is_empty()
+                    && (e.target_best[2] == INF
+                        || (fast_ch && e.target_best[2] > t_cur.saturating_add(min_lb_origin).saturating_add(1800)))
+                {
+                    e.scout_ub_direct(t_cur, &direct_seeds, &other_seeds);
                 }
 
-                if !bwd_empty && e.rounds >= 2 && !other_seeds.is_empty() {
+                let tight_dur = if best_dur_seen < INF {
+                    best_dur_seen.saturating_add(900)
+                } else if fast_ch {
+                    min_lb_origin.saturating_add(2400)
+                } else {
+                    INF
+                };
+                if e.rounds >= 2 && !other_seeds.is_empty() {
                     if e.target_best[2] < INF {
-                        other_seeds.retain(|&(dep, _, stop, _, _, _, _, _, mr, ..)| {
+                        other_seeds.retain(|&(dep, _, stop, _, _, _, _, _, mr)| {
                             let rc = e.target_best[mr as usize];
-                            dep.saturating_add(e.min_egress) < rc
-                                && dep < e.bwd_limit(stop, mr as usize)
-                                && !e.lb.prune(stop, dep, rc)
+                            dep.saturating_add(e.min_egress) < rc && !e.lb.prune(stop, dep, rc)
                         });
                         other_seeds.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.3.cmp(&b.3)));
-                        for &(dep, _, stop, trip, pos, day, r0, r_max, mr, ..) in &other_seeds {
+                        for &(dep, _, stop, trip, pos, day, r0, r_max, mr) in &other_seeds {
                             let rc = e.target_best[mr as usize];
-                            if dep.saturating_add(e.min_egress) >= rc
-                                || dep >= e.bwd_limit(stop, mr as usize)
-                                || e.lb.prune(stop, dep, rc)
-                            {
+                            if dep.saturating_add(e.min_egress) >= rc || e.lb.prune(stop, dep, rc) {
                                 continue;
                             }
                             run_one(e, trip, pos, day, r0, r_max);
                         }
                         timed!(16, e.transfers::<1>(1));
+                        if !e.s.marked.is_empty() {
+                            if q_max_arr.is_none()
+                                && (e.target_best[e.rounds] == INF
+                                    || e.target_best[e.rounds] > t_cur.saturating_add(tight_dur))
+                            {
+                                e.scout_ub_from_marked(t_cur, min_lb_origin);
+                            }
+                            let tb3 = e.target_best[3.min(e.rounds)];
+                            let tbr = e.target_best[e.rounds];
+                            let cap_bwd = if tb3 <= tbr.saturating_add(900) { tb3 } else { tbr };
+                            run_bwd_marked(
+                                e,
+                                cap_bwd,
+                                heavy_near,
+                                &mut bwd_fail_slack,
+                                &mut cached_bwd,
+                                &mut fwd_ch,
+                                &mut bwd_walks,
+                            );
+                        }
                         e.rounds_from::<1>(2);
                     } else {
                         let d0 = other_seeds.iter().map(|x| x.0).min().unwrap();
@@ -3335,7 +3601,7 @@ impl<'a> Engine<'a> {
                             (a.0 > cut).cmp(&(b.0 > cut)).then(b.1.cmp(&a.1)).then(a.3.cmp(&b.3))
                         });
                         let split = other_seeds.partition_point(|x| x.0 <= cut);
-                        for &(dep, _, stop, trip, pos, day, r0, r_max, mr, ..) in &other_seeds[..split] {
+                        for &(dep, _, stop, trip, pos, day, r0, r_max, mr) in &other_seeds[..split] {
                             let rc = e.target_best[mr as usize];
                             if dep.saturating_add(e.min_egress) >= rc || e.lb.prune(stop, dep, rc) {
                                 continue;
@@ -3343,10 +3609,31 @@ impl<'a> Engine<'a> {
                             run_one(e, trip, pos, day, r0, r_max);
                         }
                         timed!(16, e.transfers::<1>(1));
+                        if !e.s.marked.is_empty() {
+                            if q_max_arr.is_none()
+                                && (e.target_best[e.rounds] == INF
+                                    || e.target_best[e.rounds] > t_cur.saturating_add(tight_dur))
+                            {
+                                e.scout_ub_from_marked(t_cur, min_lb_origin);
+                            }
+                            let tb3 = e.target_best[3.min(e.rounds)];
+                            let tbr = e.target_best[e.rounds];
+                            let cap_bwd = if tb3 <= tbr.saturating_add(900) { tb3 } else { tbr };
+                            run_bwd_marked(
+                                e,
+                                cap_bwd,
+                                heavy_near,
+                                &mut bwd_fail_slack,
+                                &mut cached_bwd,
+                                &mut fwd_ch,
+                                &mut bwd_walks,
+                            );
+                        }
                         e.rounds_from::<1>(2);
                         if split < other_seeds.len() {
+                            e.bwd_stamp = 0;
                             e.ride_stamp = e.next_stamp();
-                            for &(dep, _, stop, trip, pos, day, r0, r_max, mr, ..) in &other_seeds[split..] {
+                            for &(dep, _, stop, trip, pos, day, r0, r_max, mr) in &other_seeds[split..] {
                                 let rc = e.target_best[mr as usize];
                                 if dep.saturating_add(e.min_egress) >= rc || e.lb.prune(stop, dep, rc) {
                                     continue;
@@ -3440,7 +3727,7 @@ impl<'a> Engine<'a> {
                         for src in seed_srcs.iter() {
                             let Some(alights) = b2_pats.get(&src.p) else { continue };
                             let max_dep_at_src = t_end.saturating_add(src.walk);
-                            let h = e.days.pat_of(e.tt, &e.rt.pat_span, &e.rt.pat_through, src.p);
+                            let h = e.days.pat_of(&e.rt.pat_meta, src.p);
                             let pos_i = src.pos as usize;
                             for &(u, pos_u, vm, fs, w_u) in alights {
                                 if pos_u <= src.pos {
@@ -3540,14 +3827,17 @@ impl<'a> Engine<'a> {
                         }
                     }
                 }
-                if q_max_arr.is_none() && e.s.touched.len() > 5000 {
+                if q_max_arr.is_none() && e.s.touched.len() > 6000 {
                     heavy_near = true;
+                }
+                for j in &out {
+                    best_dur_seen = best_dur_seen.min(j.arr.saturating_sub(j.dep));
                 }
                 (e.target_best, out)
             };
 
             let rounds = self.rounds;
-            let compute_need_cap = |js: &[Journey], t_next: Secs| -> Option<[Secs; R]> {
+            let compute_need_cap = |js: &[Journey], t_next: Secs| -> Option<([Secs; R], [Secs; R], Secs)> {
                 let (want_n, extra_slack) = want?;
                 if js.len() < want_n {
                     return None;
@@ -3564,6 +3854,7 @@ impl<'a> Engine<'a> {
                 let in_slack = t_next <= last.dep.saturating_add(extra_slack);
                 let last_rides = last.transfers as usize + 1;
                 let mut cap = [Secs::MIN; R];
+                let mut dcap = [Secs::MIN; R];
                 for k in 1..=rounds {
                     let dom = js[..want_n]
                         .iter()
@@ -3580,13 +3871,16 @@ impl<'a> Engine<'a> {
                     } else {
                         Secs::MIN
                     };
+                    dcap[k] = dom.min(max_cap[k]);
                     cap[k] = dom.max(shift).min(max_cap[k]);
                 }
+                dcap[0] = dcap[1];
                 cap[0] = cap[1];
                 for k in 1..R {
+                    dcap[k] = dcap[k].min(dcap[k - 1]);
                     cap[k] = cap[k].min(cap[k - 1]);
                 }
-                Some(cap)
+                Some((cap, dcap, last.dep))
             };
 
             // Carry-Forward Profile Jump: retain still-valid journeys (`dep >= t_cur`) across evaluations
@@ -3598,12 +3892,12 @@ impl<'a> Engine<'a> {
                 carry.retain(|j| j.dep >= t_cur);
 
                 let mut cap = max_cap;
-                let mut need_opt = None;
+                let mut need_opt: Option<([Secs; R], [Secs; R], Secs)> = None;
                 if want.is_some() && all.len() >= want.unwrap().0 {
                     all = finalize(all);
-                    if let Some(nc) = compute_need_cap(&all, t_cur) {
+                    if let Some((nc, dc, ldep)) = compute_need_cap(&all, t_cur) {
                         cap = std::array::from_fn(|k| cap[k].min(nc[k]));
-                        need_opt = Some(nc);
+                        need_opt = Some((nc, dc, ldep));
                     }
                 }
                 for j in &carry {
@@ -3615,9 +3909,15 @@ impl<'a> Engine<'a> {
                 for k in 1..R {
                     cap[k] = cap[k].min(cap[k - 1]);
                 }
+                let dom_cap = need_opt.map(|(_, mut dc, ldep)| {
+                    for k in 0..R {
+                        dc[k] = dc[k].min(cap[k]);
+                    }
+                    (ldep, dc)
+                });
 
                 let (_p, new_js) = if cap[1] > Secs::MIN {
-                    eval_at(self, t_cur, cap)
+                    eval_at(self, t_cur, cap, dom_cap)
                 } else {
                     (cap, Vec::new())
                 };
@@ -3637,7 +3937,7 @@ impl<'a> Engine<'a> {
                         all = finalize(all);
                         need_opt = compute_need_cap(&all, t_cur);
                     }
-                    if let Some(nc) = need_opt {
+                    if let Some((nc, _, _)) = need_opt {
                         if carry.iter().all(|j| j.arr >= nc[j.transfers as usize + 1]) {
                             break;
                         }
@@ -3647,7 +3947,6 @@ impl<'a> Engine<'a> {
                 t_cur = min_dep.saturating_add(1);
             }
         }
-
         all
     }
 

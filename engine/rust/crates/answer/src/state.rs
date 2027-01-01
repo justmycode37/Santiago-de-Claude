@@ -84,6 +84,7 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     pub stations: Option<crate::stations::Stations>,
     pub reaches: Mutex<ReachCache>,
+    pub(crate) walk_cache: Mutex<WalkCache>,
     pub last_time: std::sync::OnceLock<Secs>,
     /// How much longer a walk without a way on the map is said to take than its length would (1: as long). For an app without its map, not on a server.
     pub guess: f32,
@@ -175,12 +176,62 @@ struct LazyKey {
     to_here: bool,
 }
 
+#[derive(PartialEq, Clone)]
+pub(crate) struct WalkCacheKey {
+    pub kind: u8,
+    pub from_pos: LatLon,
+    pub from_stop: Option<StopIdx>,
+    pub from_name: String,
+    pub to_pos: LatLon,
+    pub to_stop: Option<StopIdx>,
+    pub to_name: String,
+    pub profile: WalkProfile,
+    pub limit: Option<u32>,
+}
+
+#[derive(Default)]
+pub(crate) struct WalkCache {
+    kept: VecDeque<(WalkCacheKey, Arc<[u32]>, Option<Arc<[u32]>>, wire::WalkOut)>,
+}
+
+impl WalkCache {
+    pub(crate) fn get(&mut self, key: &WalkCacheKey, closed: &[u32]) -> Option<wire::WalkOut> {
+        let i = self.kept.iter().rposition(|(k, c, deps, _)| {
+            k == key && (**c == *closed || deps.as_deref().is_some_and(|d| alike(c, closed, d)))
+        })?;
+        let hit = self.kept.remove(i)?;
+        let out = hit.3.clone();
+        self.kept.push_back(hit);
+        Some(out)
+    }
+    pub(crate) fn put(
+        &mut self,
+        key: WalkCacheKey,
+        closed: Arc<[u32]>,
+        deps: Option<Arc<[u32]>>,
+        val: wire::WalkOut,
+    ) {
+        if let Some(i) = self.kept.iter().position(|(k, c, _, _)| *k == key && *c == closed) {
+            self.kept.remove(i);
+        }
+        if self.kept.len() >= 128 {
+            self.kept.pop_front();
+        }
+        self.kept.push_back((key, closed, deps, val));
+    }
+    pub(crate) fn clear(&mut self) {
+        self.kept.clear();
+    }
+}
+
 #[derive(Clone)]
 struct LazyCached {
     end: End,
     r_init: Secs,
-    deps: Arc<[u32]>,
-    extra_verified: bool,
+    far: Secs,
+    deps: Option<Arc<[u32]>>,
+    cands: Arc<[(StopIdx, Secs, f32)]>,
+    cand_lb: Arc<FxHashMap<StopIdx, Secs>>,
     exact: FxHashMap<StopIdx, Option<Secs>>,
     verified_up_to: FxHashMap<StopIdx, Secs>,
 }
@@ -268,7 +319,7 @@ impl ReachCache {
     }
     fn get_lazy(&mut self, key: &LazyKey, closed: &[u32]) -> Option<LazyCached> {
         let i = self.lazy.iter().rposition(|(k, c, entry)| {
-            k == key && (**c == *closed || (!entry.extra_verified && alike(c, closed, &entry.deps)))
+            k == key && (**c == *closed || entry.deps.as_deref().is_some_and(|d| alike(c, closed, d)))
         })?;
         let hit = self.lazy.remove(i)?;
         let out = hit.2.clone();
@@ -371,6 +422,7 @@ impl App {
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
             walks_abroad: false,
             reaches: Default::default(),
+            walk_cache: Default::default(),
             last_time: Default::default(),
             guess: 1.0,
             tt,
@@ -443,6 +495,9 @@ impl App {
             return None;
         }
         Some(snap)
+    }
+    pub fn clear_walk_cache(&self) {
+        self.walk_cache.lock().clear();
     }
     pub fn short(&self) -> bool {
         self.ground.as_ref().is_some_and(|g| g.short())
@@ -1121,6 +1176,112 @@ fn exact_walk_one(
     None
 }
 
+/// Exact multi-target walk seconds for a tight cluster (e.g. platforms of one station), using
+/// goal-directed cluster A* so all platforms are verified in one corridor pass without 360° Dijkstra.
+fn exact_walk_cluster(
+    walk: &WalkRouter,
+    end: &End,
+    targets: &[Snap],
+    profile: &WalkProfile,
+    max_s: Secs,
+) -> Vec<Option<Secs>> {
+    const PREFER_AT_MOST: usize = 8;
+    let mut out = vec![None; targets.len()];
+    if targets.is_empty() {
+        return out;
+    }
+    if targets.len() == 1 {
+        out[0] = exact_walk_one(walk, end, &targets[0], profile, max_s);
+        return out;
+    }
+    let speed = profile.speed_mps.max(0.05);
+    let limit_s = (max_s - ACCESS_BUFFER_S).max(0) as f32;
+    let with_target = |c: WalkCost, t: &Snap| WalkCost { var_m: c.var_m + t.dist_m, fix_s: c.fix_s };
+    let within = |c: WalkCost| walk_secs(c.var_m, c.fix_s, speed).ceil() <= limit_s;
+
+    let mut doubts: Vec<u8> = end.joins.iter().map(|j| j.doubt).collect();
+    doubts.sort_unstable();
+    doubts.dedup();
+
+    for lv in doubts {
+        let left: Vec<usize> = (0..targets.len()).filter(|&i| out[i].is_none()).collect();
+        if left.is_empty() {
+            break;
+        }
+        let src: Vec<(Snap, f32, f32)> = end
+            .joins
+            .iter()
+            .filter(|j| j.doubt == lv)
+            .map(|j| (j.snap, j.extra_m, j.pen_s))
+            .collect();
+        if src.is_empty() {
+            continue;
+        }
+        let sub: Vec<Snap> = left.iter().map(|&i| targets[i]).collect();
+        let raw0 = walk.shortest_cost_many(&src, &sub, profile, max_s as f32, false);
+        let mut won_by = vec![None; sub.len()];
+        let mut need_quick = Vec::new();
+        for (j, r) in raw0.into_iter().enumerate() {
+            if let Some((k, c, _)) = r {
+                won_by[j] = Some(k);
+                let c = with_target(c, &sub[j]);
+                if within(c) {
+                    out[left[j]] = Some(walk_secs(c.var_m, c.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S);
+                    continue;
+                }
+            }
+            need_quick.push(j);
+        }
+        if !need_quick.is_empty() {
+            let plain_src: Vec<(Snap, f32, f32)> = src.iter().map(|&(s, m, _)| (s, m, 0.0)).collect();
+            let qsub: Vec<Snap> = need_quick.iter().map(|&j| sub[j]).collect();
+            let quick = walk.shortest_cost_many(&plain_src, &qsub, profile, limit_s, true);
+            let mut pref_js: Vec<(usize, WalkCost)> = Vec::new();
+            for (qi, r) in quick.into_iter().enumerate() {
+                if let Some((_, qc, _)) = r {
+                    let j = need_quick[qi];
+                    let qc = with_target(qc, &sub[j]);
+                    if within(qc) {
+                        if won_by[j].is_some() && src.len() > 1 {
+                            pref_js.push((j, qc));
+                        } else {
+                            out[left[j]] = Some(walk_secs(qc.var_m, qc.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S);
+                        }
+                    }
+                }
+            }
+            if !pref_js.is_empty() {
+                let mut best: Vec<Option<(f32, WalkCost)>> = vec![None; pref_js.len()];
+                let mut ks: Vec<usize> = (0..src.len()).collect();
+                ks.sort_by(|&x, &y| src[x].1.total_cmp(&src[y].1).then(x.cmp(&y)));
+                ks.truncate(PREFER_AT_MOST);
+                ks.sort_unstable();
+                for k in ks {
+                    let idxs: Vec<usize> =
+                        pref_js.iter().enumerate().filter(|&(_, &(j, _))| won_by[j] != Some(k)).map(|(pi, _)| pi).collect();
+                    if idxs.is_empty() {
+                        continue;
+                    }
+                    let ksub: Vec<Snap> = idxs.iter().map(|&pi| sub[pref_js[pi].0]).collect();
+                    for (pi, r) in idxs.into_iter().zip(walk.shortest_cost_many(&src[k..=k], &ksub, profile, max_s as f32, false)) {
+                        if let Some((_, c, gen)) = r {
+                            let c = with_target(c, &sub[pref_js[pi].0]);
+                            if within(c) && best[pi].is_none_or(|b| gen < b.0) {
+                                best[pi] = Some((gen, c));
+                            }
+                        }
+                    }
+                }
+                for ((j, qc), b) in pref_js.into_iter().zip(best) {
+                    let chosen = b.map_or(qc, |x| x.1);
+                    out[left[j]] = Some(walk_secs(chosen.var_m, chosen.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Exact lower-bound-guided lazy access/egress reach around one endpoint.
 /// Runs only a tiny local Dijkstra (`r_init`, 1-2 walk tiles) upfront, keeps exact admissible lower bounds
 /// for all other stops up to `far`, and verifies only winning stops on demand via goal-directed A*.
@@ -1135,12 +1296,12 @@ pub struct LazyReach<'a> {
     pub far: Secs,
     base_best: FxHashMap<StopIdx, Secs>,
     /// `(stop, lb_secs, dist_m)` for all candidate stops within `far * speed` not in `base_best`.
-    cands: Vec<(StopIdx, Secs, f32)>,
-    cand_lb: FxHashMap<StopIdx, Secs>,
+    cands: Arc<[(StopIdx, Secs, f32)]>,
+    cand_lb: Arc<FxHashMap<StopIdx, Secs>>,
     exact: FxHashMap<StopIdx, Option<Secs>>,
     verified_up_to: FxHashMap<StopIdx, Secs>,
-    deps: Arc<[u32]>,
-    extra_verified: bool,
+    deps: Option<Arc<[u32]>>,
+    end_complete: bool,
     dirty: bool,
 }
 
@@ -1167,6 +1328,31 @@ impl<'a> LazyReach<'a> {
             profile: WalkProfile { at: None, ..*profile },
             to_here,
         };
+
+        let cached = app.reaches.lock().get_lazy(&key, &closed);
+        if let Some(c) = cached {
+            if c.far >= far && c.r_init > 0 {
+                return LazyReach {
+                    app,
+                    key,
+                    closed,
+                    end: c.end,
+                    search,
+                    r_init: c.r_init,
+                    reach,
+                    far,
+                    base_best,
+                    cands: c.cands,
+                    cand_lb: c.cand_lb,
+                    exact: c.exact,
+                    verified_up_to: c.verified_up_to,
+                    deps: c.deps,
+                    end_complete: true,
+                    dirty: false,
+                };
+            }
+        }
+
         // Collect all candidate stops within `far * speed`.
         let radius_far = far as f32 * speed;
         let mut near_all = Vec::new();
@@ -1183,82 +1369,76 @@ impl<'a> LazyReach<'a> {
             }
         });
         let want_r_init = if ep.station.is_some() {
-            180.min(reach)
-        } else if d_min <= 250.0 {
+            120.min(reach)
+        } else if d_min <= 220.0 {
+            260.min(reach)
+        } else if d_min <= 300.0 {
             300.min(reach)
         } else if d_min.is_finite() {
-            (((d_min * 1.45 / speed).ceil() as Secs) + 180).clamp(300.min(reach), far)
+            (((d_min * 1.45 / speed).ceil() as Secs) + 120).clamp(240.min(reach), far)
         } else {
-            300.min(reach)
+            240.min(reach)
         };
 
-        let cached = app.reaches.lock().get_lazy(&key, &closed);
-        let (end, r_init, mut exact, verified_up_to, deps, extra_verified, mut dirty) = match cached {
-            Some(c) if c.r_init >= want_r_init.min(reach) => {
-                (c.end, c.r_init, c.exact, c.verified_up_to, c.deps, c.extra_verified, false)
+        app.ahead(BBox::around(ep.pos, (want_r_init as f32 * speed).min(AHEAD_M)));
+        let end = match (ep.station, app.walk.as_ref()) {
+            (Some(_), Some(walk)) => End::station(walk, app.doors.as_ref(), ep.pos, &search),
+            (None, Some(walk)) => {
+                End::place_at(walk, app.doors.as_ref(), ep.pos, &search, Some(ep.place.name.as_str()))
             }
-            _ => {
-                app.ahead(BBox::around(ep.pos, (want_r_init as f32 * speed).min(AHEAD_M)));
-                let end = match (ep.station, app.walk.as_ref()) {
-                    (Some(_), Some(walk)) => End::station(walk, app.doors.as_ref(), ep.pos, &search),
-                    (None, Some(walk)) => {
-                        End::place_at(walk, app.doors.as_ref(), ep.pos, &search, Some(ep.place.name.as_str()))
-                    }
-                    _ => End::exact(ep.pos, None),
-                };
-                let mut exact = FxHashMap::default();
-                let mut deps: Arc<[u32]> = Arc::from([]);
-                if !app.short() {
-                    if let (Some(walk), false) = (app.walk.as_ref(), end.joins.is_empty()) {
-                        let lifts = walk.lifts();
-                        let init_radius = want_r_init as f32 * speed;
-                        let mut init_stops = Vec::new();
-                        let mut init_targets = Vec::new();
-                        for &(s, d) in &near_all {
-                            if d <= init_radius {
-                                if let Some(snap) = app.snap(s) {
-                                    if walk_lb_secs(&end, &snap, &search, &lifts) <= want_r_init {
-                                        init_stops.push(s);
-                                        init_targets.push(snap);
-                                    }
-                                }
+            _ => End::exact(ep.pos, None),
+        };
+        let mut exact = FxHashMap::default();
+        let mut init_ok = !app.short();
+        if init_ok {
+            if let (Some(walk), false) = (app.walk.as_ref(), end.joins.is_empty()) {
+                let lifts = walk.lifts();
+                let init_radius = want_r_init as f32 * speed;
+                let mut init_stops = Vec::new();
+                let mut init_targets = Vec::new();
+                for &(s, d) in &near_all {
+                    if d <= init_radius {
+                        if let Some(snap) = app.snap(s) {
+                            if walk_lb_secs(&end, &snap, &search, &lifts) <= want_r_init {
+                                init_stops.push(s);
+                                init_targets.push(snap);
                             }
                         }
-                        if !init_targets.is_empty() {
-                            let froms: Vec<_> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
-                            let (costs, hours) = rayon::join(
-                                || {
-                                    ends::reach_costs(
-                                        walk,
-                                        &end,
-                                        &init_targets,
-                                        &search,
-                                        want_r_init as f32,
-                                        (want_r_init - ACCESS_BUFFER_S).max(0) as f32,
-                                    )
-                                },
-                                || walk.hours_within(&froms, &init_targets, &search, want_r_init as f32),
-                            );
-                            deps = hours.into();
-                            for (s, c) in init_stops.into_iter().zip(costs) {
-                                if let Some((c, _)) = c {
-                                    let secs = walk_secs(c.var_m, c.fix_s, speed).ceil() as Secs + ACCESS_BUFFER_S;
-                                    if secs <= want_r_init {
-                                        exact.insert(s, Some(secs));
-                                    }
+                    }
+                }
+                if !init_targets.is_empty() {
+                    let min_doubt = end.joins.iter().map(|j| j.doubt).min().unwrap_or(0);
+                    let src0: Vec<(Snap, f32, f32)> = end
+                        .joins
+                        .iter()
+                        .filter(|j| j.doubt == min_doubt)
+                        .map(|j| (j.snap, j.extra_m, j.pen_s))
+                        .collect();
+                    let limit_s = (want_r_init - ACCESS_BUFFER_S).max(0) as f32;
+                    let raw0 = walk.many_to_many_raw(&src0, &init_targets, &search, want_r_init as f32);
+                    if app.short() {
+                        init_ok = false;
+                    } else {
+                        for ((s, snap), r) in init_stops.into_iter().zip(init_targets).zip(raw0) {
+                            if let Some((_, c, _)) = r {
+                                let w = walk_secs(c.var_m + snap.dist_m, c.fix_s, speed).ceil();
+                                if w <= limit_s {
+                                    exact.insert(s, Some(w as Secs + ACCESS_BUFFER_S));
                                 }
                             }
                         }
                     }
                 }
-                (end, want_r_init, exact, FxHashMap::default(), deps, false, true)
             }
-        };
+        }
+        let r_init = if init_ok { want_r_init } else { 0 };
+        let verified_up_to = FxHashMap::default();
+        let end_complete = init_ok;
+        let mut dirty = init_ok;
 
         // Populate exact line-fallback stops and admissible lower bounds for all remaining mapped candidates.
         let have_network = !end.joins.is_empty();
         let lifts = app.walk.as_ref().map_or_else(Default::default, WalkRouter::lifts);
-        let init_radius = r_init as f32 * speed;
         let mut cands = Vec::with_capacity(near_all.len());
         let mut cand_lb = FxHashMap::default();
         for &(s, d) in &near_all {
@@ -1272,11 +1452,7 @@ impl<'a> LazyReach<'a> {
                 continue;
             }
             if let Some(snap) = app.snap(s) {
-                let mut lb = walk_lb_secs(&end, &snap, &search, &lifts);
-                if d <= init_radius && !exact.contains_key(&s) {
-                    // Initial local Dijkstra settled every stop within `init_radius` with exact time <= r_init.
-                    lb = lb.max(r_init + 1);
-                }
+                let lb = walk_lb_secs(&end, &snap, &search, &lifts);
                 if lb <= far {
                     cands.push((s, lb, d));
                     cand_lb.insert(s, lb);
@@ -1296,14 +1472,135 @@ impl<'a> LazyReach<'a> {
             reach,
             far,
             base_best,
-            cands,
-            cand_lb,
+            cands: cands.into(),
+            cand_lb: Arc::new(cand_lb),
             exact,
             verified_up_to,
-            deps,
-            extra_verified,
+            deps: None,
+            end_complete,
             dirty,
         }
+    }
+
+    /// Per-stop unverified slack aligned with `stops` (`0` for verified stops, `(max_s - lb).max(0)` for unverified).
+    pub fn access_slacks(&self, stops: &[(StopIdx, Secs)], max_s: Secs) -> Vec<Secs> {
+        stops
+            .iter()
+            .map(|&(s, lb)| if self.is_verified(s, max_s) { 0 } else { (max_s - lb).max(0) })
+            .collect()
+    }
+
+    /// True if at least one candidate stop has been verified reachable within `max_s`.
+    pub fn has_verified_reachable(&self, max_s: Secs) -> bool {
+        self.exact.values().any(|v| v.is_some_and(|t| t <= max_s))
+    }
+
+    /// Settle every remaining unverified stop up to `max_s` in one exact `reach_costs` Dijkstra pass.
+    /// Used as a bounded-iteration escape hatch on pathological terrain (e.g. steep mountain cliffs where
+    /// straight-line lower bounds vastly underestimate trail time).
+    pub fn settle_all(&mut self, max_s: Secs) -> bool {
+        let Some(walk) = self.app.walk.as_ref() else { return false };
+        let speed = self.search.speed_mps.max(0.05);
+        let radius = max_s as f32 * speed;
+        let mut stops = Vec::new();
+        let mut snaps = Vec::new();
+        let mut old_lbs = Vec::new();
+        for &(s, lb, d) in self.cands.iter() {
+            if d <= radius && lb <= max_s && !self.is_verified(s, max_s) {
+                if let Some(snap) = self.app.snap(s) {
+                    stops.push(s);
+                    snaps.push(snap);
+                    old_lbs.push(lb);
+                }
+            }
+        }
+        if stops.is_empty() {
+            return false;
+        }
+        let rad_box = (radius + 60.0).min(3500.0);
+        if let Some(g) = &self.app.ground {
+            g.covers_walk(&BBox::around(self.end.pos, rad_box));
+            if self.app.short() {
+                return true;
+            }
+        }
+        let limit_s = (max_s - ACCESS_BUFFER_S).max(0) as f32;
+        let costs = kante_link::ends::reach_costs(walk, &self.end, &snaps, &self.search, max_s as f32, limit_s);
+        if self.app.short() {
+            return true;
+        }
+        let mut changed = false;
+        for ((s, old_lb), c_opt) in stops.into_iter().zip(old_lbs).zip(costs) {
+            let res = c_opt.and_then(|(c, _)| {
+                let w = walk_secs(c.var_m, c.fix_s, speed).ceil();
+                (w <= limit_s).then(|| w as Secs + ACCESS_BUFFER_S)
+            });
+            match res {
+                Some(t) => {
+                    self.exact.insert(s, Some(t));
+                }
+                None => {
+                    self.exact.insert(s, None);
+                    self.verified_up_to.insert(s, max_s);
+                }
+            }
+            self.dirty = true;
+            if res != Some(old_lb) {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Opportunistically settle all unverified candidate stops up to `max_s` that lie inside
+    /// already-loaded `WalkTile`s via ONE single-pass `d_miss`-exact Dijkstra (zero extra tile fetches!).
+    pub fn expand_loaded(&mut self, max_s: Secs) -> bool {
+        let Some(walk) = self.app.walk.as_ref() else { return false };
+        if self.end.joins.is_empty() {
+            return false;
+        }
+        let speed = self.search.speed_mps.max(0.05);
+        let radius = max_s as f32 * speed;
+        let mut stops = Vec::new();
+        let mut snaps = Vec::new();
+        let mut old_lbs = Vec::new();
+        for &(s, lb, d) in self.cands.iter() {
+            if d <= radius && lb <= max_s && !self.is_verified(s, max_s) {
+                if let Some(snap) = self.app.snap(s) {
+                    stops.push(s);
+                    snaps.push(snap);
+                    old_lbs.push(lb);
+                }
+            }
+        }
+        if stops.is_empty() {
+            return false;
+        }
+        let min_doubt = self.end.joins.iter().map(|j| j.doubt).min().unwrap_or(0);
+        let src0: Vec<(Snap, f32, f32)> = self
+            .end
+            .joins
+            .iter()
+            .filter(|j| j.doubt == min_doubt)
+            .map(|j| (j.snap, j.extra_m, j.pen_s))
+            .collect();
+        let limit_s = (max_s - ACCESS_BUFFER_S).max(0) as f32;
+        let raw = walk.many_to_many_raw_loaded(&src0, &snaps, &self.search, max_s as f32);
+        let mut changed = false;
+        for (((s, snap), old_lb), r) in stops.into_iter().zip(snaps).zip(old_lbs).zip(raw) {
+            if let Some((_, c, _)) = r {
+                let w = walk_secs(c.var_m + snap.dist_m, c.fix_s, speed).ceil();
+                if w <= limit_s {
+                    let secs = w as Secs + ACCESS_BUFFER_S;
+                    self.exact.insert(s, Some(secs));
+                    self.dirty = true;
+                    if secs != old_lb {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
     }
 
     pub fn is_verified(&self, s: StopIdx, max_s: Secs) -> bool {
@@ -1314,6 +1611,41 @@ impl<'a> LazyReach<'a> {
             Some(Some(_)) => true,
             Some(None) => self.verified_up_to.get(&s).copied().unwrap_or(0) >= max_s,
             None => false,
+        }
+    }
+
+    /// Collect all unverified candidate stops sharing the same station as `s` (within `max_s`),
+    /// so multi-platform stations verify all tracks in one round instead of re-planning per platform.
+    pub fn unverified_siblings(&self, s: StopIdx, max_s: Secs, out: &mut Vec<StopIdx>) {
+        let st = self.app.stop_station(s);
+        let radius = max_s as f32 * self.search.speed_mps.max(0.05);
+        for &sib in &self.app.tt.stations[st as usize].stops {
+            if !self.is_verified(sib, max_s)
+                && self.cand_lb.get(&sib).is_some_and(|&lb| lb <= max_s)
+                && self.app.tt.stops[sib as usize].pos.dist_m(&self.key.pos) <= radius
+            {
+                out.push(sib);
+            }
+        }
+    }
+
+    /// Collect all unverified candidate stops sharing the same station as `s`, plus any unverified
+    /// candidate stops within `radius_m` of `s` (same street/corridor, verified together in one cluster A*).
+    pub fn unverified_cluster_around(&self, s: StopIdx, max_s: Secs, radius_m: f32, out: &mut Vec<StopIdx>) {
+        self.unverified_siblings(s, max_s, out);
+        if radius_m <= 0.0 {
+            return;
+        }
+        let sp = self.app.tt.stops[s as usize].pos;
+        let ep_radius = max_s as f32 * self.search.speed_mps.max(0.05);
+        for &(c, lb, d) in self.cands.iter() {
+            if d <= ep_radius
+                && lb <= max_s
+                && !self.is_verified(c, max_s)
+                && self.app.tt.stops[c as usize].pos.dist_m(&sp) <= radius_m
+            {
+                out.push(c);
+            }
         }
     }
 
@@ -1332,7 +1664,7 @@ impl<'a> LazyReach<'a> {
     pub fn max_unverified_slack(&self, max_s: Secs) -> Secs {
         let radius = max_s as f32 * self.search.speed_mps.max(0.05);
         let mut best = 0;
-        for &(s, lb, d) in &self.cands {
+        for &(s, lb, d) in self.cands.iter() {
             if d > radius || lb > max_s {
                 continue;
             }
@@ -1355,7 +1687,7 @@ impl<'a> LazyReach<'a> {
     pub fn unverified_near_stops(&self) -> Vec<(StopIdx, Secs)> {
         let radius_near = self.reach as f32 * self.search.speed_mps.max(0.05);
         let mut out = Vec::new();
-        for &(s, lb, d) in &self.cands {
+        for &(s, lb, d) in self.cands.iter() {
             if d <= radius_near && lb <= self.reach && !self.is_verified(s, self.reach) {
                 out.push((s, lb));
             }
@@ -1368,7 +1700,7 @@ impl<'a> LazyReach<'a> {
     pub fn near_stops(&self) -> Vec<(StopIdx, Secs)> {
         let radius_near = self.reach as f32 * self.search.speed_mps.max(0.05);
         let mut out: Vec<(StopIdx, Secs)> = self.base_best.iter().map(|(&s, &t)| (s, t)).collect();
-        for &(s, lb, d) in &self.cands {
+        for &(s, lb, d) in self.cands.iter() {
             if d > radius_near {
                 continue;
             }
@@ -1398,7 +1730,7 @@ impl<'a> LazyReach<'a> {
     pub fn verified_near_stops(&self) -> Vec<(StopIdx, Secs)> {
         let radius_near = self.reach as f32 * self.search.speed_mps.max(0.05);
         let mut out: Vec<(StopIdx, Secs)> = self.base_best.iter().map(|(&s, &t)| (s, t)).collect();
-        for &(s, _, d) in &self.cands {
+        for &(s, _, d) in self.cands.iter() {
             if d <= radius_near {
                 if let Some(Some(t)) = self.exact.get(&s) {
                     if *t <= self.reach && !self.base_best.contains_key(&s) {
@@ -1418,7 +1750,7 @@ impl<'a> LazyReach<'a> {
         }
         let radius_near = self.reach as f32 * self.search.speed_mps.max(0.05);
         let mut out = Vec::new();
-        for &(s, _, d) in &self.cands {
+        for &(s, _, d) in self.cands.iter() {
             if let Some(Some(t)) = self.exact.get(&s) {
                 if (*t > self.reach || d > radius_near) && *t <= self.far {
                     out.push((s, *t));
@@ -1436,7 +1768,7 @@ impl<'a> LazyReach<'a> {
         }
         let radius_near = self.reach as f32 * self.search.speed_mps.max(0.05);
         let mut out = Vec::new();
-        for &(s, lb, d) in &self.cands {
+        for &(s, lb, d) in self.cands.iter() {
             match self.exact.get(&s) {
                 Some(Some(t)) => {
                     if (*t > self.reach || d > radius_near) && *t <= self.far {
@@ -1462,6 +1794,119 @@ impl<'a> LazyReach<'a> {
         }
         out.sort_unstable_by_key(|x| x.0);
         out
+    }
+
+    /// Prefetch all walk-tile corridors needed to verify `stops` in ONE batch before running A*
+    /// (prevents sequential per-cluster RTTs and keeps `self.exact` unmutated on `SHORT` so `router.memo` hits).
+    pub fn prefetch_walk_corridors(&self, stops: &[StopIdx], max_s: Secs) {
+        let Some(g) = &self.app.ground else { return };
+        for &s in stops {
+            if !self.is_verified(s, max_s) {
+                if let Some(snap) = self.app.snap(s) {
+                    if self.end.pos.dist_m(&snap.pos) < 3500.0 {
+                        let mut bb = BBox::around(self.end.pos, 50.0);
+                        let sb = BBox::around(snap.pos, 50.0);
+                        bb.extend(&sb.min);
+                        bb.extend(&sb.max);
+                        g.covers_walk(&bb);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Verify a batch of stops up to `max_s`, grouping nearby stops into compact spatial clusters
+    /// (`<= 250 m` radius) so ONE goal-directed cluster A* verifies every stop in a neighborhood/station
+    /// in a single corridor pass without 360° Dijkstra.
+    pub fn verify_many(&mut self, stops: &[StopIdx], max_s: Secs) -> bool {
+        let mut unv: Vec<(StopIdx, Secs, LatLon)> = Vec::new();
+        for &s in stops {
+            if !self.is_verified(s, max_s) {
+                unv.push((s, self.lb_of(s), self.app.tt.stops[s as usize].pos));
+            }
+        }
+        if unv.is_empty() {
+            return false;
+        }
+        unv.sort_unstable_by_key(|x| x.0);
+        unv.dedup_by_key(|x| x.0);
+
+        // Request every cluster's corridor tiles upfront so missing tiles arrive in ONE round-trip.
+        self.prefetch_walk_corridors(stops, max_s);
+        if self.app.short() {
+            return true;
+        }
+
+        // Greedy spatial clustering: group unverified stops within 260 m of cluster anchor.
+        let mut clusters: Vec<Vec<(StopIdx, Secs)>> = Vec::new();
+        let mut anchors: Vec<LatLon> = Vec::new();
+        for &(s, old_lb, pos) in &unv {
+            if let Some(ci) = anchors.iter().position(|a| a.dist_m(&pos) <= 260.0) {
+                clusters[ci].push((s, old_lb));
+            } else {
+                anchors.push(pos);
+                clusters.push(vec![(s, old_lb)]);
+            }
+        }
+
+        let mut changed = false;
+        for group in clusters {
+            if group.len() == 1 {
+                let (s, old_lb) = group[0];
+                let res = self.verify(s, max_s);
+                if self.app.short() {
+                    return true;
+                }
+                if res != Some(old_lb) {
+                    changed = true;
+                }
+            } else {
+                let Some(walk) = self.app.walk.as_ref() else { continue };
+                let mut g_stops = Vec::with_capacity(group.len());
+                let mut g_snaps = Vec::with_capacity(group.len());
+                let mut g_lbs = Vec::with_capacity(group.len());
+                let mut bb = BBox::around(self.end.pos, 50.0);
+                let mut any_near = false;
+                for &(s, old_lb) in &group {
+                    if let Some(snap) = self.app.snap(s) {
+                        if self.end.pos.dist_m(&snap.pos) < 3500.0 {
+                            let sb = BBox::around(snap.pos, 50.0);
+                            bb.extend(&sb.min);
+                            bb.extend(&sb.max);
+                            any_near = true;
+                        }
+                        g_stops.push(s);
+                        g_snaps.push(snap);
+                        g_lbs.push(old_lb);
+                    }
+                }
+                if any_near {
+                    if let Some(g) = &self.app.ground {
+                        g.covers_walk(&bb);
+                    }
+                }
+                let results = exact_walk_cluster(walk, &self.end, &g_snaps, &self.search, max_s);
+                if self.app.short() {
+                    return true;
+                }
+                for ((s, old_lb), res) in g_stops.into_iter().zip(g_lbs).zip(results) {
+                    match res {
+                        Some(t) => {
+                            self.exact.insert(s, Some(t));
+                        }
+                        None => {
+                            self.exact.insert(s, None);
+                            self.verified_up_to.insert(s, max_s);
+                        }
+                    }
+                    self.dirty = true;
+                    if res != Some(old_lb) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
     }
 
     /// Verify one stop via goal-directed A* (touches only walk tiles along the corridor to `s`).
@@ -1497,22 +1942,31 @@ impl<'a> LazyReach<'a> {
                     self.verified_up_to.insert(s, max_s);
                 }
             }
-            self.extra_verified = true;
             self.dirty = true;
         }
         res
     }
 
     pub fn commit(&self) {
-        if self.dirty && !self.app.short() {
+        if self.dirty && self.end_complete {
+            let deps = self.deps.clone().or_else(|| {
+                let rad = (self.far as f32 * self.search.speed_mps.max(0.05)).min(3500.0);
+                self.app
+                    .walk
+                    .as_ref()
+                    .and_then(|w| w.hours_in_bbox(&BBox::around(self.key.pos, rad)))
+                    .map(Into::into)
+            });
             self.app.reaches.lock().put_lazy(
                 self.key.clone(),
                 self.closed.clone(),
                 LazyCached {
                     end: self.end.clone(),
                     r_init: self.r_init,
-                    deps: self.deps.clone(),
-                    extra_verified: self.extra_verified,
+                    far: self.far,
+                    deps,
+                    cands: self.cands.clone(),
+                    cand_lb: self.cand_lb.clone(),
                     exact: self.exact.clone(),
                     verified_up_to: self.verified_up_to.clone(),
                 },

@@ -58,8 +58,8 @@ pub fn mapped_level(lat: f64, lon: f64, level: f64) -> f64 {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Numbers {
     /// The surveyed floors with their numbers, the lowest first.
-    floors: Vec<(f64, f64)>,
-    plain: bool,
+    pub(super) floors: Vec<(f64, f64)>,
+    pub(super) plain: bool,
 }
 impl Numbers {
     pub fn read(levels: &Value) -> Self {

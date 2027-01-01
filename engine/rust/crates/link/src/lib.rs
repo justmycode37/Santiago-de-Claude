@@ -1481,13 +1481,15 @@ pub mod doors {
         }
         pub fn door_pos(&self, door: u32) -> Option<LatLon> {
             if let Some(store) = &self.tiled {
-                return store.detail_for_door(door).map(|(t, di)| t.doors.doors[di as usize].pos);
+                return store.detail_for_door(door).map(|(t, di)| t.door_part().doors.doors[di as usize].pos);
             }
             self.doors.doors.get(door as usize).map(|d| d.pos)
         }
         pub fn door_wheelchair(&self, door: u32) -> u8 {
             if let Some(store) = &self.tiled {
-                return store.detail_for_door(door).map_or(DOOR_WC_UNKNOWN, |(t, di)| t.doors.door_wheelchair(di));
+                return store
+                    .detail_for_door(door)
+                    .map_or(DOOR_WC_UNKNOWN, |(t, di)| t.door_part().doors.door_wheelchair(di));
             }
             if (door as usize) < self.doors.door_flags.len() {
                 self.doors.door_wheelchair(door)
@@ -1498,11 +1500,12 @@ pub mod doors {
         pub fn door_meta(&self, door: u32) -> Option<(LatLon, DoorKind, String, u8)> {
             if let Some(store) = &self.tiled {
                 return store.detail_for_door(door).map(|(t, di)| {
+                    let dp = t.door_part();
                     (
-                        t.doors.doors[di as usize].pos,
-                        t.doors.door_kind(di),
-                        t.doors.addr_of(di).into_owned(),
-                        t.doors.door_wheelchair(di),
+                        dp.doors.doors[di as usize].pos,
+                        dp.doors.door_kind(di),
+                        dp.doors.addr_of(di).into_owned(),
+                        dp.doors.door_wheelchair(di),
                     )
                 });
             }
@@ -1523,14 +1526,15 @@ pub mod doors {
             store.ground.index().tiles_in(&geo_bb, &mut tids);
             let dt = store.detail_tiles_read();
             for tid in tids {
-                let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_ref()) else { continue };
+                let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_ref()).and_then(|s| s.get()) else { continue };
                 store.ground.touch_detail(tid);
-                for b in in_box(&tile.bldg_grid, [q.0, q.1, q.0, q.1]) {
-                    let gid = tile.bldg_ids[b as usize];
+                let dp = tile.door_part();
+                for b in in_box(dp.bldg_grid(), [q.0, q.1, q.0, q.1]) {
+                    let gid = dp.bldg_ids[b as usize];
                     if seen.contains(&gid) {
                         continue;
                     }
-                    let (origin, packed) = tile.doors.ring_slice(b);
+                    let (origin, packed) = dp.doors.ring_slice(b);
                     let (nr, [bx0, by0, bx1, by1]) = rs.decode(origin, packed);
                     if nr > 0
                         && q.0 >= bx0
@@ -1559,10 +1563,13 @@ pub mod doors {
                 store.ground.index().tiles_in(&geo_bb, &mut tids);
                 let dt = store.detail_tiles_read();
                 for tid in tids {
-                    let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_deref()) else { continue };
+                    let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_ref()).and_then(|s| s.get()) else {
+                        continue;
+                    };
                     store.ground.touch_detail(tid);
-                    if in_box(&tile.rail_grid, bb).into_iter().any(|s| {
-                        planar::hit(p, q, tile.doors.rails[s as usize][0].xy(), tile.doors.rails[s as usize][1].xy())
+                    let dp = tile.door_part();
+                    if in_box(dp.rail_grid(), bb).into_iter().any(|s| {
+                        planar::hit(p, q, dp.doors.rails[s as usize][0].xy(), dp.doors.rails[s as usize][1].xy())
                             .is_some()
                     }) {
                         return true;
@@ -1582,7 +1589,7 @@ pub mod doors {
         }
         pub fn buildings_at(&self, p: LatLon) -> Vec<u32> {
             if self.tiled.is_some() {
-                return self.tiled_buildings_at(p).into_iter().map(|(t, b)| t.bldg_ids[b as usize]).collect();
+                return self.tiled_buildings_at(p).into_iter().map(|(t, b)| t.door_part().bldg_ids[b as usize]).collect();
             }
             let (q, mut rs) = (p.xy(), RingScratch::default());
             self.within(&self.grid, [q.0, q.1, q.0, q.1])
@@ -1623,13 +1630,16 @@ pub mod doors {
                 store.ground.index().tiles_in(&geo_bb, &mut tids);
                 let dt = store.detail_tiles_read();
                 for tid in tids {
-                    let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_deref()) else { continue };
+                    let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_ref()).and_then(|s| s.get()) else {
+                        continue;
+                    };
                     store.ground.touch_detail(tid);
-                    for bi in in_box(&tile.bldg_grid, bb) {
-                        if tile.bldg_ids[bi as usize] == skip {
+                    let dp = tile.door_part();
+                    for bi in in_box(dp.bldg_grid(), bb) {
+                        if dp.bldg_ids[bi as usize] == skip {
                             continue;
                         }
-                        let (origin, packed) = tile.doors.ring_slice(bi);
+                        let (origin, packed) = dp.doors.ring_slice(bi);
                         let (nr, aabb) = rs.decode(origin, packed);
                         if nr > 0 && through_one_building(p, q, len, limit, &rs.rings[..nr], Some(aabb), &mut rs.th) {
                             return true;
@@ -1975,8 +1985,9 @@ pub mod ends {
             };
             if ix.tiled.is_some() {
                 for (tile, b_local) in ix.tiled_buildings_at(pos) {
-                    let b_global = tile.bldg_ids[b_local as usize];
-                    add_building(&tile.doors, b_local, b_global, &|di| tile.door_ids[di as usize]);
+                    let dp = tile.door_part();
+                    let b_global = dp.bldg_ids[b_local as usize];
+                    add_building(&dp.doors, b_local, b_global, &|di| dp.door_ids[di as usize]);
                 }
             } else {
                 for b in ix.buildings_at(pos) {

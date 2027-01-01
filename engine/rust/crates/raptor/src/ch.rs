@@ -536,7 +536,12 @@ impl ChWork {
         self.d_dist[r0 as usize].0
     }
 
-    pub(crate) fn init_access(&mut self, ch: &ChGraph, st: &[u32], access: &[(StopIdx, Secs)]) {
+    pub(crate) fn init_forward_iter(
+        &mut self,
+        ch: &ChGraph,
+        st: &[u32],
+        sources: impl IntoIterator<Item = (StopIdx, Secs)>,
+    ) {
         let n = ch.rank.len();
         if self.b_dist.len() < n {
             self.b_dist.resize(n, (INF, 0));
@@ -550,7 +555,7 @@ impl ChWork {
         }
         let stamp = self.stamp;
         self.heap.clear();
-        for &(s, secs) in access {
+        for (s, secs) in sources {
             if secs >= 0 {
                 if let Some(&orig) = st.get(s as usize) {
                     let r = ch.rank[orig as usize];
@@ -756,7 +761,7 @@ mod tests {
                     assert_eq!(got, truth[u as usize], "trial={trial} q={q} u={u}");
                 }
                 let truth_fwd = dijkstra_fwd(n, &rev_off, &rev_from, &rev_w, &egress);
-                work.init_access(&ch, &st, &egress);
+                work.init_forward_iter(&ch, &st, egress.iter().copied());
                 for v in 0..n as u32 {
                     let got = work.query_from_access(&ch, v);
                     assert_eq!(got, truth_fwd[v as usize], "fwd trial={trial} q={q} v={v}");

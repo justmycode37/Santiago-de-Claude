@@ -113,7 +113,7 @@ async function tidy(release: string): Promise<void> {
     all = (await kept?.keys().catch(() => [])) ?? [];
   if (all.length > MAX_FILES)
     for (const k of all
-      .filter((r) => /\/(ground|near|search)\//.test(r.url))
+      .filter((r) => /\/(w|d|near|search)\//.test(r.url))
       .slice(0, all.length - MAX_FILES + SPARE_FILES))
       await kept!.delete(k);
 }

@@ -301,6 +301,48 @@ impl LocalEdgeGrid {
 
 /// Geometry, names, kerbs, slopes, buildings, doors, and rails for one tile (`d/{id}.bin`).
 /// Loaded ONLY at trip endpoints and along drawn winning walks.
+/// Both `LocalEdgeGrid` and `DoorPart` (buildings, doors, rails, spatial grids) are built/decoded lazily.
+pub struct DoorPart {
+    pub doors: Doors,
+    pub door_ids: Vec<u32>,
+    pub bldg_ids: Vec<u32>,
+    bldg_grid: std::sync::OnceLock<FrozenGrid<u32>>,
+    rail_grid: std::sync::OnceLock<FrozenGrid<u32>>,
+}
+
+impl DoorPart {
+    pub fn empty() -> Self {
+        Self {
+            doors: Doors::default(),
+            door_ids: Vec::new(),
+            bldg_ids: Vec::new(),
+            bldg_grid: std::sync::OnceLock::new(),
+            rail_grid: std::sync::OnceLock::new(),
+        }
+    }
+    #[inline]
+    pub fn bldg_grid(&self) -> &FrozenGrid<u32> {
+        self.bldg_grid.get_or_init(|| DetailTile::build_bldg_grid(&self.doors))
+    }
+    #[inline]
+    pub fn rail_grid(&self) -> &FrozenGrid<u32> {
+        self.rail_grid.get_or_init(|| DetailTile::build_rail_grid(&self.doors))
+    }
+    pub fn heap_bytes(&self) -> usize {
+        size_of_val(&*self.doors.buildings)
+            + size_of_val(&*self.doors.ring)
+            + size_of_val(&*self.doors.doors)
+            + self.doors.door_flags.len()
+            + size_of_val(&*self.doors.attach)
+            + self.doors.addr.len()
+            + self.doors.streets.heap_bytes()
+            + size_of_val(&*self.doors.rails)
+            + (self.door_ids.capacity() + self.bldg_ids.capacity()) * 4
+            + self.bldg_grid.get().map_or(0, FrozenGrid::heap_bytes)
+            + self.rail_grid.get().map_or(0, FrozenGrid::heap_bytes)
+    }
+}
+
 pub struct DetailTile {
     pub id: u16,
     /// Home edges live at `0..n_home_edges` in exact `local_edge` order for O(1) lookup.
@@ -322,19 +364,28 @@ pub struct DetailTile {
     /// Non-zero node flags sorted by global `TileNode`.
     pub node_flags: Vec<(u32, u8)>,
     pub names: Strs,
-    pub grid: LocalEdgeGrid,
+    grid: std::sync::OnceLock<LocalEdgeGrid>,
     /// Buildings, doors, rails intersecting this tile; home doors live at `0..n_home_doors`.
     pub n_home_doors: u32,
-    pub doors: Doors,
-    /// Global `TileDoor` for every door in `self.doors.doors`.
-    pub door_ids: Vec<u32>,
-    /// Global building ID for every building in `self.doors.buildings` (for dedup across tiles).
-    pub bldg_ids: Vec<u32>,
-    pub bldg_grid: FrozenGrid<u32>,
-    pub rail_grid: FrozenGrid<u32>,
+    pub n_total_doors: u32,
+    raw_doors: Mutex<Option<Box<[u8]>>>,
+    door_part: std::sync::OnceLock<DoorPart>,
 }
 
 impl DetailTile {
+    #[inline]
+    pub fn grid(&self) -> &LocalEdgeGrid {
+        self.grid.get_or_init(|| LocalEdgeGrid::build(self.edges.len(), &self.geom_off, &self.geom))
+    }
+    #[inline]
+    pub fn door_part(&self) -> &DoorPart {
+        self.door_part.get_or_init(|| {
+            let Some(bytes) = self.raw_doors.lock().unwrap().take() else {
+                return DoorPart::empty();
+            };
+            Self::decode_door_part(self.id, self.n_home_doors, &bytes).unwrap_or_else(|_| DoorPart::empty())
+        })
+    }
     #[inline]
     pub fn find_edge(&self, global_edge: u32) -> Option<usize> {
         if tile_id(global_edge) == self.id {
@@ -402,20 +453,13 @@ impl DetailTile {
             + self.slopes.capacity() * (4 + size_of::<EdgeSlope>())
             + self.node_flags.capacity() * 8
             + self.names.heap_bytes()
-            + self.grid.heap_bytes()
-            + size_of_val(&*self.doors.buildings)
-            + size_of_val(&*self.doors.ring)
-            + size_of_val(&*self.doors.doors)
-            + self.doors.door_flags.len()
-            + size_of_val(&*self.doors.attach)
-            + self.doors.addr.len()
-            + self.doors.streets.heap_bytes()
-            + size_of_val(&*self.doors.rails)
-            + (self.door_ids.capacity() + self.bldg_ids.capacity()) * 4
-            + self.bldg_grid.heap_bytes()
-            + self.rail_grid.heap_bytes()
+            + self.grid.get().map_or(0, LocalEdgeGrid::heap_bytes)
+            + self.door_part.get().map_or_else(
+                || self.raw_doors.lock().unwrap().as_ref().map_or(0, |b| b.len()),
+                DoorPart::heap_bytes,
+            )
     }
-    fn build_door_grids(doors: &Doors) -> (FrozenGrid<u32>, FrozenGrid<u32>) {
+    fn build_bldg_grid(doors: &Doors) -> FrozenGrid<u32> {
         let mut bg = CellGrid::new(DOOR_GRID_CELL_M);
         for b in 0..doors.buildings.len() as u32 {
             let (origin, packed) = doors.ring_slice(b);
@@ -431,6 +475,9 @@ impl DetailTile {
                 bg.insert_box(x0 as f64, y0 as f64, x1 as f64, y1 as f64, b);
             }
         }
+        bg.freeze()
+    }
+    fn build_rail_grid(doors: &Doors) -> FrozenGrid<u32> {
         let mut rg = CellGrid::new(DOOR_GRID_CELL_M);
         for (i, r) in doors.rails.iter().enumerate() {
             let (a, b) = (r[0].xy(), r[1].xy());
@@ -442,8 +489,57 @@ impl DetailTile {
                 i as u32,
             );
         }
-        (bg.freeze(), rg.freeze())
+        rg.freeze()
     }
+}
+
+/// Lazily inflated and decoded tile slot; raw compressed bytes are freed immediately upon first access.
+pub struct LazyTile<T> {
+    id: u16,
+    est_edges: usize,
+    raw: Mutex<Option<(Box<[u8]>, fn(u16, &[u8]) -> Result<T>)>>,
+    ready: std::sync::OnceLock<Option<Arc<T>>>,
+}
+
+impl<T> LazyTile<T> {
+    pub fn ready(id: u16, v: Arc<T>, est_edges: usize) -> Self {
+        let ready = std::sync::OnceLock::new();
+        let _ = ready.set(Some(v));
+        Self { id, est_edges, raw: Mutex::new(None), ready }
+    }
+    pub fn raw(id: u16, bytes: Box<[u8]>, est_edges: usize, decode: fn(u16, &[u8]) -> Result<T>) -> Self {
+        Self { id, est_edges, raw: Mutex::new(Some((bytes, decode))), ready: std::sync::OnceLock::new() }
+    }
+    #[inline]
+    pub fn get(&self) -> Option<&Arc<T>> {
+        self.ready
+            .get_or_init(|| {
+                let (bytes, decode) = self.raw.lock().unwrap().take()?;
+                decode(self.id, &bytes).ok().map(Arc::new)
+            })
+            .as_ref()
+    }
+    #[inline]
+    pub fn get_if_ready(&self) -> Option<&Arc<T>> {
+        self.ready.get().and_then(|o| o.as_ref())
+    }
+    pub fn heap_bytes(&self, ready_bytes: impl Fn(&T) -> usize) -> usize {
+        if let Some(Some(t)) = self.ready.get() {
+            ready_bytes(t)
+        } else {
+            self.raw.lock().unwrap().as_ref().map_or(0, |(b, _)| b.len())
+        }
+    }
+}
+
+#[inline]
+fn walk_at(tiles: &[Option<LazyTile<WalkTile>>], tid: u16) -> Option<&WalkTile> {
+    tiles.get(tid as usize).and_then(|o| o.as_ref()).and_then(|s| s.get()).map(Arc::as_ref)
+}
+
+#[inline]
+fn detail_at(tiles: &[Option<LazyTile<DetailTile>>], tid: u16) -> Option<&DetailTile> {
+    tiles.get(tid as usize).and_then(|o| o.as_ref()).and_then(|s| s.get()).map(Arc::as_ref)
 }
 
 /// Shared tile store backing both `WalkRouter::tiled` and `DoorIndex::tiled`.
@@ -453,8 +549,8 @@ pub struct TiledStore {
     pub hours_str: Strs,
     parsed_hours: RwLock<Vec<Option<Option<Hours>>>>,
     last_closed: Mutex<Option<(WalkTime, Arc<[u32]>, Arc<[bool]>)>>,
-    walk_tiles: RwLock<Vec<Option<Arc<WalkTile>>>>,
-    detail_tiles: RwLock<Vec<Option<Arc<DetailTile>>>>,
+    walk_tiles: RwLock<Vec<Option<LazyTile<WalkTile>>>>,
+    detail_tiles: RwLock<Vec<Option<LazyTile<DetailTile>>>>,
 }
 
 impl TiledStore {
@@ -467,14 +563,29 @@ impl TiledStore {
             hours_str,
             parsed_hours: RwLock::new(vec![None; nh]),
             last_closed: Mutex::new(None),
-            walk_tiles: RwLock::new(vec![None; n]),
-            detail_tiles: RwLock::new(vec![None; n]),
+            walk_tiles: RwLock::new((0..n).map(|_| None).collect()),
+            detail_tiles: RwLock::new((0..n).map(|_| None).collect()),
         }
+    }
+    pub fn has_walk(&self, id: u16) -> bool {
+        self.walk_tiles.read().unwrap().get(id as usize).is_some_and(Option::is_some)
+    }
+    pub fn has_detail(&self, id: u16) -> bool {
+        self.detail_tiles.read().unwrap().get(id as usize).is_some_and(Option::is_some)
     }
     pub fn insert_walk(&self, tile: WalkTile) {
         let id = tile.id;
+        let edges = tile.edge_ia.len();
         if (id as usize) < self.ground.index().len() {
-            self.walk_tiles.write().unwrap()[id as usize] = Some(Arc::new(tile));
+            self.walk_tiles.write().unwrap()[id as usize] = Some(LazyTile::ready(id, Arc::new(tile), edges));
+            self.ground.set_walk(id, true);
+            self.ground.touch_walk(id);
+        }
+    }
+    pub fn insert_walk_raw(&self, id: u16, bytes: Box<[u8]>, decode: fn(u16, &[u8]) -> Result<WalkTile>) {
+        if (id as usize) < self.ground.index().len() {
+            let est = (bytes.len() / 16).max(1);
+            self.walk_tiles.write().unwrap()[id as usize] = Some(LazyTile::raw(id, bytes, est, decode));
             self.ground.set_walk(id, true);
             self.ground.touch_walk(id);
         }
@@ -482,14 +593,21 @@ impl TiledStore {
     pub fn insert_detail(&self, tile: DetailTile) {
         let id = tile.id;
         if (id as usize) < self.ground.index().len() {
-            self.detail_tiles.write().unwrap()[id as usize] = Some(Arc::new(tile));
+            self.detail_tiles.write().unwrap()[id as usize] = Some(LazyTile::ready(id, Arc::new(tile), 0));
+            self.ground.set_detail(id, true);
+            self.ground.touch_detail(id);
+        }
+    }
+    pub fn insert_detail_raw(&self, id: u16, bytes: Box<[u8]>, decode: fn(u16, &[u8]) -> Result<DetailTile>) {
+        if (id as usize) < self.ground.index().len() {
+            self.detail_tiles.write().unwrap()[id as usize] = Some(LazyTile::raw(id, bytes, 0, decode));
             self.ground.set_detail(id, true);
             self.ground.touch_detail(id);
         }
     }
     pub fn get_walk(&self, id: u16) -> Option<Arc<WalkTile>> {
         let guard = self.walk_tiles.read().unwrap();
-        let t = guard.get(id as usize).and_then(|o| o.as_ref()).cloned();
+        let t = guard.get(id as usize).and_then(|o| o.as_ref()).and_then(LazyTile::get).cloned();
         if t.is_some() {
             self.ground.touch_walk(id);
         }
@@ -497,16 +615,16 @@ impl TiledStore {
     }
     pub fn get_detail(&self, id: u16) -> Option<Arc<DetailTile>> {
         let guard = self.detail_tiles.read().unwrap();
-        let t = guard.get(id as usize).and_then(|o| o.as_ref()).cloned();
+        let t = guard.get(id as usize).and_then(|o| o.as_ref()).and_then(LazyTile::get).cloned();
         if t.is_some() {
             self.ground.touch_detail(id);
         }
         t
     }
-    pub fn detail_tiles_read(&self) -> std::sync::RwLockReadGuard<'_, Vec<Option<Arc<DetailTile>>>> {
+    pub fn detail_tiles_read(&self) -> std::sync::RwLockReadGuard<'_, Vec<Option<LazyTile<DetailTile>>>> {
         self.detail_tiles.read().unwrap()
     }
-    pub fn walk_tiles_read(&self) -> std::sync::RwLockReadGuard<'_, Vec<Option<Arc<WalkTile>>>> {
+    pub fn walk_tiles_read(&self) -> std::sync::RwLockReadGuard<'_, Vec<Option<LazyTile<WalkTile>>>> {
         self.walk_tiles.read().unwrap()
     }
     /// Evict least-recently-used tiles past the cache budgets (never evicts tiles used in `current_question`).
@@ -519,8 +637,8 @@ impl TiledStore {
                 .iter()
                 .enumerate()
                 .filter_map(|(i, o)| {
-                    o.as_ref().map(|t| {
-                        let e = t.edge_ia.len();
+                    o.as_ref().map(|slot| {
+                        let e = slot.get_if_ready().map_or(slot.est_edges, |t| t.edge_ia.len());
                         total_edges += e;
                         (self.ground.walk_last_used(i as u16), i as u16, e)
                     })
@@ -622,21 +740,41 @@ impl TiledStore {
         let Some(t) = at.filter(|_| rules::is_on(rules::HOURS)) else { return Vec::new() };
         ways.iter().copied().filter(|&i| self.hour_closed_at(i as u16, t)).collect()
     }
-    /// Find detail tile containing `global_edge` (checks home tile first, then optionally any loaded tile).
+    /// Collect all opening-hour IDs present in currently-decoded walk tiles intersecting `bb`.
+    pub fn hours_in_bbox(&self, bb: &BBox) -> Vec<u32> {
+        if self.hours_str.is_empty() {
+            return Vec::new();
+        }
+        let mut tids = Vec::new();
+        self.ground.index().tiles_in(bb, &mut tids);
+        let wt = self.walk_tiles.read().unwrap();
+        let mut out = Vec::new();
+        for tid in tids {
+            if let Some(tile) = wt.get(tid as usize).and_then(|o| o.as_ref()).and_then(LazyTile::get_if_ready) {
+                for &(_, h) in &tile.arc_hours {
+                    out.push(h as u32);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+    /// Find detail tile containing `global_edge` (checks home tile first, then already-decoded neighbor tiles).
     pub fn detail_for_edge(&self, global_edge: u32) -> Option<(Arc<DetailTile>, usize)> {
         if global_edge == NO_EDGE || global_edge == u32::MAX {
             return None;
         }
         let home = tile_id(global_edge);
         let dt = self.detail_tiles.read().unwrap();
-        if let Some(tile) = dt.get(home as usize).and_then(|o| o.as_ref()) {
+        if let Some(tile) = dt.get(home as usize).and_then(|o| o.as_ref()).and_then(LazyTile::get) {
             if let Some(idx) = tile.find_edge(global_edge) {
                 self.ground.touch_detail(home);
                 return Some((tile.clone(), idx));
             }
         }
-        // Fallback: edge may be a straddling/door-attached edge inside an already-loaded neighbor tile.
-        for tile in dt.iter().flatten() {
+        // Fallback: edge may be a straddling/door-attached edge inside an already-decoded neighbor tile.
+        for tile in dt.iter().flatten().filter_map(LazyTile::get_if_ready) {
             if let Some(idx) = tile.find_edge(global_edge) {
                 self.ground.touch_detail(tile.id);
                 return Some((tile.clone(), idx));
@@ -645,21 +783,24 @@ impl TiledStore {
         self.ground.want_detail(home);
         None
     }
-    /// O(1) lookup of a global `TileDoor`, with fallback scan across already-loaded neighbor tiles for straddling buildings.
+    /// O(1) lookup of a global `TileDoor`, with fallback scan across already-decoded neighbor tiles for straddling buildings.
     pub fn detail_for_door(&self, global_door: u32) -> Option<(Arc<DetailTile>, u32)> {
         let home = tile_id(global_door);
         let local = local_id(global_door) as u32;
         let dt = self.detail_tiles.read().unwrap();
-        if let Some(tile) = dt.get(home as usize).and_then(|o| o.as_ref()) {
+        if let Some(tile) = dt.get(home as usize).and_then(|o| o.as_ref()).and_then(LazyTile::get) {
             if local < tile.n_home_doors {
                 self.ground.touch_detail(home);
                 return Some((tile.clone(), local));
             }
         }
-        for tile in dt.iter().flatten() {
-            if let Some(idx) = tile.door_ids[tile.n_home_doors as usize..].iter().position(|&id| id == global_door) {
-                self.ground.touch_detail(tile.id);
-                return Some((tile.clone(), tile.n_home_doors + idx as u32));
+        for tile in dt.iter().flatten().filter_map(LazyTile::get_if_ready) {
+            if tile.n_total_doors > tile.n_home_doors {
+                let dp = tile.door_part();
+                if let Some(idx) = dp.door_ids[tile.n_home_doors as usize..].iter().position(|&id| id == global_door) {
+                    self.ground.touch_detail(tile.id);
+                    return Some((tile.clone(), tile.n_home_doors + idx as u32));
+                }
             }
         }
         self.ground.want_detail(home);
@@ -671,7 +812,13 @@ impl TiledStore {
         (w, d)
     }
     pub fn walk_edges_loaded(&self) -> usize {
-        self.walk_tiles.read().unwrap().iter().flatten().map(|t| t.edge_ia.len()).sum()
+        self.walk_tiles
+            .read()
+            .unwrap()
+            .iter()
+            .flatten()
+            .map(|s| s.get_if_ready().map_or(s.est_edges, |t| t.edge_ia.len()))
+            .sum()
     }
     pub fn walk_edges_current(&self) -> usize {
         let cur = self.ground.current_question();
@@ -680,12 +827,30 @@ impl TiledStore {
             .unwrap()
             .iter()
             .enumerate()
-            .filter_map(|(i, o)| o.as_ref().filter(|_| self.ground.walk_last_used(i as u16) == cur).map(|t| t.edge_ia.len()))
+            .filter_map(|(i, o)| {
+                o.as_ref()
+                    .filter(|_| self.ground.walk_last_used(i as u16) == cur)
+                    .map(|s| s.get_if_ready().map_or(s.est_edges, |t| t.edge_ia.len()))
+            })
             .sum()
     }
     pub fn memory_bytes(&self) -> (usize, usize) {
-        let wb: usize = self.walk_tiles.read().unwrap().iter().flatten().map(|t| t.heap_bytes()).sum();
-        let db: usize = self.detail_tiles.read().unwrap().iter().flatten().map(|t| t.heap_bytes()).sum();
+        let wb: usize = self
+            .walk_tiles
+            .read()
+            .unwrap()
+            .iter()
+            .flatten()
+            .map(|s| s.heap_bytes(WalkTile::heap_bytes))
+            .sum();
+        let db: usize = self
+            .detail_tiles
+            .read()
+            .unwrap()
+            .iter()
+            .flatten()
+            .map(|s| s.heap_bytes(DetailTile::heap_bytes))
+            .sum();
         (wb, db)
     }
 }
@@ -769,8 +934,29 @@ impl<'a> BufR<'a> {
     fn f32_le(&mut self) -> Result<f32> {
         Ok(f32::from_bits(self.u32_le()?))
     }
-    #[inline]
+    #[inline(always)]
     fn u32(&mut self) -> Result<u32> {
+        let d = self.d;
+        let at = self.at;
+        if at < d.len() {
+            let b0 = d[at];
+            if b0 < 0x80 {
+                self.at = at + 1;
+                return Ok(b0 as u32);
+            }
+            if at + 1 < d.len() {
+                let b1 = d[at + 1];
+                if b1 < 0x80 {
+                    self.at = at + 2;
+                    return Ok(((b0 & 0x7f) as u32) | ((b1 as u32) << 7));
+                }
+            }
+        }
+        self.u32_slow()
+    }
+    #[cold]
+    #[inline(never)]
+    fn u32_slow(&mut self) -> Result<u32> {
         let (mut val, mut shift) = (0u32, 0u32);
         loop {
             let b = self.u8()?;
@@ -782,7 +968,7 @@ impl<'a> BufR<'a> {
             ensure!(shift < 32, "tiled: varint overflow");
         }
     }
-    #[inline]
+    #[inline(always)]
     fn i32(&mut self) -> Result<i32> {
         let u = self.u32()?;
         Ok(((u >> 1) as i32) ^ -((u & 1) as i32))
@@ -829,46 +1015,64 @@ impl WalkTile {
         for win in self.arc_off.windows(2) {
             w.u32(win[1] - win[0]);
         }
-        // Arcs (compact flags + columnar-friendly deltas).
+        // Arcs (compact flags + delta head/edge + exact decimeter varint length).
         w.u32(self.arcs.len() as u32);
         let me = self.id;
-        for a in &self.arcs {
-            let head_ext = tile_id(a.head) != me;
-            let state_same = a.state == a.head;
-            let edge_none = a.edge == NO_EDGE;
-            let edge_ext = !edge_none && tile_id(a.edge) != me;
-            let share_full = a.share == 65535;
-            let has_slope = a.slope_idx != 0;
-            let f = u8::from(head_ext)
-                | (u8::from(state_same) << 1)
-                | (u8::from(edge_none) << 2)
-                | (u8::from(edge_ext) << 3)
-                | (u8::from(share_full) << 4)
-                | (u8::from(has_slope) << 5)
-                | ((a.rev & 1) << 6);
-            w.u8(f);
-            if head_ext {
-                w.u16_le(tile_id(a.head));
-            }
-            w.u32(local_id(a.head) as u32);
-            if !state_same {
-                // state always lives in head's tile
-                w.u32(local_id(a.state) as u32);
-            }
-            if !edge_none {
-                if edge_ext {
-                    w.u16_le(tile_id(a.edge));
+        let mut last_edge = 0i32;
+        for u in 0..self.n as usize {
+            for a in &self.arcs[self.arc_off[u] as usize..self.arc_off[u + 1] as usize] {
+                let head_ext = tile_id(a.head) != me;
+                let state_same = a.state == a.head;
+                let edge_none = a.edge == NO_EDGE;
+                let edge_ext = !edge_none && tile_id(a.edge) != me;
+                let share_full = a.share == 65535;
+                let has_slope = a.slope_idx != 0;
+                let dm_f = (a.len_m * 10.0).round();
+                let dm_u = dm_f as u32;
+                let len_raw =
+                    !(dm_f >= 0.0 && dm_f <= 16_000_000.0 && (dm_u as f32 * 0.1).to_bits() == a.len_m.to_bits());
+                let f = u8::from(head_ext)
+                    | (u8::from(state_same) << 1)
+                    | (u8::from(edge_none) << 2)
+                    | (u8::from(edge_ext) << 3)
+                    | (u8::from(share_full) << 4)
+                    | (u8::from(has_slope) << 5)
+                    | ((a.rev & 1) << 6)
+                    | (u8::from(len_raw) << 7);
+                w.u8(f);
+                if head_ext {
+                    w.u16_le(tile_id(a.head));
+                    w.u32(local_id(a.head) as u32);
+                } else {
+                    w.i32((local_id(a.head) as i32) - (u as i32));
                 }
-                w.u32(local_id(a.edge) as u32);
-            }
-            w.f32_le(a.len_m);
-            w.u8(a.cls);
-            w.u8(a.head_block);
-            if !share_full {
-                w.u16_le(a.share);
-            }
-            if has_slope {
-                w.u32(a.slope_idx as u32);
+                if !state_same {
+                    // state always lives in head's tile
+                    w.u32(local_id(a.state) as u32);
+                }
+                if !edge_none {
+                    if edge_ext {
+                        w.u16_le(tile_id(a.edge));
+                        w.u32(local_id(a.edge) as u32);
+                    } else {
+                        let el = local_id(a.edge) as i32;
+                        w.i32(el - last_edge);
+                        last_edge = el;
+                    }
+                }
+                if len_raw {
+                    w.f32_le(a.len_m);
+                } else {
+                    w.u32(dm_u);
+                }
+                w.u8(a.cls);
+                w.u8(a.head_block);
+                if !share_full {
+                    w.u16_le(a.share);
+                }
+                if has_slope {
+                    w.u32(a.slope_idx as u32);
+                }
             }
         }
         // Junctions (only nodes that have one).
@@ -889,6 +1093,7 @@ impl WalkTile {
         // Home edges (`0..n_home`).
         let n_home = self.edge_ia.len();
         w.u32(n_home as u32);
+        let (mut last_ia, mut last_fwd, mut last_back) = (0i32, 0i32, 0i32);
         for i in 0..n_home {
             let ib = self.edge_ib[i];
             let ib_ext = tile_id(ib) != me;
@@ -896,16 +1101,24 @@ impl WalkTile {
             let has_back = self.edge_back[i] != NO_NODE;
             let f = u8::from(ib_ext) | (u8::from(has_fwd) << 1) | (u8::from(has_back) << 2);
             w.u8(f);
-            w.u32(self.edge_ia[i] as u32);
+            let ia = self.edge_ia[i] as i32;
+            w.i32(ia - last_ia);
+            last_ia = ia;
             if ib_ext {
                 w.u16_le(tile_id(ib));
+                w.u32(local_id(ib) as u32);
+            } else {
+                w.i32((local_id(ib) as i32) - ia);
             }
-            w.u32(local_id(ib) as u32);
             if has_fwd {
-                w.u32(self.edge_fwd[i]);
+                let fv = self.edge_fwd[i] as i32;
+                w.i32(fv.wrapping_sub(last_fwd));
+                last_fwd = fv;
             }
             if has_back {
-                w.u32(self.edge_back[i]);
+                let bv = self.edge_back[i] as i32;
+                w.i32(bv.wrapping_sub(last_back));
+                last_back = bv;
             }
         }
         // Slopes (skip dummy index 0).
@@ -960,25 +1173,35 @@ impl WalkTile {
         let n_arcs = r.u32()? as usize;
         ensure!(acc as usize == n_arcs, "tiled: arc_off mismatch");
         let mut arcs = Vec::with_capacity(n_arcs);
-        for _ in 0..n_arcs {
-            let f = r.u8()?;
-            let head_tile = if f & 1 != 0 { r.u16_le()? } else { id };
-            let head_local = r.u32()? as u16;
-            let head = make_global(head_tile, head_local);
-            let state = if f & 2 != 0 { head } else { make_global(head_tile, r.u32()? as u16) };
-            let edge = if f & 4 != 0 {
-                NO_EDGE
-            } else {
-                let et = if f & 8 != 0 { r.u16_le()? } else { id };
-                make_global(et, r.u32()? as u16)
-            };
-            let len_m = r.f32_le()?;
-            let cls = r.u8()?;
-            let head_block = r.u8()?;
-            let share = if f & 16 != 0 { 65535 } else { r.u16_le()? };
-            let slope_idx = if f & 32 != 0 { r.u32()? as u16 } else { 0 };
-            let rev = (f >> 6) & 1;
-            arcs.push(TileArc { head, state, edge, len_m, cls, head_block, rev, pad: 0, share, slope_idx });
+        let mut last_edge = 0i32;
+        for u in 0..n as usize {
+            let cnt = (arc_off[u + 1] - arc_off[u]) as usize;
+            for _ in 0..cnt {
+                let f = r.u8()?;
+                let (head_tile, head_local) = if f & 1 != 0 {
+                    (r.u16_le()?, r.u32()? as u16)
+                } else {
+                    (id, (u as i32 + r.i32()?) as u16)
+                };
+                let head = make_global(head_tile, head_local);
+                let state = if f & 2 != 0 { head } else { make_global(head_tile, r.u32()? as u16) };
+                let edge = if f & 4 != 0 {
+                    NO_EDGE
+                } else if f & 8 != 0 {
+                    let et = r.u16_le()?;
+                    make_global(et, r.u32()? as u16)
+                } else {
+                    last_edge += r.i32()?;
+                    make_global(id, last_edge as u16)
+                };
+                let len_m = if f & 128 != 0 { r.f32_le()? } else { r.u32()? as f32 * 0.1 };
+                let cls = r.u8()?;
+                let head_block = r.u8()?;
+                let share = if f & 16 != 0 { 65535 } else { r.u16_le()? };
+                let slope_idx = if f & 32 != 0 { r.u32()? as u16 } else { 0 };
+                let rev = (f >> 6) & 1;
+                arcs.push(TileArc { head, state, edge, len_m, cls, head_block, rev, pad: 0, share, slope_idx });
+            }
         }
         let n_jun = r.u32()? as usize;
         let mut jun_of = vec![u16::MAX; n as usize];
@@ -1009,13 +1232,28 @@ impl WalkTile {
         let mut edge_ib = Vec::with_capacity(n_home);
         let mut edge_fwd = Vec::with_capacity(n_home);
         let mut edge_back = Vec::with_capacity(n_home);
+        let (mut last_ia, mut last_fwd, mut last_back) = (0i32, 0i32, 0i32);
         for _ in 0..n_home {
             let f = r.u8()?;
-            let ia = r.u32()? as u16;
-            let ib_tile = if f & 1 != 0 { r.u16_le()? } else { id };
-            let ib_local = r.u32()? as u16;
-            let fwd = if f & 2 != 0 { r.u32()? } else { NO_NODE };
-            let back = if f & 4 != 0 { r.u32()? } else { NO_NODE };
+            last_ia += r.i32()?;
+            let ia = last_ia as u16;
+            let (ib_tile, ib_local) = if f & 1 != 0 {
+                (r.u16_le()?, r.u32()? as u16)
+            } else {
+                (id, (last_ia + r.i32()?) as u16)
+            };
+            let fwd = if f & 2 != 0 {
+                last_fwd = last_fwd.wrapping_add(r.i32()?);
+                last_fwd as u32
+            } else {
+                NO_NODE
+            };
+            let back = if f & 4 != 0 {
+                last_back = last_back.wrapping_add(r.i32()?);
+                last_back as u32
+            } else {
+                NO_NODE
+            };
             edge_ia.push(ia);
             edge_ib.push(make_global(ib_tile, ib_local));
             edge_fwd.push(fwd);
@@ -1068,8 +1306,10 @@ impl WalkTile {
 
 impl DetailTile {
     pub fn encode(&self) -> Vec<u8> {
-        let mut w = BufW::new(self.edges.len() * 32 + self.doors.buildings.len() * 48 + 256);
-        w.u16_le(self.id);
+        let dp = self.door_part();
+        let mut w = BufW::new(self.edges.len() * 20 + dp.doors.buildings.len() * 32 + 256);
+        let me = self.id;
+        w.u16_le(me);
         w.u32(self.n_home_edges);
         let n_edges = self.edges.len();
         let n_extra = n_edges - self.n_home_edges as usize;
@@ -1082,32 +1322,139 @@ impl DetailTile {
         for i in 0..self.names.len() {
             w.str(self.names.get(i).unwrap_or(""));
         }
-        // Edges + delta geometry.
-        let (mut llat, mut llon) = (0i32, 0i32);
-        let mut last_way = 0i32;
+        // Deduplicated local node positions (stored ONCE instead of ~6x across incident edges!).
+        let mut n_local_nodes = 0usize;
+        for e in &self.edges {
+            if tile_id(e.a) == me {
+                n_local_nodes = n_local_nodes.max(local_id(e.a) as usize + 1);
+            }
+            if tile_id(e.b) == me {
+                n_local_nodes = n_local_nodes.max(local_id(e.b) as usize + 1);
+            }
+        }
+        let mut node_pos: Vec<Option<LatLon>> = vec![None; n_local_nodes];
+        let mut n_present = 0u32;
         for i in 0..n_edges {
             let e = &self.edges[i];
-            w.u32_le(e.a);
-            w.u32_le(e.b);
-            w.u32(e.name);
-            w.u16_le(e.flags);
-            w.u16_le(e.len_dm);
-            w.u8(e.kind as u8);
-            w.u8(e.level_a as u8);
-            w.u8(e.level_b as u8);
-            w.u8(e.steps);
+            let pts = self.edge_geom(i);
+            if !pts.is_empty() {
+                if tile_id(e.a) == me {
+                    let slot = &mut node_pos[local_id(e.a) as usize];
+                    if slot.is_none() {
+                        *slot = Some(pts[0]);
+                        n_present += 1;
+                    }
+                }
+                if tile_id(e.b) == me {
+                    let slot = &mut node_pos[local_id(e.b) as usize];
+                    if slot.is_none() {
+                        *slot = Some(pts[pts.len() - 1]);
+                        n_present += 1;
+                    }
+                }
+            }
+        }
+        w.u32(n_local_nodes as u32);
+        w.u32(n_present);
+        let (mut last_nu, mut nlat, mut nlon) = (0u32, 0i32, 0i32);
+        for (u, p) in node_pos.iter().enumerate() {
+            if let Some(p) = *p {
+                w.u32((u as u32) - last_nu);
+                last_nu = u as u32;
+                w.i32(p.lat.wrapping_sub(nlat));
+                w.i32(p.lon.wrapping_sub(nlon));
+                (nlat, nlon) = (p.lat, p.lon);
+            }
+        }
+        // Edges + deduplicated delta geometry (0 geometry bytes for straight 2-point local edges!).
+        let (mut llat, mut llon) = (0i32, 0i32);
+        let (mut last_way, mut last_a) = (0i32, 0i32);
+        for i in 0..n_edges {
+            let e = &self.edges[i];
+            let pts = self.edge_geom(i);
+            let a_ext = tile_id(e.a) != me;
+            let b_ext = tile_id(e.b) != me;
+            let has_name = e.name != 0;
+            let has_flags = e.flags != 0;
+            let has_lvl = e.level_a != LEVEL_NONE || e.level_b != LEVEL_NONE;
+            let has_steps = e.steps != 0;
+            let has_akm = self.edge_attr[i] != 0 || self.edge_kerb[i] != 0 || self.edge_mark[i] != 0;
+            let not_two_pts = pts.len() != 2;
+            let ef = u8::from(a_ext)
+                | (u8::from(b_ext) << 1)
+                | (u8::from(has_name) << 2)
+                | (u8::from(has_flags) << 3)
+                | (u8::from(has_lvl) << 4)
+                | (u8::from(has_steps) << 5)
+                | (u8::from(has_akm) << 6)
+                | (u8::from(not_two_pts) << 7);
+            w.u8(ef);
+            let a_loc = local_id(e.a) as i32;
+            if a_ext {
+                w.u16_le(tile_id(e.a));
+                w.u32(a_loc as u32);
+            } else {
+                w.i32(a_loc - last_a);
+                last_a = a_loc;
+            }
+            let b_loc = local_id(e.b) as i32;
+            if b_ext {
+                w.u16_le(tile_id(e.b));
+                w.u32(b_loc as u32);
+            } else {
+                w.i32(b_loc - last_a);
+            }
+            let reuse_a = !a_ext && !pts.is_empty() && node_pos[a_loc as usize] == Some(pts[0]);
+            let reuse_b = !b_ext && pts.len() >= 2 && node_pos[b_loc as usize] == Some(pts[pts.len() - 1]);
+            w.u8((e.kind as u8) | (u8::from(reuse_a) << 6) | (u8::from(reuse_b) << 7));
+            w.u32(e.len_dm as u32);
             let way = self.edge_way[i] as i32;
             w.i32(way.wrapping_sub(last_way));
             last_way = way;
-            w.u8(self.edge_attr[i]);
-            w.u8(self.edge_kerb[i]);
-            w.u8(self.edge_mark[i]);
-            let pts = self.edge_geom(i);
-            w.u32(pts.len() as u32);
-            for p in pts {
-                w.i32(p.lat.wrapping_sub(llat));
-                w.i32(p.lon.wrapping_sub(llon));
-                (llat, llon) = (p.lat, p.lon);
+            if has_name {
+                w.u32(e.name);
+            }
+            if has_flags {
+                w.u32(e.flags as u32);
+            }
+            if has_lvl {
+                w.u8(e.level_a as u8);
+                w.u8(e.level_b as u8);
+            }
+            if has_steps {
+                w.u8(e.steps);
+            }
+            if has_akm {
+                w.u8(self.edge_attr[i]);
+                w.u8(self.edge_kerb[i]);
+                w.u8(self.edge_mark[i]);
+            }
+            if not_two_pts {
+                w.u32(pts.len() as u32);
+            }
+            if !pts.is_empty() {
+                if reuse_a {
+                    (llat, llon) = (pts[0].lat, pts[0].lon);
+                } else {
+                    w.i32(pts[0].lat.wrapping_sub(llat));
+                    w.i32(pts[0].lon.wrapping_sub(llon));
+                    (llat, llon) = (pts[0].lat, pts[0].lon);
+                }
+                if pts.len() >= 2 {
+                    for p in &pts[1..pts.len() - 1] {
+                        w.i32(p.lat.wrapping_sub(llat));
+                        w.i32(p.lon.wrapping_sub(llon));
+                        (llat, llon) = (p.lat, p.lon);
+                    }
+                    let last_p = pts[pts.len() - 1];
+                    if reuse_b {
+                        (llat, llon) = (last_p.lat, last_p.lon);
+                    } else {
+                        w.i32(last_p.lat.wrapping_sub(llat));
+                        w.i32(last_p.lon.wrapping_sub(llon));
+                        (llat, llon) = (last_p.lat, last_p.lon);
+                    }
+                }
             }
         }
         // Long edge lengths.
@@ -1137,32 +1484,37 @@ impl DetailTile {
             w.u32_le(n);
             w.u8(f);
         }
-        // Doors / buildings / rails.
-        let d = &self.doors;
+        // Doors / buildings / rails header + lazily-decoded tail section.
+        let d = &dp.doors;
         w.u32(self.n_home_doors);
+        w.u32(d.doors.len() as u32);
         w.u32(d.streets.len() as u32);
         for i in 0..d.streets.len() {
             w.str(d.streets.get(i).unwrap_or(""));
         }
         w.u32(d.buildings.len() as u32);
-        let (mut blat, mut blon) = (0i32, 0i32);
+        let (mut blat, mut blon, mut last_bid) = (0i32, 0i32, 0i32);
         for b in 0..d.buildings.len() as u32 {
-            w.u32_le(self.bldg_ids[b as usize]);
+            let bid = dp.bldg_ids[b as usize] as i32;
+            w.i32(bid.wrapping_sub(last_bid));
+            last_bid = bid;
             let (origin, ring) = d.ring_slice(b);
             w.i32(origin.lat.wrapping_sub(blat));
             w.i32(origin.lon.wrapping_sub(blon));
             (blat, blon) = (origin.lat, origin.lon);
             w.u32(ring.len() as u32);
+            let (mut ldy, mut ldx) = (0i16, 0i16);
             for &[dy, dx] in ring {
-                w.i32(dy as i32);
-                w.i32(dx as i32);
+                w.i32(dy.wrapping_sub(ldy) as i32);
+                w.i32(dx.wrapping_sub(ldx) as i32);
+                (ldy, ldx) = (dy, dx);
             }
             let dr = d.doors_of(b);
             w.u32(dr.end - dr.start);
             for di in dr {
                 let is_home = di < self.n_home_doors;
                 if !is_home {
-                    w.u32_le(self.door_ids[di as usize]);
+                    w.u32_le(dp.door_ids[di as usize]);
                 }
                 let door = &d.doors[di as usize];
                 w.i32(door.pos.lat.wrapping_sub(origin.lat));
@@ -1175,9 +1527,13 @@ impl DetailTile {
                 let att = d.attach_of(di);
                 w.u32(att.len() as u32);
                 for a in att {
-                    w.u32_le(a.edge);
+                    let ext = tile_id(a.edge) != me;
+                    w.u32(((local_id(a.edge) as u32) << 1) | u32::from(ext));
+                    if ext {
+                        w.u16_le(tile_id(a.edge));
+                    }
                     w.u16_le(a.frac_q);
-                    w.u16_le(a.dist_dm);
+                    w.u32(a.dist_dm as u32);
                 }
             }
         }
@@ -1215,6 +1571,17 @@ impl DetailTile {
         for _ in 0..n_names {
             names.push(r.str()?);
         }
+        let n_local_nodes = r.u32()? as usize;
+        let n_present = r.u32()? as usize;
+        let mut node_pos = vec![LatLon::NONE; n_local_nodes];
+        let (mut last_nu, mut nlat, mut nlon) = (0u32, 0i32, 0i32);
+        for _ in 0..n_present {
+            last_nu += r.u32()?;
+            nlat = nlat.wrapping_add(r.i32()?);
+            nlon = nlon.wrapping_add(r.i32()?);
+            ensure!((last_nu as usize) < n_local_nodes, "tiled: node_pos out of range");
+            node_pos[last_nu as usize] = LatLon { lat: nlat, lon: nlon };
+        }
         let mut edges = Vec::with_capacity(n_edges);
         let mut edge_way = Vec::with_capacity(n_edges);
         let mut edge_attr = Vec::with_capacity(n_edges);
@@ -1224,27 +1591,65 @@ impl DetailTile {
         let mut geom = Vec::with_capacity(n_edges * 3);
         geom_off.push(0u32);
         let (mut llat, mut llon) = (0i32, 0i32);
-        let mut last_way = 0i32;
+        let (mut last_way, mut last_a) = (0i32, 0i32);
         for _ in 0..n_edges {
-            let a = r.u32_le()?;
-            let b = r.u32_le()?;
-            let name = r.u32()?;
-            let flags = r.u16_le()?;
-            let len_dm = r.u16_le()?;
-            let kind = EdgeKind::from_u8(r.u8()?);
-            let level_a = r.u8()? as Level2;
-            let level_b = r.u8()? as Level2;
-            let steps = r.u8()?;
+            let ef = r.u8()?;
+            let (a_tile, a_loc) = if ef & 1 != 0 {
+                (r.u16_le()?, r.u32()? as u16)
+            } else {
+                last_a += r.i32()?;
+                (id, last_a as u16)
+            };
+            let a = make_global(a_tile, a_loc);
+            let (b_tile, b_loc) = if ef & 2 != 0 {
+                (r.u16_le()?, r.u32()? as u16)
+            } else {
+                (id, (last_a + r.i32()?) as u16)
+            };
+            let b = make_global(b_tile, b_loc);
+            let kb = r.u8()?;
+            let kind = EdgeKind::from_u8(kb & 0x3f);
+            let reuse_a = kb & 0x40 != 0;
+            let reuse_b = kb & 0x80 != 0;
+            let len_dm = r.u32()? as u16;
             last_way = last_way.wrapping_add(r.i32()?);
-            let attr = r.u8()?;
-            let kerb = r.u8()?;
-            let mark = r.u8()?;
-            let n_pts = r.u32()? as usize;
+            let name = if ef & 4 != 0 { r.u32()? } else { 0 };
+            let flags = if ef & 8 != 0 { r.u32()? as u16 } else { 0 };
+            let (level_a, level_b) = if ef & 16 != 0 {
+                (r.u8()? as Level2, r.u8()? as Level2)
+            } else {
+                (LEVEL_NONE, LEVEL_NONE)
+            };
+            let steps = if ef & 32 != 0 { r.u8()? } else { 0 };
+            let (attr, kerb, mark) = if ef & 64 != 0 { (r.u8()?, r.u8()?, r.u8()?) } else { (0, 0, 0) };
+            let n_pts = if ef & 128 != 0 { r.u32()? as usize } else { 2 };
             let off = geom.len() as u32;
-            for _ in 0..n_pts {
-                llat = llat.wrapping_add(r.i32()?);
-                llon = llon.wrapping_add(r.i32()?);
-                geom.push(LatLon { lat: llat, lon: llon });
+            if n_pts > 0 {
+                if reuse_a {
+                    let p = node_pos[a_loc as usize];
+                    (llat, llon) = (p.lat, p.lon);
+                    geom.push(p);
+                } else {
+                    llat = llat.wrapping_add(r.i32()?);
+                    llon = llon.wrapping_add(r.i32()?);
+                    geom.push(LatLon { lat: llat, lon: llon });
+                }
+                if n_pts >= 2 {
+                    for _ in 1..n_pts - 1 {
+                        llat = llat.wrapping_add(r.i32()?);
+                        llon = llon.wrapping_add(r.i32()?);
+                        geom.push(LatLon { lat: llat, lon: llon });
+                    }
+                    if reuse_b {
+                        let p = node_pos[b_loc as usize];
+                        (llat, llon) = (p.lat, p.lon);
+                        geom.push(p);
+                    } else {
+                        llat = llat.wrapping_add(r.i32()?);
+                        llon = llon.wrapping_add(r.i32()?);
+                        geom.push(LatLon { lat: llat, lon: llon });
+                    }
+                }
             }
             geom_off.push(geom.len() as u32);
             edges.push(WalkEdge { a, b, geom_off: off, name, flags, len_dm, kind, level_a, level_b, steps });
@@ -1280,6 +1685,34 @@ impl DetailTile {
             node_flags.push((r.u32_le()?, r.u8()?));
         }
         let n_home_doors = r.u32()?;
+        let n_total_doors = r.u32()?;
+        let raw_doors: Box<[u8]> = data[r.at..].into();
+        Ok(DetailTile {
+            id,
+            n_home_edges,
+            edge_ids,
+            extra_edges,
+            edges,
+            edge_way,
+            edge_attr,
+            edge_kerb,
+            edge_mark,
+            geom_off,
+            geom,
+            long_dm,
+            slopes,
+            node_flags,
+            names,
+            grid: std::sync::OnceLock::new(),
+            n_home_doors,
+            n_total_doors,
+            raw_doors: Mutex::new(Some(raw_doors)),
+            door_part: std::sync::OnceLock::new(),
+        })
+    }
+
+    fn decode_door_part(id: u16, n_home_doors: u32, data: &[u8]) -> Result<DoorPart> {
+        let mut r = BufR::new(data);
         let n_streets = r.u32()? as usize;
         let mut streets = Strs::new();
         for _ in 0..n_streets {
@@ -1294,17 +1727,21 @@ impl DetailTile {
         let mut door_ids = Vec::new();
         let mut addr = Vec::new();
         let mut attach = Vec::new();
-        let (mut blat, mut blon) = (0i32, 0i32);
+        let (mut blat, mut blon, mut last_bid) = (0i32, 0i32, 0i32);
         for _ in 0..n_bld {
-            bldg_ids.push(r.u32_le()?);
+            last_bid = last_bid.wrapping_add(r.i32()?);
+            bldg_ids.push(last_bid as u32);
             blat = blat.wrapping_add(r.i32()?);
             blon = blon.wrapping_add(r.i32()?);
             let origin = LatLon { lat: blat, lon: blon };
             buildings.push(DoorBuilding { origin, ring_off: ring.len() as u32, door_off: doors_v.len() as u32 });
             let rlen = r.u32()? as usize;
             ring.reserve(rlen);
+            let (mut ldy, mut ldx) = (0i16, 0i16);
             for _ in 0..rlen {
-                ring.push([r.i32()? as i16, r.i32()? as i16]);
+                ldy = ldy.wrapping_add(r.i32()? as i16);
+                ldx = ldx.wrapping_add(r.i32()? as i16);
+                ring.push([ldy, ldx]);
             }
             let dlen = r.u32()? as usize;
             for _ in 0..dlen {
@@ -1319,11 +1756,12 @@ impl DetailTile {
                 let attach_off = attach.len() as u32;
                 let natt = r.u32()? as usize;
                 for _ in 0..natt {
-                    attach.push(DoorAttach {
-                        edge: r.u32_le()?,
-                        frac_q: r.u16_le()?,
-                        dist_dm: r.u16_le()?,
-                    });
+                    let e_enc = r.u32()?;
+                    let local_e = (e_enc >> 1) as u16;
+                    let et = if e_enc & 1 != 0 { r.u16_le()? } else { id };
+                    let frac_q = r.u16_le()?;
+                    let dist_dm = r.u32()? as u16;
+                    attach.push(DoorAttach { edge: make_global(et, local_e), frac_q, dist_dm });
                 }
                 doors_v.push(Door { pos, addr_off, attach_off });
                 door_flags.push(flags);
@@ -1342,7 +1780,6 @@ impl DetailTile {
             rails.push([p0, p1]);
         }
         r.ensure_eof()?;
-        let grid = LocalEdgeGrid::build(n_edges, &geom_off, &geom);
         let doors = Doors {
             graph: 0,
             buildings: buildings.into(),
@@ -1354,30 +1791,12 @@ impl DetailTile {
             attach: attach.into(),
             rails: rails.into(),
         };
-        let (bldg_grid, rail_grid) = DetailTile::build_door_grids(&doors);
-        Ok(DetailTile {
-            id,
-            n_home_edges,
-            edge_ids,
-            extra_edges,
-            edges,
-            edge_way,
-            edge_attr,
-            edge_kerb,
-            edge_mark,
-            geom_off,
-            geom,
-            long_dm,
-            slopes,
-            node_flags,
-            names,
-            grid,
-            n_home_doors,
+        Ok(DoorPart {
             doors,
             door_ids,
             bldg_ids,
-            bldg_grid,
-            rail_grid,
+            bldg_grid: std::sync::OnceLock::new(),
+            rail_grid: std::sync::OnceLock::new(),
         })
     }
 }
@@ -1530,7 +1949,7 @@ fn tile_search_bound(froms: &[(Snap, f32, f32)], profile: &WalkProfile, max_time
 
 #[inline]
 fn get_edge_endpoints<'a>(
-    tiles: &'a [Option<Arc<WalkTile>>],
+    tiles: &'a [Option<LazyTile<WalkTile>>],
     ground: &Ground,
     edge: u32,
     want: bool,
@@ -1540,7 +1959,7 @@ fn get_edge_endpoints<'a>(
     }
     let ta = tile_id(edge);
     let le = local_id(edge) as usize;
-    let Some(tile_a) = tiles.get(ta as usize).and_then(|o| o.as_deref()) else {
+    let Some(tile_a) = walk_at(tiles, ta) else {
         if want {
             ground.want_walk(ta);
         }
@@ -1559,7 +1978,7 @@ fn get_edge_endpoints<'a>(
         None
     } else {
         let tb = tile_id(ib);
-        match tiles.get(tb as usize).and_then(|o| o.as_deref()) {
+        match walk_at(tiles, tb) {
             Some(tile_b) => {
                 ground.touch_walk(tb);
                 Some((tile_b, back_idx))
@@ -1578,7 +1997,7 @@ fn get_edge_endpoints<'a>(
 
 #[allow(clippy::too_many_arguments)]
 fn tile_seed(
-    tiles: &[Option<Arc<WalkTile>>],
+    tiles: &[Option<LazyTile<WalkTile>>],
     ground: &Ground,
     s: &mut TiledScratch,
     from: &Snap,
@@ -1603,7 +2022,7 @@ fn tile_seed(
             continue;
         }
         let ht = tile_id(a.head);
-        let Some(head_tile) = tiles.get(ht as usize).and_then(|o| o.as_deref()) else {
+        let Some(head_tile) = walk_at(tiles, ht) else {
             ground.want_walk(ht);
             continue;
         };
@@ -1639,12 +2058,37 @@ pub(crate) fn many_to_many_mode(
     max_time_s: f32,
     walked: bool,
 ) -> Vec<Option<(usize, WalkCost, f32)>> {
+    many_to_many_inner(store, froms, targets, profile, max_time_s, walked, false)
+}
+
+/// Opportunistic exact multi-target Dijkstra strictly inside already-loaded `WalkTile`s.
+/// Never calls `ground.want_walk`; tracks the minimum frontier cost `d_miss` touching any unloaded tile
+/// and returns ONLY targets mathematically proven exact (`gen_cost < d_miss`).
+pub(crate) fn many_to_many_raw_loaded(
+    store: &TiledStore,
+    froms: &[(Snap, f32, f32)],
+    targets: &[Snap],
+    profile: &WalkProfile,
+    max_time_s: f32,
+) -> Vec<Option<(usize, WalkCost, f32)>> {
+    many_to_many_inner(store, froms, targets, profile, max_time_s, false, true)
+}
+
+fn many_to_many_inner(
+    store: &TiledStore,
+    froms: &[(Snap, f32, f32)],
+    targets: &[Snap],
+    profile: &WalkProfile,
+    max_time_s: f32,
+    walked: bool,
+    loaded_only: bool,
+) -> Vec<Option<(usize, WalkCost, f32)>> {
     let mut out = vec![None; targets.len()];
     if targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 || froms.len() >= MAX_SOURCES {
         return out;
     }
     let tiles_guard = store.walk_tiles.read().unwrap();
-    let tiles: &[Option<Arc<WalkTile>>] = &tiles_guard;
+    let tiles: &[Option<LazyTile<WalkTile>>] = &tiles_guard;
     let ground = &*store.ground;
     TILED_SCRATCH.with(|s| {
         s.begin(store, profile, walked);
@@ -1712,16 +2156,17 @@ pub(crate) fn many_to_many_mode(
             tends.push(te);
         }
         let mut deadline = f32::NEG_INFINITY;
+        let mut d_miss = f32::INFINITY;
         while let Some((d, u_state)) = s.heap.pop() {
             let ut = tile_id(u_state);
             let us = local_id(u_state);
-            let Some(tile) = tiles[ut as usize].as_deref() else { continue };
+            let Some(tile) = walk_at(tiles, ut) else { continue };
             let base = s.tile_base[ut as usize].1 as usize;
             let su = s.states[base + us as usize];
             if d > f32::from_bits(su[S_DIST]) {
                 continue;
             }
-            if d > bound || (remaining == 0 && d > deadline) {
+            if d > bound || d >= d_miss || (remaining == 0 && d > deadline) {
                 break;
             }
             let vn = if us < tile.n { us } else { local_id(su[S_MARK]) };
@@ -1763,17 +2208,27 @@ pub(crate) fn many_to_many_mode(
                 if nd > bound {
                     continue;
                 }
+                let (nvar, nfix) = (var + dvar, fix + dfix);
+                if walk_secs(nvar, nfix, speed) > max_time_s {
+                    continue;
+                }
                 let ht = tile_id(a.head);
                 let head_tile = if ht == ut {
                     tile
                 } else {
-                    match tiles.get(ht as usize).and_then(|o| o.as_deref()) {
+                    match walk_at(tiles, ht) {
                         Some(t2) => {
                             ground.touch_walk(ht);
                             t2
                         }
                         None => {
-                            ground.want_walk(ht);
+                            if loaded_only {
+                                if nd < d_miss {
+                                    d_miss = nd;
+                                }
+                            } else {
+                                ground.want_walk(ht);
+                            }
                             continue;
                         }
                     }
@@ -1782,7 +2237,7 @@ pub(crate) fn many_to_many_mode(
                 let sv = s.state_mut(ht, hs, head_tile.ns);
                 if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
                     (sv[S_STAMP], sv[S_DIST], sv[S_VAR], sv[S_FIX], sv[S_H]) =
-                        (gen, nd.to_bits(), (var + dvar).to_bits(), (fix + dfix).to_bits(), su[S_H]);
+                        (gen, nd.to_bits(), nvar.to_bits(), nfix.to_bits(), su[S_H]);
                     if hs >= head_tile.n {
                         sv[S_MARK] = a.head;
                     }
@@ -1802,7 +2257,7 @@ pub(crate) fn many_to_many_mode(
                 }
                 let nt = tile_id(node_g);
                 let nl = local_id(node_g);
-                let Some(ntile) = tiles[nt as usize].as_deref() else { continue };
+                let Some(ntile) = walk_at(tiles, nt) else { continue };
                 let (gc, var, fix) = tile_arc_cost(&s.table, &s.closed, ntile, arc_idx, &ntile.arcs[arc_idx as usize], scale);
                 if !gc.is_finite() {
                     continue;
@@ -1840,7 +2295,7 @@ pub(crate) fn many_to_many_mode(
                         ((back != NO_NODE).then_some((tile_id(ib), back)), fs - ft)
                     };
                     if let Some((at, aidx)) = arc_opt {
-                        if let Some(atile) = tiles[at as usize].as_deref() {
+                        if let Some(atile) = walk_at(tiles, at) {
                             let (gc, var, fix) = tile_arc_cost(&s.table, &s.closed, atile, aidx, &atile.arcs[aidx as usize], scale);
                             if gc + var0 / speed + pen < best.0 {
                                 best = (gc + var0 / speed + pen, var + var0, fix, k);
@@ -1849,7 +2304,7 @@ pub(crate) fn many_to_many_mode(
                     }
                 }
             }
-            if best.0.is_finite() {
+            if best.0.is_finite() && (!loaded_only || best.0 < d_miss) {
                 out[i] = Some((best.3, WalkCost { var_m: best.1, fix_s: best.2 }, best.0));
             }
         }
@@ -1879,7 +2334,7 @@ pub(crate) fn shortest_cost_one(
         return None;
     }
     let tiles_guard = store.walk_tiles.read().unwrap();
-    let tiles: &[Option<Arc<WalkTile>>] = &tiles_guard;
+    let tiles: &[Option<LazyTile<WalkTile>>] = &tiles_guard;
     let ground = &*store.ground;
     TILED_SCRATCH.with(|s| {
         s.begin(store, profile, walked);
@@ -1989,7 +2444,7 @@ pub(crate) fn shortest_cost_one(
             if d > bound || key > d + f32::from_bits(su[S_H]) {
                 continue;
             }
-            let Some(tile) = tiles[ut as usize].as_deref() else { continue };
+            let Some(tile) = walk_at(tiles, ut) else { continue };
             let vn = if us < tile.n { us } else { local_id(su[S_MARK]) };
             let v_global = make_global(ut, vn);
             let row = if us >= tile.n { tile.jun_row(vn, us) } else { None };
@@ -2036,11 +2491,15 @@ pub(crate) fn shortest_cost_one(
                 if nd > bound || nd >= best.0 {
                     continue;
                 }
+                let (nvar, nfix) = (var + dvar, fix + dfix);
+                if walk_secs(nvar, nfix, speed) > max_time_s {
+                    continue;
+                }
                 let ht = tile_id(a.head);
                 let head_tile = if ht == ut {
                     tile
                 } else {
-                    match tiles.get(ht as usize).and_then(|o| o.as_deref()) {
+                    match walk_at(tiles, ht) {
                         Some(t2) => {
                             ground.touch_walk(ht);
                             t2
@@ -2064,7 +2523,7 @@ pub(crate) fn shortest_cost_one(
                         f32::from_bits(sv[S_H])
                     };
                     (sv[S_DIST], sv[S_VAR], sv[S_FIX], sv[S_PARC]) =
-                        (nd.to_bits(), (var + dvar).to_bits(), (fix + dfix).to_bits(), src_idx as u32);
+                        (nd.to_bits(), nvar.to_bits(), nfix.to_bits(), src_idx as u32);
                     if hs >= head_tile.n {
                         sv[S_MARK] = a.head;
                     }
@@ -2076,6 +2535,279 @@ pub(crate) fn shortest_cost_one(
         }
         best.0.is_finite().then_some((best.3, WalkCost { var_m: best.1, fix_s: best.2 }, best.0))
     })
+}
+
+/// Goal-directed cluster A* for multiple nearby targets (e.g. all platforms of one station).
+/// Uses the mathematically admissible triangle-inequality heuristic `max(0, dist(u, center) - cluster_r)`
+/// so search stays strictly inside the corridor from `froms` to the station and settles every platform
+/// in one pass (instead of N separate A* searches or an undirected 360° Dijkstra).
+pub(crate) fn shortest_cost_many(
+    store: &TiledStore,
+    froms: &[(Snap, f32, f32)],
+    targets: &[Snap],
+    profile: &WalkProfile,
+    max_time_s: f32,
+    walked: bool,
+) -> Vec<Option<(usize, WalkCost, f32)>> {
+    let mut out = vec![None; targets.len()];
+    if targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 || froms.len() >= MAX_SOURCES {
+        return out;
+    }
+    if targets.len() == 1 {
+        out[0] = shortest_cost_one(store, froms, &targets[0], profile, max_time_s, walked);
+        return out;
+    }
+    let tiles_guard = store.walk_tiles.read().unwrap();
+    let tiles: &[Option<LazyTile<WalkTile>>] = &tiles_guard;
+    let ground = &*store.ground;
+    TILED_SCRATCH.with(|s| {
+        s.begin(store, profile, walked);
+        let (speed, gen) = (profile.speed_mps.max(0.05), s.gen);
+        let bound = tile_search_bound(froms, profile, max_time_s, walked);
+
+        // Compute target cluster centroid and bounding radius.
+        let (mut sum_lat, mut sum_lon) = (0i64, 0i64);
+        for tg in targets {
+            sum_lat += tg.pos.lat as i64;
+            sum_lon += tg.pos.lon as i64;
+        }
+        let center = LatLon {
+            lat: (sum_lat / targets.len() as i64) as i32,
+            lon: (sum_lon / targets.len() as i64) as i32,
+        };
+        let cluster_r = targets.iter().map(|tg| center.dist_m(&tg.pos)).fold(0.0f32, f32::max);
+
+        // Admissible A* heuristic toward any target in the cluster.
+        let plain = (1.0 / speed).min(1.0 / ESCALATOR_MPS) * 0.995;
+        let rate = if walked || !rules::is_on(rules::FAVOURED) {
+            plain
+        } else {
+            plain * rules::favoured_mult()
+        };
+        let slack = store.lifts.0 + 1.0;
+        let (rate_l, save) = if profile.lifts {
+            (rate.min(LIFT_S / slack), store.lifts.1.iter().map(|r| (rate * r - LIFT_S).max(0.0)).sum::<f32>())
+        } else {
+            (rate, 0.0)
+        };
+        let m = LocalFrame::new(center);
+        let (kx, ky) = (m.kx as f32, m.ky as f32);
+        let h = |tile: &WalkTile, local_node: u16| -> f32 {
+            let p = tile.node_pos(local_node);
+            let d0 = (((p.lon - center.lon) as f32 * kx).powi(2) + ((p.lat - center.lat) as f32 * ky).powi(2)).sqrt();
+            let d = (d0 - cluster_r).max(0.0);
+            let d = if local_node >= tile.lift_from { (d - slack).max(0.0) } else { d };
+            (rate_l * d).max(rate * d - save)
+        };
+
+        // Register all target finishes (marking all missing target tiles in one round).
+        let mut best = vec![(f32::INFINITY, 0f32, 0f32, 0usize); targets.len()];
+        let mut fins: Vec<(u32, usize, usize, f32, f32, f32)> = Vec::with_capacity(targets.len() * 2);
+        let mut fin_tiles_bloom = 0u64;
+        let mut max_fin_gc = 0.0f32;
+        let mut has_fin = vec![false; targets.len()];
+
+        for (ti, target) in targets.iter().enumerate() {
+            if target.edge == NO_EDGE || target.edge == u32::MAX {
+                continue;
+            }
+            let Some((tile_a, ia_local, ib, fwd, back, _)) = get_edge_endpoints(tiles, ground, target.edge, true)
+            else {
+                continue;
+            };
+            let ft = target.frac.clamp(0.0, 1.0);
+            let cands: [(Option<(&WalkTile, u32)>, u32, f32); 2] = [
+                ((fwd != NO_NODE).then_some((tile_a, fwd)), make_global(tile_a.id, ia_local), ft),
+                (back, ib, 1.0 - ft),
+            ];
+            for (cand, node_g, scale) in cands {
+                let Some((ntile, arc_idx)) = cand else { continue };
+                let a = &ntile.arcs[arc_idx as usize];
+                if !s.table.usable[a.cls as usize] || a.head_block & s.table.dir_mask != 0 {
+                    continue;
+                }
+                let (gc, var, fix) = tile_arc_cost(&s.table, &s.closed, ntile, arc_idx, a, scale);
+                if !gc.is_finite() {
+                    continue;
+                }
+                let nl = local_id(node_g);
+                let slot = arc_idx as usize - ntile.out(nl).start;
+                fins.push((node_g, slot, ti, gc, var, fix));
+                fin_tiles_bloom |= 1u64 << (tile_id(node_g) & 63);
+                max_fin_gc = max_fin_gc.max(gc);
+                has_fin[ti] = true;
+            }
+            // Same-edge direct walks.
+            for (k, (from, var0, pen)) in froms.iter().enumerate() {
+                if from.edge == target.edge {
+                    let fs = from.frac.clamp(0.0, 1.0);
+                    let (cand, scale) = if ft >= fs {
+                        ((fwd != NO_NODE).then_some((tile_a, fwd)), ft - fs)
+                    } else {
+                        (back, fs - ft)
+                    };
+                    if let Some((atile, aidx)) = cand {
+                        let (gc, var, fix) =
+                            tile_arc_cost(&s.table, &s.closed, atile, aidx, &atile.arcs[aidx as usize], scale);
+                        let tot = gc + var0 / speed + pen;
+                        if tot < best[ti].0 {
+                            best[ti] = (tot, var + var0, fix, k);
+                        }
+                    }
+                }
+            }
+        }
+        if fins.is_empty() {
+            for (ti, b) in best.into_iter().enumerate() {
+                if b.0.is_finite() {
+                    out[ti] = Some((b.3, WalkCost { var_m: b.1, fix_s: b.2 }, b.0));
+                }
+            }
+            return;
+        }
+        fins.sort_unstable_by_key(|f| f.0);
+        let key_bound = bound + max_fin_gc + TRANS_SLACK_S;
+        let mut remaining_inf = (0..targets.len()).filter(|&i| has_fin[i] && !best[i].0.is_finite()).count();
+        let mut worst_best = if remaining_inf == 0 {
+            best.iter().enumerate().filter(|&(i, _)| has_fin[i]).map(|(_, b)| b.0).fold(0.0f32, f32::max)
+        } else {
+            f32::INFINITY
+        };
+
+        let mut any = false;
+        for (i, (f, var0, pen)) in froms.iter().enumerate() {
+            any |= tile_seed(
+                tiles,
+                ground,
+                s,
+                f,
+                &h,
+                f32::to_bits,
+                |_| 0.0,
+                var0 / speed + pen,
+                *var0,
+                i as u32,
+            );
+        }
+        if any {
+            while let Some((key, u_state)) = s.heap.pop() {
+                if key >= worst_best || key > key_bound {
+                    break;
+                }
+                let (ut, us) = (tile_id(u_state), local_id(u_state));
+                let Some(su) = s.get_if_alloc(ut, us) else { continue };
+                let d = f32::from_bits(su[S_DIST]);
+                if d > bound || key > d + f32::from_bits(su[S_H]) {
+                    continue;
+                }
+                let Some(tile) = walk_at(tiles, ut) else { continue };
+                let vn = if us < tile.n { us } else { local_id(su[S_MARK]) };
+                let v_global = make_global(ut, vn);
+                let row = if us >= tile.n { tile.jun_row(vn, us) } else { None };
+                let (var, fix, src_idx) = (f32::from_bits(su[S_VAR]), f32::from_bits(su[S_FIX]), su[S_PARC] as usize);
+
+                if (fin_tiles_bloom >> (ut & 63)) & 1 != 0 {
+                    let lo = fins.partition_point(|f| f.0 < v_global);
+                    if lo < fins.len() && fins[lo].0 == v_global {
+                        let mut updated = false;
+                        for &(node_g, slot, ti, gc, var_f, fix_f) in &fins[lo..] {
+                            if node_g != v_global {
+                                break;
+                            }
+                            let tc = match row {
+                                None => Some(0.0),
+                                Some(r) => s.table.trans(tile.jun_units(r, slot)),
+                            };
+                            if let Some(tc) = tc {
+                                let tot = d + tc + gc;
+                                if tot < best[ti].0 {
+                                    if !best[ti].0.is_finite() {
+                                        remaining_inf -= 1;
+                                    }
+                                    best[ti] = (tot, var + var_f, fix + fix_f, src_idx);
+                                    updated = true;
+                                }
+                            }
+                        }
+                        if updated && remaining_inf == 0 {
+                            worst_best =
+                                best.iter().enumerate().filter(|&(i, _)| has_fin[i]).map(|(_, b)| b.0).fold(0.0f32, f32::max);
+                        }
+                    }
+                }
+                // Junction dominance pruning (disjoint from `S_PARC` and junction-state `S_MARK`).
+                let j = tile.jun_of[vn as usize];
+                if j != u16::MAX {
+                    let b = s.state_mut(ut, vn, tile.ns);
+                    if b[S_MARK] != gen {
+                        (b[S_MARK], b[S_PNODE]) = (gen, d.to_bits());
+                    } else if tile.jun_max[j as usize] != TRANS_BLOCKED
+                        && d > f32::from_bits(b[S_PNODE]) + tile.jun_max[j as usize] as f32 * TRANS_UNIT_S
+                    {
+                        continue;
+                    }
+                }
+                let out_r = tile.out(vn);
+                let out_start = out_r.start;
+                for (i, a) in tile.arcs[out_r].iter().enumerate() {
+                    let Some((nd, dvar, dfix)) =
+                        tile_step_arc(&s.table, &s.closed, tile, row, i, (out_start + i) as u32, a, d, 0.0)
+                    else {
+                        continue;
+                    };
+                    if nd > bound || nd >= worst_best {
+                        continue;
+                    }
+                    let (nvar, nfix) = (var + dvar, fix + dfix);
+                    if walk_secs(nvar, nfix, speed) > max_time_s {
+                        continue;
+                    }
+                    let ht = tile_id(a.head);
+                    let head_tile = if ht == ut {
+                        tile
+                    } else {
+                        match walk_at(tiles, ht) {
+                            Some(t2) => {
+                                ground.touch_walk(ht);
+                                t2
+                            }
+                            None => {
+                                ground.want_walk(ht);
+                                continue;
+                            }
+                        }
+                    };
+                    let hs = local_id(a.state);
+                    let hn = local_id(a.head);
+                    let sv = s.state_mut(ht, hs, head_tile.ns);
+                    let fresh = sv[S_STAMP] != gen;
+                    if fresh || nd < f32::from_bits(sv[S_DIST]) {
+                        let hv = if fresh {
+                            let hv = h(head_tile, hn);
+                            (sv[S_STAMP], sv[S_H]) = (gen, hv.to_bits());
+                            hv
+                        } else {
+                            f32::from_bits(sv[S_H])
+                        };
+                        (sv[S_DIST], sv[S_VAR], sv[S_FIX], sv[S_PARC]) =
+                            (nd.to_bits(), nvar.to_bits(), nfix.to_bits(), src_idx as u32);
+                        if hs >= head_tile.n {
+                            sv[S_MARK] = a.head;
+                        }
+                        if nd + hv < worst_best && nd + hv <= key_bound {
+                            s.heap.push(nd + hv, a.state);
+                        }
+                    }
+                }
+            }
+        }
+        for (ti, b) in best.into_iter().enumerate() {
+            if b.0.is_finite() {
+                out[ti] = Some((b.3, WalkCost { var_m: b.1, fix_s: b.2 }, b.0));
+            }
+        }
+    });
+    out
 }
 
 pub(crate) fn route_between(
@@ -2095,7 +2827,7 @@ pub(crate) fn route_between(
         return None;
     }
     let tiles_guard = store.walk_tiles.read().unwrap();
-    let tiles: &[Option<Arc<WalkTile>>] = &tiles_guard;
+    let tiles: &[Option<LazyTile<WalkTile>>] = &tiles_guard;
     let ground = &*store.ground;
     TILED_SCRATCH.with(|s| {
         s.begin(store, profile, walked);
@@ -2176,7 +2908,7 @@ pub(crate) fn route_between(
         }
         for &(node_g, ..) in &fins {
             let nt = tile_id(node_g);
-            if let Some(ntile) = tiles[nt as usize].as_deref() {
+            if let Some(ntile) = walk_at(tiles, nt) {
                 s.state_mut(nt, local_id(node_g), ntile.ns)[S_MARK] = gen;
             }
         }
@@ -2219,9 +2951,7 @@ pub(crate) fn route_between(
             );
             if let Some((tile_a, ia_local, ib, _, _, _)) = get_edge_endpoints(tiles, ground, f.0.edge, true) {
                 let d1 = dist_to(tile_a, ia_local, 0.0, f32::max);
-                let d2 = tiles
-                    .get(tile_id(ib) as usize)
-                    .and_then(|o| o.as_deref())
+                let d2 = walk_at(tiles, tile_id(ib))
                     .map_or(d1, |tb| dist_to(tb, local_id(ib), 0.0, f32::max));
                 cap = cap.max(plain * d1.max(d2) * 4.0 + 1800.0 + off(f) + if frame.is_some() { TURN_BACK_S } else { 0.0 });
             }
@@ -2235,7 +2965,7 @@ pub(crate) fn route_between(
             }
             let ut = tile_id(u_state);
             let us = local_id(u_state);
-            let Some(tile) = tiles[ut as usize].as_deref() else { continue };
+            let Some(tile) = walk_at(tiles, ut) else { continue };
             let base = s.tile_base[ut as usize].1 as usize;
             let su = s.states[base + us as usize];
             let d = f32::from_bits(su[S_DIST]);
@@ -2277,7 +3007,7 @@ pub(crate) fn route_between(
                 let head_tile = if ht == ut {
                     tile
                 } else {
-                    match tiles.get(ht as usize).and_then(|o| o.as_deref()) {
+                    match walk_at(tiles, ht) {
                         Some(t2) => {
                             ground.touch_walk(ht);
                             t2
@@ -2360,7 +3090,7 @@ pub(crate) fn route_between(
                 let (fta, fia, fib, ffwd, fback, _) = get_edge_endpoints(tiles, ground, f.edge, true)?;
                 let (stile, sarc, sf1, en) = if pnode == SEED_FWD {
                     let bt = tile_id(fib);
-                    let en = tiles[bt as usize].as_deref().map_or(NO_NODE, |t| make_global(bt, t.orig_local(local_id(fib))));
+                    let en = walk_at(tiles, bt).map_or(NO_NODE, |t| make_global(bt, t.orig_local(local_id(fib))));
                     (fta, ffwd, 1.0, en)
                 } else {
                     let (tb, ba) = fback?;
@@ -2371,12 +3101,11 @@ pub(crate) fn route_between(
                 break i;
             }
             let pt = tile_id(pnode);
-            let ptile = tiles[pt as usize].as_deref()?;
+            let ptile = walk_at(tiles, pt)?;
             let arc = &ptile.arcs[parc as usize];
             let (f0, f1) = if arc.rev != 0 { (1.0, 0.0) } else { (0.0, 1.0) };
             let ht = tile_id(arc.head);
-            let en = tiles[ht as usize]
-                .as_deref()
+            let en = walk_at(tiles, ht)
                 .map_or(NO_NODE, |t| make_global(ht, t.orig_local(local_id(arc.head))));
             legs.push(leg_of(ptile, parc, f0, f1, en));
             (state, guard) = (pnode, guard + 1);
@@ -2448,9 +3177,9 @@ pub(crate) fn snap_k(store: &TiledStore, p: LatLon, opts: &SnapOptions, skip_isl
     let frame = LocalFrame::new(p);
     let mut bound = opts.max_dist_m;
     for &tid in &tids {
-        let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_deref()) else { continue };
+        let Some(tile) = detail_at(&dt, tid) else { continue };
         store.ground.touch_detail(tid);
-        let grid = &tile.grid;
+        let grid = tile.grid();
         if grid.items.is_empty() {
             continue;
         }
@@ -2548,8 +3277,8 @@ pub(crate) fn edges_in(store: &TiledStore, bbox: &BBox) -> Vec<u32> {
     store.ground.index().tiles_in(bbox, &mut tids);
     let dt = store.detail_tiles.read().unwrap();
     for tid in tids {
-        let Some(tile) = dt.get(tid as usize).and_then(|o| o.as_deref()) else { continue };
-        let grid = &tile.grid;
+        let Some(tile) = detail_at(&dt, tid) else { continue };
+        let grid = tile.grid();
         if grid.items.is_empty() {
             continue;
         }
@@ -2638,8 +3367,8 @@ pub(crate) fn build_path(store: &TiledStore, from: &Snap, to: &Snap, profile: &W
 
 /// Read-only adapter exposing `DetailTile` + `WalkTile` data to `path::build_with` and `steps::build_with`.
 pub(crate) struct TiledDetailView<'a> {
-    dt: &'a [Option<Arc<DetailTile>>],
-    wt: &'a [Option<Arc<WalkTile>>],
+    dt: &'a [Option<LazyTile<DetailTile>>],
+    wt: &'a [Option<LazyTile<WalkTile>>],
     ground: &'a Ground,
 }
 
@@ -2647,12 +3376,12 @@ impl<'a> TiledDetailView<'a> {
     #[inline]
     fn locate(&self, edge: u32) -> Option<(&'a DetailTile, usize)> {
         let tid = tile_id(edge);
-        if let Some(tile) = self.dt.get(tid as usize).and_then(|o| o.as_deref()) {
+        if let Some(tile) = detail_at(self.dt, tid) {
             if let Some(idx) = tile.find_edge(edge) {
                 return Some((tile, idx));
             }
         }
-        for tile in self.dt.iter().flatten() {
+        for tile in self.dt.iter().flatten().filter_map(LazyTile::get_if_ready) {
             if let Some(idx) = tile.find_edge(edge) {
                 return Some((tile, idx));
             }
@@ -2684,7 +3413,7 @@ pub(crate) fn hours_within(
         return out;
     }
     let tiles_guard = store.walk_tiles.read().unwrap();
-    let tiles: &[Option<Arc<WalkTile>>] = &tiles_guard;
+    let tiles: &[Option<LazyTile<WalkTile>>] = &tiles_guard;
     let ground = &*store.ground;
     let mut add_edge_hours = |edge: u32, want: bool| {
         if let Some((ta, _, _, fwd, back, _)) = get_edge_endpoints(tiles, ground, edge, want) {
@@ -2710,16 +3439,18 @@ pub(crate) fn hours_within(
     }
     TILED_SCRATCH.with(|s| {
         s.begin(store, profile, false);
+        let speed = profile.speed_mps.max(0.05);
         let (gen, bound) = (s.gen, tile_search_bound(froms, profile, max_time_s, false));
         for f in froms {
             if let Some((ta, ia_local, ib, _, _, _)) = get_edge_endpoints(tiles, ground, f.0.edge, true) {
-                for (tid, nl, ns) in [(ta.id, ia_local, ta.ns), (tile_id(ib), local_id(ib), tiles.get(tile_id(ib) as usize).and_then(|o| o.as_deref()).map_or(0, |t| t.ns))] {
+                for (tid, nl, ns) in [(ta.id, ia_local, ta.ns), (tile_id(ib), local_id(ib), walk_at(tiles, tile_id(ib)).map_or(0, |t| t.ns))] {
                     if ns == 0 {
                         continue;
                     }
                     let sv = s.state_mut(tid, nl, ns);
                     if sv[S_STAMP] != gen {
-                        (sv[S_STAMP], sv[S_DIST]) = (gen, 0.0f32.to_bits());
+                        (sv[S_STAMP], sv[S_DIST], sv[S_VAR], sv[S_FIX]) =
+                            (gen, 0.0f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits());
                         s.heap.push(0.0, make_global(tid, nl));
                     }
                 }
@@ -2734,7 +3465,8 @@ pub(crate) fn hours_within(
             if d > f32::from_bits(su[S_DIST]) {
                 continue;
             }
-            let Some(tile) = tiles[ut as usize].as_deref() else { continue };
+            let (var, fix) = (f32::from_bits(su[S_VAR]), f32::from_bits(su[S_FIX]));
+            let Some(tile) = walk_at(tiles, ut) else { continue };
             let out_r = tile.out(ul);
             let out_start = out_r.start;
             for (i, a) in tile.arcs[out_r].iter().enumerate() {
@@ -2743,20 +3475,29 @@ pub(crate) fn hours_within(
                         out.push(h as u32);
                     }
                 }
-                let gm = s.table.gen_m[(((a.head_block >> 3) & 7) as usize) << 8 | a.cls as usize];
-                let nd = d + a.len_m * gm + a.share as f32 * s.table.gen_c[a.cls as usize];
-                if gm.is_finite() && nd <= bound {
-                    let ht = tile_id(a.head);
-                    let Some(htile) = tiles.get(ht as usize).and_then(|o| o.as_deref()) else {
-                        ground.want_walk(ht);
-                        continue;
-                    };
-                    let hl = local_id(a.head);
-                    let sv = s.state_mut(ht, hl, htile.ns);
-                    if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
-                        (sv[S_STAMP], sv[S_DIST]) = (gen, nd.to_bits());
-                        s.heap.push(nd, a.head);
-                    }
+                let c = a.cls as usize;
+                let gm = s.table.gen_m[(((a.head_block >> 3) & 7) as usize) << 8 | c];
+                let nd = d + a.len_m * gm + a.share as f32 * s.table.gen_c[c];
+                if !gm.is_finite() || nd > bound {
+                    continue;
+                }
+                let (_, sv_s) = tile_slope_costs(&s.table, tile, a);
+                let nvar = var + a.len_m * s.table.var_m[c] + sv_s;
+                let nfix = fix + a.len_m * s.table.fix_m[c] + a.share as f32 * s.table.fix_c[c];
+                if walk_secs(nvar, nfix, speed) > max_time_s {
+                    continue;
+                }
+                let ht = tile_id(a.head);
+                let Some(htile) = walk_at(tiles, ht) else {
+                    ground.want_walk(ht);
+                    continue;
+                };
+                let hl = local_id(a.head);
+                let sv = s.state_mut(ht, hl, htile.ns);
+                if sv[S_STAMP] != gen || nd < f32::from_bits(sv[S_DIST]) {
+                    (sv[S_STAMP], sv[S_DIST], sv[S_VAR], sv[S_FIX]) =
+                        (gen, nd.to_bits(), nvar.to_bits(), nfix.to_bits());
+                    s.heap.push(nd, a.head);
                 }
             }
         }
@@ -2805,14 +3546,14 @@ impl crate::path::DetailSource for TiledDetailView<'_> {
             return 0;
         }
         let tid = tile_id(node);
-        self.dt.get(tid as usize).and_then(|o| o.as_deref()).map_or(0, |t| t.node_flag(node))
+        detail_at(self.dt, tid).map_or(0, |t| t.node_flag(node))
     }
     fn visit_incident_edges(&self, node: u32, mut f: impl FnMut(u32) -> bool) -> bool {
         if node == NO_NODE {
             return false;
         }
         let tid = tile_id(node);
-        let Some(tile) = self.wt.get(tid as usize).and_then(|o| o.as_deref()) else { return false };
+        let Some(tile) = walk_at(self.wt, tid) else { return false };
         let local = local_id(node);
         if local >= tile.n {
             return false;
@@ -3363,8 +4104,16 @@ pub fn build_tiles(
                 d_out.rails = rs.iter().map(|&ri| d.rails[ri as usize]).collect();
             }
         }
-        let grid = LocalEdgeGrid::build(edges.len(), &geom_off, &geom);
-        let (bldg_grid, rail_grid) = DetailTile::build_door_grids(&d_out);
+        let n_total_doors = d_out.doors.len() as u32;
+        let dp = DoorPart {
+            doors: d_out,
+            door_ids,
+            bldg_ids,
+            bldg_grid: std::sync::OnceLock::new(),
+            rail_grid: std::sync::OnceLock::new(),
+        };
+        let door_part = std::sync::OnceLock::new();
+        let _ = door_part.set(dp);
         let detail_tile = DetailTile {
             id: t,
             n_home_edges,
@@ -3381,13 +4130,11 @@ pub fn build_tiles(
             slopes: d_slopes,
             node_flags,
             names,
-            grid,
+            grid: std::sync::OnceLock::new(),
             n_home_doors: tile_n_home_doors[tid],
-            doors: d_out,
-            door_ids,
-            bldg_ids,
-            bldg_grid,
-            rail_grid,
+            n_total_doors,
+            raw_doors: Mutex::new(None),
+            door_part,
         };
         on_detail(t, detail_tile)?;
         Ok(())

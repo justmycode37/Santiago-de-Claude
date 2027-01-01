@@ -1,18 +1,23 @@
 //! The files a browser loads (`kante-client`): gzip, a tag with the release they are of, then the value.
 use anyhow::{ensure, Context, Result};
 use bincode::Options;
-use flate2::{bufread::GzDecoder, write::GzEncoder, Compression};
+use flate2::{
+    bufread::{DeflateDecoder, GzDecoder},
+    write::{DeflateEncoder, GzEncoder},
+    Compression,
+};
 use serde::{de::DeserializeOwned, Serialize};
 use std::io::{BufReader, BufWriter, Read, Write};
 
 const MAGIC: &[u8; 8] = b"KANTE-B1";
 const MAGIC_V4: &[u8; 8] = b"KANTE-B2";
+const MAGIC_V4R: &[u8; 8] = b"KANTE-R2";
 const LIMIT: u64 = 512 << 20;
 
 pub type Out<'a> = BufWriter<GzEncoder<&'a mut Vec<u8>>>;
 pub type In<'a> = BufReader<GzDecoder<&'a [u8]>>;
-pub type OutV4<'a> = FastWriter<GzEncoder<&'a mut Vec<u8>>>;
-pub type InV4<'a> = FastReader<GzDecoder<&'a [u8]>>;
+pub type OutV4<'a> = FastWriter<DeflateEncoder<&'a mut Vec<u8>>>;
+pub type InV4<'a> = FastReader<DeflateDecoder<&'a [u8]>>;
 
 /// Buffered streaming writer with inline zigzag-LEB128 varints (no per-int bincode overhead).
 pub struct FastWriter<W: Write> {
@@ -365,27 +370,60 @@ impl<R: Read> Read for FastReader<R> {
     }
 }
 
+pub fn check_v4_header(data: &[u8], release: u64) -> Result<u64> {
+    ensure!(data.len() >= 16, "not a file of Kante's");
+    ensure!(&data[..8] == MAGIC_V4 || &data[..8] == MAGIC_V4R, "a file for another version of the app");
+    let own = u64::from_le_bytes(data[8..16].try_into().unwrap());
+    ensure!(release == 0 || own == release, "a file of another release");
+    Ok(own)
+}
+
 pub fn write_v4(release: u64, body: impl FnOnce(&mut OutV4) -> Result<()>) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
-    let mut w = FastWriter::new(GzEncoder::new(&mut data, Compression::best()));
-    w.put_bytes(MAGIC_V4)?;
-    w.put_u64_le(release)?;
+    let mut data = Vec::with_capacity(64);
+    data.extend_from_slice(MAGIC_V4);
+    data.extend_from_slice(&release.to_le_bytes());
+    let mut w = FastWriter::new(DeflateEncoder::new(&mut data, Compression::best()));
     body(&mut w)?;
     w.into_inner()?.finish()?;
     Ok(data)
 }
 
 pub fn read_v4<T>(data: &[u8], release: u64, body: impl FnOnce(&mut InV4) -> Result<T>) -> Result<(u64, T)> {
+    let own = check_v4_header(data, release)?;
+    ensure!(&data[..8] == MAGIC_V4, "expected KANTE-B2 stream");
     let cap = data.len().saturating_mul(4).clamp(4096, 65536);
-    let mut r = FastReader::with_capacity(cap, GzDecoder::new(data));
-    let mut magic = [0u8; 8];
-    r.get_bytes(&mut magic).context("not a file of Kante's")?;
-    let own = r.get_u64_le()?;
-    ensure!(&magic == MAGIC_V4, "a file for another version of the app");
-    ensure!(release == 0 || own == release, "a file of another release");
+    let mut r = FastReader::with_capacity(cap, DeflateDecoder::new(&data[16..]));
     let v = body(&mut r)?;
     r.ensure_eof()?;
     Ok((own, v))
+}
+
+/// Write a pre-encoded raw byte payload with a 20-byte header (`KANTE-R2`, `release`, `uncompressed_len`)
+/// so `inflate_v4` can inflate directly into one exact-size `Vec<u8>` with zero temp buffer or copy.
+pub fn write_v4_raw(release: u64, payload: &[u8]) -> Result<Vec<u8>> {
+    let len = u32::try_from(payload.len()).context("payload too large")?;
+    let mut data = Vec::with_capacity(payload.len() / 2 + 24);
+    data.extend_from_slice(MAGIC_V4R);
+    data.extend_from_slice(&release.to_le_bytes());
+    data.extend_from_slice(&len.to_le_bytes());
+    let mut enc = DeflateEncoder::new(&mut data, Compression::best());
+    enc.write_all(payload)?;
+    enc.finish()?;
+    Ok(data)
+}
+
+/// Inflate a `KANTE-R2` file directly into one exact-size `Vec<u8>` (zero intermediate buffer or memcpy).
+pub fn inflate_v4(data: &[u8], release: u64) -> Result<(u64, Vec<u8>)> {
+    ensure!(data.len() >= 20, "not a file of Kante's");
+    ensure!(&data[..8] == MAGIC_V4R, "a file for another version of the app");
+    let own = u64::from_le_bytes(data[8..16].try_into().unwrap());
+    ensure!(release == 0 || own == release, "a file of another release");
+    let want = u32::from_le_bytes(data[16..20].try_into().unwrap()) as usize;
+    ensure!(want as u64 <= LIMIT, "payload too large");
+    let mut out = Vec::with_capacity(want);
+    DeflateDecoder::new(&data[20..]).take(LIMIT + 1).read_to_end(&mut out)?;
+    ensure!(out.len() == want, "inflated length mismatch");
+    Ok((own, out))
 }
 
 pub fn put(w: &mut impl Write, v: &(impl Serialize + ?Sized)) -> Result<()> {

@@ -2,7 +2,7 @@
 
 Android and iOS link the native library. The browser and Node tools run the Rust engine compiled to WebAssembly. All three apps run transit queries in a [session](../rust/crates/client/src/session.rs). Only metadata and train formations have network RPCs.
 
-Build the browser program with `engine/client/build.sh` before building the site. The server needs files written by `kante client --data DATA --out DATA/client` after `kante build`. The packer writes immutable files and metadata before publishing `release.json`. A program accepts only its own format. When upgrading to format 3, make sure users can download a new timetable.
+Build the browser program with `engine/client/build.sh` before building the site. The server needs files written by `kante client --data DATA --out DATA/client` after `kante build`. The packer writes immutable files and metadata before publishing `release.json`. A program accepts only its own format (currently format 4; see [ROUTING-50X.md](../docs/ROUTING-50X.md) for the format-3 → format-4 dual-manifest cutover plan).
 
 ## Who answers
 
@@ -71,22 +71,19 @@ which files are fetched and which are no good, how old live data may be. The ses
 says. In the browser that is `apps/web/src/local-engine.ts`, in a worker (`engine-worker.ts`) that has the network and the kept files. The page runs the
 shared decision through `rules.ts` and handles transport in `engine-rpc.ts`.
 
-`ask` runs the question over what is loaded. Every look at a place on the map notes the squares it needed
-(`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is
-asked again, so an answer never rests on a piece that is not there. (Where a
-piece cannot be had, a plan [does without the map](#without-the-map).) Searches in the timetable are kept from one round to
-the next (`raptor/src/memo.rs`), and walks round a place for later questions (`ReachCache::move_to`).
+`ask` runs the question over what is loaded. Before the first round, `prefetch` predicts the missing endpoint tiles (`near/`, `w/`, `d/`), speculative ride shape blocks (`shapes/`), and occupancy day file (`occupancy/<day>`) so they download in parallel with live data on the very first round trip. Every look at a place on the map notes the squares it needed (`kante_core::Ground`). If one was missing, the answer is thrown away, the missing files are loaded and the question is asked again, so an answer never rests on a piece that is not there. (Where a piece cannot be had, a plan [does without the map](#without-the-map).)
 
-Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the
-first place in the list of a search (`apps/web/src/app/ahead.ts`).
+Walk routing runs directly over loaded tile-native walk squares (`w/`) without runtime graph joining, while detailed turn geometry, street names, and building doors live in separate `d/` tiles loaded only for endpoints and drawn walks. `LazyReach` avoids full 360° walking searches by verifying only the stops that can compete in the timetable search via clustered corridor A*, caching verified stop distances (`ReachCache`) and drawn walks (`WalkCache`) across repeated and `+10 min` queries. Searches in the timetable use precomputed station-graph bounds and a contraction hierarchy embedded in `base.bin`, plus memoisation across rounds (`raptor/src/memo.rs`).
 
-| Files, by feed 20261219 | |
+Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the first place in the list of a search (`apps/web/src/app/ahead.ts`).
+
+| Files, format 4 (by feed 20261219) | |
 | --- | --- |
-| `release.json` | format, release and feed; asked for at the start and every half hour |
-| `<release>/base.bin` | timetable, links, footpaths, 14 MB, loaded once for each release |
-| `<release>/ground/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | squares and shards, 2 to 3 MB for a new trip |
+| `release.json` | format, release and feed (plus dual-manifest `v4` block during cutover); asked for at the start and every half hour |
+| `<release>/base.bin` | timetable, links, footpaths, precomputed lower-bound graph + CH (`KANTE-B2` varint/deflate), 13.4 MB, loaded once for each release |
+| `<release>/w/…`, `d/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | split walk/detail tiles and shards (`KANTE-B2`/`KANTE-R2`), ~0.6 to 2.7 MB cold, 0 B on repeated queries |
 | `<release>/kinds/{y}_{x}.bin` | optional category squares on newer releases, fetched on demand |
-| `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | from the running server: delays, learned times, forecast |
+| `/live/v4/now`, `/live/profiles`, `/live/v4/occupancy/<day>` | from the running server: delays (`KANTE-B2`, ~210 KB), learned times, forecast (~77 KB/day); `/live/now` and `/live/occupancy/<day>` remain alongside for format-3 apps |
 
 [Suggestion pages](../rust/crates/client/src/suggest.rs) are optional. The packer uses station names and
 weights to select up to 16,384 names and prefixes, without using passenger history. It asks the full search
@@ -105,17 +102,16 @@ The files are kept in Cache Storage (`docs/storage.md`) until the next release. 
 
 ## Memory
 
-| Measured on a desktop, 95 mixed questions with live data | Browser | Library on a phone's settings (`compact`, 4 threads) |
+| Measured on a laptop (`lapdell1`), 30 mixed questions | Browser (WASM) | Library on a phone's settings (`compact`, 4 threads, warm `KEEP`) |
 | --- | --- | --- |
-| open | 164 MB | 43 MB, and 104 MB in a file that the system reads as it needs it |
-| in a pause | does not shrink | 115 to 190 MB |
-| at most | 390 to 430 MB | 360 to 430 MB |
+| open | 145 MB (was 167 MB) | 43 MB in 0.13 s (was 44 MB in 0.31 s), plus 104 MB mmap `base.kept` |
+| in a pause | does not shrink | 100 MB heap (was 227 MB) |
+| at most | 296 MB (was 375 MB) | 239 MB peak heap / 452 MB VmHWM (was 464 MB / 736 MB) |
 
-- `rest` gives back what only makes a next question quicker: the searches' working memory, squares beyond the last places, lines of rides. The worker
-  calls it 5 s after the last question.
+- `rest` gives back what only makes a next question quicker: the searches' working memory, excess walk/detail tiles beyond the LRU budget (`REST_WALK_EDGES = 40,000`, `REST_DETAIL_TILES = 16`), cached walks, and older shape blocks (`SHAPES_AT_REST = 32`). The worker calls it 5 s after the last question.
 - A browser never takes memory back from a program. When it has grown beyond 300 MB and nothing was asked for a minute, the
-  worker ends and another one takes its place, from the files that are kept (half a second). What is asked meanwhile waits for it, within its deadline.
-- A question that needs more than 300,000 ways of the map (one trip in a hundred, mostly right across two cities) reaches the local memory limit.
+  worker ends and another one takes its place, from the files that are kept (~0.35 s). What is asked meanwhile waits for it, within its deadline.
+- A question that needs more than 300,000 loaded walk edges (`WAYS_AT_MOST`) reaches the local memory limit; because walk tiles are loaded on demand without joining whole cities, typical queries stay well below this cap.
 - `Engine::in_folder` (the phones') keeps what is unpacked of the timetable in `base.kept` and maps it into memory, where it does not count as
   the app's own. A browser has nothing of the kind.
 
@@ -134,6 +130,8 @@ cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wa
 engine/client/build.sh                                   # → engine/client/program/ (not in git)
 kante client --data engine/data --out engine/data/client  # after `kante build`
 kante serve --data engine/data
+node engine/client/bench.mjs engine/data/client engine/client/program         # fast + simulated 4G WASM benchmark
+node engine/client/quality.mjs OLD_DIR,OLD_WASM NEW_DIR,NEW_WASM              # 297-case quality & option comparison
 node engine/client/two.mjs …                             # compares two local releases (see its first lines)
 ```
 

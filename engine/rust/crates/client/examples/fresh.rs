@@ -191,12 +191,12 @@ fn main() {
     let q = |from, to| request(from, to, time, pb::Stairs::Unspecified);
     timed(&mut fresh, "first minute: Langnau - Bern", "Plan", &q(towns[0].1, towns[0].2));
     fresh.go(None);
-    let map = fresh.asked.iter().filter(|p| p.contains("/ground/") || p.contains("/near/")).count();
+    let map = fresh.asked.iter().filter(|p| p.contains("/w/") || p.contains("/d/") || p.contains("/near/")).count();
     println!("asked in all: {} files, {map} of them pieces of the map", fresh.asked.len());
     let mut whole = Phone::new(server, &folder("whole"), 0, fresh.shelf.clone());
     whole.front();
     let mut without = Phone::new(server, &folder("without"), 0, HashMap::new());
-    without.lacks = "/ground/";
+    without.lacks = "/w/";
     without.front();
     let compare = |without: &mut Phone, whole: &mut Phone, name: &str, q: &[u8]| {
         let guessed = timed(without, &format!("{name}, estimated"), "Plan", q);

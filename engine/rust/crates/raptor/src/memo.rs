@@ -46,10 +46,7 @@ impl Memo {
         self.rides.lock().clear();
     }
 
-    pub fn plan(&self, q: &Query, search: impl Fn(&Query) -> Vec<Journey>) -> Vec<Journey> {
-        if !self.on.load(Ordering::Relaxed) {
-            return search(q);
-        }
+    fn key_of(q: &Query, tag: i64) -> Vec<i64> {
         // `rides` only makes a search quicker.
         let Query {
             date,
@@ -70,9 +67,10 @@ impl Memo {
             via,
             rides: _,
             known,
-            eve,
+            eve: _,
         } = *q;
         let mut k = vec![
+            tag,
             date.into(),
             from.into(),
             window.into(),
@@ -92,6 +90,10 @@ impl Memo {
         k.push(known.len() as i64);
         k.extend(known.iter().flat_map(|&(dep, arr, n)| [i64::from(dep), i64::from(arr), i64::from(n)]));
         put_paths(&mut k, footpaths);
+        k
+    }
+
+    fn run_cached(&self, k: Vec<i64>, q: &Query, search: impl FnOnce(&Query) -> Vec<Journey>) -> Vec<Journey> {
         let known = self.plans.lock().iter().find(|m| m.0 == k).map(|m| (m.1.clone(), m.2));
         let (journeys, was_eve) = known.unwrap_or_else(|| {
             let flag = AtomicBool::new(false);
@@ -99,10 +101,59 @@ impl Memo {
             self.plans.lock().push((k, found.clone(), flag.load(Ordering::Relaxed)));
             (found, flag.into_inner())
         });
-        if let Some(e) = eve.filter(|_| was_eve) {
+        if let Some(e) = q.eve.filter(|_| was_eve) {
             e.store(true, Ordering::Relaxed);
         }
         journeys
+    }
+
+    pub fn plan(&self, q: &Query, search: impl FnOnce(&Query) -> Vec<Journey>) -> Vec<Journey> {
+        if !self.on.load(Ordering::Relaxed) {
+            return search(q);
+        }
+        let k = Self::key_of(q, 0);
+        self.run_cached(k, q, search)
+    }
+
+    pub fn plan_forward(
+        &self,
+        q: &Query,
+        want: Option<(usize, i32)>,
+        safe_dep: Option<(i32, usize)>,
+        access_slack: &[i32],
+        search: impl FnOnce(&Query) -> Vec<Journey>,
+    ) -> Vec<Journey> {
+        if !self.on.load(Ordering::Relaxed) {
+            return search(q);
+        }
+        let mut k = Self::key_of(q, 1);
+        match want {
+            Some((n, s)) => k.extend([1, n as i64, s as i64]),
+            None => k.push(0),
+        }
+        match safe_dep {
+            Some((c, n)) => k.extend([1, c as i64, n as i64]),
+            None => k.push(0),
+        }
+        put_all(&mut k, access_slack, i64::from);
+        self.run_cached(k, q, search)
+    }
+
+    pub fn plan_forward_intervals(
+        &self,
+        q: &Query,
+        intervals: &[(i32, i32, Option<i32>)],
+        search: impl FnOnce(&Query) -> Vec<Journey>,
+    ) -> Vec<Journey> {
+        if !self.on.load(Ordering::Relaxed) {
+            return search(q);
+        }
+        let mut k = Self::key_of(q, 2);
+        k.push(intervals.len() as i64);
+        for &(a, w, m) in intervals {
+            k.extend([a as i64, w as i64, m.map_or(i64::MIN, i64::from)]);
+        }
+        self.run_cached(k, q, search)
     }
 
     pub fn rides(

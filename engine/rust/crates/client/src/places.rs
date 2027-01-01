@@ -47,6 +47,12 @@ impl Local {
         let Some(text) = &parts.text else { return Ok(crate::suggest::miss()) };
         text.suggestions.answer(&text.catalog, req)
     }
+    /// Collect unloaded `near/` shard names covering `b` without marking them wanted on `ground`.
+    pub fn predict_near(&self, b: &BBox, out: &mut Vec<String>) {
+        if let Some(near) = &self.parts.read().unwrap().near {
+            near.missing_in(b, out);
+        }
+    }
     pub fn add(&self, file: &str, data: &[u8], release: u64) -> anyhow::Result<()> {
         let mut p = self.parts.write().unwrap();
         if file.starts_with("suggest/") {
@@ -56,13 +62,8 @@ impl Local {
         match (file.strip_prefix("search/").and_then(|k| k.parse().ok()), p.near.as_mut()) {
             (None, Some(near)) if file.starts_with("kinds/") => near.add_kinds(file, file::read_one(data, release)?)?,
             (None, Some(near)) => {
-                let raw = file::read_v4(data, release, |r| {
-                    let n = r.get_u32()? as usize;
-                    let mut buf = vec![0u8; n];
-                    r.get_bytes(&mut buf)?;
-                    Ok(buf)
-                })?.1;
-                near.add(file, kante_search::near::Near::decode_compact(&raw)?);
+                file::check_v4_header(data, release)?;
+                near.add_raw(file, data.into(), decode_near_v4);
             }
             (Some(key), _) => {
                 if let Some(t) = &mut p.text {
@@ -151,4 +152,9 @@ impl Places for Local {
     fn sources(&self) -> &[String] {
         &self.sources
     }
+}
+
+fn decode_near_v4(data: &[u8]) -> anyhow::Result<kante_search::near::Near> {
+    let raw = file::inflate_v4(data, 0)?.1;
+    kante_search::near::Near::decode_compact(&raw)
 }

@@ -32,19 +32,189 @@ pub struct Shapes {
 
 /// The lines of `BLOCK` hops: where each ends in the points.
 pub type Block = (Vec<u32>, Vec<LatLon>);
-pub const BLOCK: usize = 256;
+pub const BLOCK: usize = 64;
+
+#[inline(always)]
+fn put_varu32(out: &mut Vec<u8>, mut v: u32) {
+    while v >= 0x80 {
+        out.push((v as u8) | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+#[inline(always)]
+fn put_vari32(out: &mut Vec<u8>, v: i32) {
+    put_varu32(out, ((v << 1) ^ (v >> 31)) as u32);
+}
+
+#[inline(always)]
+fn get_varu32(d: &[u8], at: &mut usize) -> Result<u32> {
+    let i = *at;
+    if i < d.len() {
+        let b0 = d[i];
+        if b0 < 0x80 {
+            *at = i + 1;
+            return Ok(b0 as u32);
+        }
+        if i + 1 < d.len() {
+            let b1 = d[i + 1];
+            if b1 < 0x80 {
+                *at = i + 2;
+                return Ok(((b0 & 0x7f) as u32) | ((b1 as u32) << 7));
+            }
+        }
+    }
+    let (mut val, mut shift) = (0u32, 0u32);
+    loop {
+        anyhow::ensure!(*at < d.len(), "shape block truncated");
+        let b = d[*at];
+        *at += 1;
+        val |= ((b & 0x7f) as u32) << shift;
+        if b < 0x80 {
+            return Ok(val);
+        }
+        shift += 7;
+        anyhow::ensure!(shift < 32, "shape block varint overflow");
+    }
+}
+
+#[inline(always)]
+fn get_vari32(d: &[u8], at: &mut usize) -> Result<i32> {
+    let u = get_varu32(d, at)?;
+    Ok(((u >> 1) as i32) ^ -((u & 1) as i32))
+}
+
+/// Encode a `Block` with an index of per-hop byte lengths so `LazyBlock` decodes ONLY the requested hops.
+pub fn encode_block((ends, pts): &Block) -> Vec<u8> {
+    let n_hops = ends.len();
+    let mut hop_bufs: Vec<Vec<u8>> = Vec::with_capacity(n_hops);
+    let mut prev_end = 0usize;
+    let mut total_body = 0usize;
+    for &e in ends {
+        let e = e as usize;
+        let slice = &pts[prev_end..e];
+        prev_end = e;
+        let mut hb = Vec::with_capacity(slice.len() * 4 + 4);
+        put_varu32(&mut hb, slice.len() as u32);
+        let (mut llat, mut llon) = (0i32, 0i32);
+        for p in slice {
+            put_vari32(&mut hb, p.lat.wrapping_sub(llat));
+            put_vari32(&mut hb, p.lon.wrapping_sub(llon));
+            (llat, llon) = (p.lat, p.lon);
+        }
+        total_body += hb.len();
+        hop_bufs.push(hb);
+    }
+    let mut out = Vec::with_capacity(n_hops * 2 + total_body + 8);
+    put_varu32(&mut out, n_hops as u32);
+    for hb in &hop_bufs {
+        put_varu32(&mut out, hb.len() as u32);
+    }
+    for hb in hop_bufs {
+        out.extend_from_slice(&hb);
+    }
+    out
+}
+
+fn decode_hop_slice(slice: &[u8]) -> Result<Box<[LatLon]>> {
+    let mut at = 0usize;
+    let n_pts = get_varu32(slice, &mut at)? as usize;
+    let mut pts = Vec::with_capacity(n_pts);
+    let (mut llat, mut llon) = (0i32, 0i32);
+    for _ in 0..n_pts {
+        llat = llat.wrapping_add(get_vari32(slice, &mut at)?);
+        llon = llon.wrapping_add(get_vari32(slice, &mut at)?);
+        pts.push(LatLon { lat: llat, lon: llon });
+    }
+    Ok(pts.into_boxed_slice())
+}
+
+/// Inflated shape block supporting O(1) lazy per-hop decoding (decodes only hops actually drawn).
+pub struct DecodedBlock {
+    buf: Box<[u8]>,
+    offs: Box<[u32]>,
+    hops: Box<[std::sync::OnceLock<Box<[LatLon]>>]>,
+}
+
+impl DecodedBlock {
+    pub fn parse(buf: Vec<u8>) -> Result<Self> {
+        let mut at = 0usize;
+        let n_hops = get_varu32(&buf, &mut at)? as usize;
+        let mut lens = Vec::with_capacity(n_hops);
+        for _ in 0..n_hops {
+            lens.push(get_varu32(&buf, &mut at)?);
+        }
+        let mut offs = Vec::with_capacity(n_hops + 1);
+        let mut cur = at as u32;
+        offs.push(cur);
+        for l in lens {
+            cur = cur.checked_add(l).ok_or_else(|| anyhow::anyhow!("shape block offset overflow"))?;
+            offs.push(cur);
+        }
+        anyhow::ensure!(cur as usize == buf.len(), "shape block length mismatch");
+        let hops = std::iter::repeat_with(std::sync::OnceLock::new).take(n_hops).collect::<Vec<_>>().into_boxed_slice();
+        Ok(Self { buf: buf.into_boxed_slice(), offs: offs.into_boxed_slice(), hops })
+    }
+    pub fn from_block((ends, pts): Block) -> Self {
+        let n_hops = ends.len();
+        let mut hops = Vec::with_capacity(n_hops);
+        let mut prev = 0usize;
+        for e in ends {
+            let e = e as usize;
+            let cell = std::sync::OnceLock::new();
+            let _ = cell.set(pts[prev..e].to_vec().into_boxed_slice());
+            hops.push(cell);
+            prev = e;
+        }
+        Self { buf: Box::default(), offs: Box::default(), hops: hops.into_boxed_slice() }
+    }
+    #[inline]
+    pub fn hop(&self, i: usize) -> &[LatLon] {
+        let Some(slot) = self.hops.get(i) else { return &[] };
+        slot.get_or_init(|| {
+            let a = self.offs[i] as usize;
+            let b = self.offs[i + 1] as usize;
+            decode_hop_slice(&self.buf[a..b]).unwrap_or_default()
+        })
+        .as_ref()
+    }
+}
+
+pub struct LazyBlock {
+    raw: Mutex<Option<(Box<[u8]>, fn(&[u8]) -> Result<DecodedBlock>)>>,
+    ready: std::sync::OnceLock<Option<DecodedBlock>>,
+}
+impl LazyBlock {
+    pub fn ready(block: Block) -> Self {
+        let ready = std::sync::OnceLock::new();
+        let _ = ready.set(Some(DecodedBlock::from_block(block)));
+        Self { raw: Mutex::new(None), ready }
+    }
+    pub fn raw(bytes: Box<[u8]>, decode: fn(&[u8]) -> Result<DecodedBlock>) -> Self {
+        Self { raw: Mutex::new(Some((bytes, decode))), ready: std::sync::OnceLock::new() }
+    }
+    #[inline]
+    pub fn get(&self) -> Option<&DecodedBlock> {
+        self.ready
+            .get_or_init(|| {
+                let (bytes, decode) = self.raw.lock().unwrap().take()?;
+                decode(&bytes).ok()
+            })
+            .as_ref()
+    }
+}
 pub struct Lazy {
     pub ground: std::sync::Arc<kante_core::Ground>,
-    pub blocks: Vec<Option<Block>>,
+    pub blocks: Vec<Option<LazyBlock>>,
 }
 impl Lazy {
     fn hop(&self, h: usize) -> &[LatLon] {
-        let Some((ends, pts)) = &self.blocks[h / BLOCK] else {
+        let Some(db) = self.blocks[h / BLOCK].as_ref().and_then(LazyBlock::get) else {
             self.ground.want(format!("shapes/{}", h / BLOCK));
             return &[];
         };
-        let i = h % BLOCK;
-        &pts[if i == 0 { 0 } else { ends[i - 1] as usize }..ends[i] as usize]
+        db.hop(h % BLOCK)
     }
 }
 pub fn fingerprint(tt: &Timetable) -> u64 {
@@ -81,6 +251,19 @@ impl Shapes {
     }
     fn hops_of(&self, s: u32) -> &[u32] {
         &self.shape_hops[self.shape_off[s as usize] as usize..self.shape_off[s as usize + 1] as usize]
+    }
+    /// Collect unloaded `shapes/{block}` indices needed to draw `pattern` from stop `from` to `to`.
+    pub fn missing_blocks(&self, pattern: PatternIdx, from: usize, to: usize, out: &mut Vec<usize>) {
+        let Some(lazy) = &self.lazy else { return };
+        let Some(shape) = self.shape_of(pattern) else { return };
+        let hops = self.hops_of(shape);
+        let end = to.min(hops.len());
+        for &h in &hops[from.min(end)..end] {
+            let b = h as usize / BLOCK;
+            if lazy.blocks.get(b).is_some_and(Option::is_none) {
+                out.push(b);
+            }
+        }
     }
     pub fn blocks(&self) -> impl Iterator<Item = Block> + '_ {
         let n = self.hop_kind.len();

@@ -353,6 +353,18 @@ impl WalkRouter {
         }
         search::many_to_many_raw(&self.graph, &self.net, f, t, p, max_s)
     }
+    pub fn many_to_many_raw_loaded(
+        &self,
+        f: &[(Snap, f32, f32)],
+        t: &[Snap],
+        p: &WalkProfile,
+        max_s: f32,
+    ) -> Vec<Option<(usize, WalkCost, f32)>> {
+        if let Some(store) = &self.tiled {
+            return tiled::many_to_many_raw_loaded(store, f, t, p, max_s);
+        }
+        search::many_to_many_raw(&self.graph, &self.net, f, t, p, max_s)
+    }
     pub fn shortest_cost_one(
         &self,
         f: &[(Snap, f32, f32)],
@@ -366,6 +378,19 @@ impl WalkRouter {
         }
         let mut r = search::many_to_many_mode(&self.graph, &self.net, f, std::slice::from_ref(target), p, max_s, walked);
         r.pop().flatten()
+    }
+    pub fn shortest_cost_many(
+        &self,
+        f: &[(Snap, f32, f32)],
+        targets: &[Snap],
+        p: &WalkProfile,
+        max_s: f32,
+        walked: bool,
+    ) -> Vec<Option<(usize, WalkCost, f32)>> {
+        if let Some(store) = &self.tiled {
+            return tiled::shortest_cost_many(store, f, targets, p, max_s, walked);
+        }
+        search::many_to_many_mode(&self.graph, &self.net, f, targets, p, max_s, walked)
     }
     pub fn arcs_at(&self, node: u32) -> Vec<(u32, u32, u32, u8, f32, u8)> {
         (0..self.net.n)
@@ -422,6 +447,9 @@ impl WalkRouter {
             return store.closed_among(ways, at);
         }
         self.net.closed_among(ways, at)
+    }
+    pub fn hours_in_bbox(&self, bb: &BBox) -> Option<Vec<u32>> {
+        self.tiled.as_ref().map(|store| store.hours_in_bbox(bb))
     }
     pub fn hours_within(&self, f: &[(Snap, f32, f32)], t: &[Snap], p: &WalkProfile, max_s: f32) -> Vec<u32> {
         if let Some(store) = &self.tiled {

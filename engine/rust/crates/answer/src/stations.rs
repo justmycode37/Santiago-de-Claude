@@ -21,16 +21,16 @@ pub(crate) type Measurements = Mutex<FxHashMap<RouteKey, Arc<OnceLock<Option<u32
 type Entry = Arc<OnceLock<Option<Model>>>;
 include!(concat!(env!("OUT_DIR"), "/stations.rs"));
 
-fn inflate(bytes: &[u8]) -> Result<String> {
-    let mut data = String::new();
-    DeflateDecoder::new(bytes).read_to_string(&mut data)?;
+fn inflate_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(bytes.len() * 4);
+    DeflateDecoder::new(bytes).read_to_end(&mut data)?;
     Ok(data)
 }
 
 /// Full release builds check every graph, leaving the runtime cache cold.
 pub fn validate() -> Result<()> {
     for &(key, bytes) in MODELS {
-        Model::read(key, &inflate(bytes)?).with_context(|| format!("invalid station graph {key}.js"))?;
+        Model::read_bin(&inflate_bytes(bytes)?).with_context(|| format!("invalid station graph {key}.js"))?;
     }
     Ok(())
 }
@@ -47,7 +47,7 @@ impl Stations {
         #[cfg(test)]
         self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let i = MODELS.binary_search_by_key(&key, |entry| entry.0).ok().context("missing station")?;
-        Model::read(key, &inflate(MODELS[i].1)?)
+        Model::read_bin(&inflate_bytes(MODELS[i].1)?)
     }
 
     // Parallel journeys share one load. Reading, decoding and routing never hold the cache lock.
@@ -265,6 +265,46 @@ struct Model {
     tracks: FxHashMap<(String, String), Option<usize>>,
 }
 impl Model {
+    fn read_bin(data: &[u8]) -> Result<Self> {
+        ensure!(data.len() >= 16, "station model truncated");
+        let origin = [
+            f64::from_le_bytes(data[0..8].try_into().unwrap()),
+            f64::from_le_bytes(data[8..16].try_into().unwrap()),
+        ];
+        let mut at = 16usize;
+        let get_u32 = |at: &mut usize| -> Result<u32> {
+            let (mut val, mut shift) = (0u32, 0u32);
+            loop {
+                let b = *data.get(*at).context("station model truncated")?;
+                *at += 1;
+                val |= ((b & 0x7f) as u32) << shift;
+                if b < 0x80 {
+                    return Ok(val);
+                }
+                shift += 7;
+                ensure!(shift < 32, "station model varint overflow");
+            }
+        };
+        let get_str = |at: &mut usize| -> Result<String> {
+            let n = get_u32(at)? as usize;
+            let s = data.get(*at..*at + n).context("station model truncated str")?;
+            *at += n;
+            Ok(std::str::from_utf8(s)?.to_owned())
+        };
+        let n_tracks = get_u32(&mut at)? as usize;
+        let mut tracks = FxHashMap::with_capacity_and_hasher(n_tracks, Default::default());
+        for _ in 0..n_tracks {
+            let uic = get_str(&mut at)?;
+            let label = get_str(&mut at)?;
+            let raw = get_u32(&mut at)?;
+            tracks.insert((uic, label), (raw != u32::MAX).then_some(raw as usize));
+        }
+        let graph = Station::decode_bin(&data[at..]).map_err(anyhow::Error::msg)?;
+        ensure!(graph.has_complete_edges(), "missing or invalid station edges");
+        Ok(Self { graph, origin, tracks })
+    }
+
+    #[cfg(test)]
     fn read(key: &str, data: &str) -> Result<Self> {
         let m = kante_ways::file::payload(data)
             .and_then(|v| kante_ways::file::model(v, key))
@@ -323,7 +363,12 @@ mod tests {
         let keys = expected.values().copied().collect::<BTreeSet<_>>();
         assert_eq!(MODELS.iter().map(|e| e.0).collect::<Vec<_>>(), keys.into_iter().collect::<Vec<_>>());
         for &(key, bytes) in MODELS {
-            assert_eq!(inflate(bytes)?, std::fs::read_to_string(dir.join(format!("{key}.js")))?);
+            let src = std::fs::read_to_string(dir.join(format!("{key}.js")))?;
+            let expected = Model::read(key, &src)?;
+            let actual = Model::read_bin(&inflate_bytes(bytes)?)?;
+            assert_eq!(actual.origin, expected.origin, "{key}: origin");
+            assert_eq!(actual.tracks, expected.tracks, "{key}: tracks");
+            assert_eq!(actual.graph.encode_bin(), expected.graph.encode_bin(), "{key}: graph");
         }
         validate()
     }

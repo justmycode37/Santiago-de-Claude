@@ -6,7 +6,7 @@ mod lower_bounds;
 mod memo;
 mod plan;
 pub use ch::ChGraph;
-pub use lower_bounds::{PrecomputedBounds, RideBounds};
+pub use lower_bounds::{PrecomputedBounds, PrecomputedWalks, RideBounds};
 #[cfg(feature = "stats")]
 pub use plan::stats;
 pub use plan::MAX_CONT_GAP;
@@ -19,13 +19,13 @@ use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::util::Fnv;
 use kante_core::{
     DayIndex, DelayBounds, FootpathEdge, Footpaths, LiveView, Mode, PatternIdx, StopIdx, Timetable, TripIdx,
-    FLAG_NO_PICKUP,
+    FLAG_NO_PICKUP, NONE,
 };
 use parking_lot::Mutex;
 use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
 /// Upper limit on rides per journey (`max_transfers` is clamped to `MAX_RIDES - 1`).
@@ -47,11 +47,26 @@ const COMPACT: bool = cfg!(any(target_arch = "wasm32", target_os = "ios", target
 /// How late a vehicle can be for `vehicles` to find it by the quarter hours; later ones are found pattern by pattern.
 const COMMON_DELAY: Secs = BUCKET;
 
+pub(crate) const PAT_THROUGH: u8 = 1 << 0;
+pub(crate) const PAT_WRAPS: u8 = 1 << 1;
+pub(crate) const PAT_IN_CONT: u8 = 1 << 2;
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct PatMeta {
+    pub min: Secs,
+    pub max: Secs,
+    pub mode: u16,
+    pub flags: u8,
+    pub _pad: u8,
+}
+
+const _: () = assert!(std::mem::size_of::<PatMeta>() == 12);
+
 pub struct Router {
     tt: Arc<Timetable>,
-    pat_span: Vec<(Secs, Secs)>,
+    pat_meta: Vec<PatMeta>,
     has_cont: Vec<u64>,
-    pat_through: Vec<u64>,
     days: DayCache,
     ids: OnceLock<IdMaps>,
     pat_bbox: OnceLock<Vec<BBox>>,
@@ -61,20 +76,42 @@ pub struct Router {
     memo: memo::Memo,
 }
 
-fn build_cont_bits(tt: &Timetable) -> (Vec<u64>, Vec<u64>) {
+fn build_cont_and_meta(tt: &Timetable, pat_span: &[(Secs, Secs)]) -> (Vec<u64>, Vec<PatMeta>) {
     let mut has_cont = vec![0u64; tt.trips.len() / 64 + 1];
     let mut pat_through = vec![0u64; tt.patterns.len() / 64 + 1];
+    let mut pat_in_cont = vec![0u64; tt.patterns.len() / 64 + 1];
     for c in &tt.continuations {
         has_cont[c.from as usize >> 6] |= 1 << (c.from & 63);
-        let p = tt.trips[c.from as usize].pattern as usize;
-        pat_through[p >> 6] |= 1 << (p & 63);
+        let p_from = tt.trips[c.from as usize].pattern as usize;
+        pat_through[p_from >> 6] |= 1 << (p_from & 63);
+        let p_to = tt.trips[c.to as usize].pattern as usize;
+        pat_in_cont[p_to >> 6] |= 1 << (p_to & 63);
     }
-    (has_cont, pat_through)
+    let pat_meta = tt
+        .patterns
+        .iter()
+        .enumerate()
+        .map(|(pi, pat)| {
+            let (min, max) = pat_span[pi];
+            let mut flags = 0u8;
+            if (pat_through[pi >> 6] >> (pi & 63)) & 1 != 0 {
+                flags |= PAT_THROUGH;
+            }
+            if max - min >= kante_core::time::DAY - 3600 {
+                flags |= PAT_WRAPS;
+            }
+            if (pat_in_cont[pi >> 6] >> (pi & 63)) & 1 != 0 {
+                flags |= PAT_IN_CONT;
+            }
+            PatMeta { min, max, mode: tt.lines[pat.line as usize].mode.bit(), flags, _pad: 0 }
+        })
+        .collect();
+    (has_cont, pat_meta)
 }
 
 impl Router {
     pub fn new(tt: Arc<Timetable>) -> Self {
-        let pat_span = tt
+        let pat_span: Vec<(Secs, Secs)> = tt
             .patterns
             .iter()
             .map(|p| {
@@ -85,14 +122,13 @@ impl Router {
                 (first.iter().min().unwrap(), last.iter().max().unwrap())
             })
             .collect();
-        let (has_cont, pat_through) = build_cont_bits(&tt);
+        let (has_cont, pat_meta) = build_cont_and_meta(&tt, &pat_span);
         assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
         let lb_graph = lower_bounds::Graph::new(&tt);
         Router {
             tt,
-            pat_span,
+            pat_meta,
             has_cont,
-            pat_through,
             days: DayCache::default(),
             ids: OnceLock::new(),
             pat_bbox: OnceLock::new(),
@@ -112,7 +148,7 @@ impl Router {
         if !ok {
             return Self::new(tt);
         }
-        let (has_cont, pat_through) = build_cont_bits(&tt);
+        let (has_cont, pat_meta) = build_cont_and_meta(&tt, &bounds.pat_span);
         assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
         let lb_graph = lower_bounds::Graph::from_precomputed(
             &tt,
@@ -123,9 +159,8 @@ impl Router {
         );
         Router {
             tt,
-            pat_span: bounds.pat_span,
+            pat_meta,
             has_cont,
-            pat_through,
             days: DayCache::default(),
             ids: OnceLock::new(),
             pat_bbox: OnceLock::new(),
@@ -138,15 +173,35 @@ impl Router {
 
     pub fn export_bounds(&self) -> PrecomputedBounds {
         let (csr_off, csr_from, csr_w) = self.lb_graph.export_csr();
-        PrecomputedBounds { csr_off, csr_from, csr_w, pat_span: self.pat_span.clone(), ch: self.lb_graph.export_ch() }
+        PrecomputedBounds {
+            csr_off,
+            csr_from,
+            csr_w,
+            pat_span: self.pat_meta.iter().map(|m| (m.min, m.max)).collect(),
+            ch: self.lb_graph.export_ch(),
+            walks: None,
+        }
     }
 
-    /// Export precomputed station lower-bound graph, pattern time spans, and Contraction Hierarchy (CH)
-    /// incorporating the minimum footpath costs across `fps` (for `kante client` packing).
+    /// Export precomputed station lower-bound graph, pattern time spans, Contraction Hierarchy (CH),
+    /// and station-level reverse walks for `fps[0]` (`fp_normal`) for `kante client` packing.
     pub fn export_bounds_with_ch(&self, fps: &[&Footpaths]) -> PrecomputedBounds {
         let (csr_off, csr_from, csr_w) = self.lb_graph.export_csr();
         let ch = self.lb_graph.build_ch(fps);
-        PrecomputedBounds { csr_off, csr_from, csr_w, pat_span: self.pat_span.clone(), ch: Some(ch) }
+        let walks = fps.first().and_then(|fp| self.lb_graph.export_walks(fp));
+        PrecomputedBounds {
+            csr_off,
+            csr_from,
+            csr_w,
+            pat_span: self.pat_meta.iter().map(|m| (m.min, m.max)).collect(),
+            ch: Some(ch),
+            walks,
+        }
+    }
+
+    /// Attach precomputed station-level reverse walks to `fp` (avoids cold `Walks::new` scan).
+    pub fn attach_walks(&self, fp: &Footpaths, pw: PrecomputedWalks) {
+        self.lb_graph.attach_walks(fp, pw);
     }
 
     pub fn set_target_bounds(&self, on: bool) {
@@ -180,11 +235,14 @@ impl Router {
     /// Exact forward profile-jump RAPTOR over `[q.from, q.from + q.window]` (reusing persistent `TargetBounds`).
     /// When `want = Some((n, extra_slack))`, stops early once the first `n` Pareto-optimal journeys (past
     /// `dep_n + extra_slack`, and meeting `safe_dep` count) are mathematically proven undominable.
+    /// `access_slack`: optional per-access-stop upper slack (0 for verified stops, `reach - lb` for unverified);
+    /// when empty, every access stop uses `extra_slack`.
     pub fn plan_forward(
         &self,
         q: &Query,
         want: Option<(usize, Secs)>,
         safe_dep: Option<(Secs, usize)>,
+        access_slack: &[Secs],
     ) -> Vec<Journey> {
         if q.modes & ALL_MODES != ALL_MODES
             && q.onboard.is_none()
@@ -193,7 +251,24 @@ impl Router {
         {
             return Vec::new();
         }
-        plan::plan_forward(self, q, want, safe_dep)
+        self.memo.plan_forward(q, want, safe_dep, access_slack, |q| {
+            plan::plan_forward(self, q, want, safe_dep, access_slack)
+        })
+    }
+
+    /// Fast O(1)-amortized check whether any stop in `stops` has at least one active trip on `date-1..=date+1`.
+    pub fn any_stop_active(&self, stops: &[(StopIdx, Secs)], date: Date) -> bool {
+        let days = self.days.set(&self.tt, &self.pat_meta, date);
+        let tt = &*self.tt;
+        let (d1, d0, d2) = (&days.days[1], &days.days[0], &days.days[2]);
+        for &(s, _) in stops {
+            for &(p, _) in tt.stop_patterns(s) {
+                if d1.has_any_trip(tt, p) || d0.has_any_trip(tt, p) || d2.has_any_trip(tt, p) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Run `plan_forward` across multiple `(from, window, max_arr)` intervals sharing one `TargetBounds` and seed cache.
@@ -210,12 +285,12 @@ impl Router {
         {
             return Vec::new();
         }
-        plan::plan_forward_intervals(self, q, intervals)
+        self.memo.plan_forward_intervals(q, intervals, |q| plan::plan_forward_intervals(self, q, intervals))
     }
 
     /// Which trips run on that day, for the searches to come.
     pub fn prepare(&self, date: Date) {
-        self.days.set(&self.tt, &self.pat_span, &self.pat_through, date);
+        self.days.set(&self.tt, &self.pat_meta, date);
     }
 
     /// Admissible lower bound on total door-to-door travel time (seconds) from `access` to `egress`.
@@ -332,6 +407,17 @@ impl Router {
         min_tot <= max_total
     }
 
+    /// Handle holding one locked-once `DaySet` for repeated `pattern_departures` calls on `date`.
+    pub fn for_date<'a>(&'a self, date: Date, live: Option<&'a dyn LiveView>) -> DayBoard<'a> {
+        let tt = &*self.tt;
+        let days = self.days.set(&self.tt, &self.pat_meta, date);
+        let max_delay = live.map_or(0, |l| l.max_delay().max(0));
+        let bounds = [0, 1, 2].map(|d| {
+            live.map_or(DelayBounds::NONE, |l| l.delay_bounds(date + d - 1).fit(tt.patterns.len(), tt.stops.len()))
+        });
+        DayBoard { rt: self, date, days, live, max_delay, bounds }
+    }
+
     /// Active departures of pattern `p` at stop index `pos` with live departure in `[from, until]`.
     #[allow(clippy::too_many_arguments)]
     pub fn pattern_departures(
@@ -344,38 +430,7 @@ impl Router {
         live: Option<&dyn LiveView>,
         out: &mut Vec<DepartureEvent>,
     ) {
-        let (tt, days) = (&*self.tt, self.days.set(&self.tt, &self.pat_span, &self.pat_through, date));
-        let stop = tt.pattern_stops(p)[pos as usize];
-        let h = days.pat_of(tt, &self.pat_span, &self.pat_through, p);
-        let max_delay = live.map_or(0, |l| l.max_delay().max(0));
-        for d in 0..3usize {
-            let shift = days.shift(d as i32 - 1);
-            let tdate = date + d as Date - 1;
-            let bd = live.map_or(DelayBounds::NONE, |l| l.delay_bounds(tdate).fit(tt.patterns.len(), tt.stops.len()));
-            let back = bd.pattern(p).map_or(0, |x| x.min(max_delay));
-            let early = if bd.any() { bd.early(p) } else { 0 };
-            let slo = from.saturating_sub(back);
-            let shi = until.saturating_add(early);
-            if h.max + shift < slo || h.min + shift > shi {
-                continue;
-            }
-            let col = days.column(tt, &h, p, d, pos as usize);
-            let start = col.first_at((slo as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs);
-            for j in start..col.trips.len() {
-                let sd = col.at(j) + shift;
-                if sd > shi {
-                    break;
-                }
-                let trip = col.trips[j];
-                let (live_dep, cancelled) = match live.and_then(|l| l.trip(tdate, trip)) {
-                    Some(l) => (sd + l.dep_delay_at(pos as usize), l.is_skipped(pos as usize)),
-                    None => (sd, false),
-                };
-                if live_dep >= from && live_dep <= until {
-                    out.push(DepartureEvent { trip, date: tdate, pos, stop, dep: sd, live_dep, cancelled });
-                }
-            }
-        }
+        self.for_date(date, live).pattern_departures(p, pos, from, until, out);
     }
 
     /// Whether to keep the searches made from here on, for the same ones asked again. What was kept goes.
@@ -427,7 +482,7 @@ impl Router {
     pub fn warm_up(&self, date: Date) {
         self.id_maps();
         self.pattern_boxes();
-        let set = self.days.set(&self.tt, &self.pat_span, &self.pat_through, date);
+        let set = self.days.set(&self.tt, &self.pat_meta, date);
         for d in &set.days {
             d.under_way(&self.tt);
         }
@@ -461,6 +516,59 @@ impl Router {
     #[inline]
     fn trip_has_cont(&self, t: TripIdx) -> bool {
         (self.has_cont[t as usize >> 6] >> (t & 63)) & 1 == 1
+    }
+}
+
+/// Reusable single-date handle avoiding repeated `DayCache` mutex locks in `pattern_departures` loops.
+pub struct DayBoard<'a> {
+    rt: &'a Router,
+    date: Date,
+    days: Arc<DaySet>,
+    live: Option<&'a dyn LiveView>,
+    max_delay: Secs,
+    bounds: [DelayBounds<'a>; 3],
+}
+
+impl<'a> DayBoard<'a> {
+    pub fn pattern_departures(
+        &self,
+        p: PatternIdx,
+        pos: u16,
+        from: Secs,
+        until: Secs,
+        out: &mut Vec<DepartureEvent>,
+    ) {
+        let tt = &*self.rt.tt;
+        let stop = tt.pattern_stops(p)[pos as usize];
+        let h = self.days.pat_of(&self.rt.pat_meta, p);
+        for d in 0..3usize {
+            let shift = self.days.shift(d as i32 - 1);
+            let tdate = self.date + d as Date - 1;
+            let bd = &self.bounds[d];
+            let back = bd.pattern(p).map_or(0, |x| x.min(self.max_delay));
+            let early = if bd.any() { bd.early(p) } else { 0 };
+            let slo = from.saturating_sub(back);
+            let shi = until.saturating_add(early);
+            if h.max + shift < slo || h.min + shift > shi {
+                continue;
+            }
+            let col = self.days.column(tt, &h, p, d, pos as usize);
+            let start = col.first_at((slo as i64 - shift as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs);
+            for j in start..col.trips.len() {
+                let sd = col.at(j) + shift;
+                if sd > shi {
+                    break;
+                }
+                let trip = col.trips[j];
+                let (live_dep, cancelled) = match self.live.and_then(|l| l.trip(tdate, trip)) {
+                    Some(l) => (sd + l.dep_delay_at(pos as usize), l.is_skipped(pos as usize)),
+                    None => (sd, false),
+                };
+                if live_dep >= from && live_dep <= until {
+                    out.push(DepartureEvent { trip, date: tdate, pos, stop, dep: sd, live_dep, cancelled });
+                }
+            }
+        }
     }
 }
 
@@ -740,19 +848,23 @@ fn is_boardable(tt: &Timetable, p: PatternIdx, pos: u16) -> bool {
     pos + 1 < pat.n_stops && tt.pattern_flags[pat.stops_off as usize + pos as usize] & FLAG_NO_PICKUP == 0
 }
 
-struct PatDay {
+struct PatTrips {
     trips: Box<[TripIdx]>,
-    /// Transposed departure columns `[pos * m + j]` for all `n_stops` stops of the pattern.
-    deps: Box<[Secs]>,
+    starts: Box<[Secs]>,
+    /// Populated only for non-uniform patterns (`uniform_off == NONE`): `(off, start)` inline to skip `trip_times` misses.
+    off_start: Box<[(u32, Secs)]>,
+    /// Shared `TripTimes.off` when all active trips on this day share one relative profile with non-decreasing `start`, else `NONE`.
+    uniform_off: u32,
 }
 
 pub(crate) struct DayData {
     pub date: Date,
     pub idx: DayIndex,
-    /// Compact mode: 1-bit active-service table + lazy per-pattern active trips & contiguous departure columns.
+    /// Compact mode: 1-bit active-service table + lazy per-pattern active trips (with uniform `starts` slice) + active cache.
     active_svc: Vec<u64>,
     in_range: bool,
-    pat_trips: Vec<OnceLock<PatDay>>,
+    pat_trips: Vec<OnceLock<PatTrips>>,
+    pat_active: Vec<AtomicU8>,
     lazy_idx: OnceLock<DayIndex>,
     col_off: Vec<u32>,
     deps: Vec<Secs>,
@@ -808,6 +920,7 @@ impl DayData {
                 active_svc,
                 in_range,
                 pat_trips: std::iter::repeat_with(OnceLock::new).take(tt.patterns.len()).collect(),
+                pat_active: std::iter::repeat_with(|| AtomicU8::new(0)).take(tt.patterns.len()).collect(),
                 lazy_idx: OnceLock::new(),
                 col_off: Vec::new(),
                 deps: Vec::new(),
@@ -847,6 +960,7 @@ impl DayData {
             active_svc: Vec::new(),
             in_range: true,
             pat_trips: Vec::new(),
+            pat_active: Vec::new(),
             lazy_idx: OnceLock::new(),
             col_off,
             deps,
@@ -894,29 +1008,60 @@ impl DayData {
     }
 
     #[inline]
-    fn pat_day(&self, tt: &Timetable, p: PatternIdx) -> &PatDay {
+    fn pat_day(&self, tt: &Timetable, p: PatternIdx) -> &PatTrips {
         self.pat_trips[p as usize].get_or_init(|| {
             if !self.in_range {
-                return PatDay { trips: Box::default(), deps: Box::default() };
+                self.pat_active[p as usize].store(1, Ordering::Relaxed);
+                return PatTrips {
+                    trips: Box::default(),
+                    starts: Box::default(),
+                    off_start: Box::default(),
+                    uniform_off: NONE,
+                };
             }
             let pat = &tt.patterns[p as usize];
             let mut trips = Vec::new();
+            let mut uniform_off = NONE;
+            let mut prev_start = Secs::MIN;
+            let mut first = true;
             for t in pat.trips_off..pat.trips_off + pat.n_trips {
                 let svc = tt.trips[t as usize].service as usize;
                 if (svc >> 6) < self.active_svc.len() && (self.active_svc[svc >> 6] >> (svc & 63)) & 1 != 0 {
+                    let tm = tt.trip_times[t as usize];
+                    if first {
+                        uniform_off = tm.off;
+                        prev_start = tm.start;
+                        first = false;
+                    } else if uniform_off != tm.off || tm.start < prev_start {
+                        uniform_off = NONE;
+                    } else {
+                        prev_start = tm.start;
+                    }
                     trips.push(t);
                 }
             }
-            let m = trips.len();
-            let n_stops = pat.n_stops as usize;
-            let mut deps = if m == 0 { Vec::new() } else { vec![0; m * n_stops] };
-            for (j, &t) in trips.iter().enumerate() {
-                let tm = tt.trip_times(t);
-                for (i, d) in tm.rel.as_chunks::<2>().0.iter().enumerate() {
-                    deps[i * m + j] = d[1] + tm.start;
-                }
-            }
-            PatDay { trips: trips.into_boxed_slice(), deps: deps.into_boxed_slice() }
+            self.pat_active[p as usize].store(if trips.is_empty() { 1 } else { 2 }, Ordering::Relaxed);
+            let (starts, off_start) = if uniform_off != NONE && !trips.is_empty() {
+                (
+                    trips.iter().map(|&t| tt.trip_times[t as usize].start).collect::<Vec<_>>().into_boxed_slice(),
+                    Box::default(),
+                )
+            } else if !trips.is_empty() {
+                (
+                    Box::default(),
+                    trips
+                        .iter()
+                        .map(|&t| {
+                            let tm = tt.trip_times[t as usize];
+                            (tm.off, tm.start)
+                        })
+                        .collect::<Vec<_>>()
+                        .into_boxed_slice(),
+                )
+            } else {
+                (Box::default(), Box::default())
+            };
+            PatTrips { trips: trips.into_boxed_slice(), starts, off_start, uniform_off }
         })
     }
 
@@ -926,16 +1071,19 @@ impl DayData {
             if !self.in_range {
                 return false;
             }
-            if let Some(pd) = self.pat_trips[p as usize].get() {
-                return !pd.trips.is_empty();
+            let cached = self.pat_active[p as usize].load(Ordering::Relaxed);
+            if cached != 0 {
+                return cached == 2;
             }
             let pat = &tt.patterns[p as usize];
             for t in pat.trips_off..pat.trips_off + pat.n_trips {
                 let svc = tt.trips[t as usize].service as usize;
                 if (svc >> 6) < self.active_svc.len() && (self.active_svc[svc >> 6] >> (svc & 63)) & 1 != 0 {
+                    self.pat_active[p as usize].store(2, Ordering::Relaxed);
                     return true;
                 }
             }
+            self.pat_active[p as usize].store(1, Ordering::Relaxed);
             false
         } else {
             self.idx.pat_off[p as usize] != self.idx.pat_off[p as usize + 1]
@@ -945,7 +1093,7 @@ impl DayData {
     #[inline]
     pub fn pattern_trips(&self, tt: &Timetable, p: PatternIdx) -> &[TripIdx] {
         if COMPACT {
-            return self.pat_day(tt, p).trips.as_ref();
+            return &self.pat_day(tt, p).trips;
         }
         self.idx.pattern_trips(p)
     }
@@ -964,15 +1112,28 @@ impl DayData {
                     let fits = |t: Secs| (0..MAX_PACKED_TIME).contains(&t);
                     let ok = tt.stop_patterns(s).len() <= 1 << ENT_BITS
                         && tt.stop_patterns(s).iter().all(|&(p, pos)| {
-                            let pd = self.pat_day(tt, p);
-                            let m = pd.trips.len();
-                            let b = pos as usize * m;
-                            pd.deps[b..b + m].iter().all(|&t| fits(t))
+                            let pt = self.pat_day(tt, p);
+                            let pos2 = 2 * pos as usize + 1;
+                            if pt.uniform_off != NONE {
+                                let rel = tt.times[pt.uniform_off as usize + pos2];
+                                pt.starts.iter().all(|&st| fits(st + rel))
+                            } else {
+                                pt.trips.iter().all(|&t| {
+                                    let tm = tt.trip_times[t as usize];
+                                    fits(tt.times[tm.off as usize + pos2] + tm.start)
+                                })
+                            }
                         });
                     ok.then(|| {
                         leaving(tt, self, s, |p, pos, j| {
-                            let pd = self.pat_day(tt, p);
-                            pd.deps[pos * pd.trips.len() + j]
+                            let pt = self.pat_day(tt, p);
+                            if pt.uniform_off != NONE {
+                                pt.starts[j] + tt.times[pt.uniform_off as usize + 2 * pos + 1]
+                            } else {
+                                let t = pt.trips[j];
+                                let tm = tt.trip_times[t as usize];
+                                tt.times[tm.off as usize + 2 * pos + 1] + tm.start
+                            }
                         })
                         .into_boxed_slice()
                     })
@@ -1000,8 +1161,27 @@ pub(crate) struct DaySet {
     sp_off: Vec<u32>,
     sp: Vec<Boardable>,
     pat: Vec<PatDays>,
+    st_board: OnceLock<Vec<OnceLock<Box<[BoardableEntry]>>>>,
     st_alight: OnceLock<Vec<OnceLock<Box<[Alightable]>>>>,
 }
+
+/// Compact 16-byte per-stop active boardable entry for `COMPACT` mode (4 entries per cache line,
+/// eliminating `pat_meta`, `patterns`, `pattern_flags`, and `pat_active` random cache misses in `scan_round`).
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct BoardableEntry {
+    pub p: PatternIdx,
+    pub min: Secs,
+    pub max: Secs,
+    pub pos: u16,
+    /// Bits 0..11: mode bitmask (`ALL_MODES`); bit 12: active on d=0; bit 13: d=1; bit 14: d=2.
+    pub mode_days: u16,
+}
+
+const _: () = assert!(std::mem::size_of::<BoardableEntry>() == 16 && ALL_MODES < (1 << 12));
+const BD_D0: u16 = 1 << 12;
+const BD_D1: u16 = 1 << 13;
+const BD_D2: u16 = 1 << 14;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Alightable {
@@ -1073,12 +1253,41 @@ impl DaySet {
         }
     }
     #[inline]
-    pub fn for_each_boardable(&self, tt: &Timetable, s: StopIdx, mut f: impl FnMut(PatternIdx, u16, u16)) {
-        if COMPACT {
-            for &(p, pos) in tt.stop_patterns(s) {
-                if is_boardable(tt, p, pos) {
-                    f(p, pos, tt.lines[tt.patterns[p as usize].line as usize].mode.bit());
+    fn stop_boardable(&self, tt: &Timetable, pat_meta: &[PatMeta], s: StopIdx) -> &[BoardableEntry] {
+        let table = self
+            .st_board
+            .get_or_init(|| std::iter::repeat_with(OnceLock::new).take(tt.stops.len()).collect());
+        table[s as usize]
+            .get_or_init(|| {
+                let (d0, d1, d2) = (&self.days[0], &self.days[1], &self.days[2]);
+                let raw = tt.stop_patterns(s);
+                let mut out = Vec::with_capacity(raw.len());
+                for &(p, pos) in raw {
+                    if !is_boardable(tt, p, pos) {
+                        continue;
+                    }
+                    let a1 = d1.has_any_trip(tt, p);
+                    let a0 = d0.has_any_trip(tt, p);
+                    let a2 = d2.has_any_trip(tt, p);
+                    if !(a1 || a0 || a2) {
+                        continue;
+                    }
+                    let m = pat_meta[p as usize];
+                    let mode_days = m.mode
+                        | if a0 { BD_D0 } else { 0 }
+                        | if a1 { BD_D1 } else { 0 }
+                        | if a2 { BD_D2 } else { 0 };
+                    out.push(BoardableEntry { p, min: m.min, max: m.max, pos, mode_days });
                 }
+                out.into_boxed_slice()
+            })
+            .as_ref()
+    }
+    #[inline]
+    pub fn for_each_boardable(&self, tt: &Timetable, pat_meta: &[PatMeta], s: StopIdx, mut f: impl FnMut(PatternIdx, u16, u16)) {
+        if COMPACT {
+            for e in self.stop_boardable(tt, pat_meta, s) {
+                f(e.p, e.pos, e.mode_days & ALL_MODES);
             }
         } else {
             for &Boardable { pattern, pos, mode } in
@@ -1089,17 +1298,103 @@ impl DaySet {
         }
     }
     #[inline]
-    pub fn pat_of(&self, tt: &Timetable, span: &[(Secs, Secs)], pat_through: &[u64], p: PatternIdx) -> PatDays {
+    #[allow(clippy::too_many_arguments)]
+    pub fn for_each_boardable_in(
+        &self,
+        tt: &Timetable,
+        pat_meta: &[PatMeta],
+        s: StopIdx,
+        modes: u16,
+        ready: Secs,
+        bound: Secs,
+        has_live: bool,
+        direct_end: Option<&[u16]>,
+        mut f: impl FnMut(PatternIdx, u16),
+    ) {
+        let (s0, s1, s2) = (self.shift(-1), self.shift(0), self.shift(1));
         if COMPACT {
-            let pi = p as usize;
+            let entries = self.stop_boardable(tt, pat_meta, s);
+            if let Some(de) = direct_end {
+                for e in entries {
+                    if de[e.p as usize] <= e.pos || (e.mode_days & modes) == 0 {
+                        continue;
+                    }
+                    if !has_live {
+                        let ok1 = (e.mode_days & BD_D1 != 0)
+                            && e.max.saturating_add(s1) >= ready
+                            && e.min.saturating_add(s1) < bound;
+                        let ok0 = (e.mode_days & BD_D0 != 0)
+                            && e.max.saturating_add(s0) >= ready
+                            && e.min.saturating_add(s0) < bound;
+                        let ok2 = (e.mode_days & BD_D2 != 0)
+                            && e.max.saturating_add(s2) >= ready
+                            && e.min.saturating_add(s2) < bound;
+                        if !(ok1 || ok0 || ok2) {
+                            continue;
+                        }
+                    }
+                    f(e.p, e.pos);
+                }
+            } else {
+                for e in entries {
+                    if (e.mode_days & modes) == 0 {
+                        continue;
+                    }
+                    if !has_live {
+                        let ok1 = (e.mode_days & BD_D1 != 0)
+                            && e.max.saturating_add(s1) >= ready
+                            && e.min.saturating_add(s1) < bound;
+                        let ok0 = (e.mode_days & BD_D0 != 0)
+                            && e.max.saturating_add(s0) >= ready
+                            && e.min.saturating_add(s0) < bound;
+                        let ok2 = (e.mode_days & BD_D2 != 0)
+                            && e.max.saturating_add(s2) >= ready
+                            && e.min.saturating_add(s2) < bound;
+                        if !(ok1 || ok0 || ok2) {
+                            continue;
+                        }
+                    }
+                    f(e.p, e.pos);
+                }
+            }
+        } else {
+            for &Boardable { pattern: p, pos, mode } in
+                &self.sp[self.sp_off[s as usize] as usize..self.sp_off[s as usize + 1] as usize]
+            {
+                let pi = p as usize;
+                if mode & modes == 0 {
+                    continue;
+                }
+                if let Some(de) = direct_end {
+                    if de[pi] <= pos {
+                        continue;
+                    }
+                }
+                if !has_live {
+                    let m = pat_meta[pi];
+                    let ok = (m.max.saturating_add(s1) >= ready && m.min.saturating_add(s1) < bound)
+                        || (m.max.saturating_add(s0) >= ready && m.min.saturating_add(s0) < bound)
+                        || (m.max.saturating_add(s2) >= ready && m.min.saturating_add(s2) < bound);
+                    if !ok {
+                        continue;
+                    }
+                }
+                f(p, pos);
+            }
+        }
+    }
+    #[inline(always)]
+    pub fn pat_of(&self, pat_meta: &[PatMeta], p: PatternIdx) -> PatDays {
+        if COMPACT {
+            let m = pat_meta[p as usize];
             PatDays {
                 col: [0; 3],
                 lo: [0; 3],
                 m: [0; 3],
-                min: span[pi].0,
-                max: span[pi].1,
-                mode: tt.lines[tt.patterns[pi].line as usize].mode.bit(),
-                through: (pat_through[pi >> 6] >> (pi & 63)) & 1 != 0,
+                min: m.min,
+                max: m.max,
+                mode: m.mode,
+                through: m.flags & PAT_THROUGH != 0,
             }
         } else {
             self.pat[p as usize]
@@ -1108,7 +1403,7 @@ impl DaySet {
     pub(crate) fn station_alightable(
         &self,
         tt: &Timetable,
-        span: &[(Secs, Secs)],
+        pat_meta: &[PatMeta],
         lb_graph: &crate::lower_bounds::Graph,
         v: u32,
     ) -> &[Alightable] {
@@ -1129,32 +1424,26 @@ impl DaySet {
                         if tt.pattern_flags[pat.stops_off as usize + pos as usize] & kante_core::FLAG_NO_DROPOFF != 0 {
                             continue;
                         }
-                        let mut day_mask = 0u8;
-                        for d in 0..3usize {
-                            if self.days[d].has_any_trip(tt, p) {
-                                day_mask |= 1 << d;
-                            }
-                        }
-                        if day_mask == 0 {
+                        let m = pat_meta[pi];
+                        // Check d=1 eagerly; skip d=0/d=2 for normal daytime patterns active today.
+                        let d1 = self.days[1].has_any_trip(tt, p);
+                        let yest_spills = m.max.saturating_add(yest_shift) >= 0;
+                        let d0 = if yest_spills || !d1 { self.days[0].has_any_trip(tt, p) } else { false };
+                        let d2 = if !d1 && !d0 { self.days[2].has_any_trip(tt, p) } else { false };
+                        if !d1 && !d0 && !d2 {
                             continue;
                         }
-                        let (min_t, max_t) = span[pi];
-                        let wraps = max_t - min_t >= kante_core::time::DAY - 3600;
-                        let late_yest = (day_mask & 1 != 0) && max_t.saturating_add(yest_shift) >= 0;
-                        let mut flags = day_mask;
-                        if wraps {
+                        let mut flags = u8::from(d0) | (u8::from(d1) << 1) | (u8::from(d2) << 2);
+                        if m.flags & PAT_WRAPS != 0 {
                             flags |= ALIGHT_WRAPS;
                         }
-                        if late_yest {
+                        if d0 && yest_spills {
                             flags |= ALIGHT_LATE_YEST;
                         }
-                        let mut has_cont = false;
-                        lb_graph.conts_of(p, |_| has_cont = true);
-                        if has_cont {
+                        if m.flags & PAT_IN_CONT != 0 {
                             flags |= ALIGHT_HAS_CONT;
                         }
-                        let mode = tt.lines[pat.line as usize].mode.bit();
-                        out.push(Alightable { p, pos, mode, min_t, max_t, flags });
+                        out.push(Alightable { p, pos, mode: m.mode, min_t: m.min, max_t: m.max, flags });
                     }
                 });
                 // Put `late_yest` or `min_t < 0` first so daytime scans can `break` on `min_t > t_v`.
@@ -1167,49 +1456,139 @@ impl DaySet {
     #[inline]
     fn column_day<'a>(&'a self, tt: &'a Timetable, p: PatternIdx, d: usize, pos: usize) -> Column<'a> {
         let day = &*self.days[d];
+        let pos2 = 2 * pos + 1;
         if COMPACT {
-            let pd = day.pat_day(tt, p);
-            let m = pd.trips.len();
-            let b = pos * m;
-            Column { cached: &pd.deps[b..b + m], trips: &pd.trips }
+            let pt = day.pat_day(tt, p);
+            if pt.uniform_off != NONE {
+                Column {
+                    vals: &pt.starts,
+                    rel: tt.times[pt.uniform_off as usize + pos2],
+                    off_start: &[],
+                    trips: &pt.trips,
+                    tt,
+                    pos2,
+                }
+            } else {
+                Column { vals: &[], rel: 0, off_start: &pt.off_start, trips: &pt.trips, tt, pos2 }
+            }
         } else {
             let h = &self.pat[p as usize];
             let m = h.m[d] as usize;
             let b = h.col[d] as usize + pos * m;
-            Column { cached: &day.deps[b..b + m], trips: &day.idx.trips[h.lo[d] as usize..h.lo[d] as usize + m] }
+            Column {
+                vals: &day.deps[b..b + m],
+                rel: 0,
+                off_start: &[],
+                trips: &day.idx.trips[h.lo[d] as usize..h.lo[d] as usize + m],
+                tt,
+                pos2,
+            }
+        }
+    }
+
+    #[inline]
+    fn column_day_arr<'a>(&'a self, tt: &'a Timetable, p: PatternIdx, d: usize, pos: usize) -> Column<'a> {
+        let day = &*self.days[d];
+        let pos2 = 2 * pos;
+        if COMPACT {
+            let pt = day.pat_day(tt, p);
+            if pt.uniform_off != NONE {
+                Column {
+                    vals: &pt.starts,
+                    rel: tt.times[pt.uniform_off as usize + pos2],
+                    off_start: &[],
+                    trips: &pt.trips,
+                    tt,
+                    pos2,
+                }
+            } else {
+                Column { vals: &[], rel: 0, off_start: &pt.off_start, trips: &pt.trips, tt, pos2 }
+            }
+        } else {
+            let h = &self.pat[p as usize];
+            let m = h.m[d] as usize;
+            Column {
+                vals: &[],
+                rel: 0,
+                off_start: &[],
+                trips: &day.idx.trips[h.lo[d] as usize..h.lo[d] as usize + m],
+                tt,
+                pos2,
+            }
         }
     }
 
     #[inline]
     fn column<'a>(&'a self, tt: &'a Timetable, h: &PatDays, p: PatternIdx, d: usize, pos: usize) -> Column<'a> {
         let day = &*self.days[d];
+        let pos2 = 2 * pos + 1;
         if COMPACT {
-            let pd = day.pat_day(tt, p);
-            let m = pd.trips.len();
-            let b = pos * m;
-            Column { cached: &pd.deps[b..b + m], trips: &pd.trips }
+            let pt = day.pat_day(tt, p);
+            if pt.uniform_off != NONE {
+                Column {
+                    vals: &pt.starts,
+                    rel: tt.times[pt.uniform_off as usize + pos2],
+                    off_start: &[],
+                    trips: &pt.trips,
+                    tt,
+                    pos2,
+                }
+            } else {
+                Column { vals: &[], rel: 0, off_start: &pt.off_start, trips: &pt.trips, tt, pos2 }
+            }
         } else {
             let m = h.m[d] as usize;
             let b = h.col[d] as usize + pos * m;
-            Column { cached: &day.deps[b..b + m], trips: &day.idx.trips[h.lo[d] as usize..h.lo[d] as usize + m] }
+            Column {
+                vals: &day.deps[b..b + m],
+                rel: 0,
+                off_start: &[],
+                trips: &day.idx.trips[h.lo[d] as usize..h.lo[d] as usize + m],
+                tt,
+                pos2,
+            }
         }
     }
 }
 
 struct Column<'a> {
-    cached: &'a [Secs],
+    vals: &'a [Secs],
+    rel: Secs,
+    off_start: &'a [(u32, Secs)],
     trips: &'a [TripIdx],
+    tt: &'a Timetable,
+    pos2: usize,
 }
 
 impl Column<'_> {
     #[inline(always)]
     fn at(&self, j: usize) -> Secs {
-        self.cached[j]
+        if !self.vals.is_empty() {
+            self.vals[j] + self.rel
+        } else if !self.off_start.is_empty() {
+            let (off, start) = self.off_start[j];
+            self.tt.times[off as usize + self.pos2] + start
+        } else {
+            let tm = self.tt.trip_times[self.trips[j] as usize];
+            self.tt.times[tm.off as usize + self.pos2] + tm.start
+        }
     }
 
     #[inline(always)]
     fn first_at(&self, t: Secs) -> usize {
-        self.cached.partition_point(|&x| x < t)
+        if !self.vals.is_empty() {
+            let want = (t as i64 - self.rel as i64).clamp(Secs::MIN as i64, Secs::MAX as i64) as Secs;
+            self.vals.partition_point(|&x| x < want)
+        } else if !self.off_start.is_empty() {
+            let (times, pos2) = (self.tt.times.as_slice(), self.pos2);
+            self.off_start.partition_point(|&(off, start)| times[off as usize + pos2] + start < t)
+        } else {
+            let (times, ttimes, pos2) = (self.tt.times.as_slice(), self.tt.trip_times.as_slice(), self.pos2);
+            self.trips.partition_point(|&tr| {
+                let tm = ttimes[tr as usize];
+                times[tm.off as usize + pos2] + tm.start < t
+            })
+        }
     }
 }
 
@@ -1256,7 +1635,7 @@ impl DayCache {
         )
     }
 
-    pub(crate) fn set(&self, tt: &Timetable, span: &[(Secs, Secs)], pat_through: &[u64], date: Date) -> Arc<DaySet> {
+    pub(crate) fn set(&self, tt: &Timetable, pat_meta: &[PatMeta], date: Date) -> Arc<DaySet> {
         cache_get(
             &self.sets,
             if COMPACT { 1 } else { MAX_SETS },
@@ -1264,10 +1643,10 @@ impl DayCache {
             || {
                 let (mut smin, mut smax) = (Secs::MAX, Secs::MIN);
                 if COMPACT {
-                    for &(lo, hi) in span {
-                        if lo <= hi {
-                            smin = smin.min(lo);
-                            smax = smax.max(hi);
+                    for m in pat_meta {
+                        if m.min <= m.max {
+                            smin = smin.min(m.min);
+                            smax = smax.max(m.max);
                         }
                     }
                 }
@@ -1284,6 +1663,7 @@ impl DayCache {
                         sp_off: Vec::new(),
                         sp: Vec::new(),
                         pat: Vec::new(),
+                        st_board: OnceLock::new(),
                         st_alight: OnceLock::new(),
                     };
                 }
@@ -1294,27 +1674,35 @@ impl DayCache {
                     sp_off.push(sp.len() as u32);
                     for &(p, pos) in tt.stop_patterns(s) {
                         if active(p) && is_boardable(tt, p, pos) {
-                            sp.push(Boardable {
-                                pattern: p,
-                                pos,
-                                mode: tt.lines[tt.patterns[p as usize].line as usize].mode.bit(),
-                            });
+                            sp.push(Boardable { pattern: p, pos, mode: pat_meta[p as usize].mode });
                         }
                     }
                 }
                 sp_off.push(sp.len() as u32);
                 let pat: Vec<_> = (0..tt.patterns.len())
-                    .map(|p| PatDays {
-                        col: std::array::from_fn(|d| days[d].col_off[p]),
-                        lo: std::array::from_fn(|d| days[d].idx.pat_off[p]),
-                        m: std::array::from_fn(|d| days[d].idx.pat_off[p + 1] - days[d].idx.pat_off[p]),
-                        min: span[p].0,
-                        max: span[p].1,
-                        mode: tt.lines[tt.patterns[p].line as usize].mode.bit(),
-                        through: (pat_through[p >> 6] >> (p & 63)) & 1 != 0,
+                    .map(|p| {
+                        let m = pat_meta[p];
+                        PatDays {
+                            col: std::array::from_fn(|d| days[d].col_off[p]),
+                            lo: std::array::from_fn(|d| days[d].idx.pat_off[p]),
+                            m: std::array::from_fn(|d| days[d].idx.pat_off[p + 1] - days[d].idx.pat_off[p]),
+                            min: m.min,
+                            max: m.max,
+                            mode: m.mode,
+                            through: m.flags & PAT_THROUGH != 0,
+                        }
                     })
                     .collect();
-                DaySet { date, days, off: day_offsets(date), sp_off, sp, pat, st_alight: OnceLock::new() }
+                DaySet {
+                    date,
+                    days,
+                    off: day_offsets(date),
+                    sp_off,
+                    sp,
+                    pat,
+                    st_board: OnceLock::new(),
+                    st_alight: OnceLock::new(),
+                }
             },
         )
     }
@@ -1342,7 +1730,7 @@ fn departures(
     if limit == 0 {
         return Vec::new();
     }
-    let (tt, days) = (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_span, &rt.pat_through, date));
+    let (tt, days) = (&*rt.tt, rt.days.set(&rt.tt, &rt.pat_meta, date));
     let max_delay = live.map_or(0, |l| l.max_delay().max(0));
     let mut early = 0;
     let bounds = [0, 1, 2].map(|d| {
@@ -1353,8 +1741,8 @@ fn departures(
     uniq.dedup();
     let (mut cursors, mut heap) = (Vec::new(), BinaryHeap::<Reverse<(Secs, u32)>>::new());
     for &s in &uniq {
-        days.for_each_boardable(tt, s, |pattern, pos, _| {
-            let h = days.pat_of(tt, &rt.pat_span, &rt.pat_through, pattern);
+        days.for_each_boardable(tt, &rt.pat_meta, s, |pattern, pos, _| {
+            let h = days.pat_of(&rt.pat_meta, pattern);
             for (d, bd) in bounds.iter().enumerate() {
                 let shift = days.shift(d as i32 - 1);
                 let lo = from.saturating_sub(bd.pattern(pattern).map_or(0, |x| x.min(max_delay)));
@@ -1493,7 +1881,7 @@ fn segment_hits(a: &LatLon, b: &LatLon, bbox: &BBox) -> bool {
 fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn LiveView>) -> Vec<VehicleSeg> {
     let (tt, days, boxes, hop_boxes) = (
         &*rt.tt,
-        rt.days.set(&rt.tt, &rt.pat_span, &rt.pat_through, date),
+        rt.days.set(&rt.tt, &rt.pat_meta, date),
         rt.pattern_boxes(),
         rt.hop_bbox.get(),
     );

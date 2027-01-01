@@ -19,6 +19,7 @@ struct World {
     room: (bool, bool),
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
+    prefetch_wants: Vec<&'static str>,
     bad: Option<&'static str>,
     prepared: Option<Vec<u8>>,
     breaks: bool,
@@ -87,6 +88,18 @@ impl Core for Fake {
         } else {
             Answer::Wants(missing)
         })
+    }
+    fn prefetch(&mut self, method: &str, _: &[u8], lines: bool, want_occ: bool) -> Vec<String> {
+        if method != TRIP {
+            return Vec::new();
+        }
+        let w = self.w.borrow();
+        w.prefetch_wants
+            .iter()
+            .filter(|n| (lines || !n.starts_with(LINES)) && (want_occ || !is_of_now(n)))
+            .map(|n| n.to_string())
+            .filter(|n| !self.has.contains(n))
+            .collect()
     }
     fn estimate(&mut self, _: &[u8], lines: bool) -> Result<Answer, Fault> {
         self.used()?;
@@ -185,6 +198,7 @@ impl App {
             etag: "a",
             room: MB_FREE,
             wants: vec![],
+            prefetch_wants: vec![],
             bad: None,
             prepared: None,
             breaks: false,
@@ -762,15 +776,43 @@ fn loads_what_a_question_wants() {
 #[test]
 fn not_more_files_at_a_time_than_it_should() {
     let mut a = App::open();
-    let names: Vec<&'static str> = (0..60).map(|n| &*Box::leak(format!("ground/{n}").into_boxed_str())).collect();
+    let names: Vec<&'static str> = (0..100).map(|n| &*Box::leak(format!("ground/{n}").into_boxed_str())).collect();
     a.w().wants = names;
     a.ask("Plan", true);
     a.run(5);
     assert_eq!(a.times("ground"), 0); // (the live data first)
     a.run(10);
-    assert_eq!(a.times("ground"), 24);
+    assert_eq!(a.times("ground"), FILES_AT_ONCE);
     a.run(100);
-    assert_eq!((a.times("ground"), a.said.len()), (60, 1));
+    assert_eq!((a.times("ground"), a.said.len()), (100, 1));
+}
+
+#[test]
+fn prefetches_in_parallel_with_live_and_survives_speculative_errors() {
+    let mut a = App::open();
+    a.w().wants = vec!["w/1", "d/1", "occupancy/20829"];
+    a.w().prefetch_wants = vec!["w/1", "d/1", "occupancy/20829", "w/miss"];
+    a.w().says.insert("client/00000000000000aa/w/miss.bin".into(), (404, ""));
+    // Occupancy arrives BEFORE live/now (5 ms vs 15 ms); must be buffered and fed after take_live().
+    a.w().takes.insert("live/now".into(), 15);
+    a.w().takes.insert("live/occupancy/20829".into(), 5);
+    a.w().takes.insert("client/00000000000000aa/w/1.bin".into(), 10);
+    a.w().takes.insert("client/00000000000000aa/d/1.bin".into(), 10);
+    let t0 = a.t;
+    let id = a.ask("Plan", true);
+    a.run(2);
+    // All predicted files started at t=0 in parallel with live/now!
+    assert_eq!(a.times("live/now"), 1);
+    assert_eq!(a.times("w/1"), 1);
+    assert_eq!(a.times("d/1"), 1);
+    assert_eq!(a.times("occupancy/20829"), 1);
+    assert_eq!(a.times("w/miss"), 1);
+    a.run(20);
+    let (ans, elapsed) = a.told(id, t0);
+    // Completed in 1 RTT (15 ms = max of live/now and tiles), ignoring speculative w/miss 404.
+    assert_eq!(elapsed, 15);
+    assert!(ans.starts_with("Plan ") && ans.ends_with(" live"));
+    assert!(ans.contains("w/1") && ans.contains("d/1") && ans.contains("occupancy/20829"));
 }
 
 #[test]

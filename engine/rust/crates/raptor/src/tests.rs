@@ -2310,7 +2310,7 @@ fn plan_forward_matches_range_raptor() {
             };
             q.access_late = &late;
             let ref_all = w.rt.plan(&q);
-            let fwd_all = w.rt.plan_forward(&q, None, None);
+            let fwd_all = w.rt.plan_forward(&q, None, None, &[]);
             assert_eq!(
                 plan_key(&q, &fwd_all),
                 plan_key(&q, &ref_all),
@@ -2322,7 +2322,7 @@ fn plan_forward_matches_range_raptor() {
 
             // Also verify `want = Some((3, 0))` early-stop matches the first 3 journeys of `ref_all` exactly!
             if ref_all.len() >= 3 && late.is_empty() {
-                let fwd_3 = w.rt.plan_forward(&q, Some((3, 0)), None);
+                let fwd_3 = w.rt.plan_forward(&q, Some((3, 0)), None, &[]);
                 assert!(fwd_3.len() >= 3, "early stop returned too few: seed={seed}");
                 assert_eq!(
                     plan_key(&q, &fwd_3[..3]),

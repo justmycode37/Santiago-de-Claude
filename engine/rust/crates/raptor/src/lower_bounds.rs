@@ -53,7 +53,16 @@ impl Csr<Secs> {
     }
 }
 
-/// Precomputed minimum-travel-time station graph, pattern time spans, and optional Contraction Hierarchy.
+/// Precomputed deduped station-level reverse footpath CSR for `fp_normal` (eliminates cold `Walks::new`).
+#[derive(Clone)]
+pub struct PrecomputedWalks {
+    pub off: Vec<u32>,
+    pub from: Vec<u32>,
+    pub var_m: Vec<u16>,
+    pub fix_s: Vec<u16>,
+}
+
+/// Precomputed minimum-travel-time station graph, pattern time spans, optional CH, and optional reverse walks.
 #[derive(Clone)]
 pub struct PrecomputedBounds {
     pub csr_off: Vec<u32>,
@@ -61,6 +70,7 @@ pub struct PrecomputedBounds {
     pub csr_w: Vec<Secs>,
     pub pat_span: Vec<(Secs, Secs)>,
     pub ch: Option<crate::ch::ChGraph>,
+    pub walks: Option<PrecomputedWalks>,
 }
 
 /// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
@@ -194,6 +204,36 @@ impl Graph {
 
     pub(crate) fn export_ch(&self) -> Option<crate::ch::ChGraph> {
         self.ch.clone()
+    }
+
+    pub(crate) fn export_walks(&self, fp: &Footpaths) -> Option<PrecomputedWalks> {
+        if fp.off.len() != self.st.len() + 1 {
+            return None;
+        }
+        let w = Walks::new(self, fp);
+        let (mut var_m, mut fix_s) = (Vec::with_capacity(w.csr.w.len()), Vec::with_capacity(w.csr.w.len()));
+        for &(vm, fs) in &w.csr.w {
+            var_m.push(vm);
+            fix_s.push(fs);
+        }
+        Some(PrecomputedWalks { off: w.csr.off, from: w.csr.from, var_m, fix_s })
+    }
+
+    pub(crate) fn attach_walks(&self, fp: &Footpaths, pw: PrecomputedWalks) {
+        if pw.off.len() != self.nodes() + 1
+            || pw.from.len() != pw.var_m.len()
+            || pw.from.len() != pw.fix_s.len()
+            || pw.off.last().copied().unwrap_or(0) as usize != pw.from.len()
+        {
+            return;
+        }
+        let w: Vec<(u16, u16)> = pw.var_m.into_iter().zip(pw.fix_s).collect();
+        let walks = Walks {
+            id: self.id,
+            shape: (fp.edges.len(), fp.off.len()),
+            csr: Csr { off: pw.off, from: pw.from, w },
+        };
+        let _ = fp.derived.get_or_init(|| Box::new(walks));
     }
 
     pub(crate) fn build_ch(&self, fps: &[&Footpaths]) -> crate::ch::ChGraph {

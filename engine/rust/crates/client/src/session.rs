@@ -28,7 +28,7 @@ const FILE: i64 = 30_000;
 const LARGE: i64 = 60 * 60_000;
 /// The app's word for a file that came and could not be written.
 const NOT_KEPT: u32 = 507;
-const FILES_AT_ONCE: usize = 24;
+const FILES_AT_ONCE: usize = 64;
 /// Without them a ride is drawn straight from stop to stop.
 const LINES: &str = "shapes/";
 /// A question waits so long for the timetable: a trip, and any other.
@@ -57,6 +57,10 @@ pub enum Fault {
 pub trait Core {
     /// `lines`: it may want those the vehicles run on.
     fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault>;
+    /// Predict missing files for a question at `t = 0` so they can be fetched in parallel with live data.
+    fn prefetch(&mut self, _method: &str, _request: &[u8], _lines: bool, _want_occupancy: bool) -> Vec<String> {
+        Vec::new()
+    }
     /// A `Plan` without the map, its walks guessed.
     fn estimate(&mut self, request: &[u8], lines: bool) -> Result<Answer, Fault>;
     fn add(&mut self, name: &str, data: Option<&[u8]>) -> Result<(), Fault>;
@@ -158,6 +162,8 @@ struct Question {
     /// When there was an engine for it.
     since: i64,
     rounds: usize,
+    /// Speculative t=0 prefetch was triggered for this question.
+    prefetched: bool,
     /// The files it waits for; what came of each.
     files: Vec<(String, Option<Option<Vec<u8>>>)>,
 }
@@ -185,6 +191,7 @@ impl Question {
             asked,
             since: asked,
             rounds: 0,
+            prefetched: false,
             files: Vec::new(),
         }
     }
@@ -200,6 +207,8 @@ enum For {
     File(String),
     /// Only if it is kept already: the phone is locked.
     Kept(String),
+    /// Speculatively prefetched at t=0: `(engine_name, full_path)`. Failures never fail a question.
+    Prefetch(String, String),
 }
 struct Get {
     id: u64,
@@ -262,6 +271,8 @@ pub struct Session<S: Source> {
     opening: Opening,
     live: Live,
     gets: Vec<Get>,
+    /// Speculatively prefetched files waiting to be fed to `core` after `take_live()`.
+    prefetched: Vec<(String, Option<Vec<u8>>)>,
     ids: u64,
     line: VecDeque<Question>,
     work: Option<Question>,
@@ -337,6 +348,7 @@ impl<S: Source> Session<S> {
             opening: Opening::No,
             live: NO,
             gets: Vec::new(),
+            prefetched: Vec::new(),
             ids: 0,
             line: VecDeque::new(),
             work: None,
@@ -462,6 +474,7 @@ impl<S: Source> Session<S> {
         if method == TRIP && self.left.as_ref() == Some(&request) {
             self.left = None;
         }
+        let bare = self.visibility == Visibility::Background;
         self.line.push_back(Question {
             id,
             method: method.into(),
@@ -470,11 +483,12 @@ impl<S: Source> Session<S> {
             shards: false,
             rough: false,
             // (the files of the lines cannot be read while the phone is locked, and nobody sees them then)
-            bare: self.visibility == Visibility::Background,
+            bare,
             ahead: false,
             asked: now,
             since: now,
             rounds: 0,
+            prefetched: false,
             files: Vec::new(),
         });
     }
@@ -536,7 +550,7 @@ impl<S: Source> Session<S> {
         let what = self.gets.swap_remove(at).what;
         // (one that is not only to be kept is of use all the same)
         let status = match what {
-            For::Base(_) | For::File(_) if status == NOT_KEPT && !data.is_empty() => 200,
+            For::Base(_) | For::File(_) | For::Prefetch(..) if status == NOT_KEPT && !data.is_empty() => 200,
             _ => status,
         };
         match what {
@@ -595,6 +609,13 @@ impl<S: Source> Session<S> {
                 };
                 self.work.as_mut().unwrap().files[n].1 = Some(file);
             }
+            For::Prefetch(name, _) => {
+                if status == 200 {
+                    self.prefetched.push((name, Some(data)));
+                } else if is_of_now(&name) {
+                    self.prefetched.push((name, None));
+                }
+            }
         }
     }
 
@@ -622,7 +643,7 @@ impl<S: Source> Session<S> {
             if self.state == State::Asleep && !(self.line.is_empty() && self.left.is_none()) && !self.is_at_it() {
                 self.wanted = self.release.clone();
             }
-            if self.open() || self.take_live() {
+            if self.open() || self.take_live() || self.drain_prefetched() {
                 return true;
             }
             if self.core.is_some() && self.begin() {
@@ -636,6 +657,15 @@ impl<S: Source> Session<S> {
             }
         }
         if self.work.is_some() {
+            if self.drain_prefetched() {
+                return true;
+            }
+            let wait_prefetch = self.work.as_ref().is_some_and(|q| {
+                q.rounds == 0 && q.prefetched && self.now < q.waits_till() && self.has_prefetch_in_flight()
+            });
+            if wait_prefetch {
+                return false;
+            }
             if self.out.is_empty() && !self.fetch() {
                 self.round();
                 return true;
@@ -691,6 +721,7 @@ impl<S: Source> Session<S> {
     fn close(&mut self) {
         self.answer_all(true);
         (self.core, self.live, self.wanted, self.opening, self.left) = (None, NO, None, Opening::No, None);
+        self.prefetched.clear();
         // (files still come, to be kept)
         self.gets.retain(|g| matches!(g.what, For::File(_) | For::Base(_)));
         self.set(State::Closed);
@@ -877,6 +908,8 @@ impl<S: Source> Session<S> {
             Opening::Check(release, storage) if !self.is_checking() => (release, None, storage),
             Opening::Came(release, base) => {
                 (self.core, self.live) = (None, NO);
+                self.prefetched.clear();
+                self.gets.retain(|g| !matches!(g.what, For::Prefetch(..)));
                 // (it may have become less while the file came)
                 self.opening = Opening::Room(release, Some(base));
                 self.out.push_back(Do::Room);
@@ -1038,12 +1071,92 @@ impl<S: Source> Session<S> {
         true
     }
 
+    fn start_prefetch(&mut self, request: &[u8], lines: bool) {
+        let Some(core) = &mut self.core else { return };
+        let want_occ = !self.live.none;
+        let names = core.prefetch(TRIP, request, lines, want_occ);
+        let mut issued = 0usize;
+        for name in names {
+            if issued >= FILES_AT_ONCE {
+                break;
+            }
+            if !is_name(&name) {
+                continue;
+            }
+            let path = self.path(&name);
+            let in_flight = self
+                .gets
+                .iter()
+                .any(|g| matches!(&g.what, For::File(p) | For::Kept(p) | For::Prefetch(_, p) if p == &path));
+            if in_flight {
+                continue;
+            }
+            self.get(For::Prefetch(name, path.clone()), path, String::new(), FILE_PAUSE, FILE);
+            issued += 1;
+        }
+    }
+
+    fn has_prefetch_in_flight(&self) -> bool {
+        self.gets.iter().any(|g| matches!(g.what, For::Prefetch(..)))
+    }
+
+    fn drain_prefetched(&mut self) -> bool {
+        if self.core.is_none() || self.prefetched.is_empty() {
+            return false;
+        }
+        let live_pending = self.is_live_on_its_way();
+        let mut deferred = Vec::new();
+        let mut did = false;
+        for (name, data) in std::mem::take(&mut self.prefetched) {
+            if is_of_now(&name) {
+                if live_pending {
+                    deferred.push((name, data));
+                    continue;
+                }
+                if !self.live.there {
+                    continue;
+                }
+            }
+            let Some(core) = &mut self.core else {
+                self.prefetched.clear();
+                return did;
+            };
+            did = true;
+            match core.add(&name, data.as_deref()) {
+                Ok(()) => {}
+                Err(Fault::Broken) => {
+                    self.prefetched.clear();
+                    self.is_broken();
+                    return true;
+                }
+                Err(Fault::Failed(_)) => {
+                    if !is_of_now(&name) {
+                        self.out.push_back(Do::Drop(self.path(&name)));
+                    }
+                }
+            }
+        }
+        self.prefetched = deferred;
+        did
+    }
+
     // ---- questions
 
     /// The first one that need not wait for live data. True: the engine had something else to do before.
     fn begin(&mut self) -> bool {
         let mut n = 0;
         while n < self.line.len() {
+            if self.line[n].method == TRIP
+                && !self.line[n].prefetched
+                && !self.line[n].ahead
+                && self.visibility != Visibility::Background
+                && self.core.is_some()
+            {
+                let req = self.line[n].request.clone();
+                let lines = !self.line[n].bare;
+                self.line[n].prefetched = true;
+                self.start_prefetch(&req, lines);
+            }
             // Place indexes are fixed for a release. A delayed vehicle feed
             // must not delay a local category or name lookup.
             if self.line[n].method != "Search" && !self.is_live_fresh() {

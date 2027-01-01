@@ -49,7 +49,7 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `rust/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
 | `rust/crates/answer` | Every answer of the API but the server's own calls: the planner's rules, live data, what is said of a trip. Used by both below |
 | `rust/crates/server` | `kante` binary: `kante build`, `kante serve`, `kante client` |
-| `rust/crates/client` | The same answers in the browser, over pieces of the map ([`client/README.md`](../client/README.md)) |
+| `rust/crates/client` | The same answers in the browser and native apps, over format-4 split map tiles ([`client/README.md`](../client/README.md), [`docs/ROUTING-50X.md`](ROUTING-50X.md)) |
 | `rust/crates/rules` | The door through which the website and the phones ask the small rules on the device ([README](../rust/crates/rules/README.md)) |
 | `rust/crates/fares` | Which ticket or travelcard is cheapest, from the trips somebody made. Stands alone ([`docs/fares.md`](../../docs/fares.md)) |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
@@ -115,12 +115,18 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
   query's dates have none. `LiveView::for_each_trip` lists the live trips and
   `LiveView::derived` / `Footpaths::derived` hold what the router derives from
   a snapshot or a footpath set, once per snapshot or set.
-- **Target pruning** (`raptor::lower_bounds`): a label at stop `s` at time `t`
+- **Target pruning & forward timetable search** (`raptor::lower_bounds`, `raptor::ch`, `raptor::plan`): a label at stop `s` at time `t`
   is dropped once `t + lb(s)` reaches the best arrival found with that many
   rides. `lb` is the distance to the destination in a minimum-travel-time
   graph over stations (fastest scheduled hop per pattern, in-seat
   continuations, footpaths at the query's speed, live hops that are faster
-  than scheduled), found by a lazy, budgeted backward Dijkstra per query. It
+  than scheduled). Format-4 client bundles precompute this station graph and a
+  contraction hierarchy (`raptor::ch::ChGraph`) into `base.bin` so opening
+  skips rebuilding it and static queries answer station lower bounds via CH
+  without full backward Dijkstra. Standard departure-window queries use a
+  forward-scanning RAPTOR loop (`plan_forward`, with early `want` stopping,
+  direct/marked upper-bound scouting, and optional Round-1-seeded backward
+  TD-A* corridor pruning) instead of scanning an entire window backwards. `lb`
   never over-estimates. (An in-seat continuation whose live departure would be
   before the live arrival of the trip feeding it is not ridden: the live
   snapshot carries the vehicle's lateness into the trip it goes on as
@@ -281,6 +287,8 @@ pub fn import(opts: &OsmOptions) -> anyhow::Result<(WalkGraph, OsmExtract)>;
 ```
 
 ### kante-walk
+
+`WalkRouter` supports both a whole `Arc<WalkGraph>` (server / build) and a tile-native `Arc<TiledStore>` (`w/` walk-routing tiles + lazy `d/` detail/geometry/door tiles, zero runtime tile joining, LRU edge/tile eviction) used by `kante-client`. Goal-directed single-target (`shortest_cost_one`) and clustered multi-target (`shortest_cost_many`) A* let `LazyReach` verify only competing stops instead of running 360° `many_to_many` over an entire city.
 
 ```rust
 pub struct WalkRouter { /* Arc<WalkGraph> + spatial index over edge geometry */ }

@@ -7,9 +7,9 @@ use kante_answer::file::put;
 use kante_answer::file::{get, InV4, OutV4};
 use kante_core::ground::Cell;
 use kante_core::*;
-use kante_raptor::{ChGraph, PrecomputedBounds};
+use kante_raptor::{ChGraph, PrecomputedBounds, PrecomputedWalks};
 use kante_search::{near::NearCatalog, shards};
-use kante_shapes::{Block, Shapes};
+use kante_shapes::Shapes;
 use serde::{Deserialize, Serialize};
 
 /// `lifts`: of the whole walking network. `trips`: `Timetable::trips_fingerprint`.
@@ -305,6 +305,23 @@ pub fn put_bounds(w: &mut OutV4, b: &PrecomputedBounds) -> Result<()> {
         }
         _ => w.put_u8(0)?,
     }
+    match &b.walks {
+        Some(pw) => {
+            w.put_u8(1)?;
+            w.put_u32_steps(pw.off.iter().copied())?;
+            w.put_u32(pw.from.len() as u32)?;
+            for row in pw.off.windows(2) {
+                let mut last = 0u32;
+                for &u in &pw.from[row[0] as usize..row[1] as usize] {
+                    w.put_u32(u.wrapping_sub(last))?;
+                    last = u;
+                }
+            }
+            w.put_steps(pw.var_m.iter().map(|&v| i32::from(v)))?;
+            w.put_steps(pw.fix_s.iter().map(|&v| i32::from(v)))?;
+        }
+        None => w.put_u8(0)?,
+    }
     Ok(())
 }
 
@@ -345,7 +362,26 @@ pub fn get_bounds(r: &mut InV4) -> Result<PrecomputedBounds> {
     } else {
         None
     };
-    Ok(PrecomputedBounds { csr_off, csr_from, csr_w, pat_span, ch })
+    let walks = if r.get_u8()? != 0 {
+        let off: Vec<u32> = r.get_vec(|v| v as u32)?;
+        let n_edges = r.get_u32()? as usize;
+        ensure!(off.last().copied().unwrap_or(0) as usize == n_edges, "walks csr length mismatch");
+        let mut from = Vec::with_capacity(n_edges);
+        for row in off.windows(2) {
+            let mut last = 0u32;
+            for _ in row[0]..row[1] {
+                last = last.wrapping_add(r.get_u32()?);
+                from.push(last);
+            }
+        }
+        let var_m: Vec<u16> = r.get_vec(|v| v as u16)?;
+        let fix_s: Vec<u16> = r.get_vec(|v| v as u16)?;
+        ensure!(var_m.len() == n_edges && fix_s.len() == n_edges, "walks weights length mismatch");
+        Some(PrecomputedWalks { off, from, var_m, fix_s })
+    } else {
+        None
+    };
+    Ok(PrecomputedBounds { csr_off, csr_from, csr_w, pat_span, ch, walks })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -519,43 +555,6 @@ pub fn get_shapes(r: &mut InV4) -> Result<Shapes> {
     Ok(Shapes { pattern_shape, shape_off, shape_hops, relation, hop_kind, hop_m: hm.into(), ..Default::default() })
 }
 
-/// Compact delta-coded shape block (`shapes/{i}.bin`).
-#[cfg(not(target_arch = "wasm32"))]
-pub fn put_shape_block(w: &mut OutV4, (ends, pts): &Block) -> Result<()> {
-    w.put_u32(ends.len() as u32)?;
-    let mut prev = 0u32;
-    for &e in ends {
-        w.put_u32(e - prev)?;
-        prev = e;
-    }
-    w.put_u32(pts.len() as u32)?;
-    let (mut llat, mut llon) = (0i32, 0i32);
-    for p in pts {
-        w.put_i32(p.lat.wrapping_sub(llat))?;
-        w.put_i32(p.lon.wrapping_sub(llon))?;
-        (llat, llon) = (p.lat, p.lon);
-    }
-    Ok(())
-}
-pub fn get_shape_block(r: &mut InV4) -> Result<Block> {
-    let n_hops = r.get_u32()? as usize;
-    let mut ends = Vec::with_capacity(n_hops);
-    let mut acc = 0u32;
-    for _ in 0..n_hops {
-        acc = acc.checked_add(r.get_u32()?).ok_or_else(|| anyhow::anyhow!("shape block overflow"))?;
-        ends.push(acc);
-    }
-    let n_pts = r.get_u32()? as usize;
-    let mut pts = Vec::with_capacity(n_pts);
-    let (mut llat, mut llon) = (0i32, 0i32);
-    for _ in 0..n_pts {
-        llat = llat.wrapping_add(r.get_i32()?);
-        llon = llon.wrapping_add(r.get_i32()?);
-        pts.push(LatLon { lat: llat, lon: llon });
-    }
-    Ok((ends, pts))
-}
-
 /// The base unpacked in a file, on a phone: its large arrays are read where they lie, which takes none of the app's own memory.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kept {
@@ -566,7 +565,7 @@ pub mod kept {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
     /// One more with every change to how any of it is laid out, and to what `read` above makes of the file `base`.
-    const LAYOUT: u32 = 5;
+    const LAYOUT: u32 = 6;
     type Ids<'a> = (
         &'a Vec<(String, String)>,
         &'a std::collections::BTreeMap<u32, String>,
@@ -645,7 +644,8 @@ pub mod kept {
                 &c.bwd_w,
             )
         });
-        let bounds = (&b.bounds.csr_off, &b.bounds.csr_from, &b.bounds.csr_w, &b.bounds.pat_span, ch);
+        let walks = b.bounds.walks.as_ref().map(|w| (&w.off, &w.from, &w.var_m, &w.fix_s));
+        let bounds = (&b.bounds.csr_off, &b.bounds.csr_from, &b.bounds.csr_w, &b.bounds.pat_span, ch, walks);
         save(
             path,
             release,
@@ -691,14 +691,28 @@ pub mod kept {
         type Kept = (
             Map,
             Timetable,
-            (Vec<u32>, Vec<u32>, Vec<time::Secs>, Vec<(time::Secs, time::Secs)>, Option<ChOwn>),
+            (
+                Vec<u32>,
+                Vec<u32>,
+                Vec<time::Secs>,
+                Vec<(time::Secs, time::Secs)>,
+                Option<ChOwn>,
+                Option<(Vec<u32>, Vec<u32>, Vec<u16>, Vec<u16>)>,
+            ),
             Option<(Vec<(String, String)>, std::collections::BTreeMap<u32, String>, flat::Arr<u16>, flat::Arr<u16>)>,
             (flat::Arr<FlatStopLink>, flat::Strs),
             Footpaths,
             (Shapes, flat::Arr<f32>),
         );
-        let (map, mut tt, (csr_off, csr_from, csr_w, pat_span, ch_own), ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept =
-            load(path, release)?;
+        let (
+            map,
+            mut tt,
+            (csr_off, csr_from, csr_w, pat_span, ch_own, walks_own),
+            ids,
+            (links, side_strings),
+            paths,
+            (mut shapes, hop_m),
+        ): Kept = load(path, release)?;
         let ch = ch_own.map(
             |(ch_speed, ch_max_walk, fp_hashes, rank, fwd_off, fwd_to, fwd_w, bwd_off, bwd_to, bwd_w)| ChGraph {
                 ch_speed,
@@ -713,7 +727,8 @@ pub mod kept {
                 bwd_w,
             },
         );
-        let bounds = PrecomputedBounds { csr_off, csr_from, csr_w, pat_span, ch };
+        let walks = walks_own.map(|(off, from, var_m, fix_s)| PrecomputedWalks { off, from, var_m, fix_s });
+        let bounds = PrecomputedBounds { csr_off, csr_from, csr_w, pat_span, ch, walks };
         shapes.hop_m = hop_m;
         tt.ids = ids.map(|(templates, literal, keys, numbers)| {
             std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers })
