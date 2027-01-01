@@ -524,6 +524,33 @@ class JourneyUxUpgradeTest {
     }
 
     @Test
+    fun accessWalkHidesLeaveByAdviceWhenNextRideIsCancelled() {
+        val access = walk(0, 120, WalkKind.WALK_KIND_ACCESS)
+        val running = trip("early-ok", access, ride("ic1", 300, 1200))
+        val cancelled = trip("early-off", access, ride("ic1", 300, 1200) { setCancelled(true) })
+
+        host.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(language = "en", dark = false) {
+                    JourneyDetails(journey = running, onBack = {}, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+        ui.waitForIdle()
+        ui.onAllNodesWithText("to be there 3 min early", substring = true).onFirst().assertIsDisplayed()
+
+        host.get().setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme(language = "en", dark = false) {
+                    JourneyDetails(journey = cancelled, onBack = {}, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+        ui.waitForIdle()
+        ui.onAllNodesWithText("Leave by", substring = true).assertCountEquals(0)
+    }
+
+    @Test
     fun replanPreservesAccessibilityAndRoutingConstraintsThroughPlanner() {
         val requests = CopyOnWriteArrayList<PlanRequest>()
         val bern =
