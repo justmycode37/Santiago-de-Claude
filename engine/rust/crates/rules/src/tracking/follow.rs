@@ -1,222 +1,263 @@
-//! One transition per sensor update, refresh or clock tick. The caller keeps the
-//! opaque state in RAM. Only geometry has a cache token. Repeating an input after
-//! eviction therefore cannot count a fix twice or consume an outstanding request.
+//! One transition per sensor update, refresh or clock tick. `follow` keeps the memory and the layout.
 mod alerts;
 mod display;
 mod onward;
 mod platforms;
 mod walking;
+pub(crate) use display::View;
+pub(crate) use platforms::BoardingAt;
 
 use super::{
-    projection::{self, Layouts, Mode, Snap, Step},
+    projection::{self, Mode, Snap, Step},
     travel, Counts, Departure, Finish, Reached, Route,
 };
 use crate::geo::{dist_m, Place};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Deserialize), serde(default, rename_all = "camelCase"))]
 pub(crate) struct Input {
-    id: Option<u64>,
-    layout: Option<Vec<Step>>,
-    state: Option<String>,
-    now: f64,
-    version: i64,
-    steps: Vec<Live>,
-    planned: Option<f64>,
-    pace: Option<f64>,
-    end: Option<f64>,
-    destination: Option<Place>,
-    #[serde(default)]
-    starts_elsewhere: bool,
-    fix: Option<Observation>,
-    #[serde(default)]
-    recent: Vec<Reading>,
-    #[serde(default)]
-    vehicle: Vehicle,
-    station: Option<Station>,
-    restore: Option<Restore>,
+    pub(crate) now: f64,
+    pub(crate) version: i64,
+    pub(crate) steps: Vec<Live>,
+    pub(crate) planned: Option<f64>,
+    pub(crate) pace: Option<f64>,
+    pub(crate) end: Option<f64>,
+    pub(crate) destination: Option<Place>,
+    pub(crate) starts_elsewhere: bool,
+    pub(crate) fix: Option<Observation>,
+    pub(crate) recent: Vec<Reading>,
+    pub(crate) vehicle: Vehicle,
+    pub(crate) station: Option<Station>,
+    pub(crate) restore: Option<Restore>,
     // A station observation or the position on a newly accepted walk.
-    anchor: Option<Position>,
-    probe: Option<Position>,
-    changed_from: Option<usize>,
-    // Only enabled by a host with a local walking engine.
-    reroute: Option<Walk>,
+    pub(crate) anchor: Option<Position>,
+    pub(crate) changed_from: Option<usize>,
+    // The margin (s) that a walk asked for again has to leave. None: it cannot be asked for.
+    pub(crate) reroute: Option<f64>,
 }
 
-#[derive(Default, Deserialize)]
+impl Input {
+    /// By when a walk asked for from where they are, in the place of this one, has to be over.
+    pub(crate) fn budget(&self, i: usize, margin_s: f64) -> crate::ways::Budget {
+        let st = &self.steps[i];
+        let departure = st.next.and_then(|n| self.steps.get(n)?.t0);
+        crate::ways::budget(self.now, departure, st.change, st.final_walk, margin_s)
+    }
+}
+
+/// What is known of a step of the journey now. Times in milliseconds.
+#[derive(Clone, Default, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
-struct Live {
-    t0: Option<f64>,
-    t1: Option<f64>,
-    walk_ms: Option<f64>,
-    walk_rate: Option<f64>,
-    unavailable: bool,
-    vehicle_km: Option<f64>,
-    measured: bool,
-    forecast: bool,
-    onboard: bool,
-    through: bool,
-    sequences: Vec<Vec<(i64, usize)>>,
-    cancelled: bool,
-    skip_from: bool,
-    skip_to: bool,
-    tight: bool,
-    routed: bool,
-    final_walk: bool,
-    change: bool,
-    indoor: bool,
-    climbs: bool,
-    locked: bool,
-    next: Option<usize>,
-    via: Option<usize>,
-    key: String,
-    from: Option<Place>,
-    to: Option<Place>,
-    own: Option<Place>,
-    others: Vec<Place>,
-    arrival_key: Option<String>,
-    departure_key: Option<String>,
-    got: bool,
-    seen: Option<f64>,
-    rate: Option<f64>,
-    eta: Option<f64>,
-    calls: Vec<Call>,
+pub(crate) struct Live {
+    pub(crate) t0: Option<f64>,
+    pub(crate) t1: Option<f64>,
+    pub(crate) walk_ms: Option<f64>,
+    pub(crate) walk_rate: Option<f64>,
+    pub(crate) unavailable: bool,
+    pub(crate) vehicle_km: Option<f64>,
+    pub(crate) measured: bool,
+    pub(crate) forecast: bool,
+    pub(crate) onboard: bool,
+    pub(crate) through: bool,
+    /// The vehicles of a ride that goes on under other numbers, in order.
+    pub(crate) legs: Vec<Leg>,
+    pub(crate) cancelled: bool,
+    pub(crate) skip_from: bool,
+    pub(crate) skip_to: bool,
+    pub(crate) tight: bool,
+    pub(crate) routed: bool,
+    pub(crate) final_walk: bool,
+    pub(crate) change: bool,
+    pub(crate) indoor: bool,
+    pub(crate) climbs: bool,
+    pub(crate) locked: bool,
+    pub(crate) next: Option<usize>,
+    pub(crate) via: Option<usize>,
+    pub(crate) key: String,
+    pub(crate) from: Option<Place>,
+    pub(crate) to: Option<Place>,
+    pub(crate) own: Option<Place>,
+    pub(crate) others: Vec<Place>,
+    pub(crate) arrival_key: Option<String>,
+    pub(crate) departure_key: Option<String>,
+    pub(crate) calls: Vec<Call>,
+    /// Of a ride: its line, and that the times of its vehicle are told live.
+    pub(crate) line: Option<String>,
+    pub(crate) live: bool,
+    /// Of a walk that was asked for again from where they were: what is left of it.
+    pub(crate) pieces: Vec<crate::tracking::Piece>,
+    // What the following itself has found out about the step.
+    #[cfg_attr(feature = "bindings", schemars(skip))]
+    pub(crate) got: bool,
+    #[cfg_attr(feature = "bindings", schemars(skip))]
+    pub(crate) seen: Option<f64>,
+    #[cfg_attr(feature = "bindings", schemars(skip))]
+    pub(crate) rate: Option<f64>,
+    #[cfg_attr(feature = "bindings", schemars(skip))]
+    pub(crate) eta: Option<f64>,
 }
-#[derive(Deserialize)]
-struct Call {
-    at: Option<f64>,
-    dep: Option<f64>,
-    #[serde(default)]
-    skipped: bool,
-}
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct Vehicle {
-    carried_on: Option<usize>,
-    under_way: Option<usize>,
-    watched: bool,
-    got_off: Option<usize>,
-    off_at: Option<f64>,
-    off_place: Option<Place>,
-    early: Option<usize>,
-    early_at: Option<f64>,
-    standing: Option<usize>,
-    detected: bool,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Station {
-    step: usize,
-    at: f64,
-    goal: Option<String>,
-    there: bool,
-    elsewhere: bool,
-    walked_at: f64,
-    advance: Option<StationAdvance>,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StationAdvance {
-    metres: f64,
-    from_km: f64,
-    previous: Option<f64>,
-}
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[serde(default)]
-struct Restore {
-    gone: Option<usize>,
-    early: Option<usize>,
-    /// The ride they got off where they were to.
-    passed: Option<usize>,
-    riding: BTreeSet<usize>,
-    arrived: bool,
+pub(crate) struct Leg {
+    /// "trip|date", and the number of the stop where they get off it.
+    pub(crate) key: String,
+    pub(crate) to: i32,
+    pub(crate) cancelled: bool,
+    pub(crate) stops: Vec<LegStop>,
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Walk {
-    state: Option<String>,
+/// A stop of a vehicle: its number there, and which call of the step it is.
+#[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct LegStop {
+    pub(crate) seq: i32,
+    pub(crate) call: usize,
+}
+#[derive(Clone, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct Call {
+    pub(crate) at: Option<f64>,
+    pub(crate) dep: Option<f64>,
     #[serde(default)]
-    margin_s: f64,
+    pub(crate) skipped: bool,
+    pub(crate) station: Option<String>,
 }
-
-#[derive(Deserialize, Serialize, Clone, Copy)]
-struct Reading {
-    ll: Place,
-    t: f64,
-    acc: f64,
-    speed: Option<f64>,
+#[derive(Default)]
+#[cfg_attr(test, derive(Deserialize), serde(default, rename_all = "camelCase"))]
+pub(crate) struct Vehicle {
+    pub(crate) carried_on: Option<usize>,
+    pub(crate) under_way: Option<usize>,
+    pub(crate) watched: bool,
+    pub(crate) got_off: Option<usize>,
+    pub(crate) off_at: Option<f64>,
+    pub(crate) off_place: Option<Place>,
+    pub(crate) early: Option<usize>,
+    pub(crate) early_at: Option<f64>,
+    pub(crate) standing: Option<usize>,
+    pub(crate) detected: bool,
 }
-#[derive(Deserialize, Clone, Copy)]
-struct Observation {
-    point: Place,
-    acc: f64,
-    raw: Reading,
+#[derive(Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Station {
+    pub(crate) step: usize,
+    pub(crate) at: f64,
+    pub(crate) goal: Option<String>,
+    pub(crate) there: bool,
+    pub(crate) elsewhere: bool,
+    pub(crate) walked_at: f64,
+    pub(crate) advance: Option<StationAdvance>,
 }
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
+pub(crate) struct StationAdvance {
+    pub(crate) metres: f64,
+    pub(crate) from_km: f64,
+    pub(crate) previous: Option<f64>,
+}
+/// What the app kept over its own end.
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Deserialize), serde(default))]
+pub(crate) struct Restore {
+    pub(crate) gone: Option<usize>,
+    pub(crate) early: Option<usize>,
+    /// The ride they got off where they were to.
+    pub(crate) passed: Option<usize>,
+    pub(crate) riding: BTreeSet<usize>,
+    pub(crate) arrived: bool,
+}
+/// A fix as the phone gave it.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct Reading {
+    pub(crate) ll: Place,
+    pub(crate) t: f64,
+    pub(crate) acc: f64,
+    pub(crate) speed: Option<f64>,
+}
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize))]
+pub(crate) struct Observation {
+    pub(crate) point: Place,
+    pub(crate) acc: f64,
+    pub(crate) raw: Reading,
+}
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[cfg_attr(test, derive(Deserialize))]
 #[serde(rename_all = "camelCase")]
-struct Position {
-    i: usize,
-    km_in: f64,
+pub(crate) struct Position {
+    pub(crate) i: usize,
+    pub(crate) km_in: f64,
 }
 impl From<Snap> for Position {
     fn from(s: Snap) -> Self {
         Self { i: s.i, km_in: s.km_in }
     }
 }
-#[derive(Serialize, Deserialize, Clone, Copy, Default)]
-#[serde(rename_all = "camelCase")]
-struct Track {
-    snap: Snap,
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Track {
+    pub(crate) snap: Snap,
     version: i64,
-    #[serde(flatten)]
-    counts: Counts,
+    #[cfg_attr(test, serde(flatten))]
+    pub(crate) counts: Counts,
     last_on: Option<Position>,
-    arrived: bool,
-    missed: Option<usize>,
-    aside: f64,
+    pub(crate) arrived: bool,
+    pub(crate) missed: Option<usize>,
+    pub(crate) aside: f64,
 }
-#[derive(Default, Deserialize, Serialize)]
-struct Memory {
+#[derive(Clone, Default)]
+pub(crate) struct Memory {
+    pub(crate) guide: crate::guidance::State,
     strayed: Option<Reading>,
     last_on_way: Option<Reading>,
-    track: Option<Track>,
+    pub(crate) track: Option<Track>,
     followed: f64,
     jump: Option<projection::Jump>,
-    permanent: bool,
-    riding: BTreeSet<usize>,
-    rolling: BTreeSet<usize>,
+    pub(crate) permanent: bool,
+    pub(crate) riding: BTreeSet<usize>,
+    pub(crate) rolling: BTreeSet<usize>,
     rode_at: BTreeMap<usize, f64>,
     left_platform: BTreeSet<usize>,
     outside: u32,
     below_since: Option<f64>,
-    boarding: platforms::Boarding,
+    pub(crate) boarding: platforms::Boarding,
     waiting: Option<String>,
     shown: Option<travel::Shown>,
-    early: Option<usize>,
+    pub(crate) early: Option<usize>,
     early_at: Option<f64>,
-    gone: Option<usize>,
+    pub(crate) gone: Option<usize>,
     left_at: Option<f64>,
-    reported: Option<usize>,
-    last_seen: Option<(usize, f64, f64)>,
-    passed: Option<usize>,
+    pub(crate) reported: Option<usize>,
+    pub(crate) last_seen: Option<(usize, f64, f64)>,
+    pub(crate) passed: Option<usize>,
     off_at: Option<f64>,
 }
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Effects {
-    seen_from: Option<usize>,
-    station_walk: Option<(f64, f64)>,
-    reached: Vec<(usize, f64)>,
-    last_seen: Option<(usize, f64, f64)>,
-    strayed: Option<bool>,
-    on_way: bool,
-    walk: Option<crate::guidance::Decision>,
-    eta: Option<Value>,
-    walked: Option<usize>,
-    unseen: bool,
+impl Memory {
+    /// For fixes that are judged from the start. What the vehicle's tracker said before is no news.
+    pub(crate) fn afresh(&self) -> Self {
+        let (guide, last_seen, early_at) = (self.guide.renewed(), self.last_seen, self.early_at);
+        Self { guide, last_seen, early_at, ..Self::default() }
+    }
+}
+/// What a transition found out about the steps, and what it asks for.
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Effects {
+    pub(crate) seen_from: Option<usize>,
+    pub(crate) station_walk: Option<(f64, f64)>,
+    pub(crate) reached: Vec<(usize, f64)>,
+    pub(crate) last_seen: Option<(usize, f64, f64)>,
+    pub(crate) strayed: Option<bool>,
+    pub(crate) on_way: bool,
+    pub(crate) walk: Option<crate::guidance::Decision>,
+    pub(crate) eta: Option<(usize, f64)>,
+    pub(crate) walked: Option<usize>,
+    pub(crate) unseen: bool,
 }
 
 struct Trip<'a> {
@@ -229,32 +270,23 @@ struct Trip<'a> {
     live: bool,
 }
 impl Input {
-    pub(super) fn advance(mut self) -> Value {
-        let Some((id, layout)) = Layouts::get(self.id, self.layout.take()) else { return Value::Null };
-        if layout.is_empty() || layout.len() != self.steps.len() {
-            return Value::Null;
+    /// None: the steps are not those of the layout.
+    pub(crate) fn advance(&self, layout: &[Step], m: &mut Memory) -> Option<(Effects, View)> {
+        if layout.is_empty() || layout.len() != self.steps.len() || m.track.is_some_and(|t| t.snap.i >= layout.len()) {
+            return None;
         }
-        let mut m: Memory = match self.state.as_deref() {
-            Some(encoded) => match serde_json::from_str(encoded) {
-                Ok(s) => s,
-                Err(_) => return Value::Null,
-            },
-            None => Memory::default(),
-        };
-        let trip = Trip::new(&self, &layout);
-        if m.track.is_some_and(|t| t.snap.i >= layout.len()) {
-            return Value::Null;
-        }
+        let trip = Trip::new(self, layout);
         let mut effects = Effects::default();
         let unchanged = self.changed_from.zip(m.track).is_some_and(|(i, t)| t.snap.i < i)
             && self.fix.is_some_and(|f| f.raw.t == m.followed)
-            && trip.usable(&m);
-        trip.observe(&mut m, &mut effects);
-        if let Some((station, update)) = self.station.as_ref().and_then(|s| s.advance.as_ref().map(|a| (s, a))) {
+            && trip.usable(m);
+        trip.observe(m, &mut effects);
+        let walks = |s: &&Station| {
+            m.track.is_some_and(|t| t.snap.i == s.step && !t.arrived && t.missed.is_none()) && !trip.ride(s.step)
+        };
+        let station = self.station.as_ref().filter(walks);
+        if let Some((station, update)) = station.and_then(|s| Some((s, s.advance?))) {
             let i = station.step;
-            if !m.track.is_some_and(|t| t.snap.i == i && !t.arrived && t.missed.is_none()) || trip.ride(i) {
-                return Value::Null;
-            }
             let l = &layout[i];
             let km = if station.there && m.boarding.result.ride == Some(i + 1) {
                 l.length()
@@ -268,13 +300,9 @@ impl Input {
                 Some(p) => (p, station.walked_at),
                 None => (update.metres, trip.now()),
             });
-            effects.eta = self.steps[i].rate.map(|rate| json!({"step":i,"at":self.now+(l.length()-km)*1e6*rate}));
-        } else if let Some(p) = self.probe.filter(|p| p.i < layout.len()) {
-            let mut t = trip.at(p.i, p.km_in);
-            t.missed = trip.missed(&m, t.snap);
-            m.track = Some(t);
+            effects.eta = self.steps[i].rate.map(|rate| (i, self.now + (l.length() - km) * 1e6 * rate));
         } else if !unchanged {
-            trip.follow(&mut m, &mut effects);
+            trip.follow(m, &mut effects);
         }
         if effects.last_seen.is_some() {
             m.last_seen = effects.last_seen;
@@ -282,21 +310,14 @@ impl Input {
         if let Some(i) = self.vehicle.carried_on.filter(|&i| trip.ride(i)) {
             m.riding.insert(i);
         }
-        if let Some(w) = &self.reroute {
+        if self.reroute.is_some() {
             let finished = m.permanent || m.track.is_some_and(|t| t.arrived || t.missed.is_some());
             // (a station has them on this walk for a while: what failed isn't asked for again at once)
             let station = m.track.is_some_and(|t| trip.station(t.snap.i).is_some());
             if effects.walk.is_none() || finished {
-                effects.walk = Some(
-                    crate::guidance::Question {
-                        state: w.state.clone(),
-                        step: 0,
-                        version: self.version,
-                        now: self.now,
-                        event: crate::guidance::Event::Idle { reset: finished || m.track.is_some() && !station },
-                    }
-                    .next(),
-                );
+                let reset = finished || m.track.is_some() && !station;
+                let idle = crate::guidance::Event::Idle { reset };
+                effects.walk = Some(m.guide.next(0, self.version, self.now, idle));
             }
         }
         if let Some(f) = self.fix {
@@ -307,10 +328,8 @@ impl Input {
                 m.last_on_way = Some(f.raw)
             }
         }
-        let view = trip.display(&mut m);
-        json!({"id":id, "state":serde_json::to_string(&m).unwrap(), "track":m.track, "permanent":m.permanent,
-            "riding":m.riding,"rolling":m.rolling,"early":m.early,"gone":m.gone,"reported":m.reported,
-            "passed":m.passed,"boarding":m.boarding.result, "effects":effects, "view":view})
+        let view = trip.display(m);
+        Some((effects, view))
     }
 }
 
@@ -483,8 +502,6 @@ impl<'a> Trip<'a> {
         let prev = m.track.filter(|t| !t.counts.off && t.version == self.input.version);
         let v = &self.input.vehicle;
         let range = projection::Request {
-            id: None,
-            layout: None,
             first: 0,
             now: self.now(),
             point: f.point,

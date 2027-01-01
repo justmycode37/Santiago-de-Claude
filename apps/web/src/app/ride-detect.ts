@@ -2,7 +2,7 @@ import type { Fix } from '../gps-filter.ts';
 import type { Rules } from '../rules.ts';
 
 export type RideFix = Fix;
-/** A ride of the journey as it is laid out here, or a whole trip nearby. */
+/** A whole trip nearby. */
 export type RideCandidate = { key: string; live: boolean } & (
   | {
       planned: true;
@@ -66,25 +66,9 @@ function ride<T>(rules: Rules, question: object) {
     return null;
   }
 }
-export interface WatchResult {
-  state: string;
-  look: { id: number; center: LngLat; heading: number | null; half: number } | null;
-  plan: number | null;
-  replace: [number, number] | null;
-  decision: Decision | null;
-  accepted: boolean;
-  offer: number | null;
-  refresh: number | null;
-  switch: boolean;
-  rejected: boolean;
-  taken: string | null;
-}
 export const RIDE_DETECT = {
   pick(rules: Rules, pick: object) {
     return ride<{ picks: { index: number }[]; crowded: boolean }>(rules, { ask: 'pick', now: 0, pick });
-  },
-  watch(rules: Rules, now: number, watch: object, fixes: RideFix[] = [], cands: RideCandidate[] = [], crowded = false) {
-    return ride<WatchResult>(rules, { ask: 'watch', now, watch, fixes, cands, crowded });
   },
   detect(rules: Rules, fixes: RideFix[], now: number, cands: RideCandidate[] = []) {
     const result = ride<Detection>(rules, { ask: 'detect', fixes, now, cands });

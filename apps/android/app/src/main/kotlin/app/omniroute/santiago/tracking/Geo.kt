@@ -32,6 +32,11 @@ internal object Geo {
 
     fun distM(a: LL, b: LL): Double = distKm(a, b) * 1000
 
+    fun offset(p: LL, east: Double, north: Double): LL {
+        val m = EARTH_KM * 1000 * RAD
+        return LL(p.lat + north / m, p.lon + east / (m * cos(p.lat * RAD)))
+    }
+
     fun bearingDeg(a: LL, b: LL): Double {
         val f1 = a.lat * RAD
         val f2 = b.lat * RAD

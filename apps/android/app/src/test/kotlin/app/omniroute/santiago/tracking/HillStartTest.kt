@@ -22,12 +22,11 @@ class HillStartTest {
     @Test
     fun theSheetKeepsTheNextDirectionAndItsDistance() {
         val model = TestTrips.model()
-        val tracker = Tracker()
+        val trip = Followed(model)
         val fix = TestTrips.fix(start, TestTrips.T)
-        tracker.update(model, fix, fix.t)
-        val state = describe(model, tracker, fix, fix.t, Extras())
+        val state = trip.state(fix.t, fix = fix)
         assertTrue(state.walk!!.atHillStart)
-        assertFalse(describe(model, tracker, fix, fix.t + 21000, Extras()).walk!!.atHillStart)
+        assertFalse(trip.state(fix.t + 21000).walk!!.atHillStart)
         val cue = hillStart(state.journey.getLegs(0).walk, hill)
         assertEquals("Walk uphill", cue)
         val usual = buildGuidanceHeadline(state, fix.t, "en") { it } as GuidanceHeadline.Walking

@@ -23,7 +23,7 @@ import type { STOPVISION, StopVisionHooks, StopVisionRoute, ScanTextsDetail } fr
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
 import { pictureTime, type OcrReader } from '../../ppocr-reader.ts';
 import { developerMode } from '../../dom.ts';
-import { trackingView } from '../../app/tracking.ts';
+import { trackingView } from '../../app/follow.ts';
 import {
   createArSession,
   boardOf,

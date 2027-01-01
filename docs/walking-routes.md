@@ -93,7 +93,7 @@ gap in GPS, until another trip is opened.
 ## Leaving the walk's way
 
 Following a journey, a walk is rerouted from where you are when you take another way to where it leads
-(`apps/web/src/app/walk-reroute.ts`, tested by `apps/web/tests/test_walk_nav.mts`), as a navigation app does:
+([`guidance.rs`](../engine/rust/crates/rules/src/guidance.rs), for all three apps [the same](shared-logic.md#following-live)), as a navigation app does:
 
 - **When**: GPS at most 60 m accurate (the accuracy the phone gives; the position is the steadied one,
   [`apps/web/src/gps-filter.ts`](journeys.md#your-position-on-coarse-gps-appswebsrcgps-filterts-appswebsrcapptrackingts)) puts you more than

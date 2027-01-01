@@ -4,6 +4,7 @@ use crate::geo::{bearing, between, dist_m, norm, xy, Place};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub(super) struct Fix {
     pub ll: Place,
@@ -141,8 +142,8 @@ pub(super) fn course(mut fixes: impl DoubleEndedIterator<Item = Fix>, need: Need
     None
 }
 
-#[derive(Default, Deserialize, Serialize)]
-struct Filter {
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub(super) struct Filter {
     last: Option<Fix>,
     anchor: Option<(f64, f64)>,
     velocity: f64,
@@ -150,8 +151,18 @@ struct Filter {
     outliers: Vec<Fix>,
 }
 
+/// Where a fix leaves them. `taken`: it counts. `raw`: just as the phone gave it.
+#[derive(Serialize)]
+pub(super) struct Estimate {
+    pub ll: Place,
+    pub t: f64,
+    pub acc: f64,
+    pub taken: bool,
+    raw: bool,
+}
+
 impl Filter {
-    fn update(&mut self, mut f: Fix) -> Value {
+    pub(super) fn update(&mut self, mut f: Fix) -> Estimate {
         f.acc = f.acc.max(1.);
         let mut estimate = f;
         let mut raw = true;
@@ -166,7 +177,7 @@ impl Filter {
                     let agreed =
                         self.outliers.len() >= 3 || (f.t - first.t >= 2000. && first.acc <= 150. && f.acc <= 150.);
                     if !agreed {
-                        return json!({"ll":p.ll,"t":p.t,"acc":p.acc,"taken":false,"raw":false});
+                        return Estimate { ll: p.ll, t: p.t, acc: p.acc, taken: false, raw: false };
                     }
                 } else {
                     let w = prior.powi(2) / (prior.powi(2) + f.acc.powi(2));
@@ -191,7 +202,7 @@ impl Filter {
         if let Some(v) = speed(&self.recent) {
             self.velocity = (self.velocity + v.min(70.)) * 0.5;
         }
-        json!({"ll":estimate.ll,"t":estimate.t,"acc":estimate.acc,"taken":true,"raw":raw})
+        Estimate { ll: estimate.ll, t: estimate.t, acc: estimate.acc, taken: true, raw }
     }
 }
 

@@ -69,7 +69,7 @@ final class LiveTripRerouteTests: XCTestCase {
                 for k in 0 ..< 56 {
                     let t = NOW + Double(k)
                     let fix = LiveFix(coordinate: T.at(60, 1.3 * Double(k)), accuracy: 10, time: t * 1000)
-                    XCTAssertNil(f.note(fix, now: t))
+                    XCTAssertNil(f.tell(fixes: [fix], now: t))
                 }
                 XCTAssertNil(f.track)
             }
@@ -116,13 +116,11 @@ final class LiveTripRerouteTests: XCTestCase {
 
     func testWhereTheEngineHasThemOnNoWayTheyAreOffTheRoute() throws {
         var m = town(answer: approx)
-        let w = walkOff(&m, upTo: 56), last = try XCTUnwrap(w.out.last), lastOn = try XCTUnwrap(m.f.track?.lastOn)
+        let w = walkOff(&m, upTo: 56), last = try XCTUnwrap(w.out.last)
         XCTAssertEqual(m.asked.count, 1)
         XCTAssertEqual(start(m).e, 0, accuracy: 0.5)
         XCTAssertTrue(m.f.walked.isEmpty)
         XCTAssertTrue(last.off && last.isOff)
-        XCTAssertEqual(lastOn.i, 0)
-        XCTAssertEqual(lastOn.kmIn * 1000, 60, accuracy: 25)
         let on = (0 ..< 45).map { m.fix(60 + Double($0) * 1.3, 58, w.t + Double($0) + 1) }
         XCTAssertGreaterThanOrEqual(m.asked.count, 2)
         XCTAssertTrue(on.allSatisfy(\.isOff), "not taken back while asking again")
@@ -161,9 +159,10 @@ final class LiveTripRerouteTests: XCTestCase {
         m.fix(60, 50, w.t + TripFollower.stationHoldS + 1)
         m.give(m.asked[0].ask, .walk(T.way(m.asked[0].ask.request)))
         XCTAssertTrue(m.f.walked.isEmpty)
-        // the trip's lines have changed meanwhile
+        // the walk's line has changed meanwhile
         m = town { _ in .none }
         w = walkOff(&m, upTo: 50)
+        m.f.trip.steps[0].lines[0][0] = at(0, 2)
         m.f.relaid()
         m.give(m.asked[0].ask, .walk(T.way(m.asked[0].ask.request)))
         XCTAssertTrue(m.f.walked.isEmpty)
@@ -207,7 +206,7 @@ final class LiveTripRerouteTests: XCTestCase {
         for k in 1 ... 9 { t += 5; m.fix(Double(k) * 6.5, 0, t) }
         for k in 1 ... 38 { t += 1; m.fix(60, 1.3 * Double(k), t) }
         func spare() throws -> Double {
-            try XCTUnwrap(m.f.trip.spare(at: 1, place: m.f.track?.snap.place, now: m.now))
+            try XCTUnwrap(m.f.trip.spare(at: 1, place: m.f.track?.place, now: m.now))
                 .seconds
         }
         let s0 = try spare()
@@ -258,8 +257,8 @@ final class LiveTripRerouteTests: XCTestCase {
 
         // boarded: when they got to the end of the walk stays as it was
         let eta = m.f.trip.steps[1].reroute?.eta
-        m.fix(300, 10, dep + 140)
-        m.fix(300, -40, dep + 150)
+        m.fix(300, 10, dep + 155)
+        m.fix(300, -40, dep + 165)
         m
             .live(1) {
                 $0.calls[0].dep = UInt32(dep + 180); $0.calls[0].quay.id = "j2"; $0.calls[0].quay

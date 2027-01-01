@@ -1,19 +1,21 @@
 //! Which trip is moving with the traveller? Fixes and confirmation use milliseconds,
-//! stop times and scores use seconds. The apps keep the fixes and trips, `watch` the session.
+//! stop times and scores use seconds. The apps keep the fixes and trips. `watch`: another one than planned while a journey is followed (`follow`).
 mod fixes;
 mod line;
 mod pick;
 #[cfg(test)]
 mod tests;
 mod trip;
-mod watch;
+pub(super) mod watch;
 
-use fixes::{heading, motion, pace, recent, Fix};
-use line::Point;
+pub(super) use fixes::Fix;
+use fixes::{heading, motion, pace, recent};
+pub(super) use line::Point;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use trip::{Candidate, Match, Trip};
+pub(super) use trip::{Call, Candidate, Given, Stop, Whole};
+use trip::{Match, Trip};
 
 const RIVAL_S: f64 = 40.0;
 
@@ -24,7 +26,6 @@ enum Ask {
     Rank,
     Snapshot,
     Nearby,
-    Watch,
     Pick,
 }
 
@@ -32,7 +33,6 @@ enum Ask {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Question {
     ask: Ask,
-    watch: Option<Box<watch::Event>>,
     pick: Option<Box<pick::Search>>,
     #[serde(default)]
     fixes: Vec<Fix>,
@@ -44,7 +44,7 @@ pub(super) struct Question {
     crowded: bool,
 }
 
-#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 struct Seen {
     key: String,
     at: f64,
@@ -78,9 +78,6 @@ impl Question {
     pub(super) fn answer(mut self) -> Value {
         if matches!(self.ask, Ask::Pick) {
             return self.pick.map_or(Value::Null, |search| search.picks());
-        }
-        if matches!(self.ask, Ask::Watch) {
-            return self.watch.take().map_or(Value::Null, |event| event.apply(self));
         }
         if matches!(self.ask, Ask::Snapshot | Ask::Nearby) {
             let Some(z) = self.fixes.last() else { return Value::Null };

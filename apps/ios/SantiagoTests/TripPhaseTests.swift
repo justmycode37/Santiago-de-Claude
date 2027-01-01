@@ -54,13 +54,11 @@ final class TripPhaseTests: XCTestCase {
         )
     }
 
-    private func track(_ i: Int, _ kmIn: Double, missed: Int? = nil, arrived: Bool = false) -> TrackState {
-        var t = TrackState(snap: TripSnap(cost: 0, d: 0, i: i, kmIn: kmIn, km: 0), version: 0)
-        (t.missed, t.arrived) = (missed, arrived)
-        return t
+    private func track(_ i: Int, _ kmIn: Double, missed: Int? = nil, arrived: Bool = false) -> FollowWire.On {
+        .init(arrived: arrived, aside: 0, d: 0, i: i, km: 0, kmIn: kmIn, missed: missed, off: false, onRoute: true)
     }
     private func phase(
-        _ t: TrackState?,
+        _ t: FollowWire.On?,
         place: StepPlace? = nil,
         following: String? = "J",
         at s: Double = 0,

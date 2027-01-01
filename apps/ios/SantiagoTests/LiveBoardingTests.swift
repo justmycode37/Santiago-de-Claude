@@ -123,10 +123,10 @@ final class LiveBoardingTests: XCTestCase {
     /// They stand there already when they press Start: the fixes of before count.
     func testWhoStartsAtTheStopIsThereAtOnce() {
         var m = toTrain()
-        for i in 0 ..< 30 { _ = m.f.note(LiveFix(
-            coordinate: Town.at(-40, 8 + Double(i % 3)), accuracy: 9, time: (noon + 100 + Double(i)) * 1000
-        ), now: noon + 130) }
         m.now = noon + 130
+        m.heed(m.f.tell(fixes: (0 ..< 30).map { i in LiveFix(
+            coordinate: Town.at(-40, 8 + Double(i % 3)), accuracy: 9, time: (noon + 100 + Double(i)) * 1000
+        ) }, now: noon + 130))
         XCTAssertEqual(m.says?.action, .wait)
         XCTAssertNil(m.says?.hurry)
     }
@@ -232,38 +232,6 @@ final class LiveBoardingTests: XCTestCase {
         }
     }
 
-    /// The vehicle's own tracker knows it first.
-    func testTheVehicleTheyAreInTakesThemFromTheWalk() {
-        var m = below()
-        let id = m.f.trip.rides[0].legs[0]
-        m.f.underWay = m.f.step(riding: "\(id.tripID)|\(id.serviceDate)")
-        XCTAssertEqual(m.f.underWay, 1)
-        m.fix(60, 40, noon + 290, acc: 60)
-        XCTAssertEqual(m.f.track?.i, 1)
-        XCTAssertFalse(m.shown.off)
-    }
-
-    /// Off the train at the next station below ground a coarse fix puts them on no walk before it, and holds them on this one.
-    func testAfterTheRideTheNextWalkBelowHoldsThem() throws {
-        var m = below(egress: true)
-        for i in 1 ... 98 { m.fix(90 * Double(i), 30, noon + 300 + 5 * Double(i), acc: 45, speed: 18) }
-        m.f.gotOff(1, .init(id: "x", seq: 2, t: noon + 800, place: nil, sigma: 20), now: noon + 800)
-        XCTAssertEqual(m.f.track?.i, 2)
-        for i in 1 ... 30 { m.fix(8950, 60, noon + 800 + 4 * Double(i), acc: 45) }
-        XCTAssertEqual(m.f.track?.i, 2)
-        XCTAssertEqual(m.f.track?.off, false)
-        // Fixes of 15 m that hop among a few places have them nowhere else …
-        for i in 0 ..< 40 {
-            let (e, n) = [(8960.0, 40.0), (9040, -35), (9075, 30)][i / 4 % 3]
-            m.fix(e, n, noon + 930 + Double(i), acc: 15)
-        }
-        XCTAssertLessThan(try XCTUnwrap(m.f.track).kmIn, 0.06)
-        // … and those that go along the street do, though none is better than that.
-        for i in 0 ..< 40 { m.fix(9110 + 1.3 * Double(i), 6, noon + 975 + Double(i), acc: 17, speed: 1.3) }
-        XCTAssertGreaterThan(try XCTUnwrap(m.f.track).kmIn, 0.11)
-        XCTAssertEqual(m.f.track?.off, false)
-    }
-
     /// No fix for minutes, and their train has left: who still walks through the station by the phone's motion walks, and is not told where to get off.
     func testWhoStillWalksBelowIsNotOnTheTrainThatLeft() {
         var m = below()
@@ -279,27 +247,6 @@ final class LiveBoardingTests: XCTestCase {
             m.f.stationAlong(185, step: 0, now: m.now)
         }
         XCTAssertNil(m.f.track)
-    }
-
-    /// The last fix is one of the train: once they are off, or it is old, it does not keep the station from leading them; and they are shown where the station has them, not at their coach.
-    func testTheTrainsLastFixDoesNotHoldThemBelow() throws {
-        var m = below(egress: true)
-        for i in 1 ... 98 { m.fix(90 * Double(i), 30, noon + 300 + 5 * Double(i), acc: 45, speed: 18) }
-        XCTAssertNil(m.f.stationFix(now: noon + 792), "they ride")
-        let coach = Town.at(8950, 0)
-        m.wait(until: noon + 800)
-        m.f.gotOff(1, .init(id: "x", seq: 2, t: noon + 800, place: coach, sigma: 20), now: noon + 800)
-        let fix = try XCTUnwrap(m.f.stationFix(now: noon + 801))
-        XCTAssertNil(fix.speed)
-        XCTAssertLessThan(LiveGeo.distM(fix.coordinate, Town.at(9000, 0)), 60)
-        m.wait(until: noon + 820)
-        XCTAssertLessThan(LiveGeo.distM(try XCTUnwrap(m.f.shownPosition(now: m.now)), coach), 1)
-        m.f.stationAlong(70, step: 2, now: m.now)
-        XCTAssertLessThan(LiveGeo.distM(try XCTUnwrap(m.f.shownPosition(now: m.now)), Town.at(9070, 0)), 2)
-        // (a new one of a train does)
-        m.fix(9070, 30, noon + 825, acc: 45, speed: 18)
-        XCTAssertNil(m.f.stationFix(now: m.now))
-        XCTAssertNotNil(m.f.stationFix(now: m.now + 11), "it is old")
     }
 
     /// Two lifts one after the other at the same place: in the second nobody is told of the first.
@@ -330,7 +277,7 @@ final class LiveBoardingTests: XCTestCase {
             startsAtPlatform: true,
             endsAtPlatform: false
         )
-        XCTAssertTrue(m.f.stationWay(.init(walk: walk, past: nil, joined: nil), step: 0, now: noon + 1, level: -2))
+        XCTAssertNotNil(m.f.stationWay(.init(walk: walk, past: nil, joined: nil), step: 0, now: noon + 1, level: -2))
         func cue(_ metres: Double, _ level: Double) -> String? {
             m.f.stationAlong(metres, step: 0, now: noon + 2, level: level)
             return m.f.guidance(now: noon + 2)?.cue

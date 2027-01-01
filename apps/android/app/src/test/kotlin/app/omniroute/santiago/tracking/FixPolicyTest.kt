@@ -83,7 +83,7 @@ class FixPolicyTest {
 
     @Test
     fun cadenceRestsBeforeTrackingAndOnArrivalButRecoversForTransfers() {
-        val state = describe(TestTrips.model(), Tracker(), null, now, Extras())
+        val state = TestTrips.model().state(now)
         fun interval(s: FollowState, start: Long = now, visible: Boolean = false) =
             FixPolicy.intervalMs(s, start, now, visible)
         assertEquals(0L, interval(state, now + 31 * 60_000))

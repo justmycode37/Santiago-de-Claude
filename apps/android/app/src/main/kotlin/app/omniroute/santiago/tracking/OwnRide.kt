@@ -1,19 +1,14 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.OwnWire
-import app.omniroute.santiago.kante.RuleName
-import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.map.VehicleBodies
 import kante.v1.LiveState
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
-import org.json.JSONArray
-import org.json.JSONObject
 
-// The followed journey and the vehicle the traveller sits in (OwnVehicle.kt): which ride it is to be, and the word
-// "Get off now". Pure: Follow keeps the state, the booking and the clock.
+// The followed journey and the vehicle the traveller sits in (OwnVehicle.kt): which ride it is to be.
 
 internal fun ownCall(c: StopCall) =
     OwnWire.Call(
@@ -94,99 +89,4 @@ internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (
         )
     val plan = OwnWire.prepare(q)?.plan ?: return null
     return plan.copy(hops = plan.hops.map { it.copy(name = leg.line.name) })
-}
-
-/** What is known of one ride that they are to get off. Times are seconds on the engine's clock. */
-internal data class GetOffLook(
-    val key: String,
-    val leg: Int,
-    val arrivesS: Double,
-    val isAhead: Boolean,
-    val wasOn: Boolean,
-    val isThere: Boolean,
-    val isFar: Boolean,
-    /** From the stop before theirs to theirs, all in all (m/s). */
-    val usual: Double? = null,
-)
-
-internal data class GetOffOrder(val key: String, val cancel: Boolean, val atS: Double?)
-
-/** The second notice of each ride (engine/rust/crates/rules/src/get_off.rs). [state] is kept as it is given. */
-internal class GetOffNow(var state: String? = null) {
-    /** What is booked now, by the key of its look (s, the engine's clock). */
-    var booked: Map<String, Double> = emptyMap()
-        private set
-
-    /**
-     * Those whose time has come, asked before each [sync]. If the phone slept past it, only what still holds; the rest
-     * is as if it had never been booked.
-     */
-    fun come(looks: List<GetOffLook>, nowS: Double): List<GetOffLook> {
-        if (state == null) return emptyList()
-        val reply = ask("due", looks, nowS) ?: return emptyList()
-        state = reply.getJSONObject("state").toString()
-        val due = reply.getJSONArray("due")
-        return List(due.length()) { k -> looks.first { it.key == due.getString(k) } }
-    }
-
-    private fun ask(name: String, looks: List<GetOffLook>, nowS: Double): JSONObject? {
-        val all = JSONArray()
-        for (l in looks) {
-            val look =
-                JSONObject()
-                    .put("key", l.key)
-                    .put("arrives", l.arrivesS)
-                    .put("isAhead", l.isAhead)
-                    .put("wasOn", l.wasOn)
-                    .put("isThere", l.isThere)
-                    .put("isFar", l.isFar)
-            all.put(look)
-        }
-        val q = JSONObject().put("looks", all).put("now", nowS)
-        state?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { q.put("state", it) } }
-        return Rules.ask(RuleName.GET_OFF, JSONObject().put(name, q)) as? JSONObject
-    }
-
-    fun sync(looks: List<GetOffLook>, nowS: Double): List<GetOffOrder> {
-        val said = ask("sync", looks, nowS) ?: return emptyList()
-        val next = said.getJSONObject("state")
-        state = next.toString()
-        booked = buildMap {
-            for (key in next.keys()) {
-                val r = next.getJSONObject(key)
-                if (!r.optBoolean("isOff")) put(key, r.getDouble("fire"))
-            }
-        }
-        val orders = said.getJSONArray("orders")
-        return List(orders.length()) { k ->
-            val o = orders.getJSONObject(k)
-            val book = o.optJSONObject("book")
-            if (book == null) GetOffOrder(o.getJSONObject("cancel").getString("key"), cancel = true, atS = null)
-            else
-                GetOffOrder(
-                    book.getString("key"),
-                    cancel = false,
-                    atS = if (book.isNull("at")) null else book.getDouble("at"),
-                )
-        }
-    }
-}
-
-/** Native labels and the alarm key are attached to the follower's exit decisions. */
-internal fun TripModel.getOffLooks(view: JSONObject): List<GetOffLook> {
-    val exits = view.getJSONArray("exits")
-    return List(exits.length()) { index ->
-        val x = exits.getJSONObject(index)
-        val r = steps[x.getInt("i")] as RideStep
-        GetOffLook(
-            key = "${r.leg.key}|${r.leg.to.seq}",
-            leg = r.index,
-            arrivesS = x.getDouble("arrives") / 1000.0,
-            isAhead = x.getBoolean("isAhead"),
-            wasOn = x.getBoolean("wasOn"),
-            isThere = x.getBoolean("isThere"),
-            isFar = x.getBoolean("isFar"),
-            usual = if (x.isNull("usual")) null else x.getDouble("usual"),
-        )
-    }
 }

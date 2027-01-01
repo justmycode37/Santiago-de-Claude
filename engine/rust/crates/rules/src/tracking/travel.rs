@@ -1,14 +1,14 @@
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde::Deserialize;
+use serde::Serialize;
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(crate) struct Clock {
     pub(super) now: f64,
     pub(super) steps: Vec<Step>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Step {
     pub(super) t0: Option<f64>,
     pub(super) t1: Option<f64>,
@@ -18,9 +18,6 @@ pub(super) struct Step {
 }
 
 impl Clock {
-    pub(super) fn place(self) -> Value {
-        json!(self.timed())
-    }
     pub(super) fn timed(self) -> Option<Timed> {
         let mut last = None;
         for (i, s) in self.steps.iter().enumerate() {
@@ -42,16 +39,17 @@ impl Clock {
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Timed {
-    pub(super) i: usize,
-    pub(super) km_in: f64,
-    pub(super) ended: bool,
+pub(crate) struct Timed {
+    pub(crate) i: usize,
+    pub(crate) km_in: f64,
+    pub(crate) ended: bool,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize, Serialize), serde(rename_all = "camelCase"))]
 pub(super) struct Shown {
     pub(super) i: usize,
     pub(super) at: f64,
@@ -59,8 +57,7 @@ pub(super) struct Shown {
     pub(super) boarded: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(crate) struct Riding {
     pub(super) i: usize,
     pub(super) at: f64,
@@ -80,9 +77,6 @@ pub(crate) struct Riding {
 impl Riding {
     // The displayed position may follow the vehicle through a tunnel. It is
     // never a GPS observation, and a new fix supersedes the extrapolation.
-    pub(super) fn place(self) -> Value {
-        json!(self.shown())
-    }
     pub(super) fn shown(self) -> Shown {
         let boarded =
             !self.off && !self.missed && !self.arrived && self.km_in >= 0.3 && self.t0.is_some_and(|t| self.now >= t);

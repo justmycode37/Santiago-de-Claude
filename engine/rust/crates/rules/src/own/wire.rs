@@ -4,7 +4,6 @@ use super::motion::Mode;
 use super::plan::*;
 use super::ride::{Entry, Out, Ride};
 use super::times::Time;
-use super::tracker::{GotOff, GotOffEarly};
 use super::way::{Way, ANYWHERE};
 use super::*;
 use serde::Serialize;
@@ -41,23 +40,23 @@ impl Action {
             Self::Select(q) => json!(q.index()),
             Self::Track(q) => {
                 if matches!(q.op, Op::Forget) {
-                    forget(q.tracker);
+                    SESSIONS.end(q.tracker);
                     return Ok(Value::Null);
                 }
-                let session = session(q.tracker);
-                let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
+                let session = SESSIONS.get(q.tracker);
+                let mut s = lock(&session);
                 json!(s.update(*q)?)
             }
             Self::Geometry(q) => {
-                let session = session(q.tracker);
-                let mut s = session.lock().unwrap_or_else(PoisonError::into_inner);
+                let session = SESSIONS.get(q.tracker);
+                let mut s = lock(&session);
                 json!(s.sample(q))
             }
             Self::Lay(q) => json!(crate::railway::lay(q)),
             Self::Ridden(hop) => json!(crate::railway::ridden(&hop)),
             Self::Nearby(q) => {
-                let session = session(q.tracker);
-                let s = session.lock().unwrap_or_else(PoisonError::into_inner);
+                let session = SESSIONS.get(q.tracker);
+                let s = lock(&session);
                 json!(q
                     .vehicles
                     .iter()
@@ -256,6 +255,7 @@ impl Session {
         let now = q.device.map_or(q.engine, |device| self.clock.now(q.engine, device));
         let ahead = q.device.map_or(0., |device| now - device);
         reply.now = now;
+        self.heard = q.device.map(|device| (now, device)).or(self.heard);
         let fix = q.fix.map(|f| f.fix(ahead)).filter(|f| f.accuracy >= 0.);
         reply.revision = self.revision();
         let tracker = &mut self.tracker;

@@ -92,6 +92,8 @@ nonisolated struct OwnTracker: Sendable {
     }
 
     private let session = OwnSession()
+    /// Under which the rules know it, for those of the followed journey.
+    var number: UInt32 { session.id }
     private var state: OwnWire.Reply?
     /// Those around as they were told of last: one of them may turn out to be theirs.
     private var around: [Near] = []

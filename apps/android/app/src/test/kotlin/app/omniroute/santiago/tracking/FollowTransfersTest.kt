@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.StationTransfers
 import app.omniroute.santiago.transfers.StreetRequests
@@ -52,7 +53,7 @@ class FollowTransfersTest {
         assertEquals(WalkKind.WALK_KIND_ACCESS, w.kind)
         assertFalse(w.hasSlackS())
         val now = (TestTrips.T + 80) * 1000
-        val state = describe(TestTrips.model(safe), Tracker(), null, now, Extras())
+        val state = TestTrips.model(safe).state(now)
         assertNull(state.walk)
         assertNull(state.legEndMs)
         assertEquals(moved.from.depMs(), state.nextDepMs)
@@ -154,7 +155,11 @@ class FollowTransfersTest {
         assertTrue(w.directionsUnavailable)
         assertEquals(original.getLegs(1).walk.from, w.from)
         assertEquals(platform, w.to.quay)
-        val prior = Reroute(TestTrips.accessLine.take(2), (TestTrips.T + 20) * 1000L)
+        val prior =
+            Reroute(
+                listOf(FollowWire.WalkedPiece(false, emptyList(), TestTrips.accessLine.take(2).map { it.place() })),
+                (TestTrips.T + 20) * 1000L,
+            )
         val model = TestTrips.model(safe, reroutes = mapOf(1 to prior))
         val step = model.steps[1] as FootStep
         assertNull(step.etaMs)
@@ -198,18 +203,5 @@ class FollowTransfersTest {
         val safe = FollowTransfers.hideMoved(original, 0, opts)
         assertEquals(safe, result.toBuilder().clearHeld().build())
         assertTrue(FollowTransfers.canApply(safe, result, 0, emptySet()))
-    }
-
-    @Test
-    fun upcomingWalkChangedPreservesCurrentGpsProgress() {
-        val tracker = Tracker()
-        val fix = TestTrips.fix(TestTrips.accessLine[2], TestTrips.T + 90)
-        val previous = requireNotNull(tracker.update(TestTrips.model(), fix, fix.t))
-        assertEquals(0, previous.snap.i)
-        val updated = TestTrips.model(version = 2)
-        tracker.lineChanged(updated, 2, fix, fix.t)
-        assertEquals(previous.copy(version = 2), tracker.track)
-        tracker.lineChanged(updated, 0, fix, fix.t + FIX_STALE_MS)
-        assertNull(tracker.track)
     }
 }

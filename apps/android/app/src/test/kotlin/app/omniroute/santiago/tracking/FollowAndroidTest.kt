@@ -95,14 +95,14 @@ class FollowAndroidTest {
     fun deniedLocationInstallsAnExplicitExactAlarmThatCanBeCancelledAndRestored() {
         Follow.start(app, journey(), "Alpha", "Gamma")
         val alarm = alarms.soon.single()
-        assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
+        assertEquals(Follow.stopAlert.atMs, alarm.triggerAtMs)
         assertEquals(AlarmManager.RTC_WAKEUP, alarm.getType())
         assertEquals(0L, alarm.windowLengthMs)
         assertTrue(alarm.isAllowWhileIdle)
         assertEquals(FollowAlarm::class.java.name, broadcast().component?.className)
         // (the second word is for when they are there)
         val now = alarms.getOffNow.single()
-        assertTrue(now.triggerAtMs in alarm.triggerAtMs + 60_000..Follow.timetableAlerts().single().untilMs + 1_000)
+        assertTrue(now.triggerAtMs in alarm.triggerAtMs + 60_000..Follow.stopAlert.untilMs + 1_000)
         assertTrue(now.isAllowWhileIdle)
         val prior = broadcast().action
         Follow.preferences(true, false, false, app)
@@ -149,7 +149,7 @@ class FollowAndroidTest {
             assertNull(Follow.own.plan)
             assertFalse(Follow.state.value!!.getOffNow)
             assertEquals(1, alarms.scheduledAlarms.size)
-            assertEquals(Follow.timetableAlerts().single().atMs, alarms.soon.single().triggerAtMs)
+            assertEquals(Follow.stopAlert.atMs, alarms.soon.single().triggerAtMs)
         } finally {
             Rules.forTests = local
             OwnSwitch.isOn = BuildConfig.OWN_VEHICLE
@@ -172,7 +172,7 @@ class FollowAndroidTest {
         val alarm = alarms.soon.single()
         assertTrue(alarm.isAllowWhileIdle)
         assertTrue(alarm.windowLengthMs != 0L)
-        assertEquals(Follow.timetableAlerts().single().atMs, alarm.triggerAtMs)
+        assertEquals(Follow.stopAlert.atMs, alarm.triggerAtMs)
     }
 
     @Test
@@ -221,7 +221,7 @@ class FollowAndroidTest {
             .putString("journey", Base64.encodeToString(j.toByteArray(), Base64.NO_WRAP))
             .putLong("startedAt", now)
             .putString("options", encoded)
-            .putString("known", Tracker.Known(riding = setOf(0)).json().toString())
+            .putString("kept", """{"riding":["${j.getLegs(0).ride.key}"]}""")
             .apply()
         Follow.restore(app, startService = false)
         assertEquals("the ride they were on", setOf(0), Follow.state.value!!.riding)

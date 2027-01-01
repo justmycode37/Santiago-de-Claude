@@ -60,156 +60,8 @@ internal object FastBus {
             .setLive(if (r.from.live) LiveState.LIVE_STATE_OBSERVED else LiveState.LIVE_STATE_UNSPECIFIED)
             .build()
 
-    fun candidate(r: RideLeg) = NearbyTrips.candidateOf(trip(r))
-
     /** Where a bus that left Alpha at dep0 is at tS (unix s), between Alpha and Beta. */
     fun at(dep0: Long, tS: Long): LL = Geo.pointAtKm(TestTrips.ridePath, cum, kmAtBeta * (tS - dep0) / 190.0)!!
-
-    /** The fixes of someone riding it, every 5 s from `from` to `to` s after the departure. */
-    fun fixes(dep0: Long, from: Long, to: Long, acc: Double = 8.0): List<Fix> =
-        (from..to step 5).map { k -> fix(at(dep0, dep0 + k), dep0 + k, acc) }
-
-    fun planned(r: RideLeg) = RideDetect.candidates(TestTrips.model(TestTrips.journey(r)))
-}
-
-class OtherVehicleDetectorTest {
-    @get:Rule val rules = SharedRules.use()
-
-    private val dep = T
-    private val other = FastBus.ride("trip-22", dep, name = "22")
-    private val plannedRide = FastBus.ride("trip-10", dep + 300)
-    private val planned = FastBus.planned(plannedRide)
-    private val cand = FastBus.candidate(other)
-
-    private fun now(tS: Long) = tS * 1000
-
-    @Test
-    fun twoAnswersInARowNameTheOtherVehicle() {
-        val det = OtherVehicleDetector()
-        val first = det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
-        assertTrue(first.moving)
-        assertFalse(first.settled)
-        val d = first.decision as RideDetect.Decision.Ride
-        assertEquals("trip-22|2027-01-15", d.match.key)
-        assertNull("one answer is not enough", first.proposal)
-        assertTrue(first.hit)
-
-        // 20 s of fixes later: the same trip again
-        val second = det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81))
-        val p = second.proposal!!
-        assertEquals("trip-22|2027-01-15", p.match.key)
-        assertEquals(3, p.match.lastSeq) // behind it Alpha…
-        assertEquals(4, p.match.nextSeq) // …ahead Beta
-        assertEquals(3, p.match.boardSeq)
-    }
-
-    @Test
-    fun onThePlannedRideNothingMoreIsAsked() {
-        val det = OtherVehicleDetector()
-        val fixes = FastBus.fixes(dep + 300, 10, 60)
-        val c = det.check(fixes, planned, listOf(cand), true, false, now(dep + 361))
-        assertTrue(c.moving)
-        assertTrue(c.settled)
-        assertTrue(c.decision is RideDetect.Decision.Planned)
-        assertNull(c.proposal)
-    }
-
-    @Test
-    fun noVehicleAroundFitsIsNone() {
-        val det = OtherVehicleDetector()
-        val c = det.check(FastBus.fixes(dep, 10, 60), planned, emptyList(), true, false, now(dep + 61))
-        assertTrue(c.moving)
-        assertTrue(c.decision is RideDetect.Decision.None)
-        assertFalse(c.hit)
-        assertNull(c.proposal)
-    }
-
-    @Test
-    fun beforeTheVehiclesAreKnownThePlannedRidesAloneAreTheAnswer() {
-        val det = OtherVehicleDetector()
-        // (nearOk false: not asked yet) the other trip is not looked at
-        val c = det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), false, false, now(dep + 61))
-        assertTrue(c.decision is RideDetect.Decision.None)
-    }
-
-    @Test
-    fun tooManyAlikeIsUnsure() {
-        val det = OtherVehicleDetector()
-        val c = det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, true, now(dep + 61))
-        assertTrue(c.decision is RideDetect.Decision.Unsure)
-        assertNull(c.proposal)
-        assertTrue(c.hit)
-    }
-
-    /** The next bus of the planned line, with the same stops: nothing to ask, the ride goes by its times. */
-    @Test
-    fun anotherVehicleOfThePlannedLineTakesTheRidesPlace() {
-        val same = FastBus.candidate(FastBus.ride("trip-10b", dep))
-        fun second(rides: List<RideDetect.Candidate>): OtherVehicleDetector.Check {
-            val det = OtherVehicleDetector()
-            val first = det.check(FastBus.fixes(dep, 10, 60), rides, listOf(same), true, false, now(dep + 61))
-            assertNull(first.replace)
-            return det.check(FastBus.fixes(dep, 10, 80), rides, listOf(same), true, false, now(dep + 81))
-        }
-        assertEquals(0, second(planned).replace)
-        // One whose end they have reached is behind them, one that goes on as another trip is not left for it.
-        assertNull(second(planned.map { it.copy(got = true) }).replace)
-        assertNull(second(planned.map { it.copy(continues = true) }).replace)
-    }
-
-    @Test
-    fun resetForgetsWhatWasDeclinedButANewClockDoesNot() {
-        val det = OtherVehicleDetector()
-        fun proposal(): OtherVehicleDetector.Proposal? {
-            det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
-            return det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81)).proposal
-        }
-        det.dismiss(cand.getString("key"))
-        assertNull(proposal())
-        det.clockChanged()
-        assertNull(proposal())
-        det.routingChanged()
-        assertNull(proposal())
-        det.reset()
-        assertNotNull(proposal())
-    }
-
-    private fun onward(arrives: Long) =
-        Journey.newBuilder().setArr(arrives.toInt()).addLegs(Leg.newBuilder().setRide(other)).build()
-
-    /** An offer from the fixes up to 80 s after the departure. */
-    private fun offered(det: OtherVehicleDetector): Long {
-        det.check(FastBus.fixes(dep, 10, 60), planned, listOf(cand), true, false, now(dep + 61))
-        val p = det.check(FastBus.fixes(dep, 10, 80), planned, listOf(cand), true, false, now(dep + 81)).proposal!!
-        assertTrue(det.planned(p.id, onward(dep + 900), now(dep + 990), now(dep + 81), active = true, down = false))
-        return p.id
-    }
-
-    @Test
-    fun aWayPlannedAgainIsTakenOnlyIfItIsInTime() {
-        val det = OtherVehicleDetector()
-        val id = offered(det)
-        val end = now(dep + 990)
-        assertEquals(RideTaken.TOO_LATE, det.take(id, now(dep + 90), onward(dep + 990 + 31 * 60), end))
-        assertEquals("still on offer", now(dep + 81), det.held)
-        assertEquals(RideTaken.TAKEN, det.take(id, now(dep + 90), onward(dep + 990 + 30 * 60), end))
-        assertNull(det.held)
-    }
-
-    @Test
-    fun aLookupStoppedWithTheAppIsAskedForAgain() {
-        val det = OtherVehicleDetector()
-        fun look(to: Long) =
-            det.check(FastBus.fixes(dep, 10, to), planned, emptyList(), false, false, now(dep + to), available = true)
-                .look
-        val first = look(60)!!
-        assertEquals(900.0, first.half, 100.0)
-        assertNull(look(70))
-        det.pause()
-        val second = look(80)!!
-        assertFalse(det.looked(first.id, true, now(dep + 81)))
-        assertTrue(det.looked(second.id, true, now(dep + 81)))
-    }
 }
 
 class NearbyTripsTest {
@@ -278,41 +130,19 @@ class NearbyTripsTest {
         val bare =
             r.intermediateList[0].toBuilder().setSkipped(true).setQuay(r.from.quay.toBuilder().clearPos()).build()
         val trip = FastBus.trip(r).toBuilder().setCalls(1, bare).setCancelled(true).build()
-        val c = NearbyTrips.candidateOf(trip)
-        assertEquals("trip-22|2027-01-15", c.getString("key"))
-        assertTrue(c.getBoolean("live"))
-        val whole = c.getJSONObject("trip")
-        assertEquals(RideDetect.lineKey(r.line), whole.getString("line"))
-        assertTrue(whole.getBoolean("cancelled"))
-        assertEquals(r.path, whole.getString("path"))
-        assertEquals("[0,10,20]", whole.getJSONArray("pathAt").toString())
-        val calls = whole.getJSONArray("calls")
-        val first = calls.getJSONObject(0)
-        assertEquals(T, first.getLong("dep"))
-        assertFalse(first.has("arr"))
-        assertEquals("st:Alpha", first.getString("station"))
-        assertEquals(stopA.lon, first.getJSONArray("ll").getDouble(0), 1e-6)
-        assertTrue(calls.getJSONObject(1).getBoolean("skipped"))
-        assertFalse(calls.getJSONObject(1).has("ll"))
-    }
-}
-
-class OnboardAnswerTest {
-    private fun journey(arr: Long, vararg rides: RideLeg): Journey =
-        Journey.newBuilder().setArr(arr.toInt()).addAllLegs(rides.map { Leg.newBuilder().setRide(it).build() }).build()
-
-    private val onward = FastBus.ride("trip-22", T)
-
-    @Test
-    fun theEarliestWayWithARideIsTheOneTaken() {
-        val walkOnly =
-            Journey.newBuilder().setArr((T + 10).toInt()).addLegs(Leg.newBuilder().setWalk(TestTrips.access())).build()
-        val late = journey(T + 2000, onward)
-        val early = journey(T + 1000, onward)
-        val r = PlanResponse.newBuilder().addJourneys(late).addJourneys(walkOnly).addJourneys(early).build()
-        assertEquals(T.toInt() + 1000, OtherVehicleDetector.best(r)!!.arr)
-        assertNull(OtherVehicleDetector.best(PlanResponse.newBuilder().addJourneys(walkOnly).build()))
-        assertNull(OtherVehicleDetector.best(PlanResponse.getDefaultInstance()))
+        val c = trip.wire()
+        assertEquals("trip-22|2027-01-15", c.key)
+        assertTrue(c.live && c.cancelled)
+        assertEquals(lineKey(r.line), c.line)
+        assertEquals(r.path, c.path)
+        assertEquals(listOf(0L, 10L, 20L), c.pathAt)
+        val first = c.calls[0]
+        assertEquals(T.toDouble(), first.dep!!, 0.0)
+        assertNull(first.arr)
+        assertEquals("st:Alpha", first.station)
+        assertEquals(stopA.lon, first.at!![1], 1e-6)
+        assertTrue(c.calls[1].skipped)
+        assertNull(c.calls[1].at)
     }
 }
 
@@ -329,24 +159,24 @@ class RideOfferStateTest {
             headsign = "Ostring",
             nextStop = "Beta",
             journey = TestTrips.journey(),
-            heldAtMs = at,
             id = 1,
         )
 
     @Test
     fun anOfferTakesTheNoticeOfAnotherVehicle() {
-        val plain = describe(m, Tracker(), null, at, Extras(to = "Home", otherVehicle = true))
+        val view = Followed(m).show(at)
+        val plain = describe(m, view.copy(other = true), null, at, Extras(to = "Home"))
         assertTrue(FollowNotice.OTHER_VEHICLE in plain.notices)
         assertNull(plain.rideOffer)
 
-        val offered = describe(m, Tracker(), null, at, Extras(to = "Home", otherVehicle = true, rideOffer = offer))
+        val offered = describe(m, view.copy(other = true), null, at, Extras(to = "Home", rideOffer = offer))
         assertFalse(FollowNotice.OTHER_VEHICLE in offered.notices)
         assertEquals(offer, offered.rideOffer)
     }
 
     @Test
     fun noOfferOnceArrived() {
-        val s = describe(m, Tracker(), null, at, Extras(to = "Home", arrived = true, rideOffer = offer))
+        val s = m.state((T + 2000) * 1000, Extras(to = "Home", rideOffer = offer))
         assertNull(s.rideOffer)
         assertTrue(s.arrived)
     }

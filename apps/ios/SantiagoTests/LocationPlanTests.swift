@@ -69,7 +69,7 @@ struct LocationPlanTests {
         // a train that stands: before the trip would go on by the timetable
         #expect(looked(.ride, seconds: 60) { _ in
             home
-        } == [0, 10, 20, 30, 40, 50] && FixSpacing.ride.seconds * 1000 < TrackTuning.rideStaleMs)
+        } == [0, 10, 20, 30, 40, 50] && FixSpacing.ride.seconds < 15, "the rules wait so long for a fix")
         // … at 5 m/s every 15 m, at 30 m/s each
         func east(_ v: Double)
             -> (Int) -> LatLon

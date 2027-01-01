@@ -4,6 +4,7 @@ import app.omniroute.santiago.journeys.asked
 import app.omniroute.santiago.journeys.course
 import app.omniroute.santiago.journeys.viasAhead
 import app.omniroute.santiago.journeys.withoutLabels
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.kante.lat
@@ -18,6 +19,7 @@ import kante.v1.PlanResponse
 import kante.v1.Trip
 import kante.v1.VehiclesRequest
 import kante.v1.Via
+import kante.v1.Walk
 import kante.v1.WalkRequest
 
 /**
@@ -38,17 +40,16 @@ internal class FollowRouting(val options: PlanOptions) {
         client: KanteClient,
         journey: Journey,
         trip: Trip,
-        match: RideDetect.Match,
+        nextSeq: Int?,
+        lastSeq: Int,
         now: Long,
         state: FollowState?,
         been: Int? = null,
     ): PlanResponse? {
         val vias = state?.viasAhead(now, been) ?: journey.viaList
-        val request = fromVehicle(journey, trip, match.nextSeq, now, match.lastSeq, vias) ?: return null
+        val request = fromVehicle(journey, trip, nextSeq, now, lastSeq, vias) ?: return null
         return client.plan(request.withoutLabels()).asked(vias)
     }
-
-    suspend fun detour(client: KanteClient, ask: WalkRerouter.Ask, now: Long) = client.planWalk(walk(ask, now))
 
     // Store the message itself. Optional false/zero and repeated fields are meaningful to Kante.
     fun encode(): String = Base64.getEncoder().encodeToString(options.toByteArray())
@@ -100,19 +101,22 @@ internal class FollowRouting(val options: PlanOptions) {
             ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
             ?.build()
 
-    fun walk(a: WalkRerouter.Ask, now: Long): WalkRequest =
-        WalkRequest.newBuilder()
-            .setFrom(PlaceRef.newBuilder().setPos(a.from.coord()).apply { a.heading?.let { setHeading(it.toFloat()) } })
+    /** From where they are ([heading]: the way they go) to where [walk] leads. */
+    fun walk(a: FollowWire.WalkAsk, walk: Walk, heading: Float?): WalkRequest {
+        val to = walk.to
+        return WalkRequest.newBuilder()
+            .setFrom(PlaceRef.newBuilder().setPos(a.from.ll().coord()).apply { heading?.let(::setHeading) })
             .setTo(
                 PlaceRef.newBuilder().apply {
-                    a.to?.let { setPos(it.coord()) }
-                    a.toQuay?.let { setQuay(it) }
+                    pos = if (to.hasPos()) to.pos else decodeLL(walk.geometry).last().coord()
+                    if (to.hasQuay() && to.quay.id.isNotEmpty()) quay = to.quay.id
                 },
             )
-            .setTime((now / 1000).toInt())
+            .setTime(a.time.toInt())
             .setOptions(options)
             .apply { a.limitS?.let { setLimitS(it.toFloat()) } }
             .build()
+    }
 
     companion object {
         fun decode(value: String?): PlanOptions? = value?.let {
