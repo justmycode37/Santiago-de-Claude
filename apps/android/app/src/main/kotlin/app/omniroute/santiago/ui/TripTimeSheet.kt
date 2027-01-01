@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.TimetableWindow
+import app.omniroute.santiago.journeys.dayLabel
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.now.Evening
 import app.omniroute.santiago.now.NowDetails
@@ -480,7 +481,13 @@ internal fun TripTimeEditor(
                     Text(tr(if (ranged) "Use one time" else "Time range"))
                 }
                 if (ranged) {
-                    Text(tr(if (endDay == draft.date) "Until" else "Until tomorrow"), color = colors.barSecondary)
+                    val untilLabel =
+                        when (endDay) {
+                            draft.date -> tr("Until")
+                            tomorrow -> tr("Until tomorrow")
+                            else -> "${dayLabel(endDay, today)} · ${tr("Until")}"
+                        }
+                    Text(untilLabel, color = colors.barSecondary)
                     TripTimeClockEditorCard(
                         time = until,
                         onTimeChange = { until = it },
