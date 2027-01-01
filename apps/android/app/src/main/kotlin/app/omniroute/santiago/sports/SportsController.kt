@@ -660,7 +660,7 @@ internal class SportsController(
     fun choose(i: Int, fitCamera: Boolean = true) {
         if (i in options.indices) {
             keptChoice = null
-            preferredHardest = null
+            preferredHardest = if (computing && !fitPending) options[i].hardest else null
             chosen = i
             if (fitCamera) boxOfLines(routeLines(sport, options, i, false))?.let(::fit)
         }

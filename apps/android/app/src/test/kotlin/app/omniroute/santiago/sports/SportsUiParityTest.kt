@@ -191,6 +191,31 @@ class SportsUiParityTest {
     }
 
     @Test
+    fun aTapDuringRecalculationUsesTheLatestSelection() = runBlocking {
+        withTimeout(5000) {
+            val area = UI_AREA.replace("gondola", "drag_lift")
+            val local = SportsRepository(SportsSource { if (it == "ski/testhorn.json") area else files[it] })
+            val store = SportsStore(null).apply { setLiftStatus(true) }
+            val c = SportsController(Sport.SKI, local, store, this, null)
+            val jobs = coroutineContext.job
+            jobs.children.toList().joinAll()
+            c.openArea(c.areas.single())
+            jobs.children.toList().joinAll()
+            c.beginRoute(to = bottom, from = top)
+            jobs.children.toList().joinAll()
+            assertEquals(2, c.options.size)
+            assertEquals(0, c.chosen)
+            c.setLiftStatus(false)
+            assertTrue(c.computing)
+            c.choose(1)
+            val red = c.options[c.chosen].points
+            jobs.children.toList().joinAll()
+            assertEquals(1, c.chosen)
+            assertEquals(red, c.options[c.chosen].points)
+        }
+    }
+
+    @Test
     fun slowerSpeedFallsBackToTheRemainingRouteIfTheChosenRedRunIsNoLongerOffered() {
         val c = controller()
         until { c.indexState == Load.READY }
