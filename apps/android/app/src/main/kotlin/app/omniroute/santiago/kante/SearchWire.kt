@@ -324,16 +324,16 @@ internal object SearchWire {
         ) }
     }
     data class Offer(
+        val addon: Boolean,
         val key: String,
         val label: String,
-        val newcomer: Boolean,
-        val query: String? = null
+        val newcomer: Boolean
     ) {
         companion object { fun read(data: JSONObject) = Offer(
+            addon = data.get("addon") as Boolean,
             key = data.get("key") as String,
             label = data.get("label") as String,
-            newcomer = data.get("newcomer") as Boolean,
-            query = data.get("query").takeUnless { it === JSONObject.NULL }?.let { it as String }
+            newcomer = data.get("newcomer") as Boolean
         ) }
     }
     data class Platform(

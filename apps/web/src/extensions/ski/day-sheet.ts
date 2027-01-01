@@ -9,7 +9,7 @@ import { fitEnds } from '../../app/pill.ts';
 import { engineFailure, engineMessage, PLATFORMS, startPlatforms } from '../../app/platforms.ts';
 import { endJourney } from '../../app/routing.ts';
 import { startMarker } from '../../app/search.ts';
-import { searchKante } from '../../app/search-places.ts';
+import { Search } from '../../app/search-session.ts';
 import { connEnd, connStart } from '../../app/sheet-content.ts';
 import {
   bindSheet,
@@ -82,8 +82,6 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     from: JourneyDest | null = null,
     plan: Plan | null = null,
     req = 0,
-    typing = 0,
-    hitsFor = '',
     told: Choice | null = null,
     lost = false;
   const asked = new Set<string>(),
@@ -112,6 +110,8 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   const mapFoot = document.querySelector('body > .map-foot');
   if (mapFoot) sheet.prepend(mapFoot.cloneNode(true));
   document.getElementById('searchWrap')!.before(sheet);
+  /** Where the day starts: only what is found goes there, as with a stop on the way. */
+  const search = new Search(() => 'via');
   const isOpen = () => sheet.classList.contains('open'),
     startAt = () => from?.lngLat ?? hereLately();
 
@@ -238,7 +238,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     hits.replaceChildren();
   };
   const setFrom = (r: JourneyDest | null) => {
-    clearTimeout(typing);
+    search.step({ leave: true });
     from = r;
     if (r) title.focus({ preventScroll: true }); // (and a phone's keyboard goes)
     showFrom();
@@ -247,28 +247,31 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     void compare();
   };
   fromIn.addEventListener('input', () => {
-    clearTimeout(typing);
     const text = fromIn.value.trim();
-    if (!text) return void (from || (lost && hereLately()) ? setFrom(null) : hits.replaceChildren());
-    typing = window.setTimeout(async () => {
-      const got = await searchKante(text).catch(() => null);
-      if (fromIn.value.trim() !== text || from?.title === text || !isOpen()) return;
-      hitsFor = text;
-      hits.replaceChildren(
-        ...(got?.length
-          ? got
-              .slice(0, 5)
-              .map((r) =>
-                row(r.title, r.subtitle ? nameSpan(r.subtitle) : null, () =>
-                  setFrom({ title: r.title, lngLat: r.lngLat, kanteId: r.kanteId }),
-                ),
-              )
-          : [mk('li', 'ps-empty', got ? 'No place by that name.' : 'The search does not answer right now.')]),
-      );
-    }, 250);
+    if (text) return void search.step({ typed: text });
+    search.step({ leave: true });
+    from || (lost && hereLately()) ? setFrom(null) : hits.replaceChildren();
   });
+  search.heard = (go) => {
+    const { rows, show } = search,
+      pick = (r: JourneyDest) => setFrom({ title: r.title, lngLat: r.lngLat, kanteId: r.kanteId });
+    if (!isOpen() || !fromIn.value.trim() || (show.busy && !rows.length)) return;
+    if (go) return void (go.of === 'row' && pick(rows[go.i]));
+    hits.replaceChildren(
+      ...rows.slice(0, 5).map((r) => row(r.title, r.subtitle ? nameSpan(r.subtitle) : null, () => pick(r))),
+      ...(rows.length
+        ? []
+        : [
+            mk(
+              'li',
+              'ps-empty',
+              show.say === 'noResults' ? 'No place by that name.' : 'The search does not answer right now.',
+            ),
+          ]),
+    );
+  };
   fromIn.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && hitsFor === fromIn.value.trim()) hits.querySelector('button')?.click();
+    if (e.key === 'Enter') search.step({ typed: fromIn.value, enter: true });
   });
   for (const x of [dayIn, byIn])
     x.addEventListener('change', () => {
@@ -774,7 +777,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     close() {
       req++;
       plan = null;
-      clearTimeout(typing);
+      search.step({ leave: true });
       motion.reset();
       dismissSheet(sheet, () => {});
       sheet.classList.remove('open');
@@ -856,7 +859,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     ),
   );
   ctx.onDispose(() => {
-    clearTimeout(typing);
+    search.step({ leave: true });
     clearInterval(walks);
     sheet.remove();
     document.body.classList.remove('skiday-open', 'skiday-over', 'skiday-full');

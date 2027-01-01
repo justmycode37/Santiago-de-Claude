@@ -14,7 +14,6 @@ import { rememberPlace } from './search-history-ui.ts';
 import { cardSaveButton } from './saved-places-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { todayLine, type OpenState } from '../opening-hours.ts';
-import { flow } from '../search-intent.ts';
 import { PlaceSearch, firstValue, telHref, type PlaceDetails, type PlacePhoto } from '../places.ts';
 import { LAYERS } from '../layers.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -24,8 +23,7 @@ export interface PlaceList {
   title: string;
   text: string;
   places: SearchResult[];
-  openNow?: boolean;
-  field?: string;
+  field: string;
 }
 const bodyCls = document.body.classList,
   asWritten = (text: string) => Object.assign(mk('span', null, text), { translate: false });
@@ -221,17 +219,13 @@ SLOTS.onChange('place.actions', () => {
   ex.nodes.forEach((n) => n.remove());
   ex.at.after(...(ex.nodes = ex.draw()));
 });
-const shown = (places: SearchResult[], filter = false) =>
-  flow<number[]>({
-    list: { distances: places.map((p) => p.distance), open: places.map((p) => p.openNow), filter },
-  })?.map((i) => places[i]) ?? [];
 export function showResults(list: PlaceList, fit = true): object {
   openPanel(list.field);
-  const places = shown(list.places, list.openNow);
-  ps.listState = { list: { ...list, places }, scroll: 0 };
+  const { places } = list;
+  ps.listState = { list, scroll: 0 };
   drawPins(places, list.text);
   renderList(false);
-  if (fit && places.length && !places.slice(0, 5).some((r) => map.sees(r.lngLat)))
+  if (fit && !places.slice(0, 5).some((r) => map.sees(r.lngLat)))
     requestAnimationFrame(() =>
       fitCoords(
         places.slice(0, 8).map((r) => r.lngLat),
@@ -267,8 +261,6 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
     h(
       'ul',
       'ps-list',
-      !list.places.length &&
-        h('li', 'ps-empty', list.openNow ? 'Nothing open found here right now.' : 'Nothing found here.'),
       ...list.places.map((r) => {
         const open = openOf(r),
           dist = r.distance != null ? fmtDist(r.distance) : '';

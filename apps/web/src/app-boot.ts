@@ -324,7 +324,6 @@ export function bootApp(look13: boolean, swNewer = false) {
     () => pill.start(),
     keepResultsAboveKeyboard,
     () => [followCam, scenery, vehicleFollow, journeyNav].forEach((m) => m.start()),
-    () => searchPins.startLineSearch(),
     startMapControls,
     () => savedPlaces.start(),
     () => lastWayHome.start(),

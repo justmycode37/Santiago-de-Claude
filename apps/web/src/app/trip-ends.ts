@@ -8,7 +8,6 @@ import {
   destMarker,
   form,
   inputs,
-  isPlaceResult,
   list,
   searchPage,
   startMarker,
@@ -21,19 +20,16 @@ import {
 } from './search.ts';
 import { layoutTop, topUiBottom } from './layout-top.ts';
 export { layoutTop, topUiBottom };
-import { beginSearch, response, selection } from '../search-intent.ts';
-import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
-import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
+import { clearPlacePins, loadPlaceSheet, pins, refresh, typed, areaChip } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
-import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { h, nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { replanVia, startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
-import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
+import { rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import {
   journey,
@@ -264,30 +260,20 @@ export function blurSearch() {
   if (held && has('searching')) leave(held); // (the page stood without its field in focus)
 }
 export const closeSearch = () => (list.classList.remove('open'), blurSearch());
-const haltSearch = (ta = false, close = false, dropPins = false) => (
-  clearTimeout(searchState.debounce),
-  searchState.reqId++,
-  ta && typeAheadOff(),
-  close && closeSearch(),
-  dropPins && clearPlacePins()
+const haltSearch = (close = false, dropPins = false) => (
+  typed.step({ leave: true }), openingId++, close && closeSearch(), dropPins && clearPlacePins()
 );
-const clearResults = () => Object.assign(searchState, { results: [], partial: false, placeCategory: null, last: null });
-const searchLayer = LAYERS.kind('search', { close: () => haltSearch(true, true), stays: true });
-const opening = LAYERS.kind('opening-places', {
-  close: () => {
-    searchState.reqId++;
-  },
-});
-export async function openPlaceSheet(show: (mod: NonNullable<Awaited<ReturnType<typeof loadPlaceSheet>>>) => void) {
-  const id = (openingId = ++searchState.reqId);
+const searchLayer = LAYERS.kind('search', { close: () => haltSearch(true), stays: true });
+const opening = LAYERS.kind('opening-places', { close: () => void openingId++ });
+export const openPlaceResult = async (r: SearchResult) => {
+  haltSearch(true);
+  const id = openingId;
   opening.open();
   const mod = await loadPlaceSheet();
-  if (id === openingId) opening.out();
-  if (mod && id === searchState.reqId) show(mod);
-}
-export const openPlaceResult = (r: SearchResult) => (
-  haltSearch(true, true), void openPlaceSheet((mod) => mod.showPlace(r))
-);
+  if (id !== openingId) return;
+  opening.out();
+  if (mod) void mod.showPlace(r);
+};
 export const tripLabel = () =>
   ((to) =>
     tripSaid.replaceChildren(
@@ -315,7 +301,7 @@ export function setFollowing(onFlag: boolean) {
   if (has('journey-mode')) placeSheet(!onFlag && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
 }
 const refuseSame = (f: TripField): false => (
-  haltSearch(true, true),
+  haltSearch(true),
   setField(f, pointOf(f)?.title || ''),
   showToast("Start and destination can't be the same"),
   false
@@ -332,7 +318,7 @@ export function showDestinationJourney(
 ): boolean {
   if (sameEnds(r, searchState.tripStart)) return refuseSame('to');
   if (r !== journey.dest && TRIP.look?.keeps()) return false;
-  haltSearch(false, false, true);
+  haltSearch(false, true);
   const first = !journey.dest;
   journey.join = null;
   if (!again) planChanged();
@@ -345,7 +331,7 @@ export function showDestinationJourney(
 export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   if (sameEnds(r, journey.dest)) return refuseSame('from');
   if (TRIP.look?.keeps()) return false;
-  haltSearch(false, false, true);
+  haltSearch(false, true);
   syncStartPoint(r);
   finishEnd(true);
   journey.origin = null;
@@ -369,7 +355,7 @@ export function openField(f: SearchField, at = -1) {
     bodyCls.add('via-open');
   }
   setField(f, '');
-  document.activeElement === inputs[f] ? render() : inputs[f].focus({ preventScroll: true });
+  document.activeElement === inputs[f] ? refresh({ typed: '' }) : inputs[f].focus({ preventScroll: true });
 }
 const fillStay = (select: HTMLSelectElement, text: HTMLElement, stayS: number) => {
   select.querySelector('option[data-own]')?.remove();
@@ -518,7 +504,7 @@ export function dropVia(plan = true, n = 1) {
   if (plan) setVia(rest);
 }
 export function choose(r: SearchResult, field = searchState.field) {
-  haltSearch(true);
+  haltSearch();
   if (field === 'via') {
     putVia({ title: r.title, subtitle: r.subtitle, lngLat: r.lngLat, kanteId: r.kanteId, origin: r.origin, stayS: 0 });
     return closeSearch();
@@ -535,7 +521,7 @@ export const startHere = (): boolean =>
 export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney, saved?: boolean): boolean {
   if (sameEnds(from, to)) return refuseSame('to');
   if (TRIP.look?.keeps()) return false;
-  haltSearch(true, false, true);
+  haltSearch(false, true);
   syncStartPoint(from);
   setVia(shared?.via ?? null, false);
   journey.query = emptyQuery();
@@ -547,9 +533,6 @@ export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJo
   );
   return (!shared && rememberTrip(), taken);
 }
-export const select = (i: number) => {
-  if (searchState.results[i]) choose(searchState.results[i]);
-};
 function swapEnds() {
   const a = searchState.tripStart,
     b = journey.dest,
@@ -611,7 +594,8 @@ export function start() {
   const leaveField = (leave = (f: SearchField, to?: EventTarget | null) => {
     if (searchPage.held && searchPage.stays?.(f, to ?? null)) return;
     searchPage.held = null;
-    const closed = () => (searchLayer.closed(), (filled.field = null));
+    const closed = () => searchLayer.closed();
+    typed.step({ leave: true });
     document.hasFocus()
       ? closed()
       : on(window, 'focus', () => !FIELDS.some((g) => document.activeElement === inputs[g]) && closed(), {
@@ -636,19 +620,11 @@ export function start() {
   const clearPopups = () => (setMenu(false), armPin(null), pinMenu.remove());
   for (const f of FIELDS) {
     const input = inputs[f],
-      activate = () => ((searchState.field = f), clearTimeout(searchState.debounce), clearPlacePins());
-    on<InputEvent>(input, 'input', (e) => {
-      const text = input.value.trim();
+      activate = () => ((searchState.field = f), clearPlacePins());
+    on(input, 'input', () => {
       activate();
       clears[f].classList.toggle('show', !!input.value);
-      // Invalidate immediately, including a delete/retype of the previous query during debounce.
-      searchState.reqId++;
-      searchState.last = null;
-      const plan = beginSearch(text, { kept: searchKept(text) });
-      if (!plan) return (clearResults(), render(), void search(text));
-      if (!plan.active) return (haltSearch(true), clearResults(), render());
-      searchState.debounce = setTimeout(() => search(text), plan.delay);
-      if (!e.isComposing && f !== 'via') typeAhead(text, f);
+      refresh({ typed: input.value });
     });
     on(input, 'focus', () => {
       searchLayer.open();
@@ -666,10 +642,7 @@ export function start() {
         (f === 'to' && searchState.category && input.value === searchState.category.label)
       )
         input.select(), list.classList.remove('open');
-      else if (!val) render();
-      else if (searchState.last?.field === f && searchState.last.text === val)
-        searchState.partial && navigator.onLine !== false ? void search(val) : render();
-      else list.classList.remove('open');
+      else refresh({ typed: val });
     });
     on<FocusEvent>(input, 'blur', (e) => !inEl(list, e.relatedTarget) && leaveField(f, e.relatedTarget));
     on(clears[f], 'pointerdown', (e) => e.preventDefault());
@@ -679,65 +652,17 @@ export function start() {
       );
     on(clears[f], 'click', () => {
       activate();
-      clearResults();
-      haltSearch(true);
+      haltSearch();
       if (f === 'via') return (pointOf('via') ? dropVia() : closeEmptyVia(), input.blur());
       if (!settingRole() && !(f === 'to' && journey.dest) && f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
-      render();
+      refresh({ typed: '' });
       input.focus();
     });
   }
-  on(form, 'submit', async (e) => {
+  on(form, 'submit', (e) => {
     e.preventDefault();
-    const field = searchState.field,
-      text = inputs[field].value.trim();
-    if (!text) return;
-    const assigning = !!settingRole(),
-      typed = field === 'to' && !assigning ? categoryForText(text) : null;
-    const waiting = beginSearch(text)?.active && !(searchState.last?.field === field && searchState.last.text === text);
-    const choice = (pending: boolean) =>
-      selection({
-        field,
-        assigning,
-        waiting: pending,
-        category: !!typed,
-        first: !!searchState.results[0],
-        place: !!searchState.results[0] && isPlaceResult(searchState.results[0]),
-        places: searchState.results.filter(isPlaceResult).length,
-        recent: !pending && pickTypedHistory(false),
-      })?.action;
-    let action = choice(!!waiting);
-    if (action === 'wait') {
-      clearTimeout(searchState.debounce);
-      const done = search(text),
-        id = searchState.reqId;
-      if (
-        !(await done) ||
-        !searchLayer.isOpen() ||
-        !response(id, searchState.reqId, field + text, searchState.field + inputs[searchState.field].value.trim())
-          ?.accept
-      )
-        return;
-      action = choice(false);
-    }
-    switch (action) {
-      case 'category':
-        if (typed) enterCategory(typed);
-        break;
-      case 'recent':
-        pickTypedHistory();
-        break;
-      case 'map':
-        void showPlacesOnMap();
-        break;
-      case 'card':
-        openPlaceResult(searchState.results[0]);
-        break;
-      case 'choose':
-        select(0);
-        break;
-    }
+    typed.step({ typed: inputs[searchState.field].value, enter: true });
   });
   on(viaStay, 'change', () => journey.via && setVia({ ...journey.via, stayS: +viaStay.value }));
   const dismissUi = () => (blurSearch(), setMenu(false));

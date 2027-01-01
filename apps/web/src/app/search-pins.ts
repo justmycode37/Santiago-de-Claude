@@ -1,11 +1,8 @@
-import { intent, selection, response } from '../search-intent.ts';
 import { likely } from './ahead.ts';
 import {
   KIND,
-  form,
   inField,
   inputs,
-  isPlaceResult,
   list,
   searchPage,
   type FieldSearch,
@@ -13,10 +10,10 @@ import {
   type SearchResult,
   type TripField,
 } from './search.ts';
-import { blurSearch, choose, closeSearch, openPlaceResult, openPlaceSheet } from './trip-ends.ts';
-import { gpsOn, userLngLat } from './location.ts';
+import { listed, typed } from './search-session.ts';
+import type * as Wire from '../search-wire.ts';
+import { blurSearch, choose, closeSearch, openPlaceResult } from './trip-ends.ts';
 import { map } from './map.ts';
-import { inBox } from '../geo.ts';
 import { speakPins, transit, transitTaps } from './transit.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
 import { fmtDist } from '../util.ts';
@@ -24,45 +21,46 @@ import { inWords, lineLabel, modeOf } from './journey-steps.ts';
 import { showLine } from './vehicle-follow.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { KANTE } from '../engine.ts';
-import { KANTE_LIVE, groupLines, lineQuery, type LineGroup } from '../live.ts';
-import type { Line, VehiclesResponse } from '../kante-api.ts';
-import { showLoadFailed, showToast } from '../toast.ts';
-import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAheadOff } from './search-places.ts';
-import { loadPlaces } from './map-places.ts';
-import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
-import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
-import { renderSavedJourneys, renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
-import { PlaceSearch, fillText, placeOf, splitOpenNow, type PlaceBbox } from '../places.ts';
+import { KANTE_LIVE, lineKey } from '../live.ts';
+import type { Line } from '../kante-api.ts';
+import { hideToast, showLoadFailed, showToast } from '../toast.ts';
+import { categoryOf, categoryRow, enterCategory, exitCategory, listCategory, renderCategories } from './categories.ts';
+import { openEntry, renderHistory, typedHistoryRow } from './search-history-ui.ts';
+import {
+  renderSavedJourneys,
+  renderShortcuts,
+  savedResult,
+  settingRole,
+  starButton,
+  typedSavedRow,
+} from './saved-places-ui.ts';
+import { PlaceSearch } from '../places.ts';
+import { SAVED_PLACES } from '../saved-places.ts';
+import { SEARCH_HISTORY } from '../search-history.ts';
 import { load } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
 import { announce } from '../announce.ts';
 import { openBoardById, openNearestBoard } from './platforms.ts';
+export { typed };
 
-const windows = (from: LngLat) =>
-  intent<{ boxes: KanteBbox[]; delay: number; refresh: number; cache: number }>({ lines: { windows: from } });
 const FILL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17L7.5 7.5M7 15V7h8"/></svg>';
 const MAP_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
 const M_SUB = '(?:Train|Tram|Bus|Boat|Cable car|Metro|Ferry|Funicular)';
 const GENERIC_SUB = new RegExp(`^(?:\\d+(?:[.,']\\d+)?\\s*k?m|Open\\b.*|Closed\\b.*|${M_SUB}(?:,\\s*${M_SUB})*)$`, 'i');
-const cache = new Map<string, { at: number; data: VehiclesResponse }>();
 let onMap: SearchResult[] = [],
   chosen: SearchResult | null = null,
   pickPin: (r: SearchResult) => void = () => {};
 const composed = new WeakMap<HTMLInputElement, string>(),
   refill = new WeakMap<HTMLInputElement, { text: string; word: string; until: number }>();
-let found: { text: string; groups: LineGroup[]; box: KanteBbox | null; busy: boolean; at: number } | null = null;
-let req = 0,
-  timer: ReturnType<typeof setTimeout> | undefined,
+/** The text of which all rows are shown. */
+let expanded = '',
   clearing = false,
   rowIds = 0,
   sayTimer: ReturnType<typeof setTimeout> | undefined;
-export const areaChip = document.getElementById('areaChip')!,
-  filled: { field: SearchField | null; street: string; place: string } = { field: null, street: '', place: '' };
+export const areaChip = document.getElementById('areaChip')!;
 export let pins: FieldSearch | null = null;
 const pinsLayer = LAYERS.kind('pins', { close: () => clearPlacePins() });
-const asked = () => searchState.field === 'to' && !journey.dest;
-const origin = (): LngLat => (gpsOn() && userLngLat && map.sees(userLngLat) ? userLngLat : map.center);
 const attr = <T extends Element>(el: T, k: string, v: string) => (el.setAttribute(k, v), el);
 const lineName = (
   line: Line | undefined,
@@ -70,7 +68,6 @@ const lineName = (
   mode = modeOf(j.category),
   label = lineLabel(j),
 ) => (mode === 'train' ? label : `${MODE_NAME[mode] || 'Bus'} ${label}`);
-const chooseLine = (g: LineGroup) => found?.box && ((box) => (closeSearch(), showLine(g, box)))(found.box);
 const optLi = (cls: string | null, onClick: () => void, ...kids: (Node | string)[]) =>
   ((li) => (onTap(li, onClick), li))(attr(h('li', cls, ...kids), 'role', 'option'));
 function sendPins() {
@@ -91,17 +88,36 @@ function sendPins() {
 const removePins = () => (([onMap, chosen] = [[], null]), sendPins());
 const stopTap = (el: HTMLElement) =>
   ['touchstart', 'touchend', 'click'].forEach((ev) => el.addEventListener(ev, (e) => e.stopPropagation()));
-function pick(r: SearchResult) {
-  const action = selection({
-    field: searchState.field,
-    assigning: !!settingRole(),
-    first: true,
-    place: isPlaceResult(r),
-    tap: true,
-  })?.action;
-  if (action === 'card') return openPlaceResult(r);
-  if (action === 'choose') return choose(r);
+/** A tap on one of the rows; what comes of it, `act` does. */
+export const tap =
+  (of: Wire.Of, i = 0) =>
+  () =>
+    void typed.step({ tap: { of, i } });
+function act({ of, i, card }: Wire.Go) {
+  const { show, rows, saved, recent } = typed,
+    take = (r: SearchResult) => void (card ? openPlaceResult(r) : choose(r));
+  if (of === 'row') take(rows[i]);
+  if (of === 'saved') take(savedResult(saved[i]));
+  if (of === 'recent') openEntry(recent[i], take);
+  if (of === 'offer') enterCategory(categoryOf(show.offers[i]));
+  if (of === 'pins') showPlacesOnMap();
+  if (of !== 'line') return;
+  const { box, vehicles } = typed.line(show.lines[i]),
+    { line } = vehicles[0];
+  closeSearch();
+  showLine({ key: lineKey(line!), line: line!, vehicles, headsigns: show.lines[i].signs }, box);
 }
+/** Something happened, and the list is drawn as it is then. */
+export function refresh(did: Partial<Wire.Did> = {}) {
+  if (!typed.step(did)?.show) render();
+}
+/** What the list says where there are no rows. */
+const message = () =>
+  ({
+    noConnection: 'No connection. The search works again once you’re online.',
+    unavailable: 'Search unavailable',
+    noResults: 'No results',
+  })[typed.show.say as string] ?? (typed.show.busy || !typed.show.say ? 'Searching…' : 'No results');
 const partialNote = () =>
   navigator.onLine === false
     ? 'No connection: stops and addresses show once you’re online.'
@@ -112,84 +128,18 @@ const iconBox = (k: { color: string; fg?: string; svg: string }) => {
   });
   return (Object.assign(icon.style, { background: k.color, ...(k.fg ? { color: k.fg } : {}) }), icon);
 };
-function onInput() {
-  const text = inputs.to.value.trim(),
-    q = asked() ? lineQuery(text) : null;
-  const plan = q && KANTE.available() ? windows(origin()) : null;
-  if (plan && found?.text === text && Date.now() - found.at < plan.refresh) return;
-  clearTimeout(timer);
-  const id = ++req;
-  if (!plan || !q) {
-    found = null;
-    return;
-  }
-  found = { text, groups: [], box: null, busy: true, at: Date.now() };
-  timer = setTimeout(() => void look(text, q, id), plan.delay);
-}
-async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, id: number) {
-  const from = origin();
-  let groups: LineGroup[] = [],
-    foundBox: KanteBbox | null = null;
-  const plan = windows(from);
-  if (!plan) return;
-  const stale = () => !response(id, req, text, asked() ? inputs.to.value.trim() : null)?.accept;
-  for (const box of plan.boxes) {
-    const round = box.map((x) => Math.round(x * 100) / 100) as KanteBbox,
-      key = round.join(',');
-    let hit = cache.get(key);
-    if (!hit || Date.now() - hit.at > plan.cache) {
-      const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round)).catch(() => null);
-      if (stale()) return;
-      if (!data) break;
-      if (cache.size > 8) cache.clear();
-      cache.set(key, (hit = { at: Date.now(), data }));
-    }
-    const foundGroups = groupLines(q, hit.data.vehicles || [], from);
-    if (foundGroups.length) {
-      [groups, foundBox] = [foundGroups, box];
-      break;
-    }
-  }
-  if (stale()) return;
-  found = { text, groups, box: foundBox, busy: false, at: Date.now() };
-  if (inputs.to.value.trim() === text && asked() && inField('to')) render();
-}
-export function lineRows(): HTMLElement[] {
-  if (!found || found.busy || found.text !== inputs.to.value.trim() || !asked()) return [];
-  return found.groups.map((g) => {
-    const n = g.vehicles.length,
-      where = g.headsigns.map((x) => `to ${x}`).join(' · ');
-    const many = n === 1 ? `1 on the way, ${fmtDist(g.nearestKm * 1000)} away` : `${n} on the way nearby`;
-    return optLi(
-      'line-row',
-      () => chooseLine(g),
-      h('span', 'icon line-icon kj', kBadge(KANTE_LIVE.journeyLike(g.line, g.headsigns[0]), 'lg')),
-      h(
-        'div',
-        'text',
-        h('div', 'title', lineName(g.line)),
-        h('div', 'subtitle', [where, many].filter(Boolean).join(' · ')),
-      ),
-    );
-  });
-}
-export function startLineSearch() {
-  inputs.to.addEventListener('input', onInput);
-  inputs.to.addEventListener('focus', () =>
-    found?.text === inputs.to.value.trim() && !found.busy && Date.now() - found.at < 60000
-      ? found.groups.length && render()
-      : onInput(),
+const lineRow = (row: Wire.LineRow, i: number) => {
+  const line = typed.line(row).vehicles[0].line!,
+    n = row.vehicles.length,
+    where = row.signs.map((x) => `to ${x}`).join(' · ');
+  const many = n === 1 ? `1 on the way, ${fmtDist(row.metres)} away` : `${n} on the way nearby`;
+  return optLi(
+    'line-row',
+    tap('line', i),
+    h('span', 'icon line-icon kj', kBadge(KANTE_LIVE.journeyLike(line, row.signs[0]), 'lg')),
+    h('div', 'text', h('div', 'title', lineName(line)), h('div', 'subtitle', [where, many].filter(Boolean).join(' · '))),
   );
-  form.addEventListener(
-    'submit',
-    (e) =>
-      selection({ field: searchState.field, assigning: !!settingRole(), line: !!lineRows().length })?.action ===
-        'line' &&
-      found &&
-      (e.preventDefault(), e.stopImmediatePropagation(), chooseLine(found.groups[0])),
-    true,
-  );
-}
+};
 export const loadPlaceSheet = () =>
   load(import.meta.url, () => import('./place-sheet.ts')).catch(
     (e) => (
@@ -204,6 +154,7 @@ export function clearPlacePins() {
     () => pinsLayer.closed(),
     exitCategory,
     removePins,
+    stopListing,
     () => ([pins, areaChip.hidden] = [null, true]),
     () => placeView.close?.(),
   ].forEach((f) => f());
@@ -223,47 +174,76 @@ export function drawPlacePins(
 export const choosePlacePin = (r: SearchResult | null) => ((chosen = r), sendPins());
 export const pointAtPlacePin = (r: SearchResult | null) => transit('press', r && String(onMap.indexOf(r)));
 transitTaps.search = (hit) => ((r) => r && pickPin(r))(onMap[Number(hit.id)]);
-const showFromPins = (places: SearchResult[], text: string) =>
-  places.length && (drawPlacePins(places, text, 'from', (r) => choose(r, 'from')), pinsLayer.open());
-export async function showPlacesOnMap() {
-  const field = searchState.field,
-    text = inputs[field].value.trim(),
-    typed = searchState.results.filter(isPlaceResult);
-  clearTimeout(searchState.debounce);
-  closeSearch();
-  if (field === 'from') return void (searchState.reqId++, showFromPins(typed, text));
-  const title = searchState.placeCategory || `“${text}”`;
-  await openPlaceSheet((mod) => {
-    mod.showResults({ title, text, field: text, places: typed, openNow: splitOpenNow(text)[1] });
-  });
+/** Places that are looked up to be shown on the map: of a kind, or what a text finds. */
+interface Listing {
+  text: string;
+  title?: string;
+  here: boolean;
+  field: TripField;
+  none: Parameters<typeof showToast>[0];
+  finding?: string;
+  shown?: () => void;
 }
-async function searchArea() {
-  if (searchState.category && !searchState.category.enter)
-    return ((areaChip.hidden = true), loadCategory(searchState.category, true));
-  if (!pins) return;
-  const { text, field } = pins,
-    id = ++searchState.reqId,
-    bbox = map.bounds;
+let listing: Listing | null = null,
+  findingToast: ReturnType<typeof showToast> | undefined;
+function stopListing() {
+  if (!listing) return;
+  listing = null;
+  if (findingToast !== undefined) hideToast(findingToast);
+  findingToast = undefined;
+  listed.step({ leave: true });
+}
+export function listPlaces(l: Listing) {
+  stopListing();
+  listing = l;
   areaChip.hidden = true;
-  const [online, , kante] = await Promise.all([
-    searchPlacesOnline(text, bbox).catch(() => null),
-    loadPlaces(bbox),
-    searchKante(text).catch(() => null),
-  ]);
-  const current = () => response(id, searchState.reqId, field + text, pins && pins.field + pins.text)?.accept;
-  if (!current()) return;
-  const res = combineResults(text, online, searchPlaces(text, true), kante).filter(
-    (r) => isPlaceResult(r) && inBox(r.lngLat, bbox),
-  );
-  if (!res.length) return void showToast(['Nothing found in this part of the map for', { asIs: `“${text}”` }]);
-  Object.assign(searchState, { results: res, partial: false, last: { field, text } });
-  if (field === 'from') return void showFromPins(res, text);
-  const mod = await loadPlaceSheet();
-  if (!mod || !current()) return;
-  mod.showResults(
-    { title: searchState.placeCategory || `“${text}”`, text, places: res, openNow: !!online?.openNow },
-    false,
-  );
+  if (l.finding) findingToast = showToast(l.finding, 8000);
+  void loadPlaceSheet();
+  listed.step({ list: { text: l.text, here: l.here } });
+}
+async function showListed() {
+  const l = listing,
+    { rows, show } = listed;
+  if (!l || show.busy) return;
+  const mod = rows.length && l.field === 'to' ? await loadPlaceSheet() : null;
+  if (listing !== l) return;
+  stopListing();
+  if (!rows.length || (l.field === 'to' && !mod)) {
+    if (!l.here) clearPlacePins();
+    if (!rows.length)
+      showToast(
+        show.say === 'noConnection'
+          ? 'No connection. Places load once you’re online.'
+          : show.say === 'unavailable'
+            ? 'Places could not be loaded right now.'
+            : l.none,
+      );
+    return;
+  }
+  l.shown?.();
+  if (mod)
+    return void mod.showResults(
+      { title: l.title ?? show.category ?? `“${l.text}”`, text: l.text, field: l.title ?? l.text, places: rows },
+      !l.here,
+    );
+  drawPlacePins(rows, l.text, 'from', (r) => choose(r, 'from'));
+  pinsLayer.open();
+}
+export function showPlacesOnMap() {
+  const field = searchState.field as TripField,
+    text = inputs[field].value.trim();
+  closeSearch();
+  listPlaces({ text, here: false, field, none: 'No results' });
+}
+function searchArea() {
+  if (searchState.category) return listCategory(searchState.category, true);
+  if (pins)
+    listPlaces({
+      text: pins.text,
+      here: true,
+      field: pins.field as TripField,
+      none: ['Nothing found in this part of the map for', { asIs: `“${pins.text}”` }],
+    });
 }
 export function onTap(el: HTMLElement, fn: () => void) {
   let start: { x: number; y: number } | null = null;
@@ -316,7 +296,7 @@ function fill(input: HTMLInputElement, text: string) {
   } catch {}
   return ((input.scrollLeft = input.scrollWidth), input.dispatchEvent(new Event('input', { bubbles: true })));
 }
-export function fillButton(title: string, kind: string, subtitle?: string): HTMLButtonElement {
+export function fillButton(title: string, kind: string, subtitle = ''): HTMLButtonElement {
   const b = attr(
     Object.assign(h('button', 'row-fill'), { type: 'button', tabIndex: -1, innerHTML: FILL_SVG }),
     'aria-label',
@@ -326,13 +306,8 @@ export function fillButton(title: string, kind: string, subtitle?: string): HTML
   return (
     onTap(b, () => {
       const input = inputs[searchState.field],
-        text = fillText(title, kind, input.value),
-        place = placeOf(kind, subtitle),
+        text = typed.step({ fill: { title, address: kind === 'address' ? subtitle : null } })!.text!,
         word = composed.get(input);
-      Object.assign(
-        filled,
-        place ? { field: searchState.field, street: text, place } : { field: null, street: '', place: '' },
-      );
       word ? refill.set(input, { text, word, until: performance.now() + 600 }) : refill.delete(input);
       fill(input, text);
       composed.delete(input);
@@ -349,8 +324,6 @@ function withBoard(li: HTMLElement, r: SearchResult) {
   const b = Object.assign(h('button', 'row-board', 'Departures'), { type: 'button', tabIndex: -1 });
   stopTap(b);
   onTap(b, () => {
-    clearTimeout(searchState.debounce);
-    typeAheadOff();
     list.classList.remove('open');
     blurSearch();
     const uic = r.kanteId && KANTE ? KANTE.uicOf(r.kanteId) : null;
@@ -389,9 +362,9 @@ export function fillSubtitle(
       ),
     );
 }
-export function render(emptyText = 'No results') {
+export function render() {
   if (list.contains(document.activeElement)) inputs[searchState.field].focus({ preventScroll: true });
-  draw(emptyText);
+  draw();
   const sel =
     ':scope > .text > .title, :scope > .text > .subtitle:not(.has-board), :scope > .text > .subtitle > :is(.sub-text, .sub-km)';
   list.querySelectorAll<HTMLElement>('[role="option"]').forEach((r) => {
@@ -404,19 +377,20 @@ export function render(emptyText = 'No results') {
   clearTimeout(sayTimer);
   const input = inputs[searchState.field],
     text = input.value.trim();
-  if (!text || emptyText === 'Searching…' || !inField(searchState.field)) return;
-  likely(searchState.field, searchState.results[0]);
+  if (!text || (typed.show.busy && !typed.rows.length) || !inField(searchState.field)) return;
+  likely(searchState.field, typed.rows[0]);
   sayTimer = setTimeout(() => {
     if (input.value.trim() !== text || !inField(searchState.field) || !list.classList.contains('open')) return;
     const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length,
       count = `${n} ${n === 1 ? 'result' : 'results'}`;
-    announce(!n ? emptyText : searchState.partial && searchState.results.length ? [`${count}.`, partialNote()] : count);
+    announce(!n ? message() : typed.show.say === 'partial' ? [`${count}.`, partialNote()] : count);
   }, 900);
 }
-function draw(emptyText: string) {
+function draw() {
   list.innerHTML = '';
   const field = searchState.field,
-    text = inputs[field].value.trim();
+    text = inputs[field].value.trim(),
+    { show, rows } = typed;
   if (!text) {
     if (field === 'via' && !searchPage.rows) return void list.classList.remove('open');
     if (inField(field) && searchPage.rows)
@@ -426,43 +400,32 @@ function draw(emptyText: string) {
         field === 'to' && !journey.dest && !settingRole() && renderCategories();
     return void (!list.children.length && list.classList.remove('open'));
   }
-  const typedCategory = categoryForText(inputs[field].value);
-  if (typedCategory && field === 'to') list.appendChild(categoryRow(typedCategory));
-  const history = renderTypedHistory(),
-    lines = lineRows();
-  list.append(...lines);
-  if (!searchState.results.length && !lines.length && !(history && text.length < 2))
-    list.appendChild(h('li', 'empty', emptyText));
-  const placeCount = searchState.results.filter(isPlaceResult).length;
+  list.append(
+    ...show.offers.map((o, i) => categoryRow(categoryOf(o), tap('offer', i))),
+    ...show.saved.map((i) => typedSavedRow(typed.saved[i], tap('saved', i))),
+    ...show.recent.map((i) => typedHistoryRow(typed.recent[i], tap('recent', i))),
+    ...show.lines.map(lineRow),
+  );
+  if (!rows.length && !list.children.length) list.appendChild(h('li', 'empty', message()));
   let onMapLast: HTMLElement | null = null;
-  const choice = selection({
-    field,
-    assigning: !!settingRole(),
-    places: placeCount,
-    labelled: !!searchState.placeCategory,
-    category: !!typedCategory,
-    place: !!searchState.results[0] && isPlaceResult(searchState.results[0]),
-  });
-  if (choice?.map) {
+  if (show.pins) {
     const onMap = Object.assign(optLi('on-map', showPlacesOnMap), { innerHTML: MAP_SVG });
     onMap.append(
       field === 'from'
-        ? `Show ${placeCount} places on the map`
-        : searchState.placeCategory
-          ? `See ${placeCount} ${searchState.placeCategory.toLowerCase()} on the map`
-          : `See ${placeCount} places on the map`,
+        ? `Show ${show.pins} places on the map`
+        : `See ${show.pins} ${show.category?.toLowerCase() ?? 'places'} on the map`,
     );
-    searchState.placeCategory ? list.appendChild(onMap) : (onMapLast = onMap);
+    show.category ? list.appendChild(onMap) : (onMapLast = onMap);
   }
-  const visible = searchState.expanded ? searchState.results : searchState.results.slice(0, choice?.collapsed ?? 0);
-  for (const r of visible) {
+  const visible = expanded === text ? rows : rows.slice(0, show.category ? 5 : 3);
+  for (const [i, r] of visible.entries()) {
     const s = h('div', 'subtitle'),
       via = field === 'via',
       star = via ? null : starButton(r);
     fillSubtitle(s, r);
     const li = optLi(
       null,
-      () => pick(r),
+      tap('row', i),
       iconBox(r.icon || KIND[r.kind] || KIND.other),
       h('div', 'text', h('div', 'title', r.title), s),
     );
@@ -483,11 +446,18 @@ function draw(emptyText: string) {
     list.appendChild(li);
   }
   if (onMapLast) list.appendChild(onMapLast);
-  if (!searchState.expanded && searchState.results.length > visible.length)
-    list.appendChild(optLi('more', () => ((searchState.expanded = true), render()), 'Show more…'));
-  if (searchState.partial && searchState.results.length) list.prepend(h('li', 'empty partial', partialNote()));
+  if (rows.length > visible.length)
+    list.appendChild(optLi('more', () => ((expanded = text), render()), 'Show more…'));
+  if (show.say === 'partial') list.prepend(h('li', 'empty partial', partialNote()));
   if (visible.some((r) => r.source === 'osm')) list.appendChild(h('li', 'attr', PlaceSearch.attribution));
   list.classList.add('open');
-  if (!searchState.expanded) list.scrollTop = 0;
+  if (expanded !== text) list.scrollTop = 0;
 }
-export const start = () => areaChip.addEventListener('click', searchArea);
+export function start() {
+  areaChip.addEventListener('click', searchArea);
+  addEventListener('online', () => typed.step());
+  for (const { KEY } of [SAVED_PLACES, SEARCH_HISTORY])
+    KEY.onChange(() => list.classList.contains('open') && typed.step());
+  typed.heard = (go) => (go ? act(go) : (inField(searchState.field) || list.classList.contains('open')) && render());
+  listed.heard = () => void showListed();
+}

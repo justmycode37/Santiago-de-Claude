@@ -145,10 +145,10 @@ nonisolated enum SearchWire {
         var q: String
     }
     struct Offer: Codable, Sendable {
+        var addon: Bool
         var key: String
         var label: String
         var newcomer: Bool
-        var query: String? = nil
     }
     struct Platform: Codable, Sendable {
         var sign: String

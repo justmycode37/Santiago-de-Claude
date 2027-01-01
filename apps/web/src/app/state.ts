@@ -106,13 +106,6 @@ export const tracking = {
 export const searchState = {
   field: 'to' as SearchField,
   tripStart: null as JourneyDest | null,
-  results: [] as SearchResult[],
-  placeCategory: null as string | null,
-  expanded: false,
-  partial: false,
-  debounce: undefined as number | undefined,
-  reqId: 0,
-  last: null as FieldSearch | null,
   category: null as SearchCategory | null,
 };
 export const placeView = {

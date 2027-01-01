@@ -1,10 +1,6 @@
-import catalog from '../../../shared/search-categories.json' with { type: 'json' };
-import { flow, intent, normalized, withinSearch } from './search-intent.ts';
-import { loadRules, rulesNow } from './rules.ts';
-import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { KANTE } from './engine.ts';
-import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
+import { PlaceKind as EngineKind, coord, type Place, type PlaceInfo } from './kante-api.ts';
 export type PlaceKind =
   | 'food'
   | 'cafe'
@@ -21,43 +17,6 @@ export type PlaceKind =
   | 'nature'
   | 'station'
   | 'other';
-export type PlaceBbox = [west: number, south: number, east: number, north: number];
-interface PlaceSearchOptions {
-  center?: LngLat;
-  origin?: LngLat | null;
-  radiusKm?: number;
-  bbox?: PlaceBbox | null;
-}
-export interface PlaceSearchResult {
-  title: string;
-  subtitle: string;
-  category: string;
-  address: string;
-  kind: PlaceKind;
-  lngLat: LngLat;
-  origin: 'place';
-  source: 'osm';
-  id: string;
-  distance: number | null;
-  building?: boolean;
-  openNow?: boolean | null;
-  openText?: string;
-  website?: string;
-  photo?: string;
-  hours?: string;
-  phone?: string;
-  wheelchair?: string;
-  score?: number;
-  prominence?: number;
-  details?: boolean;
-  info?: PlaceInfo;
-  unnamed?: boolean;
-}
-export interface PlaceSearchAnswer {
-  category: string | null;
-  openNow: boolean;
-  results: PlaceSearchResult[];
-}
 export interface PlacePhoto {
   url: string;
   logo?: boolean;
@@ -87,130 +46,22 @@ export interface PlaceRef {
   photo?: string;
   photoIsLogo?: boolean;
 }
-type Found = Omit<PlaceSearchResult, 'subtitle'> & { subtitle?: string };
-type Origin = LngLat | null | undefined;
-type Bbox = PlaceBbox | null | undefined;
 const WHEEL: Record<string, string> = {
   yes: 'Wheelchair accessible',
   limited: 'Partly wheelchair accessible',
   no: 'Not wheelchair accessible',
 };
-export const CATEGORIES = catalog.map(({ label, words, tags, names }) => ({
-  label,
-  words,
-  tags,
-  names: names ? new RegExp(names, 'i') : undefined,
-}));
-const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000,
-  round = (x: number) => x.toFixed(3);
 const formatDistance = (m: number) =>
   m < 950
     ? `${Math.max(10, Math.round(m / 10) * 10)} m`
     : m < 9950
       ? `${(Math.round(m / 100) / 10).toFixed(1)} km`
       : `${Math.round(m / 1000)} km`;
-const bboxOf = (b: PlaceBbox) => ({ southWest: coord([b[0], b[1]]), northEast: coord([b[2], b[3]]) });
-const nearCoord = (c: LngLat) => coord([+round(c[0]), +round(c[1])]);
 const withScheme = (u: string | undefined) => (!u ? '' : /^https?:\/\//.test(u) ? u : 'https://' + u);
 // OpenStreetMap separates several values of a tag with ";": a phone or website is the first of them.
 export const firstValue = (s: string | null | undefined): string => (s ? s.split(';')[0].trim() : '');
 export const telHref = (phone: string | null | undefined, n = firstValue(phone).replace(/[^\d+]/g, '')): string =>
   /\d/.test(n) ? 'tel:' + n : '';
-function matchCategory(text: string, whole = false) {
-  const hit = intent<{ label: string } | null>({ category: { text, whole } });
-  return hit ? (CATEGORIES.find((c) => c.label === hit.label) ?? null) : null;
-}
-const subtitle = (r: Found) =>
-  [
-    r.category,
-    r.distance != null ? formatDistance(r.distance) : '',
-    r.openText ? r.openText.split(' · ')[0] : r.openNow === true ? 'Open' : r.openNow === false ? 'Closed' : '',
-    r.address,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-function ordered<T>(list: T[], mode: string, row: (r: T) => object, limit?: number): T[] {
-  const order = rulesNow()!<{ hits: number[] }>('ranking', { list: mode, hits: list.map(row), limit });
-  return order.hits.map((i) => list[i]);
-}
-function dedupe(list: Found[]) {
-  return ordered(list, 'dedupe', (r) => ({ title: r.title, ll: r.lngLat, building: r.building }));
-}
-const cache = new Map<string, unknown>();
-export const clearPlaceAnswers = () => cache.clear();
-const cachePut = <T>(key: string, data: T): T => (
-  cache.size > 200 && cache.delete(cache.keys().next().value!), cache.set(key, data).get(key) as T
-);
-async function engineSearch(req: Parameters<typeof KANTE.search>[0]) {
-  const key = `kante ${JSON.stringify(req)}`;
-  return cache.has(key)
-    ? (cache.get(key) as Awaited<ReturnType<typeof KANTE.search>>)
-    : cachePut(key, await KANTE.search(req));
-}
-export interface Feature {
-  kind: import('./search-result.ts').SearchKind;
-  tagKind: PlaceKind;
-  what: string;
-  address: string;
-  serves: string;
-  category: string;
-  place: boolean;
-  building: boolean;
-  unnamed: boolean;
-  searchable: boolean;
-}
-export function describePlaces(places: Place[], filterCategory?: string | null) {
-  const features = places.map(({ name, detail, category, tag, icon, id, info }) => ({
-    name,
-    detail,
-    category,
-    tag,
-    icon,
-    id,
-    origin: 'kante',
-    filterCategory,
-    cuisine: info?.cuisine,
-    diet: info?.diet,
-    stars: info?.stars,
-  }));
-  return flow<Feature[]>({ features })!;
-}
-function fromEngine(p: Place, f: Feature, origin: Origin): Found {
-  const lngLat = ll(p.pos);
-  const info = placeInfo(p.info) || {},
-    hours = info.openingHours || '',
-    open = openState(hours);
-  return {
-    title: p.name,
-    category: f.category,
-    address: f.address,
-    kind: f.tagKind,
-    lngLat,
-    origin: 'place',
-    source: 'osm',
-    id: p.id,
-    building: f.building,
-    distance: origin ? distance(origin, lngLat) : null,
-    website: withScheme(firstValue(info.website)),
-    hours,
-    phone: firstValue(info.phone),
-    wheelchair: info.wheelchair || '',
-    photo: info.image || '',
-    openNow: open ? open.open : null,
-    openText: open ? open.text : '',
-    score: (p.prominence ?? 0) / 10,
-    prominence: p.prominence,
-    details: true,
-    info,
-    unnamed: f.unnamed,
-  };
-}
-type Nearby = { lngLat: LngLat; unnamed?: boolean; id?: string };
-export const nearestFirst = <T extends Nearby>(list: T[], from: LngLat, limit?: number): T[] =>
-  ordered(list, 'nearest', (r) => ({ distance: distance(from, r.lngLat), unnamed: r.unnamed, id: r.id }), limit);
-export const nearestPool = <T extends Nearby>(list: T[], from: LngLat, n = 30): T[] => nearestFirst(list, from, n);
-const inside = (r: Found, b: Bbox) =>
-  !b || (r.lngLat[0] >= b[0] && r.lngLat[0] <= b[2] && r.lngLat[1] >= b[1] && r.lngLat[1] <= b[3]);
 // A saved card uses its own information. Its title and coordinates are never search terms.
 async function details(r: PlaceRef): Promise<PlaceDetails> {
   const info = r.info || {};
@@ -237,72 +88,6 @@ async function showDetails(r: PlaceRef, show: (d: PlaceDetails) => void): Promis
   const d = await details(r).catch(() => null);
   if (d) show(d);
 }
-export function splitOpenNow(text: string): [string, boolean] {
-  const result = normalized<{ text: string; open: boolean }>({ open: text });
-  return [result.text, result.open];
-}
-export const openFirst = <T extends { openNow?: boolean | null }>(list: T[]): T[] =>
-  ordered(list, 'open', (r) => ({ open: r.openNow }));
-async function search(
-  text: string,
-  { center, origin, radiusKm = 1.5, bbox }: PlaceSearchOptions = {},
-): Promise<PlaceSearchAnswer> {
-  // Resolve category intent before allowing an area search.
-  if (!rulesNow()) await loadRules();
-  interface Request {
-    q: string;
-    limit: number;
-    tags?: string[];
-    named?: number;
-    radius?: number;
-  }
-  interface Plan {
-    request: Request | null;
-    label: string | null;
-    open: boolean;
-    timeout: number;
-  }
-  const plan = (named?: number) =>
-    flow<Plan>({
-      places: { text, radiusKm, area: !!bbox, named },
-    });
-  const initial = plan();
-  if (!initial) throw new Error('Search unavailable');
-  const lookup = async (req: Request) => {
-    const area = bbox ? { within: bboxOf(bbox) } : { radiusM: req.radius };
-    const data = await withinSearch(
-      engineSearch(
-        req.tags
-          ? { q: req.q, near: nearCoord(center!), tags: req.tags, limit: req.limit, named: req.named, ...area }
-          : { q: req.q, limit: req.limit },
-      ),
-      initial.timeout,
-    );
-    const facts = describePlaces(data.results, initial.label);
-    return dedupe(
-      data.results.flatMap((p, i) => {
-        const f = facts[i];
-        if (p.kind !== EngineKind.POI || !p.name || !f.searchable) return [];
-        const row = fromEngine(p, f, origin);
-        return inside(row, bbox) ? [row] : [];
-      }),
-    );
-  };
-  let list: Found[] = [];
-  if (initial.request && center) {
-    list = await lookup(initial.request);
-    if (initial.request.tags) {
-      const next = plan(list.filter((r) => !r.unnamed).length)?.request;
-      if (next) list = await lookup(next);
-      list = nearestFirst(list, origin || center);
-    }
-  }
-  return {
-    category: initial.label,
-    openNow: initial.open,
-    results: list.map((r) => ({ ...r, subtitle: subtitle(r) })),
-  };
-}
 async function reverse(lngLat: LngLat) {
   return pinLabel(await KANTE.reverse(coord(lngLat)).catch(() => null));
 }
@@ -312,11 +97,9 @@ export function pinLabel(p: Place | null) {
   return { title: p.distM > 80 ? `Near ${name}` : name };
 }
 export const PlaceSearch = {
-  search,
   details,
   showDetails,
   reverse,
-  matchCategory: (t: string, whole = false): string | null => matchCategory(t, whole)?.label ?? null,
   attribution: 'Places © OpenStreetMap contributors',
   formatDistance,
 };
@@ -386,22 +169,4 @@ export function rowsOfTile(file: MapPlaceTileFile): MapPlaceRow[] | null {
     }
   }
   return rows;
-}
-// The shared rules return text or indices. Selection still uses each original row.
-export const fillText = (title: string, kind: string, typed: string): string =>
-  normalized<string>({ fill: { title, address: kind === 'address', typed } });
-export const placeOf = (kind: string, sub: string | undefined): string | null =>
-  kind === 'address' && sub ? normalized<string | null>({ town: sub }) : null;
-export const onStreet = (text: string, street: string): boolean => normalized<boolean>({ street: { text, street } });
-export const withPlace = (text: string, street: string, place: string): string =>
-  normalized<string>({ street: { text, street, place } });
-
-export function onceEach<T extends { name: string; detail?: string; kind?: number }>(places: T[], stops = false): T[] {
-  const ask = rulesNow()!;
-  const hits = places.map((p) => ({
-    title: p.name,
-    detail: p.detail,
-    kind: p.kind === EngineKind.STATION ? 'station' : '',
-  }));
-  return ask<{ hits: number[] }>('ranking', { hits, stops }).hits.map((i) => places[i]);
 }

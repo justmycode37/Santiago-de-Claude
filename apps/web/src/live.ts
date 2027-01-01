@@ -292,54 +292,13 @@ export const KANTE_LIVE = {
   }),
 };
 // Vehicle line matching & picking (folded from vehicle-pick.ts)
-interface LineQuery {
-  mode: 'tram' | 'bus' | 'rail' | 'boat' | null;
-  cat: string;
-  num: string;
-}
 export interface LineGroup<V extends Vehicle = Vehicle> {
   key: string;
   line: Line;
   vehicles: V[];
   headsigns: string[];
-  nearestKm: number;
-}
-function lineRules<T>(lines: object) {
-  return rulesNow()?.<T>('search-intent', { lines });
-}
-export function lineQuery(text: string): LineQuery | null {
-  const q = lineRules<LineQuery | null>({ parse: text });
-  return q ? { mode: q.mode, cat: q.cat, num: q.num } : null;
-}
-const lineRow = (line: Line) => ({
-  mode: line.mode,
-  name: line.name,
-  category: line.category,
-  operator: line.operator,
-});
-export function lineMatches(q: LineQuery, line: Line): boolean {
-  return lineRules<boolean>({ matches: { q, row: lineRow(line) } }) === true;
 }
 export const lineKey = (line: Partial<Line>) => showLine(line).key;
-export function groupLines<V extends Vehicle>(q: LineQuery, vehicles: V[], from: LngLat): LineGroup<V>[] {
-  const rows = vehicles.map((v) =>
-    v?.line
-      ? {
-          ...lineRow(v.line),
-          point: ll(v.point || v.from),
-          sign: v.headsign,
-          trip: v.tripId,
-          date: v.serviceDate,
-        }
-      : {},
-  );
-  type Group = { indices: number[]; nearestKm: number; headsigns: string[] };
-  const groups = lineRules<Group[]>({ groups: { q, from, rows } });
-  return (groups ?? []).map(({ indices, nearestKm, headsigns }) => {
-    const line = vehicles[indices[0]].line!;
-    return { key: lineKey(line), line, vehicles: indices.map((i) => vehicles[i]), nearestKm, headsigns };
-  });
-}
 export function nearestVehicle<V extends Vehicle>(vehicles: V[], you: LngLat, youKnown: boolean) {
   if (!vehicles.length) return null;
   const coord = (p?: Coord) => p && place(ll(p));

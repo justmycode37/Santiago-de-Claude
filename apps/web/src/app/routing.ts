@@ -545,12 +545,7 @@ export function endJourney(keepPlan?: boolean) {
   for (const fn of [placeUserDot, clearPlacePins]) fn();
   armPin(null);
   setField('to', '');
-  Object.assign(searchState, {
-    results: [],
-    partial: false,
-    last: null,
-    ...(!keep && { tripStart: null, field: 'to' as const }),
-  });
+  if (!keep) Object.assign(searchState, { tripStart: null, field: 'to' as const });
   updateWhenChip();
   if (had) SLOTS.render('journey.ended', (fn) => fn());
   if (!keep) {

@@ -1,7 +1,7 @@
 // A search field, or a list of places on the map: what is typed goes in, what Rust wants looked up is looked up here, and its rows come out
 // (engine/rust/crates/rules/src/search.rs). Nothing is ordered, merged or held back here.
 import { KANTE } from '../engine.ts';
-import { PlaceKind, ll, placeInfo, type Place, type Vehicle } from '../kante-api.ts';
+import { PlaceKind, coord, ll, placeInfo, type Place, type Vehicle } from '../kante-api.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { PLACES, loadBox, rowsIn, type Box } from './map-places.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
@@ -16,7 +16,8 @@ import { map } from './map.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { KIND, type SearchKind, type SearchResult } from './search-dom.ts';
 import { engineIcon, groupIcon } from './search-icons.ts';
-import { searchState } from './state.ts';
+import { settingRole } from './saved-places-ui.ts';
+import { journey, searchState } from './state.ts';
 
 const at = (p: LngLat | null | undefined) => (p ? [p[1], p[0]] : null);
 /** The places of the answers that rows may still be of, and the vehicles with the part of the map they were looked for in. */
@@ -164,11 +165,11 @@ export class Search {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private later: Partial<Wire.Did> | null = null;
   private readonly field: () => Wire.Field;
-  private readonly heard: (show: boolean, go: Wire.Go | null) => void;
   private readonly lines: () => boolean;
-  /** `heard`: there are other rows, or something to act on. */
-  constructor(field: () => Wire.Field, heard: (show: boolean, go: Wire.Go | null) => void, lines = () => false) {
-    [this.field, this.heard, this.lines] = [field, heard, lines];
+  /** There is something to act on, or other rows. */
+  heard: (go: Wire.Go | null) => void = () => {};
+  constructor(field: () => Wire.Field, lines = () => false) {
+    [this.field, this.lines] = [field, lines];
   }
 
   step(did: Partial<Wire.Did> = {}): Wire.Reply | null {
@@ -177,13 +178,14 @@ export class Search {
       if (!this.later)
         loadRules().then(
           () => this.step(),
-          () => ((this.show = { ...NOTHING, say: 'unavailable' }), (this.later = null), this.heard(true, null)),
+          () => ((this.show = { ...NOTHING, say: 'unavailable' }), (this.later = null), this.heard(null)),
         );
       this.later = { ...this.later, ...did };
       return null;
     }
     [did, this.later] = [{ ...this.later, ...did }, null];
     clearTimeout(this.timer);
+    const library = this.library();
     const reply = Wire.step(ask, {
       id: this.id,
       now: Date.now(),
@@ -199,14 +201,14 @@ export class Search {
         ...SLOTS.list('search.categories').map((c) => c.key),
         ...(SETTINGS.prefs().newcomer ? ['newcomer'] : []),
       ],
-      library: this.library(),
+      library,
       did,
     });
     if (reply.wake != null) this.timer = setTimeout(() => this.step(), reply.wake);
     for (const held of [places, vehicles]) for (const id of held.keys()) if (id < reply.since) held.delete(id);
     if (reply.show) [this.show, this.rows] = [reply.show, reply.show.rows.map(resultOf)];
     for (const a of reply.asks) void this.run(a).then((answer) => this.step({ answers: [{ id: a.id, ...answer }] }));
-    if (reply.show || reply.go) this.heard(!!reply.show, reply.go);
+    if (reply.show || reply.go || library) this.heard(reply.go);
     return reply;
   }
 
@@ -234,7 +236,7 @@ export class Search {
         const { results } = await KANTE.search({
           q,
           limit,
-          ...(tags.length && { tags, named: named ?? 0, near: { lat: near![0], lon: near![1] } }),
+          ...(tags.length && { tags, named: named ?? 0, near: coord([near![1], near![0]]) }),
           ...(radius != null && { radiusM: radius }),
           ...(within && { within: bbox(within) }),
         });
@@ -258,3 +260,10 @@ export class Search {
     return { box, vehicles: row.vehicles.map((i) => list[i]) };
   }
 }
+
+/** What is typed in the field in use, and what is listed on the map. */
+export const typed = new Search(
+    () => (settingRole() ? 'saved' : searchState.field),
+    () => !journey.dest,
+  ),
+  listed = new Search(() => 'to');

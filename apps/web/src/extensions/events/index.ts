@@ -1,5 +1,5 @@
 import { h } from '../../app/sheet.ts';
-import { onPosition, onPositionError, requestPosition } from '../../app/location.ts';
+import { hereNow, onPosition, onPositionError, requestPosition } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import { hashId, section, switchRow, type ExtensionContext } from '../host.ts';
 import type { Layer } from '../../layers.ts';
@@ -12,7 +12,6 @@ import { exitCategory, type SearchCategory } from '../../app/categories.ts';
 import { closeBoard } from '../../app/platforms.ts';
 import { inWords } from '../../app/journey-steps.ts';
 import { keepNamesClear, speakPins, transit, transitTaps } from '../../app/transit.ts';
-import { searchOrigin } from '../../app/search-places.ts';
 import { distKm } from '../../geo.ts';
 import { nowMs } from '../../now.ts';
 import { fromSwiss, nextDay } from '../../swiss-time.ts';
@@ -565,14 +564,13 @@ function makeVenueCard(features: EventFeature[]) {
 const languageCourses: EventCategory = eventCategory({
   key: 'language',
   label: 'Language courses',
-  newcomer: true,
   subtitle: 'Show them on the map',
   icon: { color: 'var(--navy)', svg: `<path d="${GLYPHS.language}"/>` },
   events: (e) => e.tags.includes('language'),
   enter() {
     updateCards();
     if (eventMarkers.size) return;
-    const from = searchOrigin();
+    const from = [searchState.tripStart?.lngLat, hereNow()].find((p) => p && map.sees(p)) ?? map.center;
     const near = EVENTS.features
       .filter((f) => EVENTS.matches(f, []) && languageCourses.events(f.properties))
       .map((f): [EventFeature, number] => [f, distKm(from, f.geometry.coordinates)])

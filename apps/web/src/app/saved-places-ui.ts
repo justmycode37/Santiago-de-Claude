@@ -1,11 +1,9 @@
-import { selection } from '../search-intent.ts';
 import { rulesNow } from '../rules.ts';
 import { incomingLink } from '../incoming.ts';
 // Saved places UI (Home, Work, starred places) in search & Settings, plus saved journeys bookmark & search section.
 import {
   KIND,
   inputs,
-  isPlaceResult,
   list,
   type SearchIcon,
   type SearchKind,
@@ -13,8 +11,8 @@ import {
   type SearchResult,
   type TripField,
 } from './search.ts';
-import { fillSubtitle, onTap, render } from './search-pins.ts';
-import { choose, closeSearch, openPlaceResult, setField, startHere } from './trip-ends.ts';
+import { fillSubtitle, onTap, refresh, render, tap as choice, typed } from './search-pins.ts';
+import { closeSearch, setField, startHere } from './trip-ends.ts';
 import { head, listRow } from './search-history-ui.ts';
 import { journeyDescription, shownJourney } from './journey-actions.ts';
 import { openSaved } from './journey-nav.ts';
@@ -132,19 +130,10 @@ const asResult = (e: SavedPlace): SearchResult => ({
 });
 const listEmpty = () => list.classList.contains('open') && !inputs[searchState.field].value.trim();
 const changed = (settings = true) => (settings && renderSettings(), listEmpty() && render());
-function use(e: SavedPlace, field: TripField) {
-  if (!SAVED_PLACES.list().some((x) => x.id === e.id)) return render();
-  const r = asResult(e);
-  const action = selection({
-    field,
-    assigning: !!settingRole(),
-    first: true,
-    place: isPlaceResult(r),
-    tap: true,
-    direct: e.role !== 'fav',
-  })?.action;
-  if (action === 'card') return openPlaceResult(r);
-  if (action === 'choose') return choose(r, field);
+/** A tap on it outside of the search, which then goes on as one there. */
+function use(e: SavedPlace) {
+  searchState.field = 'to';
+  choice('saved', SAVED_PLACES.list().findIndex((x) => x.id === e.id))();
 }
 export const settingRole = (): Role | null => setting?.role ?? null;
 // (the English one is put back: the page translates what it finds there)
@@ -157,7 +146,7 @@ const startSetting = (role: Role, field: TripField) => (
     field,
     `Search for your ${role}`,
   ]),
-  render()
+  refresh()
 );
 export const endSetting = () => {
   if (setting) [inputs[setting.field].placeholder, setting] = [setting.placeholder, null];
@@ -201,6 +190,7 @@ const chip = (ic: SearchIcon, text: HTMLElement, fn: () => void, ghost = false) 
   tapBtn(ghost ? 'cat-chip saved-chip ghost' : 'cat-chip saved-chip', fn, iconEl('span', 'cat-icon', ic, ghost), text);
 export function shortcuts(field: TripField, home = false) {
   const saved = SAVED_PLACES.list(),
+    open = (e: SavedPlace) => () => (home ? use(e) : choice('saved', saved.indexOf(e))()),
     row = el(
       'div',
       'saved-chips',
@@ -208,7 +198,7 @@ export function shortcuts(field: TripField, home = false) {
       ...(['home', 'work'] as const).map((role) =>
         ((e) =>
           e
-            ? chip(ICON[role], words(ROLE_NAME[role]), () => use(e, field))
+            ? chip(ICON[role], words(ROLE_NAME[role]), open(e))
             : chip(
                 ICON[role],
                 words(`Set ${role}`),
@@ -216,7 +206,7 @@ export function shortcuts(field: TripField, home = false) {
                 true,
               ))(saved.find((x) => x.role === role)),
       ),
-      ...saved.filter((e) => e.role === 'fav').map((e) => chip(ICON.fav, name(label(e)), () => use(e, field))),
+      ...saved.filter((e) => e.role === 'fav').map((e) => chip(ICON.fav, name(label(e)), open(e))),
     );
   if (home)
     row.querySelectorAll('button').forEach((b) => {
@@ -234,34 +224,22 @@ export function renderShortcuts(field: TripField) {
       'hist-head',
       null,
       words(`Set your ${setting.role}`),
-      tapBtn('hist-clear', () => (endSetting(), render()), 'Cancel'),
+      tapBtn('hist-clear', () => (endSetting(), refresh()), 'Cancel'),
     ),
     tap(el('li', 'on-map', { attrs: { role: 'option' }, html: svg(PIN_SVG) }, 'Pick a spot on the map'), pickOnMap),
   );
 }
-export function typedSavedRows(field: TripField, saved: SavedPlace[]): { li: HTMLElement; open: () => void }[] {
-  return saved.map((e) => {
-    const t = mk('div', 'title'),
-      s = mk('div', 'subtitle'),
-      open = () => use(e, field);
-    if (e.role === 'fav') {
-      t.textContent = label(e);
-      e.name ? (s.textContent = e.p.title) : fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
-    } else t.append(words(ROLE_NAME[e.role])), (s.textContent = e.p.title);
-    return {
-      li: tap(
-        el(
-          'li',
-          null,
-          { attrs: { role: 'option' } },
-          iconEl('div', 'icon', ICON[e.role]),
-          el('div', 'text', null, t, s),
-        ),
-        open,
-      ),
-      open,
-    };
-  });
+export function typedSavedRow(e: SavedPlace, open: () => void): HTMLElement {
+  const t = mk('div', 'title'),
+    s = mk('div', 'subtitle');
+  if (e.role === 'fav') {
+    t.textContent = label(e);
+    e.name ? (s.textContent = e.p.title) : fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
+  } else t.append(words(ROLE_NAME[e.role])), (s.textContent = e.p.title);
+  return tap(
+    el('li', null, { attrs: { role: 'option' } }, iconEl('div', 'icon', ICON[e.role]), el('div', 'text', null, t, s)),
+    open,
+  );
 }
 function toggleStar(r: SearchResult) {
   const p = placeOf(r),
@@ -379,7 +357,7 @@ export function shortcutOf(hash: string): Role | null {
   return key === 'home' || key === 'work' ? key : null;
 }
 export const openShortcut = (role: Role) =>
-  ((e) => (e ? (startHere(), use(e, 'to')) : setRole(role)))(SAVED_PLACES.get(role));
+  ((e) => (e ? (startHere(), use(e)) : setRole(role)))(SAVED_PLACES.get(role));
 function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos)),

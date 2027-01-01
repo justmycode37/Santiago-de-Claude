@@ -131,7 +131,7 @@ function rows(f: SearchField): HTMLElement[] {
   }
   renderShortcuts(f as TripField);
   renderSavedJourneys(f as TripField);
-  renderHistory(f as TripField);
+  renderHistory();
   if (f === 'to' && !journey.dest && !setting) renderCategories();
   if (!setting && !picks()) list.append(spot());
   list.classList.add('open');

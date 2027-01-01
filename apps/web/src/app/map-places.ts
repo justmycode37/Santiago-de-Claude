@@ -126,6 +126,8 @@ export async function loadBox(box: Box): Promise<string[]> {
     .map((t) => t[0]);
   return Promise.all(keys.map(loadTile)).then(() => keys);
 }
+/** The places of a loaded tile: from and until which of `PLACES.items`. */
+export const rowsIn = (key: string) => tileRows.get(key) ?? [0, 0];
 export const ensurePlacesNear = (ll: LngLat, km: number): Promise<boolean> =>
   loadBox(boxKm(ll, km)).then(() => !!PLACES);
 export function loadPlaces(area?: Box): Promise<boolean> {

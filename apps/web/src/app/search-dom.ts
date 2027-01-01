@@ -1,7 +1,6 @@
 // DOM elements and icons for search, without the map (used by shell & app).
 import type { SearchIcon, SearchKind, SearchResult } from '../search-result.ts';
 export type * from '../search-result.ts';
-import { flow } from '../search-intent.ts';
 import { lookIs13 } from '../shell/look.ts';
 
 export type TripField = 'from' | 'to';
@@ -10,16 +9,6 @@ export interface FieldSearch {
   field: SearchField;
   text: string;
 }
-export interface PlaceMatches {
-  kinds: SearchResult[];
-  names: SearchResult[];
-  toilets: boolean;
-}
-export const isPlaceResult = (r: SearchResult) =>
-  r.destinationPlace ??
-  flow<{ place: boolean }[]>({
-    features: [{ origin: r.origin, kind: r.kind, id: r.kanteId }],
-  })?.[0]?.place === true;
 const el = (id: string) => document.getElementById(id)!;
 export const wrap = el('searchWrap'),
   form = el('searchForm') as HTMLFormElement,

@@ -2,8 +2,7 @@ import { STARTUP } from './startup-policy.ts';
 // Local v1 storage. All place-store questions run synchronously on this device.
 import { readRaw, textKey } from './store.ts';
 import { rulesNow } from './rules.ts';
-import { normalized } from './search-intent.ts';
-export { fold } from './search-intent.ts';
+export const fold = (s: string | number) => rulesNow()!<string>('search-intent', { fold: String(s) });
 export interface HistoryPlace {
   title: string;
   sub: string;
@@ -73,22 +72,6 @@ export const record = (item: HistoryItem, now = Date.now()) =>
   isOn() && !!change({ op: 'record', item, now, id: nextId(now) });
 export const recent = (n: number, filter: HistoryFilter = all): HistoryEntry[] =>
   isOn() ? list().filter(filter).slice(0, n) : [];
-function select(items: HistoryEntry[], limit: number, now: number, text?: string) {
-  const rows = items.map((e) => ({ t: e.t, s: e.s, title: entryTitle(e) }));
-  return (placeRule<number[]>({ select: { rows, limit, now, text } }) ?? []).map((i) => items[i]);
-}
-export function frequent(n: number, except: HistoryEntry[] = [], filter: HistoryFilter = all, now = Date.now()) {
-  const skip = new Set(except.map((e) => e.id));
-  return isOn()
-    ? select(
-        list().filter((e) => filter(e) && !skip.has(e.id)),
-        n,
-        now,
-      )
-    : [];
-}
-export const matching = (typed: string, n: number, filter: HistoryFilter = all, now = Date.now()) =>
-  isOn() ? select(list().filter(filter), n, now, typed) : [];
 export const remove = (id: string) => !!change({ op: 'remove', id });
 let cleared = 0;
 export function clear() {
@@ -110,8 +93,6 @@ export const SEARCH_HISTORY = {
   KEY,
   record,
   recent,
-  frequent,
-  matching,
   remove,
   clear,
   restore,
