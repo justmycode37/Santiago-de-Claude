@@ -2507,6 +2507,13 @@ constructor(
             offeredAddon = next
             return
         }
+        // (the page on show takes up the day itself: to the screen, a new one of the same kind is no other page)
+        val day = next.sportsMemory?.pendingDay
+        val open = (panel as? Panel.Addon)?.takeIf { it.id == next.id }?.sportsMemory
+        if (day != null && open != null) {
+            open.pendingDay = day
+            return
+        }
         push(next)
         next.selected?.takeIf { it.hasPos() }?.let { move(it.pos, maxOf(zoom, 15.5), revealOnly = true) }
     }

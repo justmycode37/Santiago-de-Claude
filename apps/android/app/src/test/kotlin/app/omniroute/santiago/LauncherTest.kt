@@ -171,6 +171,18 @@ class LauncherTest {
         ui.onNodeWithText("Skip demo").assertIsDisplayed()
     }
 
+    /** The sheet that is open shows its own day: the next link is for another one. */
+    @Test
+    fun aSecondSkiDayLinkOpensItsOwnDay() {
+        launch(mapOf("onboarding" to "done", "app-extensions" to """{"v":1,"on":{"ski":true}}"""))
+        fun shows(text: String) = ui.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        host.newIntent(link("skiday/adelboden-lenk/2027-01-16"))
+        await { shows("Adelboden - Lenk") }
+        host.newIntent(link("skiday/airolo-pescium/2027-01-17"))
+        await { shows("Airolo") }
+        assertEquals(1, model.stack.size)
+    }
+
     @Test
     fun firstRunCanAnswerBothQuestionsOfflineAndReopenAfterRotation() {
         launch(emptyMap())

@@ -171,7 +171,7 @@ fun SportsSheet(
                 .also { c -> memory?.take(sport)?.let(c::restore) }
         }
     val mem by rememberUpdatedState(memory)
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, memory?.pendingDay) {
         val (area, draft) = memory?.pendingDay ?: return@LaunchedEffect
         memory.pendingDay = null
         controller.openArea(area)
