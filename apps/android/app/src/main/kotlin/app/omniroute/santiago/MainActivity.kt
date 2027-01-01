@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
             viewModelFactory { initializer { Planner(application) } }
         }
     private val position by lazy { Position(this, ::mapFix, ::rawFix) { angle -> model.heading = angle } }
+    private val locationDemand = LocationDemandCache()
 
     private fun mapFix(fix: Fix) {
         model.position(fix)
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
             faceForward = model.faceForward,
             cameraHasSensor = cameraHasSensor,
             inVehicle = inVehicle,
+            cache = locationDemand,
         )
     }
 

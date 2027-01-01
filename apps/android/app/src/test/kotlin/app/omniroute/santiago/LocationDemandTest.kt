@@ -1,5 +1,6 @@
 package app.omniroute.santiago
 
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
 import kante.v1.BBox
 import org.junit.Assert.assertEquals
@@ -40,6 +41,47 @@ class LocationDemandTest {
                 cameraHasSensor,
             )
             .second
+
+    @Test
+    fun unchangedDemandReusesOneAnswerOnlyWithinTheSameOwnerAndRules() {
+        val rules = requireNotNull(Rules.forTests)
+        val owner = LocationDemandCache()
+        var calls = 0
+        fun subscription(cache: LocationDemandCache, locating: Boolean = false) =
+            positionSubscription(
+                panel = null,
+                ready = true,
+                following = false,
+                locating = locating,
+                measuring = false,
+                pickingPin = false,
+                showingCategory = false,
+                cache = cache,
+            )
+
+        try {
+            Rules.forTests = { query ->
+                calls++
+                rules(query)
+            }
+            val first = subscription(owner)
+            assertEquals(first, subscription(owner))
+            assertEquals(1, calls)
+            assertEquals(PositionMode.HIGH_ACCURACY_FAST, subscription(owner, locating = true).first)
+            assertEquals(first, subscription(owner))
+            assertEquals(3, calls)
+            assertEquals(first, subscription(LocationDemandCache()))
+            assertEquals(4, calls)
+            Rules.forTests = { query ->
+                calls++
+                rules(query)
+            }
+            assertEquals(first, subscription(owner))
+            assertEquals(5, calls)
+        } finally {
+            Rules.forTests = rules
+        }
+    }
 
     @Test
     fun whoGoesInAVehicleGetsGoodFixesAlsoWithTheDotOutOfSight() {
