@@ -1195,7 +1195,9 @@ fn parse_ymd(b: &[u8]) -> Option<Date> {
     }
     let n = |r: std::ops::Range<usize>| b[r].iter().fold(0u32, |a, c| a * 10 + (c - b'0') as u32);
     let (y, m, d) = (n(0..4) as i32, n(4..6), n(6..8));
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days = [31, 28 + u32::from(leap), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if !(1..=12).contains(&m) || !(1..=days[m as usize - 1]).contains(&d) {
         return None;
     }
     let y = y - i32::from(m <= 2);
@@ -2273,6 +2275,22 @@ mod tests {
         assert_eq!((pats.len(), pats[0].iter().map(|i| i.shift).collect::<Vec<_>>()), (1, vec![0, 300, 600]));
     }
     #[test]
+    fn bad_calendar_exception_cannot_cancel_the_next_months_service() {
+        for (bad, good) in [("20260229", "20260301"), ("20260431", "20260501"), ("21000229", "21000301")] {
+            let day = time::parse_date(good).unwrap();
+            let mut cal = Calendar::new(day, day).unwrap();
+            let service = cal.service(b"A");
+            cal.set(service, 0, true);
+            let mut report = ImportReport::default();
+            let csv = format!("service_id,date,exception_type\nA,{bad},2\nB,{bad},1\nC,{good},1\n");
+            parse_calendar_dates(csv.as_bytes(), &mut cal, &mut report).unwrap();
+            assert_eq!(cal.days(service), 1, "{bad} must not cancel service on {good}");
+            assert!(!cal.ids.contains_key(b"B".as_slice()));
+            assert_eq!(cal.days(cal.ids[b"C".as_slice()]), 1);
+            assert_eq!(report.calendar_dates_malformed, 2);
+        }
+    }
+    #[test]
     fn dates_frequencies_modes_and_csv() {
         let rec = |s: &str, sep: u8| {
             let (b, mut out, mut f, mut pos) = (s.as_bytes(), Vec::new(), Vec::new(), 0);
@@ -2309,7 +2327,11 @@ mod tests {
                 && parts.iter().map(|p| p.len()).sum::<usize>() == s.len()
                 && parts.iter().all(|p| p.ends_with(b"\n"))
         );
-        for s in ["19700101", "20251214", "20260228", "20261212", "20240229", "21000301", "19991231"] {
+        for s in [
+            "19700101", "20251214", "20260228", "20261212", "20240229", "21000301", "19991231", "20000229",
+            // (days no month has)
+            "20260229", "21000229", "20260230", "20260431", "20261131", "20260100",
+        ] {
             assert_eq!(parse_ymd(s.as_bytes()), time::parse_date(s), "{s}");
         }
         assert_eq!(
