@@ -679,7 +679,7 @@ internal fun SearchScreen(
                         else -> model.search(start = false)
                     }
                 },
-                onEnter = ::enter,
+                onEnter = { enter() },
                 shell = shell,
                 plated = plated,
             )
