@@ -1644,6 +1644,7 @@ final class JourneyStoreTests: XCTestCase {
     private func join() async {
         answer(Fx.direct("b", dep: 40))
         await plan()
+        app.location.pretend(nil) // (the simulator has one, a kilometre from the friend's start, as soon as iOS says it)
         store.joinTrip()
         await store.settled()
     }

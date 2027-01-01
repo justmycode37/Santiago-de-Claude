@@ -513,6 +513,7 @@ final class LiveSessionTests: XCTestCase {
         try RulesDoor.open()
         let land = Land()
         app.map.debugLand = land
+        app.location.pretend(nil) // (the simulator has one, well on the way to the stop, and says it in between)
         list("a", in: 10, walk: 600)
         func stand() {
             app.location.onFix?(CLLocation(
@@ -848,9 +849,9 @@ final class LiveSessionTests: XCTestCase {
         window.isHidden = false
         return window
     }
-    /// Its walk is told as that of the journey they are on.
-    private func isFollowed(_ map: JourneyMapLayer) -> Bool {
-        drawn(map).first?.kind == "walk" && map.went != nil
+    /// Its walk is told as that of the journey they are on. (How far they are on it there is to tell only once they are to have set out.)
+    private func isFollowed(_ map: (host: MapHost, layer: JourneyMapLayer), onTheWay: Bool) -> Bool {
+        drawn(map.layer).first?.kind == "walk" && map.host.lead != nil && (map.layer.went != nil) == onTheWay
     }
     /// What the engine is told of the journey's ways. (Not the records: they have the times.)
     private struct Way: Equatable { var step: Int, kind: String, path: [[Double]], isWaiting: Bool }
@@ -898,7 +899,7 @@ final class LiveSessionTests: XCTestCase {
             app.open(.tracking("old"))
             var map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
-            await until("its walk is drawn, \(what)") { isFollowed(map.layer) }
+            await until("its walk is drawn, \(what)") { isFollowed(map, onTheWay: minutes < 60) }
             let before = drawn(map.layer), steps = tracking.trip?.steps.count
             XCTAssertEqual(ends(before.first).map { $0 < 1 }, [true, true], what)
             app.map.remove(map.layer)
@@ -908,7 +909,7 @@ final class LiveSessionTests: XCTestCase {
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
             map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
-            await until("its line is drawn, \(what)") { isFollowed(map.layer) }
+            await until("its line is drawn, \(what)") { isFollowed(map, onTheWay: minutes < 60) }
             let after = drawn(map.layer)
             XCTAssertEqual(after.map(\.step), before.map(\.step), what)
             XCTAssertEqual(after.map(\.kind), before.map(\.kind), what)

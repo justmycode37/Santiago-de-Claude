@@ -301,7 +301,7 @@ final class MapHost: NSObject {
         let now = CACurrentMediaTime()
         if let move, move.flies, move.end > now {
             // (a flight is not begun anew in every frame of the sheet: it comes to the middle when it has landed, `settle`)
-        } else if let move, move.end > now + 0.05 {
+        } else if let move, move.end > now + 0.05 || isOnItsWay {
             perform(
                 move.make,
                 duration: move.curve == .linear ? move.end - now : Self.withSheet,
@@ -458,6 +458,8 @@ final class MapHost: NSObject {
         var make: () -> Camera, end: CFTimeInterval, curve: MapModel.Curve, flies = false
     }
     private var move: Move?
+    /// It was sent somewhere and has not come to rest: where frames come late, long after it was to be there.
+    private var isOnItsWay: Bool { move?.curve == .smooth && along == nil && followed == .none }
     /// Where the camera was last sent, for as long as the sheet may still be on its way up.
     private var lastFit: (make: () -> Camera, until: CFTimeInterval)?
 
@@ -1735,6 +1737,8 @@ final class MapHost: NSObject {
 
     private func untilRest() -> Double {
         let now = CACurrentMediaTime()
+        // (frames that come later than a rest lasts: the engine still has it on its way)
+        if isOnItsWay, view.engine.isRunning, !model.isBehind, view.engine.now.isMoving { return 0.03 }
         // (a move on its spring is over when it is there: that may be sooner)
         return rest.wait(
             now: now,
@@ -1881,6 +1885,8 @@ final class MapHost: NSObject {
         for g in [tap, twice, press] {
             g.delegate = self
             g.cancelsTouchesInView = false
+            // (the engine counts the taps: held back until `twice` is sure, the end of the first came after the second had begun, and was a tap with two fingers)
+            g.delaysTouchesEnded = false
             view.addGestureRecognizer(g)
         }
     }

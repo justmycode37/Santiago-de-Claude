@@ -839,6 +839,38 @@ struct MapHostTests {
         }
     }
 
+    /// A place is chosen while the phone is slow: the map is there and has not come to rest when the card's height is known at last, long after it was sent
+    /// there. The place comes out from under the card all the same.
+    @Test func whatTheMapWasSentToStaysAboveACardThatComesLate() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            let place = Self.c(8.3075, 47.0517) // (in another town: the map is there at once)
+            model.insets = UIEdgeInsets(top: 62, left: 0, bottom: 140, right: 0)
+            model.show(place, zoom: 15.5)
+            layer.surface.setMarkers([marker("place", place) { $0.selected = true }])
+            // (the sheet is open and has no height yet; each of these keeps the map from its rest, as its late frames do)
+            for k in 0 ..< 60 {
+                model.insets.bottom = k % 2 == 0 ? 16 : 17
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            #expect(!host.isAtRest)
+            model.insets.bottom = 433
+            #expect(await until { host.isAtRest })
+            let p = host.view.point(for: place)
+            #expect(abs(p.y - host.freeRect.midY) < 2 && abs(p.x - 201) < 2, "it is at \(p), free is \(host.freeRect)")
+        }
+    }
+
+    /// The engine counts two taps itself, and has to hear at once that the first finger has gone. Held back until a recognizer has made up its mind, as
+    /// UIKit does by itself, it came after the second finger: that is a tap with two fingers, and the map went further away.
+    @Test func noRecognizerHoldsBackTheEndOfATouch() {
+        let all = (host.view.gestureRecognizers ?? []) + (host.view.engine.gestureRecognizers ?? [])
+        #expect(all.count >= 3)
+        for g in all where g.allowedTouchTypes.contains(UITouch.TouchType.direct.rawValue as NSNumber) {
+            #expect(!g.delaysTouchesEnded && !g.delaysTouchesBegan && !g.cancelsTouchesInView, "\(g)")
+        }
+    }
+
     /// The first position is in the middle until the start is laid out: after that a sheet does not take the map back to it, nor tilt it again.
     @Test func theStartIsForgottenOnceItIsLaidOut() async throws {
         #expect(await until { layer.settled > 0 })
