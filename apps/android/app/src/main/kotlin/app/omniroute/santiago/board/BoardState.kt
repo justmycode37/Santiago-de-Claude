@@ -446,8 +446,7 @@ internal class BoardSessionController(
             currentCoroutineContext().ensureActive()
             val decision = primary.finish(myGen, success = true, allowStore = true) ?: return null
             val now = engineNowMs()
-            val response = cache.cancellations.mark(answer, now)
-            val rows = mergeDepartures(response, now)
+            val (response, rows) = cache.cancellations.markAndMerge(answer, now)
             val loadedAt = clockMs()
             val resolved = if (response.hasStation()) response.station else station
             val canonicalId = resolved.id.ifEmpty { station.id }
@@ -548,13 +547,14 @@ internal class BoardSessionController(
             currentCoroutineContext().ensureActive()
             later.finish(myLaterGen, success = true) ?: return false
             val now = engineNowMs()
-            val extra = cache.cancellations.mark(extraRes, now, remember = primaryGen == startPrimaryGen)
+            val (extra, incoming) =
+                cache.cancellations.markAndMerge(extraRes, now, remember = primaryGen == startPrimaryGen)
             val page =
                 boardPage(
                     current = uiState.allRows,
                     tail = pagedKeys,
-                    incoming = mergeDepartures(extra, now),
-                    count = extraRes.departuresCount,
+                    incoming = incoming,
+                    count = extra.departuresCount,
                     nowMs = now,
                     later = true,
                     primaryStarted = primaryGen != startPrimaryGen,
