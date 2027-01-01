@@ -1,6 +1,8 @@
+// (Maven's own server refuses GitHub's machines now and then: .github/workflows/android.yml names a mirror, asked first)
 pluginManagement {
     repositories {
         google()
+        maven { url = providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2') }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -9,6 +11,7 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         google()
+        maven { url = providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2') }
         mavenCentral()
     }
 }
