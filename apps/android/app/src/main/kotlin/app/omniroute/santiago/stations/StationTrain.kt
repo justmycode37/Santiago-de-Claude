@@ -3,9 +3,6 @@ package app.omniroute.santiago.stations
 import app.omniroute.santiago.kante.StationIdentity
 import app.omniroute.santiago.kante.StationWire
 import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.max
-import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -70,6 +67,10 @@ object StationTrain {
         val heading: Double? = null,
         /** What its published coaches are asked for by. Null: they are not asked for. */
         val service: Service? = null,
+        /** You come with it. */
+        val arriving: Boolean = false,
+        /** What its sign says ("Tram 3"). */
+        val title: String = "",
     )
 
     /** A train as the formation service knows it, where you get on or, [arriving], off. */
@@ -93,22 +94,27 @@ object StationTrain {
         val side: XY,
         /** The track along the platform was not found: the train is drawn along the sector line itself. */
         val offTrack: Boolean,
+        /** Only where such trains stand: to draw, never to walk to. */
+        val approx: Boolean = false,
         /** The platform's track is narrow gauge (single-deck regional profile and metre-gauge bogies). */
         val narrow: Boolean = false,
         val kind: String = "train",
         /** The door to board by, chosen for the whole ride ([Plan]). */
         val door: Door? = null,
-    ) {
-        /** The middle of the recommended coaches' stretch, or null when none is recommended or placed. */
-        val recommendedMid: XY?
-            get() {
-                val r = cars.filter { it.coach?.recommended == true }
-                if (r.isEmpty()) return null
-                val a = r.minBy { it.s0 }
-                val b = r.maxBy { it.s1 }
-                return XY((a.a.x + b.b.x) / 2, (a.a.y + b.b.y) / 2)
-            }
-    }
+    )
+
+    /** A vehicle in the station as the engine shows it: where it stands, and what is written there. */
+    data class Standing(
+        val layout: Layout,
+        /** You come with it. */
+        val arriving: Boolean = false,
+        /** Such trains stand there, and nothing is known of this one. */
+        val usual: Boolean = false,
+        val title: String = "",
+        val heading: Double? = null,
+        /** The timetable's, where its coaches are not known. */
+        val sectors: List<String> = emptyList(),
+    )
 
     /** What the rules say of a train of your ride where you get on or off (ways/ride.rs). */
     data class Plan(
@@ -126,11 +132,6 @@ object StationTrain {
     }
 
     data class Lay(val sectors: List<String>, val around: XY? = null, val maxLen: Double? = null)
-
-    /** A usual coach (IC2000 26.8 m, EW IV 26.4 m). */
-    const val COACH_M = 26.5
-
-    private fun len(a: XY) = hypot(a.x, a.y)
 
     /**
      * Snaps [level] to a real floor of [model] when levels are listed, so train visibility and floor chips always
@@ -188,6 +189,7 @@ object StationTrain {
             xy("side"),
             // Without sectors it was laid along the track itself.
             offTrack = kind == "train" && getBoolean("guessed") && !getBoolean("approx"),
+            approx = getBoolean("approx"),
             narrow = getBoolean("narrow"),
             kind = kind,
         )
@@ -241,12 +243,13 @@ object StationTrain {
      * What stands in the station besides [own], the train whose place is known: your [rides], the one to board first,
      * and the usual trains at the rail ends of a way where none is known.
      */
-    fun others(model: Station3D.Model, route: StationRouter.Route?, own: Layout?, rides: List<Ride>): List<Layout> {
+    fun others(model: Station3D.Model, route: StationRouter.Route?, own: Layout?, rides: List<Ride>): List<Standing> {
         fun berth(r: Ride) = StationWire.Berth(key = model.key, mode = r.kind, ref = r.ref, uic = r.uic)
         val placed = listOfNotNull(own?.takeIf { it.cars.isNotEmpty() })
-        val out = ArrayList<Layout>()
+        val out = ArrayList<Standing>()
+        fun trains() = (placed + out.map { it.layout }).filter { it.kind == "train" }
         for ((i, r) in rides.withIndex()) {
-            if (r.kind == "train" && (placed + out).any { it.kind == "train" && samePlatform(it.ref, r.ref) }) continue
+            if (r.kind == "train" && trains().any { samePlatform(it.ref, r.ref) }) continue
             if (
                 rides.take(i).any {
                     StationWire.shared(StationWire.Change(alight = berth(r), board = berth(it))) == true
@@ -255,7 +258,8 @@ object StationTrain {
                 continue
             val t =
                 if (r.kind == "train") layout(model, r.ref, r.coaches, r.sectors, approx = true) else atStop(model, r)
-            t?.takeIf { it.cars.isNotEmpty() }?.let(out::add)
+            if (t == null || t.cars.isEmpty()) continue
+            out.add(Standing(t, r.arriving, title = r.title, heading = r.heading, sectors = r.sectors))
         }
         if (route == null || route.same || route.points.isEmpty()) return out
         val ends =
@@ -269,9 +273,9 @@ object StationTrain {
                 .array { (role, stop, at) ->
                     JSONObject().put("role", role).put("mode", stop!!.mode).put("ref", stop.ref).put("at", at.xy.json())
                 }
-        val shown = JSONArray((placed + out).filter { it.kind == "train" }.map { it.ref })
+        val shown = JSONArray(trains().map { it.ref })
         val usual = model.rules.vehicles("usual", JSONObject().put("ends", stops).put("shown", shown))
-        return out + usual.map { it.placed(model, null) }
+        return out + usual.map { Standing(it.placed(model, null), it.text("role") == "alight", usual = true) }
     }
 
     /**
@@ -310,48 +314,6 @@ object StationTrain {
         val have = pickSectors.mapNotNull { known[sectorKey(it)] }.distinct()
         if (have.isEmpty()) return null
         return have[(have.size - 1) / 2]
-    }
-
-    /**
-     * Detailed 3D coaches along the track: shaped profile and roof, recessed windows, class markings, undercarriage and
-     * cabs.
-     */
-    @JvmOverloads
-    fun mesh(
-        model: Station3D.Model,
-        t: Layout,
-        C: StationPalette,
-        selected: Int? = null,
-        focusSector: String? = null,
-        solid: StationSolid? = null,
-    ): MeshData = StationCoachMesh.build(model, t, C, selected, focusSector, solid)
-
-    /** Labels: each sector's letter at the platform edge, and the coach numbers over the train. */
-    fun labels(model: Station3D.Model, t: Layout, selected: Int? = null): List<SceneLabel> {
-        val h = model.z(t.level)
-        val out = ArrayList<SceneLabel>()
-        for (s in t.sectors) if (s.name.isNotEmpty()) {
-            val p = s.mid + t.side * 3.2
-            out.add(SceneLabel(s.name, "sector", p.x, h + 1.2, -p.y, t.level))
-        }
-        val labelUp =
-            when {
-                t.offTrack -> 4.8
-                t.narrow -> 3.7
-                else -> 4.4
-            }
-        for (c in t.cars) {
-            val num = c.coach?.number ?: continue
-            val p = (c.a + c.b) * 0.5
-            val kind =
-                when {
-                    selected != null && c.index == selected -> "coach-selected"
-                    c.coach.recommended -> "coach-pick"
-                    else -> "coach"
-                }
-            out.add(SceneLabel(num.toString(), kind, p.x, h + labelUp, -p.y, t.level))
-        }
-        return out
     }
 
     /**
@@ -447,135 +409,6 @@ object StationTrain {
         val chosen = p?.sector?.takeIf { samePlatform(p.ref, ref) }?.let { sectorKey(it) }
         if (chosen != null && (chosen == sectorKey(target) || picks.any { sectorKey(it) == chosen })) return null
         return target
-    }
-
-    /**
-     * What a view of the train should show: [points] in plan (the coaches in focus, their stretch of platform and its
-     * labels), [look] the unit direction to look in plan (from the platform towards the track, slanted along the train
-     * towards the focus), [cars] the coaches in focus.
-     */
-    data class Focus(val points: List<XY>, val look: XY, val cars: List<Car>)
-
-    /**
-     * The coach with [coachIndex] (its index in the coaches given), else the coaches standing in [sector] (the
-     * recommended ones there first), else the recommended coaches, else the whole train. Null without cars.
-     */
-    @JvmOverloads
-    fun focus(t: Layout, sector: String? = null, coachIndex: Int? = null, currentLook: XY? = null): Focus? {
-        if (t.cars.isEmpty()) return null
-        val key = sector?.let { sectorKey(it) }
-        val sec = key?.let { k -> t.sectors.firstOrNull { sectorKey(it.name) == k } }
-        val one = coachIndex?.let { i -> t.cars.firstOrNull { it.index == i && it.coach != null } }
-        val inSec = sec?.let { s -> t.cars.filter { min(it.s1, s.s1) - max(it.s0, s.s0) > 1.0 } }.orEmpty()
-        val picksIn = inSec.filter { it.coach?.recommended == true }
-        val rec = t.cars.filter { it.coach?.recommended == true }
-        val cars =
-            when {
-                one != null -> listOf(one)
-                picksIn.isNotEmpty() -> picksIn
-                inSec.isNotEmpty() -> inSec
-                rec.isNotEmpty() -> rec
-                else -> t.cars
-            }
-        val first = cars.minBy { it.s0 }
-        val last = cars.maxBy { it.s1 }
-        val along =
-            (last.b - first.a)
-                .let { d -> d * (1.0 / (len(d).takeIf { it > 0 } ?: 1.0)) }
-                .takeIf { len(last.b - first.a) > 0.5 }
-                ?: (first.b - first.a).let { it * (1.0 / (len(it).takeIf { l -> l > 0 } ?: 1.0)) }
-        // Tighter framing on a single chosen coach so its windows, markings and sector edge read clearly;
-        // never stretch a single coach's framing box back to an unrelated walk sector elsewhere on the platform.
-        val pad = along * (if (one != null) COACH_M * 0.22 else COACH_M / 3.0)
-        val a = first.a - pad
-        val b = last.b + pad
-        val pts = ArrayList<XY>()
-        val platReach = if (one != null) 5.2 else 6.0
-        for (p in listOf(a, b)) {
-            pts.add(p - t.side * 2.0)
-            pts.add(p + t.side * platReach)
-        }
-        val relevantSec =
-            if (one != null) {
-                t.sectors.firstOrNull { min(one.s1, it.s1) - max(one.s0, it.s0) > 1.0 }
-            } else sec
-        relevantSec?.let { pts.add(it.mid + t.side * 3.2) }
-        // Look from the platform at the train, slanted along it towards the focus from the platform's middle;
-        // when stepping between coaches near the middle, preserve an existing platform-side slant to avoid a 70° whip.
-        val lo = t.sectors.minOfOrNull { it.s0 } ?: t.cars.first().s0
-        val hi = t.sectors.maxOfOrNull { it.s1 } ?: t.cars.last().s1
-        val midOffset = (first.s0 + last.s1) / 2 - (lo + hi) / 2
-        val keepSlant =
-            currentLook
-                ?.takeIf { (it.x * t.side.x + it.y * t.side.y) < -0.25 && abs(midOffset) < COACH_M * 1.2 }
-                ?.let { it.x * along.x + it.y * along.y }
-                ?.takeIf { abs(it) > 0.15 }
-        val sgn =
-            when {
-                keepSlant != null -> if (keepSlant >= 0.0) 1.0 else -1.0
-                midOffset >= 0.0 -> 1.0
-                else -> -1.0
-            }
-        val ang = Math.toRadians(if (one != null) 32.0 else 35.0)
-        val v = t.side * -kotlin.math.cos(ang) + along * (sgn * kotlin.math.sin(ang))
-        return Focus(pts, v * (1.0 / (len(v).takeIf { it > 0 } ?: 1.0)), cars)
-    }
-
-    /**
-     * The coach a ray from the view meets first (its shaped body envelope, as [mesh] draws it), or null. [stretch]: the
-     * view's upward stretch. Coaches without a known coach are not offered.
-     */
-    fun carAt(model: Station3D.Model, t: Layout, ray: StationPick.Ray, stretch: Double): Pair<Car, Double>? {
-        val h = model.z(t.level)
-        val zLo = if (t.offTrack) h + 0.05 else h - 0.45
-        var best: Pair<Car, Double>? = null
-        for (car in t.cars) {
-            val c = car.coach ?: continue
-            val d = car.b - car.a
-            val l = len(d)
-            if (l < 0.5) continue
-            val u = d * (1.0 / l)
-            val n = XY(-u.y, u.x)
-            val hw = if (t.narrow && c.kind != CoachKind.LOCO) 1.35 else 1.48
-            val zHi =
-                h +
-                    when {
-                        t.offTrack -> 4.22
-                        c.kind == CoachKind.LOCO -> 3.10
-                        t.narrow -> 2.92
-                        c.kind == CoachKind.RESTAURANT || c.kind == CoachKind.SLEEPER || c.kind == CoachKind.LUGGAGE ->
-                            3.16
-                        else -> 3.68
-                    }
-            // the ray in plan (x, y = −z) and height (y / stretch), relative to the coach's end a
-            val ox = ray.ox - car.a.x
-            val oy = -ray.oz - car.a.y
-            val oh = ray.oy / stretch
-            val dx = ray.dx
-            val dy = -ray.dz
-            val dh = ray.dy / stretch
-            var t0 = 0.0
-            var t1 = Double.POSITIVE_INFINITY
-            fun slab(o: Double, dir: Double, lo: Double, hi: Double): Boolean {
-                if (abs(dir) < 1e-12) return o in lo..hi
-                var a = (lo - o) / dir
-                var b = (hi - o) / dir
-                if (a > b) {
-                    val x = a
-                    a = b
-                    b = x
-                }
-                t0 = max(t0, a)
-                t1 = min(t1, b)
-                return t0 <= t1
-            }
-            val ok =
-                slab(ox * u.x + oy * u.y, dx * u.x + dy * u.y, 0.0, l) &&
-                    slab(ox * n.x + oy * n.y, dx * n.x + dy * n.y, -hw, hw) &&
-                    slab(oh, dh, zLo, zHi)
-            if (ok && (best == null || t0 < best.second)) best = Pair(car, t0)
-        }
-        return best
     }
 
     /** Whether [a] and [b] name the same platform ("7", "Gleis 7", "7A-D"). */

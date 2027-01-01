@@ -359,6 +359,26 @@ impl Touch {
         }
     }
 
+    /// Where a view is that the app asks for (longitude, latitude, zoom, bearing, pitch). What is no number stays as it is, and on
+    /// its way somewhere as it is there: a place that comes in the middle of it must not leave the map half as near.
+    pub fn to(&self, camera: &Camera, view: [f64; 5], how: How) -> Camera {
+        let ends = if how == How::AtOnce { *camera } else { self.ends(camera) };
+        ends.with(view, |z| self.lies(z))
+    }
+    /// The camera once nothing moves it any more.
+    fn ends(&self, camera: &Camera) -> Camera {
+        let (size, pitch) = (camera.size, camera.pitch);
+        if let Some(f) = &self.flight {
+            return Camera { size, pitch, ..f.to };
+        }
+        let Some(Glide { to: [x, y, zoom, bearing, covered @ ..], about, .. }) = self.glide else { return *camera };
+        let mut there = Camera { middle: DVec2::new(x, y), zoom, bearing, covered, size, pitch };
+        if let Some((place, at)) = about {
+            there.hold(place, at);
+        }
+        there
+    }
+
     /// The app sends the camera somewhere: it ends whatever it did before. - Returns: how it goes there.
     pub fn travel(&mut self, camera: &mut Camera, to: Camera, how: How) -> Way {
         if !to.is_valid() || !to.covered.iter().all(|c| c.is_finite()) {
@@ -1274,6 +1294,37 @@ mod tests {
         t.travel(&mut c, from, How::Glide(1.));
         assert!(!t.step(&mut c, 10.));
         assert_eq!(told(&mut t), []);
+    }
+
+    #[test]
+    fn a_place_that_comes_on_the_way_leaves_the_rest_as_it_was_to_be() {
+        const AS_IT_IS: f64 = f64::NAN;
+        let to = [7.6, 46.95, 16., 20., AS_IT_IS];
+        for how in [How::Suits, How::Fly(0.), How::Glide(1.)] {
+            let (mut t, mut c) = (Touch::default(), camera());
+            let there = t.to(&c, to, how);
+            t.travel(&mut c, there, how);
+            // The phone finds out where it is again and again, long before the map is there.
+            for n in 0..8 {
+                for frame in 0..20 {
+                    t.step(&mut c, f64::from(n * 20 + frame) / 60.);
+                }
+                let there = t.to(&c, [7.6 + f64::from(n) * 1e-6, 46.95, AS_IT_IS, AS_IT_IS, AS_IT_IS], how);
+                t.travel(&mut c, there, how);
+            }
+            rest(&mut t, &mut c, 3.);
+            assert_eq!((c.zoom, c.bearing), (16., 20.), "{how:?}");
+        }
+        // Nearer about a finger: the place under it stays there.
+        let (mut t, mut c) = (Touch::default(), camera());
+        let at = DVec2::new(100., 200.);
+        let place = c.place(at).unwrap();
+        t.zoom_about(&c, 1., at, 0.4);
+        t.step(&mut c, 0.);
+        let there = t.to(&c, [AS_IT_IS; 5], How::Suits);
+        assert!((there.zoom, there.place(at).unwrap().distance(place) < 1e-9) == (16., true), "{there:?}");
+        // At once: as it is now.
+        assert_eq!(t.to(&c, [AS_IT_IS; 5], How::AtOnce).zoom, c.zoom);
     }
 
     #[test]

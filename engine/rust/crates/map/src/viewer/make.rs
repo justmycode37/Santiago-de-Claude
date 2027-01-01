@@ -5,7 +5,7 @@ use kante_station::architecture::viewer::{
     mesh::Mesh,
     way::Way,
     world::{Label, World},
-    Handle, Sight,
+    Handle, Sight, STRETCH,
 };
 use kante_station::library::{self, Load, Record};
 use kante_ways::Level;
@@ -22,9 +22,33 @@ pub struct Wish {
     pub all: bool,
     /// The buildings round it too, as clear blocks.
     pub buildings: bool,
+    /// Its heights as they are.
+    pub flat: bool,
     /// One stands in it.
     pub eye: bool,
     pub dark: bool,
+}
+impl Wish {
+    /// How much taller than wide it is drawn.
+    pub const fn stretch(&self) -> f64 {
+        if self.eye || self.flat {
+            1.
+        } else {
+            STRETCH
+        }
+    }
+}
+/// What of a floor one can stand on.
+#[derive(Serialize, Deserialize)]
+pub struct Area {
+    pub level: f64,
+    pub kind: String,
+    /// The platforms it is, by their names.
+    #[serde(default)]
+    pub refs: Vec<String>,
+    pub ring: Vec<Point>,
+    #[serde(default)]
+    pub holes: Vec<Vec<Point>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -58,6 +82,7 @@ pub struct Head {
     pub heights: Vec<Point>,
     /// The outlines of its slabs by level, with their height.
     pub slabs: Vec<(f64, f64, Vec<Point>)>,
+    pub areas: Vec<Area>,
     /// What there is to be seen of a plan without slabs.
     pub loose: Vec<[f64; 3]>,
     pub labels: Vec<Label>,
@@ -241,6 +266,7 @@ fn make(files: &[Option<Vec<u8>>]) -> Result<Made, String> {
     world.centre = head.centre;
     world.pov = wish.eye;
     world.strokes = true;
+    world.stretch = Some(wish.stretch());
     world.buildings = wish.buildings && !wish.eye;
     world.colors = look.station();
     world.route = route;
@@ -260,6 +286,8 @@ fn head(model: &Value, solid: &Value) -> Result<Head, String> {
         bbox: [f64; 4],
         #[serde(default)]
         heights: Vec<Point>,
+        #[serde(default)]
+        areas: Vec<Area>,
     }
     #[derive(Deserialize)]
     struct Slab {
@@ -313,6 +341,7 @@ fn head(model: &Value, solid: &Value) -> Result<Head, String> {
         centre: [(west + east) / 2., (south + north) / 2.],
         floors: solid.levels,
         heights: model.heights,
+        areas: model.areas,
         loose: tracks.chain(solid.labels.iter().map(|l| [l.x, l.y, l.z])).collect(),
         slabs: solid.slabs.into_iter().map(outline).collect(),
         labels: vec![],

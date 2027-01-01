@@ -7,9 +7,9 @@ What the engine does, and how, is in [map-engine.md](map-engine.md). This page s
 
 | | Web | iPhone | Android |
 | --- | --- | --- | --- |
-| Land, houses, trees, landmarks, cableways, bridges, what is dug, vehicles, stations and levels on the map | the engine | to be handed over | to be handed over |
-| One station by itself (`station`) | the engine | to be handed over | to be handed over |
-| Renderer of the app's own, MapLibre | none | the world in 3D | the city layer and the terrain viewer |
+| Land, houses, trees, landmarks, cableways, bridges, what is dug, vehicles, stations and levels on the map | the engine | to be handed over | the engine |
+| One station by itself (`station`) | the engine | to be handed over | the engine |
+| Renderer of the app's own, MapLibre | none | the world in 3D | none |
 
 ## Who draws what (`crates/map/src`)
 
@@ -52,9 +52,9 @@ Different from the first plan, because the code turned out simpler so:
 - Heights come only from `Eye`. The land grows with the tilt, and so does everything on it.
 - The look's reference is the iPhone's world ([look-13.md](look-13.md)).
 
-## Next: the phones
+## Next: the iPhone
 
-A phone is done when it has one surface, no renderer of its own and no MapLibre. It then sends what the web does:
+It is done when it has one surface, no renderer of its own and no MapLibre. It then sends what the web and Android do:
 
 - `land: true`, and `scenery` with `houses`, `much` (1, less where frames are slow) and `lean` (a data saver, a slow connection, a followed ride). `gone` and `open` only while it still draws something itself.
 - `stations`, `levels` and its parts, and for a station by itself a second map with `station` ([how](map-engine.md#one-station-by-itself)).

@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
@@ -128,24 +127,7 @@ internal class MapSurface(
     /** The one place the engine is seen. */
     private val surface = SurfaceView(context)
 
-    private val onSurface =
-        object : SurfaceHolder.Callback2 {
-            override fun surfaceCreated(holder: SurfaceHolder) = Unit
-
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                if (!released) engine.show(holder.surface, width, height)
-            }
-
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                if (!released) engine.hide()
-            }
-
-            override fun surfaceRedrawNeeded(holder: SurfaceHolder) = Unit
-
-            // (the window comes back with the map in it; a first map is not waited for)
-            override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawn: Runnable) =
-                if (released || seen == null) drawn.run() else engine.draw(drawn)
-        }
+    private val onSurface = SurfaceHost(engine)
 
     private fun look(now: MapNow) {
         val before = seen

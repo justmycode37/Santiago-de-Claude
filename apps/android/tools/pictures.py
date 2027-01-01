@@ -2,7 +2,7 @@
 
     python3 apps/android/tools/pictures.py shots "open geo:46.949,7.439?z=17; wait 20; tap Close; shot start"
 
-tap: something with these words (its text or what TalkBack says of it), the first that begins with them; type; back; wait: seconds;
+tap: something with these words (its text or what TalkBack says of it), the first that begins with them, once it is there; type; back; wait: seconds;
 open: a link (geo:47.3519,7.9079?z=17 brings the map there, and past the introduction of a first start); home; app: back into the app; at: latitude and longitude, where the phone is from now on; touch: x y in shares of the screen;
 shot: a picture and what is on the screen in words beside it; dark/light; size: 720x1600 280, or reset for all of the phone's pixels; drag: x0 y0 x1 y1 in shares of the screen.
 A step that finds nothing is said and passed over."""
@@ -26,7 +26,7 @@ def screen():
     return ""
 
 
-def tap(words):
+def find(words):
     found = []
     for node in re.findall(r"<node [^>]*>", screen()):
         if f'package="{APP}"' not in node:
@@ -36,10 +36,18 @@ def tap(words):
             said = html.unescape(re.search(rf'{key}="([^"]*)"', node)[1])
             if box and said.lower().startswith(words.lower()):
                 found.append((len(said), [int(x) for x in box.groups()]))
-    if not found:
-        print("not there:", words)
-        return
-    x0, y0, x1, y1 = min(found)[1]
+    return min(found)[1] if found else None
+
+
+def tap(words):
+    # (a slow emulator shows it late)
+    until = time.time() + 40
+    while not (box := find(words)):
+        if time.time() > until:
+            print("not there:", words)
+            return
+        time.sleep(1)
+    x0, y0, x1, y1 = box
     adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
 
 

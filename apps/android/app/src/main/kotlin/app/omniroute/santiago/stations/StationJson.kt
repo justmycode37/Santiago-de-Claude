@@ -61,13 +61,26 @@ internal object StationScript {
         return model.opened(StationWire.open(StationWire.Published(model = script, solid = solid)))
     }
 
-    /** The layout of the railway station [uic], which has no ways to walk. */
-    fun layout(text: String, uic: String): StationCatalog.Loaded {
-        val plan = payload(text, Format.LAYOUT, uic)
+    /** A station with ways to walk, and who surveyed it. */
+    fun station(script: String, solid: String, key: String): StationCatalog.Loaded {
+        val model = model(script, key, solid)
+        val surveyed = payload(solid, Format.SOLID, key).strings("attribution")
+        return StationCatalog.Loaded(model, (model.attribution + surveyed).distinct())
+    }
+
+    /** The layout of the railway station [uic] in a pack of them, which has no ways to walk. */
+    fun layout(pack: String, uic: String): StationCatalog.Loaded {
+        val plan = payload(pack, Format.LAYOUT, uic)
         val model = plan.getJSONObject("model").model()
+        val solid = plan.getJSONObject("solid")
+        val names = solid.rows("labels") { Triple(getString("kind"), getString("text"), getDouble("z")) }
         return StationCatalog.Loaded(
-            model.opened(StationWire.open(StationWire.Published(key = uic, layout = text))),
-            plan.getJSONObject("solid").solid(),
+            model.opened(StationWire.open(StationWire.Published(key = uic, layout = pack))),
+            (model.attribution + solid.strings("attribution")).distinct(),
+            names
+                .filter { (kind) -> kind == "platform" }
+                .asReversed()
+                .associate { (_, name, z) -> StationRouter.platformKey(name) to z },
         )
     }
 
@@ -90,38 +103,10 @@ internal object StationScript {
         Station3D.Model(
             key = getString("key"),
             name = getString("name"),
-            built = getString("built"),
             attribution = strings("attribution"),
-            notices = rows("notices") { Station3D.Notice(getString("text"), text("from"), text("until")) },
             origin = getJSONArray("origin").xy(),
             uics = strings("uics"),
             levels = levels(),
-            areas =
-                rows("areas") {
-                    Station3D.Area(
-                        level(),
-                        Station3D.AreaKind.valueOf(getString("kind").uppercase()),
-                        getJSONArray("ring").line(),
-                        rings("holes"),
-                        strings("refs"),
-                        getString("name"),
-                        closed(),
-                    )
-                },
-            tracks = rows("tracks") { Station3D.Track(level(), line(), text("ref"), text("kind")) },
-            connectors =
-                rows("connectors") {
-                    Station3D.Connector(
-                        getString("kind"),
-                        getJSONArray("line").values { getJSONArray(it).point() },
-                        getDouble("width"),
-                        text("oneway"),
-                        optJSONArray("xy")?.xy(),
-                        numbers("levels"),
-                        getString("name"),
-                        closed(),
-                    )
-                },
             stops =
                 rows("stops") {
                     Station3D.Stop(
@@ -138,67 +123,11 @@ internal object StationScript {
                         optJSONArray("at")?.xy(),
                     )
                 },
-            sectors =
-                rows("sectors") {
-                    Station3D.Sector(getString("ref"), getString("name"), optJSONArray("xy")?.xy(), integer("node"))
-                },
-            sectorSpans =
-                rows("sectorSpans") {
-                    Station3D.SectorSpan(
-                        getString("ref"),
-                        getString("name"),
-                        getJSONArray("a").xy(),
-                        getJSONArray("b").xy(),
-                        optJSONArray("line")?.line(),
-                    )
-                },
             entrances =
                 rows("entrances") {
                     Station3D.Entrance(getString("name"), level(), xy(), getInt("node"), closed())
                 },
-            pois = rows("pois") { Station3D.Poi(getString("kind"), getString("name"), level(), xy()) },
-            graph =
-                getJSONObject("graph").run {
-                    Station3D.Graph(
-                        getJSONArray("nodes").values { getJSONArray(it).point() },
-                        rows("edges") {
-                            Station3D.Edge(
-                                getInt("a"),
-                                getInt("b"),
-                                getString("kind"),
-                                number("len"),
-                                getBoolean("oneway"),
-                                getString("name"),
-                                getBoolean("outdoor"),
-                                if (isNull("wheelchair")) null else getBoolean("wheelchair"),
-                                number("incline"),
-                                closed(),
-                                getBoolean("inferred"),
-                            )
-                        },
-                    )
-                },
-            props =
-                rows("props") {
-                    Station3D.Prop(
-                        getString("kind"),
-                        xy(),
-                        level(),
-                        text("ref"),
-                        text("name"),
-                        text("mount"),
-                        number("heading"),
-                    )
-                },
-            shellMesh =
-                rows("shellMesh") {
-                    Station3D.ShellMesh(
-                        getString("kind"),
-                        numbers("positions").toDoubleArray(),
-                        getJSONArray("indices").values { getInt(it) }.toIntArray(),
-                        getString("name"),
-                    )
-                },
+            nodes = getJSONObject("graph").getJSONArray("nodes").values { getJSONArray(it).point() },
             layoutNote =
                 text("layoutNote")
                     ?: optJSONArray("layout")?.values { getString(it) }?.mapNotNull(::layoutNote)?.joinToString("\n"),
@@ -207,94 +136,5 @@ internal object StationScript {
                     getJSONArray(it).run { Station3D.Height(getDouble(0), getDouble(1)) }
                 },
             bbox = optJSONArray("bbox")?.values { getDouble(it) }.orEmpty(),
-        )
-
-    fun solid(script: String, key: String? = null) = payload(script, Format.SOLID, key).solid()
-
-    private fun JSONObject.solid() =
-        StationSolid(
-            key = getString("key"),
-            name = getString("name"),
-            levels = levels(),
-            slabs = rows("slabs") { StationSolid.Slab(level(), getDouble("z"), rings("rings")) },
-            walls = rows("walls") { StationSolid.Wall(level(), getDouble("z"), line(), getString("kind")) },
-            rooms =
-                rows("rooms") {
-                    StationSolid.Room(
-                        level(),
-                        getDouble("z"),
-                        getJSONArray("ring").line(),
-                        getString("name"),
-                        getString("kind"),
-                        getDouble("height"),
-                    )
-                },
-            pins =
-                rows("pins") {
-                    StationSolid.Pin(
-                        level(),
-                        getDouble("z"),
-                        getDouble("x"),
-                        getDouble("y"),
-                        getString("name"),
-                        getString("kind"),
-                    )
-                },
-            connectors =
-                rows("connectors") {
-                    StationSolid.Connector(
-                        getString("kind"),
-                        getJSONArray("pts").values {
-                            getJSONArray(it).run { StationSolid.P3(getDouble(0), getDouble(1), getDouble(2)) }
-                        },
-                        getDouble("width"),
-                        text("dir"),
-                        numbers("levels"),
-                        getBoolean("steep"),
-                        integer("steps"),
-                        optJSONArray("xy")?.xy(),
-                        numbers("zs"),
-                    )
-                },
-            tracks = rows("tracks") { StationSolid.Track(getDouble("z"), line(), text("kind"), level()) },
-            labels =
-                rows("labels") {
-                    StationSolid.Label(
-                        getString("kind"),
-                        getString("text"),
-                        getDouble("x"),
-                        getDouble("y"),
-                        getDouble("z"),
-                        text("ref"),
-                    )
-                },
-            shell =
-                rows("shell") {
-                    StationSolid.Shell(
-                        getString("kind"),
-                        getJSONArray("ring").line(),
-                        getDouble("base"),
-                        getDouble("top"),
-                        getString("name"),
-                        rings("holes"),
-                    )
-                },
-            attribution = strings("attribution"),
-            offered = numbers("offered"),
-            trackBedDepths =
-                getJSONObject("trackBedDepths").run {
-                    keys().asSequence().associate { it.toDouble() to getDouble(it) }
-                },
-            av =
-                optJSONObject("av")?.run {
-                    fun blocks(name: String) =
-                        rows(name) { StationSolid.AvRing(level(), getJSONArray("ring").line(), number("top")) }
-                    StationSolid.Av(
-                        rows("walls") { StationSolid.AvLine(level(), line()) },
-                        blocks("fills"),
-                        blocks("pillars"),
-                        blocks("canopies"),
-                    )
-                },
         )
 }

@@ -3804,5 +3804,15 @@
 "Your position comes from your phone or browser, and only after you allow it there.": "La posizione proviene dal telefono o dal browser, e solo dopo che l’hai consentito lì.",
 "English, German, French and Italian are the app’s own. For other languages, and for the few texts those lack, the text on the screen is sent to Google Translate. Stop, line and place names stay as written on the signs.": "Italiano, tedesco, francese e inglese fanno parte dell’app. Per le altre lingue, e per i pochi testi che mancano in queste, il testo sullo schermo viene inviato a Google Translate. I nomi di fermate, linee e luoghi restano come scritti sui cartelli.",
  "Data Saver is on. For departures near you and trips from your location or to a saved place, the app needs to load the timetable once.": "Il risparmio dati è attivo. Per le partenze vicino a te e i viaggi dalla tua posizione o verso un luogo salvato, l’app deve caricare l’orario una volta.",
- "Santiago quit unexpectedly several times, so it does not open the timetable for a few days.": "Santiago si è chiuso più volte in modo inatteso e quindi non apre l’orario per qualche giorno."
+ "Santiago quit unexpectedly several times, so it does not open the timetable for a few days.": "Santiago si è chiuso più volte in modo inatteso e quindi non apre l’orario per qualche giorno.",
+"Tram {1}": "Tram {1}",
+"Bus {1}": "Bus {1}",
+"In {1} m": "Tra {1} m",
+"you arrive · approximate": "arrivo · approssimativo",
+"get on · approximate": "salita · approssimativo",
+"open to all": "aperta a tutti",
+"sector {1}": "settore {1}",
+"sectors {1}–{2}": "settori {1}–{2}",
+"Train stops in sector {1}": "Il treno ferma nel settore {1}",
+"Train stops in sectors {1}–{2}": "Il treno ferma nei settori {1}–{2}"
 }

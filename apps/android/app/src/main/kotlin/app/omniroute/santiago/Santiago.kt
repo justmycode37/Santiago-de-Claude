@@ -801,7 +801,7 @@ private fun MapAndPages(
                                     .testTag(RELOCATED_ATTRIBUTION_TAG),
                             dark = activeOverlay.dark,
                             hiking = activeOverlay.hiking,
-                            stationCredits = mapState.stationCredits,
+                            stationCredits = mapState.levels.credits(),
                             contentAlignment = Alignment.TopStart,
                             labelPadding = PaddingValues(top = 2.dp),
                         )
@@ -818,7 +818,7 @@ private fun MapAndPages(
                                     .testTag(BOTTOM_ATTRIBUTION_TAG),
                             dark = activeOverlay.dark,
                             hiking = activeOverlay.hiking,
-                            stationCredits = mapState.stationCredits,
+                            stationCredits = mapState.levels.credits(),
                             onCreditSize = { if (mapState.creditSize != it) mapState.creditSize = it },
                         )
                     }

@@ -129,7 +129,7 @@ class BernAccessTest {
             .build()
 
     private fun bernNode(index: Int): Coord {
-        val (lat, lon) = model.toLatLng(model.graph.nodes[index].xy)
+        val (lat, lon) = model.toLatLng(model.nodes[index].xy)
         return coord(lat, lon)
     }
 

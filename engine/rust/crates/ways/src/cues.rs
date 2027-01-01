@@ -33,7 +33,7 @@ pub struct Cue {
     pub number: f64,
     pub to_number: f64,
     begin: f64,
-    cue_until: Option<f64>,
+    pub cue_until: Option<f64>,
 }
 
 impl Cues {

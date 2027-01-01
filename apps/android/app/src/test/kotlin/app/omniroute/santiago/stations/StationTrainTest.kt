@@ -1,10 +1,10 @@
 package app.omniroute.santiago.stations
 
 import app.omniroute.santiago.stations.StationTrain.Coach
+import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,13 +41,12 @@ class StationTrainTest {
         val train = StationTrain.Ride("train", rail.uic, "1", coaches = listOf(Coach(7, 2)), sectors = listOf("A"))
         val both = StationTrain.others(F, null, null, listOf(bus, bus, train))
         // At one stop only the vehicle to board is drawn.
-        assertEquals(listOf("bus", "train"), both.map { it.kind })
-        assertEquals(listOf(-1, -1), both.first().cars.map { it.index })
-        assertFalse(both.first().offTrack)
-        assertTrue(StationTrain.mesh(F, both.first(), StationPalette.LIGHT).vertexCount > 0)
+        assertEquals(listOf("bus", "train"), both.map { it.layout.kind })
+        assertEquals(listOf(-1, -1), both.first().layout.cars.map { it.index })
+        assertFalse(both.first().layout.offTrack)
         // A train whose place is known is not drawn twice.
         val own = requireNotNull(StationTrain.layout(F, "1", listOf(Coach(7, 2, listOf("A"))), emptyList()))
-        assertEquals(listOf("bus"), StationTrain.others(F, null, own, listOf(train, bus)).map { it.kind })
+        assertEquals(listOf("bus"), StationTrain.others(F, null, own, listOf(train, bus)).map { it.layout.kind })
         assertNull(StationTrain.layout(F, stop.ref, null, emptyList()))
     }
 
@@ -76,12 +75,9 @@ class StationTrainTest {
         assertTrue(x.getValue(11) < x.getValue(13) && x.getValue(13) < x.getValue(15))
         assertTrue(abs(x.getValue(13) - 0.0) < 20)
         // end to end at the usual length, one nose at either end
-        for (c in t.cars) assertEquals(StationTrain.COACH_M, c.s1 - c.s0, 1e-6)
+        for (c in t.cars) assertEquals(26.5, c.s1 - c.s0, 1e-6)
         assertTrue(t.cars.first().noseA && t.cars.last().noseB)
         assertEquals(2, t.cars.count { it.noseA || it.noseB })
-        // the recommended coach's middle is near sector B
-        val mid = requireNotNull(t.recommendedMid)
-        assertTrue(abs(mid.x - x.getValue(13)) < 0.01)
     }
 
     @Test
@@ -127,55 +123,49 @@ class StationTrainTest {
         assertFalse(StationTrain.samePlatform(null, "7"))
     }
 
-    @Test
-    fun meshAndLabelsAreOnThePlatformsLevel() {
-        val coaches = listOf(Coach(11, 1, listOf("A")), Coach(12, 2, listOf("B"), recommended = true))
-        val t = requireNotNull(StationTrain.layout(F, "1", coaches, emptyList()))
-        val m = StationTrain.mesh(F, t, StationPalette.LIGHT)
-        assertTrue(m.vertexCount > 0)
-        assertEquals(0, m.vertexCount % 3)
-        // every vertex carries level 0 (the floor filter), opaque alpha, and spans from track-bed undercarriage to
-        // arched roof
-        var under = 0
-        var body = 0
-        var roof = 0
-        for (i in 0 until m.vertexCount) {
-            val o = i * MeshData.STRIDE
-            assertEquals(1f, m.data[o + 9], 1e-5f)
-            assertEquals(0f, m.data[o + 10], 0f)
-            assertEquals(0f, m.data[o + 11], 0f)
-            val y = m.data[o + 1]
-            assertTrue("unexpected height $y", y in -1.10f..3.75f)
-            if (y < -0.2f) under++
-            if (y in 0.4f..2.8f) body++
-            if (y > 3.4f) roof++
-        }
-        assertTrue(under > 0 && body > 0 && roof > 0)
-        val labels = StationTrain.labels(F, t)
-        assertEquals(setOf("A", "B", "C"), labels.filter { it.kind == "sector" }.map { it.text }.toSet())
-        assertEquals(listOf("12"), labels.filter { it.kind == "coach-pick" }.map { it.text })
-        assertNotNull(labels.firstOrNull { it.kind == "coach" && it.text == "11" })
+    private fun real(key: String): Station3D.Model {
+        fun text(name: String) = File("../../../data/stations3d/$name").readText()
+        return StationScript.model(text("$key.js"), key, text("$key.solid.js"))
     }
 
     @Test
-    fun aTapOnAFloorFindsItForIAmHere() {
-        // straight down on the underpass (level −1, x −6…6, y −30…30) at y = 0, between the platforms
-        val c = StationCamera(0.0, -5.0, 0.0, 60.0, 0.0, 1.55)
-        val ray = StationPick.ray(c, 100f, 100f, 200f, 200f)
-        val hit = requireNotNull(StationPick.surface(F, ray, 1.0))
-        assertEquals(-1.0, hit.level, 0.0)
-        assertTrue(hit.refs.isEmpty())
-        assertTrue(abs(hit.x) < 0.5 && abs(hit.y) < 0.5)
-        // on platform 1/2 the surface is the platform, with its refs
-        val p =
+    fun onlyTrainsOnMetreGaugeAreNarrow() {
+        for ((key, narrow, wide) in listOf(Triple("chur", "10", "8"), Triple("bern", "21", "7"))) {
+            val model = real(key)
+            for ((ref, expected) in listOf(narrow to true, wide to false)) {
+                val train = StationTrain.layout(model, ref, null, emptyList(), approx = true)
+                assertEquals("$key $ref", expected, requireNotNull(train).narrow)
+            }
+        }
+    }
+
+    @Test
+    fun aTrainOfBernStandsWhereTheWayEnds() {
+        val model = real("bern")
+        val way =
             requireNotNull(
-                StationPick.surface(
-                    F,
-                    StationPick.ray(c.copy(targetY = 0.0, targetZ = -14.0), 100f, 100f, 200f, 200f),
-                    1.0,
+                model.rules.route(
+                    StationRouter.Endpoint.Position(XY(-5.0, 18.0), 0.0),
+                    StationRouter.Endpoint.Stop(StationRouter.StopRef("8507000", "8")),
+                    StationRouter.Prefs(day = "2026-12-17"),
+                    laid = true,
                 ),
             )
-        assertEquals(listOf("1", "2"), p.refs)
-        assertEquals(0.0, p.level, 0.0)
+
+        // The usual train stands where the way ends, until the real one is known.
+        val usual = StationTrain.others(model, way, own = null, rides = emptyList()).first()
+        assertTrue(usual.usual && !usual.arriving)
+        assertTrue(StationTrain.samePlatform("8", usual.layout.ref))
+        assertTrue(usual.layout.cars.sumOf { it.s1 - it.s0 } <= 4 * 26.5 + 1.0)
+        val coaches = List(8) { Coach(it + 1, 2, listOf("ABCD".substring(it / 2, it / 2 + 1)), recommended = true) }
+        val own = requireNotNull(StationTrain.layout(model, "8", coaches, listOf("A", "B", "C", "D")))
+        val others = StationTrain.others(model, way, own, emptyList())
+        assertTrue(others.none { StationTrain.samePlatform("8", it.layout.ref) })
+
+        // The way goes into the nearest door of a coach to board, and to none of a train on another platform.
+        val door = requireNotNull(StationTrain.doorway(own, way, selected = null))
+        assertTrue((door.spot - way.points.last().xy).length < 12.0)
+        val elsewhere = requireNotNull(StationTrain.layout(model, "7", coaches, listOf("A")))
+        assertNull(StationTrain.doorway(elsewhere, way, null))
     }
 }

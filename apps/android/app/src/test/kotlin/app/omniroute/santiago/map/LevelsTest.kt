@@ -38,7 +38,9 @@ class LevelsTest {
         val floors =
             """[{"id":1,"tag":"1","name":{"kind":"platforms","text":"1–4"}},""" +
                 """{"id":-1,"tag":"−1","name":{"kind":"place","text":"Underpass"}}]"""
-        val own = station?.let { """{"key":"$it","name":"Olten","floors":$floors}""" }
+        val own = station?.let {
+            """{"key":"$it","name":"Olten","sources":["© swisstopo","data.sbb.ch"],"floors":$floors}"""
+        }
         told("""{"station":$own,"level":$level,"here":null,"byHand":$byHand,"none":[],"coming":null}""")
     }
 
@@ -58,6 +60,8 @@ class LevelsTest {
         levels.at("olten")
         assertEquals(listOf(1.0, -1.0), shown!!.floors.map { it.id })
         assertNull(shown!!.selectedFloor)
+        // The map names whose survey it is, beside those it always names.
+        assertEquals(listOf("data.sbb.ch"), shown.credits())
         levels.expand(true)
         levels.at("olten", level = -1.0)
         assertEquals(true to "−1", shown!!.expanded to shown!!.selectedFloor!!.tag)

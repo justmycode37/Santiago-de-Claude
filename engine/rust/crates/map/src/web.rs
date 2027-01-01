@@ -57,7 +57,7 @@ impl WebMap {
             size: DVec2::new(width, height),
             covered: [0.; 4],
         };
-        let at = lay(&at, &camera, |_| 0.);
+        let at = camera[..].try_into().map_or(at, |to| at.with(to, |_| 0.));
         let map = Map::new(&style, at, ratio, gpu).map_err(|e| format!("{e:?}"))?;
         Ok(Self { map, screen })
     }
@@ -158,11 +158,6 @@ impl WebMap {
     /// - Returns: seconds it takes
     pub fn travel(&mut self, camera: &[f64], covered: &[f64], how: u8, seconds: f64, x: f64, y: f64) -> f64 {
         let m = &mut self.map;
-        let mut to = lay(&m.camera, camera, |z| m.touch.lies(z));
-        to.covered = edges(covered).unwrap_or(to.covered);
-        if (x, y) != (0., 0.) {
-            to.hold(to.middle, to.centre() + DVec2::new(x, y));
-        }
         let how = match how {
             1 => How::Glide(seconds),
             2 => How::Fly(seconds),
@@ -170,6 +165,11 @@ impl WebMap {
             4 => How::Reveals,
             _ => How::AtOnce,
         };
+        let mut to = m.touch.to(&m.camera, camera.try_into().unwrap_or([f64::NAN; 5]), how);
+        to.covered = edges(covered).unwrap_or(to.covered);
+        if (x, y) != (0., 0.) {
+            to.hold(to.middle, to.centre() + DVec2::new(x, y));
+        }
         match m.touch.travel(&mut m.camera, to, how) {
             Way::Stays | Way::AtOnce => 0.,
             Way::Glides(s) | Way::Flies(s) => s,
@@ -268,10 +268,6 @@ impl WebMap {
 
 fn edges(e: &[f64]) -> Option<[f64; 4]> {
     e.try_into().ok().filter(|e: &[f64; 4]| e.iter().all(|v| v.is_finite()))
-}
-
-fn lay(c: &Camera, to: &[f64], lies: impl Fn(f64) -> f64) -> Camera {
-    to.try_into().map_or(*c, |to| c.with(to, lies))
 }
 
 /// What the worker does.

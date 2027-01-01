@@ -28,6 +28,8 @@ fn a_level_opens_when_it_is_chosen_and_closes_without_a_trace() {
     let before = town.rest();
     let state = town.state_of("levels");
     assert_eq!((&state["station"]["key"], &state["level"]), (&json!("olten"), &Value::Null));
+    let sources = state["station"]["sources"].as_array().unwrap();
+    assert_eq!(sources.iter().filter(|s| **s == json!("© OpenStreetMap contributors")).count(), 1);
     let ids: Vec<_> =
         state["station"]["floors"].as_array().unwrap().iter().map(|f| f["id"].as_f64().unwrap()).collect();
     assert!(ids.len() > 1 && ids.is_sorted_by(|a, b| a > b), "{ids:?}");
