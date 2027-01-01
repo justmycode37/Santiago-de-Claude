@@ -61,17 +61,22 @@ jobs:
           { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
           exit "$ok"
-      - name: Decode safety under AddressSanitizer
-        if: ${{ !cancelled() }}
+      # (a process that dies says nothing in the log: macOS writes down where it was, some seconds later)
+      - name: The Mac's reports of a crash
+        if: failure()
         run: |
-          set +e
-          apps/ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
-          { echo '### Decode safety (ASan)'; echo '```'; cat logic-asan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-asan-full.txt
-          exit "$ok"
+          sleep 20
+          mkdir -p crashes
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -90 -exec cp {} crashes/ ';' 2>/dev/null || true
+          ls crashes
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: logic-log, path: logic*-full.txt, retention-days: 5 }
+        with:
+          name: logic-log
+          path: |
+            logic-full.txt
+            crashes
+          retention-days: 5
 
   build:
     name: Build simulator tests

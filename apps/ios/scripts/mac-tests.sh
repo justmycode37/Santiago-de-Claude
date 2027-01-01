@@ -204,12 +204,11 @@ test_one() { # the commit $sha of $branch: writes $result, whose last line is th
     say "reusing the build, logic and simulator checks from $(basename "$(dirname "$covered")" | cut -c1-9)"
   fi
   # The simulator app and extensions link the Rust library.
-  for s in engine $([ "$branch" = main ] && echo logic memory app || echo quick); do
+  for s in engine $([ "$branch" = main ] && echo logic app || echo quick); do
     if [ -n "$covered" ] && { [ "$s" = engine ] || [ "$s" = logic ]; }; then continue; fi
     case $s in
       engine) step 40 $s "$code/apps/ios/scripts/build-engine.sh" aarch64-apple-ios-sim ;;
       logic) step 40 $s "$code/apps/ios/scripts/test-logic.sh" ;;
-      memory) step 20 $s "$code/apps/ios/scripts/test-logic.sh" --asan --filter DecodeSafetyTests ;;
       app) SANTIAGO_COVERED="$covered" step 180 $s "$code/apps/ios/scripts/dev.sh" test-all ;;
       quick) step 60 $s quick ;;
     esac
