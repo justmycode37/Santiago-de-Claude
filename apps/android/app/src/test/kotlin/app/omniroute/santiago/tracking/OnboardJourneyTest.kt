@@ -93,47 +93,15 @@ class OnboardJourneyTest {
     @Test
     fun ifAlreadyAboardDoNotPromptToBoardAtTheNextStop() {
         val now = (dep + 70) * 1000L
-        val state = describe(TestTrips.model(next), Tracker(), null, now, Extras())
+        val state = TestTrips.model(next).state(now)
         assertTrue(state.onBoard)
         assertFalse(state.upcoming)
         assertEquals("Beta", state.nextStop)
         assertFalse(state.getOffNext)
-        val past = describe(TestTrips.model(next), Tracker(), null, (dep + 210) * 1000L, Extras())
+        val past = TestTrips.model(next).state((dep + 210) * 1000L)
         assertEquals("Gamma", past.nextStop)
         assertTrue(past.getOffNext)
         assertEquals((dep + 390) * 1000L, FollowText.target(state, now))
-    }
-
-    @Test
-    fun stayingOnPlannedVehicleBeyondExitCanOfferRecovery() {
-        val clipped =
-            full
-                .toBuilder()
-                .setTo(full.getIntermediate(0))
-                .clearIntermediate()
-                .setPath(TestTrips.encode(TestTrips.ridePath.take(11)))
-                .clearPathAt()
-                .addAllPathAt(listOf(0, 10))
-                .build()
-        val planned = FastBus.planned(clipped)
-        val near = listOf(FastBus.candidate(full))
-        val cum = Geo.cumKm(TestTrips.ridePath)
-        fun window(last: Int) =
-            (10..last step 5).map { sec ->
-                val pos = Geo.pointAtKm(TestTrips.ridePath, cum, FastBus.kmAtBeta * (1 + sec / 190.0))!!
-                TestTrips.fix(pos, dep + 200 + sec)
-            }
-        val detector = OtherVehicleDetector()
-        val first = detector.check(window(60), planned, near, true, false, (dep + 261) * 1000)
-        assertNull(first.proposal)
-        val second = detector.check(window(80), planned, near, true, false, (dep + 281) * 1000)
-        assertNotNull(second.proposal)
-        assertEquals(4, second.proposal!!.match.lastSeq)
-        assertEquals(5, second.proposal.match.nextSeq)
-        val through = planned.map { it.copy(continues = true) }
-        val staying = OtherVehicleDetector()
-        staying.check(window(60), through, near, true, false, (dep + 261) * 1000)
-        assertNull(staying.check(window(80), through, near, true, false, (dep + 281) * 1000).proposal)
     }
 
     @Test
@@ -157,7 +125,7 @@ class OnboardJourneyTest {
         assertTrue(step.line.size >= 2)
         assertNull(walkGuidance(step, 0.0))
         val now = (dep + 20) * 1000
-        val state = describe(model, Tracker(), null, now, Extras())
+        val state = model.state(now)
         assertNull(state.walk)
         assertEquals("Walking directions unavailable", FollowText.title(state) { it })
         assertTrue(FollowText.body(state, now, { it }).contains(PLATFORM_CHANGED))

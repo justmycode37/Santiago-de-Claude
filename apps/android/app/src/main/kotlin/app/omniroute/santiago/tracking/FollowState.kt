@@ -85,9 +85,9 @@ data class FollowState(
 )
 
 /**
- * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row (RideDetect), it
- * is none of the planned rides, and the engine planned a sensible way to the destination from on board it (`journey`).
- * Accepting starts following that journey; dismissing leaves that vehicle alone for the rest of the trip.
+ * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row, it is none of the
+ * planned rides, and the engine planned a sensible way to the destination from on board it (`journey`). Accepting
+ * starts following that journey; dismissing leaves that vehicle alone for the rest of the trip.
  */
 data class RideOffer(
     /** `tripId|serviceDate` */
@@ -101,8 +101,6 @@ data class RideOffer(
     val nextStop: String?,
     /** The journey from on board it to the destination. */
     val journey: Journey,
-    /** When the fixes last fitted this trip (ms). */
-    val heldAtMs: Long,
     /** Which offer it is: the same vehicle can be offered again. */
     val id: Long,
 )

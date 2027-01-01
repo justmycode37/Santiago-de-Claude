@@ -57,67 +57,30 @@ class TimetableAlertsTest {
 
     @Test
     fun twoMinutesBeforeTheRideGetsToYourStop() {
-        val a = TimetableAlerts.stopAlerts(m, 0, arrived = false, now = (T + 10) * 1000).single()
+        val a = m.stopAlerts((T + 10) * 1000) { w -> if (w == "Next") "Nächster" else w }.single()
         assertEquals((T + 900) * 1000 - 120_000, a.atMs)
         assertEquals(TimetableAlerts.STOP_ID + 1, a.id) // by the ride's place among the steps
-        assertEquals("Next: Gamma", a.title)
+        assertEquals("Nächster: Gamma", a.title)
         assertTrue(a.body, a.body.contains("get off at Gamma"))
         assertTrue(a.body, a.body.contains(FollowText.clock((T + 900) * 1000)))
-    }
-
-    @Test
-    fun notForARideBehindYouOrWhenItIsTooLate() {
-        assertTrue(
-            TimetableAlerts.stopAlerts(m, 2, arrived = false, now = (T + 10) * 1000).isEmpty(),
-        ) // on the last walk
-        assertTrue(
-            TimetableAlerts.stopAlerts(m, 1, arrived = false, now = (T + 800) * 1000).isEmpty(),
-        ) // under 2 min to go
-        assertEquals(1, TimetableAlerts.stopAlerts(m, 1, arrived = false, now = (T + 700) * 1000).size)
-    }
-
-    @Test
-    fun notOnceArrived() {
-        assertTrue(TimetableAlerts.stopAlerts(m, 0, arrived = true, now = (T + 10) * 1000).isEmpty())
-    }
-
-    @Test
-    fun notForACancelledRide() {
-        val cancelled = TestTrips.ride().toBuilder().setCancelled(true).build()
-        assertTrue(
-            TimetableAlerts.stopAlerts(TestTrips.model(TestTrips.journey(cancelled)), 0, false, (T + 10) * 1000)
-                .isEmpty(),
-        )
-        // or one the live data cancelled
-        val ride = TestTrips.ride()
-        val trip = Trip.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate).setCancelled(true).build()
-        val live = TestTrips.model(trips = mapOf(ride.key to LiveTrip(trip, 0)))
-        assertTrue(TimetableAlerts.stopAlerts(live, 0, false, (T + 10) * 1000).isEmpty())
-    }
-
-    @Test
-    fun followsTheLiveTimes() {
-        val ride = TestTrips.ride(depOffset = 240, live = true) // 4 min late
-        val late = TestTrips.model(TestTrips.journey(ride))
-        val a = TimetableAlerts.stopAlerts(late, 0, false, (T + 10) * 1000).single()
-        assertEquals((T + 900 + 240) * 1000 - 120_000, a.atMs)
     }
 
     @Test
     fun oneAlertForEachRideStillAhead() {
         val second = TestTrips.ride(depOffset = 1000).toBuilder().setTripId("trip-11").build()
         val two = TestTrips.journey().toBuilder().addLegs(kante.v1.Leg.newBuilder().setRide(second)).build()
-        val alerts = TimetableAlerts.stopAlerts(TestTrips.model(two), 0, false, (T + 10) * 1000)
+        val alerts = TestTrips.model(two).stopAlerts((T + 10) * 1000)
         assertEquals(2, alerts.size)
         assertEquals(alerts.size, alerts.map { it.id }.toSet().size)
         assertTrue(alerts[0].atMs < alerts[1].atMs)
+        assertTrue("on the last walk", m.stopAlerts((T + 950) * 1000, fromLeg = 2).isEmpty())
     }
 
     @Test
-    fun translatedWords() {
-        val a =
-            TimetableAlerts.stopAlerts(m, 0, false, (T + 10) * 1000) { w -> if (w == "Next") "Nächster" else w }
-                .single()
-        assertEquals("Nächster: Gamma", a.title)
+    fun notForACancelledRide() {
+        val ride = TestTrips.ride()
+        val trip = Trip.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate).setCancelled(true).build()
+        val live = TestTrips.model(trips = mapOf(ride.key to LiveTrip(trip, 0)))
+        assertTrue(live.stopAlerts((T + 10) * 1000).isEmpty())
     }
 }

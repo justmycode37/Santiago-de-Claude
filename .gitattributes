@@ -58,6 +58,9 @@ apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/TimelineWire.kt li
 apps/ios/Santiago/Kante/TimelineWire.swift linguist-generated=true
 apps/web/src/timeline-wire.ts linguist-generated=true
 apps/web/src/mapfiles-wire.ts linguist-generated=true
+apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/FollowWire.kt linguist-generated=true
+apps/ios/Santiago/Kante/FollowWire.swift linguist-generated=true
+apps/web/src/follow-wire.ts linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/OwnWire.kt linguist-generated=true
 apps/ios/Santiago/Kante/OwnWire.swift linguist-generated=true
 apps/web/src/own-wire.ts linguist-generated=true

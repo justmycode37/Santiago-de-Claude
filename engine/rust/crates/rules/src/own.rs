@@ -19,15 +19,14 @@ pub(super) mod wire;
 
 use crate::geo::{bearing, Place};
 use crate::indoor::steps::{Steps, PAUSE_S};
+use crate::sessions::{lock, Sessions};
 use clock::Clock;
 use hop::{Near, Plan};
 use sense::Sense;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
 use times::Times;
-use tracker::{Drawn, Tracker};
+use tracker::{Drawn, GotOff, GotOffEarly, Tracker};
 
 /// Where the phone is.
 #[derive(Clone, Copy)]
@@ -120,19 +119,39 @@ struct Session {
     said: Times,
     way: Option<way::Way>,
     pending: Option<tracker::Pending>,
+    /// The tracker's clock and the device's as it was asked last.
+    heard: Option<(f64, f64)>,
 }
 
-type Sessions = HashMap<u32, Arc<Mutex<Session>>>;
-static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
+static SESSIONS: Sessions<Session> = Sessions::new();
 
-fn forget(id: u32) {
-    if let Some(sessions) = SESSIONS.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-        sessions.remove(&id);
-    }
+/// What the followed journey is to know of the vehicle they are in. Times are the tracker's own (s).
+pub(super) struct Aboard {
+    pub now: f64,
+    pub id: Option<String>,
+    pub has_plan: bool,
+    pub is_under_way: bool,
+    pub is_aboard: bool,
+    pub stands: Option<i64>,
+    pub got_off: Option<GotOff>,
+    pub got_off_early: Option<GotOffEarly>,
 }
-
-fn session(id: u32) -> Arc<Mutex<Session>> {
-    SESSIONS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_default().entry(id).or_default().clone()
+/// None: there is no such tracker. `engine` and `device`: the clocks now (s).
+pub(super) fn aboard(id: u32, engine: f64, device: f64) -> Option<Aboard> {
+    let session = SESSIONS.peek(id)?;
+    let s = lock(&session);
+    let now = s.heard.map_or(engine, |(now, at)| now + device - at);
+    let t = &s.tracker;
+    Some(Aboard {
+        now,
+        id: t.ride.as_ref().map(|r| r.id.clone()),
+        has_plan: t.plan.is_some(),
+        is_under_way: t.is_under_way(now),
+        is_aboard: t.is_aboard(now),
+        stands: t.stands(now),
+        got_off: t.got_off.clone(),
+        got_off_early: t.got_off_early.clone(),
+    })
 }
 
 /// Read by itself, as serde's own words may quote what they could not read (`answer`).
@@ -507,7 +526,7 @@ mod tests {
         assert!((e + 30.0).abs() < 0.5 && (n - 4.0).abs() < 0.05, "{e} {n}");
         let s = ask(json!({"timed": 1050.0}))["s"].as_f64().unwrap();
         assert!(s > 100.0 && s < 400.0, "by the table of the train and not in the middle: {s}");
-        super::forget(id);
+        SESSIONS.end(id);
     }
 
     /// The app says how it draws the vehicle once it is clear which one it is: that comes to the same as if it had said so before.

@@ -6,8 +6,7 @@ use serde::{Deserialize, Serialize};
 
 type Point = [f64; 2];
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Question {
     pub(super) state: Option<String>,
     /// The ride and its platform: another one is another place.
@@ -18,32 +17,32 @@ pub(super) struct Question {
     /// A train: its platform goes on behind that place too, and has others beside it.
     pub(super) rail: bool,
     /// The other platforms of the stop, and this one's own sign: it tells on which side of the track the platform lies.
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) others: Vec<Point>,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) own: Option<Point>,
     /// The platform their last ride has just brought them to, from its end back along the line.
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) came: Vec<Point>,
     /// Where the walk to it ends: a stop's platform reaches from there to where the ride begins.
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) walk_end: Option<Point>,
     /// Metres of the walk that are left, and whether stairs, a ramp or a lift are among them.
     pub(super) left: f64,
     pub(super) climbs: bool,
     /// What the station's own model says, if it knows of this moment where they are (`matched`): they are on that platform; or surely
     /// on another one, or on another level.
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) matched: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) on_platform: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) elsewhere: bool,
     /// nil: no new one.
     pub(super) fix: Option<Fix>,
 }
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(super) struct Fix {
     pub(super) at: f64,
     pub(super) p: Point,
@@ -77,7 +76,6 @@ struct Seen {
     speed: Option<f64>,
 }
 
-#[derive(Serialize)]
 pub(super) struct Decision {
     pub(super) state: String,
     pub(super) there: bool,
@@ -440,12 +438,9 @@ mod tests {
         fn ask(&mut self, fix: Value) -> bool {
             let mut q = self.q.clone();
             (q["state"], q["now"], q["fix"]) = (self.state.clone(), json!(self.t), fix);
-            let a: Value = serde_json::from_str(&crate::answer(&json!({ "boarding": q }).to_string())).unwrap();
-            assert!(a["wrong"].is_null(), "{a}");
-            self.state = a["is"]["state"].clone();
-            self.there = a["is"]["there"].as_bool().unwrap();
-            self.fits = a["is"]["fits"].as_bool().unwrap();
-            self.other = a["is"]["other"].as_bool().unwrap();
+            let a = serde_json::from_value::<super::Question>(q).unwrap().next();
+            self.state = json!(a.state);
+            (self.there, self.fits, self.other) = (a.there, a.fits, a.other);
             self.there
         }
 

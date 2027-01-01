@@ -140,6 +140,7 @@ import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
 import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
+import { follow } from './follow.ts';
 import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
@@ -1289,6 +1290,7 @@ export function showOptions() {
   for (const fn of [stopFollowing, resetSheetScroll]) fn();
   journey.list = true;
   tracking.viaAsk++;
+  follow({ cancel: true }); // (an offer they took goes with its question)
   for (const fn of [scheduleProgress, tripClosed]) fn();
   sheet.focus = null;
   if (!journey.overview) {

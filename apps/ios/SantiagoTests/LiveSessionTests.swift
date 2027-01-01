@@ -75,6 +75,10 @@ final class LiveSessionTests: XCTestCase {
         func tellOfItself(_ t: Kante_V1_Trip) {
             others[t.tripID] = t
         }
+        /// As if nothing had been asked.
+        func forget() {
+            asked = []
+        }
         /// Answers what was asked until now.
         func answer() {
             waiting.forEach { $0.resume() }; waiting = []
@@ -278,15 +282,18 @@ final class LiveSessionTests: XCTestCase {
     /// The first journey ever: both notices of its ride are there once iOS may show them, and again after they were refused for a while.
     func testBothNoticesAreBookedAfterThePermission() async {
         func offs() -> Int {
-            notices.pending.keys.count { $0.hasPrefix(GetOffNow.prefix) }
+            notices.pending.keys.count { $0.hasPrefix(TripReminders.offPrefix) }
         }
         notices.isAsking = true
         list("first", in: 5)
         tracking.start(journeyID: "first")
         try? await Task.sleep(for: .milliseconds(1200))
         XCTAssertEqual([notices.stops.count, offs()], [0, 0])
+        XCTAssertNotNil(tracking.follower?.view)
+        XCTAssertNil(tracking.follower?.host.alight, "nobody knows yet, which is not no")
         notices.isAsking = false
         await until("both are booked") { notices.stops.count == 1 && offs() == 1 }
+        XCTAssertEqual(tracking.follower?.host.alight, true)
         notices.denied = true
         await reminders.readPermission()
         notices.remove(Array(notices.pending.keys))
@@ -321,8 +328,19 @@ final class LiveSessionTests: XCTestCase {
         for _ in 0 ..< 50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50))
     }
     /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
-    private func list(_ id: String, in minutes: Double, walk: Double? = nil, late: Double = 0) {
-        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk, late: late)), via: nil))
+    private func list(_ id: String, in minutes: Double, walk: Double? = nil, late: Double = 0,
+                      through via: JourneyVia? = nil)
+    {
+        var j = journey(id, in: minutes, walk: walk, late: late)
+        if let via {
+            let there = via.place.coordinate, ride = j.legs[0].ride.from
+            j.legs.insert(contentsOf: [
+                Town.walk(.toVia, [Town.at(-900, 0), there], dep: now - 900, seconds: 300),
+                Town.walk(.fromVia, [there, Town.at(0, 0)], dep: Double(ride.dep) - 500, seconds: 400, to: ride)
+            ], at: 0)
+            app.journeys.via = via
+        }
+        app.journeys.showOnboard(.init(journey: Journey(j), via: via))
     }
     private func journey(
         _ id: String,
@@ -837,9 +855,11 @@ final class LiveSessionTests: XCTestCase {
         window.isHidden = false
         return window
     }
-    /// Its walk is drawn as that of the journey they are on. The engine may give the lines before `start` has been heard, or after.
+    /// Its walk and its ride are drawn as those of the journey they are on. The engine may give the lines before `start` has been heard, or after, and the
+    /// train's waits for its tracks.
     private func isFollowed(_ host: MapHost) -> Bool {
-        drawn(host)["0.0line"]?.passed != nil
+        let on = drawn(host)
+        return ["0.0line", "1.0line"].allSatisfy { on[$0]?.passed != nil }
     }
     /// Each layer leads along its lines by itself: those of two are never equal.
     private func withoutLead(_ lines: [String: MapShape]) -> [String: MapShape] {
@@ -893,7 +913,7 @@ final class LiveSessionTests: XCTestCase {
             app.open(.tracking("old"))
             var map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
-            await until("its walk is drawn, \(what)") { isFollowed(map.host) }
+            await until("its lines are drawn, \(what)") { isFollowed(map.host) }
             let before = drawn(map.host), steps = tracking.trip?.steps.count
             XCTAssertEqual(ends(before["0.0line"]).map { $0 < 1 }, [true, true], what)
             app.map.remove(map.layer)
@@ -903,7 +923,7 @@ final class LiveSessionTests: XCTestCase {
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
             map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
-            await until("its line is drawn, \(what)") { isFollowed(map.host) }
+            await until("its lines are drawn again, \(what)") { isFollowed(map.host) }
             let after = drawn(map.host)
             XCTAssertEqual(after.keys.sorted(), before.keys.sorted(), what)
             XCTAssertEqual(ends(after["0.0line"]).map { $0 < 1 }, [true, true], what)
@@ -1347,6 +1367,10 @@ final class LiveSessionTests: XCTestCase {
                 $0.geometry = Polyline.encode([r.from.pos.coordinate, r.to.pos.coordinate])
             }
         }
+        // (this one keeps nothing more by itself: it would write over what is kept here)
+        await until("its alarms are kept") {
+            tracking.follower?.host.alight == true && KeptTrip(defaults)?.known == tracking.follower?.kept
+        }
         // (kept as it is while the walk is still under way)
         var t = try XCTUnwrap(tracking.trip), k = try XCTUnwrap(KeptTrip(defaults))
         t.hear([said], at: now)
@@ -1408,13 +1432,15 @@ final class LiveSessionTests: XCTestCase {
     )
     /// The journey `id`, begun or not, is followed, by an app whose engine answers with the journey "on".
     /// - Parameter to: so far east is the destination; the ride ends at 20 km
-    private func underWay(in minutes: Double, from id: String = "old", to: Double = 20_000) async throws {
+    private func underWay(in minutes: Double, from id: String = "old", to: Double = 20_000,
+                          through via: JourneyVia? = nil) async throws
+    {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
         app.map.opened()
         fromHereToZug(to)
         restart()
         (Wire.plans, Wire.hasNoPlan, Wire.knowsNoWay) = ([], false, false)
-        list(id, in: minutes)
+        list(id, in: minutes, through: via)
         tracking.start(journeyID: id)
         await rides.tell(try said())
         await rides.open()
@@ -1808,6 +1834,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(20_000, 0).longitude, accuracy: 0.001)
     }
 
+    // (a fix has the phone's own time, whatever time the app is at)
+
     /// The train has left without them, and then there is no position good enough: "Replan" and another stop both go on from where one last had them,
     /// not from that train and not from the last rough guess.
     func testLeftBehindWithoutAPositionItGoesOnFromWhereTheyWere() async throws {
@@ -1820,7 +1848,7 @@ final class LiveSessionTests: XCTestCase {
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)
+                    timestamp: Date().addingTimeInterval(Double(s) - 4)
                 ))
             }
             XCTAssertEqual(tracking.follower?.track?.off, true)
@@ -1830,7 +1858,7 @@ final class LiveSessionTests: XCTestCase {
                 altitude: 0,
                 horizontalAccuracy: 2000,
                 verticalAccuracy: -1,
-                timestamp: AppClock.now
+                timestamp: Date()
             ))
             another()
             await until("it is planned") { !tracking.isReplanning }
@@ -1853,7 +1881,7 @@ final class LiveSessionTests: XCTestCase {
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)
+                    timestamp: Date().addingTimeInterval(Double(s) - 4)
                 ))
             }
             app.location.pretend(CLLocation(
@@ -1861,7 +1889,7 @@ final class LiveSessionTests: XCTestCase {
                 altitude: 0,
                 horizontalAccuracy: 5,
                 verticalAccuracy: 5,
-                timestamp: AppClock.now
+                timestamp: Date()
             ))
         }
         fix(900)
@@ -1893,7 +1921,7 @@ final class LiveSessionTests: XCTestCase {
                         altitude: 0,
                         horizontalAccuracy: 5,
                         verticalAccuracy: 5,
-                        timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)
+                        timestamp: Date().addingTimeInterval(Double(s) - 4)
                     ))
                 }
                 app.location.pretend(CLLocation(
@@ -1901,7 +1929,7 @@ final class LiveSessionTests: XCTestCase {
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: AppClock.now
+                    timestamp: Date()
                 ))
             }
             fix(900)
@@ -2045,6 +2073,73 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(tracking.journeyID, "old", "until they accept")
     }
 
+    /// Before "Update route" they are asked about a stop on the way. Each answer leads to the new route, and the bus may be out of sight by then.
+    func testUpdateRouteAfterAQuestionIsFollowed() async throws {
+        defer { Wire.vehicles = nil; AppClock.shared.stop() }
+        let shop = JourneyVia(place: JourneyEnd(title: "Shop", at: Town.at(-500, 0)), stayS: 0)
+        for hasBeen in [true, false] {
+            AppClock.shared.stop()
+            try await underWay(in: 10, through: shop)
+            await rides.forget()
+            await isAround("5")
+            rideAlong(from: -88, to: 0)
+            await until("bus 5 is asked for") { await rides.asked.contains("5") }
+            await turns()
+            rideAlong(from: 4, to: 24)
+            await until("it is offered") { tracking.offer != nil }
+            let looked = Wire.boxes.count
+            Wire.vehicles = .init()
+            rideAlong(from: 28, to: 148)
+            await until("no bus is around") { Wire.boxes.count > looked }
+            await turns()
+            XCTAssertNotNil(tracking.offer)
+            let planned = Wire.plans.count
+            tracking.takeOffer()
+            XCTAssertEqual(tracking.question?.via, "Shop")
+            await turns()
+            XCTAssertEqual(Wire.plans.count, planned, "nothing is planned before they have said")
+            tracking.answerVia(hasBeen)
+            await until("the new route: \(app.journeys.notice?.text ?? "-")") { tracking.journeyID == "on" }
+            XCTAssertEqual(Wire.plans.last?.onboard.tripID, "5")
+            XCTAssertEqual(Wire.plans.last?.via.count, hasBeen ? 0 : 1)
+            tracking.stop()
+        }
+    }
+
+    /// What the rules know of them changes all along the way. The journey is not written again for that.
+    func testWhatIsKnownIsKeptWithoutTheJourney() async throws {
+        defer { AppClock.shared.stop() }
+        try await underWay(in: -1)
+        await turns()
+        KeptTrip.settle()
+        XCTAssertNotNil(defaults.data(forKey: KeptTrip.key))
+        for key in [KeptTrip.key, KeptTrip.knownKey] { defaults.removeObject(forKey: key) }
+        rideAlong(from: 0, to: 40)
+        KeptTrip.settle()
+        XCTAssertNil(defaults.data(forKey: KeptTrip.key))
+        XCTAssertNotNil(defaults.string(forKey: KeptTrip.knownKey))
+        XCTAssertEqual(defaults.string(forKey: KeptTrip.knownKey), tracking.follower?.kept)
+    }
+
+    /// The ways of a station are matched three times a second: the rules hear of each, and what is drawn waits for half a metre.
+    func testAStepInAStationIsDrawnAtHalfAMetre() async throws {
+        list("walk", in: 10, walk: 400)
+        tracking.start(journeyID: "walk")
+        app.location.onFix?(CLLocation(
+            coordinate: Town.at(-320, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5,
+            timestamp: AppClock.now
+        ))
+        XCTAssertEqual(tracking.follower?.track?.i, 0, "they are on the walk")
+        tracking.along(104.8, step: 0)
+        // (the map has whole tens of metres of such a walk: the next step would be seen)
+        XCTAssertEqual(tracking.mapProgress?.km, 0.1)
+        tracking.along(105.1, step: 0)
+        XCTAssertEqual(try XCTUnwrap(tracking.follower?.track).kmIn, 0.1051, accuracy: 0.00001)
+        XCTAssertEqual(tracking.mapProgress?.km, 0.1)
+        tracking.along(106, step: 0)
+        XCTAssertEqual(tracking.mapProgress?.km, 0.11)
+    }
+
     /// "Update route" plans once more. A setting changed meanwhile ends that: the route stays, and they are told.
     func testUpdateRouteSaysThatASettingChangedMeanwhile() async throws {
         defer { Wire.vehicles = nil; AppClock.shared.stop() }
@@ -2064,7 +2159,8 @@ final class LiveSessionTests: XCTestCase {
         await until("they walk at it") { tracking.follower?.options.walkKmh == 3 }
         await rides.open()
         await until("they are told") { app.journeys.notice?.text == RideOfferText.failed }
-        XCTAssertEqual(plannedOnFrom, planned + ["5"], "it was planned once more")
+        // (they are told at the change itself, not once another plan is there)
+        await until("it is planned once more") { plannedOnFrom == planned + ["5"] }
         XCTAssertEqual(tracking.journeyID, "old")
     }
 

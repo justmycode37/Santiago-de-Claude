@@ -243,7 +243,7 @@ final class MadeTrip {
 }
 
 /// Someone who walks through a station's model with a phone that feels it: turns, steps, the air's pressure, a few bad fixes (as `WalkSim`).
-final class MadeStationWalk {
+final class MadeStationWalk: FeelsStation {
     let model: Station3D.Model, session: IndoorSession, truth: [WalkSim.Truth], from: Double
     private(set) var fixes: [LiveFix] = []
     private var k = 0, rnd = WalkSim.Random(5), phase = 0.0, heading = 0.0, last: Double?, began = false
@@ -267,9 +267,16 @@ final class MadeStationWalk {
             ))
         }
     }
-    func reading(_ start: (level: Double, at: Station3D.XY)?, _ t: Double) async -> StationProgress.Reading? {
+    func reading(_ start: StationStart?, _ t: Double) async -> StationProgress.Reading? {
         if let start { await session.start(level: start.level, at: start.at, key: "walk"); began = true }
         guard began else { return nil }
+        await walk(until: t)
+        return await session.reading(for: model.key, now: t)
+    }
+
+    /// What the phone feels of it until then. (A function of its own: as one with `reading` it is so large that Xcode 26.6, which does not optimise it, has it
+    /// jump to a wrong address after the loop. SIGBUS in `aChangeOfPlatformInABigStation`.)
+    private func walk(until t: Double) async {
         while k < truth.count, from + truth[k].t <= t {
             let now = truth[k], next = truth[min(k + 1, truth.count - 1)].p, dx = next.x - now.p.x,
                 dy = next.y - now.p.y, at = from + now.t
@@ -310,6 +317,9 @@ final class MadeStationWalk {
             }
             k += 1
         }
-        return await session.reading(for: model.key, now: t)
+    }
+
+    func climbs(_ at: Station3D.XY, _ t: Double) async {
+        await session.climbs(at: at, now: t)
     }
 }

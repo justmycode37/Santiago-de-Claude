@@ -27,7 +27,7 @@ class PaceMeterTest {
     ) {
         var t = from
         while (t <= to) {
-            meter.fix(Fix(GpsFilter.offset(base, start + mps * (t - from), 0.0), acc, t * 1000L, null, speed))
+            meter.fix(Fix(Geo.offset(base, start + mps * (t - from), 0.0), acc, t * 1000L, null, speed))
             t += every
         }
     }
@@ -75,8 +75,8 @@ class PaceMeterTest {
         meter.stop()
         assertTrue(got.isEmpty())
         // wandering on the spot at walking speed: there and back
-        val a = GpsFilter.offset(base, 0.0, 0.0)
-        val b = GpsFilter.offset(base, 17.0, 0.0)
+        val a = Geo.offset(base, 0.0, 0.0)
+        val b = Geo.offset(base, 17.0, 0.0)
         var t = 200
         while (t <= 300) {
             meter.fix(Fix(if (((t - 200) / 12) % 2 == 0) b else a, 8.0, t * 1000L))
@@ -89,7 +89,7 @@ class PaceMeterTest {
     @Test
     fun aCoarseFixEndsTheStretchAndCountsIt() {
         go(0, 60, 1.4)
-        meter.fix(Fix(GpsFilter.offset(base, 90.0, 0.0), 40.0, 63_000L)) // coarser than 25 m
+        meter.fix(Fix(Geo.offset(base, 90.0, 0.0), 40.0, 63_000L)) // coarser than 25 m
         assertEquals(1, got.size)
         assertEquals(60.0, got[0].s, 0.5)
     }
@@ -115,7 +115,7 @@ class PaceMeterTest {
         val p = 1.3
         var t = 0
         while (t <= 90) {
-            meter.fix(Fix(GpsFilter.offset(base, p * t, if (t % 2 == 0) 3.0 else -3.0), 8.0, t * 1000L, null, 1.3f))
+            meter.fix(Fix(Geo.offset(base, p * t, if (t % 2 == 0) 3.0 else -3.0), 8.0, t * 1000L, null, 1.3f))
             t += 3
         }
         meter.stop()

@@ -495,7 +495,7 @@ Following the trip (`trackOnce()`), on GPS coarser than 50 m:
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run
 of the line). The [ride watch](../engine/rust/crates/rules/src/ride/watch.rs) notices it in all three apps. They only make the
-queries it asks for and show what it offers ([how](shared-logic.md#following-on-another-platform)).
+queries it asks for and show what it offers ([how](shared-logic.md#following-live)).
 
 **Another vehicle of the planned line** that stops at the same stops from where you board to where you get off is still
 the planned ride, only at other times: nothing is asked, and the ride goes by that vehicle's own times and platforms

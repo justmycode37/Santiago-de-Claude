@@ -10,6 +10,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.PlanSession
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -32,6 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,6 +100,7 @@ class FollowRideTest {
     @After
     fun stop() {
         Follow.stop(app)
+        Follow.own.reset()
         Follow.setAppVisible(false)
         Follow.client = null
         Follow.onRide = {}
@@ -143,7 +146,7 @@ class FollowRideTest {
     @Test
     fun theRideGoesByTheVehicleTheyAreOn() {
         Follow.start(app, journey(planned), "Alpha", "Gamma", startsElsewhere = false)
-        val alarm = Follow.timetableAlerts().single().atMs
+        val alarm = Follow.stopAlert.atMs
         // They look around by a fix no older than twenty seconds, and are sure by two fixes fifteen seconds apart, the
         // first of them five seconds after that look at the earliest: the last one comes while the test runs.
         ride(5..60 step 5)
@@ -166,7 +169,7 @@ class FollowRideTest {
         assertEquals(
             "the alarm for their stop is by its times",
             alarm - 300_000,
-            Follow.timetableAlerts().single().atMs,
+            Follow.stopAlert.atMs,
         )
         val kept = Journey.parseFrom(android.util.Base64.decode(saved.getString("journey", null), 2))
         assertEquals(ridden.tripId, kept.getLegs(0).ride.tripId)
@@ -334,11 +337,113 @@ class FollowRideTest {
         scope.cancel()
     }
 
+    /** While [act] runs, the rules refuse each message that says [what]. All that they were told is returned. */
+    private fun refusing(what: String, act: () -> Unit): List<JSONObject> {
+        val door = Rules.forTests!!
+        val told = mutableListOf<JSONObject>()
+        Rules.forTests = { q ->
+            val step = JSONObject(q).optJSONObject("follow")?.optJSONObject("step")
+            if (step != null) told += step
+            door(if (step != null && what in q) q.replaceFirst("\"now\":", "\"now\":\"never\",\"was\":") else q)
+        }
+        try {
+            act()
+        } finally {
+            Rules.forTests = door
+        }
+        return told
+    }
+
+    /** They are told, the offer stays, and it can be taken again. */
+    @Test
+    fun anOfferWhoseMessageIsRefusedIsNotTakenInSilence() {
+        val tapped = offeredPastBeta()
+        refusing("\"accept\":{") { assertEquals(RideTaken.FAILED, accepted(tapped, been = null)) }
+        assertEquals("trip-10", rideNow.tripId)
+        assertEquals(tapped.id, Follow.rideOffer?.id)
+        assertEquals(RideTaken.TAKEN, accepted(tapped, been = null))
+        assertEquals("trip-22", rideNow.tripId)
+    }
+
+    @Test
+    fun aFixWhoseMessageIsRefusedIsHeardWithTheNext() {
+        Follow.start(app, journey(planned), "Alpha", "Gamma")
+        fun times(told: List<JSONObject>) =
+            told
+                .map { step -> step.getJSONArray("fixes") }
+                .last { it.length() > 0 }
+                .let { all ->
+                    List(all.length()) { all.getJSONObject(it).getLong("t") / 1000 - dep }
+                }
+        assertEquals(listOf(10L), times(refusing("\"t\":") { ride(10..10) }))
+        assertEquals(listOf(10L, 15L), times(refusing("nothing") { ride(15..15) }))
+        assertEquals(listOf(20L), times(refusing("nothing") { ride(20..20) }))
+    }
+
+    /** What the rules know of them changes all along the way. The journey is not written again for that. */
+    @Test
+    fun theJourneyIsKeptOnceAndWhatIsKnownOfItAsItChanges() {
+        Follow.start(app, journey(ridden), "Alpha", "Gamma")
+        assertTrue(saved.contains("journey"))
+        saved.edit().remove("journey").remove("kept").commit()
+        Follow.preferences(true, false, false, app, PlanOptions.getDefaultInstance())
+        ride(5..60 step 5)
+        assertTrue(saved.contains("kept"))
+        assertFalse(saved.contains("journey"))
+    }
+
+    /** An alarm that wakes the app later goes by what is kept: nothing is said to who has arrived. */
+    @Test
+    fun thatTheyArrivedIsKept() {
+        val left = now / 1000 - 420
+        Follow.start(app, journey(FastBus.ride("trip-10", left)), "Alpha", "Gamma")
+        ride(300..350 step 5, left)
+        assertFalse(saved.getBoolean("arrived", true))
+        assertTrue(Follow.mayDeliverAlarm(app, saved.getString("alarmKey", null)!!))
+        ride(355..415 step 5, left)
+        assertTrue(saved.getBoolean("arrived", false))
+        assertFalse(Follow.mayDeliverAlarm(app, saved.getString("alarmKey", null)!!))
+    }
+
+    /** It is said for as long as an answer would count, not until the engine has given one. */
+    @Test
+    fun reroutingEndsWhenTheyAreOnTheWayAgain() {
+        engine.pending = setOf("PlanWalk")
+        val later = now / 1000 - 60 - TestTrips.T
+        val walk = TestTrips.access().run { toBuilder().setDep((dep + later).toInt()).setArr((arr + later).toInt()) }
+        val ride = TestTrips.ride(later)
+        val whole =
+            Journey.newBuilder()
+                .setId("walk")
+                .setDep(walk.dep)
+                .setArr(ride.to.arr)
+                .addLegs(Leg.newBuilder().setWalk(walk))
+                .addLegs(Leg.newBuilder().setRide(ride))
+        Follow.start(app, whole.build(), "Home", "Gamma", startsElsewhere = false)
+        fun at(seconds: Int, north: Double) {
+            val p = TestTrips.north(LL(46.95, 7.4405 + seconds * 0.00001), north)
+            Follow.onLocation(
+                Location("gps").apply {
+                    latitude = p.lat
+                    longitude = p.lon
+                    accuracy = 8f
+                    time = now + (seconds - 40) * 1000L
+                },
+            )
+        }
+        for (k in 0..4 step 2) at(k, 0.0)
+        assertFalse(Follow.state.value!!.rerouting)
+        for (k in 14..26 step 2) at(k, 80.0)
+        assertTrue(Follow.state.value!!.rerouting)
+        for (k in 34..40 step 2) at(k, 0.0)
+        assertFalse(Follow.state.value!!.rerouting)
+    }
+
     /** Picked elsewhere, the trip has nothing to say to someone who is not on its way yet. */
     @Test
     fun aTripPickedElsewhereLooksForNoVehicleBeforeTheyAreOnItsWay() {
-        val far = GpsFilter.offset(TestTrips.stopA, 0.0, 3_000.0)
-        fun along(metres: Double) = GpsFilter.offset(far, metres, 0.0)
+        val far = Geo.offset(TestTrips.stopA, 0.0, 3_000.0)
+        fun along(metres: Double) = Geo.offset(far, metres, 0.0)
         val beside =
             Vehicle.newBuilder()
                 .setTripId(ridden.tripId)

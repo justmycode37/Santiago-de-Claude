@@ -8,13 +8,12 @@ use kante_ways::{Change, Prefs, Quay, Station};
 pub(super) use library::{get, Load, Model, Record};
 use serde::Deserialize;
 use serde_json::{json, Value};
-pub(crate) use transfer::Reroute;
+pub(crate) use transfer::{budget, Budget};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
     Path(transfer::Path),
-    Reroute(transfer::Reroute),
     Indoor(transfer::Indoor),
     Change(Change),
     Revision {
@@ -53,7 +52,6 @@ fn read<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, String> {
 pub fn answer(q: Question) -> Result<Value, String> {
     match q {
         Question::Path(p) => Ok(json!(p.choice())),
-        Question::Reroute(r) => Ok(r.request()),
         Question::Indoor(i) => Ok(i.next()),
         Question::Change(c) => Ok(super::json(c.timing())),
         Question::Revision { was, now } => Ok(json!(now.revision(&was))),
@@ -122,19 +120,15 @@ mod tests {
     }
 
     #[test]
-    fn rerouting_reserves_margin_only_for_changes_and_counts_inside_once() {
-        let window = |change, last, dep: Option<f64>| {
-            ask(json!({"reroute":{
-                "change":change,"finalWalk":last,"departureS":dep,"nowS":100.5,"marginS":60
-            }}))
-        };
-        assert_eq!(window(false, false, Some(200.)), json!({"time":100,"limitS":100}));
-        assert_eq!(window(true, false, Some(200.))["limitS"], 40);
-        assert_eq!(window(true, false, Some(101.))["limitS"], 0);
-        assert!(window(false, true, Some(200.))["limitS"].is_null());
-        assert!(window(true, false, None)["limitS"].is_null());
-        let link = ask(json!({"reroute":{"change":true,"nowS":100,"departureS":400,"marginS":30,"insideS":85}}));
-        assert_eq!(link["limitS"], 185);
+    fn rerouting_reserves_margin_only_for_changes() {
+        let limit =
+            |change, last, dep: Option<f64>| budget(100_500., dep.map(|t| t * 1000.), change, last, 60.).limit_s;
+        assert_eq!(budget(100_500., None, false, false, 0.).time, 100);
+        assert_eq!(limit(false, false, Some(200.)), Some(100));
+        assert_eq!(limit(true, false, Some(200.)), Some(40));
+        assert_eq!(limit(true, false, Some(101.)), Some(0));
+        assert_eq!(limit(false, true, Some(200.)), None);
+        assert_eq!(limit(true, false, None), None);
     }
 
     #[test]

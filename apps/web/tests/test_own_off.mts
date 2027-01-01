@@ -27,7 +27,8 @@ fakeModule('../now.ts', {
   toNow: (t: number) => t,
   CLOCK: { era: () => 0, nowMs: () => 0, onChange: nothing },
 });
-fakeModule('tracking.ts', { forgetTrack: nothing, passedAt: () => -1, trackingView: nothing, tripLive: () => true });
+fakeModule('tracking.ts', { tripLive: () => true });
+fakeModule('follow.ts', { follow: () => asked++, hosts: {}, lastView: nothing });
 fakeModule('live-line.ts', { isClose: nothing, lastSpeed: nothing, waitingToBoard: nothing });
 fakeModule('live-engine.ts', { ownTimesCame: () => asked++ });
 fakeModule('ride-trouble.ts', { rideTrouble: nothing });
@@ -58,7 +59,7 @@ test('nothing is started, asked, booked or drawn', () => {
   eq([vehicle.ownOn, listeners, kept, asked], [false, 0, 0, 0]);
   eq([vehicle.ownKey(), vehicle.ownDot(), vehicle.ownShown(1)], [null, null, null]);
   eq(vehicle.ownDrawn(trip, 1), null);
-  eq([tracking.gotOff, tracking.getOff], [null, null]);
+  eq(tracking.getOff, null);
 });
 
 group('For everybody else');

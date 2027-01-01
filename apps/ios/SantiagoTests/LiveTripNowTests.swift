@@ -414,17 +414,20 @@ final class LiveTripNowTests: XCTestCase {
             ("early", true, -120)
         ] {
             var m = train(), p = Pocket(), pace = ActivityPace(), soon: Double?, card: Double?, strip: Double?,
-                told: Double?, off: Double?, both = TripReminders()
+                told: Double?, off: Double?, booked: Double?
+            m.f.host.alight = true
             // (the notice comes some 8 s before the train is there)
             // (each second only where it is said)
             for k in 0 ..< (1797 + Int(late)) where k % 10 == 0 || k > 1400 + Int(late) {
                 let t = start + 1200 + Double(k)
                 if hasFix { m.fix(300 + 20_000 * Double(k) / (1800 + late), 0, t, speed: 11) } else { m.wait(until: t) }
                 p.look(m)
-                _ = both.syncOffs(m.f, wanted: true, now: t)
-                if off == nil { off = both.offs.rides.first { $0.key.hasSuffix(">Zürich HB") }?.value.came }
+                for a in m.takeAlarms() where a.kind == .off || a.step == 1 {
+                    booked = a.kind == .off ? nil : a.at.map { $0 / 1000 } ?? t
+                }
+                if off == nil, let booked, booked <= t { off = booked }
                 var g = try XCTUnwrap(m.says)
-                g.isGetOff = both.isGetOff(m.f, g, now: t)
+                g.isGetOff = TripReminders.isGetOff(m.f, g, now: t)
                 let n = TripNow(m.f, g, now: t)
                 if n.verb == "Next stop", soon == nil { soon = t }
                 XCTAssertEqual(n.isNow == true, n.tone == .getOff, what)

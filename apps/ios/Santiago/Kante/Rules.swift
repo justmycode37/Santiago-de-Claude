@@ -10,7 +10,11 @@ nonisolated enum Rules {
     static func ask<Answer: Decodable>(_ crate: RuleName, _ question: some Encodable,
                                        as _: Answer.Type = Answer.self) -> Answer?
     {
-        guard let text = try? JSONEncoder().encode([crate.rawValue: question]),
+        let encoder = JSONEncoder()
+        // (the rules refuse it as what it is no number, and know then that something was lost)
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf",
+                                                                      nan: "nan")
+        guard let text = try? encoder.encode([crate.rawValue: question]),
               let said = door(text) else { return nil }
         guard let answer = try? JSONDecoder().decode(Said<Answer>.self, from: said),
               answer.wrong == nil else { return nil }

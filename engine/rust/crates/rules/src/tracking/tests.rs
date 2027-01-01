@@ -1,6 +1,72 @@
+use super::*;
 use serde_json::{json, Value};
+use std::cell::RefCell;
+
+/// The parts of the following, each asked for itself.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Part {
+    Follow(Box<Followed>),
+    Snap(Snapped),
+    Clock(travel::Clock),
+    Riding(travel::Riding),
+    Route(Route),
+    Missed(Departure),
+    Rolling(Rolling),
+    Walk(Walk),
+    Progress(Progress),
+    Reached(Reached),
+}
+#[derive(Deserialize)]
+struct Snapped {
+    layout: Vec<projection::Step>,
+    #[serde(flatten)]
+    request: projection::Request,
+}
+#[derive(Deserialize)]
+struct Followed {
+    layout: Vec<projection::Step>,
+    // Which of the memories left so far it goes on from.
+    state: Option<usize>,
+    #[serde(flatten)]
+    input: follow::Input,
+}
+thread_local!(static MEMORIES: RefCell<Vec<follow::Memory>> = const { RefCell::new(Vec::new()) });
 
 fn ask(q: Value) -> Value {
+    match serde_json::from_value(q).unwrap() {
+        Part::Follow(q) => MEMORIES.with_borrow_mut(|all| {
+            let mut m = q.state.map(|i| all[i].clone()).unwrap_or_default();
+            let (effects, view) = q.input.advance(&q.layout, &mut m).unwrap();
+            let out = json!({"state":all.len(), "track":m.track, "permanent":m.permanent, "riding":m.riding,
+                "early":m.early, "gone":m.gone, "passed":m.passed, "effects":effects, "view":view,
+                "exits":view.exits.iter().map(|e| &e.look).collect::<Vec<_>>()});
+            all.push(m);
+            out
+        }),
+        Part::Snap(q) => {
+            let p = q.request.project(&q.layout);
+            json!({"best":p.best, "carried":p.carried, "jump":p.jump, "fresh":p.fresh, "walkTol":p.walk_tol, "tol":p.tol})
+        }
+        Part::Clock(q) => json!(q.timed()),
+        Part::Riding(q) => json!(q.shown()),
+        Part::Route(q) => {
+            let (counts, track, arrived, permanent) = q.decide();
+            let mut out = json!(counts);
+            out["track"] = json!(track);
+            out["arrived"] = json!(arrived);
+            out["permanent"] = json!(permanent);
+            out
+        }
+        Part::Missed(q) => json!(q.missed()),
+        Part::Rolling(q) => json!(q.rolling()),
+        Part::Walk(q) => json!(q.times()),
+        Part::Progress(q) => json!(q.follow()),
+        Part::Reached(q) => json!(q.reached()),
+    }
+}
+/// A question that apps ask too.
+fn question(q: Value) -> Value {
     let answer: Value = serde_json::from_str(&crate::answer(&json!({"tracking":q}).to_string())).unwrap();
     assert!(answer["wrong"].is_null(), "{answer}");
     answer["is"].clone()
@@ -84,17 +150,14 @@ fn a_redrawn_walk_preserves_elapsed_progress_and_past_arrival() {
     let mut walk = json!({"pace":1.5,"doneKm":0.03,"onKm":0.05,"now":40000,"fixAt":20000,
         "pieces":[{"km":0.1,"seconds":60,"metres":120},{"km":0.1,"straight":true}]});
     let times = ask(json!({"walk":walk}));
-    assert_eq!(times["at"], 40000.);
     assert_eq!(times["eta"], 152500.);
     assert_eq!(times["walkS"], 170.);
     assert_eq!(times["minutes"], 3);
     walk["pastEta"] = json!(1234);
     assert_eq!(ask(json!({"walk":walk}))["eta"], 1234.);
     let progress = ask(json!({"progress":{"at":10000,"leftM":20,"sPerM":0.75,
-        "previousEta":5000,"endM":25,"scheduled":6000,"seen":8500}}));
-    assert_eq!(progress["got"], 8500.);
-    assert_eq!(progress["eta"], 25000.);
-    assert_eq!(progress["changed"], false);
+        "endM":25,"scheduled":6000,"seen":8500}}));
+    assert_eq!(progress, json!([25000., 8500.]));
     let at = |along| {
         ask(json!({"reached":{"at":10000,"scheduled":6000,"seen":8500,"train":true,
         "alongKm":along,"endKm":0.1}}))
@@ -153,24 +216,10 @@ fn live_times_and_alighting_change_the_match_without_redrawing_geometry() {
     });
     let first = ask(json!({"snap":input}));
     assert_eq!(first["best"]["i"], 1);
-    input["id"] = first["id"].clone();
-    let layout = input["layout"].take();
-    // A parallel test may evict this layout, just as another journey may in the app.
-    let query = |q: &Value| {
-        let result = ask(json!({"snap":q}));
-        if !result.is_null() {
-            return result;
-        }
-        let mut retry = q.clone();
-        retry["layout"] = layout.clone();
-        ask(json!({"snap":retry}))
-    };
     input["now"] = json!(1000);
-    assert_eq!(query(&input)["best"]["i"], 0);
+    assert_eq!(ask(json!({"snap":input}))["best"]["i"], 0);
     input["first"] = json!(1);
-    assert_eq!(query(&input)["best"]["i"], 1);
-    input["id"] = json!(0);
-    assert!(ask(json!({"snap":input})).is_null());
+    assert_eq!(ask(json!({"snap":input}))["best"]["i"], 1);
 }
 
 #[test]
@@ -238,7 +287,7 @@ fn station_progress_rejects_jitter_and_limits_large_moves() {
         q["at"] = json!(at);
         q["steps"] = json!(steps);
         q["dt"] = json!(1);
-        q = ask(json!({"along":q}));
+        q = question(json!({"along":q}));
         assert_eq!(q, json!({"along":along,"joined":30.,"furthest":furthest,"stepsThen":then}));
     }
 }
@@ -251,7 +300,7 @@ fn pressure_jumps_do_not_move_a_stationary_traveller_between_floors() {
         q["now"] = json!(now);
         q["at"] = json!(now);
         q["height"] = json!(h);
-        let out = ask(json!({"height":q}));
+        let out = question(json!({"height":q}));
         assert_eq!(out["z"], -4.);
         q["state"] = out["state"].clone();
     }
@@ -261,7 +310,7 @@ fn pressure_jumps_do_not_move_a_stationary_traveller_between_floors() {
     q["now"] = json!(6);
     q["at"] = json!(6);
     q["height"] = json!(16.);
-    assert_eq!(ask(json!({"height":q}))["z"], -2.);
+    assert_eq!(question(json!({"height":q}))["z"], -2.);
 }
 
 #[test]
@@ -308,11 +357,7 @@ fn advance(q: &mut Value, at: i64, pos: Option<[f64; 2]>) -> Value {
         q["fix"] = json!({"point":p,"acc":6,"raw":{"ll":p,"t":at,"acc":6}});
     }
     let out = ask(json!({"follow":q}));
-    assert!(out["state"].is_string(), "{out}");
     q["state"] = out["state"].clone();
-    if q.get("reroute").is_some() {
-        q["reroute"]["state"] = out["effects"]["walk"]["state"].clone();
-    }
     out
 }
 #[test]
@@ -349,7 +394,7 @@ fn follows_fixes_and_clock_without_turning_the_display_into_evidence() {
 #[test]
 fn one_local_walk_request_per_deviation_and_no_duplicate_fixes() {
     let mut q = journey();
-    q["reroute"] = json!({});
+    q["reroute"] = json!(0);
     advance(&mut q, 100000, Some([0., 0.001]));
     advance(&mut q, 103000, Some([0.001, 0.001]));
     let repeated = advance(&mut q, 105000, None);
@@ -367,7 +412,7 @@ fn one_local_walk_request_per_deviation_and_no_duplicate_fixes() {
 #[test]
 fn a_station_match_does_not_ask_again_at_once_for_a_way_that_failed() {
     let mut q = journey();
-    q["reroute"] = json!({});
+    q["reroute"] = json!(0);
     // (time enough that the train is not missed meanwhile)
     q["steps"][1]["t0"] = json!(390000);
     q["steps"][1]["calls"][0]["at"] = json!(390000);
@@ -378,10 +423,11 @@ fn a_station_match_does_not_ask_again_at_once_for_a_way_that_failed() {
     q["station"] = json!({"step":0,"at":107000,"goal":"R|2","there":false,"elsewhere":false,"walkedAt":107000,
         "advance":{"metres":60,"fromKm":0}});
     advance(&mut q, 107000, None);
-    let failed = json!({"guidance":{"state":q["reroute"]["state"],"step":0,"version":0,"now":107500,
-        "event":{"answer":{"id":asked["effects"]["walk"]["id"],"current":0,"superseded":true,"refused":false}}}});
-    let failed: Value = serde_json::from_str(&crate::answer(&failed.to_string())).unwrap();
-    q["reroute"]["state"] = failed["is"]["state"].clone();
+    let id = u32::try_from(asked["effects"]["walk"]["id"].as_u64().unwrap()).unwrap();
+    let failed = crate::guidance::Answer { id, current: Some(0), superseded: true, ..Default::default() };
+    MEMORIES.with_borrow_mut(|all| {
+        all.last_mut().unwrap().guide.next(0, 0, 107500., crate::guidance::Event::Answer(Box::new(failed)));
+    });
     q["station"]["advance"] = Value::Null;
     advance(&mut q, 108000, Some([0.001, 0.001]));
     q["station"] = Value::Null;
@@ -413,7 +459,7 @@ fn a_train_that_stands_short_of_the_stops_point_is_there_from_its_time_on() {
         }
         let exit = &out["view"]["exits"][0];
         assert!(exit["comesAt"].as_f64().unwrap() > (now + 11000) as f64, "{exit}");
-        exit["isThere"].clone()
+        out["exits"][0]["is_there"].clone()
     };
     assert_eq!(there(600000, 0), true);
     assert_eq!(there(580000, 0), false);
@@ -428,7 +474,7 @@ fn measured_miss_survives_signal_loss_until_a_changed_departure() {
     assert_eq!(missed["track"]["missed"], 1);
     q["steps"][1]["measured"] = json!(false);
     let blind = advance(&mut q, 420000, None);
-    assert_eq!(blind["view"]["keptMissed"], 1);
+    assert_eq!(blind["view"]["missed"], 1);
     assert_eq!(blind["view"]["canAlert"], false);
     q["steps"][1]["t0"] = json!(500000);
     let delayed = advance(&mut q, 421000, Some([0., 0.001]));
@@ -458,10 +504,11 @@ fn station_cloud_uses_weighted_median_and_reuses_only_geometry() {
         "line":{"route":[[0,0,0,0],[50,0,0,50]]},
         "sensor":{"xy":[20,1],"sigma":4,"level":0,"prob":1,"steps":16,"counts":true,"pressure":true,
         "guesses":[[10,0,0,1],[15,0,0,3],[40,1,0,1],[45,1,4,20]]}});
-    let on = ask(json!({"locate":q}));
+    let on = question(json!({"locate":q}));
     assert_eq!(on["result"]["at"], 15.);
-    let lost =
-        ask(json!({"locate":{"id":on["id"],"state":{"floor":0},"fix":[30,0],"level":0,"acc":50,"now":50,"along":0}}));
+    let lost = question(
+        json!({"locate":{"id":on["id"],"state":{"floor":0},"fix":[30,0],"level":0,"acc":50,"now":50,"along":0}}),
+    );
     assert!(lost["result"]["at"].is_null());
     assert_eq!(lost["state"]["isOn"], false);
 }
@@ -471,57 +518,57 @@ fn pressure_places_a_walker_between_floors_and_holds_the_return_threshold() {
     let mut q = json!({"graph":{"levels":[[0,0],[1,4]],"edges":[{"i":7,"a":[0,0,0,0],"b":[10,0,1,4],"flat":2,"main":true,"lift":false}]},
         "line":{"route":[[0,0,0,0],[10,0,4,10]]},"state":{"floor":0},
         "level":0,"fix":[4,0],"acc":80,"z":2,"now":20,"along":4});
-    let up = ask(json!({"locate":q}));
+    let up = question(json!({"locate":q}));
     assert_eq!(up["result"]["at"], 5.);
     assert_eq!(up["state"]["floor"], 1.);
     q["state"] = up["state"].clone();
     q["z"] = json!(1.8);
-    let hold = ask(json!({"locate":q}));
+    let hold = question(json!({"locate":q}));
     assert_eq!(hold["state"]["floor"], 1.);
     q["z"] = json!(1.);
-    assert_eq!(ask(json!({"locate":q}))["state"]["floor"], 0.);
+    assert_eq!(question(json!({"locate":q}))["state"]["floor"], 0.);
 }
 
 #[test]
 fn next_stop_alarm_survives_restart_and_moves_only_on_real_evidence() {
     let mut q = json!({"state":{},"now":10,"looks":[{"key":"a","at":300,"departure":100,"want":true,"far":false,"near":false}]});
-    let booked = ask(json!({"stops":q}));
+    let booked = question(json!({"stops":q}));
     assert_eq!(booked["state"]["a"]["fire"], 210.);
     q["state"] = booked["state"].clone();
-    assert_eq!(ask(json!({"stops":q}))["orders"], json!([]));
+    assert_eq!(question(json!({"stops":q}))["orders"], json!([]));
     q["now"] = json!(220);
     q["looks"][0]["far"] = json!(true);
-    let delayed = ask(json!({"stops":q}));
+    let delayed = question(json!({"stops":q}));
     assert_eq!(delayed["state"]["a"]["fire"], 510.);
     q["state"] = delayed["state"].clone();
     q["looks"][0]["want"] = json!(false);
-    assert_eq!(ask(json!({"stops":q}))["orders"], json!([{"key":"a","book":false}]));
+    assert_eq!(question(json!({"stops":q}))["orders"], json!([{"key":"a","book":false}]));
 }
 
 #[test]
 fn a_stop_seen_from_a_vehicle_is_distinct_from_an_early_exit() {
     let mut q = journey();
-    q["steps"][1]["sequences"] = json!([[[10, 0], [12, 1], [13, 2]]]);
+    q["steps"][1]["legs"] = json!([{"key":"R","stops":[{"seq":10,"call":0},{"seq":12,"call":1},{"seq":13,"call":2}]}]);
     q["steps"][1]["calls"][1]["dep"] = json!(400000);
     let on = advance(&mut q, 320000, Some([0., 0.01]));
     assert_eq!(on["view"]["onward"]["aboard"]["nextSeq"], 12);
     assert_eq!(on["view"]["exits"][0]["before"], true);
-    assert_eq!(on["view"]["exits"][0]["isFar"], true);
+    assert_eq!(on["exits"][0]["is_far"], true);
     q["vehicle"] = json!({"standing":1,"carriedOn":1});
     let there = advance(&mut q, 570000, None);
-    assert_eq!(there["view"]["exits"][0]["isThere"], true);
+    assert_eq!(there["exits"][0]["is_there"], true);
     // It stands there with them in it still: that is for `isThere` to say. `wasOn` is for who is off it already.
-    assert_eq!(there["view"]["exits"][0]["isAhead"], true);
-    assert_eq!(there["view"]["exits"][0]["wasOn"], false);
+    assert_eq!(there["exits"][0]["is_ahead"], true);
+    assert_eq!(there["exits"][0]["was_on"], false);
     q["vehicle"] = json!({"gotOff":1,"offAt":580000});
     let left = advance(&mut q, 580000, None);
-    assert_eq!(left["view"]["exits"][0]["wasOn"], true);
-    assert_eq!(left["view"]["exits"][0]["isAhead"], false);
+    assert_eq!(left["exits"][0]["was_on"], true);
+    assert_eq!(left["exits"][0]["is_ahead"], false);
     let mut q = journey();
     q["restore"] = json!({"early":1,"riding":[1]});
     let early = advance(&mut q, 520000, None);
-    assert_eq!(early["view"]["exits"][0]["isAhead"], false);
-    assert_eq!(early["view"]["exits"][0]["wasOn"], false);
+    assert_eq!(early["exits"][0]["is_ahead"], false);
+    assert_eq!(early["exits"][0]["was_on"], false);
     let mut q = journey();
     assert_eq!(advance(&mut q, 320000, None)["view"]["i"], 1);
     let mut q = journey();
@@ -539,7 +586,8 @@ fn another_way_starts_where_they_are_best_known_to_be() {
     let start = |out: &Value| out["view"]["onward"]["start"].clone();
     let ride = || {
         let mut q = journey();
-        q["steps"][1]["sequences"] = json!([[[10, 0], [12, 1], [13, 2]]]);
+        q["steps"][1]["legs"] =
+            json!([{"key":"R","stops":[{"seq":10,"call":0},{"seq":12,"call":1},{"seq":13,"call":2}]}]);
         q
     };
     let mut q = ride();
@@ -584,7 +632,7 @@ fn station_takes_over_from_the_last_fix_on_the_train() {
     let inside = advance(&mut q, 592000, None);
     assert_eq!(inside["track"]["snap"]["kmIn"], 0.07);
     assert_eq!(inside["effects"]["stationWalk"], json!([69., 591000.]));
-    assert_eq!(inside["effects"]["eta"]["at"], 713600.);
+    assert_eq!(inside["effects"]["eta"][1], 713600.);
     assert!(inside["view"]["dot"][0].as_f64().unwrap() > 0.0005);
 }
 

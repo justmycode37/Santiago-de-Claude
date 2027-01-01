@@ -37,23 +37,14 @@ import UserNotifications
             ReminderCenter(center: Silent(), defaults: d, now: { t })
         }
         let leave = TripReminders.Leave(trip: "Zug|1@2@3|Bern", at: 5000, body: "Now")
-        func off(at t: Double) -> GetOffNow {
-            var o = GetOffNow()
-            _ = o.sync([.init(key: "a", stop: "Zug", line: "S1", arrives: t, isAhead: true, wasOn: true, isThere: false,
-                              isFar: false)], now: 1000)
-            return o
-        }
         let c = center(at: 1000)
-        c.rules = TripReminders(leave: leave, stops: ["a": .init(at: 3000, fire: 2900)], offs: off(at: 3000))
+        c.rules = TripReminders(leave: leave, stops: ["a": .init(at: 3000, fire: 2900)], offs: ["santiago.now.a"])
         #expect(Set(d.written) == ["santiago.leave", "santiago.snoozed", "santiago.stops", "santiago.offs"])
         d.written = []
         c.rules = c.rules
         #expect(d.written.isEmpty)
-        // the train is a little later, again and again
-        for t in [3010.0, 3020, 3030] {
-            c.rules = TripReminders(leave: leave, stops: c.rules.stops, offs: off(at: t))
-        }
-        #expect(d.written == ["santiago.offs", "santiago.offs", "santiago.offs"])
+        c.rules = TripReminders(leave: leave, stops: c.rules.stops, offs: ["santiago.now.a", "santiago.now.b"])
+        #expect(d.written == ["santiago.offs"])
         // after the app was ended all of it is there
         let again = center(at: 1000)
         #expect(again.rules == c.rules)

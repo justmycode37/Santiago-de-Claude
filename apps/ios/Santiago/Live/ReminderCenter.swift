@@ -60,7 +60,7 @@ final class ReminderCenter: NSObject {
         }
         rules = TripReminders(leave: ahead(Self.leaveKey), snoozed: ahead(Self.snoozedKey),
                               stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:],
-                              offs: kept(Self.offsKey, GetOffNow.self) ?? GetOffNow())
+                              offs: kept(Self.offsKey, Set<String>.self) ?? [])
         lastWay = kept(Self.lastWayKey, LastWayReminder.self).flatMap { $0.isOver(now: now()) ? nil : $0 }
         super.init()
         center.attach(self, categories: Self.categories)
@@ -88,7 +88,7 @@ final class ReminderCenter: NSObject {
             forKey: Self.stopsKey
         ) }
         if all || offs { defaults.set(
-            rules.offs.rides.isEmpty ? nil : try? JSONEncoder().encode(rules.offs),
+            rules.offs.isEmpty ? nil : try? JSONEncoder().encode(rules.offs),
             forKey: Self.offsKey
         ) }
     }
@@ -129,7 +129,7 @@ final class ReminderCenter: NSObject {
     func removeStrays() async {
         let there = await center.pendingIDs()
             .filter { id in TripReminders.stopPrefixes.contains { id.hasPrefix($0) } },
-            mine = rules.stopIDs.union(rules.offs.ids)
+            mine = rules.stopIDs.union(rules.offs)
         let strays = there.filter { !mine.contains($0) }
         if !strays.isEmpty { center.remove(strays) }
     }
@@ -284,8 +284,8 @@ final class ReminderCenter: NSObject {
         switch TripNotice.Kind(rawValue: category) {
         case .leave, .off, .home: return [.banner, .sound, .list]
         // (one of a trip that is over by now says nothing any more)
-        case .stop where rules.stopIDs.contains(id) || rules.offs.ids.contains(id):
-            if id.hasPrefix(GetOffNow.prefix) { getsOff?() } else if rules.isHeardOnScreen(id) { heard?() }
+        case .stop where rules.stopIDs.contains(id) || rules.offs.contains(id):
+            if id.hasPrefix(TripReminders.offPrefix) { getsOff?() } else if rules.isHeardOnScreen(id) { heard?() }
             return [.banner, .sound, .list]
         default: return []
         }

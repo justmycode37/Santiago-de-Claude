@@ -1,8 +1,7 @@
 //! The second notice of each ride: that they have to get off now, as the vehicle comes into their stop. The first one ("Next stop") is each app's own.
 //! By the true place of the vehicle where the phone has that, else by the time it is expected there: that one is booked ahead, and so it comes although the app sleeps or was ended.
-//! The app keeps `state` as it is given, also over its own end, and says the words itself.
+//! `follow` keeps the book, and the app what is in it over its own end. The words are the app's.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// So long before the arrival (s): it is about to halt.
@@ -20,31 +19,8 @@ const AGAIN_S: f64 = 60.0;
 /// So long after the arrival who has got off unheard is still told (s).
 const LATE_S: f64 = 90.0;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Question {
-    /// What is to be booked, said or taken back.
-    Sync(Sync),
-    Due(Sync),
-    /// Nothing is followed any more.
-    Stop {
-        state: Option<State>,
-    },
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Sync {
-    state: Option<State>,
-    looks: Vec<Look>,
-    /// All of it is booked again: the device has forgotten what was.
-    #[serde(default)]
-    is_anew: bool,
-    now: f64,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct State(BTreeMap<String, Ride>);
+pub(super) struct State(BTreeMap<String, Ride>);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,31 +36,32 @@ struct Ride {
 }
 
 /// What is known of a ride that they are to get off.
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Deserialize, Serialize), serde(rename_all(deserialize = "camelCase")))]
 pub(super) struct Look {
     pub(super) key: String,
     /// When the vehicle is expected at the stop.
     pub(super) arrives: f64,
     /// It is wanted, and still ahead of them; they were on it, and have got off at its stop.
     pub(super) is_ahead: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) was_on: bool,
     /// The vehicle is known to stand at their stop.
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) is_there: bool,
     /// By its place it is far from there still.
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) is_far: bool,
     /// By a fix of this moment.
     pub(super) seen: Option<Seen>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub(super) struct Seen {
     /// Metres left to their stop, and how fast it goes (m/s).
     pub(super) left: f64,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) speed: f64,
     /// How fast it goes from the stop before theirs to theirs, all in all.
     pub(super) usual: Option<f64>,
@@ -94,9 +71,9 @@ pub(super) struct Seen {
     pub(super) due: Option<f64>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Order {
+#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
+pub(super) enum Order {
     /// `at`: null: at once.
     Book {
         key: String,
@@ -105,39 +82,6 @@ enum Order {
     Cancel {
         key: String,
     },
-}
-
-pub fn answer(q: Question) -> Value {
-    let (state, orders) = match q {
-        Question::Due(q) => {
-            // When a platform was asleep, discard obsolete alarms before syncing
-            // the book. A late alarm remains valid when the vehicle is still close.
-            let mut state = q.state.unwrap_or_default();
-            let mut due = vec![];
-            for l in q.looks {
-                let Some(r) = state.0.get(&l.key) else { continue };
-                if !l.is_ahead || r.is_off || r.came.is_some() || r.fire > q.now {
-                    continue;
-                }
-                if q.now - r.fire <= 3. || !l.is_far && l.arrives - q.now < 10. && q.now - l.arrives <= LATE_S {
-                    due.push(l.key)
-                } else {
-                    state.0.remove(&l.key);
-                }
-            }
-            return json!({"state":state,"due":due});
-        }
-        Question::Sync(q) => {
-            let mut state = q.state.unwrap_or_default();
-            let orders = state.sync(q.looks, q.is_anew, q.now);
-            (state, orders)
-        }
-        Question::Stop { state } => {
-            let open = state.unwrap_or_default().0.into_iter().filter(|(_, r)| !r.is_off);
-            (State::default(), open.map(|(key, _)| Order::Cancel { key }).collect())
-        }
-    };
-    json!({ "state": state, "orders": orders })
 }
 
 impl Look {
@@ -159,7 +103,48 @@ impl Look {
 }
 
 impl State {
-    fn sync(&mut self, looks: Vec<Look>, is_anew: bool, now: f64) -> Vec<Order> {
+    /// The keys of those that are to be said now, by a device that says them itself. When it was asleep, obsolete alarms go before the book is looked at.
+    /// A late one remains valid while the vehicle is still close.
+    pub(super) fn due(&mut self, looks: &[Look], now: f64) -> Vec<String> {
+        let mut due = vec![];
+        for l in looks {
+            let Some(r) = self.0.get(&l.key) else { continue };
+            if !l.is_ahead || r.is_off || r.came.is_some() || r.fire > now {
+                continue;
+            }
+            if now - r.fire <= 3. || !l.is_far && l.arrives - now < 10. && now - l.arrives <= LATE_S {
+                due.push(l.key.clone())
+            } else {
+                self.0.remove(&l.key);
+            }
+        }
+        due
+    }
+
+    /// It has been said that they are to get off this ride now, and nothing has taken that back.
+    pub(super) fn is_said(&self, key: &str) -> bool {
+        self.0.get(key).is_some_and(|r| !r.is_off && r.came.is_some())
+    }
+
+    pub(super) fn said(&self) -> impl Iterator<Item = &String> {
+        self.0.keys().filter(|key| self.is_said(key))
+    }
+
+    /// Nothing is followed any more.
+    pub(super) fn stop(&mut self) -> Vec<Order> {
+        let open = std::mem::take(&mut self.0).into_iter().filter(|(_, r)| !r.is_off);
+        open.map(|(key, _)| Order::Cancel { key }).collect()
+    }
+
+    /// The clock was put right by so much. What is booked stays for its moment, and has to be booked anew on the device.
+    pub(super) fn moved(&mut self, by: f64) {
+        for r in self.0.values_mut() {
+            r.came = r.came.map(|t| t + by);
+        }
+    }
+
+    /// What is to be booked, said or taken back. `is_anew`: all of it is booked again, the device has forgotten what was.
+    pub(super) fn sync(&mut self, looks: Vec<Look>, is_anew: bool, now: f64) -> Vec<Order> {
         let mut out = Vec::new();
         let looks: Vec<_> = looks.into_iter().map(|l| l.measured(now)).collect();
         for l in &looks {
@@ -230,6 +215,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
 
     /// A ride to a stop 4 km on, due there at minute 20, as an app looks at it once a second.
     #[derive(Default)]
@@ -244,17 +230,21 @@ mod tests {
             self.sync(json!({"looks": [look], "now": now}))
         }
         fn sync(&mut self, mut q: Value) -> Vec<String> {
-            q["state"] = self.state.clone();
-            self.ask(json!({ "sync": q }))
+            let mut state = self.read();
+            let looks = serde_json::from_value(q["looks"].take()).unwrap();
+            let orders = state.sync(looks, q["isAnew"] == true, q["now"].as_f64().unwrap());
+            self.said(&state, orders)
         }
-        fn ask(&mut self, q: Value) -> Vec<String> {
-            let said = answer(serde_json::from_value(q).unwrap());
-            self.state = said["state"].clone();
+        fn read(&self) -> State {
+            serde_json::from_value(self.state.clone()).unwrap_or_default()
+        }
+        fn said(&mut self, state: &State, orders: Vec<Order>) -> Vec<String> {
+            self.state = json!(state);
             let say = |o: &Value| match o["book"].as_object() {
                 Some(b) => b["at"].as_f64().map_or("now".into(), |t| t.to_string()),
                 None => format!("-{}", o["cancel"]["key"].as_str().unwrap()),
             };
-            said["orders"].as_array().unwrap().iter().map(say).collect()
+            orders.iter().map(|o| say(&json!(o))).collect()
         }
         /// Along the way to a metre of it, a fix a second.
         fn ride(&mut self, mut now: f64, from: f64, to: f64, speed: f64) -> Vec<String> {
@@ -369,7 +359,9 @@ mod tests {
         assert_eq!(serde_json::to_value(kept).unwrap(), app.state);
         let mut gone = App { state: app.state.clone() };
         assert_eq!(gone.sync(json!({"looks": [], "now": 7})), ["-a"]);
-        assert_eq!(app.ask(json!({"stop": {"state": app.state}})), ["-a"]);
+        let mut state = app.read();
+        let orders = state.stop();
+        assert_eq!(app.said(&state, orders), ["-a"]);
         assert_eq!(app.state, json!({}));
     }
 

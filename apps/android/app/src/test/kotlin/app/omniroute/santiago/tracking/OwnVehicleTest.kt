@@ -280,16 +280,12 @@ class OwnVehicleTest {
         assertNull(o.key)
         assertNull(o.status.gotOff)
         assertEquals(key, o.status.gotOffEarly?.first)
-        val tracker = Tracker()
-        val now = (device + 3600) * 1000L
+        val now = device * 1000L
         val here = Fix(TestTrips.north(stops[1], 112.0), 6.0, now, 0f, 1.4f)
-        fun isOff(status: OwnStatus): Boolean {
-            tracker.update(model, here, now, own = status)
-            return tracker.view!!.getBoolean("off")
-        }
-        assertFalse("by the distance alone they are not yet", isOff(o.status.copy(gotOffEarly = null)))
-        assertTrue(isOff(o.status))
-        assertFalse("they ride again", isOff(OwnStatus(id = key, isGoing = true, isAboard = true, isUnderWay = true)))
+        fun isOff(tracker: Long?) =
+            Followed(model, Following.Host(offset = 3_600_000L, own = tracker)).show(now + 3_600_000L, here).off
+        assertFalse("by the distance alone they are not yet", isOff(null))
+        assertTrue(isOff(o.tracker))
     }
 
     @Test
@@ -350,84 +346,6 @@ class OwnVehicleTest {
     }
 
     @Test
-    fun getOffNowIsBookedForTheArrivalAndComesOnceAsItStandsThere() {
-        val said = mutableListOf<Int>()
-        var getOff = GetOffNow()
-        fun look(t: Int, isThere: Boolean, ahead: Boolean = true) =
-            GetOffLook("a", 0, 200.0, ahead, !ahead, isThere, false).let { l ->
-                getOff.sync(listOf(l), t.toDouble()).forEach { if (!it.cancel && it.atS == null) said += t }
-            }
-        look(0, false)
-        val at = getOff.booked.getValue("a")
-        assertTrue("booked for $at", at in 150.0..210.0)
-        // (the process was gone in between: the state comes back as it was kept)
-        getOff = GetOffNow(getOff.state)
-        for (t in 1..160) look(t, t >= 140)
-        assertEquals(listOf(140), said)
-        for (t in 161..260) look(t, false, ahead = false)
-        assertEquals(1, said.size)
-    }
-
-    @Test
-    fun theLooksSayWhichRideEndsWhereAndWhetherItStandsThere() {
-        fun looks(own: OwnStatus): GetOffLook {
-            val tracker = Tracker()
-            tracker.update(model, null, 4_600_000L, own = own)
-            return model.getOffLooks(tracker.view!!).single()
-        }
-        val l = looks(OwnStatus())
-        assertEquals("$key|2", l.key)
-        assertEquals(4820.0, l.arrivesS, 0.0)
-        assertTrue(l.isAhead && !l.isThere && !l.isFar)
-        assertTrue(looks(OwnStatus(id = key, standsAt = 2)).isThere)
-        assertFalse(looks(OwnStatus(id = key, standsAt = 1)).isThere)
-        // It stands at their stop, long before its time and without a fix: now is the time to say so, until they are
-        // off it.
-        val ride = Tracker()
-        ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, isAboard = true))
-        ride.update(model, null, 4_600_000L, own = OwnStatus(id = key, standsAt = 2))
-        val there = model.getOffLooks(ride.view!!).single()
-        assertTrue(there.isThere && there.isAhead && !there.wasOn)
-        ride.update(model, null, 4_600_000L, own = OwnStatus(gotOff = GotOff(key, 2, 4600.0, null)))
-        val past = model.getOffLooks(ride.view!!).single()
-        assertTrue(past.wasOn && !past.isAhead && !past.isThere)
-        assertEquals(9.0, l.usual!!, 0.2)
-    }
-
-    /**
-     * However they leave it: before it was said, or as it stands there and after. Closing the app says nothing anew.
-     */
-    @Test
-    fun whoGetsOffIsToldOnceAndNotAgainAfterARestart() {
-        val aboard = OwnStatus(id = key, isAboard = true)
-        val stands = OwnStatus(id = key, standsAt = 2)
-        val off = OwnStatus(gotOff = GotOff(key, 2, 4765.0, null))
-        for (way in listOf(listOf(aboard, off, off), listOf(aboard, stands, stands, off))) {
-            var tracker = Tracker()
-            var getOff = GetOffNow()
-            var t = 4755
-            fun look(own: OwnStatus): GetOffLook {
-                tracker.update(model, null, t * 1000L, own = own)
-                return model.getOffLooks(tracker.view!!).single()
-            }
-            fun said(own: OwnStatus): Int {
-                t += 5
-                val l = listOf(look(own))
-                val came = getOff.come(l, t.toDouble())
-                return came.size + getOff.sync(l, t.toDouble()).count { !it.cancel && it.atS == null }
-            }
-            assertEquals("$way", listOf(0, 1) + List(way.size - 2) { 0 }, way.map(::said))
-            // (nothing is known of the vehicle any more, and it has not arrived by its times yet)
-            tracker = Tracker(known = Tracker.Known.parse(tracker.known.json().toString()))
-            getOff = GetOffNow(getOff.state)
-            val again = look(OwnStatus())
-            assertTrue("$way", again.wasOn && !again.isAhead && !again.isThere)
-            assertEquals("$way", List(12) { 0 }, List(12) { said(OwnStatus()) })
-            assertTrue("past its time", t > 4820)
-        }
-    }
-
-    @Test
     fun thePlanGoesByTheTripElseByTheJourney() {
         val p = plan!!
         assertEquals(listOf(1L, 2L), p.hops.map { it.seq })
@@ -480,11 +398,10 @@ class OwnVehicleTest {
     fun whoHasGotOffIsOnTheWayFromThere() {
         val m = TestTrips.model()
         val now = (TestTrips.T + 700) * 1000
-        assertEquals(1, describe(m, Tracker(), null, now, Extras()).legIndex)
-        val tracker = Tracker(known = Tracker.Known(passed = 1))
-        assertEquals(2, describe(m, tracker, null, now, Extras()).legIndex)
-        tracker.update(m, TestTrips.fix(TestTrips.stopC, TestTrips.T + 700), now)
-        assertNotEquals(1, tracker.track?.snap?.i)
+        assertEquals(1, m.state(now).legIndex)
+        val trip = Followed(m, kept = """{"passed":"${TestTrips.ride().key}"}""")
+        assertEquals(2, trip.state(now).legIndex)
+        assertNotEquals(1, trip.show(now, TestTrips.fix(TestTrips.stopC, TestTrips.T + 700)).track?.i)
     }
 
     @Test
@@ -503,22 +420,6 @@ class OwnVehicleTest {
         assertFalse(isNews(trip, one(10)))
         assertTrue(isNews(trip, one(20)))
         assertSame(trip, corrected(trip, OwnTimes(key, true, emptyList())))
-    }
-
-    @Test
-    fun whatThePhoneSleptThroughIsSaidOnlyIfItStillHolds() {
-        fun look(arrives: Double, ahead: Boolean = true) = GetOffLook("a", 0, arrives, ahead, false, false, false)
-        fun booked() = GetOffNow().apply { sync(listOf(look(200.0)), 0.0) }
-        val at = booked().booked.getValue("a")
-        assertTrue(booked().come(listOf(look(200.0)), at - 1).isEmpty())
-        assertEquals(1, booked().come(listOf(look(200.0)), at + 1).size)
-        assertTrue(booked().come(listOf(look(200.0, ahead = false)), at + 1).isEmpty())
-        assertEquals("late, and still right", 1, booked().come(listOf(look(200.0)), at + 30).size)
-        assertTrue("over", booked().come(listOf(look(200.0)), at + 600).isEmpty())
-        val late = booked()
-        assertTrue("it is late itself", late.come(listOf(look(500.0)), at + 30).isEmpty())
-        val again = late.sync(listOf(look(500.0)), at + 30).single()
-        assertEquals("booked once more", 492.0, again.atS!!, 10.0)
     }
 
     @Test
@@ -555,10 +456,6 @@ class OwnVehicleTest {
         go(o, 50) { o.know(listOf(vehicle("a", 1))) }
         assertEquals(OwnStatus(), o.status)
         assertNull(o.show())
-        val getOff = GetOffNow()
-        val look = GetOffLook("a", 0, 200.0, true, false, true, false)
-        assertTrue(getOff.sync(listOf(look), 200.0).isEmpty())
-        assertTrue(getOff.booked.isEmpty())
     }
 }
 

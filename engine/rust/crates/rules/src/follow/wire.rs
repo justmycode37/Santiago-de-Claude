@@ -1,0 +1,436 @@
+//! What an app tells of a followed journey, and what it gets back. Times are milliseconds on the clock the journey is followed by, but where it says otherwise.
+use crate::geo::Place;
+use crate::motion::Fix;
+use crate::ride::watch::Way;
+use crate::tracking::follow::{BoardingAt, Live, Reading, View};
+use crate::tracking::projection::Mode;
+use serde::{Deserialize, Serialize};
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    /// How everything stands now, and at most one thing that came of what was asked for or tapped.
+    Step(Box<Now>),
+    /// Nothing is followed any more. The answer: the alarms to take back.
+    Stop(Stop),
+}
+#[cfg(feature = "bindings")]
+pub fn schema() -> serde_json::Value {
+    use schemars::schema_for;
+    serde_json::json!({"intent":schema_for!(Action),"actions":{"step":schema_for!(Reply),"stop":schema_for!(Vec<Alarm>)}})
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Stop {
+    pub id: u32,
+    /// `keep` of the last reply that had one, for alarms of before the app was ended.
+    pub kept: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Now {
+    /// Any number the app chose for what it follows. It is kept in memory under it until `stop`.
+    pub id: u32,
+    /// That clock now, and how far it is ahead of the device's.
+    pub now: f64,
+    #[serde(default)]
+    pub offset: f64,
+    /// Only to look: nothing of it counts, nothing is asked for, and `show` is how it would be then.
+    #[serde(default)]
+    pub peek: bool,
+    /// Somebody sees the app, and queries can be answered.
+    #[serde(default)]
+    pub seen: bool,
+    #[serde(default)]
+    pub online: bool,
+    /// Another vehicle than planned may be offered. `direct`: its plan is installed as it was made, without a `refresh`.
+    #[serde(default)]
+    pub offers: bool,
+    #[serde(default)]
+    pub direct: bool,
+    /// "Get off now" is wanted. None: nobody knows yet, as while they are asked whether notices may be shown. That is not "no": what was said stays.
+    /// `rings`: the device says those that were booked by itself, also while the app sleeps.
+    pub alight: Option<bool>,
+    #[serde(default)]
+    pub rings: bool,
+    /// Counts the plans that were installed, and the changes of the lines.
+    pub journey: i64,
+    pub version: i64,
+    /// One for each step. Only sent after `needsLayout`.
+    pub layout: Option<Vec<Line>>,
+    pub steps: Vec<Live>,
+    pub planned: Option<f64>,
+    pub end: Option<f64>,
+    pub destination: Option<Place>,
+    #[serde(default)]
+    pub starts_elsewhere: bool,
+    /// How fast they walk (m/s), and the margin (s) they want at a change.
+    pub pace: f64,
+    #[serde(default)]
+    pub margin_s: f64,
+    /// The settings that plans are made with, in any words: others end what was asked for with them.
+    #[serde(default)]
+    pub options: String,
+    /// The last fixes as the phone gave them, by the device's clock. Those known already may be among them.
+    #[serde(default)]
+    pub fixes: Vec<Fix>,
+    /// Fixes of before this moment (device) say nothing of the vehicle they are in.
+    pub rides_since: Option<f64>,
+    /// The number of the tracker of the vehicle they are in (`own`).
+    pub own: Option<u32>,
+    /// `keep` of the last reply that had one, before the app was ended.
+    pub kept: Option<String>,
+    #[serde(default)]
+    pub did: Did,
+}
+
+/// The line of a step as it is drawn.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Line {
+    pub mode: Mode,
+    pub points: Vec<Place>,
+    /// How far each point is along it (km).
+    pub km: Vec<f64>,
+    /// So many of the points are of pieces already walked (`take`).
+    #[serde(default)]
+    pub walked: usize,
+    /// Where no way is known (km).
+    #[serde(default)]
+    pub guesses: Vec<Span>,
+    /// The floor of each point, where that is known of the line.
+    #[serde(default)]
+    pub levels: Vec<Option<f64>>,
+    /// The stops of a ride (km).
+    #[serde(default)]
+    pub stops: Vec<f64>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Span {
+    pub a: f64,
+    pub b: f64,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Did {
+    /// The answers to `walk`, `look` and `plan`.
+    pub walk: Option<Walked>,
+    pub trips: Option<Trips>,
+    pub way: Option<Planned>,
+    /// They take the offer. Without `direct`, `refresh` follows, once nothing is left to ask them.
+    pub accept: Option<Accept>,
+    pub refresh: Option<Ticket>,
+    pub dismiss: bool,
+    /// They chose something else meanwhile.
+    pub cancel: bool,
+    /// Where they were counts no more.
+    pub forget: Option<Forget>,
+    /// The device has forgotten the alarms.
+    pub rebook: bool,
+    pub station: Option<Matched>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Ticket {
+    pub id: u64,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Accept {
+    pub id: u64,
+    /// The way on where it was planned again since.
+    pub way: Option<Way>,
+}
+/// The way on from here. No line: there is none (`refused`), or nobody answered.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Walked {
+    pub id: u32,
+    pub line: Option<Vec<Place>>,
+    /// It is a straight line, or begins with one up to this point of it.
+    #[serde(default)]
+    pub approximate: bool,
+    pub start: Option<f64>,
+    #[serde(default)]
+    pub refused: bool,
+}
+/// The trips of the vehicles around. None: nobody answered.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Trips {
+    pub id: u64,
+    pub trips: Option<Vec<Trip>>,
+    /// There are more than those.
+    #[serde(default)]
+    pub crowded: bool,
+}
+/// A trip as the engine answers it, its times in seconds. `path`: encoded, with the place in it of each call.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trip {
+    pub key: String,
+    #[serde(default)]
+    pub live: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    pub line: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub path_at: Vec<i64>,
+    pub calls: Vec<TripCall>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct TripCall {
+    pub seq: i32,
+    pub arr: Option<f64>,
+    pub dep: Option<f64>,
+    #[serde(default)]
+    pub skipped: bool,
+    #[serde(default)]
+    pub station: String,
+    pub at: Option<Place>,
+}
+/// The way on from a vehicle. None: there is none, nobody answered (`down`), or its trip is not at hand any more (`missing`).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Planned {
+    pub id: u64,
+    pub way: Option<Way>,
+    #[serde(default)]
+    pub down: bool,
+    #[serde(default)]
+    pub missing: bool,
+}
+/// `switched`: the fixes were of a simulation, or are from now on. Nothing they said holds.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Forget {
+    #[serde(default)]
+    pub switched: bool,
+}
+/// Where a station's plan has them on a walk: so many metres after `fromKm` of the step.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Matched {
+    pub step: usize,
+    pub metres: f64,
+    #[serde(default)]
+    pub from_km: f64,
+    /// They stand at the platform of the ride after it, or at another one.
+    #[serde(default)]
+    pub there: bool,
+    #[serde(default)]
+    pub elsewhere: bool,
+    /// The metres before were on another line.
+    #[serde(default)]
+    pub new_line: bool,
+    /// They went another way: nothing is matched yet, the answer is `take`.
+    pub strayed: Option<Strayed>,
+}
+/// The station's way begins anew at `to`, on this floor.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Strayed {
+    pub to: Place,
+    pub level: Option<f64>,
+    /// So many metres after `fromKm` they were first seen on the way before.
+    pub joined: Option<f64>,
+    /// Where they went since.
+    pub past: Option<WalkedPiece>,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reply {
+    /// Nothing was done: the same once more, with `layout`.
+    pub needs_layout: bool,
+    /// The way they went for is theirs: put it in the place of the step's line, after what is walked of it, and ask again with that.
+    pub take: Option<Take>,
+    pub show: Option<Show>,
+    /// Ask the engine on this device, and tell what it says in `did`.
+    pub walk: Option<WalkAsk>,
+    pub look: Option<Look>,
+    pub plan: Option<Plan>,
+    /// The ride of this step goes by the times of this vehicle from now on.
+    pub replace: Option<Replace>,
+    /// The offer was taken by this `accept`. `install`: its plan is installed now. `rejected`: it is of no use any more.
+    pub accepted: bool,
+    pub install: bool,
+    pub rejected: bool,
+    /// What they accepted came to nothing else: the clock, the settings or the plan are others now, or its trip is not at hand any more.
+    /// It ends in exactly one of `install`, `rejected` and `lost`, in this reply or a later one, unless they end it (`cancel`).
+    pub lost: bool,
+    pub alarms: Vec<Alarm>,
+    /// To store with the journey, where it is other than before.
+    pub keep: Option<String>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Take {
+    pub step: usize,
+    /// All that is behind them then.
+    pub walked: Vec<WalkedPiece>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct WalkedPiece {
+    pub points: Vec<Place>,
+    #[serde(default)]
+    pub levels: Vec<f64>,
+    /// No way is known there.
+    #[serde(default)]
+    pub guess: bool,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalkAsk {
+    pub id: u32,
+    pub step: usize,
+    pub from: Place,
+    pub time: u32,
+    pub limit_s: Option<u32>,
+}
+/// Which vehicles are within so many metres.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Look {
+    pub id: u64,
+    pub center: Place,
+    pub heading: Option<f64>,
+    pub half: f64,
+}
+/// The way on from the vehicle `key`, which is between these stops. `taking`: they have accepted it.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    pub id: u64,
+    pub key: String,
+    pub last_seq: i32,
+    pub next_seq: Option<i32>,
+    pub taking: bool,
+    pub which: Which,
+}
+/// How another vehicle goes to the ride they were to be on.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Which {
+    Later,
+    Earlier,
+    #[default]
+    Another,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Replace {
+    pub step: usize,
+    pub key: String,
+    pub which: Which,
+}
+/// "Get off now" of a ride: said now, or booked for a time, or taken back.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Alarm {
+    pub key: String,
+    /// None: the journey has it no more.
+    pub step: Option<usize>,
+    pub kind: AlarmKind,
+    pub at: Option<f64>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlarmKind {
+    Now,
+    Book,
+    Off,
+}
+
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Show {
+    #[serde(flatten)]
+    pub view: View,
+    pub track: Option<On>,
+    /// They have arrived, and a fix elsewhere does not change that any more.
+    pub settled: bool,
+    /// Where the fixes have them by themselves, off any line.
+    pub fix: Option<Reading>,
+    /// The rides they have been on, and those that surely moved off with them.
+    pub riding: Vec<usize>,
+    pub rolling: Vec<usize>,
+    pub boarding: BoardingAt,
+    /// The rides that they got off too early, that left without them, and that they got off last where they were to.
+    pub early: Option<usize>,
+    pub gone: Option<usize>,
+    pub passed: Option<usize>,
+    pub offer: Option<Offer>,
+    /// The way on from where they are is being asked for (`walk`).
+    pub asking: bool,
+    /// They are in a vehicle that is none of the journey.
+    pub other: bool,
+    /// The ride of which "Get off now" was said.
+    pub get_off: Option<usize>,
+    pub marks: Vec<Mark>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct On {
+    pub i: usize,
+    pub km_in: f64,
+    /// Along the journey (km), and off its line (m).
+    pub km: f64,
+    pub d: f64,
+    /// Metres along the platform they got off at to their walk.
+    pub aside: f64,
+    /// So far they surely are, where no way is known.
+    pub walked_km_in: Option<f64>,
+    pub off: bool,
+    pub on_route: bool,
+    pub arrived: bool,
+    pub missed: Option<usize>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    pub id: u64,
+    pub key: String,
+    pub last_seq: i32,
+    pub next_seq: Option<i32>,
+    /// It goes in the place of a ride of the journey already.
+    pub taken: bool,
+}
+/// What is known of a step: when it was seen ahead of them last, and when they came to its end and where that was.
+/// `walked`: some of a walk is behind them.
+/// Of a walk from where they were (`pieces`): when they come there, seconds for each metre, how long all of it takes, and how long one asked for in its place may take (s).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mark {
+    pub walked: bool,
+    pub seen: Option<f64>,
+    pub got: Option<f64>,
+    pub place: Option<Place>,
+    pub eta: Option<f64>,
+    pub rate: Option<f64>,
+    pub walk_s: Option<f64>,
+    pub minutes: Option<u32>,
+    pub limit_s: Option<u32>,
+}

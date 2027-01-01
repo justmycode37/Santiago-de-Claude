@@ -190,7 +190,7 @@ nonisolated extension TripFollower {
             }
         }
         let k = OwnWire.select(.init(from: progress(now: now)?.i ?? 0, id: id, legs: legs, now: now,
-                                     off: gotOff?.step ?? passed ?? -1))
+                                     off: view?.passed ?? -1))
         return k.map { all[$0] }
     }
 }

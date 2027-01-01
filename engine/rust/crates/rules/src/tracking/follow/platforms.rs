@@ -12,7 +12,7 @@ fn lnglat(p: Place) -> [f64; 2] {
     [p.lon, p.lat]
 }
 impl Step {
-    pub(super) fn ride(&self) -> bool {
+    pub(crate) fn ride(&self) -> bool {
         !matches!(self.mode, Mode::Foot)
     }
     pub(super) fn train(&self) -> bool {
@@ -24,11 +24,15 @@ impl Step {
     pub(super) fn length(&self) -> f64 {
         self.points.last().map_or(0., |p| p[2])
     }
-    pub(super) fn done(&self) -> f64 {
+    pub(crate) fn done(&self) -> f64 {
         self.points.get(self.walked).map_or(0., |p| p[2])
     }
     pub(super) fn snap(&self, i: usize, km_in: f64, d: f64) -> Snap {
         Snap { i, km_in, km: self.start + km_in, d, cost: d, ..Snap::default() }
+    }
+    /// How far off what is left of a walk they are (m), and where that is in the whole step (km).
+    pub(crate) fn ahead_of(&self, p: Place) -> Option<(f64, f64)> {
+        project(self.points.get(self.walked..)?, p, 0.)
     }
     pub(super) fn at(&self, km: f64) -> Option<Place> {
         let k = self.points.partition_point(|p| p[2] < km);
@@ -103,14 +107,16 @@ pub(super) fn project(points: &[[f64; 3]], p: Place, from: f64) -> Option<(f64, 
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
-#[derive(Default, Deserialize, Serialize)]
-pub(super) struct Boarding {
+#[derive(Clone, Default)]
+pub(crate) struct Boarding {
     key: String,
     state: Option<String>,
-    pub(super) result: Result,
+    pub(crate) result: BoardingAt,
 }
-#[derive(Default, Deserialize, Serialize)]
-pub(super) struct Result {
+/// The ride at whose platform they are, or may be, and the one at another platform of which they are.
+#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct BoardingAt {
     pub(super) ride: Option<usize>,
     fits: Option<usize>,
     pub(super) other: Option<usize>,
@@ -319,7 +325,11 @@ impl Trip<'_> {
         m.boarding = Boarding {
             key,
             state: Some(out.state),
-            result: Result { ride: out.there.then_some(r), fits: out.fits.then_some(r), other: out.other.then_some(r) },
+            result: BoardingAt {
+                ride: out.there.then_some(r),
+                fits: out.fits.then_some(r),
+                other: out.other.then_some(r),
+            },
         };
     }
 }

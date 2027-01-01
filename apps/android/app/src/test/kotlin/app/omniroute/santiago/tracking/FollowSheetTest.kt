@@ -483,7 +483,6 @@ class FollowSheetTest {
                 headsign = "Wabern",
                 nextStop = "Zytglogge",
                 journey = offerJourney,
-                heldAtMs = TestTrips.T * 1000,
                 id = 1,
             )
 

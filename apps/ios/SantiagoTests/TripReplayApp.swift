@@ -5,7 +5,7 @@ import Foundation
 
 /// What `TripReplay` asks of the app that is another call from one version to the next. Whoever goes through a trip with an older version writes this file anew, and leaves the rest as it is.
 enum ReplayApp {
-    static let version = "19"
+    static let version = "20"
 
     static func take(
         _ tracker: inout OwnTracker, _ fix: LiveFix, stands: ((String, Double) -> Double)?,
@@ -41,48 +41,48 @@ enum ReplayApp {
         if case .steps(let n, let up) = e { (n, up) }
         else { nil }
     }
-    /// They are off the vehicle: the trip goes on with that (`TrackingStore.update`).
-    static func join(_ f: inout TripFollower, _ tracker: OwnTracker, now: Double) {
-        guard let off = tracker.gotOff, let step = f.step(leaving: off.id, at: off.seq) else { return }
-        f.gotOff(step, off, now: now)
+    /// The rules hear how things stand, with what came (`TrackingStore.update`).
+    static func tell(_ m: inout Traveller, _ tracker: OwnTracker, _ fixes: [LiveFix], isSeen: Bool) {
+        m.f.host = .init(isSeen: isSeen, alight: true, own: tracker.number)
+        m.heed(m.f.tell(fixes: fixes, now: m.now))
     }
     /// The Live Activity says "Get off now" with the notice.
-    static func card(_ g: Guidance, _ f: TripFollower, _ r: TripReminders, now: Double) -> Guidance {
+    static func card(_ g: Guidance, _ f: TripFollower, now: Double) -> Guidance {
         var g = g
-        g.isGetOff = r.isGetOff(f, g, now: now)
+        g.isGetOff = TripReminders.isGetOff(f, g, now: now)
         return g
     }
-    static func offs(_ r: inout TripReminders, _ f: TripFollower, _ tracker: OwnTracker, now: Double) -> [NoticeOrder] {
-        r.syncOffs(f, wanted: true, stands: tracker.stands(at: now), now: now)
+    static func offs(_ r: inout TripReminders, _ m: inout Traveller) -> [NoticeOrder] {
+        r.getOff(m.takeAlarms(), m.f, now: m.now)
     }
     /// A notice to get off is seen with the app in front, too (`ReminderCenter.shown`).
     static func isBanner(_ r: TripReminders, _ id: String) -> Bool {
-        r.stopIDs.contains(id) || r.offs.ids.contains(id)
+        r.stopIDs.contains(id) || r.offs.contains(id)
     }
     /// It is the second one, at the stop itself.
     static func isNow(_ id: String) -> Bool {
-        id.hasPrefix(GetOffNow.prefix)
+        id.hasPrefix(TripReminders.offPrefix)
     }
     static let hasSecondNotice = true
 
-    static func along(_ f: inout TripFollower, _ m: Double, step i: Int, now: Double, _ p: StationProgress,
+    static func along(_ m: inout Traveller, _ metres: Double, step i: Int, now: Double, _ p: StationProgress,
                       in model: Station3D.Model)
     {
-        f.stationAlong(m, step: i, now: now, isThere: p.isThere, isElsewhere: p.isElsewhere, level: level(p, model))
+        m.heed(m.f.stationAlong(
+            metres, step: i, now: now, isThere: p.isThere, isElsewhere: p.isElsewhere, level: level(p, model)
+        ))
     }
-    static func way(_ f: inout TripFollower, _ way: StationProgress.Way, step i: Int, now: Double,
+    static func way(_ m: inout Traveller, _ way: StationProgress.Way, step i: Int, now: Double,
                     _ p: StationProgress, in model: Station3D.Model) -> Bool
     {
-        f.stationWay(
+        let reply = m.f.stationWay(
             way, step: i, now: now, isThere: p.isThere, isElsewhere: p.isElsewhere, level: level(p, model)
         )
+        m.heed(reply)
+        return reply != nil
     }
     private static func level(_ p: StationProgress, _ model: Station3D.Model) -> Double? {
         p.floor.map(model.levels.number)
-    }
-    /// The vehicle's own tracker knows whether it goes with them (`TripFollower.hear`).
-    static func rides(_ f: inout TripFollower, _ tracker: OwnTracker, now: Double) {
-        f.hear(tracker, now: now)
     }
     /// So near its end the walk is left to GPS and the clock (`TrackingStore.lookInside`).
     static func isTold(_ m: Double, of p: StationProgress) -> Bool {

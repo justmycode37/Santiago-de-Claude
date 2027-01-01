@@ -92,151 +92,6 @@ class TripModelTest {
     }
 }
 
-class TrackerTest {
-    @get:org.junit.Rule val rules = app.omniroute.santiago.kante.SharedRules.use()
-
-    private val m = TestTrips.model()
-    private val mid = LL(46.95, 7.4413)
-
-    @Test
-    fun snapsOntoTheWalk() {
-        val tr = Tracker()
-        val t = tr.update(m, fix(mid, T + 60), (T + 60) * 1000)!!
-        assertEquals(0, t.snap.i)
-        assertEquals(0.0987, t.snap.kmIn, 0.002)
-        assertFalse(t.off)
-        assertTrue(t.onRoute)
-    }
-
-    @Test
-    fun offTheRouteTakesTwoFixes() {
-        val tr = Tracker()
-        tr.update(m, fix(mid, T + 60), (T + 60) * 1000)
-        assertFalse(tr.update(m, fix(north(mid, 200.0), T + 62), (T + 62) * 1000)!!.off)
-        assertTrue(tr.update(m, fix(north(mid, 200.0), T + 64), (T + 64) * 1000)!!.off)
-    }
-
-    @Test
-    fun oneStrayFixIsNotOff() {
-        val tr = Tracker()
-        tr.update(m, fix(mid, T + 60), (T + 60) * 1000)
-        tr.update(m, fix(north(mid, 200.0), T + 62), (T + 62) * 1000)
-        val t = tr.update(m, fix(mid, T + 64), (T + 64) * 1000)!!
-        assertFalse(t.off)
-        assertEquals(0, t.offCount)
-    }
-
-    @Test
-    fun repeatedFixDoesNotCountTwice() {
-        val tr = Tracker()
-        tr.update(m, fix(mid, T + 60), (T + 60) * 1000)
-        val far = fix(north(mid, 200.0), T + 62)
-        tr.update(m, far, (T + 62) * 1000)
-        assertFalse(tr.update(m, far, (T + 63) * 1000)!!.off)
-    }
-
-    @Test
-    fun boardsTheRide() {
-        val tr = Tracker()
-        tr.update(m, fix(TestTrips.stopA, T + 250), (T + 250) * 1000)
-        val onBus = Geo.lerp(TestTrips.stopA, TestTrips.stopC, 0.25)
-        val t = tr.update(m, fix(onBus, T + 400, acc = 15.0), (T + 400) * 1000)!!
-        assertEquals(1, t.snap.i)
-        assertTrue(tr.view!!.getBoolean("boarded"))
-        // in a tunnel: the place follows the vehicle's times once the fix is 15 s old
-        // At +440 the schedule still trails the observed position at the quarter point.
-        tr.update(m, fix(onBus, T + 400, acc = 15.0), (T + 440) * 1000)
-        assertEquals(t.snap.kmIn, tr.view!!.getJSONObject("progress").getDouble("kmIn"), 0.001)
-        tr.update(m, fix(onBus, T + 400, acc = 15.0), (T + 470) * 1000)
-        assertTrue(tr.view!!.getJSONObject("progress").getDouble("kmIn") > t.snap.kmIn)
-    }
-
-    @Test
-    fun arrivesAtTheDestination() {
-        val tr = Tracker()
-        val t = tr.update(m, fix(TestTrips.dest, T + 1000), (T + 1000) * 1000)!!
-        assertTrue(t.arrived)
-        assertTrue(tr.arrivedForGood)
-        // it stays arrived, also when GPS strays afterwards
-        assertTrue(tr.update(m, fix(north(TestTrips.dest, 300.0), T + 1010), (T + 1010) * 1000)!!.arrived)
-    }
-
-    @Test
-    fun missedOnlyLongAfterItWasDue() {
-        val tr = Tracker()
-        tr.update(m, fix(mid, T + 100), (T + 100) * 1000)
-        assertNull(tr.update(m, fix(mid, T + 500), (T + 500) * 1000)!!.missed)
-        assertEquals(1, tr.update(m, fix(mid, T + 840), (T + 840) * 1000)!!.missed)
-    }
-
-    @Test
-    fun whatCameOfTheRidesOutlivesAnotherClockAndTheProcess() {
-        val key = TestTrips.ride().key
-        val onBus = Geo.lerp(TestTrips.stopA, TestTrips.stopC, 0.25)
-        fun bothGoOn(tr: Tracker, own: OwnStatus = OwnStatus()): List<Tracker.Known> {
-            val later = Tracker(known = Tracker.Known.parse(tr.known.json().toString()))
-            tr.clockChanged()
-            return listOf(tr, later).map {
-                it.update(m, null, (T + 850) * 1000, own = own)
-                it.known
-            }
-        }
-        val riding = Tracker()
-        riding.update(m, fix(TestTrips.stopA, T + 250), (T + 250) * 1000)
-        riding.update(m, fix(onBus, T + 400, acc = 15.0), (T + 400) * 1000)
-        val early = OwnStatus(gotOffEarly = (key to T + 410.0))
-        riding.update(m, null, (T + 410) * 1000, own = early)
-        assertEquals(Tracker.Known(early = 1, riding = setOf(1)), riding.known)
-        for (known in bothGoOn(riding)) assertEquals(Tracker.Known(early = 1, riding = setOf(1)), known)
-
-        val gone = Tracker()
-        gone.update(m, fix(mid, T + 100), (T + 100) * 1000)
-        gone.update(m, fix(mid, T + 840), (T + 840) * 1000)
-        assertEquals(1, gone.known.gone)
-        for (known in bothGoOn(gone)) assertEquals(1, known.gone)
-
-        val off = Tracker()
-        off.update(m, null, (T + 700) * 1000, own = OwnStatus(gotOff = GotOff(key, 5, T + 700.0, null)))
-        assertEquals(1, off.passed)
-        for (known in bothGoOn(off)) assertEquals(1, known.passed)
-        // Back in it by the vehicle's own tracker: they have not got off after all.
-        for (known in bothGoOn(off, OwnStatus(id = key, isAboard = true))) assertNull(known.passed)
-
-        val there = Tracker()
-        there.update(m, fix(TestTrips.dest, T + 1000), (T + 1000) * 1000)
-        for (known in bothGoOn(there)) assertTrue(known.arrived)
-        assertEquals("kept before this was", Tracker.Known(), Tracker.Known.parse(null))
-    }
-
-    @Test
-    fun neverMissedWhileWaitingAtTheStop() {
-        val tr = Tracker()
-        tr.update(m, fix(TestTrips.stopA, T + 100), (T + 100) * 1000)
-        assertNull(tr.update(m, fix(TestTrips.stopA, T + 840), (T + 840) * 1000)!!.missed)
-    }
-
-    @Test
-    fun timetableProgress() {
-        val tracker = Tracker()
-        fun clock(time: Long): org.json.JSONObject? {
-            tracker.update(m, null, time * 1000)
-            return tracker.view!!.optJSONObject("clock")
-        }
-        assertNull(clock(T - 10))
-        val p = clock(T + 450)!!
-        assertEquals(1, p.getInt("i"))
-        assertEquals(0.759, p.getDouble("kmIn"), 0.01)
-        assertTrue(clock(T + 2000)!!.getBoolean("ended"))
-    }
-
-    @Test
-    fun noFixNoTrack() {
-        assertNull(Tracker().update(m, null, (T + 10) * 1000))
-        // a trip planned for much later is left alone
-        assertNull(Tracker().update(m, fix(mid, T - 7200), (T - 7200) * 1000))
-    }
-}
-
 class DescribeTest {
     @get:org.junit.Rule val stationRules = app.omniroute.santiago.kante.SharedRules.use()
 
@@ -244,15 +99,14 @@ class DescribeTest {
 
     @Test
     fun onBoardByTheTimetable() {
-        val tr = Tracker()
-        val s = describe(m, tr, null, (T + 450) * 1000, Extras(to = "Home"))
+        val s = m.state((T + 450) * 1000, Extras(to = "Home"))
         assertEquals(1, s.legIndex)
         assertFalse(s.gps)
         assertTrue(s.onBoard)
         assertEquals("Beta", s.nextStop)
         assertEquals(2, s.stopsToGo)
         assertFalse(s.getOffNext)
-        val later = describe(m, tr, null, (T + 700) * 1000, Extras())
+        val later = m.state((T + 700) * 1000)
         assertEquals("Gamma", later.nextStop)
         assertTrue(later.getOffNext)
         assertNotNull(later.vehicle)
@@ -260,10 +114,7 @@ class DescribeTest {
 
     @Test
     fun positionSnapsOntoTheWalkingRoute() {
-        val tr = Tracker()
-        val f = fix(north(LL(46.95, 7.4410), 6.0), T + 60)
-        tr.update(m, f, (T + 60) * 1000)
-        val s = describe(m, tr, f, (T + 60) * 1000, Extras())
+        val s = m.state((T + 60) * 1000, fix = fix(north(LL(46.95, 7.4410), 6.0), T + 60))
         assertTrue(s.gps)
         assertEquals(46.95, s.position!!.latE7 / 1e7, 1e-5)
         assertNotNull(s.walk)
@@ -273,8 +124,8 @@ class DescribeTest {
 
     @Test
     fun upcomingAndArrived() {
-        assertTrue(describe(m, Tracker(), null, (T - 600) * 1000, Extras()).upcoming)
-        val done = describe(m, Tracker(), null, (T + 2000) * 1000, Extras())
+        assertTrue(m.state((T - 600) * 1000).upcoming)
+        val done = m.state((T + 2000) * 1000)
         assertTrue(done.arrived)
         assertEquals(1f, done.tripProgress)
     }
@@ -322,7 +173,7 @@ class DescribeTest {
                 .setArr((T + 930).toInt())
         fun arrival(said: kante.v1.JourneySaid.Builder) =
             j.setSaid(said).build().let {
-                val state = describe(TestTrips.model(it), Tracker(), null, (T + 400) * 1000, Extras())
+                val state = TestTrips.model(it).state((T + 400) * 1000)
                 it.shownArr * 1000L to state.arrivalMs
             }
         assertEquals((T + 910) * 1000 to (T + 910) * 1000, arrival(said))
@@ -346,6 +197,6 @@ class DescribeTest {
         j.addLegs(kante.v1.Leg.newBuilder().setRide(second).build())
         val mm = TestTrips.model(j.build())
         assertTrue((mm.steps[2] as FootStep).missed)
-        assertTrue(FollowNotice.CHANGE_TOO_TIGHT in describe(mm, Tracker(), null, (T + 400) * 1000, Extras()).notices)
+        assertTrue(FollowNotice.CHANGE_TOO_TIGHT in mm.state((T + 400) * 1000).notices)
     }
 }
