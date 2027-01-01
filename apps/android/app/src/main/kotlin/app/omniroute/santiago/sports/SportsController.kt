@@ -216,16 +216,18 @@ internal class SportsController(
         areaJob = scope.launch {
             val loaded = repo.area(sport, info.id)
             if (open?.id != info.id) return@launch
+            val pendingRoute = planning && area == null
+            if (loaded != null) fit(GeoBox(loaded.west, loaded.south, loaded.east, loaded.north))
             area = loaded
             areaState = if (loaded == null) Load.FAILED else Load.READY
             if (loaded != null) {
-                fit(GeoBox(loaded.west, loaded.south, loaded.east, loaded.north))
+                // A route started while the map links load already uses this area.
+                if (pendingRoute) compute()
                 if (sport == Sport.SKI) {
                     pisteMap = repo.pisteMaps()[info.id].orEmpty()
                     pisteMapsAll = repo.pisteMapEntries()
                 }
                 if (liftStatusOn) readStatus(info, loaded)
-                if (planning) compute()
             }
         }
     }

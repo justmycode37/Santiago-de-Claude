@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -81,29 +83,57 @@ class SportsUiParityTest {
     }
 
     @Test
-    fun speedChangeKeepsChosenDifficultyWhileSwapResetsToFirst() {
-        val c = controller()
-        until { c.indexState == Load.READY }
-        c.openArea(c.areas[0])
-        until { c.area != null }
-        c.beginRoute(to = bottom, from = top)
-        until { !c.computing && c.options.size == 2 }
-        c.choose(1)
-        val pickedHardest = c.options[1].hardest
-        val fitIdBeforeSpeed = c.fit!!.id
+    fun speedChangeKeepsChosenDifficultyWhileSwapResetsToFirst() = runBlocking {
+        withTimeout(5000) {
+            val readingMaps = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val finishMaps = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val source = SportsSource { path ->
+                if (path == "ski/maps.json") {
+                    readingMaps.complete(Unit)
+                    finishMaps.await()
+                }
+                files[path]
+            }
+            val c = SportsController(Sport.SKI, SportsRepository(source), SportsStore(null), this, null)
+            val jobs = coroutineContext.job
+            jobs.children.toList().joinAll()
+            assertEquals(Load.READY, c.indexState)
+            c.openArea(c.areas[0])
+            readingMaps.await()
+            assertNotNull(c.area)
+            val areaLoad = jobs.children.single()
+            suspend fun awaitRoute() {
+                jobs.children.filter { it !== areaLoad }.toList().joinAll()
+                assertFalse(c.computing)
+            }
 
-        val priorTime = c.options[1].s
-        c.setSkiSpeed(30.0)
-        until { !c.computing }
-        assertEquals(2, c.options.size)
-        assertTrue(c.options[1].s in 0.0..<priorTime)
-        assertEquals(pickedHardest, c.options[c.chosen].hardest)
-        assertEquals(fitIdBeforeSpeed, c.fit!!.id)
+            c.beginRoute(to = bottom, from = top)
+            awaitRoute()
+            assertEquals(2, c.options.size)
+            c.choose(1)
+            val pickedHardest = c.options[1].hardest
+            val fitIdBeforeSpeed = c.fit!!.id
+            val priorTime = c.options[1].s
 
-        c.swap()
-        until { !c.computing }
-        assertEquals("Bottom", c.start?.title)
-        assertEquals(0, c.chosen)
+            c.setSkiSpeed(30.0)
+            awaitRoute()
+            assertEquals(2, c.options.size)
+            assertTrue(c.options[1].s in 0.0..<priorTime)
+            assertEquals(pickedHardest, c.options[c.chosen].hardest)
+            assertEquals(fitIdBeforeSpeed, c.fit!!.id)
+
+            // Loading the list of piste maps must not replace the route the skier chose.
+            finishMaps.complete(Unit)
+            areaLoad.join()
+            awaitRoute()
+            assertEquals(fitIdBeforeSpeed, c.fit!!.id)
+            assertEquals(pickedHardest, c.options[c.chosen].hardest)
+
+            c.swap()
+            awaitRoute()
+            assertEquals("Bottom", c.start?.title)
+            assertEquals(0, c.chosen)
+        }
     }
 
     @Test
