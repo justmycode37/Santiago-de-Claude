@@ -3,7 +3,7 @@ name: Android
 # Include the data, packers and source constants read by apps/android/tools/assets.mjs.
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "apps/android/**"
       - ".github/client-key.sh"
       - "engine/proto/**"
@@ -41,6 +41,10 @@ on:
       - "data/stops/platforms.js"
       - "data/vehicles3d/**"
       - ".github/workflows/android.yml"
+  # What a run on main keeps (Gradle's files, the engine) every pull request finds. What one of them keeps, no other does.
+  push:
+    branches: [main]
+    paths: *paths
   workflow_dispatch:
     inputs:
       steps:
@@ -148,8 +152,10 @@ jobs:
       matrix:
         include:
           - name: Android tests
+            files: tests
             tasks: :app:externalNativeBuildDebug :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
           - name: Android APK
+            files: apk
             tasks: :app:assembleRelease
     steps:
       - uses: actions/checkout@v7
@@ -157,7 +163,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
+      # (each has its own: under one key only those of the job that is done first are kept, and the other fetches the rest every time)
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ matrix.files }}-${{ hashFiles('apps/android/**/*.gradle', 'apps/android/gradle.properties', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ matrix.files }}-
       - uses: actions/download-artifact@v4
         with:
           pattern: android-engine-*
