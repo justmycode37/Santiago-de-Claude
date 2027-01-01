@@ -137,6 +137,60 @@ class SportsUiParityTest {
     }
 
     @Test
+    fun lateLiftClosureKeepsTheChosenRunButBlocksTheReturnTrip() = runBlocking {
+        withTimeout(5000) {
+            val requested = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val radar =
+                LiftRadar(
+                    JsonFetcher { url ->
+                        when {
+                            url.endsWith("/index.json") -> {
+                                requested.complete(Unit)
+                                release.await()
+                                MiniJson.parse(
+                                    """{"resorts":[{"id":"t","country":"ch","name":"Testhorn","linked_area":"testhorn","location":{"lat":46.005,"lon":7.005}}]}""",
+                                )
+                            }
+                            url.endsWith("/ch/t.json") -> MiniJson.parse("""{"details":"d/t.json"}""")
+                            else ->
+                                MiniJson.parse(
+                                    """{"updated_at":"${java.time.Instant.now()}","lifts":[{"name":"Testhorn-Express","type":"drag_lift","status":"closed"}]}""",
+                                )
+                        }
+                    },
+                )
+            val store = SportsStore(null).apply { setLiftStatus(true) }
+            // This lift only goes uphill. Both downhill runs are offered regardless of the time of day.
+            val area = UI_AREA.replace("gondola", "drag_lift")
+            val local = SportsRepository(SportsSource { if (it == "ski/testhorn.json") area else files[it] })
+            val c = SportsController(Sport.SKI, local, store, this, radar)
+            val jobs = coroutineContext.job
+            jobs.children.toList().joinAll()
+            c.openArea(c.areas.single())
+            requested.await()
+            val statusJob = jobs.children.single()
+            c.beginRoute(to = bottom, from = top)
+            jobs.children.filter { it !== statusJob }.toList().joinAll()
+            assertEquals(2, c.options.size)
+            c.choose(1)
+            val fit = c.fit!!.id
+            val chosen = c.options[1].points
+
+            release.complete(Unit)
+            statusJob.join()
+            jobs.children.toList().joinAll()
+            assertEquals(listOf(false), c.status?.open)
+            assertEquals(chosen, c.options[c.chosen].points)
+            assertEquals(fit, c.fit!!.id)
+
+            c.swap()
+            jobs.children.toList().joinAll()
+            assertTrue(c.options.isEmpty())
+        }
+    }
+
+    @Test
     fun slowerSpeedFallsBackToTheRemainingRouteIfTheChosenRedRunIsNoLongerOffered() {
         val c = controller()
         until { c.indexState == Load.READY }
