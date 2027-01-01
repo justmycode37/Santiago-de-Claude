@@ -158,14 +158,17 @@ struct WalkMemoKey {
     from: StopIdx,
     to: StopIdx,
     hills: u8,
+    at: Option<WalkTime>,
     limit: Option<u32>,
 }
 
 #[derive(Default)]
-struct PlanMemo {
+pub(crate) struct PlanMemo {
     stations: crate::stations::Measurements,
     stops: parking_lot::Mutex<FxHashMap<StopIdx, Arc<OnceLock<WalkEnd>>>>,
     walks: parking_lot::Mutex<FxHashMap<WalkMemoKey, Arc<OnceLock<wire::WalkOut>>>>,
+    #[cfg(test)]
+    pub(crate) computed: std::sync::atomic::AtomicUsize,
 }
 
 impl PlanMemo {
@@ -197,10 +200,17 @@ impl PlanMemo {
             from: a.stop.unwrap_or(NONE),
             to: b.stop.unwrap_or(NONE),
             hills: profile.hills as u8,
+            at: profile.at,
             limit: limit.map(f32::to_bits),
         };
         let cell = self.walks.lock().entry(key).or_insert_with(|| Arc::new(OnceLock::new())).clone();
-        let mut out = cell.get_or_init(|| app.walk_leg_within(kind, a, b, dep, arr, profile, limit)).clone();
+        let mut out = cell
+            .get_or_init(|| {
+                #[cfg(test)]
+                self.computed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                app.walk_leg_within(kind, a, b, dep, arr, profile, limit)
+            })
+            .clone();
         set_walk_time(&mut out.walk, Some(dep), (arr - dep).max(0));
         out
     }
@@ -975,13 +985,24 @@ impl App {
         page: Option<Page>,
         wanted: Option<&Wanted>,
     ) -> Result<pb::PlanResponse, String> {
+        self.plan_with_memo(req, time, page, wanted, None)
+    }
+
+    pub(crate) fn plan_with_memo(
+        &self,
+        req: &pb::PlanRequest,
+        time: Option<Moment>,
+        page: Option<Page>,
+        wanted: Option<&Wanted>,
+        memo: Option<&PlanMemo>,
+    ) -> Result<pb::PlanResponse, String> {
         const FARTHEST: Secs = 60 * 60;
         let (opt, nothing) = (wire::options(req.options.as_ref()), |r: &Result<pb::PlanResponse, String>| match r {
             Ok(p) => p.journeys.is_empty(),
             Err(e) => e == NO_STOP,
         });
         let asked = longest_walk(&opt);
-        let first = self.plan_within(req, &opt, time, page, wanted, asked);
+        let first = self.plan_within(req, &opt, time, page, wanted, asked, memo);
         if !nothing(&first) || req.choose.as_ref().is_some_and(|c| c.strict_walk) {
             return first;
         }
@@ -989,7 +1010,7 @@ impl App {
         for reach in [2 * asked, FARTHEST] {
             if reach > tried && reach <= FARTHEST {
                 tried = reach;
-                let r = self.plan_within(req, &opt, time, page, wanted, reach);
+                let r = self.plan_within(req, &opt, time, page, wanted, reach, memo);
                 if !nothing(&r) {
                     return r;
                 }
@@ -1070,8 +1091,16 @@ impl App {
         max_walk: Secs,
         arrive_limit: Option<i64>,
         vias: &[ViaEnd],
+        memo: Option<&PlanMemo>,
     ) -> Vec<pb::Journey> {
-        let memo = PlanMemo::default();
+        let own;
+        let memo = match memo {
+            Some(m) => m,
+            None => {
+                own = PlanMemo::default();
+                &own
+            }
+        };
         let shape = |j: &Journey| {
             self.journey(
                 j,
@@ -1085,7 +1114,7 @@ impl App {
                 opt.flatter_changes,
                 max_walk,
                 lw.live,
-                Some(&memo),
+                Some(memo),
                 vias,
             )
         };
@@ -1101,6 +1130,7 @@ impl App {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn plan_within(
         &self,
         req: &pb::PlanRequest,
@@ -1109,6 +1139,7 @@ impl App {
         pg: Option<Page>,
         wanted: Option<&Wanted>,
         reach: Secs,
+        memo: Option<&PlanMemo>,
     ) -> Result<pb::PlanResponse, String> {
         let (t0, tt, now) = (Instant::now(), &self.tt, Moment::now());
         let asked = match pg {
@@ -1370,6 +1401,7 @@ impl App {
                 max_walk,
                 None,
                 &via_ends,
+                memo,
             );
             return Ok(pb::PlanResponse {
                 from: Some(from_place),
@@ -1565,6 +1597,7 @@ impl App {
             max_walk,
             arrive_limit,
             &via_ends,
+            memo,
         );
         let start = match dir {
             Dir::After(t) => t,
@@ -3279,5 +3312,246 @@ mod tests {
             App::fold_other_ways(&mut pair);
             assert_eq!(pair.len(), 2);
         }
+    }
+
+    fn two_pass_fixture(cols: u32, rows: u32) -> (App, pb::PlanRequest) {
+        let mut nodes = Vec::new();
+        let (mut edges, mut geom, mut edge_way) = (Vec::new(), Vec::new(), Vec::new());
+        let mut add_grid = |x0: f32, step_m: f32| -> (u32, Vec<(LatLon, u32)>) {
+            let base = nodes.len() as u32;
+            let mut node_edge = vec![u32::MAX; (cols * rows) as usize];
+            for r in 0..rows {
+                for c in 0..cols {
+                    nodes.push(LatLon::from_xy(x0 + c as f32 * step_m, r as f32 * step_m));
+                }
+            }
+            let mut add = |a: u32, b: u32| {
+                let ei = edges.len() as u32;
+                let (ga, gb) = (base + a, base + b);
+                let len_dm = (nodes[ga as usize].dist_m(&nodes[gb as usize]) * 10.0).round().max(1.0) as u16;
+                edges.push(WalkEdge {
+                    a: ga,
+                    b: gb,
+                    geom_off: geom.len() as u32,
+                    name: 0,
+                    flags: 0,
+                    len_dm,
+                    kind: EdgeKind::Footway,
+                    level_a: LEVEL_NONE,
+                    level_b: LEVEL_NONE,
+                    steps: 0,
+                });
+                geom.push(nodes[ga as usize]);
+                geom.push(nodes[gb as usize]);
+                edge_way.push(ei + 1);
+                if node_edge[a as usize] == u32::MAX {
+                    node_edge[a as usize] = ei;
+                }
+            };
+            for r in 0..rows {
+                for c in 0..cols {
+                    let i = r * cols + c;
+                    if c + 1 < cols {
+                        add(i, i + 1);
+                    }
+                    if r + 1 < rows {
+                        add(i, i + cols);
+                    }
+                }
+            }
+            let pts = (0..(cols * rows) as usize).map(|i| (nodes[base as usize + i], node_edge[i])).collect();
+            (base, pts)
+        };
+        let (_, g0) = add_grid(0.0, 40.0);
+        let (_, g1) = add_grid(5000.0, 40.0);
+        let (_, g2) = add_grid(10_000.0, 40.0);
+        let n_nodes = nodes.len();
+        let walk = kante_walk::WalkRouter::new(Arc::new(WalkGraph {
+            nodes: nodes.into(),
+            node_flags: vec![0u8; n_nodes].into(),
+            edges: edges.into(),
+            edge_way: edge_way.into(),
+            geom: geom.into(),
+            names: ["Footway"].into_iter().collect(),
+            ..WalkGraph::default()
+        }));
+
+        let (p_from, (p_s0, e_s0)) = (g0[0].0, g0[4]);
+        let ((p_s1, e_s1), (p_s2, e_s2)) = (g1[0], g1[3]);
+        let ((p_s3, e_s3), p_to) = (g2[0], g2[4].0);
+
+        let d = time::date_from_ymd(2026, 12, 28).unwrap();
+        let mut tt = Timetable {
+            start_date: d - 1,
+            n_days: 5,
+            agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
+            lines: vec![
+                Line {
+                    gtfs_route_id: "l0".into(),
+                    name: "S1".into(),
+                    category: "S".into(),
+                    mode: Mode::Rail,
+                    route_type: 100,
+                    agency: 0,
+                },
+                Line {
+                    gtfs_route_id: "l1".into(),
+                    name: "S2".into(),
+                    category: "S".into(),
+                    mode: Mode::Rail,
+                    route_type: 100,
+                    agency: 0,
+                },
+            ],
+            patterns: vec![
+                Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 3 },
+                Pattern { line: 1, stops_off: 2, n_stops: 2, trips_off: 3, n_trips: 3 },
+            ],
+            pattern_stops: vec![0, 1, 2, 3].into(),
+            pattern_flags: vec![0; 4].into(),
+            strings: ["", "X", "Dest", "t0", "t1", "t2", "t3", "t4", "t5"].into_iter().collect(),
+            service_words: 1,
+            service_bits: vec![u64::MAX].into(),
+            stop_pattern_off: vec![0, 1, 2, 3, 4].into(),
+            stop_patterns: vec![(0, 0), (0, 1), (1, 0), (1, 1)],
+            ..Timetable::default()
+        };
+        let mut links = Vec::new();
+        for (i, (pos, edge)) in [(p_s0, e_s0), (p_s1, e_s1), (p_s2, e_s2), (p_s3, e_s3)].into_iter().enumerate() {
+            tt.stations.push(Station {
+                gtfs_id: format!("st{i}"),
+                name: format!("Stop {i}"),
+                pos,
+                didok: 0,
+                stops: vec![i as u32],
+                weight: 10,
+                modes: Mode::Rail.bit(),
+            });
+            tt.stops.push(Stop {
+                gtfs_id: format!("s{i}"),
+                sloid: String::new(),
+                station: i as u32,
+                pos,
+                label: "1".into(),
+                sectors: String::new(),
+                precision: Precision::Edge,
+                compass: -1,
+                access: QuayAccess::Unknown,
+                modes: Mode::Rail.bit(),
+            });
+            links.push(FlatStopLink {
+                osm_id: 0,
+                snap_edge: edge,
+                snap_frac: 0.0,
+                snap_pos: pos,
+                snap_dist_m: 1.0,
+                side_street: 0,
+                side_place: 0,
+                side_dist_m: 0.0,
+                side_line_bearing: 0,
+                matched: LinkMatch::Nearest,
+                level: LEVEL_NONE,
+                osm_type: 0,
+                side_side: u8::MAX,
+                side_ref_kind: u8::MAX,
+                pad: 0,
+            });
+        }
+        let trip = |pattern, headsign, gtfs_id| Trip {
+            pattern,
+            service: 0,
+            headsign,
+            short_name: 0,
+            gtfs_id,
+            sjyid: 0,
+            headway_s: 0,
+            flags: 0,
+            pad: 0,
+        };
+        tt.trips =
+            vec![trip(0, 1, 3), trip(0, 1, 4), trip(0, 1, 5), trip(1, 2, 6), trip(1, 2, 7), trip(1, 2, 8)].into();
+        tt.set_times(&[
+            10 * H,
+            10 * H,
+            10 * H + 15 * M,
+            10 * H + 15 * M,
+            10 * H + 30 * M,
+            10 * H + 30 * M,
+            10 * H + 45 * M,
+            10 * H + 45 * M,
+            11 * H,
+            11 * H,
+            11 * H + 15 * M,
+            11 * H + 15 * M,
+            10 * H + 25 * M,
+            10 * H + 25 * M,
+            10 * H + 40 * M,
+            10 * H + 40 * M,
+            10 * H + 55 * M,
+            10 * H + 55 * M,
+            11 * H + 10 * M,
+            11 * H + 10 * M,
+            11 * H + 25 * M,
+            11 * H + 25 * M,
+            11 * H + 40 * M,
+            11 * H + 40 * M,
+        ]);
+        let mut app = App::bare(tt);
+        app.walk = Some(walk);
+        app.links = Some(crate::state::StopLinks { links: links.into(), side_strings: Default::default() });
+        app.fp_normal = Footpaths {
+            off: vec![0, 0, 1, 1, 1].into(),
+            edges: vec![FootpathEdge { to: 2, var_m: 120, fix_s: 0 }].into(),
+            ..Default::default()
+        };
+        let req = pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(pb::PlaceRef {
+                pos: Some(wire::ll_of(p_from)),
+                ..Default::default()
+            })),
+            to: Some(pb::PlaceRef { pos: Some(wire::ll_of(p_to)), ..Default::default() }),
+            time: Some(time::to_unix(d, 9 * H + 50 * M) as u32),
+            options: Some(pb::PlanOptions { max_walk_min: Some(15.0), ..Default::default() }),
+            choose: Some(pb::Choose { less_walking: true, ..Default::default() }),
+            ..Default::default()
+        };
+        (app, req)
+    }
+
+    #[test]
+    fn second_pass_shares_walk_memo_and_keeps_answer_bytes() {
+        use prost::Message;
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let (app, req) = two_pass_fixture(6, 6);
+        let second_req = crate::choose::closer(&req).unwrap();
+        let at = Some(Moment::try_from(i64::from(req.time.unwrap())).unwrap());
+
+        let (m1, m2) = (PlanMemo::default(), PlanMemo::default());
+        let r1 = app.plan_with_memo(&req, at, None, None, Some(&m1)).unwrap();
+        let r2 = app.plan_with_memo(&second_req, at, None, None, Some(&m2)).unwrap();
+        assert_eq!((r1.journeys.len(), r2.journeys.len()), (3, 3));
+        let old_walks = m1.computed.load(Relaxed) + m2.computed.load(Relaxed);
+
+        let shared = PlanMemo::default();
+        let s1 = app.plan_with_memo(&req, at, None, None, Some(&shared)).unwrap();
+        let s2 = app.plan_with_memo(&second_req, at, None, None, Some(&shared)).unwrap();
+        let new_walks = shared.computed.load(Relaxed);
+        assert_eq!(old_walks, 6, "separate memos compute access, transfer, and egress twice");
+        assert_eq!(new_walks, 3, "shared memo computes each walk leg once across both passes");
+
+        let mut expected = crate::choose::choose(&req, r1, r2.journeys, None);
+        let mut via_shared = crate::choose::choose(&req, s1, s2.journeys, None);
+        let mut got = crate::answers::Plan::asked(&app, req.clone()).unwrap().whole(&app).unwrap();
+        for r in [&mut expected, &mut via_shared, &mut got] {
+            r.took_ms = 0.0;
+        }
+        assert_eq!(got.encode_to_vec(), expected.encode_to_vec());
+        assert_eq!(via_shared.encode_to_vec(), expected.encode_to_vec());
+
+        // A different WalkTime minute must miss the memo so opening-hour closures cannot leak across minutes.
+        let at_next = Some(Moment::try_from(i64::from(req.time.unwrap()) + 60).unwrap());
+        let _ = app.plan_with_memo(&second_req, at_next, None, None, Some(&shared)).unwrap();
+        assert_eq!(shared.computed.load(Relaxed), 6);
     }
 }

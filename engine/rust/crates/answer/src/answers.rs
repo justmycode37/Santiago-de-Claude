@@ -458,26 +458,31 @@ impl Plan {
         Ok(())
     }
     fn trips(&self, app: &App) -> Result<pb::PlanResponse, Status> {
+        self.trips_with(app, None)
+    }
+    fn trips_with(&self, app: &App, memo: Option<&crate::plan::PlanMemo>) -> Result<pb::PlanResponse, Status> {
         let wanted = self.wanted.get_or_init(|| {
             // (on foot, and what nobody can read: no rides)
             let rides = Ride::read(&self.req.choose.as_ref()?.wanted.as_ref()?.rides)?;
             let near = rides.windows(2).all(|r| r[1].dep.checked_sub(r[0].dep).is_some_and(|s| s <= MAX_APART_S));
             (near && (1..=MAX_WANTED).contains(&rides.len())).then(|| app.wanted(&rides))
         });
-        app.plan(&self.req, self.time, self.page, wanted.as_ref()).map_err(Status::invalid_argument)
+        app.plan_with_memo(&self.req, self.time, self.page, wanted.as_ref(), memo).map_err(Status::invalid_argument)
     }
     /// More trips to choose among. If this search fails, the list is only shorter.
-    fn second(&self, app: &App) -> Vec<pb::Journey> {
+    fn second(&self, app: &App, memo: Option<&crate::plan::PlanMemo>) -> Vec<pb::Journey> {
         self.second
             .as_ref()
-            .and_then(|q| app.plan(q, self.time, None, None).ok())
+            .and_then(|q| app.plan_with_memo(q, self.time, None, None, memo).ok())
             .map(|r| r.journeys)
             .unwrap_or_default()
     }
     /// The whole answer.
     pub fn whole(&self, app: &App) -> Result<pb::PlanResponse, Status> {
-        let trips = self.trips(app)?;
-        let second = if app.short() { Vec::new() } else { self.second(app) };
+        // Both passes use the same endpoints and walking preferences; share only the per-question walk memo.
+        let memo = self.second.as_ref().map(|_| crate::plan::PlanMemo::default());
+        let trips = self.trips_with(app, memo.as_ref())?;
+        let second = if app.short() { Vec::new() } else { self.second(app, memo.as_ref()) };
         Ok(self.answer(trips, second))
     }
     /// Only the journey that is asked for by its rides, if they still run: for an engine without the map, whose walks are guessed
