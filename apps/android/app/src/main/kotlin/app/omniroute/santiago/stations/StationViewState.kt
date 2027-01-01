@@ -513,7 +513,6 @@ internal class StationViewState(
                     r to st
                 }
             if (gen != generation) return@launch
-            routing = false
             aimed = goal?.let { end -> b?.let { Pair(end, it) } }
             to = goal
             started = start?.let { first -> a?.let { Pair(first, it) } }
@@ -521,6 +520,7 @@ internal class StationViewState(
             sectorTimes = st?.takeIf { it.sectors.size > 1 }
             routeError = if (r == null && planned == null) "No way found inside the station for this walk." else null
             show(r)
+            routing = false
         }
     }
 
