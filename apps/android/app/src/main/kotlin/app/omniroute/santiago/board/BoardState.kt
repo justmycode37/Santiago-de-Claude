@@ -302,8 +302,7 @@ internal class BoardSessionController(
         val last = departuresList.lastOrNull()?.let { uint32ToLong(it.dep) } ?: return null
         // The local query includes its first second. Repeat a full page's boundary for simultaneous
         // departures (boardPage removes duplicates), unless the whole page was already that second.
-        return if (departuresCount >= BOARD_SERVER_LIMIT && uint32ToLong(departuresList.first().dep) < last)
-            last
+        return if (departuresCount >= BOARD_SERVER_LIMIT && uint32ToLong(departuresList.first().dep) < last) last
         else last + 1
     }
 

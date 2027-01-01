@@ -1252,8 +1252,7 @@ class BoardAndTripStateTest {
 
                 override suspend fun getFormation(request: FormationRequest): Formation = error("Unexpected formation")
             }
-        val controller =
-            BoardSessionController(station, source, cache = BoardCache(), engineNowMs = { now * 1000L })
+        val controller = BoardSessionController(station, source, cache = BoardCache(), engineNowMs = { now * 1000L })
         controller.loadBoard(silent = false)
         assertEquals("t420", controller.uiState.allRows.last().tripId)
         assertEquals(201, controller.uiState.allRows.size)
