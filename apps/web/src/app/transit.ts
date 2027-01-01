@@ -1,5 +1,6 @@
 // The traveller's map: stops, pins, places and the route go to the engine as plain records, and it says what was tapped.
 // How they look, what makes way for what and where a finger hits them is in engine/rust/crates/map/src/transit.
+import { mapCover } from './map-cover.ts';
 import { map, mapBox } from './map.ts';
 
 export type TransitKind = 'stop' | 'call' | 'search' | 'place' | 'event' | 'endpoint' | 'change' | 'sign' | 'zoom';
@@ -75,59 +76,35 @@ export function onEndMoved(id: string, moved: (to: LngLat) => void) {
   sendEnds();
 }
 
-const SLOP = 3;
-let held: { id: string; pointer: number; from: Point; grip: Point; at: LngLat | null } | null = null;
+let held = '',
+  isCarried = false;
 /** A finger is on a pin that can be moved: no long press on the map. */
 export const holdsPin = () => !!held;
 
+/** A pin that can be moved goes along with the finger that is on it; what that means the engine says. */
 function listen(grabbed: () => void) {
-  const box = map.face,
-    isMap = (e: Event) => e.target === map.ground;
-  const pointOf = (e: PointerEvent): Point =>
-    ((r) => ({ x: e.clientX - r.left, y: e.clientY - r.top }))(box.getBoundingClientRect());
-  const cursor = (name: string) => box.style.cursor !== name && (box.style.cursor = name);
-  const end = (e: PointerEvent, cancelled: boolean) => {
-    const h = held;
-    if (h?.pointer !== e.pointerId) return;
-    held = null;
+  map.hear('down', ({ at, byMouse }) => {
+    const hit = transitHit(at);
+    if (hit?.movable && map.grip(hit.at, byMouse, mapCover())) [held, isCarried] = [hit.id, false];
+  });
+  map.hear('carried', (at) => {
+    if (!isCarried) grabbed();
+    isCarried = true;
+    transit('drag', { id: held, at });
+  });
+  map.hear('dropped', (at) => {
+    const id = held;
+    held = '';
     transit('drag', null);
-    if (h.at && !cancelled) ends.get(h.id)?.moved?.(h.at);
-  };
-  // (before the map's own listeners: a finger that holds a pin does not move the map)
-  for (const [event, fn] of [
-    [
-      'pointerdown',
-      (e) => {
-        if (held) return void (held.pointer !== e.pointerId && end({ pointerId: held.pointer } as PointerEvent, true));
-        if (e.button || e.ctrlKey || !isMap(e)) return;
-        const from = pointOf(e),
-          hit = transitHit(from);
-        if (!hit?.movable) return;
-        e.stopPropagation();
-        box.setPointerCapture(e.pointerId);
-        const tip = map.spot(hit.at);
-        held = { id: hit.id, pointer: e.pointerId, from, grip: { x: tip.x - from.x, y: tip.y - from.y }, at: null };
-      },
-    ],
-    [
-      'pointermove',
-      (e) => {
-        const p = pointOf(e);
-        if (held?.pointer !== e.pointerId) {
-          if (e.pointerType === 'mouse' && !e.buttons && isMap(e)) cursor(transitHit(p) ? 'pointer' : '');
-          return;
-        }
-        e.stopPropagation();
-        if (!held.at && Math.hypot(p.x - held.from.x, p.y - held.from.y) <= SLOP) return;
-        if (!held.at) grabbed();
-        held.at = map.place({ x: p.x + held.grip.x, y: p.y + held.grip.y });
-        transit('drag', { id: held.id, at: held.at });
-      },
-    ],
-    ['pointerup', (e) => end(e, false)],
-    ['pointercancel', (e) => end(e, true)],
-  ] as [string, (e: PointerEvent) => void][])
-    box.addEventListener(event, fn as EventListener, true);
+    if (at) ends.get(id)?.moved?.(at);
+  });
+  const box = map.face;
+  box.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || e.buttons || e.target !== map.ground) return;
+    const { left, top } = box.getBoundingClientRect(),
+      name = transitHit({ x: e.clientX - left, y: e.clientY - top }) ? 'pointer' : '';
+    if (box.style.cursor !== name) box.style.cursor = name;
+  });
 }
 
 /** What the map shows, for a screen reader: something over each mark that is there. The keyboard stops at the places looked for. */

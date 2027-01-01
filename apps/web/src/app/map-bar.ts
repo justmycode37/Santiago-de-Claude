@@ -19,8 +19,6 @@ const has = (el: Element, c: string) => el.classList.contains(c),
 const prop = (el: HTMLElement, k: string, v: string | null) =>
   v == null ? el.style.removeProperty(k) : el.style.setProperty(k, v);
 let selected = maps;
-export const mapBarSpace = () =>
-  isBar() ? parseFloat(getComputedStyle(document.body).getPropertyValue('--bar-space')) || 0 : 0;
 function pointAt(tab: HTMLElement, position = tabs.indexOf(tab)) {
   prop(cursor, '--bar-x', `${position * 100}%`);
   tabs.forEach((b) => b.classList.toggle('selected', b === tab));

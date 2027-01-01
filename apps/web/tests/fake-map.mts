@@ -129,10 +129,15 @@ export function fakeMap<T extends object>(own: T): T & FakeMap {
     place: () => [...view.center],
     sees: () => true,
     lies: () => 0,
-    fitting: (places: LngLat[], { nearest = 18 }: { nearest?: number } = {}) => ({
-      center: places[0],
-      zoom: Math.min(nearest, 15),
-    }),
+    reveal: goes('reveal'),
+    show(places: LngLat[], how: { nearest?: number } = {}, ...rest: unknown[]) {
+      told.push(['show', places, how, ...rest]);
+      if (places.length) Object.assign(view, { center: places[0], zoom: Math.min(how.nearest ?? 18, 15) });
+    },
+    holds: () => false,
+    misses: () => false,
+    choose: notes('choose'),
+    grip: notes('grip', false),
     hear,
     once: (event: string, fn: Fn) => {
       const off = hear(event, (e) => (off(), fn(e)));

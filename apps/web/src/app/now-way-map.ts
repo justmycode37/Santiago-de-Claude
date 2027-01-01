@@ -2,7 +2,7 @@
 import { map } from './map.ts';
 import type { Journey } from '../engine-journey.ts';
 import { buildSteps, stepCoords } from './journey-steps.ts';
-import { fitCoords } from './pill.ts';
+import { showAll } from './map-cover.ts';
 import { journey } from './state.ts';
 
 import { previewRoute } from './journey-map.ts';
@@ -24,7 +24,7 @@ export function showWayOnMap(j: Journey) {
     was ??= { center, zoom: map.zoom, bearing: map.bearing, pitch: map.pitch };
     shown = j;
     line(j);
-    fitCoords(buildSteps(j, '').flatMap(stepCoords), 16);
+    showAll(buildSteps(j, '').flatMap(stepCoords), 16);
   }, REST_MS);
 }
 

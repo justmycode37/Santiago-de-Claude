@@ -36,7 +36,22 @@ class Program {
   update = (channel: string, json: string) => (this.told.push(['update', channel, json]), true);
   style = (s: string) => void this.told.push(['style', s]);
   follow = (...a: unknown[]) => void this.told.push(['follow', a[0]]);
-  recentre = (c: Float64Array) => void (this.told.push(['recentre', [...c]]), (this.covered = [...c]));
+  cover = (c: Float64Array) => void (this.told.push(['cover', [...c]]), (this.covered = [...c]));
+  show(
+    places: Float64Array,
+    apart: Float64Array,
+    nearest: number,
+    bearing: number,
+    covered: Float64Array,
+    how: number,
+    seconds: number,
+  ): number {
+    this.told.push(['show', [...places], [...apart], nearest, bearing, [...covered], how, seconds]);
+    return this.takes;
+  }
+  choose = (...a: unknown[]) => void this.told.push(['choose', ...a]);
+  grip = (...a: unknown[]) => (this.told.push(['grip', ...a.slice(0, 3)]), true);
+  pointer = (kind: number) => void this.told.push(['pointer', kind]);
   events = () => this.events_.splice(0);
   asks = () => this.asks_.splice(0);
   answer = (id: number, file: Uint8Array | undefined, failed: boolean) =>
@@ -55,6 +70,7 @@ const page = (name: string) => `data:text/javascript,${encodeURIComponent(name)}
   fetched: [string, HeadersInit | undefined][] = [];
 class Canvas extends EventTarget {
   style = {};
+  closest = () => null;
   remove() {}
 }
 class Box extends EventTarget {
@@ -178,14 +194,42 @@ test('it goes along with something, and what covered the map before does so agai
   map.letGo();
   map.letGo();
   deepEq(engine.told, [
-    ['recentre', [0, 0, 0, 300]],
+    ['cover', [0, 0, 0, 300]],
     ['follow', 8.6],
     ['follow', 8.7],
     ['follow', NaN],
-    ['recentre', [0, 0, 0, 300]],
+    ['cover', [0, 0, 0, 300]],
   ]);
   frame([8.6, 46.6, 13, 0, 0], false);
   eq(news(), 'rests ride');
+});
+test('a pin under the pointer goes along with it, and is put down or goes back', () => {
+  const heard: unknown[] = [],
+    down = Object.assign(new Event('pointerdown'), {
+      pointerId: 1,
+      pointerType: 'touch',
+      button: 0,
+      clientX: 9,
+      clientY: 8,
+    });
+  Object.defineProperty(down, 'target', { value: map.ground });
+  map.hear('down', ({ at, byMouse }) => heard.push(at, map.grip([8.6, 46.6], byMouse, map.room)));
+  map.hear('carried', (at) => heard.push(at));
+  map.hear('dropped', (at) => heard.push(at));
+  engine.told = [];
+  map.face.dispatchEvent(down);
+  deepEq(engine.told, [
+    ['pointer', 0],
+    ['grip', 8.6, 46.6, 1],
+  ]);
+  engine.events_ = [
+    ['carried', 8.61, 46.6],
+    ['dropped', 8.62, 46.6],
+    ['put back', false],
+  ];
+  frame([8.6, 46.6, 13, 0, 0], false);
+  deepEq(heard, [{ x: 9, y: 8 }, true, [8.61, 46.6], [8.62, 46.6], undefined]);
+  news();
 });
 await testAsync('files are the network’s or the site’s own, whole or some bytes of them', async () => {
   engine.asks_ = [
@@ -267,4 +311,24 @@ await testAsync('a program that does not come is asked for again, and that is sa
   next();
   assert(!late.failed);
 });
+await testAsync(
+  'what was to be shown while the program was on its way is shown once it is there, and what is chosen stays it',
+  async () => {
+    const late = make();
+    late.choose([8, 46], true);
+    late.show(
+      [
+        [7, 46],
+        [8, 47],
+      ],
+      { apart: { top: 40 }, nearest: 15 },
+      700,
+    );
+    await settle();
+    deepEq(Program.all.at(-1)!.told.slice(-2), [
+      ['choose', 8, 46, false],
+      ['show', [7, 46, 8, 47], [0, 40, 0, 0], 15, 0, [0, 0, 0, 0], 2, 0.7],
+    ]);
+  },
+);
 finish('map_host');

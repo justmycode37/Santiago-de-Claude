@@ -27,7 +27,8 @@ import { categoryMode } from '../line-colors.ts';
 import { jsonKey } from '../store.ts';
 import { h, kIcon, setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet, walkDirections } from './sheet-content.ts';
-import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
+import { mapCover, showAll } from './map-cover.ts';
+import { fitJourney, goToStep } from './pill.ts';
 import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
 import {
@@ -56,7 +57,7 @@ export type { WalkFacts } from './journey-notes.ts';
 
 const HEAD_SEL = 'h1, h2, [role="heading"], .jhead-times b';
 const rideSteps = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
-const flyClose = (center: LngLat) => map.fly({ center, zoom: 18.5, bearing: 0, pitch: LIES, room: mapPadding() }, 700);
+const flyClose = (center: LngLat) => map.fly({ center, zoom: 18.5, bearing: 0, pitch: LIES, room: mapCover() }, 700);
 const callIso = (c: StopCall, arr?: boolean, t = arr ? (c.aimedArr ?? c.arr) : (c.aimedDep ?? c.dep)) =>
   Number.isFinite(t) ? new Date(t! * 1000).toISOString() : null;
 function scrollActiveStep() {
@@ -108,7 +109,7 @@ export function focusDir(i: number, k: number) {
   if (!d) return;
   openView(false, i, { step: i, dir: k }, () =>
     cs.length > 1 && lengthKm(cs) > 0.03
-      ? fitCoords(cs, 18.5)
+      ? showAll(cs, 18.5)
       : cs.length && flyClose(cs[Math.floor((cs.length - 1) / 2)]),
   );
   scrollActiveStep();

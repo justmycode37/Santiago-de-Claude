@@ -1,10 +1,11 @@
 import { Mark } from '../map-engine/marks.ts';
-import { LIES, SETTLES, dropRoom, map } from './map.ts';
+import { SETTLES, dropRoom, map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { jBody, jHandle, jHead, journeyEl } from './journey-map.ts';
-import { goToStep, mapPadding, renderBar } from './pill.ts';
+import { allOf, mapCover } from './map-cover.ts';
+import { goToStep, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
 import { developerMode } from '../dom.ts';
@@ -95,15 +96,11 @@ function setSaid(e: HTMLElement, t: Said) {
   t.every((p) => typeof p === 'string') ? (e.title = t.join('')) : e.removeAttribute('title');
   return e;
 }
-const cardPadding = (p = mapPadding()) =>
+const cardCover = (p = mapCover()) =>
   cardEl && !cardEl.hidden && cardEl.offsetHeight
-    ? { ...p, top: Math.max(p.top, cardEl.offsetTop + cardEl.offsetHeight + 24) }
+    ? { ...p, top: Math.max(p.top, cardEl.offsetTop + cardEl.offsetHeight) }
     : p;
-const fitPts = (pts: LngLat[], nearest: number) => {
-  const free = cardPadding(),
-    to = map.fitting(pts, { free, room: free, nearest });
-  if (to) map.fly({ ...to, pitch: LIES }, 800, OURS);
-};
+const fitPts = (pts: LngLat[], nearest: number) => map.show(pts, allOf(nearest, cardCover()), 800, OURS);
 function setFollow(next: Followed | null, full = true) {
   if (full) cancelAnimationFrame(raf);
   [cur, own, focusSent, shownText] = [next, null, '', []];
@@ -471,8 +468,8 @@ function follow(p: LngLat, t: number) {
   [cam.first, cam.nextAt] = [false, t + (first ? ARRIVES : 100)];
   map.follow(
     first
-      ? { center: p, zoom: Math.max(map.zoom, 16), room: cardPadding(), seconds: ARRIVES / 1000 }
-      : { center: ahead, room: cardPadding(), seconds: 0.5 },
+      ? { center: p, zoom: Math.max(map.zoom, 16), room: cardCover(), seconds: ARRIVES / 1000 }
+      : { center: ahead, room: cardCover(), seconds: 0.5 },
     OURS,
   );
 }

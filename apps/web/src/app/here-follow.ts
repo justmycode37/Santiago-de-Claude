@@ -4,7 +4,7 @@ import { angDiff, onCompass, sensorNeedsAsking } from '../compass.ts';
 import { currentSize, onPage } from '../shell/pages.ts';
 import { askForCompass, headingFor, hereNow, isOutside, onFix, userMarker } from './location.ts';
 import { LIES, SETTLES, map } from './map.ts';
-import { mapPadding } from './pill.ts';
+import { mapCover } from './map-cover.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
 
 /** `place`: as the map is turned. `facing`: the way you face is up. */
@@ -62,7 +62,7 @@ function step() {
     {
       center: at,
       bearing: S.bearing ?? (S.northUp ? 0 : undefined),
-      room: mapPadding(),
+      room: mapCover(),
       seconds: Math.max(S.arrives - now, 300) / 1000,
     },
     OURS,
@@ -76,7 +76,7 @@ const soon = () => void (S.mode !== 'off' && (S.frame ||= requestAnimationFrame(
 export function begin(at: LngLat) {
   Object.assign(S, { comes: true, northUp: false, at: null, bearing: null });
   show('place');
-  map.fly({ center: at, zoom: Math.max(map.zoom, 16), pitch: LIES, room: mapPadding() }, undefined, OURS);
+  map.fly({ center: at, zoom: Math.max(map.zoom, 16), pitch: LIES, room: mapCover() }, undefined, OURS);
 }
 /** The way you face up, and north again. On a computer, which cannot know it, back to you. */
 export async function turn() {

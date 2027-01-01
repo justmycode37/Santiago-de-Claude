@@ -29,22 +29,3 @@ export function flatPlace({ x, y }: Point, [lon0, lat0, zoom, bearing]: View, ed
     p = turned(x - m.x, y - m.y, bearing);
   return lonLat(mercX(lon0) + p.x / px, mercY(lat0) + p.y / px);
 }
-/** The view that shows all places between the edges. */
-export function flatFit(
-  places: readonly LngLat[],
-  free: Edges,
-  covered: Edges,
-  size: Size,
-  nearest: number,
-  bearing: number,
-): View {
-  const at = places.map(([lon, lat]) => turned(mercX(lon), mercY(lat), -bearing)),
-    [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)],
-    [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)],
-    [w, h] = [Math.max(1, size[0] - free[0] - free[2]), Math.max(1, size[1] - free[1] - free[3])],
-    zoom = Math.min(nearest, Math.log2(Math.min(w / (x1 - x0 || 1e-12), h / (y1 - y0 || 1e-12)) / WORLD)),
-    px = WORLD * 2 ** zoom,
-    [is, wants] = [middle(covered, size), middle(free, size)],
-    c = turned((x0 + x1) / 2 + (is.x - wants.x) / px, (y0 + y1) / 2 + (is.y - wants.y) / px, bearing);
-  return [...lonLat(c.x, c.y), zoom, bearing, 0];
-}

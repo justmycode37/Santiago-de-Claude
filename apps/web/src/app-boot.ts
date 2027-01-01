@@ -20,6 +20,7 @@ import * as liveEngine from './app/live-engine.ts';
 import * as liveVehicles from './app/live-vehicles.ts';
 import * as sheet from './app/sheet.ts';
 import * as sheetContent from './app/sheet-content.ts';
+import { mapCover } from './app/map-cover.ts';
 import * as pill from './app/pill.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as scenery from './app/scenery.ts';
@@ -78,7 +79,7 @@ function startMapControls() {
     vehicleFollow.stopFollowing(),
     // (under way the map goes along with the trip: follow-cam.ts)
     document.body.classList.contains('following')
-      ? void map.fly({ center: ll, zoom: Math.max(map.zoom, 16), room: pill.mapPadding() })
+      ? void map.fly({ center: ll, zoom: Math.max(map.zoom, 16), room: mapCover() })
       : hereFollow.begin(ll)
   );
   const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());

@@ -19,6 +19,7 @@ import { h, kBtn, type HChild } from '../dom.ts';
 export { h, kBtn };
 import { splitQuay } from '../station-identity.ts';
 import { platformWord, splitPlatform } from './live-vehicles.ts';
+import { coverMap } from './map-cover.ts';
 import { fitJourney, fitStep } from './pill.ts';
 import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
@@ -410,6 +411,7 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   journeyEl.style.setProperty('--foot-h', `${jFoot.offsetHeight}px`);
   sheetOverSearch(d === 'full' && overSearch());
   TRIP.look?.placed(d);
+  coverMap();
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
 export const snapJourneySheet = (d: SheetDetent) =>

@@ -2,7 +2,7 @@ import { STARTUP } from '../startup-policy.ts';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { boxAround, distM, mercX, mercY } from '../geo.ts';
+import { boxAround, distM } from '../geo.ts';
 import { ll, lls, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { lngLat } from '../own.ts';
@@ -92,7 +92,6 @@ import {
 import {
   journey,
   keptOrigin,
-  placeView,
   planOrigin,
   searchState,
   sheet,
@@ -101,20 +100,10 @@ import {
   type JourneyOrigin,
   type JourneyVia,
 } from './state.ts';
-import { LIES, map, openedOnFallback, type To } from './map.ts';
+import { LIES, map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
-import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import {
-  dropVia,
-  keepScreenOn,
-  setField,
-  setPlanOpen,
-  setVia,
-  syncViaPins,
-  topUiBottom,
-  updateWhenChip,
-} from './trip-ends.ts';
+import { dropVia, keepScreenOn, setField, setPlanOpen, setVia, syncViaPins, updateWhenChip } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -139,7 +128,7 @@ import {
   tripLayer,
   tripOpened,
 } from './journey-nav.ts';
-import { mapSpace } from './map-space.ts';
+import { allOf, showAll } from './map-cover.ts';
 import { follow, hosts } from './follow.ts';
 import { nowMs } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
@@ -803,90 +792,17 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
     focusOn(sheetDetent === 'low' ? head : jBody.querySelector<HTMLElement>('.overview-btn'), journeyEl);
   }
 }
-export function mapPadding() {
-  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return map.room;
-  const hgt = window.innerHeight,
-    top = Math.max(56, topUiBottom()) + 40;
-  const covered =
-    bodyCls.contains('journey-mode') && !bodyCls.contains('trip-away') ? Math.max(0, hgt - sheet.y) : placeView.covered;
-  const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)),
-    side = window.innerWidth >= 700 && (covered || placeView.side) ? mapSpace.sheet : mapSpace.side;
-  return {
-    top,
-    bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12, mapSpace.foot),
-    left: side + (TRIP.look && (TRIP.look.still() || (journey.list && side > 48)) ? 36 : 0),
-    right: 48,
-  };
-}
-const FLIGHT_ZOOMS = 3,
-  LOOK_THERE_MS = 500,
-  NEAR_PX = 28,
-  CLEAR_PX = 16;
-/** The view that shows them all in what is free of the sheet, flat on north. */
-const fitting = (coords: LngLat[], nearest: number): To | undefined => {
-  const free = mapPadding(),
-    to = map.fitting(coords, { free, room: free, nearest });
-  return to && { ...to, pitch: LIES };
-};
-export function fitCoords(coords: LngLat[], maxZoom = 17) {
-  const to = fitting(coords, maxZoom);
-  // Far out or in it cuts: a flight asks for the tiles of every zoom it passes, megabytes nobody gets to see, before those it ends at
-  if (to) map.fly(to, Math.abs(to.zoom! - map.zoom) > FLIGHT_ZOOMS ? 0 : 700);
-}
-/** Where the camera went as this journey was asked for: both its ends in view, whose tiles then come while the engine plans. */
-let aimed: { req: number; at: To } | null = null;
-export function fitEnds(from: LngLat, to: LngLat) {
-  const at = fitting([from, to], 15.5);
-  aimed = at ? { req: journey.req, at } : null;
-  fitCoords([from, to], 15.5);
-}
-/** Whether that camera shows all of `coords`, about as large as it could and clear of the sheet as it now lies: no second flight then. */
-function inAim(coords: LngLat[], maxZoom: number): boolean {
-  const at = aimed?.req === journey.req && coords.length ? aimed.at : null;
-  aimed = null;
-  const want = at && fitting(coords, maxZoom);
-  if (!at || !want || want.zoom! - at.zoom! > 0.6) return false;
-  // In px from the middle of the view it ends at, flat and north up, wherever the camera is on its way there
-  const [lng0, lat0] = at.center!,
-    world = 512 * 2 ** at.zoom!;
-  const away = ([lng, lat]: LngLat) => ({
-    x: (mercX(lng) - mercX(lng0)) * world,
-    y: (mercY(lat) - mercY(lat0)) * world,
-  });
-  const off = away(map.center);
-  if (
-    !map.moves &&
-    (Math.abs(map.zoom - at.zoom!) > 0.05 ||
-      Math.hypot(off.x, off.y) > 4 ||
-      Math.abs(map.pitch - map.lies(map.zoom)) > 1 ||
-      map.bearing)
-  )
-    return false; // moved by hand meanwhile
-  const p = mapPadding(),
-    is = { ...map.room, ...(map.moves && at.room) }; // (where the middle lies)
-  const x = (innerWidth + is.left - is.right) / 2,
-    y = (innerHeight + is.top - is.bottom) / 2;
-  const low = innerWidth < 700 ? sheet.y - CLEAR_PX : innerHeight - p.bottom + NEAR_PX; // (the sheet grows a little with its list: no reason to move)
-  return coords
-    .map(away)
-    .every(
-      (q) =>
-        x + q.x >= p.left - NEAR_PX &&
-        x + q.x <= innerWidth - p.right + NEAR_PX &&
-        y + q.y >= p.top - NEAR_PX &&
-        y + q.y <= low,
-    );
-}
+const LOOK_THERE_MS = 500;
 export function fitJourney() {
   const steps = journey.steps,
     all = [...steps.flatMap(stepCoords), ...(journey.list ? friendPaths().flat() : [])];
   requestAnimationFrame(() => {
     const zoom = steps.some((st) => st.type === 'ride') ? 15.5 : 17;
-    if (journey.steps === steps && journey.overview && !sheet.focus && !inAim(all, zoom)) fitCoords(all, zoom);
+    if (journey.steps === steps && journey.overview && !sheet.focus && !map.holds(all, allOf(zoom))) showAll(all, zoom);
   });
 }
 export const fitStep = (i: number) =>
-  ((st) => st && fitCoords(stepCoords(st), st.type === 'ride' ? 15.5 : 17))(journey.steps[i]);
+  ((st) => st && showAll(stepCoords(st), st.type === 'ride' ? 15.5 : 17))(journey.steps[i]);
 function timetableMessage(meta: Meta | null) {
   const day = (d: string) =>
     dayLabel(fromSwiss(d, '12:00')).replace(/^(Today|Tomorrow|Yesterday)$/, (w) => w.toLowerCase());
@@ -1027,7 +943,8 @@ export async function startJourney(
   }
   askedStartFor = null;
   // Not before the home sheet, which hears of the journey in a microtask, has kept its own view for Back and given its space free
-  if (!replanned && !following) ((a) => queueMicrotask(() => !stale() && fitEnds(a, r.lngLat)))(journey.origin.ll);
+  if (!replanned && !following)
+    ((a) => queueMicrotask(() => !stale() && showAll([a, r.lngLat], 15.5)))(journey.origin.ll);
   const join = journey.join;
   if (join) joinPlanned();
   const from = journey.origin.ll,

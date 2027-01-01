@@ -1,6 +1,6 @@
 // The map's engine on a canvas (docs/map-engine.md). All that is decided about the map is decided in Rust; here it gets what only the page has:
 // the canvas, fingers, files from the network, a worker, and the time of the next frame. The app moves it, asks it and hears of it here.
-import { flatFit, flatPlace, flatSpot } from './flat.ts';
+import { flatPlace, flatSpot } from './flat.ts';
 import { HELD, HOW, MOVES, NOW, WHOLE } from './program.ts';
 import type { Edges, Program, TileJob, View, WebMap, WorkerAnswer, WorkerAsk } from './program.ts';
 
@@ -27,6 +27,16 @@ export interface To {
   aside?: readonly [x: number, y: number];
 }
 export const LIES = NaN;
+/** From where all places are seen. */
+export interface Showing {
+  /** What they keep from what lies over the edges. */
+  apart?: Partial<Room>;
+  /** What lies over the edges there; without it, as now. */
+  room?: Room;
+  nearest?: number;
+  /** North is up, if nothing else is said. */
+  bearing?: number;
+}
 /** Who moves the map: a hand, or a part of the app that knows its own movements by a word. */
 export interface Said {
   hand?: Event;
@@ -41,6 +51,11 @@ interface Heard {
   /** A hand begins to do that with the map. */
   hand: { hand: Event; does: Does };
   tap: { at: Point; place: LngLat };
+  /** A pointer has come down: what stands there may be taken hold of (`grip`). */
+  down: { at: Point; byMouse: boolean };
+  /** Where the foot of what is held is now, or was let go; none: it goes back to where it was. */
+  carried: LngLat;
+  dropped: LngLat | undefined;
   /** The hand laid it flat, or tilted it. */
   tilted: boolean;
   resized: undefined;
@@ -113,6 +128,9 @@ export class MapEngine {
   /** What covered the edges before the camera went along with something. */
   private kept: Edges | undefined;
   private told: number[] = [];
+  /** To be shown once the program is there. */
+  private wanted: (() => void) | undefined;
+  private chosen: LngLat | undefined;
 
   constructor(face: HTMLElement, how: EngineOptions) {
     this.face = face;
@@ -208,6 +226,9 @@ export class MapEngine {
       this.view[4] = NaN;
     }
     map.travel(new Float64Array(this.view), new Float64Array(this.edges), HOW.atOnce, 0, 0, 0);
+    this.choose(this.chosen);
+    this.wanted?.();
+    this.wanted = undefined;
     this.see();
     if (this.how.input) this.listen(this.face);
     canvas.addEventListener('webglcontextlost', (event) => {
@@ -246,8 +267,11 @@ export class MapEngine {
       }
       if (kind > 1) this.down.delete(e.pointerId);
       this.input = e;
-      const turns = e.pointerType === 'mouse' && (e.button === 2 || (e.button === 0 && e.ctrlKey));
-      this.map?.pointer(kind, e.pointerId, ...at(e), e.timeStamp / 1000, turns);
+      const byMouse = e.pointerType === 'mouse',
+        turns = byMouse && (e.button === 2 || (e.button === 0 && e.ctrlKey)),
+        [x, y] = at(e);
+      this.map?.pointer(kind, e.pointerId, x, y, e.timeStamp / 1000, turns);
+      if (kind === 0 && !e.button && !turns && e.target === this.canvas) this.tell('down', { at: { x, y }, byMouse });
       this.wake();
     };
     on.addEventListener('pointerdown', point(0), { signal });
@@ -329,6 +353,8 @@ export class MapEngine {
     for (const [event, a, b] of map.events())
       if (event === 'taken') this.taken(a);
       else if (event === 'tilted') this.tell('tilted', a);
+      else if (event === 'carried' || event === 'dropped') this.tell(event, [a, b]);
+      else if (event === 'put back') this.tell('dropped', undefined);
       else if (event === 'tap' && this.hasTap)
         this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
     if (this.map !== map) return; // (whoever heard of it has taken it away)
@@ -360,7 +386,9 @@ export class MapEngine {
       this.tell('moves', this.said);
     }
     // (at rest it may still settle on the land: that is one movement, too)
-    if (!this.moves && !(rises && goesOn)) this.end();
+    if (this.moves || (rises && goesOn)) return;
+    this.end();
+    if (!this.kept) this.said = {};
   }
   private begins(said: Said): void {
     if (this.leads) return;
@@ -498,15 +526,71 @@ export class MapEngine {
       covered = { ...room(this.kept ?? this.edges), ...to.room };
     this.end();
     this.kept = undefined;
-    const view: View = [center[0], center[1], zoom, bearing, pitch],
-      takes = this.lead(view, edgesOf(covered), how, ms / 1000, to.center ? aside : [0, 0]);
+    this.wanted = undefined;
+    const view: View = [center[0], center[1], zoom, bearing, pitch];
+    this.sent(this.lead(view, edgesOf(covered), how, ms / 1000, to.center ? aside : [0, 0]), who);
+  }
+  private sent(takes: number, who: Said | string): void {
     this.said = {};
     this.begins(typeof who === 'string' ? { who } : who);
-    if (takes) return;
+    if (takes > 0) return;
     // (at once: whoever asked reads where it is now)
     this.told = this.at ? [...this.at.subarray(0, NOW.state)] : [];
     this.tell('moves', this.said);
     this.end();
+  }
+  /** To a place that was chosen, but only if it is not well in sight already. */
+  reveal(to: To, who?: Said | string): void {
+    this.travel(to, HOW.reveals, 0, who);
+  }
+  /** As `fly`, to where all places are seen. Before the program is there it only waits for that. */
+  show(places: readonly LngLat[], how: Showing, most?: number, who: Said | string = {}): void {
+    if (!places.length) return;
+    this.end();
+    const room = how.room ?? this.room,
+      go = () => {
+        const all = this.numbersOf(places, { ...how, room }),
+          flies = most === undefined ? HOW.suits : most ? HOW.flies : HOW.atOnce;
+        return this.map!.show(all.at, all.apart, all.nearest, how.bearing ?? 0, all.covered, flies, (most ?? 0) / 1000);
+      };
+    this.kept = undefined;
+    if (!this.map) this.wanted = go;
+    const takes = this.map ? go() : 0;
+    if (this.map) this.see();
+    this.wake();
+    this.sent(takes, who);
+  }
+  /** `show` would change nothing worth a move: they are well in sight, here or where the map is on its way to. */
+  holds(places: readonly LngLat[], how: Showing): boolean {
+    const { at, apart, nearest, covered } = this.numbersOf(places, how);
+    return !!this.map?.holds(at, apart, nearest, covered);
+  }
+  /** What a search has found, the best first, is not seen, or the first of it lies under something. */
+  misses(places: readonly LngLat[], free: Room): boolean {
+    return this.map?.misses(new Float64Array(places.flat()), new Float64Array(edgesOf(free))) ?? true;
+  }
+  private numbersOf(places: readonly LngLat[], { apart, room, nearest = MOST_ZOOM }: Showing) {
+    return {
+      at: new Float64Array(places.flatMap(([x, y]) => [x, y])),
+      apart: new Float64Array(edgesOf({ ...NO_ROOM, ...apart })),
+      covered: room ? new Float64Array(edgesOf(room)) : NONE,
+      nearest,
+    };
+  }
+  /** What is chosen on the map stays in sight when something comes over it. `isNew`: it was chosen this moment. */
+  choose(place: LngLat | undefined, isNew = false): void {
+    this.chosen = place;
+    this.map?.choose(...(place ?? ([NaN, NaN] as const)), isNew);
+    this.wake();
+  }
+  /**
+   * The pointer that is down (`down`) moves what stands there and not the map, until `dropped`.
+   * @param covered what lies over the map: let go under that it goes back
+   */
+  grip([lon, lat]: LngLat, byMouse: boolean, covered: Room): boolean {
+    const has = !!this.map?.grip(lon, lat, byMouse ? 0 : 1, new Float64Array(edgesOf(covered)));
+    if (has) this.capture();
+    return has;
   }
   private lead(view: View, covered: Edges, how: number, seconds: number, aside: readonly [number, number]): number {
     if (!this.map) {
@@ -554,13 +638,18 @@ export class MapEngine {
   letGo(): void {
     if (!this.kept) return;
     this.map?.follow(NaN, NaN, NaN, NaN, NONE, 0);
-    this.cover(room(this.kept));
+    const was = room(this.kept);
     this.kept = undefined;
+    this.cover(was);
   }
-  /** Something else lies over the edges, and the picture stays where it is. */
+  /**
+   * Something else lies over the edges: what the map was just sent to, or goes along with, comes to the middle of what that leaves free. Else the
+   * picture stays, and only what is chosen comes out from under it.
+   */
   cover(by: Room, who?: string): void {
     if (who && !this.leads) this.said = { who };
-    if (this.map) this.map.recentre(new Float64Array(edgesOf(by)));
+    if (this.kept) this.kept = edgesOf(by);
+    if (this.map) this.map.cover(new Float64Array(edgesOf(by)));
     else {
       const { left, top, right, bottom } = by,
         [w, h] = this.size;
@@ -570,26 +659,6 @@ export class MapEngine {
     if (this.map) this.see();
     this.wake();
   }
-  /**
-   * From where all places are seen.
-   * @param free what they keep from the edges, with what lies over those
-   * @param room what lies over the edges there; without it, as now
-   */
-  fitting(
-    places: readonly LngLat[],
-    how: { free: Partial<Room>; room?: Room; nearest?: number; bearing?: number },
-  ): To | undefined {
-    if (!places.length) return undefined;
-    const { nearest = MOST_ZOOM, bearing = 0 } = how,
-      covered = how.room ? edgesOf(how.room) : this.edges,
-      free = edgesOf({ ...NO_ROOM, ...how.free }),
-      flat = places.flatMap(([x, y]) => [x, y]),
-      to = this.map
-        ? this.map.fit(new Float64Array(flat), new Float64Array(free), new Float64Array(covered), nearest, bearing)
-        : flatFit(places, free, covered, this.size, nearest, bearing);
-    return to && { center: [to[0], to[1]], zoom: to[2], bearing: to[3], ...(how.room && { room: how.room }) };
-  }
-
   get center(): LngLat {
     return [this.view[0], this.view[1]];
   }

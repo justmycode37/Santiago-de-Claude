@@ -166,6 +166,7 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set(
   [
     'app/pill.ts',
+    'app/map-cover.ts',
     'app/follow.ts',
     'app/tracking.ts',
     'app/journey-steps.ts',
@@ -339,6 +340,8 @@ const given: Record<string, Record<string, unknown>> = {
     map: {
       getCenter: () => ({ toArray: () => O }),
       getZoom: () => 15,
+      center: O,
+      show: nothing,
       flyTo: nothing,
       jumpTo: nothing,
       on: nothing,
@@ -1814,7 +1817,7 @@ group('26: a "Leave now" list whose departures have all left');
 
 group('27: The camera leaves for the journey only once the home sheet has kept its view');
 {
-  const map = given['map.ts'].map as { fly: () => void },
+  const map = given['map.ts'].map as { show: () => void },
     list = page.body.classList,
     order: string[] = [],
     add = list.add;
@@ -1823,12 +1826,12 @@ group('27: The camera leaves for the journey only once the home sheet has kept i
   list.add = (...c: string[]) => (
     add.apply(list, c as never), void (c.includes('journey-mode') && queueMicrotask(() => order.push('home')))
   ); // as its MutationObserver hears of it
-  const { fly } = map;
-  map.fly = () => void order.push('camera');
+  const { show } = map;
+  map.show = () => void order.push('camera');
   answer = fromHere(O, [nowSec() + 60]);
   await PILL.startJourney(DEST, false, { ll: O, label: 'Map centre' });
   await settle();
-  [list.add, map.fly] = [add, fly];
+  [list.add, map.show] = [add, show];
   deepEq(
     order.slice(0, 2),
     ['home', 'camera'],
