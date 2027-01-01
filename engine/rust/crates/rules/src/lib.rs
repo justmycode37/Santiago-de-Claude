@@ -13,6 +13,7 @@ pub fn application_schema() -> Value {
     schema["identity"] = identity::schema();
     schema["station"] = station::schema();
     schema["sports"] = sports::wire::schema();
+    schema["hikes"] = hikes::wire::schema();
     schema["own"] = own::wire::schema();
     schema["rail"] = railway::schema();
     schema["feed"] = vehicle_feed::schema();
@@ -34,7 +35,7 @@ mod formation;
 mod geo;
 mod get_off;
 mod guidance;
-mod hike;
+mod hikes;
 mod hours;
 mod identity;
 mod incoming;
@@ -90,7 +91,7 @@ enum Question {
     Fares(fares::Question),
     Follow(follow::Question),
     Formation(formation::Question),
-    Hike(hike::Question),
+    Hikes(hikes::Question),
     Hours(hours::Question),
     Identity(identity::Question),
     Incoming(incoming::Question),
@@ -146,7 +147,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
         Ok(Question::Follow(q)) => follow::answer(q.get()),
         Ok(Question::Formation(q)) => Ok(q.answer()),
-        Ok(Question::Hike(q)) => Ok(q.answer()),
+        Ok(Question::Hikes(q)) => hikes::answer(q.get()),
         Ok(Question::Hours(q)) => Ok(q.answer()),
         Ok(Question::Identity(q)) => Ok(q.answer()),
         Ok(Question::Incoming(q)) => Ok(q.answer()),

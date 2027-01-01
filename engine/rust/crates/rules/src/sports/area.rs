@@ -12,13 +12,13 @@ pub(crate) fn distance(a: Ll, b: Ll) -> f64 {
     let dx = (b[0] - a[0]) * ((a[1] + b[1]) / 2.).to_radians().cos();
     dx.hypot(b[1] - a[1]) * M_PER_DEG
 }
-pub(super) fn is_place(p: Ll) -> bool {
+pub(crate) fn is_place(p: Ll) -> bool {
     p[0].abs() <= 180. && p[1].abs() <= 90.
 }
 
 impl Bounds {
     /// Whether p is in it, or within so many metres.
-    pub(super) fn holds(&self, p: Ll, metres: f64) -> bool {
+    pub(crate) fn holds(&self, p: Ll, metres: f64) -> bool {
         let [w, s, e, n] = self.0;
         let my = metres / M_PER_DEG;
         let mx = my / p[1].to_radians().cos();
