@@ -71,6 +71,19 @@ fn an_offer_they_took_is_never_forgotten() {
     }
 }
 
+/// They cut across a field, and the way from there is theirs: the walk goes on along it and is not asked for again.
+#[test]
+fn a_walk_goes_on_from_where_they_went() {
+    let mut day = off_they_go();
+    day.go(&[Go(60), Stray(0), Go(90), Return, Go(60)]);
+    let marks = &day.show()["marks"][0];
+    assert!(marks["eta"].is_number(), "{marks}");
+    assert_eq!((&day.show()["track"]["off"], &day.show()["asking"]), (&json!(false), &json!(false)));
+    day.go(&[Go(70 * 60)]);
+    assert_eq!(day.show()["track"]["arrived"], true);
+    day.is_well();
+}
+
 #[test]
 fn what_was_asked_before_the_end_comes_to_nothing() {
     let mut day = off_they_go();

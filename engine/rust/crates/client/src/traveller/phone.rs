@@ -119,14 +119,14 @@ impl Trip {
                         "station":station(c)})).collect::<Vec<_>>(),
                 });
             }
+            // (the valley has no map. Each walk in it is a road straight there)
             let (w, next) = (walk(l).unwrap(), self.rides().map(|r| r.0).find(|&n| n > i));
             let mut out = json!({
-                "t0":t0,"t1":t1,"routed":!w.approximate,"finalWalk":next.is_none(),"to":ends(w)[1],"next":next,
+                "t0":t0,"t1":t1,"routed":true,"finalWalk":next.is_none(),"to":ends(w)[1],"next":next,
                 "change":i > 0 && next.is_some(),
             });
             if let Some((_, line)) = self.walks.get(&i) {
                 let m: f64 = line.windows(2).map(|p| metres(p[0], p[1])).sum();
-                out["routed"] = json!(true);
                 out["pieces"] = json!([{"km":m / 1000.,"metres":m,"seconds":m / 1.3}]);
             }
             out
@@ -157,9 +157,6 @@ impl Trip {
             let mut km = vec![0.];
             for p in points.windows(2) {
                 km.push(km[km.len() - 1] + metres(p[0], p[1]) / 1000.);
-            }
-            if walked == 0 && mode == "foot" && walk(l).unwrap().approximate {
-                guesses.push((0, points.len() - 1));
             }
             json!({"mode":mode,"points":points,"km":km,"walked":walked,"stops":if mode == "foot" { vec![] } else { km.clone() },
                 "guesses":guesses.iter().map(|&(a, b)| json!({"a":km[a],"b":km[b]})).collect::<Vec<_>>()})
@@ -556,7 +553,8 @@ impl Phone {
             self.owed = false;
         }
         if !out["walk"].is_null() {
-            let request = plan_request(w, Start::From(at([0., 0.])), None);
+            let from = serde_json::from_value(out["walk"]["from"].clone()).unwrap();
+            let request = plan_request(w, Start::From(at(from)), None);
             self.ask(w, "Plan", request, Asked::Walk(out["walk"].clone()));
         }
         if !out["look"].is_null() {
