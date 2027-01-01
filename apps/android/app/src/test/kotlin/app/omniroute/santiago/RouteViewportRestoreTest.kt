@@ -132,7 +132,10 @@ class RouteViewportRestoreTest {
                                 else -> zurich
                             }
                         val start = if (parsed.from.pos == zurich.pos) zurich else bern
-                        journeyOffer(start, dest, id = "${start.name}-${dest.name}")
+                        val answer = journeyOffer(start, dest, id = "${start.name}-${dest.name}")
+                        if (parsed.choose.windowS > 0)
+                            answer.toBuilder().setChoice(answer.choice.toBuilder().setRanked(true)).build()
+                        else answer
                     }
                 }
                 else -> throw IOException("No fixture for $name")
@@ -595,6 +598,31 @@ class RouteViewportRestoreTest {
 
         model.closeResults()
         assertEquals(detailsFitId, model.camera?.id)
+    }
+
+    @Test
+    fun exploreUsesTheIdeasExactTimeThenReturnsToTheOriginalSearchRange() {
+        model.origin = bern
+        model.destination = zurich
+        model.updateTime(baseTime + 600, arrive = false, span = 3600)
+        awaitPlanDone()
+        assertEquals(3600, sent.last().choose.windowS)
+
+        model.position(Fix(olten.pos, 10f, SystemClock.elapsedRealtime(), null, null))
+        val explore = Panel.Explore()
+        model.push(explore)
+        model.exploreDirections(basel, baseTime + 7200, arrive = true)
+        awaitPlanDone()
+        val request = sent.last()
+        assertEquals(baseTime + 7200, request.time)
+        assertTrue(request.arriveBy)
+        assertEquals(0, request.choose.windowS)
+
+        model.closeResults()
+        assertSame(explore, model.panel)
+        assertEquals(3600, model.windowS)
+        assertEquals(baseTime + 600, model.time)
+        assertFalse(model.arriveBy)
     }
 
     @Test
