@@ -322,8 +322,4 @@ final class MadeStationWalk: FeelsStation {
     func climbs(_ at: Station3D.XY, _ t: Double) async {
         await session.climbs(at: at, now: t)
     }
-
-    func climbs(_ at: Station3D.XY, _ t: Double) async {
-        await session.climbs(at: at, now: t)
-    }
 }
