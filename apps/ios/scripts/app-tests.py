@@ -45,7 +45,9 @@ def count():
         sys.exit(f"Fewer than before: write {n} into apps/ios/scripts/app-tests.max, so that it stays so")
     base = os.getenv("PR_BASE")
     if base:
-        subprocess.run(["git", "rev-parse", "--quiet", "--verify", f"{base}^{{commit}}"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(
+            ["git", "rev-parse", "--quiet", "--verify", f"{base}^{{commit}}"], check=True, stdout=subprocess.DEVNULL
+        )
         was = subprocess.run(["git", "show", f"{base}:./{MOST.name}"], cwd=SCRIPTS, capture_output=True, text=True)
         if was.returncode == 0 and n > int(was.stdout):
             sys.exit(f"app-tests.max was {was.stdout.strip()}: it may only fall")
