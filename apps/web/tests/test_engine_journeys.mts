@@ -942,23 +942,23 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     tripHandler = async () => ({ calls: [calls[10], calls.at(-1)] });
     walkHandler = async () => wv(walk(WalkKind.TRANSFER, T, 3600));
     planHandler = answers(() => res());
-    const soloOnly = await joinPlans([7.5, 46.9], dest, friend);
+    const soloOnly = await joinPlans([7.5, 46.9], dest, friend).then(listed);
     eq(
       soloOnly.list.map((j: Journey) => j.id),
       [`solo${solo}`],
       'no walk within the limit and no feeder',
     );
-    eq(meetingOf(soloOnly.best), null);
+    eq(meetingOf(soloOnly.list[0]), null);
     walkHandler = async () => wv(walk(WalkKind.TRANSFER, T, 90));
-    const near = await joinPlans([7.5, 46.9], dest, friend);
-    eq([wv(near.best.legs[0]).kind, near.best.dep], [WalkKind.ACCESS, by - 90]);
+    const near = await joinPlans([7.5, 46.9], dest, friend).then(listed);
+    eq([wv(near.list[0].legs[0]).kind, near.list[0].dep], [WalkKind.ACCESS, by - 90]);
     planHandler = answers((_, time) => res(feeder(call('Bus', 91), time)));
     const far = await run();
     eq(
       asks.filter(stopOf).map((q) => q.time),
       [by, by - 90],
     );
-    const change = wv(far.best.legs[1]);
+    const change = wv(far.list[0].legs[1]);
     eq([change.kind, change.dep, change.arr], [WalkKind.TRANSFER, by - 90, by]);
     tripHandler = allStops;
     walkHandler = oldWalk;
@@ -1008,7 +1008,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       [21, 10],
       'not the 20th stop: its bus is cancelled',
     );
-    eq(later.best, ways[0]);
+    eq(later.list[0], ways[0]);
     for (const j of ways) {
       const m = meetingOf(j),
         was = calls.find((c) => c.seq === m.seq)!;

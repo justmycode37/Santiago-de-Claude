@@ -474,7 +474,7 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
     req: number;
     query: { mode: string; date: string; time: string; at?: number };
     origin: { ll: LngLat; label: string } | null;
-    options: { earlier: boolean; list?: object[] } | null;
+    options: { earlier: boolean; list?: object[]; trip?: { via?: object[] } } | null;
     shared: object | null;
     join: object | null;
     from: string;
@@ -599,7 +599,7 @@ const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number): Leg =>
 const V = at(200, 0),
   Q = at(400, -100),
   R = at(400, -600),
-  DEST = { title: 'Kornhausplatz', lngLat: at(400, -620) };
+  DEST = { title: 'Kornhausplatz', lngLat: at(400, -630) };
 const qQ = quay('q', Q, 'Bern, Zytglogge'),
   qR = quay('r', R, 'Bern, Kornhausplatz'),
   STRAIGHT = [O, at(100, 0), V];
@@ -2720,6 +2720,7 @@ group('33: a trip told without the map is asked for again until the full route i
   await settle(3);
   eq(bodies.length, 0, '33e. once');
   answer = trip(false);
+  foreground.clear();
   await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
   resetLogs();
   await LIVE.livePoll();

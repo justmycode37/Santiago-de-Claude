@@ -8,7 +8,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | --- | --- | --- |
 | [Application state](../engine/rust/crates/rules/src/application.rs) | Navigation stacks, journey ownership, back actions, browser history effects, GPS demand and fix admission | Window state, IDs of views, browser history payloads, device events and effects |
 | [Incoming links](../engine/rust/crates/rules/src/incoming.rs) and [identity](../engine/rust/crates/rules/src/identity.rs) | Parsed actions, canonical station and platform keys, labels and sectors | URL handoff, permission prompts and translated strings |
-| [Planning](../engine/rust/crates/rules/src/plan_flow.rs) | Request construction, retry, restore, pagination, cancellation, response reconciliation and loss of file permissions | User selections, source evidence, opaque cursors, cancellation handles, storage and rendering |
+| [Planning](../engine/rust/crates/rules/src/plan.rs) ([how](#planning-journeys)) | What a journey search asks for and what of the answer is on show: the order, the one shown first and the chosen one, refusals of a via, the journey of a link, more of them, when they are asked for again, which reply still counts and what stays where none comes | The trip and what the traveller did, one call at a time. Local queries, the journeys themselves, positions, wording and drawing |
 | [The map's files](../engine/rust/crates/rules/src/map_files.rs) | Which files are kept and on which shelf, what is loaded ahead, what is trimmed, and what goes with the permission for the position | Folders or caches and their protection, the network, the permission, positions and the ways of the followed journey |
 | [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
 | [Following](../engine/rust/crates/rules/src/follow.rs) ([how](#following-live)) | Where they are on the journey, by fixes, clock, station and vehicle. When to look around, reroute or plan on, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one, when "Get off now" comes | How things stand, one call at a time. Local queries, timers, storage of one text, notifications, wording |
@@ -32,6 +32,30 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Outdoor trips](../engine/rust/crates/rules/src/trails.rs) and [Explore](../engine/rust/crates/rules/src/explore.rs) | Profiles, network construction, lift availability, travel times, grade limits, graph search, opening hours, holiday uncertainty, daylight and visit ranking | Area data, local GPX reading, location and map overlays |
 
 The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](../engine/rust/crates/rules/src/transport.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) supply names, local-only method lists, deadlines and defaults. Run `node tools/shared.mts` to regenerate the clients. `npm run check` fails on stale output.
+
+### Planning journeys
+
+The journeys of one trip are one question, [`plan`](../engine/rust/crates/rules/src/plan/wire.rs). The rules keep the page in memory under a number the host picks: one for the page on show, and one for each card, add-on or saved trip that plans beside it. `step` tells them one thing that happened (`did`), with the trip as it is now where they may have to ask for it. `stop` ends it. The types are generated for each app ([`plan-wire.ts`](../apps/web/src/plan-wire.ts), `PlanWire.swift`, `PlanWire.kt`).
+
+| Something happened | `did` |
+| --- | --- |
+| The trip is to be planned | `plan`. `keep` has the chosen journey stay, `stays` says when the journeys on show stay without an answer, `link` is the journey of a link, `join` is for the ways onto a friend's trains, `last` for the last connection of an evening |
+| The engine has answered, or failed to | `answer` or `failed`, with the `id` of the request. An answer has one row for each journey, under a number (`key`) the host gives it |
+| Earlier or later ones | `more` |
+| They choose a journey, or go on with one from on board a vehicle | `choose`, `take` |
+| The app or the list is in front again, or the network is back | `look` |
+| A journey with guessed walks is open | `walks` |
+| The page is as the system kept it; the trip is over | `restore`, `clear` |
+
+| Reply | |
+| --- | --- |
+| `ask` | Send `request`, a `PlanRequest`, to the engine **on this device** and return what came of it. With `join`, find the ways onto the friend's trains instead. Retries are asked for the same way. `cancel`: the one under way is not needed any more |
+| `show` | The page: its phase and why there is nothing, the keys in order, which is first and which is chosen, whether there are more, from when the times are. A key that is no longer in it can be forgotten |
+| `done` | What they asked for has come out, in exactly one way: `show` has it. With `back` all is as it was before |
+| `say`, `paged`, `open`, `renew` | What to tell them, in the host's words; what came of `more`; the journey of a link to open; the saved one to store anew |
+| `locate` | Not from where they were: look for a position, and send `look` again |
+
+A reply to an `id` that is no longer the last one asked for changes nothing, and has no `done`.
 
 ### Following live
 
@@ -314,7 +338,7 @@ A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coord
 ## Remaining boundaries and release checks
 
 - Hosts retain UI, lifecycle, sensor capture, platform permissions, widgets, map projection, storage and link integration. They report failed calls, preserve unrelated records and release session handles. Screen controllers still coordinate async work, retain journey payloads and own presentation state. The browser refreshes stored views on the first successful rules load, even if earlier downloads failed. All three adapters delete a bookmark by ID so a temporary clock change cannot discard a second, hidden bookmark.
-- The [planner replay](../shared/plan-flow.json) exercises the same 18 events through each host adapter, including cancellation, restoration and a late page after a retry. The 36 [journey examples](../shared/example-trips/README.md) cover common outputs. They do not cover every edit, an OS killing a background task, clock changes, corrupted user stores, device performance or upgrades from every installed version.
+- The [planner's scenarios](../engine/rust/crates/rules/src/plan/tests.rs) are tested through its door; each app tests one search through its own adapter, and a message that the rules refuse. The 36 [journey examples](../shared/example-trips/README.md) cover common outputs. They do not cover every edit, an OS killing a background task, clock changes, corrupted user stores, device performance or upgrades from every installed version.
 - Compare two packed releases using [two.mjs](../engine/client/two.mjs) with a fixed live snapshot. Measure cold and warm latency, bytes transferred, peak client memory, pack time, release size, missing tiles and server CPU. Fixture tests cannot establish national coverage or production resource savings.
 
 ## Reproducing the checks

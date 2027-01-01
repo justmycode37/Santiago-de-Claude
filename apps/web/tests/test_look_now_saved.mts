@@ -73,6 +73,7 @@ let refresh = async () => create(PB.RefreshResponseSchema, { realtime: true }),
   unavailable = false;
 const engine = {
   failure: () => 'offline',
+  ready: async () => null,
   refresh(held: PB.HeldJourney[]) {
     asked.push(held);
     return refresh();

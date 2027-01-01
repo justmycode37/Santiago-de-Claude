@@ -20,7 +20,11 @@ fakeModule('geo-core.ts', {
   fixAge: () => 500,
   takenFix: () => ({ ll: [7.44, 46.95], acc: 5 }),
 });
-fakeModule('../rules.ts', { rulesNow: () => () => (asked++, { ...said }), loadRules: async () => asked++ });
+fakeModule('../rules.ts', {
+  rulesThere: () => undefined,
+  rulesNow: () => () => (asked++, { ...said }),
+  loadRules: async () => asked++,
+});
 fakeModule('../now.ts', {
   nowMs: () => 0,
   engineNow: () => 0,

@@ -7,7 +7,7 @@ import { ChoiceSchema, PlanOptionsSchema, PlanRequestSchema } from './gen/kante/
 import type { WantedChange } from './kante-api.ts';
 import { nowMs } from './now.ts';
 import { step, stop, type Ask, type Did, type Fault, type Reply, type Row, type Show, type Trip } from './plan-wire.ts';
-import { loadRules, rulesNow } from './rules.ts';
+import { loadRules, type Rules } from './rules.ts';
 import type { RoutingOptions } from './settings-store.ts';
 import type { JourneyVia } from './shared-journey.ts';
 
@@ -40,6 +40,8 @@ let planners = 0,
   journeys = 0;
 export class Planner {
   private readonly id = ++planners;
+  /** There from the first thing on that happens. */
+  private rules?: Rules;
   private rows = new Map<number, Journey>();
   private work?: AbortController;
   private changes?: WantedChange[];
@@ -55,7 +57,7 @@ export class Planner {
    *  `join`: finds the ways onto a friend's trains, and the trip as it is asked for with them. */
   async did(did: Did, trip?: Trip, join?: Join): Promise<Reply> {
     try {
-      if (!rulesNow()) await loadRules();
+      this.rules ??= await loadRules();
       return await this.run(did, trip, join);
     } catch (e) {
       // (the rules did not take the message, or are not there: said like any other failure)
@@ -84,19 +86,19 @@ export class Planner {
   private key = (j: Journey | null) => [...this.rows].find(([, x]) => x === j)?.[0];
   choose(j: Journey) {
     const key = this.key(j);
-    if (key != null && rulesNow()) this.step({ choose: key });
+    if (key != null) this.step({ choose: key });
   }
   clear() {
-    if (rulesNow()) this.step({ clear: true });
+    if (this.rules) this.step({ clear: true });
     this.options = null;
   }
   end() {
     this.work?.abort();
-    if (rulesNow()) stop(rulesNow()!, { id: this.id });
+    if (this.rules) stop(this.rules, { id: this.id });
   }
 
   private step(did: Did, trip?: Trip): Reply {
-    const reply = step(rulesNow()!, {
+    const reply = step(this.rules!, {
         id: this.id,
         now: nowMs() / 1000,
         trip,

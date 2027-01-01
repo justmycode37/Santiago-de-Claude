@@ -455,7 +455,7 @@ async function showPlan(
   title: string,
 ) {
   planned = create(PlanResponseSchema, plan);
-  const o = await J.plans(O, { lngLat: pin });
+  const o = await J.plans([O[0], O[1] - 0.1], { lngLat: pin });
   // (a destination of its own each time: nothing is known of its rides from before)
   const end = { title, lngLat: pin };
   Object.assign(S.journey, { dest: end, conn: o!.best, steps: JS.buildSteps(o!.best, title), list: false });

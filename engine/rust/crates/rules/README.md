@@ -12,7 +12,7 @@ and [the local query session](../../../client/README.md).
 | `identity` and `station-steps` | Provide platform and station identifiers and route geometry. Render instructions in the selected language. |
 | `railway` | Keep the track graph handle and discard it when the version changes. `place` lays the vehicles of an answer on their tracks: [what a host does](../../../../docs/shared-logic.md#trains-on-their-tracks). |
 | `incoming` | Supply the incoming link and execute the decoded intent. |
-| `plan-flow` | Echo the opaque planner state and the matching request ID on completion. Retain the actual request, cursors and cancellation handles in the host. A new request supersedes older replies. |
+| `plan` | Pass the trip and one thing that happened. Put `ask` to the engine on the device and return the answer with its ID. Keep the journeys under the keys they were given: [what a host does](../../../../docs/shared-logic.md#planning-journeys). |
 | `live` | Keep the original legs in order. Poll times are seconds and announcement samples are milliseconds. Retain the returned announcement state per journey. |
 | `join` | Supply feeder options and the trip being joined. Rust chooses stops, groups refresh requests and ranks feasible combinations. |
 | `board` | Keep the input rows for the returned indices and cancellation memory per station. Times are seconds unless marked `ms`. |

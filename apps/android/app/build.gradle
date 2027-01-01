@@ -107,7 +107,6 @@ android {
         inputs.file(rootProject.file('../../shared/server.json')).withPropertyName('server').withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.files(rootProject.fileTree("../../shared") { include "search-*.json" }).withPropertyName("searchPolicy").withPathSensitivity(PathSensitivity.RELATIVE)
         // (read by ExampleTripsTest and ExampleFaresTest: where only these change, it is to run again)
-        inputs.file(rootProject.file('../../shared/plan-flow.json')).withPropertyName('planFlow').withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.dir(rootProject.file('../../shared/example-trips')).withPropertyName('exampleTrips').withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.dir(rootProject.file('../../shared/example-fares')).withPropertyName('exampleFares').withPathSensitivity(PathSensitivity.RELATIVE)
         // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)

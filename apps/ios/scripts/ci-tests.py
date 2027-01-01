@@ -27,7 +27,7 @@ FIRST = ("AuditTests", "CardSwipeTests", "HapticTouchTests", "LiveActivityLookTe
 # Expand a PR's smoke run to the affected screens. Shared UI and harness changes run both slices.
 SCREENS = {
     "Search|search_intent|ranking": "SearchRowTests SavePlaceTests TimetableTests",
-    "Journey|journey|plan_flow|join|formation|board": "SearchRowTests TimetableTests SheetPullTests AuditTests",
+    "Journey|journey|plan|join|formation|board": "SearchRowTests TimetableTests SheetPullTests AuditTests",
     "Live|tracking|live|reminders|guidance": "SheetPullTests HapticTouchTests LiveActivityLookTests AuditTests",
     "Now|now|saved_trips": "NowSwipeTests PagesTests SavePlaceTests",
     "SantiagoWidgets|SantiagoShared|widget": "WidgetLookTests LiveActivityLookTests",

@@ -168,6 +168,7 @@ const { journeyEl } = installSheetMocks(body, el, {
       base: 'https://engine.test',
       available: () => true,
       ok: () => true,
+      ready: async () => null,
       uicOf: () => null,
       walk: () => new Promise(nothing),
       failure: (e: { reason?: string }) => e.reason ?? 'down',
