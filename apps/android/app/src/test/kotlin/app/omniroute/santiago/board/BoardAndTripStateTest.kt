@@ -1224,4 +1224,48 @@ class BoardAndTripStateTest {
             ),
         )
     }
+
+    @Test
+    fun laterDeparturesIncludeTheRestOfTheLastSecondAndDoNotSkipAheadToSparsePlatforms() = runBlocking {
+        val now = 1_800_000_000
+        val station = Place.newBuilder().setId("st:Bern").build()
+        fun departure(id: Int, time: Int, quay: String) =
+            Departure.newBuilder().setTripId("t$id").setDep(time).setQuayId(quay).build()
+
+        // Calls 199 and 200 leave together across the first page boundary. The sparse platform's
+        // first departure comes after all three station pages, but is already offered as a top-up.
+        val main = List(420) { i -> departure(i, now + (if (i == 200) 199 else i) * 60, "7") }
+        val sparse = departure(420, now + 30_000, "51")
+        val timetable = main + sparse
+        val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse {
+                    val page = timetable.filter { it.dep >= request.time }.take(request.limit)
+                    val response = DeparturesResponse.newBuilder().addAllDepartures(page)
+                    if (request.hasTopUp() && sparse !in page && sparse.dep >= request.time) {
+                        response.addTopUps(QuayDepartures.newBuilder().setQuayId("51").addDepartures(sparse))
+                    }
+                    return response.build()
+                }
+
+                override suspend fun getTrip(request: TripRequest): Trip = error("Unexpected trip")
+
+                override suspend fun getFormation(request: FormationRequest): Formation = error("Unexpected formation")
+            }
+        val controller =
+            BoardSessionController(station, source, cache = BoardCache(), engineNowMs = { now * 1000L })
+        controller.loadBoard(silent = false)
+        assertEquals("t420", controller.uiState.allRows.last().tripId)
+        assertEquals(201, controller.uiState.allRows.size)
+        assertTrue(controller.loadLaterFromServer())
+        assertTrue(controller.uiState.allRows.any { it.tripId == "t200" })
+        assertTrue(controller.uiState.hasMoreServerPages)
+
+        controller.loadBoard(silent = true)
+        assertTrue(controller.loadLaterFromServer())
+        val rows = controller.uiState.allRows
+        assertEquals(timetable.map { it.dep.toLong() }, rows.map { it.depSec })
+        assertEquals(timetable.map { it.tripId }.toSet(), rows.map { it.tripId }.toSet())
+        assertFalse(controller.uiState.hasMoreServerPages)
+    }
 }

@@ -295,6 +295,17 @@ internal class BoardSessionController(
     private var networkOffline: Boolean = false
     private var pagedKeys: Set<String> = emptySet()
     private var moreAfterPage: Boolean? = null
+    private var nextPageSec: Long? = null
+
+    // Only the station page is contiguous. A sparse platform's top-up can be hours further ahead.
+    private fun DeparturesResponse.nextPage(): Long? {
+        val last = departuresList.lastOrNull()?.let { uint32ToLong(it.dep) } ?: return null
+        // The local query includes its first second. Repeat a full page's boundary for simultaneous
+        // departures (boardPage removes duplicates), unless the whole page was already that second.
+        return if (departuresCount >= BOARD_SERVER_LIMIT && uint32ToLong(departuresList.first().dep) < last)
+            last
+        else last + 1
+    }
 
     fun setNetworkOffline(offline: Boolean) {
         networkOffline = offline
@@ -391,6 +402,7 @@ internal class BoardSessionController(
                 val activeCached = filterVisibleRows(cached.rows, engineNowMs() / 1000L, null, false, 1).rows
                 if (activeCached.isNotEmpty()) {
                     val res = cached.response
+                    nextPageSec = res.nextPage()
                     val resolved = if (res.hasStation()) res.station else station
                     val hinted =
                         if (platformHintPending && res.quaysList.isNotEmpty()) {
@@ -464,6 +476,9 @@ internal class BoardSessionController(
                 )
             if (decision.store) cache.put(station.id, response, rows, loadedAt, page.primaryMore)
             pagedKeys = page.tail
+            nextPageSec =
+                if (silent && pagedKeys.isNotEmpty()) listOfNotNull(nextPageSec, response.nextPage()).maxOrNull()
+                else response.nextPage()
             answeredPrimaryGen = myGen
             val hintedKey =
                 if (platformHintPending) {
@@ -532,7 +547,7 @@ internal class BoardSessionController(
     }
 
     suspend fun loadLaterFromServer(isOffline: Boolean? = null): Boolean {
-        val lastDep = uiState.allRows.lastOrNull()?.depSec ?: return false
+        val from = nextPageSec ?: return false
         val myLaterGen = later.start() ?: return false
         val startPrimaryGen = primaryGen
         uiState = uiState.copy(isLoadingLater = true, laterLoadFailed = false)
@@ -541,7 +556,7 @@ internal class BoardSessionController(
                 fetchDeparturesWithFallback(
                     dataSource = dataSource,
                     stationId = station.id,
-                    fromTimeSec = lastDep + 1L,
+                    fromTimeSec = from,
                     limit = BOARD_SERVER_LIMIT,
                     topUp = 0,
                 )
@@ -561,6 +576,7 @@ internal class BoardSessionController(
                     primaryAnswered = answeredPrimaryGen > startPrimaryGen,
                 )
             pagedKeys = page.tail
+            nextPageSec = listOfNotNull(nextPageSec, extra.nextPage()).maxOrNull()
             moreAfterPage = page.more
             val quays = uiState.quays.ifEmpty { extraRes.quaysList }
             val offlineNow = isOffline ?: networkOffline
@@ -661,7 +677,8 @@ internal suspend fun fetchDeparturesWithFallback(
     topUp: Int = BOARD_TOP_UP_LIMIT,
 ): DeparturesResponse {
     fun buildReq(id: String): DeparturesRequest {
-        val builder = DeparturesRequest.newBuilder().setStation(id).setLimit(limit).setTopUp(topUp)
+        val builder = DeparturesRequest.newBuilder().setStation(id).setLimit(limit)
+        if (topUp > 0) builder.setTopUp(topUp)
         if (fromTimeSec != null) {
             builder.setTime(fromTimeSec.toInt())
         }
