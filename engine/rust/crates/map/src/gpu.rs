@@ -1,6 +1,7 @@
 //! The one place that touches the graphics chip. Every platform gets the limits of WebGL 2 and nothing more, so what
 //! works on one works on all of them (docs/map-engine.md, "Limits").
 use crate::land::{Land, SIDE};
+use crate::later::{self, Later};
 use crate::look::{Row, TABLE_WIDTH, TEXELS};
 use crate::mesh::Vertex;
 use crate::names::Quad;
@@ -19,7 +20,10 @@ pub struct Gpu {
     format: wgpu::TextureFormat,
     shader: wgpu::ShaderModule,
     /// Made when they are first needed: a surface with signs alone needs one of them.
-    pipelines: FxHashMap<(Pipe, bool), wgpu::RenderPipeline>,
+    pipelines: FxHashMap<(Pipe, bool), Later>,
+    /// Those that something was drawn with.
+    #[cfg(test)]
+    used: std::cell::RefCell<rustc_hash::FxHashSet<(Pipe, bool)>>,
     photos: wgpu::BindGroupLayout,
     corners: wgpu::Buffer,
     shared: wgpu::BindGroupLayout,
@@ -43,7 +47,7 @@ pub struct Gpu {
     cell: Option<wgpu::TextureView>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Pipe {
     Ground,
     Photo,
@@ -341,6 +345,8 @@ impl Gpu {
             format,
             shader,
             pipelines: FxHashMap::default(),
+            #[cfg(test)]
+            used: Default::default(),
             photos,
             corners,
             shared,
@@ -363,77 +369,152 @@ impl Gpu {
         }
     }
 
-    /// - `deep`: in a picture that has a depth, where the land hides what is behind it
-    fn pipeline(&mut self, pipe: Pipe, deep: bool) {
-        if self.pipelines.contains_key(&(pipe, deep)) {
+    /// What the land is drawn with, if it is not there yet.
+    fn begin_land(&mut self) {
+        if self.triangles.is_some() {
             return;
         }
-        let ground = wgpu::vertex_attr_array![0 => Sint16x2, 1 => Snorm16x2, 2 => Snorm16x2, 3 => Uint16x2];
-        let photo = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x2];
-        let quad = wgpu::vertex_attr_array![
+        self.triangles = Some([false, true].map(|is_fine| {
+            let all = Land::triangles(is_fine);
+            let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("land"),
+                contents: bytemuck::cast_slice(&all),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            (buffer, all.len() as u32)
+        }));
+        self.ground = Some(self.stage.program(Kind {
+            name: "land",
+            shader: wgpu::include_wgsl!("land.wgsl"),
+            entries: ["landVertex", "landFragment"],
+            corner: wgpu::VertexBufferLayout {
+                array_stride: 12,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+            },
+            when: When::Solid,
+            has_image: true,
+        }));
+    }
+
+    /// Whether a frame can be drawn: what is missing is being made.
+    /// - `ground`: whether it lies on the land, if there is one. `photo`, `relief`: with such on it
+    pub fn is_ready(&mut self, ground: Option<bool>, photo: bool, relief: bool) -> bool {
+        let on_land = ground == Some(true);
+        let deep = on_land || !self.stage.is_empty();
+        let has_holes = !self.stage.holes.is_empty();
+        let needs = [
+            (Pipe::Ground, !on_land && deep, ground.is_some()),
+            (Pipe::Photo, !on_land && deep, photo),
+            (Pipe::Shade, false, on_land && relief),
+            (Pipe::Hole, false, on_land && has_holes),
+            (Pipe::Sign, deep, true),
+        ];
+        // (all of them are asked for at once)
+        let mut is_ready = true;
+        for (pipe, deep, _) in needs.into_iter().filter(|n| n.2) {
+            is_ready &= self.pipeline(pipe, deep);
+        }
+        if on_land {
+            // (the first thing that stands on it comes soon, and leaves a hole)
+            self.pipeline(Pipe::Hole, false);
+            self.begin_land();
+            is_ready &= self.ground.as_ref().is_some_and(|g| g.pipeline(&self.stage.maker, false).is_some());
+        }
+        is_ready
+    }
+    /// Whether a picture can be kept and drawn again with only the signs new, if it has any.
+    fn can_keep(&mut self, has_signs: bool) -> bool {
+        let photo = self.pipeline(Pipe::Photo, false);
+        (!has_signs || self.pipeline(Pipe::Sign, false)) && photo
+    }
+
+    /// - `deep`: in a picture that has a depth, where the land hides what is behind it
+    /// - Returns: whether it is there. If not, it is being made.
+    fn pipeline(&mut self, pipe: Pipe, deep: bool) -> bool {
+        if self.pipelines.get(&(pipe, deep)).is_some_and(Later::is_made) {
+            return true;
+        }
+        let make = self.recipe(pipe, deep);
+        self.pipelines.entry((pipe, deep)).or_default().get(&self.stage.maker, make).is_some()
+    }
+    fn recipe(&self, pipe: Pipe, deep: bool) -> impl FnOnce() -> wgpu::RenderPipeline + wgpu::WasmNotSend + 'static {
+        use wgpu::{vertex_attr_array as of, VertexAttribute};
+        const GROUND: &[VertexAttribute] = &of![0 => Sint16x2, 1 => Snorm16x2, 2 => Snorm16x2, 3 => Uint16x2];
+        const PHOTO: &[VertexAttribute] = &of![0 => Float32x4, 1 => Float32x2];
+        const QUAD: &[VertexAttribute] = &of![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x2, 3 => Uint16x4, 4 => Unorm8x4, 5 => Float32x2
         ];
-        let hole = wgpu::vertex_attr_array![0 => Float32x2];
+        const HOLE: &[VertexAttribute] = &of![0 => Float32x2];
         let buffer = |stride: usize, step_mode, attributes| {
             Some(wgpu::VertexBufferLayout { array_stride: stride as u64, step_mode, attributes })
         };
         use wgpu::VertexStepMode::{Instance, Vertex as Corner};
-        let (shared, each, photos, laid) =
-            (Some(&self.shared), Some(&self.each), Some(&self.photos), Some(&self.stage.pictures));
+        let [shared, each, photos, laid] =
+            [&self.shared, &self.each, &self.photos, &self.stage.pictures].map(Clone::clone);
         let (name, groups, buffers, strip) = match pipe {
-            Pipe::Ground => {
-                ("ground", vec![shared, each], vec![buffer(size_of::<Vertex>(), Corner, &ground[..])], false)
-            }
-            Pipe::Photo => ("photo", vec![shared, photos], vec![buffer(24, Corner, &photo[..])], true),
-            Pipe::Sign => ("sign", vec![shared], vec![buffer(size_of::<Quad>(), Instance, &quad[..])], true),
+            Pipe::Ground => ("ground", vec![shared, each], vec![buffer(size_of::<Vertex>(), Corner, GROUND)], false),
+            Pipe::Photo => ("photo", vec![shared, photos], vec![buffer(24, Corner, PHOTO)], true),
+            Pipe::Sign => ("sign", vec![shared], vec![buffer(size_of::<Quad>(), Instance, QUAD)], true),
             Pipe::Shade => ("shade", vec![shared, each, laid], vec![], true),
-            Pipe::Hole => ("hole", vec![], vec![buffer(8, Corner, &hole[..])], false),
+            Pipe::Hole => ("hole", vec![], vec![buffer(8, Corner, HOLE)], false),
         };
-        let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(name),
-            bind_group_layouts: &groups,
-            immediate_size: 0,
-        });
-        let is_hole = pipe == Pipe::Hole;
-        let made = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(name),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some(&format!("{name}Vertex")),
-                compilation_options: Default::default(),
-                buffers: &buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: if strip {
-                    wgpu::PrimitiveTopology::TriangleStrip
-                } else {
-                    wgpu::PrimitiveTopology::TriangleList
+        let (device, shader, format) = (self.device.clone(), self.shader.clone(), self.format);
+        move || {
+            let groups: Vec<_> = groups.iter().map(Some).collect();
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(name),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            });
+            let is_hole = pipe == Pipe::Hole;
+            later::pipeline(
+                &device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some(name),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some(&format!("{name}Vertex")),
+                        compilation_options: Default::default(),
+                        buffers: &buffers,
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: if strip {
+                            wgpu::PrimitiveTopology::TriangleStrip
+                        } else {
+                            wgpu::PrimitiveTopology::TriangleList
+                        },
+                        ..Default::default()
+                    },
+                    depth_stencil: deep.then(|| wgpu::DepthStencilState {
+                        format: DEPTH,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::Always),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(&format!("{name}Fragment")),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: (!is_hole).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                            write_mask: if is_hole { wgpu::ColorWrites::ALPHA } else { wgpu::ColorWrites::ALL },
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
                 },
-                ..Default::default()
-            },
-            depth_stencil: deep.then(|| wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some(&format!("{name}Fragment")),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: self.format,
-                    blend: (!is_hole).then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: if is_hole { wgpu::ColorWrites::ALPHA } else { wgpu::ColorWrites::ALL },
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        self.pipelines.insert((pipe, deep), made);
+            )
+        }
+    }
+    fn made(&self, pipe: Pipe, deep: bool) -> &wgpu::RenderPipeline {
+        #[cfg(test)]
+        self.used.borrow_mut().insert((pipe, deep));
+        self.pipelines[&(pipe, deep)].made().expect("a frame asks for what it needs before it begins")
     }
 
     pub fn mesh(&self, vertices: &[Vertex], indices: &[u32]) -> TileMesh {
@@ -545,7 +626,7 @@ impl Gpu {
 
     /// Draws a frame into `to`, `size` pixels large.
     pub fn draw(&mut self, to: &wgpu::TextureView, size: [u32; 2], picture: &Picture) {
-        if !picture.is_still {
+        if !picture.is_still || !self.can_keep(picture.quads.iter().any(|q| !q.is_empty())) {
             // (a map that moves draws straight to the screen; one that does not is kept from its second frame on)
             if let Some(s) = &mut self.still {
                 s.is_there = false;
@@ -623,41 +704,25 @@ impl Gpu {
                 at += bytes.len() as u64;
             }
         }
-        if deep && self.triangles.is_none() {
-            self.triangles = Some([false, true].map(|is_fine| {
-                let all = Land::triangles(is_fine);
-                let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("land"),
-                    contents: bytemuck::cast_slice(&all),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
-                (buffer, all.len() as u32)
-            }));
-            self.ground = Some(self.stage.program(Kind {
-                name: "land",
-                shader: wgpu::include_wgsl!("land.wgsl"),
-                entries: ["landVertex", "landFragment"],
-                corner: wgpu::VertexBufferLayout {
-                    array_stride: 12,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                },
-                when: When::Solid,
-                has_image: true,
-            }));
+        if deep {
+            self.begin_land();
         }
+        let has_photos = |g: &Ground| !(g.photos.is_empty() && g.overlay.is_empty());
         let has_flat = !(picture.ground.draws.is_empty() && picture.ground.shapes.is_empty());
         for (pipe, deep, is_needed) in [
             (Pipe::Ground, false, !picture.anew.is_empty()),
             (Pipe::Ground, deep, has_flat),
-            (Pipe::Photo, false, is_photo && !picture.anew.is_empty()),
-            (Pipe::Photo, deep, is_photo),
+            (Pipe::Photo, false, picture.anew.iter().any(|(_, g)| has_photos(g))),
+            (Pipe::Photo, deep, has_photos(&picture.ground)),
             (Pipe::Shade, false, is_shaded),
             (Pipe::Hole, false, holes.is_some()),
             (Pipe::Sign, deep, quads > 0),
         ] {
-            if is_needed {
-                self.pipeline(pipe, deep);
+            // Nothing is known that `is_ready` has not seen to before. Should it ever forget something, a frame that waits is
+            // better than one that cannot be drawn: the pictures of the ground are kept, and would stay without it.
+            if is_needed && !self.pipeline(pipe, deep) {
+                let make = self.recipe(pipe, deep);
+                self.pipelines.entry((pipe, deep)).or_default().now(make);
             }
         }
 
@@ -669,7 +734,7 @@ impl Gpu {
             pass.set_bind_group(0, &self.bound, &[]);
             self.ground(&mut pass, ground, false, &mut tile, &mut photo);
             if let Some(holes) = holes.as_ref().filter(|_| !ground.holes.is_empty()) {
-                pass.set_pipeline(&self.pipelines[&(Pipe::Hole, false)]);
+                pass.set_pipeline(self.made(Pipe::Hole, false));
                 pass.set_vertex_buffer(0, holes.slice(..));
                 let from = hole;
                 hole += ground.holes.len() as u32;
@@ -690,7 +755,7 @@ impl Gpu {
             }
             let signs = |pass: &mut wgpu::RenderPass, which: Range<usize>| {
                 if !which.is_empty() {
-                    pass.set_pipeline(&self.pipelines[&(Pipe::Sign, deep)]);
+                    pass.set_pipeline(self.made(Pipe::Sign, deep));
                     pass.set_bind_group(0, &self.bound, &[]);
                     pass.set_vertex_buffer(0, self.quads.slice(..));
                     pass.draw(0..4, which.start as u32..which.end as u32);
@@ -721,7 +786,7 @@ impl Gpu {
             if photos.is_empty() {
                 return;
             }
-            pass.set_pipeline(&self.pipelines[&(Pipe::Photo, deep)]);
+            pass.set_pipeline(self.made(Pipe::Photo, deep));
             pass.set_vertex_buffer(0, self.corners.slice(..));
             for p in photos {
                 pass.set_bind_group(1, p.texture, &[]);
@@ -734,7 +799,7 @@ impl Gpu {
         *tile = relief + u32::from(g.relief.is_some());
         let draws = |pass: &mut wgpu::RenderPass, all: &[Draw], first: u32, over: usize| {
             if all.iter().any(|d| !d.runs[over].is_empty()) {
-                pass.set_pipeline(&self.pipelines[&(Pipe::Ground, deep)]);
+                pass.set_pipeline(self.made(Pipe::Ground, deep));
             }
             for (i, d) in all.iter().enumerate().filter(|(_, d)| !d.runs[over].is_empty()) {
                 pass.set_bind_group(1, &self.tiles_bound, &[(first + i as u32) * STRIDE as u32]);
@@ -748,7 +813,7 @@ impl Gpu {
         photos(pass, &g.photos);
         draws(pass, &g.draws, first, 0);
         if let Some((slopes, _)) = g.relief {
-            pass.set_pipeline(&self.pipelines[&(Pipe::Shade, false)]);
+            pass.set_pipeline(self.made(Pipe::Shade, false));
             pass.set_bind_group(1, &self.tiles_bound, &[relief * STRIDE as u32]);
             pass.set_bind_group(2, slopes, &[]);
             pass.draw(0..4, 0..1);
@@ -841,6 +906,14 @@ pub(crate) mod tests {
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wanted(&adapter))).ok()?;
         Some(Gpu::new(device, queue, wgpu::TextureFormat::Rgba8Unorm))
+    }
+
+    /// The pipelines of the ground that were made, and nothing was ever drawn with them.
+    pub fn idle(gpu: &Gpu) -> Vec<String> {
+        let used = gpu.used.borrow();
+        let mut out: Vec<_> = gpu.pipelines.keys().filter(|k| !used.contains(k)).map(|k| format!("{k:?}")).collect();
+        out.sort();
+        out
     }
 
     /// The pixels of a picture whose rows are whole 256 bytes.
