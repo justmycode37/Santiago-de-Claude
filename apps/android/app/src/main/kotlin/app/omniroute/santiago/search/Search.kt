@@ -35,7 +35,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val COORD_PAIR_RE = Regex("""^\s*([-+]?\d{1,2}(?:\.\d+)?)\s*[,; ]\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$""")
-private val SWISS_GRID_RE = Regex("""^\s*(\d{6,7}(?:\.\d+)?)\s*[,;/ ]\s*(\d{6,7}(?:\.\d+)?)\s*$""")
+/** "2600000", and "2'600'000" as swisstopo writes it, with either apostrophe. */
+private const val GRID_NUMBER = """((?:\d{6,7}|\d{1,3}(?:['’]\d{3}){1,2})(?:\.\d+)?)"""
+private val SWISS_GRID_RE = Regex("""^\s*$GRID_NUMBER\s*[,;/ ]\s*$GRID_NUMBER\s*$""")
 
 internal data class Category(
     val label: String,
@@ -72,7 +74,7 @@ internal fun coordinatePlace(point: Coord, name: String, detail: String = ""): P
         .setIcon("pin")
         .build()
 
-/** "46.948, 7.439", "46.948 7.439", or Swiss grid coordinates (LV95 "2600000 1200000", LV03 "600000 200000"). */
+/** "46.948, 7.439", "46.948 7.439", or Swiss grid coordinates (LV95 "2'600'000 / 1'200'000", LV03 "600000 200000"). */
 internal fun parseCoordinate(text: String): Place? {
     swissGrid(text)?.let {
         return it
@@ -87,8 +89,9 @@ internal fun parseCoordinate(text: String): Place? {
 /** swisstopo's approximate formulas (about 1 m): CH1903+/LV95 or CH1903/LV03 east, north → WGS84. */
 internal fun swissGrid(text: String): Place? {
     val m = SWISS_GRID_RE.matchEntire(text) ?: return null
-    var e = m.groupValues[1].replace("'", "").toDoubleOrNull() ?: return null
-    var n = m.groupValues[2].replace("'", "").toDoubleOrNull() ?: return null
+    fun number(group: Int) = m.groupValues[group].filter { it != '\'' && it != '’' }.toDoubleOrNull()
+    var e = number(1) ?: return null
+    var n = number(2) ?: return null
     if (e >= 2_000_000) e -= 2_000_000
     if (n >= 1_000_000) n -= 1_000_000
     if (e !in 480_000.0..850_000.0 || n !in 60_000.0..310_000.0) return null

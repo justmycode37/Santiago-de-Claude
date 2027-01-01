@@ -204,6 +204,11 @@ class SearchRankTest {
         assertEquals(46.95108, bern.pos.lat, 1e-4)
         assertEquals(7.43864, bern.pos.lon, 1e-4)
         assertEquals(bern.pos.lat, swissGrid("600000 200000")!!.pos.lat, 1e-9)
+        for (written in listOf("2'600'000 / 1'200'000", "2’600’000, 1’200’000", "600'000.0 200'000.0")) assertEquals(
+            written,
+            bern.pos,
+            parseCoordinate(written)?.pos,
+        )
         assertNull(swissGrid("46.948, 7.439"))
         assertEquals(46.948, parseCoordinate("46.948, 7.439")!!.pos.lat, 1e-6)
         assertNull(parseCoordinate("Bern 7"))
