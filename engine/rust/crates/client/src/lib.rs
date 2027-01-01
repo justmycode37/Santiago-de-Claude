@@ -19,6 +19,8 @@ pub mod pack;
 mod places;
 pub mod session;
 mod suggest;
+#[cfg(test)]
+mod traveller;
 use ground::{Square, Tile};
 use places::Local;
 
@@ -1007,17 +1009,9 @@ mod tests {
         assert_eq!(bytes, full.encode_to_vec());
     }
 
-    fn engine_with(tt: kante_core::Timetable) -> Engine {
-        let map = base::Map {
-            cells: Vec::new(),
-            lifts: Default::default(),
-            walk_bbox: BBox::empty(),
-            walks_abroad: false,
-            trips: 1,
-            near: None,
-            text: None,
-        };
-        let link = kante_core::walk::FlatStopLink {
+    /// Of a stop that is on no way of the map.
+    pub(crate) fn no_link() -> kante_core::walk::FlatStopLink {
+        kante_core::walk::FlatStopLink {
             osm_id: 0,
             snap_edge: u32::MAX,
             snap_frac: 0.0,
@@ -1033,9 +1027,20 @@ mod tests {
             side_side: 0,
             side_ref_kind: 0,
             pad: 0,
+        }
+    }
+    fn engine_with(tt: kante_core::Timetable) -> Engine {
+        let map = base::Map {
+            cells: Vec::new(),
+            lifts: Default::default(),
+            walk_bbox: BBox::empty(),
+            walks_abroad: false,
+            trips: 1,
+            near: None,
+            text: None,
         };
         let links = kante_answer::state::StopLinks {
-            links: vec![link; tt.stops.len()].into(),
+            links: vec![no_link(); tt.stops.len()].into(),
             side_strings: Default::default(),
         };
         let paths = Footpaths { off: vec![0; tt.stops.len() + 1].into(), ..Default::default() };
