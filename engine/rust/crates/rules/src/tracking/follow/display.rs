@@ -26,6 +26,7 @@ pub(crate) struct View {
     pub(crate) leg_end: Option<f64>,
     pub(crate) due: bool,
     pub(crate) live: bool,
+    #[serde(skip)]
     pub(crate) watch: bool,
     pub(crate) onward: Onward,
     pub(crate) exits: Vec<Exit>,

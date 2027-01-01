@@ -386,28 +386,171 @@ fn a_question_before_the_switch_outlives_a_tunnel() {
     it.did(s, json!({ "accept": id }));
     // No fix for so long that they are not followed by one any more.
     let blind = it.0.tick(s * 1000 + 120_000);
-    assert_eq!(blind["show"]["watch"], false);
+    assert_eq!(blind["show"]["usable"], false);
     let plan = it.did(s + 121, json!({ "refresh": id }))["plan"].clone();
     assert_eq!(it.did(s + 122, json!({"way":{"id":plan["id"],"way":Other::way()}}))["install"], true);
 }
 
+/// Whatever comes between, it is told once what came of it, in the reply to that or in the next one.
 #[test]
-fn an_accepted_offer_that_is_lost_is_told_of() {
-    let (mut it, s, plan) = Other::accepted();
-    it.0.q["options"] = json!("no trams");
-    let lost = it.0.tick(s * 1000);
-    assert_eq!(lost["lost"], true);
-    assert_eq!(it.did(s, json!({"way":{"id":plan["id"],"way":Other::way()}}))["install"], false);
-    assert_eq!(it.0.tick(s * 1000)["lost"], false, "once");
-    let (mut it, s, _) = Other::accepted();
-    it.0.offset = 5000;
-    assert_eq!(it.0.tick(s * 1000 + 5000)["lost"], true);
-    // Of one nobody has taken there is nothing to tell.
+fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
+    type End = fn(&mut Other, i64, &Value) -> Value;
+    let way = |id: &Value, way: Value| json!({"way":{"id":id,"way":way}});
+    let (install, late) = (Other::way(), json!({"arrival":9_000_000,"exit":9}));
+    // `id`: of the offer while they are still asked something, of its plan after that.
+    let anytime: [(&str, End); 5] = [
+        ("lost", |it, s, _| {
+            it.0.q["options"] = json!("no trams");
+            it.0.tick(s * 1000)
+        }),
+        ("lost", |it, s, _| {
+            it.0.offset = 5000;
+            it.0.tick(s * 1000 + 5000)
+        }),
+        ("lost", |it, s, _| {
+            it.0.q["journey"] = json!(2);
+            it.0.tick(s * 1000)
+        }),
+        // Refused, as it cannot be read or does not fit: nobody says it again.
+        ("lost", |it, s, id| {
+            let mut q = it.0.q.clone();
+            (q["now"], q["did"]) = (Value::Null, json!({"refresh":{"id":id},"way":{"id":id}}));
+            assert!(ask("step", &q)["wrong"].is_string());
+            it.0.tick(s * 1000)
+        }),
+        ("", |it, s, _| it.did(s, json!({"cancel":true}))),
+    ];
+    let ended = |mut it: Other, s: i64, id: Value, how: &str, end: End| {
+        let mut outs = vec![end(&mut it, s, &id)];
+        // Its answer comes late, and they ride on.
+        outs.push(it.did(s + 1, way(&id, Other::way())));
+        outs.push(it.did(s + 1, json!({"refresh":{"id":id}})));
+        outs.extend((2..30).map(|k| it.go(s + k)));
+        let said = |what: &str| outs.iter().filter(|o| o[what] == true).count();
+        for what in ["install", "rejected", "lost"] {
+            assert_eq!(said(what), usize::from(what == how), "{what} for {how}: {}", outs[0]);
+        }
+        assert!(how.is_empty() || outs[0][how] == true, "{how} at once");
+    };
+    for (how, end) in anytime {
+        let (it, s, plan) = Other::accepted();
+        ended(it, s, plan["id"].clone(), how, end);
+        let (mut it, s, offer) = Other::offered();
+        it.did(s, json!({"accept":{"id":offer["id"]}}));
+        ended(it, s, offer["id"].clone(), how, end);
+    }
+    for (how, did) in [("install", &install), ("rejected", &late), ("rejected", &Value::Null), ("lost", &Value::Null)] {
+        let (mut it, s, plan) = Other::accepted();
+        let mut did = way(&plan["id"], did.clone());
+        did["way"]["missing"] = json!(how == "lost");
+        let out = it.did(s, did);
+        let told = ["install", "rejected", "lost"].map(|what| out[what] == true);
+        assert_eq!(told, ["install", "rejected", "lost"].map(|what| what == how), "{out}");
+        assert!((1..30).all(|k| ["install", "rejected", "lost"].iter().all(|what| it.go(s + k)[what] == false)));
+    }
+}
+
+#[test]
+fn an_offer_nobody_took_ends_without_a_word() {
     let (mut it, s, _) = Other::offered();
     it.0.q["options"] = json!("no trams");
     let out = it.0.tick(s * 1000);
     assert_eq!((&out["lost"], &out["show"]["offer"]), (&json!(false), &Value::Null));
     assert!(it.plan_from(s + 5).is_some(), "and it is planned again with those");
+    // Nor does a message that was refused end anything which it did not speak of.
+    let (mut it, s, plan) = Other::accepted();
+    let mut q = it.0.q.clone();
+    q["now"] = Value::Null;
+    assert!(ask("step", &q)["wrong"].is_string());
+    assert_eq!(it.did(s, json!({"way":{"id":plan["id"],"way":Other::way()}}))["install"], true);
+}
+
+/// An app may follow the next journey under the same number: what comes late of the one before is none of its answers.
+#[test]
+fn no_question_has_the_number_of_another_one() {
+    let mut it = Other::new();
+    it.looked();
+    let (s, plan) = it.plan_from(65).unwrap();
+    let id = it.0.q["id"].clone();
+    ask("stop", &json!({ "id": id }));
+    let mut next = Other::new();
+    next.0.q["id"] = id.clone();
+    next.looked();
+    let (at, asked) = next.plan_from(65).unwrap();
+    let late = next.did(at, json!({"way":{"id":plan["id"],"way":Other::way()}}));
+    assert!(late["show"]["offer"].is_null() && asked["id"] != plan["id"], "{late}");
+    assert!(!next.did(at, json!({"way":{"id":asked["id"],"way":Other::way()}}))["show"]["offer"].is_null());
+    assert!(it.did(s, json!({}))["lost"] == false, "the one before is over");
+
+    let (app, was) = asking();
+    ask("stop", &json!({"id":app.q["id"]}));
+    let (mut next, mut now) = (journey(), 100_000);
+    next.q["id"] = app.q["id"].clone();
+    next.at(now, [0., 0.001]);
+    let mut is = Value::Null;
+    while is.is_null() {
+        now += 3000;
+        is = next.at(now, AWAY)["walk"].clone();
+    }
+    let way = json!([AWAY, [0., 0.002]]);
+    assert!(next.did(now + 500, json!({"walk":{"id":was["id"],"line":way}}))["take"].is_null());
+    assert_eq!(next.tick(now + 600)["show"]["asking"], true);
+    assert!(!next.did(now + 700, json!({"walk":{"id":is["id"],"line":way}}))["take"].is_null());
+}
+
+/// With the walk's own request it ends, not with the app's.
+#[test]
+fn a_walk_is_asked_for_as_long_as_its_answer_would_count() {
+    let (mut app, ask) = asking();
+    assert_eq!(app.tick(107_100)["show"]["asking"], true);
+    app.q["options"] = json!("slower");
+    assert_eq!(app.tick(107_200)["show"]["asking"], false);
+    let (mut app, _) = asking();
+    assert_eq!(app.at(108_000, [0., 0.0011])["show"]["asking"], false, "they are on the way again");
+    assert!(ask["id"].is_number());
+}
+
+/// Another one of the line they were to take, by when it leaves the stop where they get on.
+#[test]
+fn another_vehicle_is_a_later_or_an_earlier_one() {
+    for (planned, which) in [(-600_000, "later"), (600_000, "earlier"), (20_000, "another")] {
+        let mut it = Other::new();
+        let ride = &mut it.0.q["steps"][0];
+        (ride["t0"], ride["t1"], ride["line"]) = (json!(planned), json!(planned + 900_000), json!("12"));
+        ride["calls"] = json!([{"at":planned,"dep":planned,"station":"x"},{"at":planned + 200_000,"station":"z"}]);
+        it.looked();
+        let said = (65..=195).step_by(5).find_map(|s| {
+            let out = it.go(s);
+            ["replace", "plan"].map(|what| out[what].clone()).into_iter().find(|p| !p.is_null())
+        });
+        assert_eq!(said.as_ref().map(|p| &p["which"]), Some(&json!(which)), "{said:?}");
+    }
+}
+
+/// While they are asked whether notices may be shown nobody knows whether they want it. That is not "no".
+#[test]
+fn what_was_said_stays_until_it_is_known_whether_they_want_it() {
+    let mut app = journey();
+    app.at(560_000, [0., 0.02]);
+    for k in 0..20 {
+        app.at(580_000 + k * 1000, [0., 0.0205 + 0.0001 * k as f64]);
+    }
+    let mut again = journey();
+    (again.q["kept"], again.q["alight"]) = (app.kept.clone(), Value::Null);
+    for now in [599_100, 599_200] {
+        let out = again.tick(now);
+        assert_eq!((&out["show"]["getOff"], &out["alarms"]), (&json!(1), &json!([])));
+    }
+    again.q["alight"] = json!(true);
+    assert_eq!(again.tick(599_300)["show"]["getOff"], 1);
+    // Nothing is booked before that, and all of it then.
+    let mut app = journey();
+    (app.q["rings"], app.q["alight"]) = (json!(true), Value::Null);
+    assert_eq!(app.at(500_000, [0., 0.014])["alarms"], json!([]));
+    app.q["alight"] = json!(true);
+    assert_eq!(app.tick(500_500)["alarms"][0]["kind"], "book");
+    app.q["alight"] = Value::Null;
+    assert_eq!(app.tick(501_000)["alarms"], json!([]));
 }
 
 #[test]

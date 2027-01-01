@@ -59,6 +59,8 @@ final class LiveRideOfferTests: XCTestCase {
         return Journey(Fx.journey("on", [a, b]))
     }
 
+    /// How the vehicle that a ride goes by now went to the one planned.
+    private var which: FollowWire.Which?
     /// Rides north at 10 m/s from the departure on, fixes every 2 s, and answers what the rules ask for with `found` and `journey`.
     private func ride(_ m: inout Traveller, to: Int, found: Kante_V1_Trip, journey: Journey?) -> [String] {
         var taken: [String] = []
@@ -71,6 +73,7 @@ final class LiveRideOfferTests: XCTestCase {
                 next = nil
                 if let r = reply.replace, let n = m.f.trip.steps[r.step].ride {
                     taken.append(r.key)
+                    which = r.which
                     m.f.ride(n, with: found, at: m.now, now: m.now)
                 }
                 if let look = reply.look {
@@ -114,7 +117,7 @@ final class LiveRideOfferTests: XCTestCase {
         let way = onward(arrives: dep + 900)
         XCTAssertEqual(ride(&m, to: 50, found: other(), journey: way), [])
         XCTAssertEqual(try XCTUnwrap(m.f.view?.offer).key, "trip-12|2026-12-08")
-        let words = RideOfferText(way, trip: other(), on: m.f, now: m.now)
+        let words = RideOfferText(way, trip: other(), which: .another, on: m.f, now: m.now)
         XCTAssertEqual(words.title, "Looks like you’re on the 12 to Länggasse")
         XCTAssertEqual(words.body, "Update the route? Arrive \(Guidance.clock(dep + 900)) (6 min later)")
         XCTAssertEqual(words.accept, "Update route")
@@ -135,11 +138,28 @@ final class LiveRideOfferTests: XCTestCase {
             T.stop(1, "q", "Bern, Bahnhof", at(0, 0), at: dep + 300),
             T.stop(3, "r", "Bern, Ostring", at(3000, 0), at: dep + 700)
         ]
-        let words = RideOfferText(again, trip: trip, on: m.f, now: dep)
+        let words = RideOfferText(again, trip: trip, which: .later, on: m.f, now: dep)
         XCTAssertEqual(words.title, "Looks like you’re on a later 10")
         XCTAssertEqual(words.accept, "Update times")
         trip.tripID = "trip-10"
-        XCTAssertEqual(RideOfferText(again, trip: trip, on: m.f, now: dep).title, "Still on the 10?")
+        XCTAssertEqual(RideOfferText(again, trip: trip, which: .another, on: m.f, now: dep).title, "Still on the 10?")
+    }
+
+    /// What was said with a message that the rules refused is said again where that is possible, and else has an end that they tell of.
+    func testWhatTheRulesRefuseIsNotLostInSilence() throws {
+        var m = town()
+        _ = ride(&m, to: 50, found: other(), journey: onward(arrives: dep + 900))
+        let id = try XCTUnwrap(m.f.view?.offer).id, pin = m.f.destination
+        XCTAssertEqual(m.f.tell(.init(accept: .init(id: id)), now: m.now)?.accepted, true)
+        let fix = LiveFix(coordinate: at(0, 1000), accuracy: 8, time: (m.now + 2) * 1000, speed: 10)
+        m.f.destination = .init(latitude: .nan, longitude: 7)
+        XCTAssertNil(m.f.tell(.init(refresh: .init(id: id)), fixes: [fix], now: m.now + 2))
+        XCTAssertNotEqual(m.f.taken, fix)
+        m.f.destination = pin
+        let next = try XCTUnwrap(m.f.tell(now: m.now + 3))
+        XCTAssertTrue(next.lost)
+        XCTAssertEqual(m.f.taken, fix)
+        XCTAssertEqual(m.f.tell(now: m.now + 4)?.lost, false, "once")
     }
 
     // MARK: Another vehicle of the planned line
@@ -153,7 +173,7 @@ final class LiveRideOfferTests: XCTestCase {
         let r = m.f.trip.rides[0]
         XCTAssertNil(m.f.view?.offer, "nothing comes after it")
         XCTAssertEqual(
-            RideOfferText.title(before.line, trip: other(id: "trip-12b"), insteadOf: before),
+            RideOfferText.title(before.line, try XCTUnwrap(which)),
             "Looks like you’re on an earlier 12"
         )
         XCTAssertEqual(r.to.live(arrival: true), dep + 360)
@@ -192,7 +212,9 @@ final class LiveRideOfferTests: XCTestCase {
         let way = onward(arrives: dep + 700)
         XCTAssertEqual(ride(&m, to: 60, found: other(id: "trip-12b"), journey: way), ["trip-12b|2026-12-08"])
         XCTAssertEqual(m.f.view?.offer?.taken, true)
-        let words = RideOfferText(way, title: "Looks like you’re on an earlier 12", on: m.f)
+        let trip = other(id: "trip-12b")
+        let words = RideOfferText(way, trip: trip, which: .earlier, isTaken: true, on: m.f, now: m.now)
+        XCTAssertEqual(words.title, "Looks like you’re on an earlier 12")
         XCTAssertEqual(words.body, "Update the route? Arrive \(Guidance.clock(dep + 700)) (17 min earlier)")
     }
 

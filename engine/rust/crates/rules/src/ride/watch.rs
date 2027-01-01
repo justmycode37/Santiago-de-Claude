@@ -3,6 +3,7 @@
 //! Times in milliseconds, positions in GeoJSON order.
 use super::*;
 use crate::geo::{dist_m, Place};
+use crate::sessions::ticket;
 use crate::timeline::same_stops;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,7 +135,6 @@ pub(crate) struct Request {
 
 #[derive(Clone, Default)]
 pub(crate) struct State {
-    revision: u64,
     // Hosts that install a cached plan keep it for 90s. Others refresh on acceptance.
     direct: bool,
     last: Option<f64>,
@@ -178,10 +178,6 @@ pub(crate) struct Output {
     pub(super) decision: Option<Value>,
 }
 impl State {
-    fn ticket(&mut self) -> u64 {
-        self.revision += 1;
-        self.revision
-    }
     fn blocked(&self, key: &str, now: f64) -> bool {
         self.dismissed.contains(key) || self.failed.get(key).is_some_and(|&t| t > now)
     }
@@ -194,6 +190,10 @@ impl State {
         if !self.taking {
             self.pending = None;
         }
+    }
+    /// What the rider accepted is neither installed yet nor of no use.
+    pub(crate) fn is_taken(&self) -> bool {
+        self.accepted.is_some() || self.taking
     }
     pub(crate) fn cancel(&mut self) {
         self.pending = None;
@@ -290,7 +290,7 @@ impl State {
                     if same.is_none() && self.taken.as_deref() == Some(m.key) {
                         self.taken = None
                     }
-                    let id = self.ticket();
+                    let id = ticket().into();
                     self.pending = Some(Request {
                         id,
                         key: m.key.into(),
@@ -314,7 +314,7 @@ impl State {
             }
             // This fix counts towards the next interval.
             self.hit = false;
-            let id = self.ticket();
+            let id = ticket().into();
             self.look = Some(id);
             let half = (movement.speed * 120.).clamp(900., 3000.);
             o.look = Some(Look { id, center: z.ll, heading: heading(win), half });
@@ -394,7 +394,7 @@ impl State {
             }
             Action::Refresh { id } if s.accepted.as_ref().is_some_and(|p| p.id == id) => {
                 let mut p = s.accepted.take().unwrap();
-                p.id = s.ticket();
+                p.id = ticket().into();
                 o.plan = true;
                 s.pending = Some(p);
                 s.taking = true;
@@ -415,16 +415,10 @@ impl State {
             }
             // Old timestamps mean nothing on a new clock. The vehicles declined stay so.
             Action::Clock => {
-                *s = State {
-                    revision: s.revision,
-                    direct: s.direct,
-                    dismissed: std::mem::take(&mut s.dismissed),
-                    ..State::default()
-                }
+                *s = State { direct: s.direct, dismissed: std::mem::take(&mut s.dismissed), ..State::default() }
             }
             Action::Replan => {
                 *s = State {
-                    revision: s.revision,
                     direct: s.direct,
                     last: s.last,
                     next_look: s.next_look,

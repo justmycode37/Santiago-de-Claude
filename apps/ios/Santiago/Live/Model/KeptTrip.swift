@@ -13,10 +13,11 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     var asked: JourneyTimeQuery?
     /// All of it as it was followed, with the lines of its walks: it goes on with that, also without a network; nil in one kept before there was this.
     var plan: KeptJourney?
-    /// What the rules knew of it (`TripFollower.kept`).
+    /// What the rules knew of it (`TripFollower.kept`). It changes all along the way, and is kept by itself.
     var known: String?
 
-    static let key = "santiago.followed"
+    static let key = "santiago.followed", knownKey = "santiago.followed.known"
+    private enum CodingKeys: CodingKey { case journey, end, trip, asked, plan }
 
     /// Worth going on with.
     func isUnderWay(now: Double) -> Bool {
@@ -74,13 +75,14 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     /// What is there, with all that was still to be written.
     init?(_ defaults: UserDefaults) {
         Self.line.sync {}
-        let id = ObjectIdentifier(defaults)
-        guard let data = Self.made.withLock({ $0[id]?.data }) ?? defaults.data(forKey: Self.key),
+        let made = Self.made.withLock { $0[ObjectIdentifier(defaults)] }
+        guard let data = made?.data ?? defaults.data(forKey: Self.key),
               let k = try? JSONDecoder().decode(
                   KeptTrip.self,
                   from: data
               ) else { return nil }
         self = k
+        known = made.map(\.known) ?? defaults.string(forKey: Self.knownKey)
     }
     func keep(_ defaults: UserDefaults) {
         Self.keep(defaults) { self }
@@ -90,10 +92,26 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     /// Written it is on the main thread, always. `UserDefaults` tells SwiftUI of each change there and then (`@AppStorage`), and SwiftUI waits for its own lock,
     /// which the main thread holds while the app goes to the background. `settle` waited there for this line: neither ever went on, and iOS ended the app.
     static func keep(_ defaults: UserDefaults, _ make: @escaping @Sendable () -> KeptTrip) {
-        let m = Made(defaults: defaults, data: nil)
+        note(defaults) {
+            let k = make()
+            return (try? JSONEncoder().encode(k), k.known)
+        }
+    }
+    /// The rules know something else of it, and nothing else has changed.
+    static func keep(_ defaults: UserDefaults, known: String?) {
+        note(defaults) { (nil, known) }
+    }
+    private static func note(_ defaults: UserDefaults, _ make: @escaping @Sendable () -> (
+        data: Data?,
+        known: String?
+    )) {
+        let to = Made(defaults: defaults, data: nil, known: nil)
         line.async {
-            let data = try? JSONEncoder().encode(make())
-            made.withLock { $0[ObjectIdentifier(m.defaults)] = Made(defaults: m.defaults, data: data) }
+            let (data, known) = make()
+            made.withLock { m in
+                let id = ObjectIdentifier(to.defaults)
+                m[id] = Made(defaults: to.defaults, data: data ?? m[id]?.data, known: known)
+            }
             DispatchQueue.main.async { write() }
         }
     }
@@ -101,7 +119,7 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
         line.sync {}
         let id = ObjectIdentifier(defaults)
         made.withLock { $0[id] = nil }
-        defaults.removeObject(forKey: key)
+        for key in [key, knownKey] { defaults.removeObject(forKey: key) }
     }
     /// Waits until all is made, and writes it: the app may be ended from now on.
     @MainActor static func settle() {
@@ -113,10 +131,10 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
             defer { m = [:] }
             return m
         }
-        for m in all.values { m.defaults.set(
-            m.data,
-            forKey: key
-        ) } // (not within the lock: whoever hears of it may ask for it)
+        for m in all.values { // (not within the lock: whoever hears of it may ask for it)
+            if let data = m.data { m.defaults.set(data, forKey: key) }
+            if m.defaults.string(forKey: knownKey) != m.known { m.defaults.set(m.known, forKey: knownKey) }
+        }
     }
 
     /// One after the other, in the order it was asked for. The main thread waits for it, so nothing on it may wait for the main thread or tell anybody anything.
@@ -125,6 +143,8 @@ nonisolated struct KeptTrip: Codable, Sendable, Equatable {
     private static let made = OSAllocatedUnfairLock(initialState: [ObjectIdentifier: Made]())
     private struct Made: @unchecked Sendable { // (`UserDefaults` is safe from any thread, only not marked so)
         let defaults: UserDefaults
+        /// nil: as it was.
         let data: Data?
+        let known: String?
     }
 }

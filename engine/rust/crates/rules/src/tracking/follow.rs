@@ -240,8 +240,7 @@ pub(crate) struct Memory {
 impl Memory {
     /// For fixes that are judged from the start. What the vehicle's tracker said before is no news.
     pub(crate) fn afresh(&self) -> Self {
-        let (guide, last_seen, early_at) = (self.guide.renewed(), self.last_seen, self.early_at);
-        Self { guide, last_seen, early_at, ..Self::default() }
+        Self { last_seen: self.last_seen, early_at: self.early_at, ..Self::default() }
     }
 }
 /// What a transition found out about the steps, and what it asks for.

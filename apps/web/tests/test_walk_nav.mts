@@ -2102,7 +2102,8 @@ await testAsync(
     assert(!TR.viaDone(), '19 missed on platform');
     S.tracking.track = trAt(2, 0.15);
     assert(TR.viaDone(), '19 on board');
-    [busTrip, S.tracking.track] = [null, trAt(2, 0.12)];
+    busTrip = null;
+    setGps(at(0, 120), clock + 10000, trAt(2, 0.12));
     clearV();
     LL.replan();
     assert(TR.viaDone() && !vias.length && !replans.length, '24 asked');

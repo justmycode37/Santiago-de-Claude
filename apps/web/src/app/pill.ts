@@ -232,14 +232,14 @@ export async function nearTrips(
 interface RideOffer {
   id: number;
   key: string;
+  which: FollowWire.Which;
   trip: Trip;
   tripAt: number;
   opts: JourneyOptions;
 }
-/** The way on from another vehicle, as it was planned last; the one that is on show; and the one that a ride goes by already. */
+/** The way on from another vehicle, as it was planned last; and the one that is on show. */
 let made: RideOffer | null = null,
   offer: RideOffer | null = null,
-  taken = { key: '', which: '' },
   note: { el: HTMLElement; title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null = null;
 const planOnboard = (trip: Trip, at: number, m: { lastSeq: number; nextSeq: number | null }) =>
   KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, journey.dest!, nowMs() / 1000, journey.via);
@@ -264,7 +264,7 @@ async function lookAround({ id, center, heading, half }: FollowWire.Look) {
   follow({ trips: { id, trips, crowded: !!res && (res.crowded || !!res.missing) } });
 }
 /** The way on from a vehicle they may be in, or (`taking`) from the one they said they are in. */
-async function planVehicle({ id, key, lastSeq, nextSeq, taking }: FollowWire.Plan) {
+async function planVehicle({ id, key, lastSeq, nextSeq, taking, which }: FollowWire.Plan) {
   let had = tripCache.get(key) ?? (made?.key === key ? { trip: made.trip, at: made.tripAt } : null),
     opts: JourneyOptions | null = null,
     down = false;
@@ -277,7 +277,7 @@ async function planVehicle({ id, key, lastSeq, nextSeq, taking }: FollowWire.Pla
       down = taking || KANTE.failure(e) !== 'refused';
       return null;
     });
-  if (had && opts) made = { id, key, trip: had.trip, tripAt: had.at, opts };
+  if (had && opts) made = { id, key, which, trip: had.trip, tripAt: had.at, opts };
   const [first, next] = opts ? ridesOfConn(opts.best) : [],
     latLon = (c: StopCall) => (c.quay?.pos ? [((p) => [p[1], p[0]])(ll(c.quay.pos))] : []);
   const said = follow({
@@ -304,13 +304,12 @@ async function planVehicle({ id, key, lastSeq, nextSeq, taking }: FollowWire.Pla
 }
 const routeNotUpdated = () => showToast('Couldn’t update the route. Try again.', 5000);
 /** A ride goes by the times of the vehicle they are in from now on. */
-function replaceRide({ step, key }: FollowWire.Replace) {
+function replaceRide({ step, key, which }: FollowWire.Replace) {
   const had = tripCache.get(key),
     ride = journey.steps[step].s;
   if (!had || !ride) return;
-  taken = { key, which: whichOf(had.trip, ride) };
   rideOn(ride, had.trip, had.at);
-  showToast([`Looks like you're on ${taken.which}`, { asIs: lineLabel(ride.line) }], 4000);
+  showToast([`Looks like you're on ${WHICH[which]}`, { asIs: lineLabel(ride.line) }], 4000);
 }
 /** The offer that stands, if there is one. */
 function offered(o: FollowWire.Offer | null) {
@@ -321,16 +320,7 @@ function offered(o: FollowWire.Offer | null) {
   if (note) note.el.hidden = true;
   bodyCls.remove('ride-note-on');
 }
-function whichOf(trip: Trip, planned: JourneyRide) {
-  const at = trip.calls.find((c) => c.quay?.stationId === planned.from.quay?.stationId),
-    dep = at && KANTE_LIVE.liveDep(at),
-    planDep = liveMs(planned.from, 'dep');
-  return dep == null || planDep == null || Math.abs(dep * 1000 - planDep) < 30000
-    ? 'another'
-    : dep * 1000 > planDep
-      ? 'a later'
-      : 'an earlier';
-}
+const WHICH: Record<FollowWire.Which, string> = { later: 'a later', earlier: 'an earlier', another: 'another' };
 function showNote(o: RideOffer, isTaken: boolean) {
   if (!note) {
     const go = Object.assign(h('button', 'pace-note-go', 'Update route'), { type: 'button' });
@@ -375,18 +365,18 @@ function showNote(o: RideOffer, isTaken: boolean) {
   const curRides = ridesOfConn(journey.conn!),
     legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
   const mine = curRides.find((s) => (liveMs(s.to, 'arr') || 0) > now - 60000),
-    on = (which: string) => [`Looks like you're on ${which} `, badge];
+    on = [`Looks like you're on ${WHICH[o.which]} `, badge];
   let title: (string | HTMLElement)[],
     body = `Update the route? ${when}`,
     go = 'Update route';
-  if (isTaken && taken.key === o.key) title = on(taken.which);
+  if (isTaken) title = on;
   else if (legKeys.has(o.key)) [title, body] = [['Still on ', badge, '?'], `Update the route from here? ${when}`];
   else if (
     mine &&
     ridesSig(j.parts) === ridesSig(journey.conn!.parts) &&
     lineKey(mine.legs[0].line) === lineKey(o.trip.line)
   ) {
-    [title, body, go] = [on(whichOf(o.trip, mine)), `Update the times? ${when}`, 'Update times'];
+    [title, body, go] = [on, `Update the times? ${when}`, 'Update times'];
   } else
     title = [
       `Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`,
@@ -403,10 +393,15 @@ function showNote(o: RideOffer, isTaken: boolean) {
 function accept() {
   const id = offer?.id;
   if (id == null || !follow({ accept: { id } })?.accepted) return;
-  const isOn = () => offer?.id === id;
-  askViasDone(true, isOn, (been) => {
-    if (follow({ refresh: { id } })?.plan && been) dropVia(false, been);
-  });
+  // (the offer itself is gone by now; whether it still counts once they have answered is the rules' to say)
+  const { dest } = journey;
+  askViasDone(
+    true,
+    () => journey.dest === dest,
+    (been) => {
+      if (follow({ refresh: { id } })?.plan?.taking && been) dropVia(false, been);
+    },
+  );
 }
 function updateRoute(opts: JourneyOptions) {
   foregroundPlan.cancel();

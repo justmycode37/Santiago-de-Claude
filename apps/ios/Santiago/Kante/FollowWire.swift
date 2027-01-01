@@ -98,7 +98,7 @@ nonisolated enum FollowWire {
     }
     enum Mode: String, Codable, Sendable { case foot, train, local, other }
     struct Now: Codable, Sendable {
-        var alight: Bool = false
+        var alight: Bool? = nil
         var destination: [Double]? = nil
         var did: Did = .init()
         var direct: Bool = false
@@ -228,7 +228,6 @@ nonisolated enum FollowWire {
         var near: Bool
         var prepare: Double? = nil
         var prompt: Bool
-        var scheduled: Double
         var soon: Bool
     }
     struct LastStop: Codable, Sendable {
@@ -285,6 +284,7 @@ nonisolated enum FollowWire {
         var lastSeq: Int
         var nextSeq: Int? = nil
         var taking: Bool
+        var which: Which
     }
     struct Position: Codable, Sendable {
         var i: Int
@@ -299,11 +299,13 @@ nonisolated enum FollowWire {
     struct Replace: Codable, Sendable {
         var key: String
         var step: Int
+        var which: Which
     }
     struct Show: Codable, Sendable {
         var aboard: Bool
         var ahead: [StepCall]
         var arrived: Bool
+        var asking: Bool
         var below: Bool
         var boarded: Bool
         var boardedKm: Double
@@ -346,7 +348,6 @@ nonisolated enum FollowWire {
         var upcoming: Bool
         var usable: Bool
         var waiting: Int? = nil
-        var watch: Bool
     }
     enum Start: String, Codable, Sendable { case vehicle, position, stop, restart }
     struct StationFix: Codable, Sendable {
@@ -374,6 +375,7 @@ nonisolated enum FollowWire {
         var step: Int
         var time: UInt32
     }
+    enum Which: String, Codable, Sendable { case later, earlier, another }
     struct Reply: Codable, Sendable {
         var accepted: Bool
         var alarms: [Alarm]

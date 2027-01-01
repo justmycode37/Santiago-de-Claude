@@ -39,6 +39,35 @@ pub(super) type Question = Box<serde_json::value::RawValue>;
 
 /// An error never quotes a fix or a trip.
 pub(super) fn answer(input: &str) -> Result<Value, String> {
+    let out = answered(input);
+    if out.is_err() {
+        refused(input);
+    }
+    out
+}
+/// What a message that was refused had to say of an offer they took is never said again: that one comes to nothing, as the next reply tells (`lost`).
+fn refused(input: &str) {
+    #[derive(Deserialize)]
+    struct Refused {
+        step: Told,
+    }
+    #[derive(Deserialize)]
+    struct Told {
+        id: u32,
+        #[serde(default)]
+        did: Answers,
+    }
+    #[derive(Default, Deserialize)]
+    struct Answers {
+        refresh: Option<serde::de::IgnoredAny>,
+        way: Option<serde::de::IgnoredAny>,
+    }
+    let Ok(Refused { step: Told { id, did } }) = serde_json::from_str(input) else { return };
+    if let Some(session) = SESSIONS.peek(id).filter(|_| did.refresh.is_some() || did.way.is_some()) {
+        lock(&session).watch.cancel();
+    }
+}
+fn answered(input: &str) -> Result<Value, String> {
     let action: Action = serde_json::from_str(input).map_err(|e| format!("cannot be read, column {}", e.column()))?;
     Ok(match action {
         Action::Step(q) => {
@@ -140,6 +169,10 @@ struct Session {
     watch: watch::State,
     near: Arc<Vec<Candidate>>,
     crowded: bool,
+    /// They have taken an offer, and have not been told yet what came of it.
+    owes: bool,
+    /// How the vehicle that a ride goes by now went to the one planned.
+    which: Which,
 
     book: get_off::State,
     /// What is booked is for other moments of the device now.
@@ -150,7 +183,15 @@ struct Session {
 }
 
 impl Session {
-    fn step(&mut self, mut q: Now) -> Result<Reply, String> {
+    /// What they accept ends in exactly one of `install`, `rejected` and `lost`, whatever ends it. Only `cancel` is theirs, and needs no word.
+    fn step(&mut self, q: Now) -> Result<Reply, String> {
+        let cancels = q.did.cancel;
+        let mut out = self.told(q)?;
+        let owed = std::mem::replace(&mut self.owes, self.watch.is_taken()) || out.accepted;
+        out.lost = owed && !(self.owes || out.install || out.rejected || cancels);
+        Ok(out)
+    }
+    fn told(&mut self, mut q: Now) -> Result<Reply, String> {
         let mut out = Reply::default();
         if q.steps.is_empty() {
             return Ok(out);
@@ -165,7 +206,7 @@ impl Session {
             Some(l) if l.len() != q.steps.len() => return Err("not one line for each step".into()),
             _ => {}
         }
-        self.clock_moved(&q, &mut out);
+        self.clock_moved(&q);
         if is_new {
             self.begin(&q);
         }
@@ -173,8 +214,8 @@ impl Session {
         self.exits = exits(&q.steps);
         let changed_from = layout.map(|l| self.relay(l, q.version));
         if self.options.as_ref().is_some_and(|o| *o != q.options) {
-            out.lost |= self.ends_accepted(watch::Action::Routing, q.now);
-            self.m.guide = self.m.guide.renewed();
+            self.watch.apply(q.now, watch::Action::Routing, Default::default());
+            self.m.guide = Default::default();
             self.asked = None;
         }
         self.options = Some(std::mem::take(&mut q.options));
@@ -297,7 +338,7 @@ impl Session {
         self.watch.apply(q.now, watch::Action::Replan, Default::default());
     }
     /// The clock of the journey was put right, or the device's back: the moments kept move with it.
-    fn clock_moved(&mut self, q: &Now, out: &mut Reply) {
+    fn clock_moved(&mut self, q: &Now) {
         let was = self.clock.replace((q.offset, q.now));
         let by = was.map_or(0., |(offset, now)| jump(q.offset - offset, q.now - now));
         if by.abs() < SAME_MS {
@@ -318,13 +359,7 @@ impl Session {
         let known = self.restore.take().unwrap_or_else(|| self.restoring());
         self.afresh(Some(known));
         (self.near, self.crowded) = (Arc::default(), false);
-        out.lost |= self.ends_accepted(watch::Action::Clock, q.now);
-    }
-    /// Whether the rider had taken an offer that this ends.
-    fn ends_accepted(&mut self, action: watch::Action, now: f64) -> bool {
-        let had = self.watch.accepted.is_some() || self.watch.taking;
-        self.watch.apply(now, action, Default::default());
-        had
+        self.watch.apply(q.now, watch::Action::Clock, Default::default());
     }
     /// Where they were counts no more: the journey goes by its times until there is another fix.
     /// What came of its rides stays, so that nobody is told to get off a ride they have left. Unless none of it was so.
@@ -600,7 +635,8 @@ impl Session {
         out.rejected |= o.rejected;
         if let Some(p) = self.watch.pending.as_ref().filter(|_| o.plan) {
             let taking = self.watch.taking;
-            out.plan = Some(Plan { id: p.id, key: p.key.clone(), last_seq: p.last, next_seq: p.next, taking });
+            let which = self.which;
+            out.plan = Some(Plan { id: p.id, key: p.key.clone(), last_seq: p.last, next_seq: p.next, taking, which });
         }
     }
     fn answered(&mut self, way: Option<Planned>, trips: Option<Trips>, active: bool, q: &Now, out: &mut Reply) {
@@ -656,8 +692,26 @@ impl Session {
             heading: l.heading,
             half: l.half,
         });
-        out.replace = o.replace.zip(self.watch.taken.clone()).map(|((i, _), key)| Replace { step: rides[i], key });
+        if let Some(((i, _), key)) = o.replace.zip(self.watch.taken.clone()) {
+            self.which = self.which(&key, &steps[rides[i]]);
+            out.replace = Some(Replace { step: rides[i], key, which: self.which });
+        }
         self.watched(o, out);
+        if let Some(p) = out.plan.as_mut().filter(|p| self.watch.taken.as_ref() != Some(&p.key)) {
+            let mine = rides.iter().map(|&i| &steps[i]).find(|s| s.t1.is_some_and(|t| t > q.now - 60_000.));
+            p.which = mine.map_or(Which::Another, |ride| self.which(&p.key, ride));
+        }
+    }
+    /// How the vehicle `key` goes to this ride, by when it leaves the stop where they get on.
+    fn which(&self, key: &str, ride: &Live) -> Which {
+        let from = ride.calls.first().and_then(|c| c.station.as_ref());
+        let vehicle = self.near.iter().find(|c| c.key == key);
+        let dep = vehicle.and_then(|c| c.stops.iter().find(|s| Some(&s.station) == from)?.dep);
+        match dep.zip(ride.t0).map(|(dep, planned)| dep * 1000. - planned) {
+            Some(by) if by >= 30_000. => Which::Later,
+            Some(by) if by <= -30_000. => Which::Earlier,
+            _ => Which::Another,
+        }
     }
 
     // MARK: "Get off now"
@@ -665,25 +719,29 @@ impl Session {
     /// The ride of which it is said, if any.
     fn alarms(&mut self, view: &View, rebook: bool, q: &Now, out: &mut Reply) -> Option<usize> {
         let now = q.now / 1000.;
+        let alight = q.alight.unwrap_or(true);
         let looks: Vec<_> = view
             .exits
             .iter()
             .map(|e| get_off::Look {
                 key: self.exits[e.i].clone(),
-                is_ahead: q.alight && e.look.is_ahead,
-                was_on: q.alight && e.look.was_on,
+                is_ahead: alight && e.look.is_ahead,
+                was_on: alight && e.look.was_on,
                 seen: None,
                 ..e.look.clone()
             })
             .collect();
-        let mut orders = Vec::new();
-        if !q.rings {
-            orders.extend(self.book.due(&looks, now).into_iter().map(|key| Order::Book { key, at: None }));
+        self.rebook |= rebook;
+        // (nothing is booked, said or taken back before that is known)
+        if q.alight.is_some() {
+            let mut orders = Vec::new();
+            if !q.rings {
+                orders.extend(self.book.due(&looks, now).into_iter().map(|key| Order::Book { key, at: None }));
+            }
+            orders.extend(self.book.sync(looks.clone(), std::mem::take(&mut self.rebook), now));
+            out.alarms.extend(orders.into_iter().map(|o| alarm(o, &self.exits)));
         }
-        let is_anew = std::mem::take(&mut self.rebook) || rebook;
-        orders.extend(self.book.sync(looks.clone(), is_anew, now));
-        out.alarms.extend(orders.into_iter().map(|o| alarm(o, &self.exits)));
-        if !q.alight {
+        if !alight {
             self.hushed.extend(self.book.said().cloned());
         }
         self.hushed.retain(|key| self.book.is_said(key));
@@ -724,6 +782,7 @@ impl Session {
             gone: m.gone,
             passed: m.passed,
             offer,
+            asking: self.asked.is_some(),
             other: self.watch.other,
             get_off,
             marks: self.found.iter().map(|f| f.mark.clone()).collect(),

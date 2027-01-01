@@ -474,7 +474,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// Whether they are to get off right now, for all that shows it: from the second its notice comes, and where nobody wants notices, as long before the arrival.
     static func isGetOff(_ f: TripFollower, _ g: Guidance, now: Double) -> Bool {
         guard g.action == .alight else { return false }
-        if f.host.alight { return f.view?.getOff == g.step }
+        if f.host.alight == true { return f.view?.getOff == g.step }
         return !g.beforeLastDeparture && g.arrivesAt.map { max($0, g.comesAt ?? $0) - now <= offS } == true
     }
 

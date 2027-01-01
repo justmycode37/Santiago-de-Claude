@@ -127,10 +127,10 @@ final class TrackingStore {
     @ObservationIgnored private var feel = TripFeel()
     /// The trips near them that were asked for lately, by key.
     @ObservationIgnored private var near: [String: (trip: Kante_V1_Trip, at: Double)] = [:]
-    /// The offer that was planned last, by its number; the vehicle they are in instead of the planned one, and how that is called; the trip that an offer they have
-    /// taken goes on with.
-    @ObservationIgnored private var proposed: (id: Int, words: RideOfferText)?
-    @ObservationIgnored private var swapped: (key: String, title: String)?
+    /// The offer that was planned last, by its number, and its vehicle; the one they are in instead of the planned one; the trip that an offer they have taken goes
+    /// on with.
+    @ObservationIgnored private var proposed: (id: Int, key: String, words: RideOfferText)?
+    @ObservationIgnored private var swapped: String?
     @ObservationIgnored private var taking: FollowedTrip?
     /// The app is out of sight.
     @ObservationIgnored private(set) var isHidden = false
@@ -559,19 +559,20 @@ final class TrackingStore {
         }
     }
     /// Tells the rules how things stand, with what has come: a fix, or an answer or a tap (`say`). Then does what they ask for, and shows everybody how it is now.
+    /// - Parameter isStep: one of several each second: under half a metre it is drawn with the next second
     @discardableResult
     private func update(
-        fixes: [LiveFix] = [], isNews: Bool = false, isOften: Bool = false,
+        fixes: [LiveFix] = [], isNews: Bool = false, isOften: Bool = false, isStep: Bool = false,
         _ say: ((inout TripFollower, Double) -> FollowWire.Reply?)? = nil
     ) -> FollowWire.Reply? {
         guard follower != nil else { return nil }
         readEdges()
         live.own.goOn()
-        let now = now, isCorrected = correct(now), version = follower!.version
+        let now = now, isCorrected = correct(now), version = follower!.version, was = follower!.track?.kmIn
         follower!.options = walking
         follower!.host = .init(
             offset: (now - AppClock.now.timeIntervalSince1970) * 1000, isSeen: !isHidden, offers: own != nil,
-            alight: wantsNotices && asksSince == nil, rings: !reminders.isDenied, own: live.own.tracker.number
+            alight: asksSince == nil ? wantsNotices : nil, rings: !reminders.isDenied, own: live.own.tracker.number
         )
         let reply = if let say { say(&follower!, now) } else { follower!.tell(fixes: fixes, now: now) }
         if follower!.version != version, let i = follower!.track?.i {
@@ -580,10 +581,14 @@ final class TrackingStore {
             if !isOften || now - (ownWayAt ?? -.infinity) > 30 { feel.rerouted() }
             if isOften { ownWayAt = now }
         }
-        if reply.map({ heed($0, now: now) }) != true {
+        if reply.map({ heed($0, now: now) }) != true, !isStep || isCorrected || isPast(was) {
             show(isNews: isCorrected || isNews, isOften: isOften && !isCorrected, now: now)
         }
         return reply
+    }
+    private func isPast(_ km: Double?) -> Bool {
+        guard let km, let to = follower?.track?.kmIn else { return true }
+        return abs(to - km) > 0.0005
     }
     /// Does what the rules ask for. True: everybody has been told by that.
     private func heed(_ reply: FollowWire.Reply, now: Double) -> Bool {
@@ -598,13 +603,12 @@ final class TrackingStore {
         defer { if let p = reply.plan { plan(p) } }
         guard let r = reply.replace, let by = near[r.key],
               let n = follower!.trip.steps[r.step].ride else { return false }
-        let title = RideOfferText.title(follower!.trip.rides[n].line, trip: by.trip, insteadOf: follower!.trip.rides[n])
-        swapped = (r.key, title)
+        swapped = r.key
         follower!.ride(n, with: by.trip, at: by.at, now: now)
         // (what the trip says with this one)
         tasks.cancel("trips")
         poll()
-        if !isHidden { app.journeys.say(title, nil) }
+        if !isHidden { app.journeys.say(RideOfferText.title(follower!.trip.rides[n].line, r.which), nil) }
         update(isNews: true)
         walksAgain()
         return true
@@ -612,7 +616,10 @@ final class TrackingStore {
     /// Tells everybody how it is now.
     private func show(isNews: Bool, isOften: Bool, now: Double) {
         guard let f = follower, let journeyID else { return }
-        if kept != nil, kept?.known != f.kept { keep(f) }
+        if kept != nil, kept?.known != f.kept {
+            kept?.known = f.kept
+            KeptTrip.keep(defaults, known: f.kept)
+        }
         arrivedAt = f.view?.settled == true ? arrivedAt ?? now : nil
         if f.isOver(arrivedAt: arrivedAt, askedAt: askedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(
@@ -1047,14 +1054,7 @@ final class TrackingStore {
         case .on(let m):
             // (on the platform it goes to they are there, however near its end)
             guard next.length - m > Self.nearEnd || next.isThere else { break }
-            update { $0.stationAlong(
-                m,
-                step: i,
-                now: $1,
-                isThere: next.isThere,
-                isElsewhere: next.isElsewhere,
-                level: level
-            ) }
+            along(m, step: i, isThere: next.isThere, isElsewhere: next.isElsewhere, level: level)
         case .way(let way):
             guard update(isNews: true, isOften: true, {
                 $0.stationWay(way, step: i, now: $1, isThere: next.isThere, isElsewhere: next.isElsewhere, level: level)
@@ -1062,6 +1062,12 @@ final class TrackingStore {
         case nil: stationIsOld()
         }
         return next
+    }
+    /// So many metres along the station's part of the walk they are: about three times a second.
+    func along(_ metres: Double, step i: Int, isThere: Bool = false, isElsewhere: Bool = false, level: Double? = nil) {
+        update(isStep: true) {
+            $0.stationAlong(metres, step: i, now: $1, isThere: isThere, isElsewhere: isElsewhere, level: level)
+        }
     }
     /// Where they are at the station by that: the level of its model, the place on its ways, and to how many metres (nil: not known).
     private struct StationPlace { var level: Double, coordinate: CLLocationCoordinate2D, accuracy: Double?, at: Double }
@@ -1141,9 +1147,10 @@ final class TrackingStore {
             return
         }
         let picks = NearVehicles.pick(around.vehicles, near: center, heading: l.heading), at = now
-        near = near.filter { at - $0.value.at <= 60 }
+        // (the one they are offered, or have taken, is needed until that is over)
+        near = near.filter { at - $0.value.at <= 60 || $0.key == proposed?.key }
         let keys = picks.vehicles.map { (id: $0.tripID, date: $0.serviceDate, key: $0.tripKey) }
-            .filter { near[$0.key] == nil }
+            .filter { near[$0.key].map { at - $0.at > 60 } != false }
         let got = await Self.all(keys) { k in try? await engine.trip(.with { $0.id = k.id; $0.date = k.date }) }
         guard isMine() else { return }
         for (k, t) in got { if let t { near[k.key] = (t, now) } }
@@ -1169,9 +1176,10 @@ final class TrackingStore {
             guard let self else { return }
             let (offer, isDown) = await planOn(p, on.trip, at: on.at, own)
             guard isMine(), let f = follower else { return }
-            if let j = offer?.journey { proposed = (p.id, swapped?.key == p.key
-                    ? RideOfferText(j, title: swapped!.title, on: f) :
-                    RideOfferText(j, trip: on.trip, on: f, now: now)) }
+            if let j = offer?.journey {
+                let isTaken = swapped == p.key
+                proposed = (p.id, p.key, .init(j, trip: on.trip, which: p.which, isTaken: isTaken, on: f, now: now))
+            }
             answer(p, offer, isDown)
         }
     }
@@ -1235,12 +1243,12 @@ final class TrackingStore {
     /// "Replan": from the vehicle they are on, else from where they are, leaving now. The journey followed stays until another one is there.
     func replan() {
         guard follower != nil, !isReplanning else { return }
+        update { $0.tell(.init(cancel: true), now: $1) } // (an offer they took goes with its question)
         askVias(.init(fromHere: true)) { [weak self] been in self?.replan(been: been) }
     }
     private func replan(been: Int) {
         guard follower != nil, let own, !isReplanning else { return }
         isReplanning = true
-        update { $0.tell(.init(cancel: true), now: $1) }
         findWay { [weak self] isMine in
             await self?.newPosition(isMine)
             guard isMine(), let self, let f = follower else { return }
@@ -1327,6 +1335,7 @@ final class TrackingStore {
             f.viasBehind(onBoard: isAboard, now: now)
         )
         let gone = old.prefix(been).map(\.place.title), here = old.indices.contains(been) ? old[been].place : nil
+        update { $0.tell(.init(cancel: true), now: $1) }
         // (of one they are at, and leave in, they are asked: from so near the engine plans nothing through it)
         askVias(
             .init(among: vias.count > 1, fromHere: !isAboard && vias.contains { $0.place == here }),
@@ -1338,7 +1347,6 @@ final class TrackingStore {
     private func goOn(by vias: [JourneyVia], without gone: [String]) {
         guard follower != nil, let changed = own?.by(vias), !isReplanning else { return }
         isReplanning = true
-        update { $0.tell(.init(cancel: true), now: $1) }
         findWay { [weak self] isMine in
             await self?.newPosition(isMine)
             guard isMine(), let self, let f = follower else { return }
@@ -1502,7 +1510,7 @@ final class TrackingStore {
         /// For the scene of the question.
         func pretendOffer() {
             isPretending = true
-            offer = follower.map { RideOfferText($0.trip.journey, trip: Kante_V1_Trip(), on: $0, now: now) }
+            offer = follower.map { RideOfferText($0.trip.journey, trip: .init(), which: .another, on: $0, now: now) }
         }
         @ObservationIgnored private var isPretending = false
         /// What the sensors would say of somebody who walks through a station (a simulator has none).
