@@ -21,7 +21,7 @@ export type RuleName =
   | 'now'
   | 'own'
   | 'place-store'
-  | 'plan-flow'
+  | 'plan'
   | 'preferences'
   | 'railway'
   | 'ranking'

@@ -34,6 +34,9 @@ rayon.workspace = true
 [target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
 kante-map.workspace = true
 
+[dev-dependencies]
+base64 = "0.22"
+
 [features]
 mem = []
 

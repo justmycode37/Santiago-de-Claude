@@ -9,6 +9,8 @@ kante-coach.workspace = true
 kante-line.workspace = true
 base64 = "0.22"
 form_urlencoded = "1.2"
+# (the engine's question of a plan, `plan/request.rs`)
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl"] }
 kante-fares.workspace = true
 kante-share.workspace = true

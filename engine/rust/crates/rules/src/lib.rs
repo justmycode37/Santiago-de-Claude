@@ -8,7 +8,7 @@ mod application;
 #[cfg(feature = "bindings")]
 pub fn application_schema() -> Value {
     let mut schema = application::schema();
-    schema["planner"] = plan_flow::schema();
+    schema["plan"] = plan::wire::schema();
     schema["follow"] = follow::wire::schema();
     schema["identity"] = identity::schema();
     schema["station"] = station::schema();
@@ -47,7 +47,7 @@ mod motion;
 mod now;
 mod own;
 mod place_store;
-mod plan_flow;
+mod plan;
 mod preferences;
 #[cfg(not(target_arch = "wasm32"))]
 pub use preferences::startup_policy;
@@ -65,6 +65,7 @@ mod ski_day;
 mod slope;
 mod station;
 mod station_steps;
+mod swiss;
 mod timeline;
 mod tracking;
 mod trails;
@@ -102,7 +103,7 @@ enum Question {
     Now(now::Question),
     Own(own::Question),
     PlaceStore(place_store::Question),
-    PlanFlow(plan_flow::Question),
+    Plan(plan::Question),
     Preferences(preferences::Question),
     Railway(railway::Question),
     Ranking(ranking::Question),
@@ -157,7 +158,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Now(q)) => Ok(now::answer(q)),
         Ok(Question::Own(q)) => own::answer(q.get()),
         Ok(Question::PlaceStore(q)) => Ok(q.answer()),
-        Ok(Question::PlanFlow(q)) => Ok(q.answer()),
+        Ok(Question::Plan(q)) => plan::answer(q.get()),
         Ok(Question::Preferences(q)) => Ok(json(q.resolve())),
         Ok(Question::Railway(q)) => Ok(q.answer()),
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),

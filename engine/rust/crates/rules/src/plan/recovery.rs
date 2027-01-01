@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Context {
+pub struct Context {
     owns_query: bool,
     has_destination: bool,
     has_end: bool,
@@ -21,7 +21,7 @@ pub(super) struct Context {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ResolvedContext {
+pub struct ResolvedContext {
     available: bool,
     reset: bool,
     drop_onboard: bool,
@@ -53,7 +53,7 @@ impl Context {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Recovery {
+pub struct Recovery {
     now: i64,
     current: Candidate,
     time: Option<i64>,
@@ -70,7 +70,7 @@ pub(super) struct Recovery {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
-struct Candidate {
+pub struct Candidate {
     dep: i64,
     arr: i64,
     first: Option<i64>,
@@ -109,7 +109,7 @@ enum RecoveryEffect {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Recovered {
+pub struct Recovered {
     reason: Reason,
     effect: RecoveryEffect,
     drop_onboard: bool,

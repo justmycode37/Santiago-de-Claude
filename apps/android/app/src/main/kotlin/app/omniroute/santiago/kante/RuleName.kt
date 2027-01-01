@@ -25,7 +25,7 @@ internal enum class RuleName(val wire: String) {
     NOW("now"),
     OWN("own"),
     PLACE_STORE("place-store"),
-    PLAN_FLOW("plan-flow"),
+    PLAN("plan"),
     PREFERENCES("preferences"),
     RAILWAY("railway"),
     RANKING("ranking"),

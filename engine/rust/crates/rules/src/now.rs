@@ -36,10 +36,10 @@ pub enum Question {
 
 #[derive(Deserialize)]
 pub struct Way {
-    leave: i64,
-    arrive: i64,
-    ride: Option<i64>,
-    changes: u32,
+    pub leave: i64,
+    pub arrive: i64,
+    pub ride: Option<i64>,
+    pub changes: u32,
 }
 
 #[derive(Deserialize)]
@@ -258,7 +258,7 @@ pub fn answer(question: Question) -> Value {
         Question::Hours { hour } => json!({
             "evening": hour.and_then(evening),
             "end": format!("{DAY_END:02}:00"),
-            "arriveBy": "05:00",
+            "arriveBy": format!("{NIGHT_END:02}:00"),
         }),
         Question::Options(options) => options.read(),
         Question::Pick { now, ways, night } => pick(now, ways, night),
@@ -269,7 +269,9 @@ pub fn answer(question: Question) -> Value {
     }
 }
 
-const DAY_END: u8 = 4;
+pub(super) const DAY_END: u8 = 4;
+/// The last connection is looked for by who is there at this hour.
+pub(super) const NIGHT_END: u8 = 5;
 
 fn evening(hour: u8) -> Option<i8> {
     match hour {
@@ -326,6 +328,25 @@ fn page(now: i64, mut targets: Targets, trips: Vec<Trip>, all: bool, riding: boo
            "evening": evening(targets.hour).filter(|_| away)})
 }
 
+pub(super) enum Last {
+    Is(usize),
+    /// None of these. Whether there may be one before them.
+    Earlier(bool),
+}
+/// The last sensible ride of a night: of those that leave in it, and take an hour longer than the quickest at most.
+pub(super) fn last(ways: &[Way], night: std::ops::Range<i64>, page: u8) -> Last {
+    let duration = |w: &Way| w.arrive.saturating_sub(w.leave);
+    let quickest = ways.iter().filter(|w| w.ride.is_some()).map(duration).min().unwrap_or_default();
+    ways.iter()
+        .enumerate()
+        .filter(|(_, w)| w.ride.is_some_and(|t| night.contains(&t)) && duration(w) <= quickest.saturating_add(3600))
+        .min_by_key(|(_, w)| (std::cmp::Reverse(w.leave), w.changes))
+        .map_or_else(
+            || Last::Earlier(page < 3 && !ways.iter().any(|w| w.ride.is_some_and(|t| t < night.start))),
+            |(i, _)| Last::Is(i),
+        )
+}
+
 // Only journeys that run are supplied. Keep indices into that same list, including the direct walk.
 fn pick(now: i64, ways: Vec<Way>, night: Option<Night>) -> Value {
     if let Some(night) = night {
@@ -333,18 +354,11 @@ fn pick(now: i64, ways: Vec<Way>, night: Option<Night>) -> Value {
         if night.walk.is_some_and(|limit| ways.iter().any(|w| w.ride.is_none() && duration(w) <= limit)) {
             return json!({"earlier":false});
         }
-        let quickest = ways.iter().filter(|w| w.ride.is_some()).map(duration).min().unwrap_or_default();
-        let last = ways
-            .iter()
-            .enumerate()
-            .filter(|(_, w)| {
-                w.ride.is_some_and(|t| (night.start..night.end).contains(&t))
-                    && duration(w) <= quickest.saturating_add(3600)
-            })
-            .min_by_key(|(_, w)| (std::cmp::Reverse(w.leave), w.changes));
-        let Some((index, w)) = last else {
-            return json!({"earlier":night.page < 3 && !ways.iter().any(|w| w.ride.is_some_and(|t| t < night.start))});
+        let index = match last(&ways, night.start..night.end, night.page) {
+            Last::Is(index) => index,
+            Last::Earlier(earlier) => return json!({"earlier":earlier}),
         };
+        let w = &ways[index];
         let ride = w.ride.unwrap_or(w.leave);
         return json!({"index":index, "gone":ride <= now,
             "minutes":super::reminders::home_minutes(w.leave as f64, now as f64),
