@@ -12,6 +12,7 @@ pub fn application_schema() -> Value {
     schema["follow"] = follow::wire::schema();
     schema["identity"] = identity::schema();
     schema["station"] = station::schema();
+    schema["sports"] = sports::wire::schema();
     schema["own"] = own::wire::schema();
     schema["rail"] = railway::schema();
     schema["feed"] = vehicle_feed::schema();
@@ -63,6 +64,7 @@ mod sight;
 mod sign_match;
 mod ski_day;
 mod slope;
+mod sports;
 mod station;
 mod station_steps;
 mod timeline;
@@ -116,6 +118,7 @@ enum Question {
     SignMatch(sign_match::Question),
     SkiDay(ski_day::Question),
     Slope(slope::Question),
+    Sports(sports::Question),
     Station(station::Question),
     StationSteps(station_steps::Question),
     Timeline(timeline::Question),
@@ -171,6 +174,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::SignMatch(q)) => Ok(q.answer()),
         Ok(Question::SkiDay(q)) => Ok(q.answer()),
         Ok(Question::Slope(q)) => Ok(q.answer()),
+        Ok(Question::Sports(q)) => sports::answer(q.get()),
         Ok(Question::Station(q)) => q.answer(),
         Ok(Question::StationSteps(q)) => Ok(q.answer()),
         Ok(Question::Timeline(q)) => Ok(q.answer()),

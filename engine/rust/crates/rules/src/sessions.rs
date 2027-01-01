@@ -1,5 +1,6 @@
 //! What is kept here between two questions of an app, by a number the app chose, until it says that it is done with it.
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub(super) struct Sessions<T>(Mutex<Option<HashMap<u32, Arc<Mutex<T>>>>>);
@@ -22,4 +23,10 @@ impl<T: Default> Sessions<T> {
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A number for something that an app is asked to do. No other question of the process ever has the same.
+pub(super) fn ticket() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
