@@ -2,7 +2,7 @@
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
-# feature and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # What the camera read is matched by the shared rules in Rust (engine/rust/crates/rules): cargo builds them as a small library that these tests load
 # (SantiagoTests/RulesDoor.swift). Without cargo (rustup.rs) the camera's tests fail and say so.
 # The rules of the translations (check-strings.mjs) are checked first.
@@ -37,7 +37,7 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do
   ln -s "$d" "$work/Sources/Santiago/Model$n"
 done
 # (stores that need neither the app's model nor a screen)
-for f in Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
+for f in Map/MapWatch Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
 # (a copy of the resources the logic reads)
