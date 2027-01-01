@@ -85,12 +85,29 @@ class TranslationEngine(
     private var flushJob: Job? = null
     private var saveJob: Job? = null
     private var retryJob: Job? = null
+    private var foreground: Boolean = true
 
     val currentLanguage: String
         get() = mutableState.value.language
 
     val machineTranslationOptIn: Boolean
         get() = mutableState.value.optIn
+
+    /** Pauses automatic retry wakeups while backgrounded, retrying pending failures on return after cooldown. */
+    fun setForeground(active: Boolean) {
+        synchronized(lock) {
+            if (!active) {
+                foreground = false
+                return
+            }
+            if (foreground) return
+            foreground = true
+            // Respect any unelapsed cooldown from the existing retry timer so rapid reopens add no extra requests.
+            if (retryJob?.isActive != true) {
+                retryFailedLocked(activeGeneration)
+            }
+        }
+    }
 
     /** Releases memoized offline dictionaries for languages other than the active one. */
     fun trimInactiveLanguages() {
@@ -461,11 +478,15 @@ class TranslationEngine(
 
     private fun scheduleFlush(gen: Long) {
         synchronized(lock) {
-            if (activeGeneration != gen || flushJob?.isActive == true) return
-            flushJob = scope.launch {
-                if (coalesceDelayMs > 0) delay(coalesceDelayMs)
-                flushGeneration(gen)
-            }
+            scheduleFlushLocked(gen)
+        }
+    }
+
+    private fun scheduleFlushLocked(gen: Long) {
+        if (activeGeneration != gen || flushJob?.isActive == true) return
+        flushJob = scope.launch {
+            if (coalesceDelayMs > 0) delay(coalesceDelayMs)
+            flushGeneration(gen)
         }
     }
 
@@ -554,8 +575,8 @@ class TranslationEngine(
                             failed = anyFailed,
                         )
                     if (anyAdded) scheduleCacheSave(gen, language, allowlist)
-                    if (anyFailed) scheduleRetry(gen)
-                    if (morePending) scheduleFlush(gen)
+                    if (anyFailed && foreground) scheduleRetryLocked(gen)
+                    if (morePending) scheduleFlushLocked(gen)
                 }
             }
         }
@@ -575,26 +596,36 @@ class TranslationEngine(
             }
     }
 
-    private fun scheduleRetry(gen: Long) {
-        if (retryDelayMs <= 0L || retryJob?.isActive == true) return
+    private fun retryFailedLocked(gen: Long) {
+        if (activeGeneration != gen || store[OPT_IN_KEY] != "true" || isBundledLanguage(activeLanguage)) return
+        val catalog = cachedCatalog
+        if (catalog != null && !isAllowedLanguageCode(activeLanguage, catalog.keys)) return
+        val allow = cachedAllowlist
+        var movedAny = false
+        for (key in failedKeys) {
+            if (
+                key !in activeWords &&
+                    key !in inFlightKeys &&
+                    (allow == null || key in allow) &&
+                    pendingQueue.size < MAX_PENDING_QUEUE
+            ) {
+                if (pendingQueue.add(key)) movedAny = true
+            }
+        }
+        failedKeys.clear()
+        if (movedAny) scheduleFlushLocked(gen)
+    }
+
+    private fun scheduleRetryLocked(gen: Long) {
+        if (!foreground || retryDelayMs <= 0L || retryJob?.isActive == true) return
         retryJob = scope.launch {
             delay(retryDelayMs)
-            val shouldFlush =
-                synchronized(lock) {
-                    retryJob = null
-                    if (activeGeneration != gen || store[OPT_IN_KEY] != "true") {
-                        false
-                    } else {
-                        for (key in failedKeys) {
-                            if (key !in activeWords && pendingQueue.size < MAX_PENDING_QUEUE) {
-                                pendingQueue.add(key)
-                            }
-                        }
-                        failedKeys.clear()
-                        pendingQueue.isNotEmpty()
-                    }
-                }
-            if (shouldFlush) scheduleFlush(gen)
+            synchronized(lock) {
+                if (activeGeneration != gen) return@launch
+                retryJob = null
+                if (!foreground) return@launch
+                retryFailedLocked(gen)
+            }
         }
     }
 }
@@ -648,12 +679,22 @@ object AppLocalization {
     private const val SHARED_LANG_KEY = "app-language"
 
     private val lock = Any()
+    // Default false so cold background starts (DepartureReminder / FollowService) never loop retries.
+    private var foreground: Boolean = false
 
     private data class AppEngine(val context: Context, val engine: TranslationEngine)
 
     @Volatile private var activeApp: AppEngine? = null
     private val engineInstance
         get() = activeApp?.engine
+
+    /** Updates foreground state without instantiating the engine so retries pause in the background. */
+    fun setForeground(active: Boolean) {
+        synchronized(lock) {
+            foreground = active
+            engineInstance?.setForeground(active)
+        }
+    }
 
     /** Returns or creates the process-wide [TranslationEngine], binding [Follow.translate] automatically. */
     fun engine(context: Context): TranslationEngine {
@@ -676,6 +717,7 @@ object AppLocalization {
                         app.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE)
                             .getString(SHARED_LANG_KEY, null)
                             ?.takeIf { it.length in 2..16 } ?: "en"
+                    created.setForeground(foreground)
                     created.setLanguage(savedLang)
                     activeApp = AppEngine(app, created)
                     Follow.translate = ::translate

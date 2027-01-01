@@ -9,15 +9,22 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.URI
 import java.util.Collections
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import okhttp3.Dispatcher
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -80,6 +87,29 @@ private class MemoryKeyValueStore : TranslationKeyValueStore {
         }
 
     override fun keys(): Set<String> = synchronized(data) { data.keys.toSet() }
+}
+
+private class DirectExecutorService : AbstractExecutorService() {
+    @Volatile private var terminated = false
+
+    override fun shutdown() {
+        terminated = true
+    }
+
+    override fun shutdownNow(): List<Runnable> {
+        terminated = true
+        return emptyList()
+    }
+
+    override fun isShutdown(): Boolean = terminated
+
+    override fun isTerminated(): Boolean = terminated
+
+    override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+
+    override fun execute(command: Runnable) {
+        command.run()
+    }
 }
 
 private data class CapturedBatch(
@@ -521,6 +551,66 @@ class LocalizationPrivacyAndEngineTest {
             assertEquals("Gespeichert", engine.translate("Saved"))
         } finally {
             releaseEs.countDown()
+            scope.cancel()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun pausesRetriesWhileBackgroundedRespectsCooldownAndResumesAfterCooldown() {
+        val attempts = AtomicInteger(0)
+        val offlineHttp =
+            OkHttpClient.Builder()
+                .dispatcher(Dispatcher(DirectExecutorService()))
+                .addInterceptor {
+                    attempts.incrementAndGet()
+                    throw IOException("Offline")
+                }
+                .build()
+
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        try {
+            val store = MemoryKeyValueStore().apply { put(TranslationEngine.OPT_IN_KEY, "true") }
+            val engine =
+                TranslationEngine(
+                    assets = testAssets(),
+                    store = store,
+                    client = GoogleTranslateClient(offlineHttp),
+                    scope = scope,
+                    ioDispatcher = dispatcher,
+                    coalesceDelayMs = 15L,
+                    saveCacheDelayMs = 0L,
+                    retryDelayMs = 250L,
+                )
+            engine.setLanguage("es")
+            engine.translate("Saved")
+            scope.runCurrent()
+            scope.advanceTimeBy(15L)
+            scope.runCurrent()
+            assertEquals("Expected initial attempt", 1, attempts.get())
+            assertTrue("Expected failure state after initial attempt", engine.state.value.failed)
+
+            // Rapid background/reopen inside unelapsed cooldown must not add an immediate extra request.
+            engine.setForeground(false)
+            engine.setForeground(true)
+            scope.advanceTimeBy(249L)
+            scope.runCurrent()
+            assertEquals("Rapid reopen must respect unelapsed cooldown", 1, attempts.get())
+
+            // Background past multiple retry intervals must pause retries.
+            engine.setForeground(false)
+            scope.advanceTimeBy(1_000L)
+            scope.runCurrent()
+            assertEquals("Background must pause retries", 1, attempts.get())
+            assertTrue(engine.state.value.failed)
+
+            // Returning after cooldown elapsed retries failed keys promptly.
+            engine.setForeground(true)
+            scope.advanceTimeBy(15L)
+            scope.runCurrent()
+            assertEquals("Expected retry on foreground return", 2, attempts.get())
+        } finally {
             scope.cancel()
         }
     }
