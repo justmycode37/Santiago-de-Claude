@@ -130,8 +130,9 @@ which says so when it was longer, and a `SLOW` line for every suite of 20 second
 faster, or its rule is tested where it is, in Rust: rides that took ten minutes here take half a second there
 ([own](../../../engine/rust/crates/rules/tests/own/README.md)).
 
-- `SANTIAGO_TEST_PROCESSES`: processes for the logic, else two fewer than the Mac has CPUs.
-- `test-app.sh` gives its tests to the app in parts of 160 at most, since one app that runs them all keeps too much memory for a small Mac.
+- `SANTIAGO_TEST_PROCESSES`: processes for the logic, else two fewer than the Mac has CPUs; apps for the app's tests, else two.
+- `test-app.sh` gives its tests to the app in parts of 190 at most, since one app that runs them all keeps too much memory for a small Mac. Several apps run
+  side by side, each with a home folder and settings of its own: a test must not count on being the only one that plays, or is at the front.
 - A test never waits for a fixed time where it can wait for what it is about, and one that draws on the map puts it into a window: outside of one the
   engine draws nothing, and the test waits until it gives up.
 - On a Mac a sheet over the whole app in a test's window does not get the app's stores, and the app ends. `AppOnStage` shows its page without the sheet.

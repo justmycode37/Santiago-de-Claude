@@ -45,10 +45,6 @@ for t in "$here"/SantiagoTests/*.swift; do
   if ! grep -q "LOGIC_TEST" "$t"; then continue; fi
   ln -s "$t" "$work/Tests/SantiagoTests/$(basename "$t")"
 done
-# (optimised, but for the tests themselves, which nobody waits for: or the logic's own sums take most of the time.
-# Not with --asan, nor by the compiler of Xcode 26.6: it crashes in EarlyPerfInliner on WhenUnlocked.deinit, #767)
-optimised=true
-if [ $asan = 1 ] || [[ "$(swift --version 2>/dev/null)" == *"swiftlang-6.3.3.1.3 "* ]]; then optimised=false; fi
 cat >"$work/Package.swift" <<PKG
 // swift-tools-version:6.2
 import PackageDescription
@@ -60,7 +56,7 @@ let package = Package(
   dependencies: [.package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0")],
   targets: [
     .target(name: "Santiago", dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")], path: "Sources/Santiago",
-      swiftSettings: settings + ($optimised ? [.unsafeFlags(["-O"])] : [])),
+      swiftSettings: settings),
     .testTarget(name: "SantiagoTests", dependencies: ["Santiago"], path: "Tests/SantiagoTests", swiftSettings: settings),
   ]
 )
@@ -73,12 +69,13 @@ ok=0
 # Each process runs its suites one by one: they live on the main thread, and all at once each of them only waits for the others, against its own clock (measured: 173 s among 234 others, 7 s alone). Several processes run side by side, and scripts/test-shares.py deals the suites out by how long
 # each took the last time. SANTIAGO_TEST_PROCESSES says how many (else two CPUs are left to the Mac).
 both() {
-  local ok=0 again n shares pids=() extra=() build_start=$SECONDS
+  # (in few batches, each of which looks through all the files again, and without data for a debugger)
+  local ok=0 again n shares pids=() extra=(-debug-info-format none -Xswiftc -driver-batch-count -Xswiftc 3) build_start=$SECONDS
   if [ "${asan:-0}" = 1 ]; then
     extra=(--sanitize=address --scratch-path "$work/.build-asan")
   fi
   # (one build at a time on this Mac, as in scripts/dev.sh)
-  lockf -k "$locks/build" swift build ${SANTIAGO_BUILD_JOBS:+--jobs "$SANTIAGO_BUILD_JOBS"} --build-tests ${extra[@]+"${extra[@]}"} || return
+  lockf -k "$locks/build" swift build ${SANTIAGO_BUILD_JOBS:+--jobs "$SANTIAGO_BUILD_JOBS"} --build-tests --disable-index-store ${extra[@]+"${extra[@]}"} || return
   local start=$SECONDS
   shares="$work/shares"
   rm -rf "$shares"

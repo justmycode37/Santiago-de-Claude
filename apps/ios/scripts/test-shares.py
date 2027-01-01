@@ -11,7 +11,20 @@ import re
 import sys
 from pathlib import Path
 
-SLOW, GUESS = 10, 0.05  # seconds: of a test that is named as slow, of one nobody has timed yet
+SLOW, GUESS = 10, 0.1  # seconds: of a test that is named as slow, of one nobody has timed yet
+# What the longest take, for a Mac that has never run them (each of GitHub's): a list that is out of date costs only time.
+LONG = {
+    "StationProgressTests/theWayFollowsWithAWorsePhone": 54,
+    "StationBelowTests/theWayIsKeptWithAPoorPosition": 41,
+    "TrackNetTests/anotherPlatformIsNoLeap": 38,
+    "StationProgressTests/aFlightChangesTheLevelOnce": 31,
+    "ExplorePhotosTests/testWhiteIsReadOnEveryPhotoOfTheApp": 24,
+    "TrackMatchTests/everyWayIsOnTheDrawnRails": 22,
+    "StationProgressTests/theWayFollowsWhoeverGoesAnother": 17,
+    "TripReplayTests/theSBahnBelowGroundAndOnWithATram": 16,
+    "DisplayBenchTests/testHoldoutSet": 11,
+    "VehicleBusyTests/noneInsideAnother": 11,
+}
 
 
 def known(times):
@@ -37,7 +50,7 @@ def deal(folder, times, processes, *args):
             chosen[suite].append(test)
     if not chosen:
         sys.exit("error: no test is called that")
-    took = known(times)
+    took = {**LONG, **known(times)}
     # (by its name alone: how many cases it has stands in its arguments)
     each = {test: took.get(re.sub(r"^\w+\.|\(.*", "", test), GUESS) for tests in chosen.values() for test in tests}
     fair = sum(each.values()) / processes

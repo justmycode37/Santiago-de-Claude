@@ -44,40 +44,51 @@ case $? in
 esac
 
 # (one heavy job at a time on a Mac, as in scripts/dev.sh; 75 is lockf's word for a taken one)
-alone() {
-  local ok
+alone() { # <lock> <command…>
+  local ok lock="$locks/$1"
+  shift
   while :; do
-    lockf -kst 60 "$locks/build" nice "$@"
+    lockf -kst 60 "$lock" nice "$@"
     ok=$?
     [ $ok = 75 ] || return $ok
     echo "waits for another job on this Mac $(date +%T)" >&2
   done
 }
 start=$SECONDS
-alone xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "generic/platform=macOS,variant=Mac Catalyst" \
+# (without data for a debugger, and in few batches: each looks through the whole app again)
+alone build xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "generic/platform=macOS,variant=Mac Catalyst" \
   -jobs "${SANTIAGO_BUILD_JOBS:-6}" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= CODE_SIGN_ENTITLEMENTS= \
-  -skipMacroValidation build-for-testing >"$out/build.log" 2>&1 || {
+  DEBUG_INFORMATION_FORMAT= GCC_GENERATE_DEBUGGING_SYMBOLS=NO OTHER_SWIFT_FLAGS='$(inherited) -driver-batch-count 3' \
+  COMPILER_INDEX_STORE_ENABLE=NO EXCLUDED_SOURCE_FILE_NAMES="$(python3 "$here/scripts/app-tests.py" unneeded)" -skipMacroValidation build-for-testing >"$out/build.log" 2>&1 || {
     grep -E "error:" "$out/build.log" | grep -v '`- ' | sort -u | head -60
     echo "THE BUILD FAILED: $out/build.log"; exit 1
   }
 echo "TIMES: built in $((SECONDS - start)) s"
-start=$SECONDS bad=0 n=0
+start=$SECONDS bad=0
 # (one test of Swift Testing at a time: side by side they saw each other's language)
 export TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=1
-while read -r count only; do
-  n=$((n + 1))
+run="$(ls -t "$dd"/Build/Products/*maccatalyst*.xctestrun "$dd"/Build/Products/*.xctestrun 2>/dev/null | head -1)"
+tested() { # <number of the batch>
+  local count only status home="$out/home-$1"
+  read -r count only <<<"$(sed -n "$1p" <<<"$batches")"
+  mkdir -p "$home/Library/Preferences"
   # shellcheck disable=SC2086
   # (without the last option xcodebuild hangs at the end of the tests, collecting what nobody reads)
-  alone perl -e 'alarm shift; exec @ARGV' 1500 xcodebuild -xctestrun "$(ls -t "$dd"/Build/Products/*maccatalyst*.xctestrun "$dd"/Build/Products/*.xctestrun 2>/dev/null | head -1)" \
-    -destination "platform=macOS,variant=Mac Catalyst,arch=arm64" -resultBundlePath "$out/$n.xcresult" $only -parallel-testing-enabled NO \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -collect-test-diagnostics never test-without-building </dev/null >"$out/$n.log" 2>&1
+  TEST_RUNNER_CFFIXED_USER_HOME="$home" TEST_RUNNER___CFPREFERENCES_AVOID_DAEMON=1 perl -e 'alarm shift; exec @ARGV' 1500 xcodebuild -xctestrun "$run" \
+    -destination "platform=macOS,variant=Mac Catalyst,arch=arm64" -resultBundlePath "$out/$1.xcresult" $only -parallel-testing-enabled NO \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -collect-test-diagnostics never test-without-building </dev/null >"$out/$1.log" 2>&1
   status=$?
-  xcrun xcresulttool get test-results tests --path "$out/$n.xcresult" >"$out/$n.json" 2>/dev/null
-  python3 "$here/scripts/app-tests.py" result "$out/$n.json" "$count" $status || {
-    bad=1
-    grep -aE "Fatal error|crash" "$out/$n.log" | sort -u | head -5 | cut -c1-300
+  xcrun xcresulttool get test-results tests --path "$out/$1.xcresult" >"$out/$1.json" 2>/dev/null
+  python3 "$here/scripts/app-tests.py" result "$out/$1.json" "$count" $status || {
+    grep -aE "Fatal error|crash" "$out/$1.log" | sort -u | head -5 | cut -c1-300
+    return 1
   }
-done <<<"$batches"
+}
+export -f tested
+export here out run batches
+# Several apps at a time, each with a home of its own: the tests wait for what is shown far more than for the Mac.
+# (the home is for files alone: the settings of all would be in one place, and a test clears its own before it begins. With the second each app has them to itself, in its memory)
+alone build xargs -P "${SANTIAGO_TEST_PROCESSES:-2}" -n 1 bash -c 'tested "$1"' - <<<"$(seq "$(wc -l <<<"$batches")")" || bad=1
 echo "TIMES: tested in $((SECONDS - start)) s"
 [ $bad = 0 ] && echo "PASSED" || echo "FAILED, all of it: $out"
 exit $bad
