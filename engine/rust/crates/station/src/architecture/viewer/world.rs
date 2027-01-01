@@ -21,6 +21,10 @@ pub struct World {
     pub centre: Point,
     #[serde(default)]
     pub compact: bool,
+    /// Rails are lines that know how wide they are (`rails`), and lines on the edges of upright faces know those (`Mesh::rim`),
+    /// which have no alpha then: whoever draws them sees to it that they stay whole far away.
+    #[serde(skip)]
+    pub strokes: bool,
     #[serde(default)]
     pub pov: bool,
     /// Another height for the overview than the usual one.
@@ -265,12 +269,23 @@ fn tagged_wall(m: &mut Mesh, ab: Segment, z: f64, h: f64, c: u32, kind: f64) {
     m.mat = 0.;
     m.foot = None;
 }
-fn line(m: &mut Mesh, a: V, b: V, c: u32) {
+fn line_group(m: &mut Mesh) {
     m.use_group("lines");
     m.alpha = Some(0.35);
     m.mat = 7.;
     m.aux = 0.42;
+}
+fn line(m: &mut Mesh, a: V, b: V, c: u32) {
+    line_group(m);
     m.line(a, b, c);
+}
+/// The outline over a wall or the side of a floor.
+struct Rim {
+    /// How high the face is, and what colour it has.
+    high: f64,
+    face: u32,
+    /// Only from the right of the line is it to be seen.
+    is_side: bool,
 }
 fn glass(m: &mut Mesh, mine: bool) {
     m.use_group(if mine { "wayGlass" } else { "glass" });
@@ -500,9 +515,11 @@ impl World {
                     for ab in sides(face) {
                         m.use_group("body");
                         m.solid = !pov;
-                        tagged_wall(&mut m, ab, y - depth, depth, tint(col, 0, 0.22), 0.);
+                        let face = tint(col, 0, 0.22);
+                        self.is_rimmed(&mut m, pov);
+                        tagged_wall(&mut m, ab, y - depth, depth, face, 0.);
                         if !pov {
-                            line(&mut m, p(ab[0], y), p(ab[1], y), self.c("outline"))
+                            self.rim(&mut m, p(ab[0], y), p(ab[1], y), Rim { high: depth, face, is_side: true })
                         }
                     }
                 }
@@ -558,10 +575,14 @@ impl World {
                             wall(&mut m, ab, z, z + h, self.c(key), 1.);
                         } else {
                             m.use_group("body");
+                            self.is_rimmed(&mut m, pov);
                             tagged_wall(&mut m, ab, z, h, self.c(key), 0.)
                         }
-                        if !pov {
-                            line(&mut m, p(q[0], z + h), p(q[1], z + h), self.c("outline"))
+                        let [a, b] = ab.map(|v| p(v, z + h));
+                        if rail && !pov {
+                            line(&mut m, a, b, self.c("outline"))
+                        } else if !pov {
+                            self.rim(&mut m, a, b, Rim { high: h, face: self.c(key), is_side: false })
                         }
                     }
                 }
@@ -578,8 +599,10 @@ impl World {
                         for ab in sides(&face) {
                             m.use_group("body");
                             m.solid = true;
-                            tagged_wall(&mut m, ab, y, h, tint(col, 0, 0.15), 0.);
-                            line(&mut m, p(ab[0], y + h), p(ab[1], y + h), self.c("outline"));
+                            let face = tint(col, 0, 0.15);
+                            self.is_rimmed(&mut m, false);
+                            tagged_wall(&mut m, ab, y, h, face, 0.);
+                            self.rim(&mut m, p(ab[0], y + h), p(ab[1], y + h), Rim { high: h, face, is_side: true });
                         }
                     }
                 }
@@ -781,6 +804,29 @@ impl World {
                 .is_some_and(|way| !way.reaches([l.x, l.y], far) || far == 0. && !way.levels.contains(&l.level));
         }
         Ok((Scene { fills, labels, way, focus: self.focus, area: box3 }, m))
+    }
+}
+impl World {
+    /// What is made next has a line on its edge that stands for it far away (`rim`): it is told by its alpha.
+    fn is_rimmed(&self, m: &mut Mesh, pov: bool) {
+        if self.strokes && !pov {
+            m.alpha = Some(0.)
+        }
+    }
+    fn rim(&self, m: &mut Mesh, a: V, b: V, of: Rim) {
+        if !self.strokes {
+            return line(m, a, b, self.c("outline"));
+        }
+        line_group(m);
+        m.rim(a, b, self.c("outline"), if of.is_side { -of.high } else { of.high }, of.face)
+    }
+    /// The same for a face without an outline.
+    fn plain_rim(&self, m: &mut Mesh, a: V, b: V, of: Rim) {
+        if self.strokes {
+            line_group(m);
+            m.alpha = Some(0.);
+            m.rim(a, b, of.face, if of.is_side { -of.high } else { of.high }, of.face)
+        }
     }
 }
 fn area(r: &Line) -> f64 {

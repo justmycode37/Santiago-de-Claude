@@ -161,6 +161,7 @@ impl Paint {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Part {
     pub paint: Paint,
+    /// Of lines both ends of one after the other, and no numbers of corners.
     pub corners: Vec<u8>,
     pub indices: Vec<u32>,
 }
@@ -193,6 +194,10 @@ pub fn parts(mesh: Mesh, paint: impl Fn(&str) -> Vec<Paint>) -> Vec<Part> {
             let (part, known) = (&mut all[i], &mut known[i]);
             for from in bytes.as_chunks::<WIDE>().0 {
                 let c: [u8; 32] = bytemuck::cast(corner(from));
+                if paint.with == With::Line {
+                    part.corners.extend(c);
+                    continue;
+                }
                 let next = known.len() as u32;
                 let n = *known.entry(c).or_insert_with(|| {
                     part.corners.extend(c);
@@ -202,7 +207,7 @@ pub fn parts(mesh: Mesh, paint: impl Fn(&str) -> Vec<Paint>) -> Vec<Part> {
             }
         }
     }
-    all.retain(|p| !p.indices.is_empty());
+    all.retain(|p| !p.corners.is_empty());
     all
 }
 /// As the station's own parts are painted.
@@ -217,7 +222,7 @@ fn paint_of(name: &str) -> Paint {
         _ if name.starts_with("front:") => Paint::new(Solid, kind::FRONT, 0),
         // (the lifts of the way and their landings stay where the rest is cut away)
         "wayMarks" => Paint::new(Solid, kind::PLAIN, 0),
-        "lines" => Paint::new(Line, kind::GLASS, 1),
+        "lines" | "rails" => Paint::new(Line, kind::GLASS, 1),
         "shell" => Paint::new(Pane, kind::GLASS, 3),
         "glass" => Paint::new(Pane, kind::GLASS, 4),
         "wayGlass" => Paint::new(Pane, kind::OWN_GLASS, 5),
@@ -260,6 +265,7 @@ fn make(files: &[Option<Vec<u8>>]) -> Result<Made, String> {
     world.focused = !wish.all && !route.points.is_empty();
     world.centre = head.centre;
     world.pov = wish.eye;
+    world.strokes = true;
     world.stretch = Some(wish.stretch());
     world.buildings = wish.buildings && !wish.eye;
     world.colors = look.station();

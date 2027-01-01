@@ -99,9 +99,18 @@ impl Mesh {
         }
     }
     pub fn line(&mut self, a: V, b: V, c: u32) {
-        for v in [a, b] {
-            self.vertex(v, [0., 0., 1.], c, [0.; 2])
-        }
+        self.wide_line(a, b, c, 0.)
+    }
+    /// - `wide`: metres
+    pub fn wide_line(&mut self, a: V, b: V, c: u32, wide: f64) {
+        self.vertex(a, [0., 0., 1.], c, [wide, 0.]);
+        self.vertex(b, [0., 0., 1.], c, [0.; 2])
+    }
+    /// The upper edge of an upright face. Where that gets thinner than a line, this stands for both.
+    /// - `high`: of the face, metres; below 0: it is seen from the right of the line only
+    pub fn rim(&mut self, a: V, b: V, c: u32, high: f64, face: u32) {
+        self.vertex(a, [0., 0., 1.], c, [0.; 2]);
+        self.vertex(b, [0., 0., 1.], face, [high, 0.])
     }
     fn face(&mut self, [a, b, c]: [V; 3], col: u32, uv: [Point; 3]) {
         let n = normal(diff(b, a), diff(c, a));

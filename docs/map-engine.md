@@ -71,6 +71,8 @@ Two things leave something out ([`cut.rs`](../engine/rust/crates/map/src/cut.rs)
 
 The shader of a solid thing asks with `if (isOut(p)) discard;` ([`world.slang`](../engine/rust/crates/map/shaders/world.slang)). Only things whose box may be cut are drawn with the pipeline that asks: a chip that hides what is behind before it colours anything loses that with `discard`. What belongs into the opening does not ask.
 
+What is long and thin keeps the width of a pixel however far away it is, and gets fainter instead (`least`, `across` and `apart` in the same shader): a chip draws only what lies over one of a pixel's four samples, so of a rail or an edge thinner than that it would leave dots. Wires, the lines and rails of a station by itself, and the walls and platform edges of an open level do that. An upright face that is seen as less than a line gives way to one: of a station by itself to the outline on its upper edge (`Mesh::rim`), of an open level to a strip that lies over the bed of the track beside it, or else on the floor's own rim, as land may cover what lies beside that. There is no way to draw the chip's own lines: they are one pixel wide on every screen, and dashed on some.
+
 `world.lie(…)` gives places to draw a thing with the picture of the ground on it (`groundAt` in the shader), as a floor that a road and the traveller's line go on over: one for each cell it lies in. Its kind says `has_image`.
 
 ### How high a way lies

@@ -102,6 +102,19 @@ fn main() {
         map.draw(&view, pixels);
     }
     eprintln!("{:.2} ms of the processor a frame", t.elapsed().as_secs_f64() * 1e3 / 200.);
+    // (one after the other: the quickest is what it takes if nobody else wants the chip)
+    let mut least = f64::MAX;
+    for i in 200..400 {
+        let done = wgpu::PollType::Wait { submission_index: None, timeout: None };
+        device.poll(done.clone()).unwrap();
+        map.camera.zoom += 1e-5;
+        map.step(now + 0.01 * f64::from(i));
+        let t = Instant::now();
+        map.draw(&view, pixels);
+        device.poll(done).unwrap();
+        least = least.min(t.elapsed().as_secs_f64());
+    }
+    eprintln!("{:.2} ms a frame with the chip", least * 1e3);
     if let Some(state) = map.hit("vehicles.state", glam::DVec2::ZERO) {
         eprintln!("vehicles: {state}");
     }
