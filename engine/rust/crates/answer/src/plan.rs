@@ -1,7 +1,7 @@
 //! Journey planning, walk leg geometry, and journey leeway (other ways & change stops).
 
 use crate::moment::{Instant, Moment};
-use crate::state::{level_f, App, Endpoint, Reach, ACCESS_BUFFER_S};
+use crate::state::{level_f, App, Endpoint, LazyReach, Reach, ACCESS_BUFFER_S};
 use crate::{pb, said, wire};
 use kante_core::{
     time::{self, Date, Secs},
@@ -11,7 +11,7 @@ use kante_link::ends::{self, End};
 use kante_raptor::{Journey, Leg, Onboard, Query};
 use kante_walk::StepKind;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::{atomic::AtomicBool, Arc, OnceLock};
 
 pub mod restore;
@@ -923,6 +923,9 @@ impl App {
     }
 
     fn range(&self, base: &Query, from: Secs, total: Secs, chunks: i32) -> Vec<Journey> {
+        if base.via.is_empty() && base.onboard.is_none() && total > 0 && rayon::current_num_threads() == 1 {
+            return self.router.plan_forward(&Query { from, window: total, ..*base }, None, None);
+        }
         // A search is quicker whole than in pieces one after the other.
         let chunks = chunks.min(rayon::current_num_threads() as i32);
         let chunks = (chunks / (base.via.len().min(kante_raptor::MAX_VIA) as i32 + 1)).max(1);
@@ -932,7 +935,7 @@ impl App {
             .flat_map_iter(|k| {
                 let start = from + k * step + (k > 0) as i32;
                 let end = if k + 1 == chunks { from + total } else { from + (k + 1) * step };
-                self.router.plan(&Query { from: start, window: end - start, ..*base })
+                self.router.plan_forward(&Query { from: start, window: end - start, ..*base }, None, None)
             })
             .collect();
         pareto_merge(all)
@@ -1147,6 +1150,26 @@ impl App {
         };
         if via_ep.iter().any(|v| same(v, &to_ep) || matches!(&from_ep, Some(Ok(e)) if same(v, e))) {
             return Err("a via station or place is an end of the journey".into());
+        }
+        if via_ep.is_empty() && onboard.is_none() && self.walk.is_some() {
+            let from_ep = from_ep.ok_or("from is required")??;
+            return self.plan_within_lazy(
+                req,
+                opt,
+                asked,
+                pg,
+                wanted,
+                reach,
+                far,
+                margin,
+                max_walk,
+                window,
+                &profile,
+                live,
+                from_ep,
+                to_ep,
+                t0,
+            );
         }
         let ends = || match &from_ep {
             Some(Ok(ep)) => {
@@ -1629,6 +1652,1241 @@ impl App {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn plan_within_lazy(
+        &self,
+        req: &pb::PlanRequest,
+        opt: &wire::PlanOptions,
+        asked: Moment,
+        pg: Option<Page>,
+        wanted: Option<&Wanted>,
+        reach: Secs,
+        far: Secs,
+        margin: Secs,
+        max_walk: Secs,
+        window: Secs,
+        profile: &WalkProfile,
+        live: Option<&dyn LiveView>,
+        from_ep: Endpoint,
+        to_ep: Endpoint,
+        t0: Instant,
+    ) -> Result<pb::PlanResponse, String> {
+        const WANT: usize = 6;
+        let (mut to_lazy, mut from_lazy) = rayon::join(
+            || LazyReach::new(self, &to_ep, profile, reach, far, true),
+            || LazyReach::new(self, &from_ep, profile, reach, far, false),
+        );
+        if self.short() {
+            return Err(SHORT.into());
+        }
+        let from_end =
+            WalkEnd { name: from_ep.place.name.clone(), pos: from_ep.pos, stop: None, end: from_lazy.end.clone() };
+        let to_end = WalkEnd { name: to_ep.place.name.clone(), pos: to_ep.pos, stop: None, end: to_lazy.end.clone() };
+        if to_lazy.near_stops().is_empty() && to_lazy.far_candidates().is_empty() {
+            return Err(NO_STOP.into());
+        }
+
+        enum Dir {
+            After(i64),
+            Before(i64),
+            ArriveBy(i64),
+        }
+        let dir = match pg {
+            Some(Page::Later(t)) => Dir::After(t.unix()),
+            Some(Page::Earlier(t)) => Dir::Before(t.unix()),
+            None if req.arrive_by => Dir::ArriveBy(asked.unix()),
+            None => Dir::After(asked.unix()),
+        };
+        let plain_day = asked.service_time().0;
+        let days = plain_day - 1..=plain_day + 2;
+        let fp = self.footpaths_for(profile);
+        let speed = profile.speed_mps;
+        let q_max_walk = max_walk.min(1500);
+        let mut query = Query {
+            date: 0,
+            from: 0,
+            window: 0,
+            max_arr: None,
+            access: &[],
+            access_late: &[],
+            egress: &[],
+            onboard: None,
+            footpaths: fp,
+            walk_speed: speed,
+            transfer_margin: margin,
+            max_walk: q_max_walk,
+            max_transfers: opt.max_transfers.unwrap_or(u8::MAX).min(kante_raptor::MAX_RIDES as u8 - 1),
+            modes: opt.modes,
+            live,
+            via: &[],
+            rides: None,
+            known: &[],
+            eve: None,
+        };
+
+        let acc_stop = |j: &Journey| match j.legs.first() {
+            Some(Leg::Access { to, .. }) => Some(*to),
+            _ => None,
+        };
+        let egr_stop = |j: &Journey| match j.legs.last() {
+            Some(Leg::Egress { from, .. }) => Some(*from),
+            _ => None,
+        };
+        let verify_batch = |from_lazy: &mut LazyReach,
+                            to_lazy: &mut LazyReach,
+                            accs: &[StopIdx],
+                            egrs: &[StopIdx],
+                            max_s: Secs|
+         -> Result<bool, String> {
+            let mut changed = false;
+            for &s in accs {
+                if !from_lazy.is_verified(s, max_s) {
+                    let old_lb = from_lazy.lb_of(s);
+                    if from_lazy.verify(s, max_s) != Some(old_lb) {
+                        changed = true;
+                    }
+                }
+            }
+            for &s in egrs {
+                if !to_lazy.is_verified(s, max_s) {
+                    let old_lb = to_lazy.lb_of(s);
+                    if to_lazy.verify(s, max_s) != Some(old_lb) {
+                        changed = true;
+                    }
+                }
+            }
+            if self.short() {
+                return Err(SHORT.into());
+            }
+            Ok(changed)
+        };
+
+        let collect_top_unverified = |cand: &[Journey],
+                                      from_lazy: &LazyReach,
+                                      to_lazy: &LazyReach,
+                                      max_s: Secs,
+                                      want: usize,
+                                      backwards: bool,
+                                      dep_limit: Option<Secs>|
+         -> (Vec<StopIdx>, Vec<StopIdx>) {
+            let mut need_acc = Vec::new();
+            let mut need_egr = Vec::new();
+            if backwards {
+                // Keep last `want` with `dep <= limit` plus any `dep > limit` whose unverified access
+                // could move <= limit or whose unverified egress could falsely dominate.
+                let lim = dep_limit.unwrap_or(Secs::MAX);
+                let in_lim: Vec<usize> = cand.iter().enumerate().filter(|(_, j)| j.dep <= lim).map(|(i, _)| i).collect();
+                let start_i = in_lim.len().saturating_sub(want);
+                let top_min_arr_max = in_lim[start_i..].iter().map(|&i| cand[i].arr).max().unwrap_or(Secs::MAX);
+                for &i in &in_lim[start_i..] {
+                    let j = &cand[i];
+                    if let Some(x) = acc_stop(j).filter(|&x| !from_lazy.is_verified(x, max_s)) {
+                        need_acc.push(x);
+                    }
+                    if let Some(x) = egr_stop(j).filter(|&x| !to_lazy.is_verified(x, max_s)) {
+                        need_egr.push(x);
+                    }
+                }
+                for j in cand.iter().filter(|j| j.dep > lim) {
+                    let sa = acc_stop(j).filter(|&x| !from_lazy.is_verified(x, max_s));
+                    let se = egr_stop(j).filter(|&x| !to_lazy.is_verified(x, max_s));
+                    if sa.is_some_and(|x| j.dep - (max_s - from_lazy.lb_of(x)).max(0) <= lim)
+                        || (se.is_some() && j.arr <= top_min_arr_max)
+                    {
+                        if let Some(x) = sa {
+                            need_acc.push(x);
+                        }
+                        if let Some(x) = se {
+                            need_egr.push(x);
+                        }
+                    }
+                }
+            } else {
+                let dep_cut = if cand.len() >= want { cand[want - 1].dep } else { Secs::MAX };
+                for (idx, j) in cand.iter().enumerate() {
+                    let sa = acc_stop(j).filter(|&x| !from_lazy.is_verified(x, max_s));
+                    let se = egr_stop(j).filter(|&x| !to_lazy.is_verified(x, max_s));
+                    if idx < want || sa.is_some_and(|x| j.dep - (max_s - from_lazy.lb_of(x)).max(0) <= dep_cut) {
+                        if let Some(x) = sa {
+                            need_acc.push(x);
+                        }
+                        if let Some(x) = se {
+                            need_egr.push(x);
+                        }
+                    }
+                }
+            }
+            need_acc.sort_unstable();
+            need_acc.dedup();
+            need_egr.sort_unstable();
+            need_egr.dedup();
+            (need_acc, need_egr)
+        };
+
+        // Run a lazy `wide` search for `long` journeys ONLY (never re-scanning `near -> near`!),
+        // using exact piecewise `U(t)` upper bounds derived from already-verified `near_ref`.
+        let run_wide_lazy = |from_lazy: &mut LazyReach,
+                             to_lazy: &mut LazyReach,
+                             q: &Query,
+                             w_from: Secs,
+                             w_total: Secs,
+                             _chunks: i32,
+                             near_ref: &[Journey],
+                             backwards: bool,
+                             dep_limit: Option<Secs>,
+                             all_in_window: bool|
+         -> Result<Vec<Journey>, String> {
+            let mut long_out: Vec<Journey> = Vec::new();
+            // Build exact elementary `(a, b, max_dur, cap_arr)` intervals when `!all_in_window && !backwards && near_ref.len() >= WANT`.
+            let intervals: Vec<(Secs, Secs, Secs, Option<Secs>)> =
+                if !all_in_window && !backwards && near_ref.len() >= WANT {
+                    far_intervals(near_ref, w_from, WANT, q.max_arr)
+                } else {
+                    vec![(w_from, w_from + w_total, q.max_arr.map_or(Secs::MAX, |m| m - w_from), q.max_arr)]
+                };
+            if intervals.is_empty() {
+                return Ok(Vec::new());
+            }
+            loop {
+                let near_acc = from_lazy.near_stops();
+                let near_egr = to_lazy.near_stops();
+                let far_acc: Vec<(StopIdx, Secs)> = from_lazy.far_candidates();
+                let far_egr: Vec<(StopIdx, Secs)> = to_lazy.far_candidates();
+                if far_acc.is_empty() && far_egr.is_empty() {
+                    long_out.clear();
+                    break;
+                }
+                let far_acc_set: FxHashSet<StopIdx> = far_acc.iter().map(|&(s, _)| s).collect();
+                let far_egr_set: FxHashSet<StopIdx> = far_egr.iter().map(|&(s, _)| s).collect();
+                let egr_all: Vec<(StopIdx, Secs)> = near_egr.iter().chain(&far_egr).copied().collect();
+                let acc_slack = from_lazy.max_unverified_slack(far);
+                let near_acc_slack = from_lazy.max_unverified_slack(reach);
+                // Exact live-aware interval feasibility check (1 static backward Dijkstra + per-interval live overlay!).
+                let (q1_iv_idx, fa_mask) = if !far_acc.is_empty() && !egr_all.is_empty() {
+                    self.router
+                        .filter_intervals(fp, &egr_all, speed, q_max_walk, live, q.date, &far_acc, &intervals)
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                let fa_kept: Vec<(StopIdx, Secs)> =
+                    far_acc.iter().zip(&fa_mask).filter_map(|(&c, &ok)| ok.then_some(c)).collect();
+                let (q2_iv_idx, _) = if !far_egr.is_empty() && !near_acc.is_empty() {
+                    self.router
+                        .filter_intervals(fp, &far_egr, speed, q_max_walk, live, q.date, &near_acc, &intervals)
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                let mut long = Vec::new();
+                let build_ivs = |idxs: &[usize], slack: Secs| -> Vec<(Secs, Secs, Option<Secs>)> {
+                    let mut out: Vec<(Secs, Secs, Option<Secs>)> = Vec::with_capacity(idxs.len());
+                    for &i in idxs {
+                        let (ia, ib, _, cap) = intervals[i];
+                        let w = (ib - ia + slack).min(w_from + w_total - ia).max(0);
+                        if let Some(last) = out.last_mut() {
+                            if last.2 == cap && ia <= last.0.saturating_add(last.1).saturating_add(1) {
+                                let new_end = (ia.saturating_add(w)).max(last.0.saturating_add(last.1));
+                                last.1 = new_end - last.0;
+                                continue;
+                            }
+                        }
+                        out.push((ia, w, cap));
+                    }
+                    out
+                };
+                // Sub-query 1: `far_acc -> (near_egr + far_egr)` across surviving intervals (1 shared TargetBounds!).
+                if !fa_kept.is_empty() && !q1_iv_idx.is_empty() {
+                    let q1_ivs = build_ivs(&q1_iv_idx, acc_slack);
+                    let q1 = Query {
+                        from: q1_ivs[0].0,
+                        window: q1_ivs[0].1,
+                        max_arr: q1_ivs[0].2,
+                        access: &fa_kept,
+                        access_late: &[],
+                        egress: &egr_all,
+                        ..*q
+                    };
+                    long.extend(self.router.plan_forward_intervals(&q1, &q1_ivs));
+                }
+                // Sub-query 2: `near_acc -> far_egr` across surviving intervals (1 shared TargetBounds!).
+                if !q2_iv_idx.is_empty() {
+                    let q2_ivs = build_ivs(&q2_iv_idx, near_acc_slack);
+                    let q2 = Query {
+                        from: q2_ivs[0].0,
+                        window: q2_ivs[0].1,
+                        max_arr: q2_ivs[0].2,
+                        access: &near_acc,
+                        access_late: &[],
+                        egress: &far_egr,
+                        ..*q
+                    };
+                    long.extend(self.router.plan_forward_intervals(&q2, &q2_ivs));
+                }
+                if !long.is_empty() {
+                    long = pareto_merge(long);
+                }
+                if let Some(lim) = dep_limit {
+                    long.retain(|j| j.dep <= lim);
+                }
+                // Filter against already-verified `near_ref` using exact `with_long_walks` criterion
+                // (plus the double-handicap check matching `long_walk_search` when BOTH ends are far).
+                long.retain(|j| {
+                    let both_far = acc_stop(j).is_some_and(|s| far_acc_set.contains(&s))
+                        && egr_stop(j).is_some_and(|s| far_egr_set.contains(&s));
+                    !near_ref.iter().any(|k| {
+                        let killed_by_worth = j.dep - k.dep < LONG_WALK_SAVES
+                            && (j.dep - k.dep).max(0) + (k.arr - j.arr) < LONG_WALK_SAVES;
+                        let killed_by_double = both_far
+                            && k.dep >= j.dep - LONG_WALK_SAVES
+                            && k.arr <= j.arr + LONG_WALK_SAVES
+                            && k.transfers <= j.transfers;
+                        killed_by_worth || killed_by_double
+                    })
+                });
+                if !all_in_window && !near_ref.is_empty() {
+                    if backwards {
+                        if let Some(first) = near_ref.first() {
+                            long.retain(|j| j.dep >= first.dep);
+                        }
+                    } else if near_ref.len() >= WANT {
+                        let cut = near_ref[WANT - 1].dep;
+                        long.retain(|j| {
+                            let slack = acc_stop(j)
+                                .filter(|&x| !from_lazy.is_verified(x, far))
+                                .map_or(0, |x| (far - from_lazy.lb_of(x)).max(0));
+                            j.dep - slack <= cut
+                        });
+                    }
+                }
+                let (mut need_acc, mut need_egr) = (Vec::new(), Vec::new());
+                let verify_slice: &[Journey] = if all_in_window {
+                    &long
+                } else if backwards {
+                    &long[long.len().saturating_sub(WANT)..]
+                } else {
+                    &long[..long.len().min(WANT)]
+                };
+                for j in verify_slice {
+                    if let Some(x) = acc_stop(j) {
+                        let ms = if far_acc_set.contains(&x) { far } else { reach };
+                        if !from_lazy.is_verified(x, ms) {
+                            need_acc.push((x, ms));
+                        }
+                    }
+                    if let Some(x) = egr_stop(j) {
+                        let ms = if far_egr_set.contains(&x) { far } else { reach };
+                        if !to_lazy.is_verified(x, ms) {
+                            need_egr.push((x, ms));
+                        }
+                    }
+                }
+                // Also verify any unverified stop in `long[WANT..]` that could jump into `WANT`
+                if !all_in_window && !backwards && long.len() > WANT {
+                    let dep_cut = long[WANT - 1].dep;
+                    for j in &long[WANT..] {
+                        if let Some(x) = acc_stop(j) {
+                            let ms = if far_acc_set.contains(&x) { far } else { reach };
+                            if !from_lazy.is_verified(x, ms) && j.dep - (ms - from_lazy.lb_of(x)).max(0) <= dep_cut {
+                                need_acc.push((x, ms));
+                                if let Some(y) = egr_stop(j) {
+                                    let ems = if far_egr_set.contains(&y) { far } else { reach };
+                                    if !to_lazy.is_verified(y, ems) {
+                                        need_egr.push((y, ems));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if need_acc.is_empty() && need_egr.is_empty() {
+                    long_out = long;
+                    break;
+                }
+                let mut changed = false;
+                for (s, ms) in need_acc {
+                    if !from_lazy.is_verified(s, ms) {
+                        let old_lb = from_lazy.lb_of(s);
+                        if from_lazy.verify(s, ms) != Some(old_lb) {
+                            changed = true;
+                        }
+                    }
+                }
+                for (s, ms) in need_egr {
+                    if !to_lazy.is_verified(s, ms) {
+                        let old_lb = to_lazy.lb_of(s);
+                        if to_lazy.verify(s, ms) != Some(old_lb) {
+                            changed = true;
+                        }
+                    }
+                }
+                if self.short() {
+                    return Err(SHORT.into());
+                }
+                if !changed {
+                    long_out = long;
+                    break;
+                }
+            }
+            Ok(long_out)
+        };
+
+        let near_served = self.served(&from_lazy.near_stops(), &days) && self.served(&to_lazy.near_stops(), &days);
+        let far_possible = far > reach
+            && ((self.served(&to_lazy.far_candidates(), &days)
+                && (self.served(&from_lazy.near_stops(), &days) || self.served(&from_lazy.far_candidates(), &days)))
+                || (self.served(&from_lazy.far_candidates(), &days) && self.served(&to_lazy.near_stops(), &days)));
+
+        let (mut near_res, mut long_res, mut qdate): (Vec<Journey>, Vec<Journey>, Date) = (Vec::new(), Vec::new(), 0);
+        if near_served || far_possible {
+            match dir {
+                Dir::After(t) if window > 0 => {
+                    let (d, s) = time::from_unix(t);
+                    (qdate, query.date) = (d, d);
+                    if near_served {
+                        loop {
+                            let acc = from_lazy.near_stops();
+                            let egr = to_lazy.near_stops();
+                            if acc.is_empty() || egr.is_empty() {
+                                near_res.clear();
+                                break;
+                            }
+                            let cand = self.range(&Query { access: &acc, egress: &egr, ..query }, s, window, 4);
+                            let mut need_acc = Vec::new();
+                            let mut need_egr = Vec::new();
+                            for j in &cand {
+                                if let Some(x) = acc_stop(j).filter(|&x| !from_lazy.is_verified(x, reach)) {
+                                    need_acc.push(x);
+                                }
+                                if let Some(x) = egr_stop(j).filter(|&x| !to_lazy.is_verified(x, reach)) {
+                                    need_egr.push(x);
+                                }
+                            }
+                            // Probe unverified access stops only on `[s + window + 1, s + window + max_slack]`
+                            // so verified journeys past `s + window` cannot dominate unverified ones inside the window.
+                            let max_slack = from_lazy.max_unverified_slack(reach);
+                            if max_slack > 0 {
+                                let unv_acc = from_lazy.unverified_near_stops();
+                                if !unv_acc.is_empty() {
+                                    let probe = self.range(
+                                        &Query { access: &unv_acc, egress: &egr, ..query },
+                                        s + window + 1,
+                                        max_slack.saturating_sub(1),
+                                        2,
+                                    );
+                                    for j in &probe {
+                                        if let Some(x) = acc_stop(j) {
+                                            if j.dep - (reach - from_lazy.lb_of(x)).max(0) <= s + window {
+                                                need_acc.push(x);
+                                                if let Some(y) = egr_stop(j).filter(|&y| !to_lazy.is_verified(y, reach))
+                                                {
+                                                    need_egr.push(y);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            need_acc.sort_unstable();
+                            need_acc.dedup();
+                            need_egr.sort_unstable();
+                            need_egr.dedup();
+                            if need_acc.is_empty() && need_egr.is_empty() {
+                                near_res = cand;
+                                break;
+                            }
+                            let changed = verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)?;
+                            if !changed {
+                                near_res = cand;
+                                break;
+                            }
+                        }
+                    }
+                    if far_possible {
+                        long_res = run_wide_lazy(
+                            &mut from_lazy,
+                            &mut to_lazy,
+                            &query,
+                            s,
+                            window,
+                            4,
+                            &near_res,
+                            false,
+                            None,
+                            true,
+                        )?;
+                    }
+                }
+                Dir::After(t) => {
+                    let (d, s) = time::from_unix(t);
+                    (qdate, query.date) = (d, d);
+                    let mut used_extended = false;
+                    if near_served {
+                        let safe_cut = s + 4 * 3600 - 1800;
+                        loop {
+                            let acc = from_lazy.near_stops();
+                            let egr = to_lazy.near_stops();
+                            if acc.is_empty() || egr.is_empty() {
+                                near_res.clear();
+                                break;
+                            }
+                            let max_slack = from_lazy.max_unverified_slack(reach);
+                            let full_4h_w = (4 * 3600).max(4 * 3600 - 1800 + max_slack);
+                            let cand = self.router.plan_forward(
+                                &Query { from: s, window: full_4h_w, access: &acc, egress: &egr, ..query },
+                                Some((WANT, max_slack)),
+                                Some((safe_cut, 3)),
+                            );
+                            let (need_acc, need_egr) =
+                                collect_top_unverified(&cand, &from_lazy, &to_lazy, reach, WANT, false, None);
+                            if !need_acc.is_empty() || !need_egr.is_empty() {
+                                let changed =
+                                    verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)?;
+                                if changed {
+                                    continue;
+                                }
+                            }
+                            near_res = cand;
+                            break;
+                        }
+                        let safe_near = near_res.iter().filter(|j| j.dep <= safe_cut).count();
+                        if safe_near >= 3 {
+                            near_res.retain(|j| j.dep <= safe_cut);
+                        } else {
+                            used_extended = true;
+                            loop {
+                                let acc = from_lazy.near_stops();
+                                let egr = to_lazy.near_stops();
+                                if acc.is_empty() || egr.is_empty() {
+                                    near_res.clear();
+                                    break;
+                                }
+                                let max_slack = from_lazy.max_unverified_slack(reach);
+                                near_res = self.router.plan_forward(
+                                    &Query { from: s, window: 16 * 3600, access: &acc, egress: &egr, ..query },
+                                    Some((WANT, max_slack)),
+                                    None,
+                                );
+                                let (need_acc, need_egr) =
+                                    collect_top_unverified(&near_res, &from_lazy, &to_lazy, reach, WANT, false, None);
+                                if !need_acc.is_empty() || !need_egr.is_empty() {
+                                    let changed =
+                                        verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)?;
+                                    if changed {
+                                        continue;
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    } else {
+                        used_extended = true;
+                    }
+
+                    // Exact piecewise `U(t)` `far` pruning + optional lazy `wide` search (1-shot `bounds_to` inside `run_wide_lazy`).
+                    if far_possible {
+                        let (wide_total, wide_chunks) = if !used_extended && near_res.len() >= WANT {
+                            let slack = from_lazy.max_unverified_slack(far);
+                            ((near_res[WANT - 1].dep - s + slack).clamp(600, 4 * 3600), 4)
+                        } else if !used_extended {
+                            (4 * 3600, 4)
+                        } else {
+                            (16 * 3600, 4)
+                        };
+                        long_res = run_wide_lazy(
+                            &mut from_lazy,
+                            &mut to_lazy,
+                            &query,
+                            s,
+                            wide_total,
+                            wide_chunks,
+                            &near_res,
+                            false,
+                            (!used_extended).then_some(s + 4 * 3600 - 1800),
+                            false,
+                        )?;
+                    }
+
+                    // +16h and +32h fallback if both near and long are still empty
+                    for hours in [16, 32] {
+                        if !near_res.is_empty() || !long_res.is_empty() {
+                            break;
+                        }
+                        let (d2, s2) = time::from_unix(t + hours * 3600);
+                        (qdate, query.date) = (d2, d2);
+                        if near_served {
+                            loop {
+                                let acc = from_lazy.near_stops();
+                                let egr = to_lazy.near_stops();
+                                if acc.is_empty() || egr.is_empty() {
+                                    near_res.clear();
+                                    break;
+                                }
+                                let cand =
+                                    self.range(&Query { access: &acc, egress: &egr, ..query }, s2 + 1, 16 * 3600, 4);
+                                let (need_acc, need_egr) =
+                                    collect_top_unverified(&cand, &from_lazy, &to_lazy, reach, WANT, false, None);
+                                if need_acc.is_empty() && need_egr.is_empty() {
+                                    near_res = cand;
+                                    break;
+                                }
+                                if !verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)? {
+                                    near_res = cand;
+                                    break;
+                                }
+                            }
+                        }
+                        if far_possible {
+                            long_res = run_wide_lazy(
+                                &mut from_lazy,
+                                &mut to_lazy,
+                                &query,
+                                s2 + 1,
+                                16 * 3600,
+                                4,
+                                &near_res,
+                                false,
+                                None,
+                                false,
+                            )?;
+                        }
+                    }
+                }
+                Dir::ArriveBy(t) => {
+                    // `far == reach` for arrive_by, so `wide` is never needed.
+                    // Progressive backward window when `window == 0`: earlier departures can NEVER dominate later ones!
+                    let acc0 = from_lazy.near_stops();
+                    let egr0 = to_lazy.near_stops();
+                    let l_min_raw = self.router.min_transit_secs(fp, &acc0, &egr0, speed, q_max_walk, live, None);
+                    let l_min = if l_min_raw == Secs::MAX { 0 } else { l_min_raw };
+                    let totals: Vec<Secs> = if window == 0 && l_min > 0 {
+                        let w0 = (l_min + if l_min <= 1800 { 2400 } else { 4200 }).min(4 * 3600);
+                        if w0 < 4 * 3600 {
+                            vec![w0, 4 * 3600, 14 * 3600]
+                        } else {
+                            vec![4 * 3600, 14 * 3600]
+                        }
+                    } else {
+                        vec![4 * 3600 + window, 14 * 3600 + window]
+                    };
+                    for total in totals {
+                        let (d, s) = time::from_unix(t - total as i64);
+                        (qdate, query.date) = (d, d);
+                        let limit = s + total;
+                        query.max_arr = Some(limit);
+                        let mut cand: Vec<Journey> = Vec::new();
+                        loop {
+                            let acc = from_lazy.near_stops();
+                            let egr = to_lazy.near_stops();
+                            if acc.is_empty() || egr.is_empty() {
+                                cand.clear();
+                                break;
+                            }
+                            let chunks = if total <= 3600 { 2 } else { 4 };
+                            let raw = self.range(&Query { access: &acc, egress: &egr, ..query }, s, total, chunks);
+                            if window > 0 {
+                                // Verify any journey whose arrival could land inside `[limit - window, limit]`.
+                                let mut need_acc = Vec::new();
+                                let mut need_egr = Vec::new();
+                                for j in &raw {
+                                    let se = egr_stop(j).filter(|&x| !to_lazy.is_verified(x, reach));
+                                    let max_arr_j = j.arr + se.map_or(0, |x| (reach - to_lazy.lb_of(x)).max(0));
+                                    if j.arr <= limit && max_arr_j >= limit - window {
+                                        if let Some(x) = acc_stop(j).filter(|&x| !from_lazy.is_verified(x, reach)) {
+                                            need_acc.push(x);
+                                        }
+                                        if let Some(x) = se {
+                                            need_egr.push(x);
+                                        }
+                                    }
+                                }
+                                need_acc.sort_unstable();
+                                need_acc.dedup();
+                                need_egr.sort_unstable();
+                                need_egr.dedup();
+                                if need_acc.is_empty() && need_egr.is_empty() {
+                                    cand = raw
+                                        .into_iter()
+                                        .filter(|j| j.arr <= limit && j.arr >= limit - window)
+                                        .collect();
+                                    break;
+                                }
+                                if !verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)? {
+                                    cand = raw
+                                        .into_iter()
+                                        .filter(|j| j.arr <= limit && j.arr >= limit - window)
+                                        .collect();
+                                    break;
+                                }
+                            } else {
+                                let in_arr: Vec<Journey> = raw.into_iter().filter(|j| j.arr <= limit).collect();
+                                let (need_acc, need_egr) = collect_top_unverified(
+                                    &in_arr,
+                                    &from_lazy,
+                                    &to_lazy,
+                                    reach,
+                                    WANT,
+                                    true,
+                                    None,
+                                );
+                                if need_acc.is_empty() && need_egr.is_empty() {
+                                    cand = in_arr;
+                                    break;
+                                }
+                                if !verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)? {
+                                    cand = in_arr;
+                                    break;
+                                }
+                            }
+                        }
+                        near_res = cand;
+                        let enough = if window == 0 && total < 4 * 3600 { WANT } else { 3 };
+                        if near_res.len() >= enough {
+                            break;
+                        }
+                    }
+                }
+                Dir::Before(t) => {
+                    for total in [4 * 3600 + window, 14 * 3600 + window] {
+                        let (d, s) = time::from_unix(t - total as i64);
+                        (qdate, query.date) = (d, d);
+                        let (limit, tail) = (s + total, 2 * 3600);
+                        query.max_arr = None;
+                        if near_served {
+                            loop {
+                                let acc = from_lazy.near_stops();
+                                let egr = to_lazy.near_stops();
+                                if acc.is_empty() || egr.is_empty() {
+                                    near_res.clear();
+                                    break;
+                                }
+                                let raw = self.range(
+                                    &Query { access: &acc, egress: &egr, ..query },
+                                    s,
+                                    total + tail,
+                                    6,
+                                );
+                                let (need_acc, need_egr) = if window > 0 {
+                                    let (mut na, mut ne) = (Vec::new(), Vec::new());
+                                    for j in &raw {
+                                        let sa = acc_stop(j).filter(|&x| !from_lazy.is_verified(x, reach));
+                                        let se = egr_stop(j).filter(|&x| !to_lazy.is_verified(x, reach));
+                                        if j.dep <= limit
+                                            || sa.is_some_and(|x| j.dep - (reach - from_lazy.lb_of(x)).max(0) <= limit)
+                                            || se.is_some()
+                                        {
+                                            if let Some(x) = sa {
+                                                na.push(x);
+                                            }
+                                            if let Some(x) = se {
+                                                ne.push(x);
+                                            }
+                                        }
+                                    }
+                                    na.sort_unstable();
+                                    na.dedup();
+                                    ne.sort_unstable();
+                                    ne.dedup();
+                                    (na, ne)
+                                } else {
+                                    collect_top_unverified(
+                                        &raw,
+                                        &from_lazy,
+                                        &to_lazy,
+                                        reach,
+                                        WANT,
+                                        true,
+                                        Some(limit),
+                                    )
+                                };
+                                if need_acc.is_empty() && need_egr.is_empty() {
+                                    near_res = raw.into_iter().filter(|j| j.dep <= limit).collect();
+                                    break;
+                                }
+                                if !verify_batch(&mut from_lazy, &mut to_lazy, &need_acc, &need_egr, reach)? {
+                                    near_res = raw.into_iter().filter(|j| j.dep <= limit).collect();
+                                    break;
+                                }
+                            }
+                        }
+                        if far_possible {
+                            long_res = run_wide_lazy(
+                                &mut from_lazy,
+                                &mut to_lazy,
+                                &query,
+                                s,
+                                total + tail,
+                                6,
+                                &near_res,
+                                true,
+                                Some(limit),
+                                window > 0,
+                            )?;
+                        }
+                        if near_res.len() >= 3 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Rank / cut / page exactly like `plan_within`
+        let (picked, pages) = if window > 0 {
+            let all = with_long_walks(near_res, long_res);
+            (all, None)
+        } else {
+            let backwards = matches!(dir, Dir::Before(_) | Dir::ArriveBy(_));
+            let cut = |js: &mut Vec<Journey>| {
+                if backwards {
+                    drop(js.drain(..js.len().saturating_sub(WANT)));
+                } else {
+                    js.truncate(WANT);
+                }
+            };
+            cut(&mut near_res);
+            match (backwards, near_res.first(), near_res.last()) {
+                (false, _, Some(last)) => long_res.retain(|j| j.dep <= last.dep),
+                (true, Some(first), _) => long_res.retain(|j| j.dep >= first.dep),
+                _ => {}
+            }
+            cut(&mut long_res);
+            let rescue = !matches!(dir, Dir::ArriveBy(_));
+            let ((mut picked, near_pages), (long, long_pages)) = (page(near_res, rescue), page(long_res, rescue));
+            let pages = near_pages.or(long_pages);
+            picked.extend(long);
+            picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
+            (picked, pages)
+        };
+
+        // Pre-verify any unverified stops that could enter `other_ways` (and `wanted` rides) so leeway is 100% exact.
+        self.preverify_for_leeway(&picked, qdate, fp, speed, margin, query.modes, live, reach, &mut from_lazy, &mut to_lazy)?;
+        if let Some(rides) = wanted.filter(|_| pg.is_none()).and_then(|w| w.rides.as_ref()) {
+            if let (Some(first), Some(last)) = (rides.first(), rides.last()) {
+                let s0 = self.trip_stops(first.trip)[first.from as usize];
+                let s1 = self.trip_stops(last.trip)[last.to as usize];
+                from_lazy.verify(s0, far);
+                to_lazy.verify(s1, far);
+                if self.short() {
+                    return Err(SHORT.into());
+                }
+            }
+        }
+        from_lazy.commit();
+        to_lazy.commit();
+
+        let verified_access = from_lazy.verified_near_stops();
+        let verified_egress = to_lazy.verified_near_stops();
+        let refs: Vec<&Journey> = picked.iter().collect();
+        let lw = Leeway {
+            date: qdate,
+            footpaths: fp,
+            speed,
+            margin,
+            modes: query.modes,
+            live,
+            access: &verified_access,
+            egress: &verified_egress,
+        };
+        let arrive_limit = match dir {
+            Dir::ArriveBy(t) => Some(t),
+            _ => None,
+        };
+        let mut journeys = self.finish_journeys(
+            &refs,
+            &lw,
+            &from_end,
+            &to_end,
+            from_ep.station,
+            to_ep.station,
+            profile,
+            opt,
+            max_walk,
+            arrive_limit,
+            &[],
+        );
+        let start = match dir {
+            Dir::After(t) => t,
+            Dir::Before(t) | Dir::ArriveBy(t) => journeys.last().map_or(t, |j| i64::from(j.dep)),
+        };
+        if let Some(rides) = wanted.filter(|_| pg.is_none()).and_then(|w| w.rides.as_ref()) {
+            let verified_far_acc = from_lazy.verified_far_stops();
+            let verified_far_egr = to_lazy.verified_far_stops();
+            let ends = restore::Ends {
+                from: (&from_end, from_ep.station),
+                to: (&to_end, to_ep.station),
+                access: [&verified_access, &verified_far_acc],
+                egress: [&verified_egress, &verified_far_egr],
+                vias: &[],
+                walks: Vec::new(),
+                direct: (None, None),
+                profile,
+            };
+            if let Some(j) = self.put_together(rides, &ends, &lw) {
+                let mut own = self.journey(
+                    &j,
+                    qdate,
+                    &from_end,
+                    &to_end,
+                    from_ep.station,
+                    to_ep.station,
+                    profile,
+                    margin,
+                    opt.flatter_changes,
+                    max_walk,
+                    live,
+                    None,
+                    &[],
+                );
+                self.add_leeway(&j, &mut own, &lw);
+                let of = crate::choose::rides_of(&own);
+                journeys.retain(|j| crate::choose::rides_of(j) != of);
+                journeys.push(own);
+            }
+        }
+        let walk_only = pg.is_none().then(|| self.direct_walk(&from_end, &to_end, start, profile)).flatten();
+        Ok(pb::PlanResponse {
+            from: Some(from_ep.place),
+            to: Some(to_ep.place),
+            journeys,
+            walk_only,
+            earlier: pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60)),
+            later: pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60)),
+            took_ms: t0.elapsed().as_secs_f64() * 1e3,
+            realtime: live.is_some(),
+            choice: None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn preverify_for_leeway(
+        &self,
+        picked: &[Journey],
+        date: Date,
+        footpaths: &Footpaths,
+        speed: f32,
+        margin: Secs,
+        modes: u16,
+        live: Option<&dyn LiveView>,
+        reach: Secs,
+        from_lazy: &mut LazyReach,
+        to_lazy: &mut LazyReach,
+    ) -> Result<(), String> {
+        if picked.is_empty() {
+            return Ok(());
+        }
+        let tt = &self.tt;
+        let base = time::to_unix(date, 0);
+        let acc_cands = from_lazy.near_stops();
+        let egr_cands = to_lazy.near_stops();
+        let acc_map: FxHashMap<StopIdx, Secs> = acc_cands.iter().copied().collect();
+        let egr_map: FxHashMap<StopIdx, Secs> = egr_cands.iter().copied().collect();
+        let lw_dummy = Leeway { date, footpaths, speed, margin, modes, live, access: &[], egress: &[] };
+        let mut need_acc: Vec<StopIdx> = Vec::new();
+        let mut need_egr: Vec<StopIdx> = Vec::new();
+        let mut evs = Vec::new();
+        // Precompute patterns reaching unverified egress stops ONCE across all journeys in `picked`.
+        let mut unv_egr_pats: FxHashMap<PatternIdx, u16> = FxHashMap::default();
+        let has_unv_egr = to_lazy.has_unverified_within(reach, reach);
+        if has_unv_egr {
+            for &(es, _) in &egr_cands {
+                if to_lazy.is_verified(es, reach) {
+                    continue;
+                }
+                for &(pat, pos) in tt.stop_patterns(es) {
+                    if tt.lines[tt.patterns[pat as usize].line as usize].mode.bit() & modes != 0
+                        && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_DROPOFF == 0
+                    {
+                        let e = unv_egr_pats.entry(pat).or_insert(pos);
+                        if pos > *e {
+                            *e = pos;
+                        }
+                    }
+                }
+            }
+        }
+        // Precompute direct `(access -> egress)` common patterns ONCE across all journeys in `picked`.
+        let mut direct_common: Option<Vec<(PatternIdx, u16, u16)>> = None;
+
+        for j in picked {
+            let rides: Vec<Ride> = j.legs.iter().copied().filter_map(Ride::from_leg).collect();
+            if rides.is_empty() {
+                continue;
+            }
+            let leave = j.legs.iter().find_map(|l| match *l {
+                Leg::Access { dep, arr, .. } => Some((base + dep as i64, (arr - dep) as i64)),
+                _ => None,
+            });
+            let journey_arr = base + j.arr as i64;
+            for (i, &r) in rides.iter().enumerate() {
+                let in_run = r.stay || rides.get(i + 1).is_some_and(|x| x.stay);
+                if r.onboard || in_run {
+                    continue;
+                }
+                let last = i + 1 == rides.len();
+                let prev = i.checked_sub(1).map(|k| rides[k]);
+                match (prev, last) {
+                    (None, false) => {
+                        let Some((dep, walked)) = leave else { continue };
+                        let acc_lim = (walked + NEAR_WALK_S).min(reach as i64) as Secs;
+                        if !from_lazy.has_unverified_within(acc_lim, reach) {
+                            continue;
+                        }
+                        let nx = rides[i + 1];
+                        let at = self.trip_stops(nx.trip)[nx.from];
+                        let by = self.live_dep(nx.trip, nx.date, nx.from, live);
+                        let mut ends: FxHashMap<StopIdx, i64> = FxHashMap::default();
+                        for (s, _) in self.near(&lw_dummy, at, NEAR_WALK_S) {
+                            if let Some(w) = self.walk_s(&lw_dummy, s, at).filter(|&w| w <= NEAR_WALK_S) {
+                                ends.insert(s, w + margin as i64);
+                                if !from_lazy.is_verified(s, reach) && acc_map.contains_key(&s) {
+                                    need_acc.push(s);
+                                }
+                            }
+                        }
+                        let mut end_pats: FxHashMap<PatternIdx, u16> = FxHashMap::default();
+                        for &es in ends.keys() {
+                            for &(pat, pos) in tt.stop_patterns(es) {
+                                if tt.lines[tt.patterns[pat as usize].line as usize].mode.bit() & modes != 0
+                                    && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_DROPOFF == 0
+                                {
+                                    let e = end_pats.entry(pat).or_insert(pos);
+                                    if pos > *e {
+                                        *e = pos;
+                                    }
+                                }
+                            }
+                        }
+                        for (&pat, &max_ep) in &end_pats {
+                            let (ps, flags) = (tt.pattern_stops(pat), tt.pattern_flags(pat));
+                            for pos in 0..(max_ep as usize).min(ps.len()) {
+                                if flags[pos] & FLAG_NO_PICKUP != 0 {
+                                    continue;
+                                }
+                                let s = ps[pos];
+                                if from_lazy.is_verified(s, reach) {
+                                    continue;
+                                }
+                                let Some(&lb) = acc_map.get(&s).filter(|&&lb| lb <= acc_lim) else { continue };
+                                let ok_from = dep + lb as i64;
+                                if ok_from > by {
+                                    continue;
+                                }
+                                evs.clear();
+                                self.router.pattern_departures(
+                                    pat,
+                                    pos as u16,
+                                    date,
+                                    (ok_from - base) as Secs,
+                                    (by - base) as Secs,
+                                    live,
+                                    &mut evs,
+                                );
+                                if evs.iter().any(|ev| {
+                                    !ev.cancelled
+                                        && !rides.iter().any(|y| y.trip == ev.trip)
+                                        && self.best_alight(ev.trip, ev.date, pos + 1, &ends, by, live).is_some()
+                                }) {
+                                    need_acc.push(s);
+                                }
+                            }
+                        }
+                    }
+                    (Some(p), true) => {
+                        if !has_unv_egr {
+                            continue;
+                        }
+                        let by = journey_arr + LAST_SLACK_S;
+                        let p_stops = self.trip_stops(p.trip);
+                        for k in p.to..p_stops.len() {
+                            let s = p_stops[k];
+                            if !to_lazy.is_verified(s, reach) {
+                                if let Some(&lb) = egr_map.get(&s) {
+                                    if self.live_arr(p.trip, p.date, k, live) + lb as i64 <= by {
+                                        need_egr.push(s);
+                                    }
+                                }
+                            }
+                        }
+                        if unv_egr_pats.is_empty() {
+                            continue;
+                        }
+                        let t_arr = self.live_arr(p.trip, p.date, p.to, live) + margin as i64;
+                        let starts: Vec<(StopIdx, i64)> = self
+                            .near(&lw_dummy, p_stops[p.to], NEAR_WALK_S)
+                            .into_iter()
+                            .map(|(s, w)| (s, t_arr + w))
+                            .collect();
+                        let start_map: FxHashMap<StopIdx, i64> = starts.iter().copied().collect();
+                        let mut start_pats: FxHashMap<PatternIdx, u16> = FxHashMap::default();
+                        for &(ss, ok_from) in &starts {
+                            if ok_from > by {
+                                continue;
+                            }
+                            for &(pat, pos) in tt.stop_patterns(ss) {
+                                if unv_egr_pats.get(&pat).is_some_and(|&max_ep| pos < max_ep)
+                                    && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_PICKUP == 0
+                                {
+                                    let e = start_pats.entry(pat).or_insert(pos);
+                                    if pos < *e {
+                                        *e = pos;
+                                    }
+                                }
+                            }
+                        }
+                        for (&pat, &min_sp) in &start_pats {
+                            let max_ep = unv_egr_pats[&pat] as usize;
+                            let (ps, flags) = (tt.pattern_stops(pat), tt.pattern_flags(pat));
+                            let lim = max_ep.min(ps.len().saturating_sub(1));
+                            for pos in (min_sp as usize)..lim {
+                                if flags[pos] & FLAG_NO_PICKUP != 0 {
+                                    continue;
+                                }
+                                let Some(&ok_from) = start_map.get(&ps[pos]) else { continue };
+                                if ok_from > by {
+                                    continue;
+                                }
+                                evs.clear();
+                                self.router.pattern_departures(
+                                    pat,
+                                    pos as u16,
+                                    date,
+                                    (ok_from - base) as Secs,
+                                    (by - base) as Secs,
+                                    live,
+                                    &mut evs,
+                                );
+                                for ev in &evs {
+                                    if ev.cancelled || rides.iter().any(|y| y.trip == ev.trip) {
+                                        continue;
+                                    }
+                                    for k in (pos + 1)..=max_ep.min(ps.len() - 1) {
+                                        let es = ps[k];
+                                        if flags[k] & FLAG_NO_DROPOFF != 0
+                                            || to_lazy.is_verified(es, reach)
+                                            || self.skipped(ev.trip, ev.date, k, live)
+                                        {
+                                            continue;
+                                        }
+                                        if let Some(&lb) = egr_map.get(&es) {
+                                            if self.live_arr(ev.trip, ev.date, k, live) + lb as i64 <= by {
+                                                need_egr.push(es);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (None, true) => {
+                        let Some((dep, walked)) = leave else { continue };
+                        let acc_lim = (walked + NEAR_WALK_S).min(reach as i64) as Secs;
+                        let by = journey_arr + LAST_SLACK_S;
+                        let common = direct_common.get_or_insert_with(|| {
+                            let mut acc_pats: FxHashMap<PatternIdx, u16> = FxHashMap::default();
+                            for &(sa, _) in &acc_cands {
+                                for &(pat, pos) in tt.stop_patterns(sa) {
+                                    if tt.lines[tt.patterns[pat as usize].line as usize].mode.bit() & modes != 0
+                                        && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_PICKUP == 0
+                                    {
+                                        let e = acc_pats.entry(pat).or_insert(pos);
+                                        if pos < *e {
+                                            *e = pos;
+                                        }
+                                    }
+                                }
+                            }
+                            let mut common_pats: FxHashMap<PatternIdx, (u16, u16)> = FxHashMap::default();
+                            for &(se, _) in &egr_cands {
+                                for &(pat, pos) in tt.stop_patterns(se) {
+                                    if let Some(&min_sp) = acc_pats.get(&pat) {
+                                        if pos > min_sp && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_DROPOFF == 0 {
+                                            let e = common_pats.entry(pat).or_insert((min_sp, pos));
+                                            if pos > e.1 {
+                                                e.1 = pos;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            common_pats.into_iter().map(|(p, (a, b))| (p, a, b)).collect()
+                        });
+                        for &(pat, min_sp, max_ep) in common.iter() {
+                            let (ps, flags) = (tt.pattern_stops(pat), tt.pattern_flags(pat));
+                            let lim = (max_ep as usize).min(ps.len());
+                            let any_unv = (min_sp as usize..lim).any(|k| {
+                                acc_map.get(&ps[k]).is_some_and(|&lb| lb <= acc_lim)
+                                    && !from_lazy.is_verified(ps[k], reach)
+                            }) || (min_sp as usize + 1..=lim.min(ps.len().saturating_sub(1))).any(|k| {
+                                egr_map.contains_key(&ps[k]) && !to_lazy.is_verified(ps[k], reach)
+                            });
+                            if !any_unv {
+                                continue;
+                            }
+                            for pos in (min_sp as usize)..lim {
+                                if flags[pos] & FLAG_NO_PICKUP != 0 {
+                                    continue;
+                                }
+                                let sa = ps[pos];
+                                let Some(&lb_a) = acc_map.get(&sa).filter(|&&lb| lb <= acc_lim) else { continue };
+                                let ok_from = dep + lb_a as i64;
+                                if ok_from > by {
+                                    continue;
+                                }
+                                evs.clear();
+                                self.router.pattern_departures(
+                                    pat,
+                                    pos as u16,
+                                    date,
+                                    (ok_from - base) as Secs,
+                                    (by - base) as Secs,
+                                    live,
+                                    &mut evs,
+                                );
+                                for ev in &evs {
+                                    if ev.cancelled || rides.iter().any(|y| y.trip == ev.trip) {
+                                        continue;
+                                    }
+                                    for k in (pos + 1)..=lim.min(ps.len().saturating_sub(1)) {
+                                        if flags[k] & FLAG_NO_DROPOFF != 0
+                                            || self.skipped(ev.trip, ev.date, k, live)
+                                        {
+                                            continue;
+                                        }
+                                        let se = ps[k];
+                                        if let Some(&lb_e) = egr_map.get(&se) {
+                                            if self.live_arr(ev.trip, ev.date, k, live) + lb_e as i64 <= by {
+                                                if !from_lazy.is_verified(sa, reach) {
+                                                    need_acc.push(sa);
+                                                }
+                                                if !to_lazy.is_verified(se, reach) {
+                                                    need_egr.push(se);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (Some(_), false) => {}
+                }
+            }
+        }
+        need_acc.sort_unstable();
+        need_acc.dedup();
+        need_egr.sort_unstable();
+        need_egr.dedup();
+        for s in need_acc {
+            from_lazy.verify(s, reach);
+        }
+        for s in need_egr {
+            to_lazy.verify(s, reach);
+        }
+        if self.short() {
+            return Err(SHORT.into());
+        }
+        Ok(())
+    }
+
     pub fn walk_direct(&self, req: &pb::WalkRequest, time: Option<Moment>) -> Result<pb::Walk, String> {
         let opt = wire::options(req.options.as_ref());
         let (profile, now) = (
@@ -1809,6 +3067,61 @@ fn keep_best(all: &mut Vec<Journey>) {
     let mut keep = all.iter().map(|j| !dominated(j)).collect::<Vec<_>>().into_iter();
     all.retain(|_| keep.next().unwrap_or(true));
     all.dedup_by(|a, b| (a.dep, a.arr, a.transfers) == (b.dep, b.arr, b.transfers));
+}
+
+/// Exact elementary departure intervals `(a, b, max_dur, cap_arr)` on `[w_from, top[want-1].dep]`
+/// where a `long` journey `j` can survive `with_long_walks` against every `k in near_ref`.
+fn far_intervals(
+    near_ref: &[Journey],
+    w_from: Secs,
+    want: usize,
+    q_max_arr: Option<Secs>,
+) -> Vec<(Secs, Secs, Secs, Option<Secs>)> {
+    if near_ref.len() < want {
+        return Vec::new();
+    }
+    let t_end = near_ref[want - 1].dep;
+    if t_end < w_from {
+        return Vec::new();
+    }
+    let mut pts: Vec<Secs> = Vec::with_capacity(near_ref.len() * 3 + 2);
+    pts.push(w_from);
+    pts.push(t_end.saturating_add(1));
+    for k in near_ref {
+        for p in [k.dep.saturating_add(1), k.dep.saturating_add(LONG_WALK_SAVES)] {
+            if p > w_from && p <= t_end {
+                pts.push(p);
+            }
+        }
+    }
+    pts.sort_unstable();
+    pts.dedup();
+    let mut ivs = Vec::with_capacity(pts.len());
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1] - 1);
+        if b < a {
+            continue;
+        }
+        let arr_cap = near_ref
+            .iter()
+            .filter(|k| k.dep >= b)
+            .map(|k| k.arr - LONG_WALK_SAVES)
+            .min()
+            .unwrap_or(Secs::MAX);
+        let flat_cap = near_ref
+            .iter()
+            .filter(|k| k.dep < a && b < k.dep.saturating_add(LONG_WALK_SAVES))
+            .map(|k| (k.arr - k.dep) - LONG_WALK_SAVES)
+            .min()
+            .unwrap_or(Secs::MAX);
+        let cap = arr_cap.min(b.saturating_add(flat_cap));
+        let cap = q_max_arr.map_or(cap, |m| m.min(cap));
+        let max_dur = flat_cap.min(arr_cap.saturating_sub(a)).min(cap.saturating_sub(a));
+        if max_dur >= 0 && cap >= a {
+            ivs.push((a, b, max_dur, Some(cap)));
+        }
+    }
+    ivs
 }
 
 fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
@@ -2246,54 +3559,96 @@ impl App {
         };
         let (mut found, ready): (Vec<Way>, FxHashMap<StopIdx, (i64, i64)>) =
             (Vec::new(), starts.iter().map(|&(s, t, w)| (s, (t, w))).collect());
-        let (first, ids, base) = (
-            starts.iter().map(|&(_, t, _)| t).min().unwrap_or(by),
-            starts.iter().map(|&(s, _, _)| s).collect::<Vec<_>>(),
-            time::to_unix(lw.date, 0),
-        );
-        for ev in self.router.departures(&ids, lw.date, (first - base) as Secs, 300, lw.live) {
-            let dep = base + ev.live_dep as i64;
-            if dep > by {
-                break;
+        let (first, base) = (starts.iter().map(|&(_, t, _)| t).min().unwrap_or(by), time::to_unix(lw.date, 0));
+        if first <= by && !ends.is_empty() {
+            // Intersect patterns leaving `starts` with patterns reaching `ends` (avoids scanning thousands of unrelated city lines).
+            let mut start_pats: FxHashMap<PatternIdx, u16> = FxHashMap::default();
+            for &(ss, ok_from, _) in &starts {
+                if ok_from > by {
+                    continue;
+                }
+                for &(pat, pos) in tt.stop_patterns(ss) {
+                    if tt.lines[tt.patterns[pat as usize].line as usize].mode.bit() & lw.modes != 0
+                        && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_PICKUP == 0
+                    {
+                        let e = start_pats.entry(pat).or_insert(pos);
+                        if pos < *e {
+                            *e = pos;
+                        }
+                    }
+                }
             }
-            let Some(&(ok_from, walk_to)) = ready.get(&ev.stop) else { continue };
-            let (trip, pos) = (ev.trip, ev.pos as usize);
-            let pat = tt.trips[trip as usize].pattern;
-            if ev.cancelled
-                || dep < ok_from
-                || rides.iter().any(|y| y.trip == trip)
-                || tt.lines[tt.patterns[pat as usize].line as usize].mode.bit() & lw.modes == 0
-                || tt.pattern_flags(pat)[pos] & FLAG_NO_PICKUP != 0
-            {
-                continue;
+            let mut common_pats: FxHashMap<PatternIdx, (u16, u16)> = FxHashMap::default();
+            for &es in ends.keys() {
+                for &(pat, pos) in tt.stop_patterns(es) {
+                    if let Some(&min_sp) = start_pats.get(&pat) {
+                        if pos > min_sp && tt.pattern_flags(pat)[pos as usize] & FLAG_NO_DROPOFF == 0 {
+                            let e = common_pats.entry(pat).or_insert((min_sp, pos));
+                            if pos > e.1 {
+                                e.1 = pos;
+                            }
+                        }
+                    }
+                }
             }
-            let Some((at, k, walk_from)) = self.best_alight(trip, ev.date, pos + 1, &ends, by, lw.live) else {
-                continue;
-            };
-            let (ps, badge) = (tt.pattern_stops(pat), self.line_badge(trip));
-            found.push(Way {
-                at,
-                dep,
-                group: (
-                    0,
-                    format!("{}|{}", badge.category, badge.name),
-                    self.stop_station(ps[pos]),
-                    self.stop_station(ps[k]),
-                ),
-                out: pb::OtherWay {
-                    way: Some(pb::other_way::Way::Ride(pb::OtherRide {
-                        line: Some(badge),
-                        headsign: tt.str(tt.trips[trip as usize].headsign).to_string(),
-                        trip_id: tt.trip_gtfs_id(trip).to_string(),
-                        service_date: time::fmt_date(ev.date),
-                        board: Some(self.call(trip, ev.date, pos, lw.live)),
-                        alight: Some(self.call(trip, ev.date, k, lw.live)),
-                    })),
-                    walk_s: wire::secs(walk_to + walk_from - margin_drop),
-                    dep: wire::ts(dep),
-                    arr: wire::ts(at),
-                },
-            });
+            let mut evs = Vec::new();
+            for (&pat, &(min_sp, max_end_pos)) in &common_pats {
+                let (ps, flags) = (tt.pattern_stops(pat), tt.pattern_flags(pat));
+                let lim = (max_end_pos as usize).min(ps.len());
+                for pos in (min_sp as usize)..lim {
+                    if flags[pos] & FLAG_NO_PICKUP != 0 {
+                        continue;
+                    }
+                    let Some(&(ok_from, walk_to)) = ready.get(&ps[pos]) else { continue };
+                    if ok_from > by {
+                        continue;
+                    }
+                    evs.clear();
+                    self.router.pattern_departures(
+                        pat,
+                        pos as u16,
+                        lw.date,
+                        (ok_from - base) as Secs,
+                        (by - base) as Secs,
+                        lw.live,
+                        &mut evs,
+                    );
+                    for ev in &evs {
+                        if ev.cancelled || rides.iter().any(|y| y.trip == ev.trip) {
+                            continue;
+                        }
+                        let dep = base + ev.live_dep as i64;
+                        let Some((at, k, walk_from)) = self.best_alight(ev.trip, ev.date, pos + 1, &ends, by, lw.live)
+                        else {
+                            continue;
+                        };
+                        let badge = self.line_badge(ev.trip);
+                        found.push(Way {
+                            at,
+                            dep,
+                            group: (
+                                0,
+                                format!("{}|{}", badge.category, badge.name),
+                                self.stop_station(ps[pos]),
+                                self.stop_station(ps[k]),
+                            ),
+                            out: pb::OtherWay {
+                                way: Some(pb::other_way::Way::Ride(pb::OtherRide {
+                                    line: Some(badge),
+                                    headsign: tt.str(tt.trips[ev.trip as usize].headsign).to_string(),
+                                    trip_id: tt.trip_gtfs_id(ev.trip).to_string(),
+                                    service_date: time::fmt_date(ev.date),
+                                    board: Some(self.call(ev.trip, ev.date, pos, lw.live)),
+                                    alight: Some(self.call(ev.trip, ev.date, k, lw.live)),
+                                })),
+                                walk_s: wire::secs(walk_to + walk_from - margin_drop),
+                                dep: wire::ts(dep),
+                                arr: wire::ts(at),
+                            },
+                        });
+                    }
+                }
+            }
         }
         if let (None, false, Some((leave_at, _))) = (prev, last, leave) {
             let walk = lw

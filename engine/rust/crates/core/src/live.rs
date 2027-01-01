@@ -425,10 +425,25 @@ pub const MAX_EARLY: Secs = 1800;
 pub struct DelayRange {
     late: Secs,
     early: Secs,
+    /// Bit `h` (0..31) is set iff at least one live trip overlaps scheduled hour `h` (`[h*3600, (h+1)*3600)`).
+    buckets: u32,
 }
 
 impl DelayRange {
-    const EMPTY: Self = Self { late: NO_LIVE, early: 0 };
+    const EMPTY: Self = Self { late: NO_LIVE, early: 0, buckets: 0 };
+}
+
+/// 32-bit hour bitmask covering every scheduled hour intersecting `[lo, hi]`.
+#[inline]
+pub fn hour_mask(lo: Secs, hi: Secs) -> u32 {
+    if hi < lo {
+        return 0;
+    }
+    let a = lo.div_euclid(3600).clamp(0, 31) as u32;
+    let b = hi.div_euclid(3600).clamp(0, 31) as u32;
+    let width = b - a + 1;
+    let bits = if width >= 32 { u32::MAX } else { (1u32 << width) - 1 };
+    bits << a
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -463,6 +478,14 @@ impl DelayBounds<'_> {
     #[inline]
     pub fn early_departure(&self, s: StopIdx) -> Secs {
         self.stop.get(s as usize).map_or(MAX_EARLY, |b| b.early)
+    }
+    /// Whether any live trip on pattern `p` has scheduled times overlapping `[lo, hi]`.
+    #[inline]
+    pub fn pat_has_live(&self, p: PatternIdx, lo: Secs, hi: Secs) -> bool {
+        match self.pattern.get(p as usize) {
+            Some(b) => b.late != NO_LIVE && (b.buckets & hour_mask(lo, hi)) != 0,
+            None => self.max != NO_LIVE,
+        }
     }
     pub fn fit(mut self, n_patterns: usize, n_stops: usize) -> Self {
         if self.pattern.len() != n_patterns {
@@ -526,6 +549,11 @@ impl DelayIndex {
             };
             let pattern = &mut e.2[t.pattern as usize];
             pattern.late = pattern.late.max(worst);
+            let tm = tt.trip_times(trip);
+            if !tm.is_empty() {
+                let (t0, t1) = (tm.get(0), tm.get(tm.len() - 1));
+                pattern.buckets |= hour_mask(t0.min(t1), t0.max(t1));
+            }
             for (i, &s) in tt.pattern_stops(t.pattern).iter().enumerate() {
                 let dep = l.dep_delay_at(i);
                 pattern.early = pattern.early.max(dep.min(l.arr_delay_at(i)).saturating_neg());

@@ -353,6 +353,20 @@ impl WalkRouter {
         }
         search::many_to_many_raw(&self.graph, &self.net, f, t, p, max_s)
     }
+    pub fn shortest_cost_one(
+        &self,
+        f: &[(Snap, f32, f32)],
+        target: &Snap,
+        p: &WalkProfile,
+        max_s: f32,
+        walked: bool,
+    ) -> Option<(usize, WalkCost, f32)> {
+        if let Some(store) = &self.tiled {
+            return tiled::shortest_cost_one(store, f, target, p, max_s, walked);
+        }
+        let mut r = search::many_to_many_mode(&self.graph, &self.net, f, std::slice::from_ref(target), p, max_s, walked);
+        r.pop().flatten()
+    }
     pub fn arcs_at(&self, node: u32) -> Vec<(u32, u32, u32, u8, f32, u8)> {
         (0..self.net.n)
             .filter(|&r| self.net.orig_node(r) == node)

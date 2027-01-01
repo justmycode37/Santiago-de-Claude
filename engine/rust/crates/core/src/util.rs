@@ -316,8 +316,28 @@ pub mod time {
         naive(date).weekday().num_days_from_monday()
     }
     pub fn service_day_start_unix(date: Date) -> i64 {
-        let noon = naive(date).and_hms_opt(12, 0, 0).unwrap();
-        Zurich.from_local_datetime(&noon).single().expect("noon is never ambiguous").timestamp() - 12 * 3600
+        use std::cell::Cell;
+        thread_local! {
+            static CACHE: Cell<[(Date, i64); 4]> = const { Cell::new([(Date::MIN, 0); 4]) };
+            static NEXT: Cell<usize> = const { Cell::new(0) };
+        }
+        CACHE.with(|c| {
+            let mut arr = c.get();
+            for &(d, u) in &arr {
+                if d == date {
+                    return u;
+                }
+            }
+            let noon = naive(date).and_hms_opt(12, 0, 0).unwrap();
+            let u = Zurich.from_local_datetime(&noon).single().expect("noon is never ambiguous").timestamp() - 12 * 3600;
+            NEXT.with(|n| {
+                let idx = n.get() & 3;
+                arr[idx] = (date, u);
+                c.set(arr);
+                n.set(idx + 1);
+            });
+            u
+        })
     }
     pub fn to_unix(date: Date, secs: Secs) -> i64 {
         service_day_start_unix(date) + secs as i64

@@ -1858,6 +1858,226 @@ pub(crate) fn many_to_many_mode(
     out
 }
 
+/// Goal-directed A* single-target exact cost (supports `profile.backwards`), returning the exact same
+/// `(source_idx, WalkCost, gen_score)` as `many_to_many_mode(store, froms, &[target], profile, max_time_s, walked)[0]`,
+/// touching only `WalkTile`s along the corridor to `target` (zero `DetailTile`s).
+pub(crate) fn shortest_cost_one(
+    store: &TiledStore,
+    froms: &[(Snap, f32, f32)],
+    target: &Snap,
+    profile: &WalkProfile,
+    max_time_s: f32,
+    walked: bool,
+) -> Option<(usize, WalkCost, f32)> {
+    if froms.is_empty()
+        || max_time_s.is_nan()
+        || max_time_s < 0.0
+        || froms.len() >= MAX_SOURCES
+        || target.edge == NO_EDGE
+        || target.edge == u32::MAX
+    {
+        return None;
+    }
+    let tiles_guard = store.walk_tiles.read().unwrap();
+    let tiles: &[Option<Arc<WalkTile>>] = &tiles_guard;
+    let ground = &*store.ground;
+    TILED_SCRATCH.with(|s| {
+        s.begin(store, profile, walked);
+        let (speed, gen) = (profile.speed_mps.max(0.05), s.gen);
+        let bound = tile_search_bound(froms, profile, max_time_s, walked);
+
+        // Admissible A* heuristic toward `target.pos` (matches `route_between`).
+        let plain = (1.0 / speed).min(1.0 / ESCALATOR_MPS) * 0.995;
+        let rate = if walked || !rules::is_on(rules::FAVOURED) {
+            plain
+        } else {
+            plain * rules::favoured_mult()
+        };
+        let slack = store.lifts.0 + 1.0;
+        let (rate_l, save) = if profile.lifts {
+            (rate.min(LIFT_S / slack), store.lifts.1.iter().map(|r| (rate * r - LIFT_S).max(0.0)).sum::<f32>())
+        } else {
+            (rate, 0.0)
+        };
+        let m = LocalFrame::new(target.pos);
+        let (kx, ky) = (m.kx as f32, m.ky as f32);
+        let h = |tile: &WalkTile, local_node: u16| -> f32 {
+            let p = tile.node_pos(local_node);
+            let d = (((p.lon - target.pos.lon) as f32 * kx).powi(2) + ((p.lat - target.pos.lat) as f32 * ky).powi(2)).sqrt();
+            let d = if local_node >= tile.lift_from { (d - slack).max(0.0) } else { d };
+            (rate_l * d).max(rate * d - save)
+        };
+
+        // Register target finishes (`want = true`: we explicitly want to verify this stop).
+        let Some((tile_a, ia_local, ib, fwd, back, _)) = get_edge_endpoints(tiles, ground, target.edge, true) else {
+            return None;
+        };
+        let ft = target.frac.clamp(0.0, 1.0);
+        let mut fins: [(u32, usize, f32, f32, f32); 2] = [(NO_NODE, 0, 0.0, 0.0, 0.0); 2];
+        let mut n_fins = 0usize;
+        let cands: [(Option<(&WalkTile, u32)>, u32, f32); 2] = [
+            ((fwd != NO_NODE).then_some((tile_a, fwd)), make_global(tile_a.id, ia_local), ft),
+            (back, ib, 1.0 - ft),
+        ];
+        for (cand, node_g, scale) in cands {
+            let Some((ntile, arc_idx)) = cand else { continue };
+            let a = &ntile.arcs[arc_idx as usize];
+            if !s.table.usable[a.cls as usize] || a.head_block & s.table.dir_mask != 0 {
+                continue;
+            }
+            let (gc, var, fix) = tile_arc_cost(&s.table, &s.closed, ntile, arc_idx, a, scale);
+            if !gc.is_finite() {
+                continue;
+            }
+            let nl = local_id(node_g);
+            let slot = arc_idx as usize - ntile.out(nl).start;
+            fins[n_fins] = (node_g, slot, gc, var, fix);
+            n_fins += 1;
+        }
+        let key_bound = bound + fins[..n_fins].iter().map(|f| f.2).fold(0.0f32, f32::max) + TRANS_SLACK_S;
+
+        // Same-edge direct walk.
+        let mut best = (f32::INFINITY, 0f32, 0f32, 0usize);
+        for (k, (from, var0, pen)) in froms.iter().enumerate() {
+            if from.edge == target.edge {
+                let fs = from.frac.clamp(0.0, 1.0);
+                let (cand, scale) = if ft >= fs {
+                    ((fwd != NO_NODE).then_some((tile_a, fwd)), ft - fs)
+                } else {
+                    (back, fs - ft)
+                };
+                if let Some((atile, aidx)) = cand {
+                    let (gc, var, fix) =
+                        tile_arc_cost(&s.table, &s.closed, atile, aidx, &atile.arcs[aidx as usize], scale);
+                    let tot = gc + var0 / speed + pen;
+                    if tot < best.0 {
+                        best = (tot, var + var0, fix, k);
+                    }
+                }
+            }
+        }
+        if n_fins == 0 {
+            return best.0.is_finite().then_some((best.3, WalkCost { var_m: best.1, fix_s: best.2 }, best.0));
+        }
+
+        let mut any = false;
+        for (i, (f, var0, pen)) in froms.iter().enumerate() {
+            any |= tile_seed(
+                tiles,
+                ground,
+                s,
+                f,
+                &h,
+                f32::to_bits,
+                |_| 0.0,
+                var0 / speed + pen,
+                *var0,
+                i as u32,
+            );
+        }
+        if !any {
+            return best.0.is_finite().then_some((best.3, WalkCost { var_m: best.1, fix_s: best.2 }, best.0));
+        }
+
+        while let Some((key, u_state)) = s.heap.pop() {
+            if key >= best.0 || key > key_bound {
+                break;
+            }
+            let (ut, us) = (tile_id(u_state), local_id(u_state));
+            let Some(su) = s.get_if_alloc(ut, us) else { continue };
+            let d = f32::from_bits(su[S_DIST]);
+            if d > bound || key > d + f32::from_bits(su[S_H]) {
+                continue;
+            }
+            let Some(tile) = tiles[ut as usize].as_deref() else { continue };
+            let vn = if us < tile.n { us } else { local_id(su[S_MARK]) };
+            let v_global = make_global(ut, vn);
+            let row = if us >= tile.n { tile.jun_row(vn, us) } else { None };
+            let (var, fix, src_idx) = (f32::from_bits(su[S_VAR]), f32::from_bits(su[S_FIX]), su[S_PARC] as usize);
+
+            // Check target finishes at `v_global` (at most 2 endpoints).
+            if v_global == fins[0].0 || (n_fins == 2 && v_global == fins[1].0) {
+                for &(node_g, slot, gc, var_f, fix_f) in &fins[..n_fins] {
+                    if node_g == v_global {
+                        let tc = match row {
+                            None => Some(0.0),
+                            Some(r) => s.table.trans(tile.jun_units(r, slot)),
+                        };
+                        if let Some(tc) = tc {
+                            let tot = d + tc + gc;
+                            if tot < best.0 {
+                                best = (tot, var + var_f, fix + fix_f, src_idx);
+                            }
+                        }
+                    }
+                }
+            }
+            // Junction dominance pruning: uses `S_MARK` (stamp) and `S_PNODE` (best_d) on node state `vn < tile.n`,
+            // completely disjoint from `S_PARC` (`src_idx`) and from junction-state `S_MARK` (`us >= tile.n`).
+            let j = tile.jun_of[vn as usize];
+            if j != u16::MAX {
+                let b = s.state_mut(ut, vn, tile.ns);
+                if b[S_MARK] != gen {
+                    (b[S_MARK], b[S_PNODE]) = (gen, d.to_bits());
+                } else if tile.jun_max[j as usize] != TRANS_BLOCKED
+                    && d > f32::from_bits(b[S_PNODE]) + tile.jun_max[j as usize] as f32 * TRANS_UNIT_S
+                {
+                    continue;
+                }
+            }
+            let out_r = tile.out(vn);
+            let out_start = out_r.start;
+            for (i, a) in tile.arcs[out_r].iter().enumerate() {
+                let Some((nd, dvar, dfix)) =
+                    tile_step_arc(&s.table, &s.closed, tile, row, i, (out_start + i) as u32, a, d, 0.0)
+                else {
+                    continue;
+                };
+                if nd > bound || nd >= best.0 {
+                    continue;
+                }
+                let ht = tile_id(a.head);
+                let head_tile = if ht == ut {
+                    tile
+                } else {
+                    match tiles.get(ht as usize).and_then(|o| o.as_deref()) {
+                        Some(t2) => {
+                            ground.touch_walk(ht);
+                            t2
+                        }
+                        None => {
+                            ground.want_walk(ht);
+                            continue;
+                        }
+                    }
+                };
+                let hs = local_id(a.state);
+                let hn = local_id(a.head);
+                let sv = s.state_mut(ht, hs, head_tile.ns);
+                let fresh = sv[S_STAMP] != gen;
+                if fresh || nd < f32::from_bits(sv[S_DIST]) {
+                    let hv = if fresh {
+                        let hv = h(head_tile, hn);
+                        (sv[S_STAMP], sv[S_H]) = (gen, hv.to_bits());
+                        hv
+                    } else {
+                        f32::from_bits(sv[S_H])
+                    };
+                    (sv[S_DIST], sv[S_VAR], sv[S_FIX], sv[S_PARC]) =
+                        (nd.to_bits(), (var + dvar).to_bits(), (fix + dfix).to_bits(), src_idx as u32);
+                    if hs >= head_tile.n {
+                        sv[S_MARK] = a.head;
+                    }
+                    if nd + hv < best.0 && nd + hv <= key_bound {
+                        s.heap.push(nd + hv, a.state);
+                    }
+                }
+            }
+        }
+        best.0.is_finite().then_some((best.3, WalkCost { var_m: best.1, fix_s: best.2 }, best.0))
+    })
+}
+
 pub(crate) fn route_between(
     store: &TiledStore,
     froms: &[(Snap, f32, f32)],

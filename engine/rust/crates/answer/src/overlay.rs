@@ -36,6 +36,8 @@ pub struct View {
     #[serde(skip)]
     trip_ids: Vec<TripIdx>,
     #[serde(skip)]
+    has_trip: Vec<u64>,
+    #[serde(skip)]
     bounds: DelayIndex,
     #[serde(skip)]
     derived: DerivedSlot,
@@ -53,6 +55,13 @@ impl View {
             self.rides.sort_unstable_by_key(|r| (r.0, r.1));
         }
         self.trip_ids = self.rides.iter().map(|r| r.1).collect();
+        let mut has_trip = vec![0u64; tt.trips.len().div_ceil(64)];
+        for &(_, t, _) in &self.rides {
+            if ((t as usize) >> 6) < has_trip.len() {
+                has_trip[(t as usize) >> 6] |= 1u64 << (t & 63);
+            }
+        }
+        self.has_trip = has_trip;
         self.date_ranges.clear();
         let mut i = 0usize;
         while i < self.rides.len() {
@@ -68,7 +77,12 @@ impl View {
     }
 }
 impl LiveView for View {
+    #[inline]
     fn trip(&self, date: Date, trip: TripIdx) -> Option<&TripLive> {
+        let w = self.has_trip.get((trip as usize) >> 6).copied().unwrap_or(0);
+        if (w >> (trip & 63)) & 1 == 0 {
+            return None;
+        }
         let &(_, start, end) = self.date_ranges.iter().find(|r| r.0 == date)?;
         let idx = self.trip_ids[start as usize..end as usize].binary_search(&trip).ok()?;
         Some(&self.rides[start as usize + idx].2)

@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const INF: Secs = Secs::MAX;
 type Node = u32;
-const BUDGET_BASE: f64 = 200.0;
-const BUDGET_PER_CALL: f64 = 1.0;
+const BUDGET_BASE: f64 = 8_000.0;
+const BUDGET_PER_CALL: f64 = 4.0;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -53,22 +53,24 @@ impl Csr<Secs> {
     }
 }
 
-/// Precomputed minimum-travel-time station graph and pattern time spans, to skip scanning all trips at startup.
+/// Precomputed minimum-travel-time station graph, pattern time spans, and optional Contraction Hierarchy.
 #[derive(Clone)]
 pub struct PrecomputedBounds {
     pub csr_off: Vec<u32>,
     pub csr_from: Vec<u32>,
     pub csr_w: Vec<Secs>,
     pub pat_span: Vec<(Secs, Secs)>,
+    pub ch: Option<crate::ch::ChGraph>,
 }
 
 /// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
 pub(crate) struct Graph {
     id: u64,
-    st: Vec<Node>,
+    pub(crate) st: Vec<Node>,
     csr: Csr<Secs>,
     stops: Csr<()>,
     conts: Csr<()>,
+    pub(crate) ch: Option<crate::ch::ChGraph>,
 }
 
 impl Graph {
@@ -121,10 +123,17 @@ impl Graph {
             csr: Csr::build(tt.stations.len(), &edges),
             stops: Csr::build(tt.stations.len(), &stops),
             conts: Csr::build(tt.patterns.len(), &conts),
+            ch: None,
         }
     }
 
-    pub(crate) fn from_precomputed(tt: &Timetable, csr_off: Vec<u32>, csr_from: Vec<Node>, csr_w: Vec<Secs>) -> Graph {
+    pub(crate) fn from_precomputed(
+        tt: &Timetable,
+        csr_off: Vec<u32>,
+        csr_from: Vec<Node>,
+        csr_w: Vec<Secs>,
+        ch: Option<crate::ch::ChGraph>,
+    ) -> Graph {
         let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
         let mut conts: Vec<(Node, Node, ())> = Vec::with_capacity(tt.continuations.len());
         for c in &tt.continuations {
@@ -162,15 +171,67 @@ impl Graph {
             csr: Csr { off: csr_off, from: csr_from, w: csr_w },
             stops: Csr { off: stop_off, from: stop_from, w: vec![(); n_stops] },
             conts: Csr::build(tt.patterns.len(), &conts),
+            ch: ch.filter(|c| c.is_valid() && c.rank.len() == n_st),
         }
+    }
+
+    pub(crate) fn conts_of(&self, p: PatternIdx, mut f: impl FnMut(PatternIdx)) {
+        self.conts.for_each(p, |a, ()| f(a));
+    }
+
+    #[inline(always)]
+    pub(crate) fn stops_of(&self, v: Node, mut f: impl FnMut(StopIdx)) {
+        self.stops.for_each(v, |s, ()| f(s));
+    }
+
+    pub(crate) fn walks<'a>(&self, fp: &'a Footpaths) -> Cow<'a, Walks> {
+        Walks::get(self, fp)
     }
 
     pub(crate) fn export_csr(&self) -> (Vec<u32>, Vec<Node>, Vec<Secs>) {
         (self.csr.off.clone(), self.csr.from.clone(), self.csr.w.clone())
     }
 
-    fn nodes(&self) -> usize {
+    pub(crate) fn export_ch(&self) -> Option<crate::ch::ChGraph> {
+        self.ch.clone()
+    }
+
+    pub(crate) fn build_ch(&self, fps: &[&Footpaths]) -> crate::ch::ChGraph {
+        crate::ch::ChGraph::build(
+            self.nodes(),
+            &self.csr.off,
+            &self.csr.from,
+            &self.csr.w,
+            &self.st,
+            fps,
+            crate::ch::CH_SPEED,
+            crate::ch::CH_MAX_WALK,
+        )
+    }
+
+    pub(crate) fn nodes(&self) -> usize {
         self.csr.off.len() - 1
+    }
+
+    /// Mark into `dst_bits` every station `u` that has a footpath in `fp` to any station `v` set in `src_bits`.
+    pub(crate) fn expand_reverse_walks(&self, fp: &Footpaths, src_bits: &[u64], dst_bits: &mut [u64]) {
+        if fp.off.len() != self.st.len() + 1 {
+            return;
+        }
+        let walks = Walks::get(self, fp);
+        for (wi, &word) in src_bits.iter().enumerate() {
+            let mut w = word;
+            while w != 0 {
+                let tz = w.trailing_zeros() as usize;
+                w &= w - 1;
+                let v = ((wi << 6) | tz) as Node;
+                if (v as usize) < self.nodes() {
+                    walks.csr.for_each(v, |u, _| {
+                        dst_bits[u as usize >> 6] |= 1u64 << (u & 63);
+                    });
+                }
+            }
+        }
     }
 
     /// Modes only restrict boarding. Trace incoming continuations through any number
@@ -216,38 +277,87 @@ impl Graph {
             + self.csr.w.len()
             + own(&self.stops)
             + own(&self.conts))
+            + self.ch.as_ref().map_or(0, crate::ch::ChGraph::heap_bytes)
     }
 }
 
 #[derive(Clone)]
-struct Walks {
+pub(crate) struct Walks {
     id: u64,
     shape: (usize, usize),
     csr: Csr<(u16, u16)>,
 }
 
 impl Walks {
+    #[inline(always)]
+    pub(crate) fn for_each_rev(&self, v: Node, f: impl FnMut(Node, (u16, u16))) {
+        self.csr.for_each(v, f);
+    }
     fn new(g: &Graph, fp: &Footpaths) -> Walks {
-        let n_stops = g.st.len();
-        let mut edges: Vec<(Node, Node, (u16, u16))> = Vec::new();
-        for s in 0..fp.off.len().saturating_sub(1).min(n_stops) {
+        let (n_stops, n_nodes) = (g.st.len(), g.nodes());
+        let lim = fp.off.len().saturating_sub(1).min(n_stops);
+        // O(V + E) counting sort into per-target-station buckets, then tiny in-bucket sort+dedup.
+        let mut off = vec![0u32; n_nodes + 1];
+        for s in 0..lim {
+            let su = g.st[s];
             for e in fp.row(s as StopIdx) {
                 let t = e.to as usize;
-                if t < n_stops && g.st[s] != g.st[t] {
-                    edges.push((g.st[t], g.st[s], (e.var_m, e.fix_s)));
+                if t < n_stops {
+                    let tv = g.st[t];
+                    if su != tv {
+                        off[tv as usize + 1] += 1;
+                    }
                 }
             }
         }
-        // Serial sort inside OnceLock init avoids rayon work-stealing deadlock.
-        edges.sort_unstable();
-        edges.dedup_by(|b, a| {
-            let same = a.0 == b.0 && a.1 == b.1;
-            if same {
-                a.2 = (a.2 .0.min(b.2 .0), a.2 .1.min(b.2 .1));
+        for i in 0..n_nodes {
+            off[i + 1] += off[i];
+        }
+        let total = off[n_nodes] as usize;
+        let mut buf: Vec<(Node, u16, u16)> = vec![(0, 0, 0); total];
+        let mut fill = off.clone();
+        for s in 0..lim {
+            let su = g.st[s];
+            for e in fp.row(s as StopIdx) {
+                let t = e.to as usize;
+                if t < n_stops {
+                    let tv = g.st[t];
+                    if su != tv {
+                        let p = fill[tv as usize] as usize;
+                        buf[p] = (su, e.var_m, e.fix_s);
+                        fill[tv as usize] = (p + 1) as u32;
+                    }
+                }
             }
-            same
-        });
-        Walks { id: g.id, shape: (fp.edges.len(), fp.off.len()), csr: Csr::build(g.nodes(), &edges) }
+        }
+        let mut out_off = Vec::with_capacity(n_nodes + 1);
+        let mut from = Vec::with_capacity(total);
+        let mut w = Vec::with_capacity(total);
+        out_off.push(0u32);
+        for v in 0..n_nodes {
+            let slice = &mut buf[off[v] as usize..off[v + 1] as usize];
+            if slice.len() > 1 {
+                slice.sort_unstable_by_key(|x| x.0);
+            }
+            let mut i = 0;
+            while i < slice.len() {
+                let (u, mut vm, mut fs) = slice[i];
+                i += 1;
+                while i < slice.len() && slice[i].0 == u {
+                    vm = vm.min(slice[i].1);
+                    fs = fs.min(slice[i].2);
+                    i += 1;
+                }
+                from.push(u);
+                w.push((vm, fs));
+            }
+            out_off.push(from.len() as u32);
+        }
+        Walks {
+            id: g.id,
+            shape: (fp.edges.len(), fp.off.len()),
+            csr: Csr { off: out_off, from, w },
+        }
     }
 
     fn get<'f>(g: &Graph, fp: &'f Footpaths) -> Cow<'f, Walks> {
@@ -262,16 +372,22 @@ impl Walks {
 #[derive(Clone)]
 pub(crate) struct LiveFold {
     id: u64,
-    csr: Csr<Secs>,
+    /// Non-cancelled faster hops deduplicated per `(b, a, 2h_bucket)`:
+    /// `(min_secs, min_dep_unix, min_arr_unix, max_arr_unix)`.
+    normal: Csr<(Secs, i64, i64, i64)>,
+    /// All faster hops including cancelled trips (for `onboard` queries only).
+    onboard: Csr<Secs>,
 }
 
 impl LiveFold {
     fn new(tt: &Timetable, g: &Graph, live: &dyn LiveView) -> Option<LiveFold> {
-        let mut edges: Vec<(Node, Node, Secs)> = Vec::new();
-        let listed = live.for_each_trip(&mut |_, t: TripIdx, l| {
+        let mut raw_norm: Vec<(Node, Node, i64, Secs, i64, i64)> = Vec::new();
+        let mut ob_edges: Vec<(Node, Node, Secs)> = Vec::new();
+        let listed = live.for_each_trip(&mut |date, t: TripIdx, l| {
             let Some(trip) = tt.trips.get(t as usize) else { return };
             let pat = &tt.patterns[trip.pattern as usize];
-            let (n, row) = (pat.n_stops as usize, tt.trip_times(t).rel);
+            let (n, tt_times) = (pat.n_stops as usize, tt.trip_times(t));
+            let (row, start) = (tt_times.rel, tt_times.start);
             let stops = &tt.pattern_stops[pat.stops_off as usize..][..n];
             let mut prev: Option<usize> = None;
             for i in 0..n {
@@ -280,10 +396,16 @@ impl LiveFold {
                 }
                 if let Some(p) = prev {
                     let at = (row[2 * p] + l.arr_delay_at(p)).max(row[2 * p + 1] + l.dep_delay_at(p));
-                    let h = (row[2 * i] + l.arr_delay_at(i) - at).max(0);
+                    let arr_i = row[2 * i] + l.arr_delay_at(i);
+                    let h = (arr_i - at).max(0);
                     let (a, b) = (g.st[stops[p] as usize], g.st[stops[i] as usize]);
                     if a != b && h < g.csr.weight(a, b) {
-                        edges.push((b, a, h));
+                        ob_edges.push((b, a, h));
+                        if !l.cancelled {
+                            let dep_unix = kante_core::time::to_unix(date, start + at);
+                            let arr_unix = kante_core::time::to_unix(date, start + arr_i);
+                            raw_norm.push((b, a, arr_unix.div_euclid(7200), h, dep_unix, arr_unix));
+                        }
                     }
                 }
                 prev = Some(i);
@@ -292,9 +414,32 @@ impl LiveFold {
         if !listed {
             return None;
         }
-        edges.sort_unstable();
-        edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
-        Some(LiveFold { id: g.id, csr: Csr::build(g.nodes(), &edges) })
+        // Merge duplicate hops on the same `(b, a)` within the same 2-hour arrival bucket so
+        // `for_each_in` never scans hundreds of identical-edge trips per station.
+        raw_norm.sort_unstable_by(|x, y| x.0.cmp(&y.0).then(x.1.cmp(&y.1)).then(x.2.cmp(&y.2)));
+        let mut norm_edges: Vec<(Node, Node, (Secs, i64, i64, i64))> = Vec::with_capacity(raw_norm.len());
+        let mut i = 0;
+        while i < raw_norm.len() {
+            let (b, a, buck, mut min_h, mut min_dep, mut min_arr) = raw_norm[i];
+            let mut max_arr = min_arr;
+            i += 1;
+            while i < raw_norm.len() && raw_norm[i].0 == b && raw_norm[i].1 == a && raw_norm[i].2 == buck {
+                let (_, _, _, h, dep_u, arr_u) = raw_norm[i];
+                min_h = min_h.min(h);
+                min_dep = min_dep.min(dep_u);
+                min_arr = min_arr.min(arr_u);
+                max_arr = max_arr.max(arr_u);
+                i += 1;
+            }
+            norm_edges.push((b, a, (min_h, min_dep, min_arr, max_arr)));
+        }
+        ob_edges.sort_unstable();
+        ob_edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
+        Some(LiveFold {
+            id: g.id,
+            normal: Csr::build(g.nodes(), &norm_edges),
+            onboard: Csr::build(g.nodes(), &ob_edges),
+        })
     }
 
     fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
@@ -366,15 +511,17 @@ impl Radix {
 #[derive(Default)]
 struct Work {
     stamp: u32,
-    dist: crate::plan::Paged<(Secs, u32), 9, { 1 << 16 }, 256, true>,
+    dist: Vec<(Secs, u32)>,
     heap: Radix,
     kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_BOUNDS }>,
 }
 
 impl Work {
-    fn start(&mut self, n_nodes: usize, anchor: usize) -> u32 {
-        let reset = self.dist.ensure(n_nodes, anchor, (INF, 0));
-        if reset || self.stamp >= u32::MAX - 2 {
+    fn start(&mut self, n_nodes: usize, _anchor: usize) -> u32 {
+        if self.dist.len() < n_nodes {
+            self.dist.resize(n_nodes, (INF, 0));
+        }
+        if self.stamp >= u32::MAX - 2 {
             self.dist.fill((INF, 0));
             self.stamp = 2;
         } else {
@@ -384,9 +531,8 @@ impl Work {
         self.stamp
     }
     fn finish(&mut self) {
-        self.dist.trim();
         self.heap.clear();
-        let bytes = self.dist.heap_bytes()
+        let bytes = self.dist.capacity() * std::mem::size_of::<(Secs, u32)>()
             + self.heap.b.iter().map(|v| v.capacity() * std::mem::size_of::<(u32, Node)>()).sum::<usize>();
         self.kept.set(bytes);
     }
@@ -404,7 +550,14 @@ pub(crate) struct TargetBounds<'a> {
     fold: Option<Cow<'a, LiveFold>>,
     speed: f32,
     budget: f64,
+    has_via: bool,
+    has_live_fold: bool,
+    day_start_unix: i64,
+    q_min_unix: i64,
+    q_max_unix: i64,
+    lb_max_unix: i64,
     w: Option<Box<Work>>,
+    ch_w: Option<Box<crate::ch::ChWork>>,
     via_in: rustc_hash::FxHashMap<Node, Vec<(Node, Secs)>>,
     /// `Some(j)`: bounds to the place of via `j` from its layer, instead of to the destination.
     goal: Option<usize>,
@@ -418,6 +571,9 @@ impl<'a> TargetBounds<'a> {
         fp: Option<&'a Footpaths>,
         speed: f32,
     ) -> Self {
+        let day_start_unix = kante_core::time::service_day_start_unix(q.date);
+        let q_min_unix = day_start_unix + q.from as i64;
+        let q_max_unix = q.max_arr.map_or(i64::MAX, |m| day_start_unix + m as i64);
         TargetBounds {
             enabled: rt.target_bounds.load(Ordering::Relaxed),
             rt,
@@ -428,7 +584,14 @@ impl<'a> TargetBounds<'a> {
             fold: None,
             speed,
             budget: BUDGET_BASE,
+            has_via: !q.via.is_empty(),
+            has_live_fold: false,
+            day_start_unix,
+            q_min_unix,
+            q_max_unix,
+            lb_max_unix: i64::MAX,
             w: None,
+            ch_w: None,
             via_in: Default::default(),
             goal: None,
         }
@@ -448,18 +611,28 @@ impl<'a> TargetBounds<'a> {
         b
     }
 
-    fn start(&mut self) {
+    fn start(&mut self, lb_max_unix: i64) {
         let g = &self.rt.lb_graph;
         if let Some(lv) = self.live {
             let Some(fold) = LiveFold::get(&self.rt.tt, g, lv) else {
                 self.enabled = false;
                 return;
             };
+            self.has_live_fold = !fold.normal.w.is_empty();
             self.fold = Some(fold);
+        }
+        // Fast O(1)-amortized CH path for static plain non-onboard queries matching the baked CH footpaths.
+        if !self.has_via && self.q.onboard.is_none() && !self.has_live_fold {
+            if let Some(ch) = g.ch.as_ref().filter(|c| c.matches(self.speed, self.q.max_walk, self.fp)) {
+                let mut cw = crate::ch::CH_WORK.take();
+                cw.init_egress(ch, &g.st, self.q.egress);
+                self.ch_w = Some(cw);
+                return;
+            }
         }
         self.walks = self.fp.map(|f| Walks::get(g, f));
         let (vias, n) = (&self.q.via[..self.q.via.len().min(MAX_VIA)], g.nodes());
-        let (last, places) = ((vias.len() * n) as Node, ((vias.len() + 1) * n) as Node);
+        let places = ((vias.len() + 1) * n) as Node;
         for (j, v) in vias.iter().enumerate() {
             let ok = |&&(s, secs): &&(u32, Secs)| (s as usize) < g.st.len() && secs >= 0;
             let (lay, place, stay) = ((j * n) as Node, places + j as Node, v.stay.max(0));
@@ -484,13 +657,20 @@ impl<'a> TargetBounds<'a> {
                 .or_default()
                 .extend(v.arrive.iter().filter(ok).map(|&(s, secs)| (lay + g.st[s as usize], secs)));
         }
+        self.seed_work(lb_max_unix);
+    }
+
+    fn seed_work(&mut self, lb_max_unix: i64) {
+        let g = &self.rt.lb_graph;
+        let (vias, n) = (&self.q.via[..self.q.via.len().min(MAX_VIA)], g.nodes());
+        let (last, places) = ((vias.len() * n) as Node, ((vias.len() + 1) * n) as Node);
         let (base, ends) = match self.goal {
             Some(j) => ((j * n) as Node, vias[j].arrive),
             None => (last, self.q.egress),
         };
         let anchor = (base + ends.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0)) as usize;
-        // As in `plan`: what a via search needs is not kept, so that the pool stays as plain ones left it.
-        let mut w = if vias.is_empty() { WORK.take() } else { Box::default() };
+        // Reuse existing `Work` when reseeding, or take one from the pool (plain queries only).
+        let mut w = self.w.take().unwrap_or_else(|| if vias.is_empty() { WORK.take() } else { Box::default() });
         let st = w.start(places as usize + vias.len(), anchor);
         let walk = vias.last().and_then(|v| {
             Some((places + vias.len() as Node - 1, v.to_dest.filter(|&d| d >= 0)?.saturating_add(v.stay.max(0))))
@@ -506,14 +686,75 @@ impl<'a> TargetBounds<'a> {
             .chain(walk);
         for (v, secs) in srcs {
             if secs >= 0 {
-                let e = w.dist.get_mut(v, (INF, 0));
+                let e = &mut w.dist[v as usize];
                 if e.1 < st || secs < e.0 {
                     *e = (secs, st);
                     w.heap.push(secs as u32, v);
                 }
             }
         }
+        self.lb_max_unix = lb_max_unix;
+        self.budget = self.budget.max(BUDGET_BASE);
         self.w = Some(w);
+    }
+
+    /// Update time window for reusing the same `TargetBounds` across multiple intervals sharing the same egress.
+    pub(crate) fn set_time_window(&mut self, from: Secs, max_arr: Option<Secs>) {
+        let new_min = self.day_start_unix + from as i64;
+        let new_max = max_arr.map_or(i64::MAX, |m| self.day_start_unix + m as i64);
+        let need_reseed = self.q.onboard.is_none()
+            && self.has_live_fold
+            && self.w.is_some()
+            && (new_min < self.q_min_unix || new_max > self.lb_max_unix);
+        self.q_min_unix = self.q_min_unix.min(new_min);
+        self.q_max_unix = new_max;
+        if need_reseed {
+            let bumped = if new_max == i64::MAX { i64::MAX } else { new_max.saturating_add(7200) };
+            self.seed_work(bumped.max(self.lb_max_unix));
+        }
+    }
+
+    /// Whether this `TargetBounds` can answer static lower bounds via the O(1)-amortized precomputed CH.
+    #[inline]
+    pub(crate) fn has_fast_ch(&self) -> bool {
+        self.enabled
+            && !self.has_via
+            && self.q.onboard.is_none()
+            && self.live.is_none()
+            && self.rt.lb_graph.ch.as_ref().is_some_and(|c| c.matches(self.speed, self.q.max_walk, self.fp))
+    }
+
+    /// Query admissible lower bound from stop `s` to egress (at most `need`), for heuristic A* ordering.
+    #[inline]
+    pub(crate) fn lb_val(&mut self, s: StopIdx, need: Secs, best_ref: Secs) -> Secs {
+        if !self.enabled {
+            return 0;
+        }
+        if let Some(cw) = self.ch_w.as_deref_mut() {
+            let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return 0 };
+            return cw.query(self.rt.lb_graph.ch.as_ref().unwrap(), v);
+        }
+        let cap_u = (self.day_start_unix + best_ref as i64).min(self.q_max_unix);
+        if self.w.is_none() {
+            let init_max_u = if self.q.onboard.is_none() {
+                cap_u.saturating_add(7200).min(self.q_max_unix)
+            } else {
+                i64::MAX
+            };
+            self.start(init_max_u);
+            if !self.enabled {
+                return 0;
+            }
+            if let Some(cw) = self.ch_w.as_deref_mut() {
+                let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return 0 };
+                return cw.query(self.rt.lb_graph.ch.as_ref().unwrap(), v);
+            }
+        } else if self.q.onboard.is_none() && self.has_live_fold && cap_u > self.lb_max_unix {
+            let new_max_u = cap_u.saturating_add(7200).min(self.q_max_unix);
+            self.seed_work(new_max_u);
+        }
+        let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return 0 };
+        self.lb(v, need)
     }
 
     /// Whether stop `s` (in a via search: layer × stops + stop) at `t` cannot reach the destination before `best`.
@@ -528,21 +769,65 @@ impl<'a> TargetBounds<'a> {
 
     #[allow(clippy::needless_bool)]
     fn prune_slow(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
+        if let Some(cw) = self.ch_w.as_deref_mut() {
+            if best as i64 - t as i64 >= INF as i64 {
+                return false;
+            }
+            let need = best - t;
+            let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return false };
+            if cw.query(self.rt.lb_graph.ch.as_ref().unwrap(), v) < need {
+                return false;
+            }
+            #[cfg(feature = "stats")]
+            crate::plan::stats::add(19, 1);
+            #[cfg(test)]
+            PRUNED.fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+        let cap_u = (self.day_start_unix + best as i64).min(self.q_max_unix);
         if self.w.is_none() {
-            self.start();
+            let init_max_u = if self.q.onboard.is_none() {
+                cap_u.saturating_add(7200).min(self.q_max_unix)
+            } else {
+                i64::MAX
+            };
+            self.start(init_max_u);
             if !self.enabled {
                 return false;
             }
+            if let Some(cw) = self.ch_w.as_deref_mut() {
+                if best as i64 - t as i64 >= INF as i64 {
+                    return false;
+                }
+                let need = best - t;
+                let Some(&v) = self.rt.lb_graph.st.get(s as usize) else { return false };
+                if cw.query(self.rt.lb_graph.ch.as_ref().unwrap(), v) < need {
+                    return false;
+                }
+                #[cfg(feature = "stats")]
+                crate::plan::stats::add(19, 1);
+                #[cfg(test)]
+                PRUNED.fetch_add(1, Ordering::Relaxed);
+                return true;
+            }
+        } else if self.q.onboard.is_none() && self.has_live_fold && cap_u > self.lb_max_unix {
+            let new_max_u = cap_u.saturating_add(7200).min(self.q_max_unix);
+            self.seed_work(new_max_u);
         }
         if best as i64 - t as i64 >= INF as i64 {
             return false;
         }
         let need = best - t;
-        let (g, mut s, mut base) = (&self.rt.lb_graph, s as usize, 0);
-        if !self.q.via.is_empty() {
-            (s, base) = (s % g.st.len(), s / g.st.len() * g.nodes());
-        }
-        let Some(v) = g.st.get(s).map(|v| base as Node + v) else { return false };
+        let g = &self.rt.lb_graph;
+        let v = if !self.has_via {
+            let Some(&v) = g.st.get(s as usize) else { return false };
+            v
+        } else {
+            let su = s as usize;
+            let (st_i, base) = (su % g.st.len(), su / g.st.len() * g.nodes());
+            let Some(&v) = g.st.get(st_i) else { return false };
+            base as Node + v
+        };
         if self.lb(v, need) < need {
             return false;
         }
@@ -556,7 +841,7 @@ impl<'a> TargetBounds<'a> {
     fn lb(&mut self, v: Node, need: Secs) -> Secs {
         {
             let w = self.w.as_deref().unwrap();
-            let cur_v = w.dist.get(v);
+            let cur_v = w.dist[v as usize];
             if cur_v.1 == w.stamp + 1 {
                 return cur_v.0;
             }
@@ -569,6 +854,7 @@ impl<'a> TargetBounds<'a> {
         }
         let (rt, walks, fold, speed, max_walk) =
             (self.rt, self.walks.as_deref(), self.fold.as_deref(), self.speed, self.q.max_walk);
+        let time_range = self.q.onboard.is_none().then_some((self.q_min_unix, self.lb_max_unix));
         let (via_in, n) = (&self.via_in, rt.lb_graph.nodes() as Node);
         let places = (self.q.via.len().min(MAX_VIA) as Node + 1) * n;
         let w = self.w.as_deref_mut().unwrap();
@@ -584,7 +870,7 @@ impl<'a> TargetBounds<'a> {
             self.budget -= 1.0;
             let x = w.heap.pop().unwrap().1;
             {
-                let ex = w.dist.get_mut(x, (INF, 0));
+                let ex = &mut w.dist[x as usize];
                 if ex.1 == done_st || ex.0 != k {
                     continue;
                 }
@@ -597,18 +883,18 @@ impl<'a> TargetBounds<'a> {
                 if nd == INF {
                     return;
                 }
-                let e = w.dist.get_mut(u, (INF, 0));
+                let e = &mut w.dist[u as usize];
                 if e.1 < st || (e.1 == st && nd < e.0) {
                     *e = (nd, st);
                     w.heap.push(nd as u32, u);
                 }
             };
             if via_in.is_empty() {
-                for_each_in(rt, fold, walks, speed, max_walk, x, &mut relax);
+                for_each_in(rt, fold, time_range, k, walks, speed, max_walk, x, &mut relax);
             } else {
                 if x < places {
                     let at = x % n;
-                    for_each_in(rt, fold, walks, speed, max_walk, at, |u, c| relax(x - at + u, c));
+                    for_each_in(rt, fold, time_range, k, walks, speed, max_walk, at, |u, c| relax(x - at + u, c));
                 }
                 for &(u, c) in via_in.get(&x).into_iter().flatten() {
                     relax(u, c);
@@ -625,9 +911,12 @@ impl<'a> TargetBounds<'a> {
 }
 
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 fn for_each_in(
     rt: &Router,
     fold: Option<&LiveFold>,
+    time_range: Option<(i64, i64)>,
+    k: Secs,
     walks: Option<&Walks>,
     speed: f32,
     max_walk: Secs,
@@ -636,7 +925,17 @@ fn for_each_in(
 ) {
     rt.lb_graph.csr.for_each(x, &mut relax);
     if let Some(l) = fold {
-        l.csr.for_each(x, &mut relax);
+        match time_range {
+            Some((t_min, t_max)) => l.normal.for_each(x, |u, (h, min_dep_u, min_arr_u, max_arr_u)| {
+                if max_arr_u >= t_min
+                    && min_dep_u <= t_max
+                    && (t_max == i64::MAX || min_arr_u + k as i64 <= t_max)
+                {
+                    relax(u, h);
+                }
+            }),
+            None => l.onboard.for_each(x, &mut relax),
+        }
     }
     if let Some(wk) = walks {
         wk.csr.for_each(x, |u, (var, fix)| {
@@ -652,6 +951,10 @@ fn for_each_in(
 
 impl Drop for TargetBounds<'_> {
     fn drop(&mut self) {
+        if let Some(mut cw) = self.ch_w.take() {
+            cw.finish();
+            crate::ch::CH_WORK.give(cw);
+        }
         if let Some(mut w) = self.w.take() {
             if self.q.via.is_empty() {
                 w.finish();
@@ -754,3 +1057,266 @@ impl RideBounds {
 
 #[cfg(test)]
 pub(crate) static PRUNED: AtomicU64 = AtomicU64::new(0);
+
+/// Run backward Dijkstra from `egress` up to `cap`, returning the settled lower bound for every `(stop, acc_s)`
+/// in `origins` (`>= cap` means proven unreachable within `cap`). When `early_min` is true, tightens `cap`
+/// dynamically to the best `acc_s + lb` found so far so we stop as soon as the global minimum is proven!
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bounds_to(
+    rt: &Router,
+    footpaths: &Footpaths,
+    egress: &[(StopIdx, Secs)],
+    walk_speed: f32,
+    max_walk: Secs,
+    live: Option<&dyn LiveView>,
+    time_range: Option<(i64, i64)>,
+    origins: &[(StopIdx, Secs)],
+    mut cap: Secs,
+    early_min: bool,
+) -> (Secs, Vec<Secs>) {
+    if origins.is_empty() || egress.is_empty() || cap <= 0 {
+        return (INF, vec![INF; origins.len()]);
+    }
+    let g = &rt.lb_graph;
+    let fold = match live {
+        Some(lv) => match LiveFold::get(&rt.tt, g, lv) {
+            Some(f) => Some(f),
+            None => {
+                // Unknown live view without trip enumeration: fall back to safe 0 lower bound.
+                let min_acc = origins.iter().map(|&(_, a)| a.max(0)).min().unwrap_or(0);
+                return (min_acc, origins.iter().map(|&(_, a)| a.max(0)).collect());
+            }
+        },
+        None => None,
+    };
+    let fp = (footpaths.off.len() == g.st.len() + 1).then_some(footpaths);
+    let speed = if walk_speed.is_finite() && walk_speed > 0.05 { walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
+    if fold.as_deref().is_none_or(|f| f.normal.w.is_empty()) {
+        if let Some(ch) = g.ch.as_ref().filter(|c| c.matches(speed, max_walk, fp)) {
+            let mut cw = crate::ch::CH_WORK.take();
+            cw.init_egress(ch, &g.st, egress);
+            let mut min_total = INF;
+            let out: Vec<Secs> = origins
+                .iter()
+                .map(|&(s, a)| {
+                    let Some(&v) = g.st.get(s as usize) else { return INF };
+                    let tot = a.max(0).saturating_add(cw.query(ch, v));
+                    if tot < min_total {
+                        min_total = tot;
+                    }
+                    tot
+                })
+                .collect();
+            cw.finish();
+            crate::ch::CH_WORK.give(cw);
+            return (min_total, out);
+        }
+    }
+    let walks = fp.map(|f| Walks::get(g, f));
+    let anchor = egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0) as usize;
+    let mut w = WORK.take();
+    let st = w.start(g.nodes(), anchor);
+    let done_st = st + 1;
+    for &(s, secs) in egress {
+        if let Some(&v) = g.st.get(s as usize).filter(|_| secs >= 0) {
+            let e = &mut w.dist[v as usize];
+            if e.1 < st || secs < e.0 {
+                *e = (secs, st);
+                w.heap.push(secs as u32, v);
+            }
+        }
+    }
+    // Map each origin station to its minimum `acc_s` for fast early-min tightening.
+    let mut origin_min: rustc_hash::FxHashMap<Node, Secs> = rustc_hash::FxHashMap::default();
+    if early_min {
+        for &(s, a) in origins {
+            if let Some(&v) = g.st.get(s as usize) {
+                let entry = origin_min.entry(v).or_insert(INF);
+                *entry = (*entry).min(a.max(0));
+            }
+        }
+    }
+    let mut min_total = INF;
+    while let Some(k) = w.heap.peek() {
+        let k = k as Secs;
+        if k >= cap {
+            break;
+        }
+        let x = w.heap.pop().unwrap().1;
+        {
+            let ex = &mut w.dist[x as usize];
+            if ex.1 == done_st || ex.0 != k {
+                continue;
+            }
+            ex.1 = done_st;
+        }
+        if early_min {
+            if let Some(&acc) = origin_min.get(&x) {
+                let tot = acc.saturating_add(k);
+                if tot < min_total {
+                    min_total = tot;
+                    cap = cap.min(tot);
+                }
+            }
+        }
+        let mut relax = |u: Node, c: Secs| {
+            let nd = k.saturating_add(c);
+            if nd < cap {
+                let e = &mut w.dist[u as usize];
+                if e.1 < st || (e.1 == st && nd < e.0) {
+                    *e = (nd, st);
+                    w.heap.push(nd as u32, u);
+                }
+            }
+        };
+        for_each_in(rt, fold.as_deref(), time_range, k, walks.as_deref(), speed, max_walk, x, &mut relax);
+    }
+    let out: Vec<Secs> = origins
+        .iter()
+        .map(|&(s, a)| {
+            let Some(&v) = g.st.get(s as usize) else { return INF };
+            let d = w.dist[v as usize];
+            let lb = if d.1 == done_st { d.0 } else { cap };
+            let tot = a.max(0).saturating_add(lb);
+            if !early_min && tot < min_total {
+                min_total = tot;
+            }
+            tot
+        })
+        .collect();
+    w.finish();
+    WORK.give(w);
+    (min_total, out)
+}
+
+/// Exact live-aware interval feasibility check: runs ONE backward Dijkstra from `egress` up to
+/// `max_dur_all + 1` over the unified static + window-live graph `[min_ia, max_cap]`, then checks
+/// BOTH `acc + lb <= md` (duration) AND `acc + lb <= cap_arr - ia` (arrival) for every interval.
+/// Returns `(surviving_interval_indices, surviving_origin_mask)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn filter_intervals(
+    rt: &Router,
+    footpaths: &Footpaths,
+    egress: &[(StopIdx, Secs)],
+    walk_speed: f32,
+    max_walk: Secs,
+    live: Option<&dyn LiveView>,
+    date: kante_core::time::Date,
+    origins: &[(StopIdx, Secs)],
+    intervals: &[(Secs, Secs, Secs, Option<Secs>)],
+) -> (Vec<usize>, Vec<bool>) {
+    if origins.is_empty() || egress.is_empty() || intervals.is_empty() {
+        return (Vec::new(), vec![false; origins.len()]);
+    }
+    let max_dur_all = intervals.iter().map(|&(_, _, md, _)| md).max().unwrap_or(-1);
+    if max_dur_all < 0 {
+        return (Vec::new(), vec![false; origins.len()]);
+    }
+    if max_dur_all == INF {
+        return ((0..intervals.len()).collect(), vec![true; origins.len()]);
+    }
+    let g = &rt.lb_graph;
+    let fold = match live {
+        Some(lv) => match LiveFold::get(&rt.tt, g, lv) {
+            Some(f) => Some(f),
+            None => return ((0..intervals.len()).collect(), vec![true; origins.len()]),
+        },
+        None => None,
+    };
+    let fp = (footpaths.off.len() == g.st.len() + 1).then_some(footpaths);
+    let speed = if walk_speed.is_finite() && walk_speed > 0.05 { walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
+    let origin_lbs: Vec<Secs> = if fold.as_deref().is_none_or(|f| f.normal.w.is_empty())
+        && g.ch.as_ref().is_some_and(|c| c.matches(speed, max_walk, fp))
+    {
+        let ch = g.ch.as_ref().unwrap();
+        let mut cw = crate::ch::CH_WORK.take();
+        cw.init_egress(ch, &g.st, egress);
+        let lbs: Vec<Secs> = origins
+            .iter()
+            .map(|&(s, _)| g.st.get(s as usize).map_or(INF, |&v| cw.query(ch, v)))
+            .collect();
+        cw.finish();
+        crate::ch::CH_WORK.give(cw);
+        lbs
+    } else {
+        let day_start = kante_core::time::service_day_start_unix(date);
+        let min_ia_u = day_start + intervals.iter().map(|&(ia, ..)| ia).min().unwrap_or(0) as i64;
+        let max_cap_u = if intervals.iter().any(|iv| iv.3.is_none()) {
+            i64::MAX
+        } else {
+            day_start + intervals.iter().filter_map(|iv| iv.3).max().unwrap_or(0) as i64
+        };
+        let time_range = Some((min_ia_u, max_cap_u));
+        let cap = max_dur_all.saturating_add(1);
+        let walks = fp.map(|f| Walks::get(g, f));
+        let anchor = egress.first().and_then(|&(s, _)| g.st.get(s as usize).copied()).unwrap_or(0) as usize;
+        let mut w = WORK.take();
+        let st = w.start(g.nodes(), anchor);
+        let done_st = st + 1;
+        for &(s, secs) in egress {
+            if let Some(&v) = g.st.get(s as usize).filter(|_| secs >= 0) {
+                let e = &mut w.dist[v as usize];
+                if e.1 < st || secs < e.0 {
+                    *e = (secs, st);
+                    w.heap.push(secs as u32, v);
+                }
+            }
+        }
+        while let Some(k) = w.heap.peek() {
+            let k = k as Secs;
+            if k >= cap {
+                break;
+            }
+            let x = w.heap.pop().unwrap().1;
+            {
+                let ex = &mut w.dist[x as usize];
+                if ex.1 == done_st || ex.0 != k {
+                    continue;
+                }
+                ex.1 = done_st;
+            }
+            let mut relax = |u: Node, c: Secs| {
+                let nd = k.saturating_add(c);
+                if nd < cap {
+                    let e = &mut w.dist[u as usize];
+                    if e.1 < st || (e.1 == st && nd < e.0) {
+                        *e = (nd, st);
+                        w.heap.push(nd as u32, u);
+                    }
+                }
+            };
+            for_each_in(rt, fold.as_deref(), time_range, k, walks.as_deref(), speed, max_walk, x, &mut relax);
+        }
+        let frontier = if w.heap.len == 0 { INF } else { w.heap.last as Secs };
+        let lbs: Vec<Secs> = origins
+            .iter()
+            .map(|&(s, _)| {
+                let Some(&v) = g.st.get(s as usize) else { return INF };
+                let d = w.dist[v as usize];
+                if d.1 == done_st { d.0 } else { frontier }
+            })
+            .collect();
+        w.finish();
+        WORK.give(w);
+        lbs
+    };
+    let mut orig_ok = vec![false; origins.len()];
+    let mut kept_ivs = Vec::new();
+    for (iv_i, &(ia, _ib, md, cap_arr)) in intervals.iter().enumerate() {
+        if md < 0 {
+            continue;
+        }
+        let lim = cap_arr.map_or(md, |c| md.min(c.saturating_sub(ia)));
+        let mut any = false;
+        for (oi, (&(_, a), &lb)) in origins.iter().zip(&origin_lbs).enumerate() {
+            if a.max(0).saturating_add(lb) <= lim {
+                any = true;
+                orig_ok[oi] = true;
+            }
+        }
+        if any {
+            kept_ivs.push(iv_i);
+        }
+    }
+    (kept_ivs, orig_ok)
+}

@@ -2288,6 +2288,56 @@ fn random_brute_force_live_and_bounds() {
 }
 
 #[test]
+fn plan_forward_matches_range_raptor() {
+    let dates: Vec<Date> = (D0..D0 + 6).collect();
+    let mut checked = 0usize;
+    let mut early_stopped = 0usize;
+    for seed in 1..=60 {
+        let (w, fps) = gen_world(seed + 1200, false, seed % 3 == 0);
+        let (tt, mut rng) = (w.tt(), Rng(seed * 97 + 13));
+        let live = if seed % 2 == 0 { gen_live(&mut rng, tt, &dates, false) } else { TestLive::default() };
+        for _ in 0..15 {
+            let mut case = random_case(&mut rng, tt.stops.len());
+            case.window = [600, 1800, 3 * 3600, 6 * 3600][rng.below(4) as usize];
+            let mut q = case.q(&fps[0]);
+            if seed % 2 == 0 {
+                q.live = Some(&live);
+            }
+            let late: Vec<Secs> = if rng.below(4) == 0 {
+                (0..q.access.len()).map(|i| if i % 2 == 1 { 1800 } else { 0 }).collect()
+            } else {
+                Vec::new()
+            };
+            q.access_late = &late;
+            let ref_all = w.rt.plan(&q);
+            let fwd_all = w.rt.plan_forward(&q, None, None);
+            assert_eq!(
+                plan_key(&q, &fwd_all),
+                plan_key(&q, &ref_all),
+                "full mismatch seed={seed} win={} late={:?}",
+                q.window,
+                late
+            );
+            checked += 1;
+
+            // Also verify `want = Some((3, 0))` early-stop matches the first 3 journeys of `ref_all` exactly!
+            if ref_all.len() >= 3 && late.is_empty() {
+                let fwd_3 = w.rt.plan_forward(&q, Some((3, 0)), None);
+                assert!(fwd_3.len() >= 3, "early stop returned too few: seed={seed}");
+                assert_eq!(
+                    plan_key(&q, &fwd_3[..3]),
+                    plan_key(&q, &ref_all[..3]),
+                    "early-stop top-3 mismatch seed={seed} win={}",
+                    q.window
+                );
+                early_stopped += 1;
+            }
+        }
+    }
+    assert!(checked >= 900 && early_stopped > 50, "checked={checked} early={early_stopped}");
+}
+
+#[test]
 fn scratch_is_clean_between_queries_and_threads() {
     let ((w, fps), mut rng) = (gen_world(4242, false, false), Rng(99));
     let n = w.tt().stops.len();

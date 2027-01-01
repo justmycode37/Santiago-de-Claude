@@ -104,7 +104,7 @@ pub fn pack(
     index.kinds(&near, |name, tile| save(name, file::write_one(release, &tile)?))?;
     let mut text = index.shards(tt, |key, shard| save(&format!("search/{key}"), file::write_one(release, shard)?))?;
     crate::suggest::build(app, index, &mut text, |name, page| save(name, file::write_one(release, page)?))?;
-    let bounds = app.router.export_bounds();
+    let bounds = app.router.export_bounds_with_ch(&[&app.fp_normal, &app.fp_few, &app.fp_step_free]);
     let map = base::Map {
         cells,
         lifts: walk.lifts(),
