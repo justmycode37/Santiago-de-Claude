@@ -1178,13 +1178,13 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         let kept = store.keepable(try XCTUnwrap(store.timelines["b"])), store = store!
         async let found = store.reopen(kept)
-        for _ in 0 ..< 200 where store.phase != .loading { await Task.yield() }
+        while store.phase != .loading { await Task.yield() }
         store.plan(keepSelection: true)
         guard case .found(let j) = await found else { return XCTFail() }
         XCTAssertEqual(j.id, "b")
         // (they plan another trip meanwhile: neither found nor gone)
         async let other = store.reopen(kept)
-        for _ in 0 ..< 200 where store.phase != .loading { await Task.yield() }
+        while store.phase != .loading { await Task.yield() }
         app.to = AppPlace(name: "Chur", coordinate: .init(latitude: 46.85, longitude: 9.53), kind: .pin)
         store.plan()
         guard case .unanswered = await other else { return XCTFail() }
