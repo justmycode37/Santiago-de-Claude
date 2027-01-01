@@ -180,12 +180,13 @@ struct VehicleLayerTests {
         source.vehicles[0].live = false
         layer.themeChanged(host.theme)
         #expect(elements().first?.accessibilityValue == String(localized: "No live data for this trip"))
-        #expect(layer.debugRows["a"].map { !$0.live && !$0.stale && $0.strength == 1 } == true)
+        // (as long as the map moves, a picture of theirs may stand for a twentieth of a second)
+        #expect(await until { layer.debugRows["a"].map { !$0.live && !$0.stale && $0.strength == 1 } == true })
         // (the last answer was a minute and a half ago)
         _ = source.layout.answer(scope: "", time: nil, clock: CACurrentMediaTime() - 95, at: Self.hb,
                                  rows: [.init(id: "a", at: Self.hb, isKept: true)])
         layer.themeChanged(host.theme)
-        #expect(layer.debugRows["a"]?.stale == true)
+        #expect(await until { layer.debugRows["a"]?.stale == true })
     }
 
     /// The traveller's dot is in the train they are in, and hid its badge: that is above it, true to size and from further away.

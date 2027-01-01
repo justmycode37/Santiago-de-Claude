@@ -18,7 +18,7 @@ At most 196 of the 641 use a window, a view or the map, and about half of those 
 
 **On a Mac today**
 
-592 of the 641 pass unchanged. 35 failed because a Mac that was never asked for the position says it is inexact; the tests now say it is exact. Three about the map failed once on GitHub's Mac and passed on ours; why is not known yet. Eleven cannot be shown on a Mac:
+630 of the 641 pass there, in 7 minutes on our own Mac; 592 did unchanged. 35 had failed because a Mac that was never asked for the position says it is inexact: the tests now say it is exact. Two had taken a moment or a screen's size for granted. `aFlightIsLetFinish` failed once on GitHub's Mac and not on ours; why is not known. The app has to be able to open a window, so somebody has to be logged in on that Mac. Eleven cannot be shown on a Mac:
 
 | What | Tests | Becomes |
 |---|---:|---|

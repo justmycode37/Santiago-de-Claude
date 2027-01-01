@@ -2952,6 +2952,9 @@ final class LiveSessionTests: XCTestCase {
         defer { VoiceOverTree.read(false) }
         let (window, live) = try await sheetUnderWay()
         defer { live.tracking.stop(); window.isHidden = true }
+        window
+            .frame = CGRect(x: 0, y: 0, width: 402,
+                            height: 874) // (on a Mac's whole screen the list would come to its end)
         func shows(_ name: String) -> Bool {
             VoiceOverTree.labels(in: window).contains { $0.contains(name) }
         }
