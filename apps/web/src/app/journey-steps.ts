@@ -56,6 +56,7 @@ export interface JourneyDirection {
 export interface WalkedPiece {
   coords: LngLat[];
   guess: boolean;
+  levels?: number[];
 }
 type Without<K extends string> = { [P in K]?: undefined };
 type FootKeys = 'lines' | 'walks' | 'floors' | 'walkS' | 'kanteWalk' | 'engineWalks' | 'walked' | 'reroute';
@@ -203,7 +204,7 @@ export const viaStayAt = (st: JourneyChangeStep) => connection(st).stayS;
 export const footEnd = (st: JourneyStep): LngLat | undefined => st.lines?.[st.lines.length - 1]?.at(-1);
 export const AT_STOP_KM = 0.05,
   PLATFORM_KM = { train: 0.3, other: 0.1 };
-/** Rides whose fixes went off along the line like a vehicle, still beside their first stop (`noteRolling()` in tracking.ts). */
+/** Rides whose fixes went off along the line like a vehicle, still beside their first stop (follow.ts). */
 export const rolling = new WeakSet<JourneyRide>();
 /** How far along a ride's line its first stop goes: a train's platform is long. At most half way to the next stop. */
 export function platformKm(st: JourneyRideStep, kms = stopKms(st), k0 = kms[0] || 0) {

@@ -127,8 +127,7 @@ test('on the ride of their journey: seconds after it leaves, and drawn where the
   near((shown[`a|${DAY}`].at[1] - ZERO[0]) / (east(ZERO, 1)[0] - ZERO[0]), metres, 25, 'the middle of the tram');
   eq(drawn.rec.nextSeq, 1);
   eq(o.drawn(hop('b', 1), on), null, 'not another one');
-  const { detected, underWay } = o.following((id: string) => (id === `a|${DAY}` ? 3 : null));
-  eq([detected, underWay], [true, 3], 'the step of the journey it is');
+  eq([o.status!.id, o.status!.isUnderWay], [`a|${DAY}`, true], 'the ride of the journey');
   assert(shown[`b|${DAY}`].f < 0.01, 'the other one goes by its times');
 });
 test('without a journey too, from the vehicles around', () => {

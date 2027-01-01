@@ -121,6 +121,7 @@ class FollowContinuityTest {
             .putLong("startedAt", now)
             .putString("alarmKey", "restart-key")
             .putBoolean("arrived", arrived)
+            .putString("kept", """{"arrived":$arrived}""")
             .commit()
     }
 
@@ -153,7 +154,7 @@ class FollowContinuityTest {
     fun anAlarmWakesALiveSessionWhoseRulesDecide() {
         Follow.start(app, journey(laterSeconds = 7200), "Alpha", "Gamma")
         Follow.serviceStarted()
-        val planned = Follow.timetableAlerts().single()
+        val planned = Follow.stopAlert
         assertEquals(planned.atMs, alarms.soon.single().triggerAtMs)
         // A booking that the live state does not back (you are not on board yet), as if the tick had slept through a
         // change: the alarm wakes the session, which re-books the real exit and alerts nothing.

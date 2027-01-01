@@ -7,7 +7,7 @@ nonisolated extension TripFollower {
     /// In steps of 10 m: the line behind them need not be drawn anew for less.
     func mapProgress(now: Double) -> JourneyMapParts.Progress? {
         guard var p = progress(now: now) else { return nil }
-        if let t = activeTrack(now: now), t.i == p.i, let sure = t.snap.walkedKmIn { p.kmIn = sure }
+        if let t = activeTrack(now: now), t.i == p.i, let sure = t.walkedKmIn { p.kmIn = sure }
         let km = trip.steps[p.i].isStations ? min(p.kmIn, layout.lens[p.i]) : (min(p.kmIn, layout.lens[p.i]) * 100)
             .rounded() / 100
         if let part = trip.part(ofStep: p.i) { return .init(step: part, km: km) }

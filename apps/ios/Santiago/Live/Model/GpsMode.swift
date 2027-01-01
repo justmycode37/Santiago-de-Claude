@@ -18,7 +18,7 @@ nonisolated extension TripFollower {
     /// rough ones keeps the app running, the timetable does the rest.
     /// - Parameter askedAt: when its live times were last asked for (`isLongOver`): out of sight the app is kept running until they have been once more
     func gpsMode(isHidden: Bool, isPrecise: Bool = true, askedAt: Double = .infinity, now: Double) -> GpsMode {
-        if arrivedForGood || isLongOver(askedAt: askedAt, now: now) { return .off }
+        if view?.settled == true || isLongOver(askedAt: askedAt, now: now) { return .off }
         if now > trip.end + T.liveS { return isHidden ? .coarse : .off }
         let mode = gpsMode(isHidden: isHidden, now: now)
         return isPrecise || mode == .off ? mode : .coarse
@@ -29,7 +29,7 @@ nonisolated extension TripFollower {
         return isHidden && activeTrack(now: now).map { hasLongToRide($0, now: now) } == true ? .ride : .precise
     }
     /// On board, with a while to go before they get off.
-    private func hasLongToRide(_ t: TrackState, now: Double) -> Bool {
+    private func hasLongToRide(_ t: FollowWire.On, now: Double) -> Bool {
         guard isBoarded(t, now: now), let t1 = trip.steps[t.i].t1 else { return false }
         return t1 - now > GpsMode.rideLeftS && layout.lens[t.i] - t.kmIn > GpsMode.rideLeftKm
     }

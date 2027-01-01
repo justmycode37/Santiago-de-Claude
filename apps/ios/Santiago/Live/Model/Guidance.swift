@@ -58,7 +58,7 @@ nonisolated struct Guidance: Sendable, Equatable {
     var isMeasured = false
     /// The vehicle has still to leave the stop before theirs: whoever gets up now gets off there.
     var beforeLastDeparture = false
-    /// By the last good fix it cannot be there before (`TripFollower.comesAt`): what counts in a tunnel for a train that is later than its times say.
+    /// By the last good fix it cannot be there before (`FollowWire.Exit.comesAt`): what counts in a tunnel for a train that is later than its times say.
     var comesAt: Double?
     /// What makes it the same thing to say, whatever its distance and times.
     var key: String
@@ -198,8 +198,7 @@ nonisolated extension TripFollower {
 
     /// What to do now; nil where there is nothing to say.
     func guidance(now: Double, edges: Edges = { _ in [] }) -> Guidance? {
-        // (who has arrived has, also where no fix comes any more)
-        let t = hasPosition(now: now) || isOffUnseen || arrivedForGood ? track : nil
+        let t = trackingView(now: now)?.track
         if let trouble = trouble(t, now: now) { return trouble }
         if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
         return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(
@@ -222,7 +221,7 @@ nonisolated extension TripFollower {
 
     // MARK: What is wrong
 
-    private func trouble(_ t: TrackState?, now: Double) -> Guidance? {
+    private func trouble(_ t: FollowWire.On?, now: Double) -> Guidance? {
         func off(_ action: Guidance.Action, _ key: String, step: Int? = nil, line: ShownLine? = nil) -> Guidance {
             var g = Guidance(kind: .trouble, action: action, key: key, step: step)
             (g.line, g.replan) = (line, true)
@@ -230,14 +229,14 @@ nonisolated extension TripFollower {
         }
         // (without a position what was known last still holds, and not the timetable: the notices go by the same)
         let isBlind = t == nil && now <= trip.end + Self.endedS
-        if isBlind, leftEarly != nil { return off(.offRoute, "off") }
+        if isBlind, view?.early != nil { return off(.offRoute, "off") }
         if let t, t.off {
             var g = off(.offRoute, "off")
             // (off it early they may still be beside its line: how far that is says nothing)
-            g.metres = leftEarly == nil ? t.d : nil
+            g.metres = view?.early == nil ? t.d : nil
             return g
         }
-        if let m = t?.missed ?? (isBlind ? keptMissed(now: now) : nil) {
+        if let m = t?.missed ?? (isBlind ? trackingView(now: now)?.missed : nil) {
             let n = trip.steps[m].ride!, r = trip.rides[n]
             var g = off(.missed, "missed|\(n)", step: m, line: r.line)
             let at = trip.steps[m].t0 ?? 0
@@ -272,11 +271,11 @@ nonisolated extension TripFollower {
         trip.steps[i]
     }
 
-    private func viaStayLeft(_ t: TrackState, now: Double) -> Double {
+    private func viaStayLeft(_ t: FollowWire.On, now: Double) -> Double {
         let g = surePlace(now: now)
         guard let ahead = trip.viaAhead(place: g.place, here: g.here, now: now), let a = trip.viaArrival(
             ahead.number,
-            place: t.snap.place,
+            place: t.place,
             now: now
         ), a.i <= t.i else { return 0 }
         return Double(ahead.stayS)
@@ -290,20 +289,20 @@ nonisolated extension TripFollower {
                 guard let arr = a.to.live(arrival: true), let dep = b.from.live(arrival: false) else { continue }
                 let there = stay > 0 ? trip.viaArrival(
                     trip.vias(at: st).last?.number,
-                    place: track?.snap.place,
+                    place: track?.place,
                     now: now
                 ).flatMap { $0.i == i ? $0.t : nil } : nil
                 if now < dep || now < arr || now < (there ?? arr) + stay, let s = trip.spare(
                     at: i,
-                    place: track?.snap.place,
+                    place: track?.place,
                     now: now
                 ), s.level == .missed { return st.next }
-            } else if st.kind == .walk, let s = trip.viaSpare(at: i, place: track?.snap.place, now: now),
+            } else if st.kind == .walk, let s = trip.viaSpare(at: i, place: track?.place, now: now),
                       s.level == .missed, let n = trip.viaOnward(i)
             {
-                let there = st.via == .to ? trip.endAt(i, place: track?.snap.place, now: now) : i > 0 ? trip.endAt(
+                let there = st.via == .to ? trip.endAt(i, place: track?.place, now: now) : i > 0 ? trip.endAt(
                     i - 1,
-                    place: track?.snap.place,
+                    place: track?.place,
                     now: now
                 ) : nil
                 if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + trip
@@ -357,19 +356,19 @@ nonisolated extension TripFollower {
         return g
     }
 
-    func ridesFrom(_ t: TrackState, now: Double) -> Int? {
+    func ridesFrom(_ t: FollowWire.On, now: Double) -> Int? {
         trackingView(now: now)?.waiting.flatMap { trip.steps[$0].ride }
     }
     /// The first step whose boarding is still ahead of them.
     func firstUnboarded(now: Double) -> Int {
         guard let t = activeTrack(now: now), t.missed == nil else { return 0 }
-        return t.i + (trip.steps[t.i].kind == .ride && !waitsToBoard(t.i, kmIn: t.kmIn, now: now) ? 1 : 0)
+        return t.i + (trip.steps[t.i].kind == .ride && trackingView(now: now)?.waiting != t.i ? 1 : 0)
     }
 
-    private func byPosition(_ t: TrackState, now: Double, edges: Edges) -> Guidance {
+    private func byPosition(_ t: FollowWire.On, now: Double, edges: Edges) -> Guidance {
         let i = t.i, st = trip.steps[i], left = max(0, layout.lens[i] - t.kmIn) * 1000 + t.aside
         if st.kind == .ride {
-            if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(
+            if trackingView(now: now)?.waiting == i { return boarding(
                 st.ride!,
                 step: i,
                 left: nil,
@@ -379,7 +378,7 @@ nonisolated extension TripFollower {
             let r = trip.rides[st.ride!], result = trackingView(now: now)
             var g = onRide(
                 i,
-                ahead: result?.ahead.map { r.stops[$0[1]] } ?? [],
+                ahead: result?.ahead.map { r.stops[$0.call] } ?? [],
                 kind: .gps,
                 now: now,
                 edges: edges
@@ -392,7 +391,7 @@ nonisolated extension TripFollower {
             return g
         }
         var cue: String?
-        if !t.snap.guess, let way = st.parts, st.reroute == nil, st.lines.count == 1 {
+        if !t.isGuess, let way = st.parts, st.reroute == nil, st.lines.count == 1 {
             if t.kmIn < 0.012, i > 0, trip.steps[i - 1].kind == .ride, let t1 = trip.steps[i - 1].t1,
                abs(now - t1) < 45,
                let p = position, let end = trip.steps[i - 1].arrAt?.coordinate,
@@ -413,7 +412,7 @@ nonisolated extension TripFollower {
         // (inside a station: what they look for next is the stairs, the escalator or the lift, and where that goes)
         if let next = stationCue(t, now: now) { cue = next }
         // (below the street, and for a while nobody has seen how far along it they are: no metres are said then, and nobody is hurried)
-        let isMatched = isStationMatched(i, now: now), isGuess = isBelow(t) && !isMatched
+        let isMatched = isStationMatched(i, now: now), isGuess = view?.below == true && !isMatched
         // (nor are there metres by a fix that is rough or old)
         let metres = isGuess || !isMatched && !tellsMetres(now: now) ? nil : left
         guard !st.isFinal, let n = st.nextRide else {
@@ -429,12 +428,15 @@ nonisolated extension TripFollower {
             let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             // (without a fix since they got off they are thought to be walking)
-            let gone = isOffUnseen ? gotOff.map { max(0, now - $0.off.t) } ?? 0 : 0
+            let isUnseen = i > 0 && !hasPosition(now: now), gone = isUnseen ? trip.steps[i - 1].got.map { max(
+                0,
+                now - $0.at
+            ) } ?? 0 : 0
             if s > -30, s <= Self.hurryLeadS {
                 g.hurry = LiveText.runOrWait(leftS: s, walkS: max(0, walkS(i, left: left) - gone))
             }
             // (nor is who stands on the platform by all that a good fix says)
-            if g.hurry?.level == .ok || boarding.fits == n { g.hurry = nil }
+            if g.hurry?.level == .ok || view?.boarding.fits.flatMap { trip.steps[$0].ride } == n { g.hurry = nil }
         }
         return g
     }
@@ -445,11 +447,11 @@ nonisolated extension TripFollower {
     }
 
     /// The next change of floor on a station's way, in the way's own words. The changes are gone through in their order: one lift may follow another at the same place.
-    private func stationCue(_ t: TrackState, now: Double) -> String? {
+    private func stationCue(_ t: FollowWire.On, now: Double) -> String? {
         let st = trip.steps[t.i]
         guard st.isStations, st.lines.count == 1, let way = st.parts else { return nil }
         let line = way.coordinates, cum = LiveGeo.cumKm(line), km = t.kmIn - walkedKm(t.i),
-            level = isStationMatched(t.i, now: now) ? stationMatch?.level : nil
+            level = isStationMatched(t.i, now: now) ? matchedLevel : nil
         func index(_ p: CLLocationCoordinate2D?, from: Int) -> Int? {
             guard let p, from < line.count else { return nil }
             return line.indices[from...]
@@ -480,7 +482,7 @@ nonisolated extension TripFollower {
     /// The walk whose first steps they take, if it may be said that it goes uphill (`walkingGrade` of apps/web/src/app/tracking.ts). - Parameter g: what is said now: no other hint is
     func hillWalk(_ g: Guidance?, now: Double) -> (step: Int, way: WalkParts)? {
         guard let g, g.kind == .gps, g.action == .walk, g.cue == nil, g.place?.isEmpty == false,
-              let t = activeTrack(now: now), !t.snap.guess else { return nil }
+              let t = activeTrack(now: now), !t.isGuess else { return nil }
         let st = trip.steps[t.i]
         guard st.isFoot, st.reroute == nil, st.lines.count == 1, let way = st.parts, WalkCues.mayTellHill(
             way,
@@ -511,7 +513,7 @@ nonisolated extension TripFollower {
             kind == .estimated,
             end
         )
-        g.comesAt = exit(i, now: now)?.comesAt.map { $0 / 1000 }
+        g.comesAt = trackingView(now: now)?.exits.first { $0.i == i }?.comesAt.map { $0 / 1000 }
         if n > 1 { g.nextStop = Self.stopLabel(ahead[0].stopName, from: from, to: dest) }
         if end {
             g.cue = busEnd(i, now: now, edges: edges).map {

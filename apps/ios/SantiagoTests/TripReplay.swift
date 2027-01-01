@@ -131,11 +131,7 @@ struct TripReplay {
                     min(1, (t - $0.dep) / max(1, $0.arr - $0.dep))
                 ) } : nil)
             }, dot: dot)
-            guard m != nil, !isOver else { return }
-            m!.now = t
-            ReplayApp.rides(&m!.f, tracker, now: t)
-            if let ask = m!.f.note(f, now: t) { ask.answered(by: answer, &m!); feel.rerouted() }
-            update(t)
+            update(t, fixes: [f])
         case .near(let all): tracker.know(all, at: t)
         case .steps(let n, let up, let isRaw):
             let wasIn = tracker.ride != nil
@@ -146,8 +142,6 @@ struct TripReplay {
             ReplayApp.step(&tracker, isRaw ? n - steps! : n, up: up, at: t)
             // (`OwnVehicle.walkedOff`)
             guard wasIn, tracker.ride == nil, m != nil, !isOver else { return }
-            m!.now = t
-            ReplayApp.rides(&m!.f, tracker, now: t)
             update(t)
         case .live(let trip): known["\(trip.tripID)|\(trip.serviceDate)"] = trip
         case .walks:
@@ -188,7 +182,7 @@ struct TripReplay {
             m!.watch = watch
         }
         // (`TrackingStore.start`: where they are is known already)
-        for f in fixes where t - f.time / 1000 < 60 { _ = m!.f.note(f, now: t) }
+        update(t, fixes: fixes.filter { t - $0.time / 1000 < 60 })
         (glide, noted) = (nil, nil)
         await tick(t)
     }
@@ -196,8 +190,6 @@ struct TripReplay {
     private mutating func tick(_ t: Double) async {
         guard m != nil, !isOver else { return ring(t) }
         m!.now = t
-        ReplayApp.rides(&m!.f, tracker, now: t)
-        if let ask = m!.f.follow(now: t) { ask.answered(by: answer, &m!); feel.rerouted() }
         if t - polledAt >= JourneyTimeline.pollS {
             polledAt = t
             for (n, r) in m!.f.trip.rides.enumerated() {
@@ -223,12 +215,17 @@ struct TripReplay {
         m!.f.correct(isSeen: isSeen, now: t) { $0 == id ? times : [] }
     }
 
-    private mutating func update(_ t: Double) {
+    private mutating func update(_ t: Double, fixes: [LiveFix] = []) {
         guard m != nil, !isOver else { return }
+        m!.now = t
+        m!.answer = answer
         correctTimes(t)
-        ReplayApp.join(&m!.f, tracker, now: t)
+        let version = m!.f.version
+        ReplayApp.tell(&m!, tracker, fixes, isSeen: !isHidden)
+        if m!.f.version != version { feel.rerouted() }
         let f = m!.f
-        arrivedAt = f.track?.arrived == true && f.arrivedForGood ? arrivedAt ?? t : nil
+        book(ReplayApp.offs(&reminders, &m!), t)
+        arrivedAt = f.view?.settled == true ? arrivedAt ?? t : nil
         if f.isOver(arrivedAt: arrivedAt, askedAt: polledAt, now: t) {
             isOver = true
             book(reminders.stop(), t)
@@ -236,7 +233,6 @@ struct TripReplay {
         }
         let g = f.guidance(now: t)
         book(reminders.syncStops(f, wanted: true, now: t), t)
-        book(ReplayApp.offs(&reminders, f, tracker, now: t), t)
         let felt = feel.look(g, buzz: true, isSeen: !isHidden, now: t)
         if felt.isAlight, let g { book(reminders.alight(f, g, isFelt: !isHidden, now: t), t) }
         book(reminders.changed(f, isHidden: isHidden, wanted: true, now: t), t)
@@ -371,10 +367,10 @@ struct TripReplay {
         switch news {
         case .on(let metres):
             guard ReplayApp.isTold(metres, of: progress) else { return }
-            ReplayApp.along(&m!.f, metres, step: i, now: t, progress, in: model)
+            ReplayApp.along(&m!, metres, step: i, now: t, progress, in: model)
             update(t)
         case .way(let way):
-            guard ReplayApp.way(&m!.f, way, step: i, now: t, progress, in: model) else { return }
+            guard ReplayApp.way(&m!, way, step: i, now: t, progress, in: model) else { return }
             m!.watch.took(i, in: m!.f.trip)
             update(t)
         case nil: break
@@ -390,7 +386,7 @@ struct TripReplay {
         (x.dot, x.fix) = (ReplayApp.place(tracker, t) ?? place(t), fix?.coordinate)
         if let fix { (x.accuracy, x.fixAge) = (fix.accuracy, t - fix.time / 1000) }
         if !x.isOver, let f = m?.f, let g = f.guidance(now: t) {
-            let now = TripNow(f, ReplayApp.card(g, f, reminders, now: t), now: t)
+            let now = TripNow(f, ReplayApp.card(g, f, now: t), now: t)
             (x.title, x.action, x.isEstimated, x.metres, x.hurry) = (
                 g.title,
                 g.action,
@@ -408,12 +404,6 @@ struct TripReplay {
             x.isInStation = f.track.map { f.isStationMatched($0.i, now: t) } == true
         }
         moments.append(x)
-    }
-}
-
-private extension WalkAsk {
-    func answered(by answer: (WalkAsk) -> Traveller.Answer, _ m: inout Traveller) {
-        m.give(self, answer(self))
     }
 }
 

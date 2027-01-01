@@ -8,7 +8,7 @@ nonisolated struct TrackedPlan {
         var isFinal = false
         /// `tripID|serviceDate` of each trip a ride goes on as.
         var trips: [String] = []
-        /// Km along the ride from which they are on board, and of the stops it calls at.
+        /// Km along the ride they are on from which the vehicle has moved off with them, and of the stops it calls at.
         var boardedKm = 0.0
         var stops: [Double] = []
         var departs: Double?
@@ -29,8 +29,14 @@ extension TrackedPlan {
         steps = f.trip.steps.enumerated().map { i, st in
             guard st.kind == .ride, let n = st.ride else { return Step(isFinal: st.isFinal) }
             let r = f.trip.rides[n], kms = f.layout.steps[i].stops
-            return Step(isRide: true, trips: r.legs.map { "\($0.tripID)|\($0.serviceDate)" }, boardedKm: f.boardedKm(i),
-                        stops: zip(kms, r.stops).filter { !$1.skipped }.map(\.0), departs: st.t0, arrives: st.t1)
+            return Step(
+                isRide: true,
+                trips: r.legs.map { "\($0.tripID)|\($0.serviceDate)" },
+                boardedKm: f.view?.boardedKm ?? .infinity,
+                stops: zip(kms, r.stops).filter { !$1.skipped }.map(\.0),
+                departs: st.t0,
+                arrives: st.t1
+            )
         }
     }
 }
@@ -49,7 +55,7 @@ nonisolated struct TrackedTrip {
         _ c: ARGuidanceContext,
         following journeyID: String?,
         plan: TrackedPlan,
-        track: TrackState?,
+        track: FollowWire.On?,
         place: StepPlace?,
         now: Double,
         waiting: Int? = nil
@@ -66,7 +72,7 @@ nonisolated struct TrackedTrip {
         let last: ARPhase = c.destinationCoordinate == nil ? .arrived : .walk
         // by the times alone the trip is over: the last walk is still to be walked
         if track == nil, now > plan.end { phase = plan.steps.last?.isRide == false ? last : .arrived; return }
-        guard let at = place ?? track?.snap.place, plan.steps.indices.contains(at.i) else { return nil }
+        guard let at = place ?? track?.place, plan.steps.indices.contains(at.i) else { return nil }
         let step = plan.steps[at.i]
         // it left without the traveller: its stop stays the target, the card says it has gone
         if let gone = track?.missed, plan.steps.indices.contains(gone) {

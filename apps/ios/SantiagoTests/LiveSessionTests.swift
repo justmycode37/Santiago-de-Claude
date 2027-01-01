@@ -278,7 +278,7 @@ final class LiveSessionTests: XCTestCase {
     /// The first journey ever: both notices of its ride are there once iOS may show them, and again after they were refused for a while.
     func testBothNoticesAreBookedAfterThePermission() async {
         func offs() -> Int {
-            notices.pending.keys.count { $0.hasPrefix(GetOffNow.prefix) }
+            notices.pending.keys.count { $0.hasPrefix(TripReminders.offPrefix) }
         }
         notices.isAsking = true
         list("first", in: 5)
@@ -1347,6 +1347,10 @@ final class LiveSessionTests: XCTestCase {
                 $0.geometry = Polyline.encode([r.from.pos.coordinate, r.to.pos.coordinate])
             }
         }
+        // (this one keeps nothing more by itself: it would write over what is kept here)
+        await until("its alarms are kept") {
+            tracking.follower?.host.alight == true && KeptTrip(defaults)?.known == tracking.follower?.kept
+        }
         // (kept as it is while the walk is still under way)
         var t = try XCTUnwrap(tracking.trip), k = try XCTUnwrap(KeptTrip(defaults))
         t.hear([said], at: now)
@@ -1808,6 +1812,8 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(asked.from.pos.coordinate.longitude, Town.at(20_000, 0).longitude, accuracy: 0.001)
     }
 
+    // (a fix has the phone's own time, whatever time the app is at)
+
     /// The train has left without them, and then there is no position good enough: "Replan" and another stop both go on from where one last had them,
     /// not from that train and not from the last rough guess.
     func testLeftBehindWithoutAPositionItGoesOnFromWhereTheyWere() async throws {
@@ -1820,7 +1826,7 @@ final class LiveSessionTests: XCTestCase {
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)
+                    timestamp: Date().addingTimeInterval(Double(s) - 4)
                 ))
             }
             XCTAssertEqual(tracking.follower?.track?.off, true)
@@ -1830,7 +1836,7 @@ final class LiveSessionTests: XCTestCase {
                 altitude: 0,
                 horizontalAccuracy: 2000,
                 verticalAccuracy: -1,
-                timestamp: AppClock.now
+                timestamp: Date()
             ))
             another()
             await until("it is planned") { !tracking.isReplanning }
@@ -1853,7 +1859,7 @@ final class LiveSessionTests: XCTestCase {
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)
+                    timestamp: Date().addingTimeInterval(Double(s) - 4)
                 ))
             }
             app.location.pretend(CLLocation(
@@ -1861,7 +1867,7 @@ final class LiveSessionTests: XCTestCase {
                 altitude: 0,
                 horizontalAccuracy: 5,
                 verticalAccuracy: 5,
-                timestamp: AppClock.now
+                timestamp: Date()
             ))
         }
         fix(900)
@@ -1893,7 +1899,7 @@ final class LiveSessionTests: XCTestCase {
                         altitude: 0,
                         horizontalAccuracy: 5,
                         verticalAccuracy: 5,
-                        timestamp: AppClock.now.addingTimeInterval(Double(s) - 4)
+                        timestamp: Date().addingTimeInterval(Double(s) - 4)
                     ))
                 }
                 app.location.pretend(CLLocation(
@@ -1901,7 +1907,7 @@ final class LiveSessionTests: XCTestCase {
                     altitude: 0,
                     horizontalAccuracy: 5,
                     verticalAccuracy: 5,
-                    timestamp: AppClock.now
+                    timestamp: Date()
                 ))
             }
             fix(900)
@@ -2064,7 +2070,8 @@ final class LiveSessionTests: XCTestCase {
         await until("they walk at it") { tracking.follower?.options.walkKmh == 3 }
         await rides.open()
         await until("they are told") { app.journeys.notice?.text == RideOfferText.failed }
-        XCTAssertEqual(plannedOnFrom, planned + ["5"], "it was planned once more")
+        // (they are told at the change itself, not once another plan is there)
+        await until("it is planned once more") { plannedOnFrom == planned + ["5"] }
         XCTAssertEqual(tracking.journeyID, "old")
     }
 

@@ -166,8 +166,11 @@ const any: unknown = new Proxy(function () {}, {
 const REAL = new Set(
   [
     'app/pill.ts',
+    'app/follow.ts',
     'app/tracking.ts',
     'app/journey-steps.ts',
+    'follow-wire.ts',
+    'own.ts',
     'app/live-line.ts',
     'app/journey-nav.ts',
     'app/trip-ends.ts',
@@ -487,7 +490,7 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
   };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
-const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK] = await Promise.all(
+const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK, FOLLOW] = await Promise.all(
   [
     'layers.ts',
     'app/pill.ts',
@@ -500,6 +503,7 @@ const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK] = await Pro
     'app/journey-actions.ts',
     'app/journey-steps.ts',
     'app/tracking.ts',
+    'app/follow.ts',
   ].map((m) => loadMod(m, SRC_URL)),
 );
 const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
@@ -704,7 +708,8 @@ async function backAndForth() {
 }
 function fresh(v: Via | null = via()) {
   clock = (Math.floor(clock / 1000 / 3600) + 2) * 3600000;
-  Object.assign(S.journey, { dest: DEST, via: v, query: { mode: 'dep', date: '', time: '' } });
+  // (a destination of its own each time: what is known of a ride is not of the one before)
+  Object.assign(S.journey, { dest: { ...DEST }, via: v, query: { mode: 'dep', date: '', time: '' } });
   S.tracking.track = S.searchState.tripStart = null;
   return nowSec();
 }
@@ -1575,6 +1580,13 @@ group('20-23: links & shared trips');
   );
 }
 
+Object.assign(page, {
+  addEventListener: (k: string, f: () => void) => {
+    if (k === 'visibilitychange') shownSaid.push(f);
+  },
+});
+PILL.start();
+FOLLOW.start();
 group('24: a trip whose start is reached another way (Ski down)');
 {
   const ride = async (query?: object) => {
@@ -1679,12 +1691,6 @@ group('25: "Your location" from an old position');
 group('26: a "Leave now" list whose departures have all left');
 {
   const seen = () => shownSaid.forEach((f) => f());
-  Object.assign(page, {
-    addEventListener: (k: string, f: () => void) => {
-      if (k === 'visibilitychange') shownSaid.push(f);
-    },
-  });
-  PILL.start();
   const back = async () => (resetLogs(true), seen(), await settle(3), bodies.length);
   const locked = async (minutes: number) => {
     const t = fresh(null);

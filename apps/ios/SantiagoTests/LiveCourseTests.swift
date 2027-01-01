@@ -3,7 +3,7 @@ import CoreLocation
 import XCTest
 @testable import Santiago
 
-final class LiveGpsFilterTests: XCTestCase {
+final class LiveCourseTests: XCTestCase {
     override func setUpWithError() throws {
         try RulesDoor.open()
     }
@@ -12,78 +12,6 @@ final class LiveGpsFilterTests: XCTestCase {
 
     private func fix(east: Double = 0, north: Double = 0, acc: Double, t: Double, speed: Double? = nil) -> LiveFix {
         LiveFix(coordinate: LiveGeo.offset(bern, east: east, north: north), accuracy: acc, time: t * 1000, speed: speed)
-    }
-
-    func testAPreciseFixIsTakenAsItIs() {
-        var f = GpsFilter()
-        _ = f.update(fix(acc: 8, t: 0))
-        let e = f.update(fix(east: 40, acc: 10, t: 5))
-        XCTAssertTrue(e.taken)
-        XCTAssertTrue(e.raw)
-        XCTAssertEqual(LiveGeo.distM(e.coordinate, LiveGeo.offset(bern, east: 40, north: 0)), 0, accuracy: 0.01)
-    }
-
-    func testACoarseFixMovesYouLessTheCoarserItIs() {
-        var a = GpsFilter(), b = GpsFilter()
-        _ = a.update(fix(acc: 5, t: 0))
-        _ = b.update(fix(acc: 5, t: 0))
-        let nearer = a.update(fix(east: 60, acc: 40, t: 2))
-        let farther = b.update(fix(east: 60, acc: 120, t: 2))
-        XCTAssertFalse(nearer.raw)
-        let moveA = LiveGeo.distM(nearer.coordinate, bern), moveB = LiveGeo.distM(farther.coordinate, bern)
-        XCTAssertGreaterThan(moveA, moveB)
-        XCTAssertGreaterThan(moveA, 0)
-        XCTAssertLessThan(moveA, 60)
-    }
-
-    func testAStrayCoarseFixIsLeftOutUntilOthersAgree() {
-        var f = GpsFilter()
-        _ = f.update(fix(acc: 5, t: 0))
-        let stray = f.update(fix(east: 2000, acc: 60, t: 2))
-        XCTAssertFalse(stray.taken, "2 km in 2 s on a 60 m fix is a stray one")
-        XCTAssertEqual(LiveGeo.distM(stray.coordinate, bern), 0, accuracy: 0.01, "you stay where you were")
-        // a second and a third, near the first one, agree with it: you were really there
-        _ = f.update(fix(east: 2005, acc: 60, t: 3))
-        let third = f.update(fix(east: 2010, acc: 60, t: 4))
-        XCTAssertTrue(third.taken)
-        XCTAssertEqual(LiveGeo.distM(third.coordinate, LiveGeo.offset(bern, east: 2010, north: 0)), 0, accuracy: 0.01)
-    }
-
-    func testTwoFixesAsPreciseAsAgreeAccAndTwoSecondsApartAgree() {
-        var f = GpsFilter()
-        _ = f.update(fix(acc: 5, t: 0))
-        XCTAssertFalse(f.update(fix(east: 1500, acc: 100, t: 1)).taken)
-        XCTAssertTrue(f.update(fix(east: 1502, acc: 100, t: 3.5)).taken)
-    }
-
-    func testAfterAGapTheNextFixIsWhereYouAre() {
-        var f = GpsFilter()
-        _ = f.update(fix(acc: 5, t: 0))
-        let e = f.update(fix(east: 3000, acc: 200, t: 60))
-        XCTAssertTrue(e.taken)
-        XCTAssertTrue(e.raw)
-    }
-
-    func testSpeedFromThePhoneWinsElseTheFixesLine() {
-        XCTAssertEqual(
-            GpsFilter.speedOf([fix(acc: 5, t: 0), fix(east: 10, acc: 5, t: 1, speed: 3.4)]) ?? -1,
-            3.4,
-            accuracy: 1e-9
-        )
-        // 4 fixes over 6 s, 10 m east every 2 s: 5 m/s, less what their scatter alone could make of it
-        let run = (0 ..< 4).map { fix(east: Double($0) * 10, acc: 3, t: Double($0) * 2) }
-        let v = GpsFilter.speedOf(run) ?? -1
-        XCTAssertGreaterThan(v, 4)
-        XCTAssertLessThanOrEqual(v, 5.01)
-        // standing, with scatter that is within the accuracy: no speed
-        let still = [
-            fix(east: 2, acc: 15, t: 0),
-            fix(east: -3, acc: 15, t: 2),
-            fix(east: 1, acc: 15, t: 4),
-            fix(east: -1, acc: 15, t: 6)
-        ]
-        XCTAssertLessThan(GpsFilter.speedOf(still) ?? 99, 0.5)
-        XCTAssertNil(GpsFilter.speedOf([fix(acc: 5, t: 0)]))
     }
 
     func testCourseFromThePhoneOrFromTwoFixes() {

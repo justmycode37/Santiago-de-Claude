@@ -142,7 +142,7 @@ export const fakePkg = (name: string, exports: Record<string, unknown>) => mock.
 /** They sit in no vehicle: for what is not about that (test_own.mts and test_own_ride.mts are). */
 export function noOwnVehicle() {
   fakeModule('own-vehicle.ts', {
-    OWN: { status: null, know: nothing, follow: nothing, following: () => ({}), show: () => null },
+    OWN: { status: null, know: nothing, follow: nothing, show: () => null },
     ownMap: {},
     ownOn: false,
     ownKey: () => null,

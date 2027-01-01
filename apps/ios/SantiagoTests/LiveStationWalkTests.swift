@@ -204,10 +204,10 @@ final class LiveStationWalkTests: XCTestCase {
         let found = try await find(m.f), now = m.now
         m.f.took([found], prefs: prefs, watch: &m.watch, now: now)
         m.f.stationAlong(6, step: 0, now: now)
-        XCTAssertTrue(m.f.stationWay(.init(walk: inside(from: south(60)), past: nil, joined: 6), step: 0, now: now))
+        XCTAssertNotNil(m.f.stationWay(.init(walk: inside(from: south(60)), past: nil, joined: 6), step: 0, now: now))
         let first = m.f.walkedKm(0)
         m.f.stationAlong(20, step: 0, now: now + 15)
-        XCTAssertTrue(m.f.stationWay(
+        XCTAssertNotNil(m.f.stationWay(
             .init(walk: inside(from: south(25)), past: nil, joined: nil),
             step: 0,
             now: now + 40
@@ -261,7 +261,7 @@ final class LiveStationWalkTests: XCTestCase {
             startsAtPlatform: false,
             endsAtPlatform: true
         )
-        XCTAssertTrue(m.f.stationWay(.init(walk: walk, past: nil, joined: nil), step: i, now: m.now))
+        XCTAssertNotNil(m.f.stationWay(.init(walk: walk, past: nil, joined: nil), step: i, now: m.now))
         XCTAssertTrue(m.f.trip.steps[i].isStations)
         XCTAssertLessThan(
             GuidanceMath.distance(try XCTUnwrap(m.f.trip.steps[i].lines.first?.first), T.at(9012, 0)),
@@ -369,15 +369,6 @@ final class LiveStationWalkTests: XCTestCase {
             "it is as long as it is drawn"
         )
     }
-    /// Back through the passage beside the one they came by, a wall between them: that is no loop, and nothing is cut off. At the same place again it is one.
-    func testTwoPassagesSideBySideAreNoLoop() {
-        func way(_ n: Double) -> [WalkedPiece] {
-            [.init(coordinates: [Town.at(0, 0), Town.at(60, 0), Town.at(60, n), Town.at(20, n)])]
-        }
-        XCTAssertEqual(WalkedPiece.withoutLoops(way(4))[0].coordinates.count, 4)
-        XCTAssertEqual(WalkedPiece.withoutLoops(way(1))[0].coordinates.count, 3)
-    }
-
     /// Metres before the first stairs.
     private static func level(_ r: StationRouter.Route) -> Double {
         var d = 0.0
@@ -398,43 +389,15 @@ final class LiveStationWalkTests: XCTestCase {
                 where m.asked.isEmpty { m.fix(20 + 5 * Double(k), 12 * Double(k), T.noon + 5 * Double(k)) }
             let ask = try XCTUnwrap(m.asked.last?.ask, "they are off the way")
             if isMatched { m.f.stationAlong(60, step: 0, now: m.now) }
-            return m.f.answered(ask, walk: T.way(ask.request), now: m.now + 1)
+            m.now += 1
+            m.give(ask, .walk(T.way(ask.request)))
+            return !m.f.walked.isEmpty
         }
         XCTAssertTrue(try taken(isMatched: false))
         XCTAssertFalse(try taken(isMatched: true))
     }
 
     /// On their platform the station goes on saying where they stand, three times a second, while the train takes them away: that is seen as soon as without it.
-    /// Below ground every fix is a coarse one: that they have got off the station says, and it holds when no fix comes at all.
-    func testWhoWalksInTheStationHasGotOff() throws {
-        typealias T = Town
-        let t0 = T.noon, q = T.stop(1, "q", "Bern", T.at(0, 0), at: t0), r = T.stop(
-            2,
-            "r",
-            "Olten",
-            T.at(9000, 0),
-            at: t0 + 600
-        )
-        var m = Traveller(
-            [T.ride("ic", q, r, category: "IC", mode: .rail), T.walk(
-                .egress,
-                [T.at(9000, 0), T.at(9300, 0)],
-                dep: t0 + 600,
-                seconds: 230
-            )],
-            to: "Olten"
-        )
-        for k in 0 ... 60 { m.fix(150 * Double(k), 0, t0 + 10 * Double(k), speed: k < 60 ? 15 : 0) }
-        for k in 1 ... 6 { m.fix(9000 + 20 * Double(k), 0, t0 + 610 + 10 * Double(k), acc: 120) }
-        XCTAssertEqual(m.f.track?.i, 1)
-        XCTAssertEqual(m.f.lastSeen?.i, 0, "no good fix has seen them there")
-        m.f.stationAlong(140, step: 1, now: m.now)
-        XCTAssertEqual(m.f.lastSeen?.i, 1)
-        m.wait(until: m.now + 400)
-        XCTAssertNil(m.f.track, "no fix for long")
-        XCTAssertEqual(m.f.lastSeen?.i, 1)
-    }
-
     func testTheTrainThatTakesThemFromThePlatformIsSeen() throws {
         typealias T = Town
         let t0 = T.noon, dep = t0 + 300, q = T.stop(1, "q", "Bern", T.at(300, 0), at: dep), r = T.stop(

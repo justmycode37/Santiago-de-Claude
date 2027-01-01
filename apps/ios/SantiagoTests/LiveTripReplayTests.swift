@@ -175,7 +175,7 @@ final class LiveTripReplayTests: XCTestCase {
         go(&m, &log, from: (4300, 100), to: (13_300, 100), next, next + 450)
         go(&m, &log, from: (13_300, 100), to: (13_300, 300), next + 460, next + 620)
         XCTAssertEqual(m.says?.title, "You have arrived")
-        XCTAssertTrue(m.f.arrivedForGood)
+        XCTAssertEqual(m.f.view?.settled, true)
         XCTAssertEqual(log.titles, ["Platform 2", "Get off at Thun", "Walk to Home", "You have arrived"])
         XCTAssertEqual(log.pocket.rung.map(\.stop), [bus, "Thun"], "and once for the next train")
         XCTAssertEqual(next + 450 - (log.pocket.rung.last?.at ?? 0), 90, accuracy: 3)

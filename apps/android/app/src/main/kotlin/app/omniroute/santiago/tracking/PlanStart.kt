@@ -1,11 +1,11 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.PlanWire
 import kante.v1.OnboardRef
 import kante.v1.PlaceRef
 import kante.v1.Quay
 import kante.v1.StopCall
-import org.json.JSONObject
 
 /** Where another way to the destination begins. */
 internal sealed interface PlanStart {
@@ -19,22 +19,22 @@ internal sealed interface PlanStart {
  * Where the shared rule has another way begin (`onward.start` of its [view]): the vehicle they are on, [here], the last
  * stop they can have been at, or where a good position last had them. null: nothing is known of them.
  */
-internal fun TripModel.startOnward(view: JSONObject, here: LL?, now: Long): PlanStart? {
-    val onward = view.getJSONObject("onward")
-    return when (onward.optString("start")) {
-        "vehicle" -> {
-            val on = onward.getJSONObject("aboard")
-            val ride = steps[on.getInt("step")] as RideStep
-            PlanStart.Aboard(onboardRef(ride.leg.tripId, ride.leg.serviceDate, ride.stops, on.getInt("nextSeq"), now))
+internal fun TripModel.startOnward(view: FollowWire.Show, here: LL?, now: Long): PlanStart? {
+    val onward = view.onward
+    return when (onward.start) {
+        FollowWire.Start.VEHICLE -> {
+            val on = onward.aboard!!
+            val ride = steps[on.step] as RideStep
+            PlanStart.Aboard(onboardRef(ride.leg.tripId, ride.leg.serviceDate, ride.stops, on.nextSeq, now))
         }
-        "position" -> here?.let(::at)
-        "stop" -> {
-            val last = onward.getJSONArray("last")
-            val ride = steps[last.getInt(0)] as RideStep
-            (if (last.isNull(1)) ride.leg.to else ride.stops[last.getInt(1)]).quay.start()
+        FollowWire.Start.POSITION -> here?.let(::at)
+        FollowWire.Start.STOP -> {
+            val last = onward.last!!
+            val ride = steps[last.step] as RideStep
+            (last.call?.let { ride.stops[it] } ?: ride.leg.to).quay.start()
         }
-        "restart" -> onward.getJSONObject("restart").getJSONArray("ll").let { at(LL(it.getDouble(0), it.getDouble(1))) }
-        else -> null
+        FollowWire.Start.RESTART -> at(onward.restart!!.ll.ll())
+        null -> null
     }
 }
 

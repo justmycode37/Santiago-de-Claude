@@ -1,19 +1,10 @@
-//! Walking guidance. One caller-owned state per follower, in memory on the device only.
+//! Walking guidance: when a walk is asked for again, and which answer is taken. `follow` keeps one state per journey.
 //! Positions are [longitude, latitude]. Fix and clock times are milliseconds on the same clock.
 use crate::geo::{off_segment, Line, Place};
+#[cfg(test)]
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
-pub(super) struct Question {
-    pub(super) state: Option<String>,
-    pub(super) step: i32,
-    pub(super) version: i64,
-    pub(super) now: f64,
-    pub(super) event: Event,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "camelCase"))]
 pub(super) enum Event {
     Fix(Fix),
     Answer(Box<Answer>),
@@ -24,8 +15,7 @@ pub(super) enum Event {
 
 type Point = [f64; 2];
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Fix {
     pub(super) at: f64,
     pub(super) fresh: bool,
@@ -41,35 +31,27 @@ pub(super) struct Fix {
     pub(super) off: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Deserialize), serde(default, rename_all = "camelCase"))]
 pub(super) struct Answer {
-    id: u32,
-    current: Option<i32>,
-    #[serde(default)]
-    superseded: bool,
-    #[serde(default)]
-    arrived: bool,
-    #[serde(default)]
-    missed: bool,
-    #[serde(default)]
-    refused: bool,
-    #[serde(default)]
-    approximate: bool,
-    start: Option<f64>,
+    pub(super) id: u32,
+    pub(super) current: Option<i32>,
+    pub(super) superseded: bool,
+    pub(super) arrived: bool,
+    pub(super) missed: bool,
+    pub(super) refused: bool,
+    pub(super) approximate: bool,
+    pub(super) start: Option<f64>,
     // An absent line means the query failed. An empty one is a bad answer.
-    line: Option<Vec<Place>>,
-    point: Option<Place>,
-    at: Option<f64>,
-    acc: Option<f64>,
-    done_km: Option<f64>,
+    pub(super) line: Option<Vec<Place>>,
+    pub(super) point: Option<Place>,
+    pub(super) at: Option<f64>,
+    pub(super) acc: Option<f64>,
+    pub(super) done_km: Option<f64>,
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
 pub(super) struct Anchor {
-    d: f64,
-    on_km: f64,
-    km_in: f64,
+    pub(super) km_in: f64,
 }
 
 impl Answer {
@@ -109,7 +91,7 @@ impl Answer {
         r.d = Some(d);
         r.km = Some(km_in);
         r.result = ResultKind::Way;
-        (r, Some(Anchor { d, on_km, km_in }))
+        (r, Some(Anchor { km_in }))
     }
 }
 
@@ -129,10 +111,11 @@ enum ResultKind {
     Drop,
 }
 
-#[derive(Default, Deserialize, Serialize)]
-struct State {
-    step: i32,
-    version: i64,
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
+pub(super) struct State {
+    pub(super) step: i32,
+    pub(super) version: i64,
     sequence: u32,
     last_on: Option<(f64, f64)>,
     candidate: Option<Candidate>,
@@ -142,7 +125,8 @@ struct State {
     under: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 struct Candidate {
     n: u32,
     first: f64,
@@ -154,30 +138,31 @@ struct Candidate {
     from_km: f64,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 struct Flight {
     at: f64,
     from: Point,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 enum Wait {
     Taken(f64),
     Refused(f64, Point),
     Down(f64),
 }
 
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
 pub(super) struct Decision {
-    pub(super) state: String,
     pub(super) hold: bool,
     pub(super) asking: bool,
     pub(super) id: u32,
     pub(super) from_km: Option<f64>,
     pub(super) take: bool,
     pub(super) anchor: Option<Anchor>,
-    pub(super) budget: Option<serde_json::Value>,
+    pub(super) budget: Option<crate::ways::Budget>,
 }
 
 fn metres([x, y]: Point, [lon, lat]: Point) -> f64 {
@@ -189,41 +174,40 @@ fn enter(acc: f64) -> f64 {
     acc.max(20.) + 12.
 }
 
-impl Question {
-    pub(super) fn next(self) -> Decision {
-        // Opaque to the apps so that a change to the counter doesn't need three new wire models.
-        let mut s: State = self.state.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+impl State {
+    /// Without what it knew. An answer to what was asked before is none to what it asks next.
+    pub(super) fn renewed(&self) -> Self {
+        Self { sequence: self.sequence, ..Self::default() }
+    }
+    pub(super) fn next(&mut self, step: i32, version: i64, now: f64, event: Event) -> Decision {
         let mut out = Decision::default();
-        match self.event {
+        match event {
             Event::Fix(f) => {
-                if s.step != self.step || s.version != self.version {
-                    s = State { step: self.step, version: self.version, sequence: s.sequence, ..State::default() };
+                if self.step != step || self.version != version {
+                    *self = Self { step, version, ..self.renewed() };
                 }
-                s.fix(f, self.now, &mut out);
+                self.fix(f, now, &mut out);
             }
             Event::Idle { reset } => {
-                if reset || self.version != s.version {
-                    s = State { sequence: s.sequence, ..State::default() };
+                if reset || self.version != version {
+                    *self = self.renewed();
                 }
             }
             Event::Answer(a) => {
-                if a.id == s.sequence && s.flight.is_some() {
-                    let (reply, anchor) = a.settle(self.step);
-                    out.take = s.settle(reply, self.step, self.version, self.now);
+                if a.id == self.sequence && self.flight.is_some() {
+                    let (reply, anchor) = a.settle(step);
+                    out.take = self.settle(reply, step, version, now);
                     if out.take {
                         out.anchor = anchor
                     }
                 }
             }
         }
-        out.id = s.sequence;
-        out.asking = s.flight.is_some();
-        out.state = serde_json::to_string(&s).unwrap();
+        out.id = self.sequence;
+        out.asking = self.flight.is_some();
         out
     }
-}
 
-impl State {
     fn settle(&mut self, r: Reply, step: i32, version: i64, now: f64) -> bool {
         let Some(flight) = self.flight.take() else { return false };
         step == self.step && version == self.version && self.reply(r, flight.from, now)
@@ -352,12 +336,13 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use serde_json::{json, Value};
 
     #[derive(Default)]
     struct Walk {
-        state: Value,
-        version: i32,
+        state: State,
+        version: i64,
     }
 
     fn fix(at: i32, d: i32) -> Value {
@@ -377,11 +362,8 @@ mod tests {
 
     impl Walk {
         fn send(&mut self, now: i32, event: Value) -> Value {
-            let q = json!({"guidance":{"state":self.state,"step":0,"version":self.version,"now":now,"event":event}});
-            let answer: Value = serde_json::from_str(&crate::answer(&q.to_string())).unwrap();
-            assert!(answer["wrong"].is_null(), "{answer}");
-            self.state = answer["is"]["state"].clone();
-            answer["is"].clone()
+            let out = self.state.next(0, self.version, f64::from(now), serde_json::from_value(event).unwrap());
+            json!(out)
         }
 
         fn away(&mut self, at: i32) -> Value {
@@ -437,7 +419,6 @@ mod tests {
         assert_eq!(out["take"], true);
         let anchor = &out["anchor"];
         assert!((anchor["kmIn"].as_f64().unwrap() - 0.3556).abs() < 0.0001);
-        assert!((anchor["d"].as_f64().unwrap() - 7.6).abs() < 0.1);
     }
 
     #[test]

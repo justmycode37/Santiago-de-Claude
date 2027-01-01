@@ -264,7 +264,14 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   [
     '../settings.ts',
     [],
-    { SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options, journey: () => ({}) } },
+    {
+      SETTINGS: {
+        onChange: nothing,
+        prefs: () => prefs,
+        routing: () => resolveSettings(prefs).options,
+        journey: () => ({}),
+      },
+    },
   ],
   [
     '../station3d.ts',
@@ -287,6 +294,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
             ? { text: `${Math.round(l - w)} s spare`, level: l < w ? 'late' : 'ok' }
             : { text: '', level: null },
         liveInfoOf: (x: { liveInfo?: LiveInfo } | null) => (x && x.liveInfo) || (useRunOrWait ? null : {}),
+        isLive: () => false,
         advance: () => null,
         depMeasured: (i: LiveInfo | null, seq: number) =>
           !!i &&
@@ -329,6 +337,7 @@ Object.assign(globalThis, {
   requestAnimationFrame: (f: () => void) => f(),
   document: {
     body: { classList: fakeClassList() },
+    addEventListener: nothing,
     createElement: () => ({
       className: '',
       title: '',
@@ -347,10 +356,14 @@ const J = (await loadMod('../engine-journey.ts')).KanteJourney,
   G = await loadMod('../geo.ts');
 const JS = await loadMod('journey-steps.ts'),
   LOC = await loadMod('location.ts'),
-  TR = await loadMod('tracking.ts');
+  TR = await loadMod('tracking.ts'),
+  FO = await loadMod('follow.ts'),
+  GEO = await loadMod('geo-core.ts'),
+  { ridden } = await loadMod('ride-trouble.ts');
 const LL = await loadMod('live-line.ts'),
   R = await loadMod('routing.ts'),
   S = await loadMod('state.ts');
+FO.start();
 LOC.startHeading({ append: nothing, isConnected: false }, () => null);
 
 let clock = Math.floor(Date.now() / 60000) * 60000;
@@ -443,7 +456,9 @@ async function showPlan(
 ) {
   planned = create(PlanResponseSchema, plan);
   const o = await J.plans(O, { lngLat: pin });
-  Object.assign(S.journey, { conn: o!.best, steps: JS.buildSteps(o!.best, title), list: false });
+  // (a destination of its own each time: nothing is known of its rides from before)
+  const end = { title, lngLat: pin };
+  Object.assign(S.journey, { dest: end, conn: o!.best, steps: JS.buildSteps(o!.best, title), list: false });
   resetTrack();
   dest.at = pin;
 }
@@ -589,10 +604,6 @@ const doneLen = (stepIdx: number) => {
   const texts = (w: { dirs?: Dir[] } | null) => ((w && w.dirs) || []).map((d) => d.text),
     r6 = (x: number) => Math.round(x * 1e6) / 1e6;
   const walkedOf = (s: Track) => (s.walkedKmIn != null ? { walked: r6(s.walkedKmIn) } : {});
-  const snap = (p: LngLat, ref = 0) => {
-    const s = TR.snapToTrip(p, ref, Date.now()) as Track;
-    return { i: s.i, kmIn: r6(s.kmIn), d: r6(s.d), ...walkedOf(s) };
-  };
   const tracked = () => {
     const t = S.tracking.track as Track | null;
     return t && { i: t.i, kmIn: r6(t.kmIn), d: r6(t.d), off: t.off, arrived: !!t.arrived, ...walkedOf(t) };
@@ -619,13 +630,10 @@ const doneLen = (stepIdx: number) => {
     async basic(x?: WalkX) {
       const st = gWalk(legG(x)),
         features = JS.routeLegs([st]);
-      const snaps = ([[7.4392, 46.94804], [7.4403, 46.94832], [7.4414, 46.94872], GG[4]] as LngLat[]).map((p) =>
-        snap(p),
-      );
       s3PlanVal = { key: 'bern' };
       R.refineWalks(1);
       await settle();
-      return { ...walkOut(st), features, snaps, asked: asked.length };
+      return { ...walkOut(st), features, asked: asked.length };
     },
     async rerouted(x?: WalkX) {
       const st = gWalk(legG(), GNOW + 600000, 300);
@@ -639,7 +647,6 @@ const doneLen = (stepIdx: number) => {
         walkS: st.walkS,
         min: st.min,
         features: JS.routeLegs([st]),
-        snap: snap([7.4392, 46.94804]),
         asked: asked.length,
       };
     },
@@ -655,19 +662,17 @@ const doneLen = (stepIdx: number) => {
     door(x?: WalkX) {
       gWalk(gLeg230([o(-110), o(-40), O], x), GNOW - 60000, 120);
       dest.at = o(0, 76);
-      const before = snap(o(-30), 0.07);
       TR.trackJourney();
-      return { before, atDoor: tracked() };
+      return { atDoor: tracked() };
     },
     meet: (x?: WalkX) => {
       const st = gWalk(gLeg230([O, o(100), o(200)], x));
-      return { ...walkOut(st), features: JS.routeLegs([st]), snap: snap(o(140)) };
+      return { ...walkOut(st), features: JS.routeLegs([st]) };
     },
     repeated: (x?: WalkX) => {
       const st = gWalk(gLeg230([O, o(50), o(50), o(100)], x));
       return { ...walkOut(st), features: JS.routeLegs([st]) };
     },
-    two: (x?: WalkX) => (gWalk(gLeg230([O, o(100)], x)), { aside: snap(o(110, 60)), atEnd: snap(o(100, 10)) }),
     parts(x?: WalkX) {
       const a = o(-150),
         b = o(-50),
@@ -675,7 +680,7 @@ const doneLen = (stepIdx: number) => {
       const w = [J.routed(gLeg230([a, b]))!, J.routed(gLeg230([b, o(50), o(150)], x))!];
       Object.assign(st, { lines: w.map((r) => r.coords), walks: w });
       S.tracking.geoVersion++;
-      return { features: JS.routeLegs([st]), texts: w.map(texts), snap: snap(O) };
+      return { features: JS.routeLegs([st]), texts: w.map(texts) };
     },
   };
   type Name = keyof typeof scenarios;
@@ -686,7 +691,6 @@ const doneLen = (stepIdx: number) => {
     door: {},
     meet: {},
     repeated: {},
-    two: {},
     parts: {},
   };
   async function all(fields: Record<Name, WalkX>) {
@@ -709,7 +713,7 @@ const doneLen = (stepIdx: number) => {
 
   group('Guessed walk ends, golden parity & ride records');
   await testAsync(
-    '1-7: golden baseline, approxStart/End dashing, snapping, dot, doors, edge cases & zero-guess parity',
+    '1-7: golden baseline, approxStart/End dashing, dot, doors, edge cases & zero-guess parity',
     async () => {
       const plain = await all(NO);
       for (const k of Object.keys(scenarios) as Name[])
@@ -748,20 +752,6 @@ const doneLen = (stepIdx: number) => {
         [texts(p2.walk), GG.slice(0, 2), GG.slice(4), GG[1], GG[4]],
       );
       assert(
-        o2.snaps[0].walked === 0 &&
-          o2.snaps[0].kmIn === p2.snaps[0].kmIn &&
-          o2.snaps[0].d === p2.snaps[0].d &&
-          p2.snaps[0].kmIn > 0,
-        'snap start',
-      );
-      deepEq([o2.snaps[1], o2.snaps[3]], [p2.snaps[1], p2.snaps[3]]);
-      const s2 = o2.snaps[2],
-        ps2 = p2.snaps[2];
-      assert(
-        s2.d === ps2.d && s2.kmIn === ps2.kmIn && s2.walked === o2.snaps[3].kmIn && s2.walked! < ps2.kmIn,
-        'snap end',
-      );
-      assert(
         o2.kanteWalk &&
           !o2.asked &&
           o2.walk!.net &&
@@ -788,14 +778,7 @@ const doneLen = (stepIdx: number) => {
           ],
         ],
       );
-      assert(
-        t3.length === 4 &&
-          GUESS.test(t3[0]) &&
-          GUESS.test(t3[3]) &&
-          o3.snap.walked === 0 &&
-          o3.snap.kmIn === p3.snap.kmIn,
-        'rerouted guesses',
-      );
+      assert(t3.length === 4 && GUESS.test(t3[0]) && GUESS.test(t3[3]), 'rerouted guesses');
       const o4 = scenarios.offRoute({ approxStart: 1 }),
         o5 = scenarios.door({ approxEnd: 1 });
       assert(
@@ -808,43 +791,18 @@ const doneLen = (stepIdx: number) => {
       );
       deepEq(o4.dot, O);
       assert(distKmFlat(plain.offRoute.dot as LngLat, O) < 0.001 && plain.offRoute.second.kmIn > 0.1, 'plain dot');
-      near(o5.before.walked!, 0.07, 0.001);
-      assert(
-        o5.atDoor!.arrived && o5.before.kmIn === plain.door.before.kmIn && o5.before.d === plain.door.before.d,
-        'door',
-      );
+      assert(o5.atDoor!.arrived, 'door');
       const m6 = scenarios.meet({ approxStart: 1, approxEnd: 1 }),
-        t6 = scenarios.two({ approxStart: 1 }),
         o7 = scenarios.parts({ approxStart: 1 });
       deepEq(gLines(m6.features), [['dashed', 3]]);
-      assert(
-        m6.walk!.approx &&
-          texts(m6.walk).length === 1 &&
-          GUESS.test(texts(m6.walk)[0]) &&
-          !m6.snap.walked &&
-          m6.snap.kmIn === plain.meet.snap.kmIn,
-        'meet',
-      );
+      assert(m6.walk!.approx && texts(m6.walk).length === 1 && GUESS.test(texts(m6.walk)[0]), 'meet');
       deepEq(gLines(scenarios.repeated({ approxStart: 1, approxEnd: 2 }).features), [['dashed', 4]]);
-      assert(t6.aside.walked === 0 && t6.atEnd.walked === t6.atEnd.kmIn, 'two');
-      const { walked: _w, ...atEnd6 } = t6.atEnd;
-      deepEq(
-        [{ ...t6.aside, walked: undefined }, atEnd6],
-        [{ ...plain.two.aside, walked: undefined }, plain.two.atEnd],
-      );
       deepEq(gLines(o7.features), [
         ['solid', 2],
         ['dashed', 2],
         ['solid', 2],
       ]);
-      near(o7.snap.walked!, 0.1, 0.001);
-      assert(
-        GUESS.test(o7.texts[1][0]) &&
-          !o7.texts[0].some((x) => GUESS.test(x)) &&
-          o7.snap.kmIn === plain.parts.snap.kmIn &&
-          plain.parts.snap.kmIn > 0.14,
-        'parts',
-      );
+      assert(GUESS.test(o7.texts[1][0]) && !o7.texts[0].some((x) => GUESS.test(x)), 'parts');
       const z = (last: number) => ({ approxStart: 0, approxEnd: last });
       deepEq(
         await all({
@@ -854,7 +812,6 @@ const doneLen = (stepIdx: number) => {
           door: z(2),
           meet: z(2),
           repeated: z(3),
-          two: z(1),
           parts: z(2),
         }),
         plain,
@@ -862,7 +819,7 @@ const doneLen = (stepIdx: number) => {
     },
   );
 
-  test('8-11: lift between guesses, mezzanine/underpass/arcade, rail portals & bounded snap reach', () => {
+  test('8-11: lift between guesses, mezzanine/underpass/arcade, and rail portals', () => {
     const B = o(40),
       g8 = [O, B, [B[0], B[1]] as LngLat, off(B, 0, 40)],
       lvl = (legs: RouteLeg[]) => legs.flatMap((l) => (l.changes ?? []).map((c) => c.at));
@@ -970,14 +927,6 @@ const doneLen = (stepIdx: number) => {
     const words = JS.mapWords();
     deepEq([words.platform, words.bay, words.pier, words.lift], ['Platform', 'Bay', 'Pier', 'Lift']);
     deepEq([words.up, words.down], ['{way}, up to level {level}', '{way}, down to level {level}']);
-    const st11 = gWalk(legG({ approxStart: 1 }));
-    S.journey.steps = [
-      { type: 'ride', s: { line: { category: 'S' } }, path: [off(GG[0], -1000, 0), off(GG[0], -1000, 100)], t0: null },
-      st11,
-    ];
-    S.tracking.geoVersion++;
-    const s11 = TR.snapToTrip(off(GG[0], 20, 2), 0, Date.now(), { lo: 0, hi: TR.tripLayout().km0[1] }) as Track;
-    assert(s11.i === 1 && s11.kmIn === 0 && s11.walkedKmIn === 0, 'bounded snap on guessed start');
   });
 }
 
@@ -987,7 +936,7 @@ follow = () => TR.trackJourney();
 clock += 3600 * 1000;
 
 // --- Part A: Walk rerouting (16 scenarios) ---
-group('Walk rerouting (apps/web/src/app/walk-reroute.ts)');
+group('Walk rerouting (apps/web/src/app/follow.ts)');
 await testAsync(
   '1-16: noise, parallel street, approxStart, down/cooldown, stale, change, coarse GPS, missed & replan',
   async () => {
@@ -1122,7 +1071,7 @@ await testAsync(
     const bef3 = step0().lines,
       w3 = await walkOff(NOW, 56),
       last3 = w3.out.at(-1)!,
-      lo3 = S.tracking.track.lastOn;
+      lo3 = TR.gpsPlace().p;
     assert(
       asked.length === 1 &&
         step0().lines === bef3 &&
@@ -1138,7 +1087,7 @@ await testAsync(
     for (let e = 0; e <= 100; e += 6.5) await fix(e, 0, NOW + e / 1.3);
     let t3b = NOW + 100 / 1.3;
     for (const n of [180, 182]) await fix(250, n, ++t3b);
-    assert(S.tracking.track.lastOn?.i === 0 && Math.abs(S.tracking.track.lastOn.kmIn * 1000 - 100) < 10, '3b lastOn');
+    assert(TR.gpsPlace().p?.i === 0 && Math.abs(TR.gpsPlace().p.kmIn * 1000 - 100) < 10, '3b lastOn');
 
     await show(() => Promise.reject(Object.assign(new Error('down'), { reason: 'down' })));
     const bef4 = step0().lines,
@@ -1176,11 +1125,11 @@ await testAsync(
 
     const d6 = await pendWalk(),
       bef6 = step0().lines,
-      w6 = await walkOff(NOW, 50); // 6: stale answers dropped (walkRev / boarded)
-    step0().walkRev = (step0().walkRev || 0) + 1;
+      w6 = await walkOff(NOW, 50); // 6: stale answers dropped (another platform / boarded)
+    S.journey.steps[1].s.from.quay.label = 'B';
     d6.res(engineWalk(asked[0].req));
     await imm();
-    assert(step0().lines === bef6 && !step0().walked, '6a walkRev');
+    assert(step0().lines === bef6 && !step0().walked, '6a another platform');
     walkAnswer = async (r) => engineWalk(r);
     const lat6 = await runN(6, (k) => fix(60, 50 + 1.3 * (k + 1), w6.t + k + 1));
     assert(asked.length === 2 && !!step0().walked && noOff(lat6), '6a re-asked');
@@ -1823,7 +1772,8 @@ await testAsync(
       km: kmIn,
       d: 0,
       off,
-      ...(lastOn ? { lastOn } : {}),
+      aside: 0,
+      sure: lastOn ?? { i, kmIn },
     });
     on[2].lines = [[at(0, 0), at(0, 300)]];
     S.tracking.geoVersion++;
@@ -1844,7 +1794,7 @@ await testAsync(
     JS.applyLiveTimes(on);
     [S.tracking.track, clock] = [null, was0];
 
-    // Boarded right at via place (ride, walk:to, ride) & missedRide
+    // Boarded right at via place (ride, walk:to, ride)
     S.journey.via = { ...PIN_VIA, stayS: 300 };
     const a1 = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 600 }, line: { name: 'S2' }, legs: [], stops: [] };
     const a2 = {
@@ -1884,14 +1834,6 @@ await testAsync(
     assert(
       LL.liveParts(T + 20 * MIN + 30000)?.kind === 'off' && LL.liveParts(T + 24 * MIN)?.kind === 'off',
       'direct during stay',
-    );
-    a2.legs = [{ from: { seq: 1 } }];
-    busTrip = { liveInfo: { observedSeq: 2, state: LiveState.PREDICTED } };
-    setGps(O, T + 21 * MIN + 40000, null);
-    assert(
-      TR.missedRide({ i: 1, kmIn: 0 }, clock) === direct[2] &&
-        TR.missedRide({ i: 1, kmIn: 0 }, T + 20 * MIN + 60000) === null,
-      'direct missedRide',
     );
     [busTrip, clock, S.journey.steps, S.journey.via] = [null, was0, on, PIN_VIA];
     r1.to.arr += 3000;
@@ -2155,9 +2097,9 @@ await testAsync(
     S.tracking.geoVersion++;
     busTrip = { liveInfo: { observedSeq: 2, state: LiveState.PREDICTED } };
     setGps(at(0, 60), clock, trAt(2, 0.06));
-    assert(TR.missedRide(S.tracking.track, clock) === r19b && !TR.viaDone(), '19 missed on platform');
+    assert(!TR.viaDone(), '19 missed on platform');
     S.tracking.track = trAt(2, 0.15);
-    assert(TR.missedRide(S.tracking.track, clock) === null && TR.viaDone(), '19 on board');
+    assert(TR.viaDone(), '19 on board');
     [busTrip, S.tracking.track] = [null, trAt(2, 0.12)];
     clearV();
     LL.replan();
@@ -2669,7 +2611,7 @@ await testAsync(
     for (const x of [0, 100, 200]) fixAt(at(x, 0), NOW + x / 1.3);
     for (const dt of [218, 222, 226, 230]) fixAt(at(300, 60), NOW + dt);
     fixAt(at(300, -60), NOW + 243, 40);
-    assert(S.tracking.arrivedAt !== S.journey.steps && !fixAt(at(150, 0), NOW + 300).arrived, 'no midpoint arrival');
+    assert(!fixAt(at(150, 0), NOW + 300).arrived, 'no midpoint arrival');
     bumpNow();
     await show(false);
     fixAt(at(20, 0), NOW + 20);
@@ -2706,35 +2648,21 @@ test('hasForecast & lateMin for extra journeys without aimedDep', () => {
   assert(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'timetable');
 });
 
-await testAsync('the position counts no more: the journey goes by its times, and off a ride is off it', async () => {
+await testAsync('the position counts no more: the journey goes by its times', async () => {
   let { shows } = await showPlatform(Mode.RAIL, 'S');
   for (let k = 0; k <= 25; k++) shows(20 + 10 * k, k);
   const steps = S.journey.steps,
     i = steps.findIndex((st: { type: string }) => st.type === 'ride'),
-    s = steps[i].s,
-    exits = () => TR.trackingView(clock)!.exits.find((x: { i: number }) => x.i === i)!;
-  assert(S.tracking.track && TR.wasOnRide(steps[i]), 'on it');
+    s = steps[i].s;
+  assert(S.tracking.track && ridden.has(s), 'on it');
   LOC.onPositionError({ code: 1 });
-  TR.forgetTrack(false);
   eq([S.tracking.track, LOC.userLngLat], [null, null]);
   TR.trackJourney();
-  eq(
-    [S.tracking.track, exits().isAhead, TR.wasOnRide(steps[i]), TR.passedAt()],
-    [null, true, true, -1],
-    'by its times; they have been on it',
-  );
-  // (off it, and then nothing is known of where)
-  S.tracking.gotOff = s;
-  steps[i].got = { at: clock, ll: steps[i].arrLL };
-  TR.trackJourney();
-  eq(TR.passedAt(), i);
-  [S.tracking.gotOff, steps[i].got] = [null, undefined];
-  TR.forgetTrack(false);
-  TR.trackJourney();
-  eq([TR.passedAt(), exits().isAhead], [i, false], 'nobody is told to get off it again');
-  TR.forgetTrack(true);
-  TR.trackJourney();
-  eq([TR.passedAt(), TR.wasOnRide(steps[i]), S.tracking.arrivedAt], [-1, false, null], 'a simulated ride was none');
+  eq([S.tracking.track, ridden.has(s), FO.lastView().passed], [null, true, null], 'by its times; they have been on it');
+  // (a simulated ride was none)
+  GEO.simulatePosition({ coords: { longitude: 0, latitude: 0, accuracy: 10 }, timestamp: clock });
+  GEO.restorePosition();
+  eq([S.tracking.track, ridden.has(s)], [null, false]);
   ({ shows } = await showPlatform(Mode.RAIL, 'S'));
   shows(20, 0);
   assert(S.tracking.track, 'the next fix counts again');

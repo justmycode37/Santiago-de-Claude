@@ -44,7 +44,7 @@ The shared rules decide ([The level map](../../../docs/shared-logic.md#the-level
   station is kept after the map has left it. The station's 3D view may take the sensors; once it is closed the map has them again.
 - The map uses the sensors only where motion was allowed before (`MotionAccess`). It is asked for once, at "Start" of a journey that changes its level in a
   station with a model, and never on the way. Without it the walk alone says the level.
-- Below ground a fix worse than 15 m takes nobody off their walk (`WalkReroute`): the engine's walk from there would begin on the street.
+- Below ground a fix worse than 15 m takes nobody off their walk ([walking routes](../../../docs/walking-routes.md#leaving-the-walks-way)): the engine's walk from there would begin on the street.
   A walk that came after the start, or from where they are, has its levels and stairs on the map like any other (`JourneyMapParts.Moved`).
 - Waiting for a train: the level of its platform; without a platform the one the walk before ended on, or that of all its trains. For a tram, a bus or a
   boat that of its own stop in the model: its "1" is no platform 1. On the ride: none.

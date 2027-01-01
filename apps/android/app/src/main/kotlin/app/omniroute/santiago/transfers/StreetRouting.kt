@@ -2,8 +2,6 @@ package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.kante.RuleName
-import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -20,27 +18,6 @@ import kante.v1.Wheelchair
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
-import org.json.JSONObject
-
-internal fun walkLimit(
-    nowS: Double,
-    departureS: Double?,
-    change: Boolean,
-    marginS: Int,
-    insideS: Int = 0,
-    finalWalk: Boolean = false,
-): Int? {
-    val window =
-        JSONObject()
-            .put("nowS", nowS)
-            .put("departureS", departureS)
-            .put("change", change)
-            .put("finalWalk", finalWalk)
-            .put("marginS", marginS)
-            .put("insideS", insideS)
-    val budget = Rules.ask(RuleName.WAYS, JSONObject().put("reroute", window)) as? JSONObject ?: return null
-    return if (budget.isNull("limitS")) null else budget.getInt("limitS")
-}
 
 /**
  * Ask the same engine as the planner for a street link to one known model entrance. With no approach, ask for a
@@ -69,15 +46,10 @@ internal suspend fun StreetRequests.connect(
     if (before != null && after != null) {
         // Keep the requested buffer out of the time available for a detour.
         // A zero limit asks Kante for the quickest route even on a missed change.
-        val room =
-            walkLimit(
-                nowS = before.arrival?.toDouble() ?: return null,
-                departureS = after.departure?.toDouble() ?: return null,
-                change = true,
-                marginS = options.transferMarginS,
-                insideS = inside?.durationS ?: 0,
-            ) ?: return null
-        query.limitS = room.toFloat()
+        val arrives = before.arrival ?: return null
+        val leaves = after.departure ?: return null
+        val room = leaves - arrives - options.transferMarginS - (inside?.durationS ?: 0)
+        query.limitS = room.coerceAtLeast(0).toFloat()
     }
     val street = get(query.build()) ?: return null
     // The engine's only way there may lead a few metres through what is closed at this hour. The whole walk then says
