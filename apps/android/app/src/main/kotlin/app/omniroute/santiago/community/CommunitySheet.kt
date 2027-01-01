@@ -119,7 +119,7 @@ fun CommunitySheet(
     // that would run after a first frame of the list.
     val start = remember { sheetStartOf(selected) }
     var openEventId by rememberSaveable { mutableStateOf(start.eventId) }
-    var openPlace by remember { mutableStateOf(start.place) }
+    var openPlace by remember { mutableStateOf(start.place?.let { Pins.PlaceResult(it) }) }
 
     val layers = rememberCommunityLayers(context)
     val filters by engine.settings.filtersFlow.collectAsState(Dispatchers.Main.immediate)
@@ -157,7 +157,7 @@ fun CommunitySheet(
             openEventId = eventId
             openPlace = null
         } else if (parsePlaceId(pin.id) != null) {
-            openPlace = pin
+            openPlace = Pins.PlaceResult(pin)
             openEventId = null
         }
     }
@@ -209,12 +209,14 @@ fun CommunitySheet(
 
     // places found by the search box (offline, near the middle of the map)
     val placeResults by
-        produceState<List<Place>?>(null, events, query, centerLat, centerLon) {
+        produceState<List<Pins.PlaceResult>?>(null, events, query, centerLat, centerLon) {
             value =
                 if (events || query.isBlank()) null
                 else {
                     delay(200)
-                    withContext(Dispatchers.Default) { Pins.searchPlaces(engine.places, query, centerLat, centerLon) }
+                    withContext(Dispatchers.Default) {
+                        Pins.searchPlaceRows(engine.places, query, centerLat, centerLon)
+                    }
                 }
         }
     var pinCount by remember { mutableIntStateOf(0) }
@@ -390,14 +392,20 @@ fun CommunitySheet(
                 }
 
                 is CommunitySheetView.PlaceView -> {
-                    val pin = currentView.pin
-                    // what is in memory at once (the first frame has the real card, not a placeholder that jumps), the
-                    // rest read in the background; the card is the same one the compact card shows
-                    val first = remember(pin.id) { placeCardFor(engine, pin, load = false) }
-                    val card by
-                        produceState(first.first, pin.id) {
-                            if (!first.second)
-                                value = withContext(Dispatchers.IO) { placeCardFor(engine, pin, load = true).first }
+                    val pin = currentView.result.pin
+                    val source = currentView.result.source
+                    val card =
+                        if (source != null) {
+                            // Keep the selected record, even if the search refreshes behind its card.
+                            remember(source) { placeCard(source, engine.places.sourceOf(source.row)) }
+                        } else {
+                            val first = remember(pin) { placeCardFor(engine, pin, load = false) }
+                            produceState(first.first, pin) {
+                                    if (!first.second)
+                                        value =
+                                            withContext(Dispatchers.IO) { placeCardFor(engine, pin, load = true).first }
+                                }
+                                .value
                         }
                     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                         PlaceDetail(

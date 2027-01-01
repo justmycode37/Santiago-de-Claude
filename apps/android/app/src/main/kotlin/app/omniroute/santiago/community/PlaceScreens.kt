@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -58,12 +57,12 @@ internal fun LazyListScope.placesContent(
     onLayer: (String, Boolean) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
-    results: List<Place>?,
+    results: List<Pins.PlaceResult>?,
     searching: Boolean,
     pinCount: Int,
     tooWide: Boolean,
     credits: String,
-    onOpen: (Place) -> Unit,
+    onOpen: (Pins.PlaceResult) -> Unit,
     onAllOff: () -> Unit,
     onDefaults: () -> Unit,
 ) {
@@ -94,8 +93,8 @@ internal fun LazyListScope.placesContent(
                     },
             )
         }
-        items(results.orEmpty(), key = { it.id }) { place ->
-            PlaceResultRow(place) { onOpen(place) }
+        itemsIndexed(results.orEmpty(), key = { index, result -> "${result.pin.id}:$index" }) { _, result ->
+            PlaceResultRow(result.pin) { onOpen(result) }
             HorizontalDivider(
                 modifier = Modifier.padding(start = 64.dp),
                 thickness = 0.5.dp,

@@ -205,7 +205,19 @@ internal object Pins {
         centerLon: Double,
         limit: Int = 12,
         km: Double = 6.0,
-    ): List<Place> {
+    ): List<Place> = searchPlaceRows(store, query, centerLat, centerLon, limit, km).map { it.pin }
+
+    /** The sheet needs the specific record: group and coordinates alone identify only the map pin. */
+    class PlaceResult(val pin: Place, val source: LocatedPlace? = null)
+
+    fun searchPlaceRows(
+        store: PlaceStore,
+        query: String,
+        centerLat: Double,
+        centerLon: Double,
+        limit: Int = 12,
+        km: Double = 6.0,
+    ): List<PlaceResult> {
         val words = expandQuery(query)
         if (words.isEmpty()) return emptyList()
         val box = GeoBox.around(centerLat, centerLon, km)
@@ -222,7 +234,13 @@ internal object Pins {
             val score = if (words.all { label.contains(it) }) 0 else if (words.all { name.contains(it) }) 1 else 2
             hits += Hit(p, score, metersBetween(centerLat, centerLon, p.row.lat, p.row.lon))
         }
-        return hits.sortedWith(compareBy({ it.score }, { it.meters })).take(limit).map { placePlace(it.place, box) }
+        return hits
+            .sortedWith(compareBy({ it.score }, { it.meters }))
+            .asSequence()
+            .map { PlaceResult(placePlace(it.place, box), it.place) }
+            .distinctBy { it.pin to it.source?.row?.details }
+            .take(limit)
+            .toList()
     }
 
     /** The query as normalised words, each alias ("wc", "apotheke") replaced by the words of the labels it means. */

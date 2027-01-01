@@ -336,6 +336,44 @@ class CommunityUiTest {
     }
 
     @Test
+    fun twoAmenitiesAtOneSpotKeepTheirOwnCards() {
+        val assets = MemoryAssets()
+        val cats = listOf(listOf("water", "drop", 3, "Drinking water"), listOf("water", "drop", 3, "Shower"))
+        val tap = SampleRow(7.44, 46.949, 0, "Camping", mapOf("a" to "North tap"))
+        val shower = SampleRow(7.44, 46.949, 1, "Camping", mapOf("a" to "South shower"))
+        assets["public/map-places/index.json"] = indexJson("v1", cats, listOf(listOf("t", 7.375, 46.875, 7.5, 47.0, 3)))
+        assets["public/map-places/t.c.json"] = tileJson("v1", listOf(tap, tap, shower))
+        val results = Pins.searchPlaceRows(PlaceStore(assets), "camping", 46.949, 7.44, limit = 2)
+        assertEquals(2, results.size)
+        assertEquals(results.first().pin.id, results.last().pin.id)
+        var opened: Pins.PlaceResult? = null
+        launch {
+            SantiagoTheme("en", false) {
+                LazyColumn {
+                    placesContent(
+                        layers = CommunityLayers(setOf("water")),
+                        onLayer = { _, _ -> },
+                        query = "camping",
+                        onQuery = {},
+                        results = results,
+                        searching = false,
+                        pinCount = 1,
+                        tooWide = false,
+                        credits = "",
+                        onOpen = { opened = it },
+                        onAllOff = {},
+                        onDefaults = {},
+                    )
+                }
+            }
+        }
+        for (address in listOf("North tap", "South shower")) {
+            ui.onNodeWithText(address, substring = true).performClick()
+            assertEquals(address, opened?.source?.row?.text("a"))
+        }
+    }
+
+    @Test
     fun placesListSearchQuickActionsAndWholeRowSwitchWork() {
         val pin =
             Place.newBuilder()
@@ -362,12 +400,12 @@ class CommunityUiTest {
                         },
                         query = "wc",
                         onQuery = {},
-                        results = listOf(pin),
+                        results = listOf(Pins.PlaceResult(pin)),
                         searching = false,
                         pinCount = 4,
                         tooWide = false,
                         credits = "© OpenStreetMap contributors (ODbL 1.0)",
-                        onOpen = { opened = it },
+                        onOpen = { opened = it.pin },
                         onAllOff = {
                             allOffCalled = true
                             layers = CommunityLayers(emptySet())
