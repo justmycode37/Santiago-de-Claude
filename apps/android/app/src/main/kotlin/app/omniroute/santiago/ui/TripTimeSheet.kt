@@ -248,9 +248,10 @@ internal fun TripTimeEditor(
             resolveSwissDateTime(draft.date, draft.time, draft.preferLaterOverlap)
         }
     var ranged by remember(initialDraft, initialWindow) { mutableStateOf(initialWindow > 0) }
-    var until by remember(initialDraft, initialWindow) {
-        mutableStateOf(stepSwissMinutes(initialDraft, if (initialWindow > 0) initialWindow / 60L else 60L))
-    }
+    var until by
+        remember(initialDraft, initialWindow) {
+            mutableStateOf(stepSwissMinutes(initialDraft, if (initialWindow > 0) initialWindow / 60L else 60L))
+        }
     val end = swissRangeEnd(resolution, until)
     val endDay = end.zoned.toLocalDate()
     val span = end.epochSeconds - resolution.epochSeconds
@@ -288,7 +289,8 @@ internal fun TripTimeEditor(
                 formatSwissTime(value.zoned.toLocalTime()) +
                     if (showOffsets) " (${formatUtcOffset(value.zoned.offset)})" else ""
             tr(if (draft.arriveBy) "Arrive" else "Leave") +
-                " · $dateChipText, ${label(resolution)}–${label(end)}" + if (endDay != draft.date) " +1" else ""
+                " · $dateChipText, ${label(resolution)}–${label(end)}" +
+                if (endDay != draft.date) " +1" else ""
         } else if (resolution.isAutumnOverlap) {
             "$modeLabel · $dateChipText, $resolvedTimeText (${formatUtcOffset(resolution.zoned.offset)})"
         } else {
