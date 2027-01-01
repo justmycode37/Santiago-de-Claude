@@ -76,8 +76,11 @@ nonisolated final class MapFiles: @unchecked Sendable {
             span = parts.count > 1 ? parts[1].split(separator: "-").compactMap { UInt64($0) } : []
         guard let path = parts.first, !path.contains(".."), let folder = app.resourceURL else { return nil }
         // (Xcode puts a file of the app's own folders beside all others)
-        let file = [folder.appending(path: String(path)), folder.appending(path: folder.appending(path: String(path)).lastPathComponent)]
-            .first { FileManager.default.fileExists(atPath: $0.path) }
+        let file = [
+            folder.appending(path: String(path)),
+            folder.appending(path: folder.appending(path: String(path)).lastPathComponent)
+        ]
+        .first { FileManager.default.fileExists(atPath: $0.path) }
         guard let file else { return nil }
         guard parts.count > 1 else { return try? Data(contentsOf: file) }
         guard span.count == 2, span[0] < span[1], let open = try? FileHandle(forReadingFrom: file) else { return nil }

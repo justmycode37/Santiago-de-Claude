@@ -28,7 +28,11 @@ final class StationScreenTests: XCTestCase {
     /// Every word the engine writes in a station has one in the app's language, with the same places for names and numbers.
     func testTheWordsOfTheScene() {
         for (english, own) in StationWords.all {
-            XCTAssertEqual(own.components(separatedBy: "{}").count, english.components(separatedBy: "{}").count, english)
+            XCTAssertEqual(
+                own.components(separatedBy: "{}").count,
+                english.components(separatedBy: "{}").count,
+                english
+            )
         }
         XCTAssertEqual(StationWords.all["In {} m"], "In {} m")
     }
@@ -70,7 +74,8 @@ final class StationScreenTests: XCTestCase {
         )
         XCTAssertEqual(StationSay.level(-1, in: model.levels), "Level −1, Underpass")
         XCTAssertEqual(StationSay.level(4, in: model.levels), "Level 4")
-        let i = try XCTUnwrap(r.steps.firstIndex { (StationRouter.markers([$0], in: model.levels)?[0].changes ?? false) }), s = r.steps[i]
+        let i = try XCTUnwrap(r.steps
+            .firstIndex { (StationRouter.markers([$0], in: model.levels)?[0].changes ?? false) }), s = r.steps[i]
         XCTAssertEqual(StationSay.change(s, in: model.levels), "Stairs down to −1")
         XCTAssertEqual(
             StationSay.step(i, of: r, in: model.levels),
@@ -81,7 +86,9 @@ final class StationScreenTests: XCTestCase {
 
     func testWhereYouAreInWords() {
         var u = StationYou()
-        func says() -> StationSay.You? { StationSay.you(u, in: model.levels) }
+        func says() -> StationSay.You? {
+            StationSay.you(u, in: model.levels)
+        }
         XCTAssertNil(says())
         u.fix = .init(xy: .zero)
         u.place.away = 2340; XCTAssertEqual(says()?.text, "You’re about 2.3 km from this station.")

@@ -14,7 +14,12 @@ final class GroundArrowTests: XCTestCase {
         let r = simd_float3x3(simd_quatf(angle: Float(-heading * .pi / 180), axis: SIMD3(0, 1, 0))) *
             simd_float3x3(simd_quatf(angle: Float(pitch * .pi / 180), axis: SIMD3(1, 0, 0))) * upright
         return CameraLens(
-            transform: simd_float4x4(SIMD4(r.columns.0, 0), SIMD4(r.columns.1, 0), SIMD4(r.columns.2, 0), SIMD4(0, 0, 0, 1)),
+            transform: simd_float4x4(
+                SIMD4(r.columns.0, 0),
+                SIMD4(r.columns.1, 0),
+                SIMD4(r.columns.2, 0),
+                SIMD4(0, 0, 0, 1)
+            ),
             intrinsics: simd_float3x3(SIMD3(1450, 0, 0), SIMD3(0, 1450, 0), SIMD3(960, 720, 1)),
             resolution: CGSize(width: 1920, height: 1440)
         )

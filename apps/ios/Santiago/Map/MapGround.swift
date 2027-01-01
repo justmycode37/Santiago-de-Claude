@@ -35,7 +35,8 @@ final class MapGround {
     /// Brings it back to the middle of the screen when the map has moved on, also on the way.
     func recentre() {
         let b = host.view.bounds
-        if let p = host.view.engine.spot(place)?.at, b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
+        if let p = host.view.engine.spot(place)?.at,
+           b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
         guard let middle = host.view.engine.place(at: CGPoint(x: b.midX, y: b.midY)) else { return }
         place = middle
         view.center = host.view.point(for: middle)

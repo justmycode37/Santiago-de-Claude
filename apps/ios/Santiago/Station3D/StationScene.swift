@@ -30,7 +30,9 @@ final class StationScene {
         case step(Int), floor(Double), eye(Bool), follow(Bool)
 
         func encode(to encoder: Encoder) throws {
-            func say(_ key: String, _ value: some Encodable) throws { try [key: value].encode(to: encoder) }
+            func say(_ key: String, _ value: some Encodable) throws {
+                try [key: value].encode(to: encoder)
+            }
             switch self {
             case .step(let i): try say("step", i)
             case .floor(let id): try say("floor", id)
@@ -42,7 +44,8 @@ final class StationScene {
     }
     private struct Way: Encodable {
         struct Step: Encodable {
-            var kind: String, from: Int, to: Int, level: Double, toLevel: Double, dir: String?, turn: String?, seconds: Int
+            var kind: String, from: Int, to: Int, level: Double, toLevel: Double, dir: String?, turn: String?,
+                seconds: Int
         }
         struct Stop: Encodable { var ref: String, name: String, mode: String }
         struct Route: Encodable {
@@ -85,8 +88,12 @@ final class StationScene {
         view.recentre(edges)
     }
 
-    private static func style(_ isDark: Bool) -> String { (isDark ? MapStyle.dark : .light).rawValue }
-    func show(dark: Bool) { view.show(style: Self.style(dark)) }
+    private static func style(_ isDark: Bool) -> String {
+        (isDark ? MapStyle.dark : .light).rawValue
+    }
+    func show(dark: Bool) {
+        view.show(style: Self.style(dark))
+    }
 
     // MARK: - What it is told
 
@@ -105,10 +112,18 @@ final class StationScene {
         }
         view.update(channel: "station.way", ["way": Way(n: asked, route: route, stays: stays, platform: platform)])
     }
-    func show(_ trains: [StationVehicle]) { view.update(channel: "station.trains", ["trains": trains]) }
-    func show(_ fix: StationYou.Fix) { view.update(channel: "station.you", ["you": fix]) }
-    func set(all: Bool) { set { $0.all = all } }
-    func set(buildings: Bool) { set { $0.buildings = buildings } }
+    func show(_ trains: [StationVehicle]) {
+        view.update(channel: "station.trains", ["trains": trains])
+    }
+    func show(_ fix: StationYou.Fix) {
+        view.update(channel: "station.you", ["you": fix])
+    }
+    func set(all: Bool) {
+        set { $0.all = all }
+    }
+    func set(buildings: Bool) {
+        set { $0.buildings = buildings }
+    }
     private func set(_ change: (inout How) -> Void) {
         change(&how)
         view.update(channel: "station.how", ["how": how])
@@ -117,7 +132,9 @@ final class StationScene {
         deeds += 1
         view.update(channel: "station.do", ["do": Do(n: deeds, what: what)])
     }
-    private func say(_ words: [String: String]) { view.update(channel: "station.words", ["words": words]) }
+    private func say(_ words: [String: String]) {
+        view.update(channel: "station.words", ["words": words])
+    }
 
     // MARK: - What it says
 
@@ -141,7 +158,9 @@ final class StationScene {
               let names = try? JSONDecoder().decode(Set<String>.self, from: Data(list.utf8)), names != words
         else { return }
         words = names
-        say(names.reduce(into: StationWords.all) { all, name in all[name] = all[name] ?? StationRouter.placeName(name) })
+        say(names.reduce(into: StationWords.all) { all, name in
+            all[name] = all[name] ?? StationRouter.placeName(name)
+        })
     }
 }
 
@@ -153,7 +172,9 @@ struct StationSceneView: UIViewRepresentable {
     /// Nothing of it is seen: the card is over all of it.
     var rests = false
 
-    func makeUIView(context _: Context) -> MapEngineView { scene.view }
+    func makeUIView(context _: Context) -> MapEngineView {
+        scene.view
+    }
 
     func updateUIView(_ view: MapEngineView, context _: Context) {
         scene.cover(covered)

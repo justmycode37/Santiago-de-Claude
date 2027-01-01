@@ -13,7 +13,7 @@ typedef struct {
 
 // ---- Its life ----
 
-// `on`: a CAMetalLayer, or an ANativeWindow, or null: it comes later (kante_map_show_on). `ratio`: pixels a point. `style`: as MapLibre has them.
+// `on`: a CAMetalLayer, or an ANativeWindow, or null: it comes later (kante_map_show_on). `ratio`: pixels a point. `style`: the style's JSON (crates/map/src/style.rs).
 // There always is a map; whether it can draw is its `state`.
 KanteMap *kante_map_new(void *on, double width, double height, double ratio, const char *style, KanteMapView view);
 void kante_map_free(KanteMap *map);

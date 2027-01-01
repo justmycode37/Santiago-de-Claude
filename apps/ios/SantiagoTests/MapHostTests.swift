@@ -326,7 +326,10 @@ struct MapHostTests {
 
     /// A followed trip keeps the app going in the pocket, and iOS ends the biggest of such apps first: after a while all of the map goes, or at once where memory is short,
     /// whatever page is in front.
-    @Test(arguments: [true, false], [true, false]) func aFollowedTripInThePocketKeepsNoMap(isShort: Bool, isAway: Bool) async {
+    @Test(arguments: [true, false], [true, false]) func aFollowedTripInThePocketKeepsNoMap(
+        isShort: Bool,
+        isAway: Bool
+    ) async {
         let s = Start("pocket-\(isShort)-\(isAway)", dozes: .seconds(60)), map = s.map
         s.model.isAway = false
         s.model.isAway = isAway

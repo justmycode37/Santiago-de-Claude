@@ -1,6 +1,7 @@
 # One renderer for everything on the map
 
 An app supplies a surface, fingers, files and a clock. It has no 3D renderer of its own, and none builds a surface of its own for 3D.
+`npm run check` fails if a shader, a graphics pipeline or a map library comes into an app ([the check](../tools/check-one-renderer.mts)).
 What the engine does, and how, is in [map-engine.md](map-engine.md). This page says who owns what, and what the first slices showed.
 
 ## Where it stands

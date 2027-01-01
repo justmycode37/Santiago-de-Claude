@@ -37,6 +37,7 @@ const jobs: Job[] =
         { name: 'the copies of the shared data', args: ['tools/shared.mts', '--check'] },
         { name: 'handwritten Rust boundary', args: ['tools/check-rust-boundary.mts'] },
         { name: 'where the files are', args: ['tools/check-layout.mts'] },
+        { name: 'one renderer for all apps', args: ['tools/check-one-renderer.mts'] },
       ]
     : what === 'test'
       ? fs
