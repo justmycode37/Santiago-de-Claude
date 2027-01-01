@@ -31,7 +31,6 @@ import {
   gpsPlace,
   journeyProgress,
   rideGone,
-  trackingView,
   tripLayout,
   walkingGrade,
 } from './tracking.ts';
@@ -40,6 +39,7 @@ import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
+import { follow, trackingView } from './follow.ts';
 import { keepShown, leaveFromHere, startJourney, updateProgress } from './pill.ts';
 import { journey, tracking } from './state.ts';
 import { viasOf } from '../shared-journey.ts';
@@ -318,7 +318,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
   if (t) {
     if (t.arrived) return gps(following && TRIP.look ? steer('You have arrived', [], []) : ['You have arrived']);
     const st = steps[t.i],
-      left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000 + (t.aside ?? 0);
+      left = Math.max(0, tripLayout().lens[t.i] - t.kmIn) * 1000 + t.aside;
     if (st.type === 'ride') {
       const view = trackingView(now);
       if (view?.waiting === t.i)
@@ -329,13 +329,13 @@ export function liveParts(now: number, following = false): LiveLine | null {
         );
       const stops = view?.exits.find((x) => x.i === t.i)?.atEnd
         ? []
-        : (view?.ahead.map(([, m]) => st.s.stops[st.stopIdx[m]]) ?? []);
+        : (view?.ahead.map(({ call: m }) => st.s.stops[st.stopIdx[m]]) ?? []);
       return onRide(st, { count: stops.length, next: stops[0] }, 'gps', following, now);
     }
     const r = st.nextRide;
     let cue: HTMLElement | null = null,
       grade: HillCue | null = null;
-    if (following && !t.guess && st.walks?.[0] && !st.reroute) {
+    if (following && t.walkedKmIn == null && st.walks?.[0] && !st.reroute) {
       const prev = steps[t.i - 1],
         w0 = st.walks[0];
       if (
@@ -443,6 +443,7 @@ export function replan() {
   const { req, conn } = journey;
   const still = () => journey.req === req && journey.conn === conn && !journey.list,
     underWay = document.body.classList.contains('following') || !!strayed();
+  follow({ cancel: true }); // (an offer they took goes with its question)
   askViasDone(
     false,
     still,

@@ -66,6 +66,9 @@ internal class MapFiles(
     /** (much at first: with the first file it is looked whether there is too much) */
     private val written = AtomicLong(Long.MAX_VALUE / 2)
 
+    /** What begins like this is being written now, not left from another time. */
+    private val mine = "$NEW${UUID.randomUUID()}-"
+
     val client: OkHttpClient =
         network
             .newBuilder()
@@ -76,7 +79,7 @@ internal class MapFiles(
 
     init {
         io.execute {
-            root.listFiles { f -> f.name.startsWith(NEW) }?.forEach(File::delete)
+            root.listFiles { f -> f.name.startsWith(NEW) && !f.name.startsWith(mine) }?.forEach(File::delete)
             sweep()
         }
     }
@@ -178,7 +181,7 @@ internal class MapFiles(
         var fresh: File? = null
         try {
             root.mkdirs()
-            fresh = File.createTempFile(NEW, null, root)
+            fresh = File.createTempFile(mine, null, root)
             fresh.writeBytes(bytes)
             synchronized(shelves) {
                 if (since != forgotten && told.any { it.wire == shelf }) return

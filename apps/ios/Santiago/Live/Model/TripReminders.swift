@@ -113,13 +113,14 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// "5 more minutes" of a trip while a reminder for another one is set: it comes beside that one, and goes with its own trip.
     private(set) var snoozed: Leave?
     private(set) var stops: [String: Stop] = [:]
-    /// The notice at their stop itself, of each ride.
-    private(set) var offs = GetOffNow()
+    /// Those at their stop itself that are booked, or have come (`getOff`).
+    private(set) var offs: Set<String> = []
+    private var toldOff: String?
     /// The rides as they were known last and what is said of them, for the shared rule.
     private var seen: [LiveWire.Memory]?
     private var missed: String?
 
-    init(leave: Leave? = nil, snoozed: Leave? = nil, stops: [String: Stop] = [:], offs: GetOffNow = GetOffNow()) {
+    init(leave: Leave? = nil, snoozed: Leave? = nil, stops: [String: Stop] = [:], offs: Set<String> = []) {
         (
             self.leave,
             self.snoozed,
@@ -413,7 +414,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
     }
     /// The notifications for getting off that are this trip's.
     var stopIDs: Set<String> { Set(stops.filter { !$0.value.isOff }.keys.map(Self.stopID)) }
-    static let stopPrefixes = [stopPrefix, GetOffNow.prefix]
+    static let offPrefix = "santiago.now.", stopPrefixes = [stopPrefix, offPrefix]
+    static let offS = 8.0
     static func stopKey(_ r: JourneyRide) -> String {
         "\(r.legs[0].vehicle)>\(r.to.stopName)"
     }
@@ -424,14 +426,14 @@ nonisolated struct TripReminders: Sendable, Equatable {
     mutating func syncStops(_ f: TripFollower, wanted: Bool, isAnew: Bool = false, isBlind: Bool = false,
                             now: Double) -> [NoticeOrder]
     {
-        guard let exits = f.exits(now: now) else { return [] }
+        guard let exits = f.trackingView(now: now)?.exits else { return [] }
         var rides = [String: JourneyRide]()
         let looks = exits.map { x -> StopLook in
             let r = f.ride(x.i), key = Self.stopKey(r)
             rides[key] = r
             let basis: Stop.Basis? = !isBlind ? nil : r.to.hasForecast(arrival: true) ? .lastKnown : .planned
-            return .init(key: key, at: f.trip.steps[x.i].t1!, want: wanted && x.isAhead, basis: basis,
-                         departure: (x.departure ?? 0) / 1000, far: x.isFar, near: x.near,
+            return .init(key: key, at: f.trip.steps[x.i].t1!, want: wanted && x.ahead, basis: basis,
+                         departure: (x.departure ?? 0) / 1000, far: x.far, near: x.near,
                          comesAt: x.comesAt.map { $0 / 1000 })
         }
         let request = StopRequest(state: stops, looks: looks, now: now, isAnew: isAnew)
@@ -444,29 +446,36 @@ nonisolated struct TripReminders: Sendable, Equatable {
             return .book(Self.stopNotice(rides[key]!, key: key, arrives: stop.at, basis: stop.basis, at: stop.fire))
         }
     }
-    /// The second notice of each ride, at their stop (`GetOffNow`): what `syncStops` has booked for the way there is of no use any more then.
-    mutating func syncOffs(_ f: TripFollower, wanted: Bool, stands: (id: String, seq: Int)? = nil, isAnew: Bool = false,
-                           now: Double) -> [NoticeOrder]
-    {
-        let looks = f.getOffs(wanted: wanted, stands: stands, now: now), was = offs, out = offs.sync(
-            looks,
-            isAnew: isAnew,
-            now: now
-        )
-        return out + looks.compactMap { l in
-            guard offs.rides[l.key]?.came != nil, was.rides[l.key]?.came == nil,
-                  let s = stops[l.key], !s.isOff else { return nil }
-            if s.fire > now { stops[l.key]!.fire = now }
-            return .cancel(Self.stopID(l.key))
+    /// The second notice of each ride, that they have to get off now: said by the vehicle's place, else booked for the time it is expected there, so that it comes although the
+    /// app sleeps or was ended. The rules say when. What `syncStops` has booked for the way there is of no use any more then.
+    mutating func getOff(_ alarms: [FollowWire.Alarm], _ f: TripFollower, now: Double) -> [NoticeOrder] {
+        var out: [NoticeOrder] = alarms.compactMap { a in
+            let id = Self.offPrefix + a.key
+            guard a.kind != .off, let i = a.step else { offs.remove(id); return .cancel(id) }
+            offs.insert(id)
+            let r = f.ride(i)
+            return .book(.init(
+                id: id,
+                kind: .stop,
+                title: String(localized: "Get off now: \(r.to.stopName)"),
+                body: String(localized: "The \(LiveNews.name(r.line)) is at your stop."),
+                at: a.at.map { $0 / 1000 }
+            ))
         }
+        let told = f.view?.getOff.map { Self.stopKey(f.ride($0)) }
+        if let told, told != toldOff, let s = stops[told], !s.isOff {
+            if s.fire > now { stops[told]!.fire = now }
+            out.append(.cancel(Self.stopID(told)))
+        }
+        toldOff = told
+        return out
     }
 
-    /// Whether they are to get off right now, for all that shows it: from the second its notice comes (`GetOffNow`), and where nobody wants notices, or none is booked, as long before the arrival.
-    func isGetOff(_ f: TripFollower, _ g: Guidance, now: Double) -> Bool {
-        guard g.action == .alight, let n = g.step.flatMap({ f.trip.steps[$0].ride }) else { return false }
-        let key = TripReminders.stopKey(f.trip.rides[n])
-        if let r = offs.rides[key], !r.isOff { return offs.isSaid(key) }
-        return !g.beforeLastDeparture && g.arrivesAt.map { max($0, g.comesAt ?? $0) - now <= GetOffNow.leadS } == true
+    /// Whether they are to get off right now, for all that shows it: from the second its notice comes, and where nobody wants notices, as long before the arrival.
+    static func isGetOff(_ f: TripFollower, _ g: Guidance, now: Double) -> Bool {
+        guard g.action == .alight else { return false }
+        if f.host.alight == true { return f.view?.getOff == g.step }
+        return !g.beforeLastDeparture && g.arrivesAt.map { max($0, g.comesAt ?? $0) - now <= offS } == true
     }
 
     /// Their stop comes next, to be said on screen: by where they are, once it is near. Without a position the alarm says it; where the system
@@ -547,7 +556,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     private mutating func news(_ f: TripFollower, isHidden: Bool, now: Double) -> LiveWire.Changes? {
         let from = f.track.map { $0.off ? 0 : $0.i } ?? 0
         let rides = f.trip.rides.enumerated().map { n, r in
-            var row = LiveNews.row(r, aboard: f.hasBoarded(n))
+            var row = LiveNews.row(r, aboard: f.riding.contains(n))
             let i = f.step(ofRide: n), label = r.from.quay.label
             row.key = "\(r.legs[0].vehicle)|\(r.from.seq)"
             row.behind = i.map { $0 < from } ?? true
@@ -644,8 +653,9 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// The trip is over or no longer followed.
     mutating func stop() -> [NoticeOrder] {
         let ids = stops.filter { !$0.value.isOff }.map { NoticeOrder.cancel(Self.stopID($0.key)) }
+        defer { (offs, toldOff) = ([], nil) }
         (stops, seen, missed) = ([:], nil, nil)
         let end = Request(event: .stop, now: 0, previous: leave?.snapshot(), beside: false)
-        return ids + offs.stop() + [.cancel(Self.changeID), .cancel(Self.missedID)] + apply(end)
+        return ids + offs.sorted().map { .cancel($0) } + [.cancel(Self.changeID), .cancel(Self.missedID)] + apply(end)
     }
 }

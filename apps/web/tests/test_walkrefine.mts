@@ -212,11 +212,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     },
   ],
   ['station-walk.ts', [], { s3Plan: () => page.plan, s3Prefs: () => ({}) }],
-  [
-    'walk-reroute.ts',
-    ['rerouteTimes'],
-    { rerouteAsk: () => ({ time: 0, limitS: null }), walkInput: () => ({}), applyWalk: () => {} },
-  ],
+  ['follow.ts', ['follow', 'trackingView']],
   [
     'live-vehicles.ts',
     ['vehUpdate'],

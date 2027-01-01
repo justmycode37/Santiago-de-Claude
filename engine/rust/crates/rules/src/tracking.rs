@@ -2,33 +2,25 @@
 pub(crate) const FRESH_FIX_MS: u32 = 90_000;
 pub(crate) const USABLE_FIX_M: u32 = 400;
 
-mod follow;
+pub(crate) mod follow;
 mod indoor;
-mod projection;
+pub(crate) mod projection;
 mod station;
 mod stops;
 mod travel;
 
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
+use serde_json::Value;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Question {
     Locate(Box<indoor::Query>),
     Stops(stops::Query),
-    Follow(Box<follow::Input>),
-    Snap(projection::Request),
     Height(Box<station::Height>),
     Along(station::Along),
-    Clock(travel::Clock),
-    Riding(travel::Riding),
-    Route(Route),
-    Missed(Departure),
-    Rolling(Rolling),
-    Walk(Walk),
-    Progress(Progress),
-    Reached(Reached),
 }
 
 impl Question {
@@ -36,34 +28,23 @@ impl Question {
         match self {
             Self::Locate(q) => q.answer(),
             Self::Stops(q) => q.sync(),
-            Self::Follow(q) => q.advance(),
-            Self::Snap(q) => q.answer(),
             Self::Height(q) => q.update(),
             Self::Along(q) => q.advance(),
-            Self::Clock(q) => q.place(),
-            Self::Riding(q) => q.place(),
-            Self::Route(r) => r.follow(),
-            Self::Missed(d) => json!(d.missed()),
-            Self::Rolling(r) => json!(r.rolling()),
-            Self::Walk(w) => w.times(),
-            Self::Progress(p) => p.follow(),
-            Self::Reached(r) => json!(r.reached()),
         }
     }
 }
 
-#[derive(Default, Deserialize, Serialize, Clone, Copy)]
-#[serde(default, rename_all = "camelCase")]
-struct Counts {
-    on_route: bool,
-    off: bool,
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Deserialize, Serialize), serde(default, rename_all = "camelCase"))]
+pub(crate) struct Counts {
+    pub(crate) on_route: bool,
+    pub(crate) off: bool,
     off_count: u32,
     off_at: Option<f64>,
     back_count: u32,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Route {
     previous: Option<Counts>,
     fresh: bool,
@@ -72,13 +53,12 @@ pub(super) struct Route {
     tol: f64,
     near: f64,
     starts_elsewhere: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     left_early: bool,
     finish: Finish,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 struct Finish {
     left_km: f64,
     final_walk: bool,
@@ -91,14 +71,6 @@ struct Finish {
 }
 
 impl Route {
-    fn follow(self) -> Value {
-        let (counts, track, arrived, permanent) = self.decide();
-        let mut out = json!(counts);
-        out["track"] = json!(track);
-        out["arrived"] = json!(arrived);
-        out["permanent"] = json!(permanent);
-        out
-    }
     fn decide(self) -> (Counts, bool, bool, bool) {
         let was = self.previous.unwrap_or_default();
         let near = self.near <= self.tol;
@@ -145,8 +117,7 @@ impl Finish {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Departure {
     age: f64,
     late: f64,
@@ -156,11 +127,11 @@ pub(super) struct Departure {
     vehicle_km: Option<f64>,
     // No distance means this is not the step ending at the boarding stop.
     stop_km: Option<f64>,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     reported: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     watched: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     walking_to_local: bool,
     speed: Option<f64>,
 }
@@ -188,7 +159,7 @@ impl Departure {
 
 const ROLL_WINDOW: f64 = 20_000.;
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 struct Sample {
     at: f64,
     acc: f64,
@@ -196,7 +167,7 @@ struct Sample {
     km: f64,
 }
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(super) struct Rolling {
     departure: Option<f64>,
     last: f64,
@@ -234,30 +205,31 @@ impl Rolling {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Piece {
-    km: f64,
-    metres: Option<f64>,
-    seconds: Option<f64>,
+/// A piece of a walk that is still ahead, with what the walking engine says of it.
+#[derive(Clone, PartialEq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct Piece {
+    pub(crate) km: f64,
+    pub(crate) metres: Option<f64>,
+    pub(crate) seconds: Option<f64>,
+    /// No way of it is known.
     #[serde(default)]
-    straight: bool,
+    pub(crate) straight: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Walk {
-    pieces: Vec<Piece>,
-    pace: f64,
-    done_km: f64,
-    on_km: f64,
-    now: f64,
-    fix_at: Option<f64>,
-    past_eta: Option<f64>,
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Walk {
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) pace: f64,
+    pub(crate) done_km: f64,
+    pub(crate) on_km: f64,
+    pub(crate) now: f64,
+    pub(crate) fix_at: Option<f64>,
+    pub(crate) past_eta: Option<f64>,
 }
 
 impl Walk {
-    fn times(self) -> Value {
+    pub(crate) fn times(self) -> Times {
         let pace = self.pace.max(0.1);
         let done = self.done_km * 1000.;
         let (mut line, mut metres, mut seconds) = (0., done, 0.);
@@ -273,17 +245,24 @@ impl Walk {
         let left = (line - self.on_km * 1000.).max(0.);
         let at = self.fix_at.filter(|t| self.now - t < 20_000.).unwrap_or(self.now);
         let eta = self.past_eta.unwrap_or(at + left * rate * 1000.);
-        json!({"sPerM":rate, "eta":eta, "leftM":left, "at":at, "walkS":walk, "minutes": (shown / 60.).round() as u64})
+        Times { s_per_m: rate, eta, walk_s: walk, minutes: (shown / 60.).round() as u32 }
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Times {
+    pub(crate) s_per_m: f64,
+    pub(crate) eta: f64,
+    /// All of the walk, and what is said of it.
+    pub(crate) walk_s: f64,
+    pub(crate) minutes: u32,
+}
+
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Progress {
     at: f64,
     left_m: f64,
     s_per_m: Option<f64>,
-    previous_eta: Option<f64>,
     end_m: Option<f64>,
     scheduled: Option<f64>,
     seen: Option<f64>,
@@ -294,17 +273,16 @@ fn reached_at(at: f64, scheduled: Option<f64>, seen: Option<f64>) -> f64 {
 }
 
 impl Progress {
-    fn follow(self) -> Value {
+    /// When they come to the end of the walk, and when they came there.
+    fn follow(self) -> (Option<f64>, Option<f64>) {
         let eta = self.s_per_m.map(|rate| self.at + self.left_m.max(0.) * rate * 1000.);
-        let changed = eta.zip(self.previous_eta).is_some_and(|(a, b)| (a - b).abs() > 20_000.);
         let got = (self.left_m < 90. && self.end_m.is_some_and(|m| m < 30.))
             .then(|| reached_at(self.at, self.scheduled, self.seen));
-        json!({"eta":eta, "changed":changed, "got":got})
+        (eta, got)
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Reached {
     at: f64,
     scheduled: Option<f64>,
@@ -312,7 +290,7 @@ pub(super) struct Reached {
     along_km: f64,
     end_km: f64,
     train: bool,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     walked: bool,
 }
 

@@ -1,6 +1,6 @@
 //! Journey walks, as distinct from exploring a station. Only facts about
 //! the two ends cross this boundary. Names and coordinates stay with the caller.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 #[derive(Deserialize)]
@@ -28,41 +28,20 @@ impl Path {
     }
 }
 
-#[derive(Deserialize)]
+/// When a walk is asked for (s), and how long it may take.
+#[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Reroute {
-    now_s: f64,
-    departure_s: Option<f64>,
-    change: bool,
-    #[serde(default)]
-    final_walk: bool,
-    #[serde(default)]
-    margin_s: f64,
-    #[serde(default)]
-    inside_s: f64,
+pub struct Budget {
+    pub time: u32,
+    pub limit_s: Option<u32>,
 }
 
-impl Reroute {
-    pub(crate) fn live(now_ms: f64, departure_ms: Option<f64>, change: bool, final_walk: bool, margin_s: f64) -> Value {
-        Self {
-            now_s: now_ms / 1000.,
-            departure_s: departure_ms.map(|t| t / 1000.),
-            change,
-            final_walk,
-            margin_s,
-            inside_s: 0.,
-        }
-        .request()
-    }
-    pub fn request(self) -> Value {
-        // Only changes reserve the traveller's extra time. An absent limit
-        // and zero (take the quickest way even if late) are different requests.
-        let limit = self.departure_s.filter(|_| self.change || !self.final_walk).map(|dep| {
-            let margin = if self.change { self.margin_s.max(0.) } else { 0. };
-            (dep - self.now_s - margin - self.inside_s.max(0.)).round().max(0.) as u32
-        });
-        json!({"time":self.now_s as u32, "limitS":limit})
-    }
+/// For a walk from where they are, to a ride that leaves then (ms). Only changes reserve the traveller's extra time (s).
+/// No limit and zero (the quickest way, even if late) are different requests.
+pub(crate) fn budget(now: f64, departure: Option<f64>, change: bool, last: bool, margin_s: f64) -> Budget {
+    let margin = if change { margin_s.max(0.) } else { 0. };
+    let left = |at: f64| ((at - now) / 1000. - margin).round().max(0.) as u32;
+    Budget { time: (now / 1000.) as u32, limit_s: departure.filter(|_| change || !last).map(left) }
 }
 
 /// A match beside the displayed indoor walk. The caller measures the graph

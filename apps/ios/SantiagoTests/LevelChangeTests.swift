@@ -91,7 +91,7 @@ struct LevelChangeTests {
         let line = try #require(step.walk.first), levels = line.levels.compactMap(\.self)
         #expect(line.line.count == line.levels.count && levels.first == 0 && levels.last == -3 && step.ride == nil)
         try walk(&m, i, every: 20, acc: 8, underAcc: 8, side: 0) { m, _ in
-            guard let at = m.f.track?.snap.place, at.i == i else { return }
+            guard let at = m.f.track?.place, at.i == i else { return }
             step.metres = at.kmIn * 1000
             #expect(step.metres >= last)
             last = step.metres

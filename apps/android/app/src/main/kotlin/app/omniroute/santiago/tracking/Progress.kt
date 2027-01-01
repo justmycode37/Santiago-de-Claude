@@ -1,11 +1,11 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.endsWithSteps
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.transfers.directionsUnavailable
-import org.json.JSONObject
 
 /** What a session knows beside the model and the tracker. */
 internal data class Extras(
@@ -15,9 +15,6 @@ internal data class Extras(
     val rerouting: Boolean = false,
     val liveAt: Long? = null,
     val offline: Boolean = false,
-    val otherVehicle: Boolean = false,
-    /** Arrived earlier (restored after process death). */
-    val arrived: Boolean = false,
     /**
      * A confirmed other vehicle with a journey from on board it (shown instead of the plain "other vehicle" notice).
      */
@@ -27,54 +24,43 @@ internal data class Extras(
 /** A fix older than this no longer says where you are (ms). */
 internal const val FIX_STALE_MS = StartupPolicy.trackingFreshMs.toLong()
 
-/** The state shown, from the model, the tracker and the newest fix. Pure. */
-internal fun describe(
-    m: TripModel,
-    tracker: Tracker,
-    fix: Fix?,
-    now: Long,
-    x: Extras,
-    current: JSONObject? = null,
-): FollowState {
-    if (current == null) tracker.update(m, fix, now, restored = x.arrived)
-    val view = current ?: tracker.view ?: return FollowState(m.journey, 0, null, null, from = x.from, to = x.to)
-    val freshFix = fix?.takeIf { view.getBoolean("usable") }
-    val t = tracker.track
-    val gps = view.getBoolean("gps")
-    val arrived = view.getBoolean("arrived") || view.getBoolean("ended")
-    val i = view.getInt("i")
+/** The state shown, from the model, what the rules say of it and the newest fix. Pure. */
+internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long, x: Extras): FollowState {
+    if (view == null) return FollowState(m.journey, 0, null, null, from = x.from, to = x.to)
+    val freshFix = fix?.takeIf { view.usable }
+    val t = view.track
+    val gps = view.gps
+    val arrived = view.arrived || view.ended
+    val i = view.i
     val step = m.steps[i]
-    val kmIn = view.getDouble("kmIn")
-    val position = view.optJSONArray("position")?.let { LL(it.getDouble(0), it.getDouble(1)) }
+    val kmIn = view.kmIn
+    // (nobody knows how far along a guessed stretch they are)
+    val isGuess = t?.walkedKmIn != null
+    val position = view.position?.ll()
     val moving = freshFix?.speed?.let { it >= 1f } == true && freshFix.bearing != null
     val bearing: Float? =
         when {
             moving -> freshFix.bearing
-            (t == null || (!t.off && !t.snap.guess && !t.arrived)) ->
-                Geo.bearingAlong(step.line, step.cum, kmIn)?.toFloat()
+            (t == null || (!t.off && !isGuess && !t.arrived)) -> Geo.bearingAlong(step.line, step.cum, kmIn)?.toFloat()
             else -> null
         }
 
-    val onBoard = view.getBoolean("aboard")
+    val onBoard = view.aboard
     var vehicle: LL? = null
     var nextStop: String? = null
     var nextStopAt: Long? = null
     var stopsToGo: Int? = null
-    val legEnd = if (view.isNull("legEnd")) null else view.getLong("legEnd")
+    val legEnd = view.legEnd?.toLong()
     var nextDep: Long? = null
     var guidance: WalkGuidance? = null
     when (step) {
         is RideStep -> {
             vehicleKm(step, now)?.let { vehicle = Geo.pointAtKm(step.line, step.cum, it) }
             if (onBoard) {
-                val ahead = view.getJSONArray("ahead")
-                val next =
-                    ahead.optJSONArray(0)?.let { p ->
-                        (m.steps[p.getInt(0)] as RideStep).stops[p.getInt(1)]
-                    }
+                val next = view.ahead.firstOrNull()?.let { (m.steps[it.step] as RideStep).stops[it.call] }
                 nextStop = next?.let(::stopName)
                 nextStopAt = next?.let { it.arrMs() ?: it.depMs() }
-                stopsToGo = ahead.length()
+                stopsToGo = view.ahead.size
             } else {
                 nextStop = stopName(step.stops.first())
                 nextStopAt = step.t0
@@ -85,7 +71,7 @@ internal fun describe(
             val next = step.nextRide?.let { m.steps[it] as? RideStep }
             nextDep = next?.t0
             next?.let { r -> vehicleKm(r, now)?.let { vehicle = Geo.pointAtKm(r.line, r.cum, it) } }
-            if (!arrived && (t == null || !t.snap.guess)) {
+            if (!arrived && (!isGuess)) {
                 // The engine can name the nearest entrance instead of the pin the user chose.
                 guidance = walkGuidance(step, kmIn, x.to.takeIf { step.index == m.steps.lastIndex })
                 if (guidance != null && gps && freshFix != null && atHillStart(step, freshFix, now, kmIn)) {
@@ -95,9 +81,8 @@ internal fun describe(
         }
     }
 
-    val flags = view.getJSONArray("notices")
-    val notices = (0 until flags.length()).mapTo(HashSet()) { FollowNotice.valueOf(flags.getString(it)) }
-    if (!arrived && x.otherVehicle && x.rideOffer == null) notices += FollowNotice.OTHER_VEHICLE
+    val notices = view.notices.mapTo(HashSet(), FollowNotice::valueOf)
+    if (!arrived && view.other && x.rideOffer == null) notices += FollowNotice.OTHER_VEHICLE
 
     val notice =
         LiveWire.poll(
@@ -114,20 +99,21 @@ internal fun describe(
         from = x.from,
         to = x.to,
         gps = gps,
-        accuracyM = freshFix?.acc?.toFloat(),
-        legProgress = view.getDouble("fraction").toFloat(),
-        tripProgress = view.getDouble("share").toFloat(),
-        upcoming = view.getBoolean("upcoming"),
+        accuracyM = view.fix?.takeIf { view.usable }?.acc?.toFloat(),
+        legProgress = view.fraction.toFloat(),
+        tripProgress = view.share.toFloat(),
+        upcoming = view.upcoming,
         arrived = arrived,
-        offRoute = view.getBoolean("off"),
+        offRoute = view.off,
         rerouting = x.rerouting,
-        missedLeg = if (view.isNull("missed")) null else view.getInt("missed"),
+        missedLeg = view.missed,
         onBoard = onBoard,
         vehicle = vehicle?.coord(),
         nextStop = nextStop,
         nextStopAtMs = nextStopAt,
         stopsToGo = stopsToGo,
-        getOffNext = view.getBoolean("getOffNext"),
+        getOffNext = view.getOffNext,
+        getOffNow = onBoard && view.getOff == i,
         legEndMs = legEnd,
         nextDepMs = nextDep,
         arrivalMs =
@@ -141,7 +127,7 @@ internal fun describe(
         notices = notices,
         startedAtMs = x.startedAt,
         rideOffer = if (arrived) null else x.rideOffer,
-        riding = tracker.known.riding,
+        riding = view.riding.toSet(),
     )
 }
 

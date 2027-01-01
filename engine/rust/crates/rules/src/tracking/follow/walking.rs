@@ -4,8 +4,7 @@ use crate::{geo::off_segment, guidance};
 
 impl Step {
     fn levels(&self) -> Option<&[Option<f64>]> {
-        (self.levels.len() > 1 && self.points.len().checked_sub(self.walked) == Some(self.levels.len()))
-            .then_some(&self.levels)
+        (self.levels.len() == self.points.len()).then(|| &self.levels[self.walked..]).filter(|l| l.len() > 1)
     }
     pub(super) fn changes_level(&self, km: f64) -> Option<bool> {
         let levels = self.levels()?;
@@ -110,7 +109,7 @@ impl Trip<'_> {
         }
         hold
     }
-    pub(super) fn walk(&self, m: &Memory, e: &mut Effects, s: Snap, f: Observation, fresh: bool, tol: f64) -> bool {
+    pub(super) fn walk(&self, m: &mut Memory, e: &mut Effects, s: Snap, f: Observation, fresh: bool, tol: f64) -> bool {
         let st = &self.input.steps[s.i];
         let l = &self.layout[s.i];
         let left = (l.length() - s.km_in).max(0.) * 1000.;
@@ -123,31 +122,26 @@ impl Trip<'_> {
             {
                 e.walked = Some(s.i);
             }
-            let p = crate::tracking::Progress {
+            let (eta, got) = crate::tracking::Progress {
                 at: f.raw.t,
                 left_m: left,
                 s_per_m: st.rate,
-                previous_eta: st.eta,
                 end_m: st.to.filter(|_| !st.got && !s.guess).map(|p| dist_m(p, f.point)),
                 scheduled: st.t1,
                 seen: st.seen,
             }
             .follow();
-            if let Some(at) = p["got"].as_f64() {
-                e.reached.push((s.i, at));
-            }
-            if let Some(at) = p["eta"].as_f64() {
-                e.eta = Some(json!({"step":s.i,"at":at,"changed":p["changed"]}));
-            }
+            e.reached.extend(got.map(|at| (s.i, at)));
+            e.eta = eta.map(|at| (s.i, at)).or(e.eta);
         }
-        let Some(walk) = &self.input.reroute else { return false };
+        let Some(margin_s) = self.input.reroute else { return false };
         if self.station(s.i).is_some() {
             return true;
         }
         if s.guess || !st.routed || st.locked || m.track.is_some_and(|t| t.arrived || t.missed.is_some()) {
             return false;
         }
-        let Some((d, km)) = l.points.get(l.walked..).and_then(|points| project(points, f.point, 0.)) else {
+        let Some((d, km)) = l.ahead_of(f.point) else {
             return false;
         };
         let fix = guidance::Fix {
@@ -162,17 +156,9 @@ impl Trip<'_> {
             end_m: left.min(dist_m(f.point, l.end().unwrap())),
             off: m.track.is_some_and(|t| t.counts.off),
         };
-        let mut next = guidance::Question {
-            state: walk.state.clone(),
-            step: s.i as i32,
-            version: self.input.version,
-            now: self.now(),
-            event: guidance::Event::Fix(fix),
-        }
-        .next();
+        let mut next = m.guide.next(s.i as i32, self.input.version, self.now(), guidance::Event::Fix(fix));
         if next.from_km.is_some() {
-            let dep = st.next.and_then(|i| self.input.steps.get(i)?.t0);
-            next.budget = Some(crate::ways::Reroute::live(self.now(), dep, st.change, st.final_walk, walk.margin_s));
+            next.budget = Some(self.input.budget(s.i, margin_s));
         }
         let hold = next.hold;
         e.walk = Some(next);

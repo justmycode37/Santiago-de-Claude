@@ -55,6 +55,7 @@ jobs:
       - name: Select logic tests
         run: python3 apps/ios/scripts/ci-tests.py logic >> "$GITHUB_ENV"
       - name: The logic, without a simulator
+        env: { SANTIAGO_TEST_PROCESSES: 3 } # All its CPUs: nobody else works on this Mac.
         run: |
           set +e
           apps/ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}

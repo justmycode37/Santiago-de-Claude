@@ -9,6 +9,7 @@ mod application;
 pub fn application_schema() -> Value {
     let mut schema = application::schema();
     schema["planner"] = plan_flow::schema();
+    schema["follow"] = follow::wire::schema();
     schema["identity"] = identity::schema();
     schema["station"] = station::schema();
     schema["own"] = own::wire::schema();
@@ -27,6 +28,7 @@ mod board;
 mod boarding;
 mod explore;
 mod fares;
+mod follow;
 mod formation;
 mod geo;
 mod get_off;
@@ -55,6 +57,7 @@ mod reminders;
 mod ride;
 mod saved_trips;
 mod search_intent;
+mod sessions;
 mod share;
 mod sight;
 mod sign_match;
@@ -81,12 +84,10 @@ enum Question {
     Application(Box<application::Question>),
     Architecture(Box<architecture::Question>),
     Board(board::Question),
-    Boarding(boarding::Question),
     Explore(explore::Question),
     Fares(fares::Question),
+    Follow(follow::Question),
     Formation(formation::Question),
-    GetOff(get_off::Question),
-    Guidance(guidance::Question),
     Hike(hike::Question),
     Hours(hours::Question),
     Identity(identity::Question),
@@ -138,12 +139,10 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Application(q)) => Ok(q.answer()),
         Ok(Question::Architecture(q)) => Ok(q.answer()),
         Ok(Question::Board(q)) => Ok(q.answer()),
-        Ok(Question::Boarding(q)) => Ok(json(q.next())),
         Ok(Question::Explore(q)) => Ok(json(q.choose())),
         Ok(Question::Fares(q)) => Ok(fares::answer(q)),
+        Ok(Question::Follow(q)) => follow::answer(q.get()),
         Ok(Question::Formation(q)) => Ok(q.answer()),
-        Ok(Question::GetOff(q)) => Ok(get_off::answer(q)),
-        Ok(Question::Guidance(q)) => Ok(json(q.next())),
         Ok(Question::Hike(q)) => Ok(q.answer()),
         Ok(Question::Hours(q)) => Ok(q.answer()),
         Ok(Question::Identity(q)) => Ok(q.answer()),

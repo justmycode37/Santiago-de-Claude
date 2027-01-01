@@ -34,6 +34,7 @@ import * as home from './app/home.ts';
 import { LAYERS_OF_13, LAYERS_OF_OLD } from './shell/look.ts';
 import { setBootHandle, startFrame } from './shell/start.ts';
 import * as lastWayHome from './app/last-way-home.ts';
+import * as follow from './app/follow.ts';
 import * as ownRide from './app/own-ride.ts';
 import * as ownVehicle from './app/own-vehicle.ts';
 import { reloadAction, showToast } from './toast.ts';
@@ -327,7 +328,7 @@ export function bootApp(look13: boolean, swNewer = false) {
     startMapControls,
     () => savedPlaces.start(),
     () => lastWayHome.start(),
-    () => [ownVehicle, ownRide].forEach((m) => m.start()),
+    () => [ownVehicle, follow, ownRide].forEach((m) => m.start()),
     startSubpagesLazy,
     () => nowForget.start(SETTINGS),
     () => mapKeep.start(),

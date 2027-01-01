@@ -2,8 +2,48 @@
 //! signal loss is plausible only if earlier legs could have been made.
 //! `start` names the one to take. The host turns it into a place or a vehicle.
 use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Start {
+    Vehicle,
+    Position,
+    Stop,
+    Restart,
+}
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct LastStop {
+    step: usize,
+    /// None: every one of them is skipped.
+    call: Option<usize>,
+}
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Aboard {
+    pub(crate) step: usize,
+    /// The vehicle, the call of the step it was at last, and the numbers of its stops before and after.
+    pub(crate) key: String,
+    pub(crate) stop: usize,
+    pub(crate) last_seq: i32,
+    pub(crate) next_seq: i32,
+    pub(crate) runs: bool,
+}
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct Onward {
+    pub(crate) start: Option<Start>,
+    pub(crate) aboard: Option<Aboard>,
+    pub(crate) last: Option<LastStop>,
+    pub(crate) sure: Option<Position>,
+    pub(crate) restart: Option<Reading>,
+    pub(crate) strayed: Option<Reading>,
+}
+
 impl Trip<'_> {
-    pub(super) fn onward(&self, m: &Memory, progress: Option<Position>) -> Value {
+    pub(super) fn onward(&self, m: &Memory, progress: Option<Position>) -> Onward {
         let active = m.track.filter(|t| !t.counts.off);
         let precise = self.input.fix.is_some_and(|f| f.raw.acc <= 150.);
         let usable = self.usable(m);
@@ -29,7 +69,8 @@ impl Trip<'_> {
             }
             let possible = connected && runs;
             if !usable && r.t0.is_some_and(|t| t <= self.now()) && (possible || seen) {
-                last = possible.then_some((i, r.calls.iter().rposition(|c| !c.skipped)));
+                let call = r.calls.iter().rposition(|c| !c.skipped);
+                last = possible.then_some(LastStop { step: i, call });
             }
             let Some(p) =
                 progress.filter(|p| p.i == i && !blocked && !r.got && (active.is_some() && precise || possible))
@@ -43,17 +84,11 @@ impl Trip<'_> {
                 continue;
             }
             let k = self.layout[i].stops.iter().rposition(|d| *d <= p.km_in + 0.03).unwrap_or(0);
-            let Some((leg, calls)) = r.sequences.iter().enumerate().rev().find(|(_, c)| c.iter().any(|&(_, j)| j <= k))
-            else {
-                continue;
-            };
-            let before = calls.iter().filter(|(_, j)| *j <= k).max_by_key(|(seq, _)| *seq);
-            let after = calls
-                .iter()
-                .filter(|(_, j)| *j > k && r.calls.get(*j).is_some_and(|c| !c.skipped))
-                .min_by_key(|(seq, _)| *seq);
-            if let Some(((a, _), (b, _))) = before.zip(after) {
-                aboard = Some(json!({"step":i,"leg":leg,"stop":k,"lastSeq":a,"nextSeq":b,"runs":runs}));
+            let Some(leg) = r.legs.iter().rev().find(|l| l.stops.iter().any(|s| s.call <= k)) else { continue };
+            let before = leg.stops.iter().filter(|s| s.call <= k).map(|s| s.seq).max();
+            let after = leg.stops.iter().filter(|s| s.call > k && r.calls.get(s.call).is_some_and(|c| !c.skipped));
+            if let Some((last_seq, next_seq)) = before.zip(after.map(|s| s.seq).min()) {
+                aboard = Some(Aboard { step: i, key: leg.key.clone(), stop: k, last_seq, next_seq, runs });
             }
         }
         let sure = m.track.filter(|_| usable).map(|t| {
@@ -64,16 +99,16 @@ impl Trip<'_> {
             }
         });
         let restart = m.strayed.or(m.last_on_way).filter(|_| !usable && last.is_none());
-        let runs = aboard.as_ref().is_some_and(|a| a["runs"] == true);
+        let runs = aboard.as_ref().is_some_and(|a| a.runs);
         let start = if runs {
-            Some("vehicle")
+            Some(Start::Vehicle)
         } else if usable {
-            Some("position")
+            Some(Start::Position)
         } else if last.is_some() {
-            Some("stop")
+            Some(Start::Stop)
         } else {
-            restart.map(|_| "restart")
+            restart.map(|_| Start::Restart)
         };
-        json!({"start":start,"aboard":aboard,"last":last,"sure":sure,"restart":restart,"strayed":m.strayed})
+        Onward { start, aboard, last, sure, restart, strayed: m.strayed }
     }
 }

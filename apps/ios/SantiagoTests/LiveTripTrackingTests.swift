@@ -264,7 +264,7 @@ final class LiveTripTrackingTests: XCTestCase {
         XCTAssertEqual(s.says?.metres ?? 0, 170, accuracy: 1)
         func dot(_ m: Traveller, _ e: Double, _ n: Double) throws {
             XCTAssertLessThan(
-                LiveGeo.distM(try XCTUnwrap(m.f.shownPosition(now: m.now)), at(e, n)),
+                LiveGeo.distM(CLLocationCoordinate2D(try XCTUnwrap(m.f.trackingView(now: m.now)?.dot)), at(e, n)),
                 0.5
             )
         }
@@ -365,7 +365,7 @@ final class LiveTripTrackingTests: XCTestCase {
         for x in [0.0, 100, 200] { m.fix(x, 0, NOW + x / 1.3) }
         for s in [218.0, 222, 226, 230] { m.fix(300, 60, NOW + s) }
         m.fix(300, -60, NOW + 243, acc: 40)
-        XCTAssertFalse(m.f.arrivedForGood)
+        XCTAssertEqual(m.f.view?.settled, false)
         XCTAssertFalse(m.fix(150, 0, NOW + 300).arrived)
     }
 

@@ -99,8 +99,7 @@ final class LevelsMapLayer: MapLayer {
     /// The walk or wait the sensors begin with: from where they got off, if that is known soon enough.
     private func start() -> LevelStep.Start? {
         guard isAnswered, let step, let here = levels.here, var start = step.start(on: here) else { return nil }
-        guard let (i, off) = tracking.follower?.gotOff, "\(i + 1)" == step.step,
-              let place = off.place else { return start }
+        guard let i = Int(step.step), let off = tracking.gotOff(before: i), let place = off.place else { return start }
         // (noticed late they have walked on since; once begun there it stays that walk)
         if offAt != off.t, tracking.now - off.t > Self.fresh { return start }
         offAt = off.t

@@ -1,44 +1,42 @@
-//! Match one fix to the journey. Only immutable geometry is cached. Each follower
-//! carries its own evidence, so a copied journey can be replayed independently.
+//! Match one fix to the journey.
 use crate::geo::{between, dist_km, off_segment, Place};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, PoisonError};
+use serde::Deserialize;
+#[cfg(test)]
+use serde::Serialize;
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(crate) struct Request {
-    pub(super) layout: Option<Vec<Step>>,
-    pub(super) id: Option<u64>,
     pub(super) departures: Vec<Option<f64>>,
     pub(super) now: f64,
     pub(super) point: Place,
     pub(super) reference: f64,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(super) first: usize,
     pub(super) fix: Option<Fix>,
     pub(super) reach: Option<Reach>,
 }
 
-#[derive(Deserialize)]
-pub(super) struct Step {
-    pub(super) start: f64,
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Deserialize))]
+pub(crate) struct Step {
+    pub(crate) start: f64,
     // Cumulative kilometres must agree exactly with the displayed route at joins.
-    pub(super) points: Vec<[f64; 3]>,
-    #[serde(default)]
-    pub(super) walked: usize,
-    #[serde(default)]
-    pub(super) guesses: Vec<[f64; 2]>,
-    pub(super) mode: Mode,
-    #[serde(default)]
-    pub(super) levels: Vec<Option<f64>>,
-    #[serde(default)]
-    pub(super) stops: Vec<f64>,
+    pub(crate) points: Vec<[f64; 3]>,
+    #[cfg_attr(test, serde(default))]
+    pub(crate) walked: usize,
+    #[cfg_attr(test, serde(default))]
+    pub(crate) guesses: Vec<[f64; 2]>,
+    pub(crate) mode: Mode,
+    #[cfg_attr(test, serde(default))]
+    pub(crate) levels: Vec<Option<f64>>,
+    #[cfg_attr(test, serde(default))]
+    pub(crate) stops: Vec<f64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Mode {
+pub(crate) enum Mode {
     Foot,
     Train,
     Local,
@@ -56,38 +54,13 @@ impl Step {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Layouts {
-    pub(super) next: u64,
-    pub(super) recent: VecDeque<(u64, Arc<Vec<Step>>)>,
-}
-
-impl Layouts {
-    // A new token on every redraw. Eviction costs a single local geometry upload.
-    pub(super) fn get(id: Option<u64>, layout: Option<Vec<Step>>) -> Option<(u64, Arc<Vec<Step>>)> {
-        static CACHE: Mutex<Option<Layouts>> = Mutex::new(None);
-        let mut guard = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-        let cache = guard.get_or_insert_default();
-        if let Some(steps) = layout {
-            cache.next += 1;
-            let entry = (cache.next, Arc::new(steps));
-            cache.recent.push_front(entry.clone());
-            cache.recent.truncate(4);
-            return Some(entry);
-        }
-        let id = id?;
-        cache.recent.iter().find(|e| e.0 == id).cloned()
-    }
-}
-
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(super) struct Reach {
     pub(super) lo: Option<f64>,
     pub(super) hi: f64,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Fix {
     pub(super) at: f64,
     pub(super) before: f64,
@@ -99,8 +72,7 @@ pub(super) struct Fix {
 }
 
 /// Independent evidence from the on-device vehicle tracker.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
 pub(super) struct Vehicle {
     pub(super) under_way: Option<usize>,
     pub(super) carried_on: Option<usize>,
@@ -137,30 +109,31 @@ impl Vehicle {
     }
 }
 
-#[derive(Deserialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(super) struct Previous {
     pub(super) i: usize,
     pub(super) km: f64,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize, Serialize))]
 pub(super) struct Jump {
     pub(super) km: f64,
     pub(super) at: f64,
     pub(super) n: u32,
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, Default)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Snap {
-    pub(super) i: usize,
-    pub(super) km_in: f64,
-    pub(super) km: f64,
-    pub(super) d: f64,
-    pub(super) cost: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) walked_km_in: Option<f64>,
-    pub(super) guess: bool,
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Deserialize, Serialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Snap {
+    pub(crate) i: usize,
+    pub(crate) km_in: f64,
+    pub(crate) km: f64,
+    pub(crate) d: f64,
+    pub(crate) cost: f64,
+    #[cfg_attr(test, serde(skip_serializing_if = "Option::is_none"))]
+    pub(crate) walked_km_in: Option<f64>,
+    pub(crate) guess: bool,
 }
 
 fn span(acc: f64, speed: f64, dt: f64) -> f64 {
@@ -195,13 +168,6 @@ impl Fix {
 }
 
 impl Request {
-    pub(super) fn answer(mut self) -> Value {
-        let Some((id, steps)) = Layouts::get(self.id, self.layout.take()) else { return Value::Null };
-        let p = self.project(&steps);
-        json!({"id":id, "best":p.best, "carried":p.carried, "freeD":p.free_d, "jump":p.jump, "fresh":p.fresh,
-               "at":p.at, "rollingWindow":super::ROLL_WINDOW, "walkTol":p.walk_tol, "tol":p.tol})
-    }
-
     pub(super) fn project(self, steps: &[Step]) -> Projection {
         let fix = self.fix.as_ref();
         let fresh = fix.is_some_and(|f| f.at > f.before);

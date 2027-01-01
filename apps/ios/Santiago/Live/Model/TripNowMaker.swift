@@ -117,7 +117,7 @@ nonisolated extension TripNow {
         if let t = g.arrivesAt {
             count(to: t, .arrival, late: g.late)
         }
-        // (each from the second its notification comes: `Guidance.soonS`, `GetOffNow`)
+        // (each from the second its notification comes: `Guidance.soonS`, `TripReminders.isGetOff`)
         let isSoon = g.isSoonOff(now: now), stop = g.place ?? ""
         if tone == .getOff {
             (isNow, verb, verbShort, how) = (true, String(localized: "Get off now"), verb, nil)

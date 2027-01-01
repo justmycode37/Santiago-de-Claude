@@ -258,8 +258,7 @@ import Testing
         )
         judge("station", trip, await trip.replay(plan) { r in
             r.models = [model.key: model]
-            r.motion = { await walk.reading($0, $1) }
-            r.climbs = { await walk.session.climbs(at: $0, now: $1) }
+            r.walker = walk
         })
     }
 

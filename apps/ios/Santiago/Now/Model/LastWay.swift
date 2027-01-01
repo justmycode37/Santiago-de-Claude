@@ -113,7 +113,7 @@ nonisolated struct LastWay: Codable, Equatable, Sendable {
 
     /// How fast they go by the positions alone: the phone's own speed is 0 at each stop of a tram.
     static func speed(_ fixes: [LiveFix], now: Double) -> Double? {
-        GpsFilter.speedOf(fixes.filter { now - $0.time / 1000 < freshS }.map {
+        LiveFix.speed(fixes.filter { now - $0.time / 1000 < freshS }.map {
             var f = $0
             f.speed = nil
             return f

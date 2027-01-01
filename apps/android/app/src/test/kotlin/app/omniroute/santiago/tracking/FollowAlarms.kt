@@ -10,3 +10,13 @@ internal val ShadowAlarmManager.soon
 
 internal val ShadowAlarmManager.getOffNow
     get() = scheduledAlarms.filter { shadowOf(it.operation).requestCode >= TimetableAlerts.NOW_ID }
+
+/** "Next: …" for the ride followed, by its times. */
+internal val Follow.stopAlert: TimedAlert
+    get() {
+        val until = state.value!!.journey.legsList.last { it.hasRide() }.ride.to.arr * 1000L
+        return TimedAlert(TimetableAlerts.STOP_ID, until - TimetableAlerts.STOP_LEAD_MS, "", "", until)
+    }
+
+internal fun TripModel.stopAlerts(now: Long, fromLeg: Int = 0, tr: (String) -> String = { it }) =
+    TimetableAlerts.notices(this, Followed(this).show(now), fromLeg, tr)

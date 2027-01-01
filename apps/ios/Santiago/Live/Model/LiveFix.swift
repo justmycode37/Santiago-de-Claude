@@ -32,7 +32,7 @@ nonisolated struct LiveFix: Sendable, Equatable {
     }
 
     init?(_ l: CLLocation) {
-        guard l.horizontalAccuracy >= 0 else { return nil }
+        guard l.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(l.coordinate) else { return nil }
         let time = l.timestamp.timeIntervalSince1970 + AppClock.shared.offset // (in the app's time)
         self.init(coordinate: l.coordinate, accuracy: l.horizontalAccuracy, time: time * 1000,
                   speed: l.speed >= 0 ? l.speed : nil, course: l.course >= 0 && l.courseAccuracy >= 0 ? l.course : nil,
@@ -43,16 +43,6 @@ nonisolated struct LiveFix: Sendable, Equatable {
         a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude
             && a.accuracy == b.accuracy && a.time == b.time
     }
-}
-
-/// What the filter makes of a fix: where you are, how sure (m), as of when; `taken`: the fix counted (false: left out);
-/// `raw`: it is the fix as it came.
-nonisolated struct GpsEstimate: Sendable {
-    var coordinate: CLLocationCoordinate2D
-    var accuracy: Double
-    var time: Double
-    var taken: Bool
-    var raw: Bool
 }
 
 /// The shared engine takes latitude first, time in milliseconds and speed in metres per second.
@@ -76,30 +66,8 @@ nonisolated struct SensorFix: Encodable {
     }
 }
 
-nonisolated struct GpsFilter: Sendable {
-    private struct Request: Encodable { var state: String?, fix: SensorFix }
-    private struct Estimate: Decodable { var ll: [Double], acc: Double, t: Double, taken: Bool, raw: Bool }
-    private struct Reply: Decodable { var state: String, estimate: Estimate }
-    private var state: String?
-
-    init() {}
-
-    mutating func reset() {
-        state = nil
-    }
-
-    mutating func update(_ f: LiveFix) -> GpsEstimate {
-        let request = Request(state: state, fix: SensorFix(f))
-        let reply: Reply? = Rules.ask(.motion, ["filter": request])
-        state = reply?.state
-        guard let e = reply?.estimate else {
-            return GpsEstimate(coordinate: f.coordinate, accuracy: f.accuracy, time: f.time, taken: false, raw: false)
-        }
-        let coordinate = e.raw ? f.coordinate : CLLocationCoordinate2D(latitude: e.ll[0], longitude: e.ll[1])
-        return GpsEstimate(coordinate: coordinate, accuracy: e.acc, time: e.t, taken: e.taken, raw: e.raw)
-    }
-
-    static func speedOf(_ fixes: [LiveFix]) -> Double? {
+nonisolated extension LiveFix {
+    static func speed(_ fixes: [LiveFix]) -> Double? {
         Rules.ask(.motion, ["speed": fixes.map(SensorFix.init)])
     }
 }

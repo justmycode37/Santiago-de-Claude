@@ -165,7 +165,7 @@ const ridesOf = (plan: wire.Plan | null): wire.Trip[] => plan?.hops.map((hop) =>
 let trackers = 0;
 export class OwnVehicle {
   status: wire.Reply | null = null;
-  private readonly tracker = ++trackers;
+  readonly tracker = ++trackers;
   private fixed = false;
   private said = 'null';
   private piece: wire.Sample | null = null;
@@ -246,21 +246,6 @@ export class OwnVehicle {
   }
   look() {
     this.ask('status');
-  }
-  /** What the followed journey (`tracking` in the rules) is to know of it. `stepOf`: the step whose ride is in this vehicle, and ends at the stop `to` if that is given. */
-  following(stepOf: (id: string, to?: number) => number | null) {
-    const s = this.status,
-      on = s?.id ? stepOf(s.id) : null,
-      early = s?.gotOffEarly;
-    return {
-      detected: !!s?.id,
-      watched: !s?.id && this.said !== 'null',
-      carriedOn: s?.isAboard ? on : null,
-      underWay: s?.isUnderWay ? on : null,
-      standing: s?.id && s.stands != null ? stepOf(s.id, s.stands) : null,
-      early: early ? stepOf(early.id) : null,
-      earlyAt: early ? early.t * 1000 : null,
-    };
   }
   walks() {
     return !!this.ask('walks')?.left;
