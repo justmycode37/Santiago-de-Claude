@@ -243,7 +243,7 @@ final class MadeTrip {
 }
 
 /// Someone who walks through a station's model with a phone that feels it: turns, steps, the air's pressure, a few bad fixes (as `WalkSim`).
-final class MadeStationWalk {
+final class MadeStationWalk: FeelsStation {
     let model: Station3D.Model, session: IndoorSession, truth: [WalkSim.Truth], from: Double
     private(set) var fixes: [LiveFix] = []
     private var k = 0, rnd = WalkSim.Random(5), phase = 0.0, heading = 0.0, last: Double?, began = false
@@ -267,7 +267,7 @@ final class MadeStationWalk {
             ))
         }
     }
-    func reading(_ start: (level: Double, at: Station3D.XY)?, _ t: Double) async -> StationProgress.Reading? {
+    func reading(_ start: StationStart?, _ t: Double) async -> StationProgress.Reading? {
         if let start { await session.start(level: start.level, at: start.at, key: "walk"); began = true }
         guard began else { return nil }
         while k < truth.count, from + truth[k].t <= t {
@@ -311,5 +311,9 @@ final class MadeStationWalk {
             k += 1
         }
         return await session.reading(for: model.key, now: t)
+    }
+
+    func climbs(_ at: Station3D.XY, _ t: Double) async {
+        await session.climbs(at: at, now: t)
     }
 }

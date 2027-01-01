@@ -3,6 +3,16 @@ import CoreLocation
 import Foundation
 @testable import Santiago
 
+/// Where someone is when they enter a station.
+struct StationStart { var level: Double, at: Station3D.XY }
+
+/// A phone that feels its way through a station. (No closures: the one that took the start went to a wrong address, as Xcode 26.6 compiles it.)
+protocol FeelsStation {
+    /// - Parameter start: where they begin, the first time it is asked
+    func reading(_ start: StationStart?, _ t: Double) async -> StationProgress.Reading?
+    func climbs(_ at: Station3D.XY, _ t: Double) async
+}
+
 /// A whole trip gone through second by second, with all the pure parts together as the app puts them together: the GPS filter and the trip (`TripFollower`), the vehicle they are in (`OwnTracker`),
 /// the ways of a station (`StationProgress`), what is said (`Guidance`, `TripNow`), the notices (`TripReminders`, `TripFeel`) and the camera (`FollowGlide`).
 ///
@@ -56,8 +66,7 @@ struct TripReplay {
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
     /// What the phone's motion says in a station, until then; nil: it says nothing.
-    var motion: ((_ start: (level: Double, at: Station3D.XY)?, _ t: Double) async -> StationProgress.Reading?)?
-    var climbs: ((Station3D.XY, Double) async -> Void)?
+    var walker: (any FeelsStation)?
     /// The engine's way from where they are, off the one they had.
     var answer: (WalkAsk) -> Traveller.Answer = { .walk(TripReplay.straight($0.request)) }
 
@@ -346,7 +355,7 @@ struct TripReplay {
             guard inM + st.stationFromKm * 1000 < exitM - Self.nearEnd else { inside = nil; return }
         }
         let floor = model.level(numbered: level, at: model.toLocal(fix.coordinate))
-        let reading = await motion?(began ? nil : (floor, model.toLocal(fix.coordinate)), t)
+        let reading = await walker?.reading(began ? nil : .init(level: floor, at: model.toLocal(fix.coordinate)), t)
         began = true
         let news = progress.look(
             .init(fix: fix, reading: reading, level: floor, from: ends.from, to: to,
@@ -355,7 +364,7 @@ struct TripReplay {
                   leavesStreet: !st.isStations || st.stationExit != nil, now: t),
             in: model
         )
-        if let p = progress.stairs { await climbs?(p, t) }
+        if let p = progress.stairs { await walker?.climbs(p, t) }
         guard news != nil else { return }
         guard tracker.walks(at: t, steps: reading.flatMap { $0.counts ? $0.steps : nil }) else { inside = nil; return }
         if progress.floor != nil, let p = progress.last?.point.xy { inside = (model.toCoordinate(p), t) }
