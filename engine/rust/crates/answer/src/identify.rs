@@ -295,7 +295,12 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> pb::IdentifyResponse {
     }
     let mut ranked: Vec<(f32, Cand)> =
         cands.into_values().filter(|c| !c.cancelled).filter_map(|c| c.ev.score(q.radius).map(|s| (s, c))).collect();
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // Break score ties deterministically rather than by HashMap iteration order.
+    ranked.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.service_date.cmp(&b.1.service_date))
+            .then_with(|| a.1.trip_id.cmp(&b.1.trip_id))
+    });
     let (best, second) = (ranked.first().map_or(0.0, |r| r.0), ranked.get(1).map_or(0.0, |r| r.0));
     let result = if ranked.is_empty() || best < 0.4 {
         pb::IdentifyResult::None
@@ -398,5 +403,100 @@ mod tests {
         assert!(ev(LineEvidence::Unseen, None, 20.0, None).score(150.0).unwrap() < MATCH_MIN);
         assert_eq!(ev(LineEvidence::Contradicted, Some(1.0), 0.0, None).score(150.0), None);
         assert!(ev(LineEvidence::Exact, Some(0.16), 5.0, None).score(150.0).unwrap() < MATCH_MIN);
+    }
+
+    #[test]
+    fn identify_breaks_score_ties_deterministically() {
+        let d = time::date_from_ymd(2026, 12, 28).unwrap();
+        let (p_a, p_b) = (LatLon::from_deg(46.949, 7.439), LatLon::from_deg(46.955, 7.450));
+        let stop = |id: &str, station: StationIdx, pos: LatLon| Stop {
+            gtfs_id: id.into(),
+            sloid: String::new(),
+            station,
+            pos,
+            label: "A".into(),
+            sectors: String::new(),
+            precision: Precision::Edge,
+            compass: -1,
+            access: QuayAccess::Unknown,
+            modes: Mode::Bus.bit(),
+        };
+        let mut tt = Timetable {
+            start_date: d - 1,
+            n_days: 4,
+            agencies: vec![Agency { gtfs_id: "1".into(), name: "A".into() }],
+            lines: vec![Line {
+                gtfs_route_id: "10".into(),
+                name: "10".into(),
+                category: "B".into(),
+                mode: Mode::Bus,
+                route_type: 700,
+                agency: 0,
+            }],
+            stations: vec![
+                Station {
+                    gtfs_id: "stA".into(),
+                    name: "A".into(),
+                    pos: p_a,
+                    didok: 0,
+                    stops: vec![0],
+                    weight: 1,
+                    modes: Mode::Bus.bit(),
+                },
+                Station {
+                    gtfs_id: "stB".into(),
+                    name: "B".into(),
+                    pos: p_b,
+                    didok: 0,
+                    stops: vec![1],
+                    weight: 1,
+                    modes: Mode::Bus.bit(),
+                },
+            ],
+            stops: vec![stop("sA", 0, p_a), stop("sB", 1, p_b)],
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 6 }],
+            pattern_stops: vec![0, 1].into(),
+            pattern_flags: vec![0; 2].into(),
+            strings: ["", "B", "t1", "t2", "t3", "t4", "t5", "t6"].into_iter().collect(),
+            service_words: 1,
+            service_bits: vec![0b10].into(),
+            stop_pattern_off: vec![0, 1, 2].into(),
+            stop_patterns: vec![(0, 0), (0, 1)],
+            ..Timetable::default()
+        };
+        tt.trips = (2..8)
+            .map(|gtfs_id| Trip {
+                pattern: 0,
+                service: 0,
+                headsign: 1,
+                short_name: 0,
+                gtfs_id,
+                sjyid: 0,
+                headway_s: 0,
+                flags: 0,
+                pad: 0,
+            })
+            .collect::<Vec<_>>()
+            .into();
+        let dep = 8 * 3600;
+        let times: Vec<time::Secs> = (0..6).flat_map(|_| [dep, dep, dep + 600, dep + 600]).collect();
+        tt.set_times(&times);
+        let app = App::bare(tt);
+        let q = IdentifyQuery {
+            pos: p_a,
+            t: time::to_unix(d, dep),
+            line: "10".into(),
+            headsign: "B".into(),
+            bearing: None,
+            radius: 120.0,
+            stops: Some(vec![0]),
+        };
+        let first: Vec<String> = identify(&app, &q).candidates.into_iter().map(|c| c.trip_id).collect();
+        assert_eq!(first, ["t1", "t2", "t3", "t4", "t5"]);
+        for _ in 0..30 {
+            let res = identify(&app, &q);
+            assert_eq!(res.result(), pb::IdentifyResult::Ambiguous);
+            assert_eq!(res.candidates.into_iter().map(|c| c.trip_id).collect::<Vec<_>>(), first);
+        }
     }
 }
