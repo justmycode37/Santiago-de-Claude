@@ -927,7 +927,16 @@ class StationTransfersTest {
                 departure(q2),
             )
         var loads = 0
-        val withKeys = count { assertSame(unmodelled, StationTransfers(keys) { loads++; model }.refine(unmodelled, plain)) }
+        val withKeys = count {
+            assertSame(
+                unmodelled,
+                StationTransfers(keys) {
+                        loads++
+                        model
+                    }
+                    .refine(unmodelled, plain),
+            )
+        }
         assertEquals(0, loads)
         assertEquals(0, withKeys["crate:preferences"] ?: 0)
         assertEquals(0, withKeys["station.transfer"] ?: 0)
@@ -941,7 +950,13 @@ class StationTransfersTest {
         assertEquals(1, empty["timeline.moved"] ?: 0)
 
         val mixed = change(a = quay("3", rail), b = quay("9", "9999999"))
-        val mixedCounts = count { StationTransfers(keys) { loads++; model }.refine(mixed, plain) }
+        val mixedCounts = count {
+            StationTransfers(keys) {
+                    loads++
+                    model
+                }
+                .refine(mixed, plain)
+        }
         assertEquals(1, loads)
         assertEquals(1, mixedCounts["crate:preferences"] ?: 0)
         assertEquals(1, mixedCounts["station.transfer"] ?: 0)
