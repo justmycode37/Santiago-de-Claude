@@ -29,6 +29,7 @@ export type RuleName =
   | 'ride'
   | 'roads'
   | 'saved-trips'
+  | 'search'
   | 'search-intent'
   | 'share'
   | 'sight'

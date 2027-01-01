@@ -100,7 +100,8 @@ impl Book {
             s.typed(&text, now, &self.answers);
         }
         if let Some(list) = did.list {
-            s.plan = Plan::new(&list.text, None);
+            s.plan = Plan::new(plan::of_key(&list.text), None);
+            s.show = Show::default(); // (the same list again is shown again)
             (s.list, s.filled, s.on, s.began, s.begin) = (Some(list), None, true, None, now);
             s.at = At::new(&s.q);
         }
@@ -433,6 +434,14 @@ impl Session {
         if p.open_now {
             rank::open_first(&mut self.hits, self.q.now);
         }
+        if self.list.is_some() {
+            let now = self.q.now;
+            self.hits.retain(|h| !p.open_now || h.open(now).and_then(|o| o.0) != Some(false));
+            let near = |h: &Arc<places::Hit>| h.from(origin) <= 30_000.;
+            if self.hits.iter().filter(|h| near(h)).count() >= 5 {
+                self.hits.retain(near);
+            }
+        }
         (self.hits_of, self.label) = (p.folded.clone(), label.map(str::to_owned));
     }
 
@@ -506,7 +515,7 @@ impl Session {
             [show.saved, show.recent] = rank::own(&self.plan.folded, &self.hits, [saved, recents], self.q.now);
         }
         let places = self.hits.iter().filter(|h| h.place).count();
-        let apart = matches!(self.q.field, Field::To | Field::From) && show.offers.iter().all(|o| o.query.is_none());
+        let apart = matches!(self.q.field, Field::To | Field::From) && show.offers.iter().all(|o| o.addon);
         show.pins = if apart && places >= MANY { places } else { 0 };
         show
     }

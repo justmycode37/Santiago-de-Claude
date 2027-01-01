@@ -199,11 +199,16 @@ const ADDONS: [(&str, &str, &[&str]); 3] = [
     ),
 ];
 
-fn kind((key, label, query): (&str, &str, &str), newcomer: bool) -> Offer {
-    Offer { key: key.into(), label: label.into(), query: Some(query.into()), newcomer }
+/// What finds the places of a key of an offer; any other text finds them by itself.
+pub fn of_key(key: &str) -> &str {
+    KINDS.iter().find(|k| k.0 == key).map_or(key.trim_start_matches("q:"), |k| k.2)
+}
+
+fn kind((key, label, _): (&str, &str, &str), newcomer: bool) -> Offer {
+    Offer { key: key.into(), label: label.into(), addon: false, newcomer }
 }
 fn addon((key, label, _): &(&str, &str, &[&str])) -> Offer {
-    Offer { key: (*key).into(), label: (*label).into(), query: None, newcomer: *key == "language" }
+    Offer { key: (*key).into(), label: (*label).into(), addon: true, newcomer: *key == "language" }
 }
 /// Whether this key of the history can still be opened.
 pub fn known(key: &str, on: &[String]) -> bool {
@@ -244,8 +249,8 @@ pub fn named(text: &str, on: &[String]) -> Vec<Offer> {
             Some(&k) => kind(k, k.0 == "offices"),
             None => Offer {
                 key: format!("q:{}", fold(&c.label)),
-                query: Some(c.label.clone()),
                 label: c.label.clone(),
+                addon: false,
                 newcomer: false,
             },
         }

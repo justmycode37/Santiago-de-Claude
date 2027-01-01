@@ -33,6 +33,7 @@ internal enum class RuleName(val wire: String) {
     RIDE("ride"),
     ROADS("roads"),
     SAVED_TRIPS("saved-trips"),
+    SEARCH("search"),
     SEARCH_INTENT("search-intent"),
     SHARE("share"),
     SIGHT("sight"),

@@ -56,6 +56,7 @@ pub struct Now {
     pub library: Option<Library>,
     pub did: Did,
 }
+/// What is picked is for: an end of the trip, a stop on the way, or Home, Work or a favourite.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -64,7 +65,6 @@ pub enum Field {
     To,
     From,
     Via,
-    /// What is picked becomes Home, Work or a favourite.
     Saved,
 }
 
@@ -126,23 +126,20 @@ pub struct Pick {
     pub of: Of,
     pub i: usize,
 }
+/// One of `show`: a row, a category (`offers`) or a line. Or of the library. Or the places among the rows, all on the map. Or nothing was found.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Of {
-    /// One of `show`: of the rows, the categories or the lines.
     Row,
     Offer,
     Line,
-    /// One of the library.
     Saved,
     Recent,
-    /// The places among the rows, on the map.
     Pins,
-    /// Nothing was found.
     Nothing,
 }
-/// The best places of a kind, or those a text finds. `here`: only in what is in view.
+/// The best places of a kind (the key of an `Offer`), or those a text finds. `here`: only in what is in view.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Deserialize)]
 pub struct List {
@@ -248,6 +245,7 @@ pub struct Show {
     /// Nothing typed: what else they search for often.
     pub frequent: Vec<usize>,
 }
+/// Partial: the engine did not answer, there are only places of the map.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -255,7 +253,6 @@ pub enum Say {
     NoResults,
     NoConnection,
     Unavailable,
-    /// The engine did not answer: there are only places of the map.
     Partial,
     PlacesComing,
     PlacesHeldBack,
@@ -285,8 +282,8 @@ pub struct Row {
 pub struct Offer {
     pub key: String,
     pub label: String,
-    /// What `list` finds them with. None: the add-on `key` opens.
-    pub query: Option<String>,
+    /// The add-on of that key opens. Else `list` with the key shows the places.
+    pub addon: bool,
     pub newcomer: bool,
 }
 /// A line of that name on its way nearby: these vehicles of the answer, the nearest first.

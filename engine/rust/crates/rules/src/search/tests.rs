@@ -491,11 +491,31 @@ fn a_list_of_the_best_places() {
     assert_eq!(app.titles(), ["Bar A"], "only what is in view");
     app.step(Did { tap: Some(Pick { of: Of::Row, i: 0 }), ..Did::default() });
     assert_eq!(app.go, Some(Go { of: Of::Row, i: 0, card: true }));
+    app.show = Show::default();
+    app.list("bars", true);
+    assert_eq!(app.titles(), ["Bar A"], "the same again is shown again, and a key is as good as a word");
     // a map that moves on asks for nothing
     let asked = app.asked.len();
     (app.now.center, app.now.view) = (at(8.), None);
     app.step(Did::default());
     assert_eq!(app.asked.len(), asked);
+}
+
+#[test]
+fn a_list_leaves_out_what_is_far_or_closed() {
+    let engine = |f: &Find| {
+        let bar = |(i, open): (usize, &&str)| {
+            let lon = if i == 5 { 8. } else { 7.448 + i as f64 * 0.001 };
+            Found { hours: (*open).into(), ..bar(&format!("poi:{i}"), &format!("Bar {i}"), lon) }
+        };
+        let hours = ["24/7", "", "Mo-Su 20:00-23:00", "24/7", "24/7", "24/7", "24/7"];
+        Some(if f.tags.is_empty() { vec![] } else { hours.iter().enumerate().map(bar).collect() })
+    };
+    let mut app = App::new(engine);
+    app.list("bar", false);
+    assert_eq!(app.titles(), ["Bar 0", "Bar 1", "Bar 2", "Bar 3", "Bar 4", "Bar 6"]);
+    app.list("bar open now", false);
+    assert_eq!(app.titles(), ["Bar 0", "Bar 3", "Bar 4", "Bar 6", "Bar 1"]);
 }
 
 #[test]
@@ -666,7 +686,7 @@ fn what_of_the_library_goes_with_the_text() {
         "the category is offered already"
     );
     app.search("wandern");
-    assert_eq!((&*app.show.offers[0].key, app.show.offers[0].query.clone()), ("hikes", None));
+    assert_eq!((&*app.show.offers[0].key, app.show.offers[0].addon), ("hikes", true));
     for text in ["bern", "migros", "st"] {
         app.search(text);
         assert!(app.show.offers.is_empty(), "{text}");
