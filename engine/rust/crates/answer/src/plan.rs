@@ -1464,8 +1464,14 @@ impl App {
                         }
                         r
                     });
+                    // Later revisits the final departure of an arrival search. Only the journeys
+                    // that met its deadline may already have been shown at that second.
+                    let shown = req.choose.as_ref().and_then(|c| c.shown.as_ref());
+                    let replay = req.arrive_by && shown.is_none_or(|c| c.offers.iter().any(|o| i64::from(o.dep) == t));
+                    let deadline = time.unwrap_or(now).unix();
+                    let fresh = |j: &Journey| !replay || j.dep != s || time::to_unix(d, j.arr) > deadline;
                     let safe = picked.iter().filter(|j| j.dep <= s + 4 * 3600 - 1800).count();
-                    if picked.iter().filter(|j| j.dep <= s + 4 * 3600 - 1800 && !is_long(j)).count() >= 3 {
+                    if picked.iter().filter(|j| j.dep <= s + 4 * 3600 - 1800 && !is_long(j) && fresh(j)).count() >= 3 {
                         picked.truncate(safe.max(1).min(picked.len()));
                     } else {
                         picked =
@@ -1476,6 +1482,9 @@ impl App {
                                 all.extend(run_q(&query, wide, s + 4 * 3600 + 1, 12 * 3600 - 1, 3));
                                 pareto_merge(all)
                             });
+                    }
+                    if replay {
+                        picked.retain(fresh);
                     }
                     for hours in [16, 32] {
                         if !picked.is_empty() {
@@ -1517,23 +1526,23 @@ impl App {
         } else {
             let backwards = matches!(dir, Dir::Before(_) | Dir::ArriveBy(_));
             let (mut long, mut near): (Vec<Journey>, Vec<Journey>) = picked.into_iter().partition(is_long);
-            let cut = |js: &mut Vec<Journey>| {
-                if backwards {
-                    drop(js.drain(..js.len().saturating_sub(WANT)));
-                } else {
-                    js.truncate(WANT);
-                }
-            };
-            cut(&mut near);
-            match (backwards, near.first(), near.last()) {
-                (false, _, Some(last)) => long.retain(|j| j.dep <= last.dep),
-                (true, Some(first), _) => long.retain(|j| j.dep >= first.dep),
-                _ => {}
+            // Keep the normal walk options. Both lists share one cursor, so include
+            // every wider alternative up to that cut, including ties in its last minute.
+            let minute = |j: &Journey| j.dep.div_euclid(60);
+            let primary = if near.is_empty() { &long } else { &near };
+            if !primary.is_empty() {
+                let n = primary.len().min(WANT);
+                let edge = minute(&primary[if backwards { primary.len() - n } else { n - 1 }]);
+                let keep = |j: &Journey| if backwards { minute(j) >= edge } else { minute(j) <= edge };
+                near.retain(keep);
+                long.retain(keep);
             }
-            cut(&mut long);
             let rescue = !matches!(dir, Dir::ArriveBy(_));
             let ((mut picked, near_pages), (long, long_pages)) = (page(near, rescue), page(long, rescue));
-            let pages = near_pages.or(long_pages);
+            let pages = match (near_pages, long_pages) {
+                (Some((a, b)), Some((c, d))) => Some((a.min(c), b.max(d))),
+                _ => near_pages.or(long_pages),
+            };
             picked.extend(long);
             picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
             (picked, pages)
@@ -1615,8 +1624,11 @@ impl App {
             to: Some(to_ep.place),
             journeys,
             walk_only,
-            earlier: pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60)),
-            later: pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60)),
+            // A search may only cover part of a minute. Arrive by can even split a single departure.
+            earlier: pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 1)),
+            later: pages.map(|(_, last)| {
+                format!("l:{}", time::to_unix(qdate, last) + i64::from(!matches!(dir, Dir::ArriveBy(_))))
+            }),
             took_ms: t0.elapsed().as_secs_f64() * 1e3,
             realtime: live.is_some(),
             choice: None,
@@ -2707,6 +2719,101 @@ mod tests {
             (times(&got), asked.borrow().clone()),
             (vec![(via.dep, via.arr), (bus.dep, bus.arr)], vec![true, false])
         );
+    }
+
+    fn paging_app(d: Date, slow: &[(Secs, Secs)], fast: &[Secs]) -> App {
+        let pos = [(47.0, 7.0), (47.4, 7.4), (47.2, 7.2)].map(|(lat, lon)| LatLon::from_deg(lat, lon));
+        let mut tt = transfer_timetable();
+        (tt.start_date, tt.n_days) = (d - 1, 3);
+        for i in 0..3 {
+            (tt.stations[i].pos, tt.stops[i].pos) = (pos[i], pos[i]);
+            (tt.stations[i].modes, tt.stops[i].modes) = (Mode::Rail.bit(), Mode::Rail.bit());
+        }
+        tt.lines[0].mode = Mode::Rail;
+        tt.lines.push(Line { gtfs_route_id: "2".into(), name: "2".into(), ..tt.lines[0].clone() });
+        let (n, k) = (slow.len() as u32, fast.len() as u32);
+        tt.patterns = vec![
+            Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: n },
+            Pattern { line: 1, stops_off: 3, n_stops: 2, trips_off: n, n_trips: k },
+        ];
+        (tt.pattern_stops, tt.pattern_flags) = (vec![0, 2, 1, 2, 1].into(), vec![0; 5].into());
+        let names: Vec<String> = (0..=n + k).map(|i| if i == 0 { String::new() } else { format!("t{i}") }).collect();
+        tt.strings = names.iter().map(String::as_str).collect();
+        let trip = tt.trips[0];
+        tt.trips = (0..n + k)
+            .map(|i| Trip { pattern: u32::from(i >= n), gtfs_id: i + 1, short_name: i + 1, ..trip })
+            .collect::<Vec<_>>()
+            .into();
+        let times: Vec<Secs> = slow
+            .iter()
+            .flat_map(|&(dep, arr)| [dep, dep, dep + 20 * M, dep + 20 * M, arr, arr])
+            .chain(fast.iter().flat_map(|&t| [t, t, t + 20 * M, t + 20 * M]))
+            .collect();
+        tt.set_times(&times);
+        tt.service_bits = vec![0b10].into();
+        (tt.stop_pattern_off, tt.stop_patterns) =
+            (vec![0, 1, 3, 5].into(), vec![(0, 0), (0, 2), (1, 1), (0, 1), (1, 0)]);
+        let mut app = App::bare(tt);
+        app.fp_normal = Footpaths { off: vec![0; 4].into(), ..Default::default() };
+
+        app
+    }
+
+    fn paged(app: &App, at: i64, arrive_by: bool, earlier: bool) -> Vec<(u32, u32)> {
+        let place = |id: &str| Some(pb::PlaceRef { id: Some(format!("st:{id}")), ..Default::default() });
+        let mut req = pb::PlanRequest {
+            start: place("q").map(pb::plan_request::Start::From),
+            to: place("b"),
+            time: Some(wire::ts(at)),
+            arrive_by,
+            choose: Some(pb::Choose::default()),
+            ..Default::default()
+        };
+        let mut seen = Vec::new();
+        for _ in 0..8 {
+            let res = crate::answers::Plan::asked(app, req.clone()).unwrap().whole(app).unwrap();
+            seen.extend(res.journeys.iter().map(|j| (j.dep, j.arr)));
+            req.page = if earlier { res.earlier } else { res.later };
+            req.choose.as_mut().unwrap().shown = res.choice;
+            if req.page.is_none() {
+                seen.sort_unstable();
+                return seen;
+            }
+        }
+        panic!("paging did not finish")
+    }
+
+    #[test]
+    fn paging_keeps_both_journeys_leaving_together() {
+        // Every half hour a direct train. From 10:00 on, a change saves 15 minutes.
+        let d = time::from_unix(Moment::now().unix()).0;
+        let at = |t| time::to_unix(d, t);
+        let slow: Vec<_> = (0..12).map(|k| (570 + 30 * k) * M).map(|t| (t, t + H)).collect();
+        let fast: Vec<_> = slow[1..].iter().map(|&(t, _)| t + 25 * M).collect();
+        let app = paging_app(d, &slow, &fast);
+        let mut expected: Vec<_> = slow.iter().map(|&(t, a)| (wire::ts(at(t)), wire::ts(at(a)))).collect();
+        expected.extend(fast.iter().map(|&t| (wire::ts(at(t - 25 * M)), wire::ts(at(t + 20 * M)))));
+        expected.sort_unstable();
+        assert_eq!(paged(&app, at(570 * M), false, false), expected);
+        assert_eq!(paged(&app, at(900 * M), false, true), expected);
+        // Only the faster 10:00 journey arrives by 10:45. Later must still find the direct one.
+        assert_eq!(paged(&app, at(645 * M), true, false), expected);
+    }
+
+    #[test]
+    fn earlier_keeps_the_first_seconds_of_each_search_window() {
+        let d = time::from_unix(Moment::now().unix()).0;
+        for hours in [4, 14] {
+            let anchor = (8 + hours) * H;
+            let deps = [8 * H - M, 8 * H - 30, 8 * H - 1, 9 * H, 10 * H, anchor];
+            let trains: Vec<_> = deps.iter().enumerate().map(|(i, &t)| (t, t + H + i as Secs * 5 * M)).collect();
+            let app = paging_app(d, &trains, &[]);
+            let seen = paged(&app, time::to_unix(d, anchor), false, true);
+            let got: Vec<_> = seen.iter().map(|j| j.0).collect();
+            assert_eq!(got, deps.map(|t| wire::ts(time::to_unix(d, t))));
+            let mid = paged(&app, time::to_unix(d, 8 * H - 30), false, true);
+            assert_eq!(mid[0].0, wire::ts(time::to_unix(d, 8 * H - M)));
+        }
     }
 
     fn transfer_timetable() -> Timetable {
