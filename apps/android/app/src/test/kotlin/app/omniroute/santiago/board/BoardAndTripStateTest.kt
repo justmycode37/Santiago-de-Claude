@@ -1183,6 +1183,78 @@ class BoardAndTripStateTest {
         }
 
     @Test
+    fun selectedFormationStopMovesOffAStopMarkedSkippedOnRefresh() = runBlocking {
+        val nowSec = 1_800_000_000L
+        val req = TripRequest.newBuilder().setId("ic-skip").setDate("2026-12-21").build()
+        fun call(seq: Int, name: String, dep: Long, skipped: Boolean = false) =
+            StopCall.newBuilder()
+                .setSeq(seq)
+                .setArr((dep - 60L).toInt())
+                .setDep(dep.toInt())
+                .setSkipped(skipped)
+                .setQuay(Quay.newBuilder().setStationId("st:$seq").setStationName(name).setLabel("$seq"))
+                .build()
+
+        var version = 0
+        val initial =
+            Trip.newBuilder()
+                .setTripId("ic-skip")
+                .setServiceDate("2026-12-21")
+                .setLine(Line.newBuilder().setCategory("IC").setName("IC1").setMode(Mode.MODE_RAIL))
+                .addCalls(call(1, "Bern", nowSec - 120L))
+                .addCalls(call(2, "Olten", nowSec + 600L))
+                .addCalls(call(3, "Zürich HB", nowSec + 1_200L))
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_BETWEEN)
+                        .setSeq(1)
+                        .setNextSeq(2)
+                        .setDep((nowSec - 120L).toInt())
+                        .setArr((nowSec + 540L).toInt())
+                        .setT(nowSec.toInt()),
+                )
+                .build()
+        val skippedOlten =
+            initial
+                .toBuilder()
+                .setCalls(1, call(2, "Olten", nowSec + 600L, skipped = true))
+                .setPosition(
+                    Position.newBuilder()
+                        .setState(PositionState.POSITION_STATE_BETWEEN)
+                        .setSeq(1)
+                        .setNextSeq(3)
+                        .setDep((nowSec - 120L).toInt())
+                        .setArr((nowSec + 1_140L).toInt())
+                        .setT(nowSec.toInt()),
+                )
+                .build()
+
+        val source =
+            object : BoardDataSource {
+                override suspend fun departures(request: DeparturesRequest): DeparturesResponse =
+                    DeparturesResponse.getDefaultInstance()
+
+                override suspend fun getTrip(request: TripRequest): Trip = if (version++ == 0) initial else skippedOlten
+
+                override suspend fun getFormation(request: FormationRequest): Formation = Formation.getDefaultInstance()
+            }
+
+        val controller =
+            TripSessionController(
+                request = req,
+                dataSource = source,
+                clockMs = { nowSec * 1_000L },
+                engineFromPhoneMs = { it },
+            )
+        controller.loadTrip(silent = false)
+        controller.selectFormationStop(2)
+        assertEquals(2, controller.uiState.selectedFormationSeq)
+
+        controller.loadTrip(silent = true)
+        assertEquals(3, controller.uiState.selectedFormationSeq)
+    }
+
+    @Test
     fun adaptiveDepartureRowEngagesOnNarrowViewportsLargeFontAndWidePlatforms() {
         assertTrue(
             shouldUseCompactDepartureRow(
