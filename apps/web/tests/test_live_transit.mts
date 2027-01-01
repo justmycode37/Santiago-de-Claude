@@ -6,11 +6,8 @@ import { loadRules, type Rules } from '../src/rules.ts';
 import {
   KANTE_LIVE,
   VehicleFleet,
-  groupLines,
   legNow,
   lengthOf,
-  lineMatches,
-  lineQuery,
   makeOf,
   nearestVehicle,
   oneAtATime,
@@ -561,62 +558,10 @@ test('speed from few fixes: two milliseconds apart are not a speed', () => {
 });
 
 group('Vehicle picker');
-test('lineQuery, lineMatches, groupLines, nearestVehicle, tripPoint & legNow', () => {
-  for (const [text, w] of [
-    ['9', [null, '', '9']],
-    ['Tram 9', ['tram', '', '9']],
-    ['tram9', ['tram', '', '9']],
-    ['Bus 12', ['bus', '', '12']],
-    ['bus12', ['bus', '', '12']],
-    ['S1', [null, 's', '1']],
-    ['s 1', [null, 's', '1']],
-    ['IC 8', [null, 'ic', '8']],
-    ['IC8', [null, 'ic', '8']],
-    ['T9', ['tram', '', '9']],
-    ['Linie 10', [null, '', '10']],
-    ['linie10', [null, '', '10']],
-    ['N1', [null, 'n', '1']],
-    ['Bus N1', ['bus', 'n', '1']],
-    ['S-Bahn 3', ['rail', '', '3']],
-    ['Tram 09', ['tram', '', '9']],
-    ['Kramgasse 9', null],
-    ['3011', null],
-    ['Bern', null],
-    ['Bahnhofstrasse 12', null],
-    ['', null],
-  ] as [string, [string | null, string, string] | null][])
-    assert(same(lineQuery(text), w && { mode: w[0], cat: w[1], num: w[2] }), `lineQuery("${text}")`);
+test('nearestVehicle, tripPoint & legNow', () => {
   const L = (name: string, category: string, mode: Mode, operator = 'X'): Line =>
     create(LineSchema, { name, category, mode, operator });
-  const tram9 = L('9', 'T', Mode.TRAM),
-    bus9 = L('9', 'B', Mode.BUS),
-    s9 = L('S9', 'S', Mode.RAIL),
-    ic8 = L('IC8', 'IC', Mode.RAIL);
-  const s1 = L('S1', 'S', Mode.RAIL),
-    n1 = L('N1', 'B', Mode.BUS),
-    bus12 = L('12', 'B', Mode.BUS),
-    ir9 = L('IR9', 'IR', Mode.RAIL),
-    q = (t: string) => lineQuery(t)!;
-  for (const [t, l, ok] of [
-    ['9', tram9, true],
-    ['9', bus9, true],
-    ['9', s9, false],
-    ['9', ir9, false],
-    ['Tram 9', tram9, true],
-    ['Tram 9', bus9, false],
-    ['Bus 12', bus12, true],
-    ['Tram 12', bus12, false],
-    ['S1', s1, true],
-    ['S1', s9, false],
-    ['IC 8', ic8, true],
-    ['ic8', ic8, true],
-    ['IR 8', ic8, false],
-    ['N1', n1, true],
-    ['1', n1, false],
-    ['1', L('N1', 'N', Mode.BUS), false],
-    ['Zug 9', s9, true],
-  ] as [string, Line, boolean][])
-    eq(lineMatches(q(t), l), ok, `${t}/${l.name}`);
+  const tram9 = L('9', 'T', Mode.TRAM);
   const V = (
     line: Line,
     pos: LngLat,
@@ -644,17 +589,6 @@ test('lineQuery, lineMatches, groupLines, nearestVehicle, tripPoint & legNow', (
       { line },
     );
   const here: LngLat = [7.44, 46.95],
-    bern9a = V(tram9, [7.445, 46.95], 'Wabern'),
-    bus9v = V(bus9, [7.441, 46.951], 'Bümpliz');
-  const vList = [
-    bern9a,
-    V(tram9, [7.46, 46.95], 'Wankdorf'),
-    V(tram9, [7.43, 46.94], 'Wabern'),
-    V(L('9', 'T', Mode.TRAM, 'VBZ'), [8.54, 47.37], 'Triemli'),
-    bus9v,
-    V(s9, here, 'Biel'),
-  ];
-  const groups = groupLines(q('9'), vList, here),
     away = V(tram9, [7.442, 46.95], 'Wabern', [7.45, 46.95]),
     coming = V(tram9, [7.43, 46.95], 'Wankdorf', [7.435, 46.95]);
   const nv = (vs: Vehicle[], pref = true) => nearestVehicle(vs, here, pref),
@@ -696,13 +630,7 @@ test('lineQuery, lineMatches, groupLines, nearestVehicle, tripPoint & legNow', (
     pathAt: [0, 1, 1],
   };
   assert(
-    groups.length === 3 &&
-      groups[0].line === bus9 &&
-      groups[1].line === tram9 &&
-      same(groups[1].headsigns, ['Wabern', 'Wankdorf']) &&
-      groups[1].vehicles[0] === bern9a &&
-      groups[1].vehicles.length === 3 &&
-      nv([away, coming])?.v === coming &&
+    nv([away, coming])?.v === coming &&
       nv([away, coming])?.coming &&
       pick2?.v === away &&
       !pick2.coming &&

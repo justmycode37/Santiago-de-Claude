@@ -387,7 +387,7 @@ export function render() {
   }, 900);
 }
 function draw() {
-  list.innerHTML = '';
+  list.replaceChildren();
   const field = searchState.field,
     text = inputs[field].value.trim(),
     { show, rows } = typed;

@@ -322,349 +322,87 @@ test('opening hours, Swiss holidays, DST gap, weekLines & todayLine', () => {
   );
 });
 
-await testAsync('PlaceSearch: local search, legacy cards, open-now and distance', async () => {
-  let calls: { url: string; method: string }[] = [],
-    engineDown = false;
-  let bijouPic: object = { image: 'https://commons.wikimedia.org/b.jpg' };
-  const searches: PB.SearchRequest[] = [],
-    ll7 = (lng: number, lat: number) =>
-      create(PB.CoordSchema, { lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
-  const pharmacy = (id: number, name: string, lng: number, extra: MessageInitShape<typeof PB.PlaceSchema> = {}) =>
-    create(PB.PlaceSchema, {
-      id: `poi:${id}`,
-      kind: PlaceKind.POI,
-      name,
-      detail: 'Pharmacy · Marktgasse 2, Bern',
-      pos: ll7(lng, 46.948),
-      icon: 'pharmacy',
-      category: 'Pharmacy',
-      tag: 'amenity:pharmacy',
-      prominence: 30,
-      ...extra,
-    });
-  const byTag = [
-    pharmacy(4, 'Pharmacy', 7.4484, { prominence: 2 }),
-    pharmacy(8, 'Apotheke Bubenberg', 7.4494, {
-      prominence: 54,
-      info: {
-        openingHours: '24/7',
-        website: 'bubenberg.ch',
-        image: 'https://commons.wikimedia.org/x.jpg',
-        phone: '+41 31 000 00 00',
-        wheelchair: 'yes',
-        wikidata: 'Q1',
-      },
-    }),
-    pharmacy(12, 'Pharmacy (Amavita)', 7.4479, { prominence: 5 }),
-    pharmacy(16, 'Apotheke Weit', 7.4534),
-  ];
-  const frame = (f: number, b: Uint8Array) =>
-    Buffer.concat([
-      Buffer.from([f, b.length >>> 24, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255]),
-      b,
-    ]);
-  const engineAnswer = (method: string, body: Uint8Array): [DescMessage, object] | null => {
-    const msg = body.subarray(5);
-    if (method === 'GetMeta') return [PB.MetaSchema, create(PB.MetaSchema)];
-    if (method === 'Search') {
-      const q = fromBinary(PB.SearchRequestSchema, msg);
-      searches.push(q);
-      return [
-        PB.SearchResponseSchema,
-        create(PB.SearchResponseSchema, {
-          results: q.tags.length
-            ? byTag
-            : [
-                create(PB.PlaceSchema, { id: 'st:1', kind: PlaceKind.STATION, name: 'Bern', pos: ll7(7.439, 46.949) }),
-                pharmacy(20, 'Apotheke Zytglogge', 7.447, {
-                  detail: 'Pharmacy · Kramgasse 1, Bern',
-                  info: { cuisine: '' },
-                }),
-                ...(/bijou/i.test(q.q)
-                  ? [
-                      pharmacy(50, 'Café Bijou', 7.447, {
-                        detail: 'Café · Kramgasse 9, Bern',
-                        category: 'Café',
-                        tag: 'amenity:cafe',
-                        info: {
-                          openingHours: 'Mo-Su 08:00-20:00',
-                          phone: '+41 31 222 22 22',
-                          website: 'bijou.ch',
-                          ...bijouPic,
-                        },
-                      }),
-                    ]
-                  : []),
-              ],
-        }),
-      ];
-    }
-    if (method !== 'Reverse') return null;
-    const pos = fromBinary(PB.ReverseRequestSchema, msg).pos!,
-      rev: Record<number, MessageInitShape<typeof PB.PlaceSchema>> = {
-        91750000: { id: 'coord:2', kind: PlaceKind.COORD, name: 'Pinned location', pos },
-        74400000: { id: 'coord:3', kind: PlaceKind.COORD, name: 'Studio 2.1', distM: 5, tag: 'amenity:studio', pos },
-        74474000: { id: 'coord:1', kind: PlaceKind.COORD, name: 'Kramgasse 12.1', distM: 20, pos },
-      };
-    return [
-      PB.PlaceSchema,
-      create(
-        PB.PlaceSchema,
-        rev[pos.lonE7] ?? { id: 'poi:9', kind: PlaceKind.POI, name: 'Bärenpark', distM: 120, pos },
-      ),
-    ];
+await testAsync('PlaceSearch: a card of its own information, the place at a point, and distances', async () => {
+  const center: LngLat = [7.4474, 46.948],
+    calls: string[] = [];
+  const at = (id: string, name: string, distM: number | undefined, more: MessageInitShape<typeof PB.PlaceSchema> = {}) =>
+    create(PB.PlaceSchema, { id, kind: PlaceKind.COORD, name, distM, ...more });
+  const known: Record<string, PB.Place> = {
+    '9.175': at('coord:2', 'Pinned location', undefined),
+    '7.44': at('coord:3', 'Studio 2.1', 5, { tag: 'amenity:studio' }),
+    '7.4474': at('coord:1', 'Kramgasse 12.1', 20),
+    '7.45': at('poi:9', 'Bärenpark', 120, { kind: PlaceKind.POI }),
   };
-  const fakeFetch = async (input: string, init: RequestInit = {}) => {
-    const url = String(input),
-      rpc = /\/kante\.v1\.Engine\/(\w+)$/.exec(url);
-    calls.push({ url, method: init.method || 'GET' });
-    if (rpc) {
-      const headers = { 'content-type': 'application/grpc-web+proto' },
-        a = engineDown ? null : engineAnswer(rpc[1], new Uint8Array(init.body as ArrayBuffer));
-      return !a
-        ? new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'down' } })
-        : new Response(
-            new Uint8Array([
-              ...frame(0, toBinary(a[0], a[1] as never)),
-              ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n')),
-            ]),
-            { status: 200, headers },
-          );
-    }
+  const unexpected = async (url: string) => {
+    if (!url.endsWith('/GetMeta')) calls.push(url);
     throw Error('Unexpected request ' + url);
   };
   await withGlobals(
-    { window: globalThis, location: { search: '' }, localStorage: memStorage(), fetch: fakeFetch },
+    { window: globalThis, location: { search: '' }, localStorage: memStorage(), fetch: unexpected },
     async () => {
-      const center: LngLat = [7.4474, 46.948],
-        origin: LngLat = [7.44, 46.95];
-      const [{ PlaceSearch, splitOpenNow, openFirst, nearestPool, firstValue, telHref }, { KANTE }] = await Promise.all(
-        [loadMod('places.ts', SRC_URL), loadMod('engine.ts', SRC_URL)],
-      );
-      await KANTE.ready();
-      const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
-      const run = (fn: () => Promise<any>) => ((calls = []), (searches.length = 0), fn());
-      const srch = (q: string, o: Record<string, unknown> = {}) =>
-        run(() => PlaceSearch.search(q, { center, origin: center, ...o }));
-      const det = (o: Record<string, unknown>) => PlaceSearch.details(o),
-        rev = (ll: LngLat) => PlaceSearch.reverse(ll);
-      // A miss must not disclose the category, search text or viewport to another service.
-      const original = KANTE.search;
-      KANTE.search = async (req: MessageInitShape<typeof PB.SearchRequestSchema>) => {
-        if (engineDown) throw Error('local session unavailable');
-        return engineAnswer(
-          'Search',
-          frame(0, toBinary(PB.SearchRequestSchema, create(PB.SearchRequestSchema, req))),
-        )![1];
-      };
-      engineDown = true;
-      for (const q of ['apotheke', 'Zytglogge']) {
-        await srch(q, { origin }).then(
-          () => assert(false, 'expected local miss'),
-          () => {},
-        );
-        deepEq(calls, []);
-      }
-      const osm = await run(() =>
-        det({
-          title: 'Apotheke Zytglogge',
-          id: 'osm:N1',
-          lngLat: [7.447, 46.948],
-          info: { openingHours: 'Mo-Su,PH 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' },
-        }),
+      const [{ PlaceSearch, firstValue, telHref }, { KANTE }]: [
+        typeof import('../src/places.ts'),
+        typeof import('../src/engine.ts'),
+      ] = await Promise.all([loadMod('places.ts', SRC_URL), loadMod('engine.ts', SRC_URL)]);
+      const det = PlaceSearch.details;
+      const osm = await det({
+        title: 'Apotheke Zytglogge',
+        id: 'osm:N1',
+        lngLat: [7.447, 46.948],
+        info: { openingHours: 'Mo-Su,PH 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' },
+      });
+      deepEq(
+        [osm.phone, osm.weekHours[0], osm.wheelchair, !!osm.open],
+        ['+41 31 311 11 11', 'Monday: 08:00–20:00', 'Wheelchair accessible', true],
       );
       const row = await det({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-sunset', website: 'bar.ch' } });
-      const pic = await det({ title: 'Kiosk', info: {}, photo: 'https://example.org/logo.png', photoIsLogo: true });
-      const osmOk =
-        !calls.length &&
-        osm.phone === '+41 31 311 11 11' &&
-        osm.weekHours[0] === 'Monday: 08:00–20:00' &&
-        osm.wheelchair === 'Wheelchair accessible' &&
-        osm.open &&
-        !row.weekHours.length &&
-        row.hoursText === 'Mo-Su 17:00-sunset' &&
-        row.open === null &&
-        row.website === 'https://bar.ch' &&
-        pic.photos.length === 1 &&
-        pic.photos[0].url === 'https://example.org/logo.png' &&
-        pic.photos[0].logo;
+      deepEq(
+        [row.weekHours, row.hoursText, row.open, row.website],
+        [[], 'Mo-Su 17:00-sunset', null, 'https://bar.ch'],
+      );
+      const photos = async (r: Parameters<typeof det>[0]) => (await det(r)).photos;
       deepEq(
         [
-          '+41 21 803 24 41;+41 78 632 13 89',
-          ' https://a.ch ; https://b.ch',
-          'a.ch',
-          ';+41 31 000 00 00',
-          '',
-          null,
-          undefined,
-        ].map(firstValue),
-        ['+41 21 803 24 41', 'https://a.ch', 'a.ch', '', '', '', ''],
+          await photos({ title: 'Kiosk', info: {}, photo: 'https://example.org/logo.png', photoIsLogo: true }),
+          await photos({ title: 'Coop', info: { wikidata: 'Q9', logo: 'https://example.org/coop.svg' } }),
+          await photos({ title: 'Brunnen', info: { wikidata: 'Q10', brandWikidata: 'Q11' } }),
+        ],
+        [
+          [{ url: 'https://example.org/logo.png', logo: true }],
+          [{ url: 'https://example.org/coop.svg', logo: true }],
+          [],
+        ],
+      );
+      deepEq(
+        ['+41 21 803 24 41;+41 78 632 13 89', ' https://a.ch ; https://b.ch', ';+41 31 000 00 00', '', null].map(
+          firstValue,
+        ),
+        ['+41 21 803 24 41', 'https://a.ch', '', '', ''],
       );
       deepEq(
         ['+41 21 803 24 41;+41 78 632 13 89', '+41 (0)31 311 11 11', '', null, 'n/a', '+'].map((p) => telHref(p)),
         ['tel:+41218032441', 'tel:+410313111111', '', '', '', ''],
       );
-      const contacts = async (o: Record<string, unknown>) => (({ phone, website }) => [phone, website])(await det(o));
-      const first = ['+41 21 803 24 41', 'https://a.ch'];
-      deepEq(
-        [
-          await contacts({ title: 'Café', id: 'osm:N2', lngLat: [7.447, 46.948] }),
-          await contacts({ title: 'Café', info: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' } }),
-        ],
-        [['', ''], first],
-      );
-      const legacy = await det({ title: 'Café', id: 'osm:N2', lngLat: [7.447, 46.948] });
-      deepEq([legacy.phone, legacy.website, legacy.photos, calls], ['', '', [], []]);
-      const preEng = osmOk && !calls.length && (await run(() => rev(center))) === null && !calls.length;
-      engineDown = false;
-      await KANTE.ready(true);
-      // Still try the engine for a category when only the local release is available.
-      const wasTimetableOnly = KANTE.timetableOnly;
-      KANTE.timetableOnly = () => true;
-      const a = await srch('apotheke').finally(() => {
-          KANTE.timetableOnly = wasTimetableOnly;
-        }),
-        q = searches[0],
-        best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
-      const eng1 =
-        !calls.length &&
-        JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]' &&
-        q.radiusM === 1500 &&
-        q.limit === 40 &&
-        q.named === 40 &&
-        q.q === '' &&
-        !q.within &&
-        a.category === 'Pharmacies' &&
-        best?.id === 'poi:8' &&
-        best.kind === 'health' &&
-        best.address === 'Marktgasse 2, Bern' &&
-        best.category === 'Pharmacy' &&
-        best.hours === '24/7' &&
-        best.website === 'https://bubenberg.ch' &&
-        best.photo === 'https://commons.wikimedia.org/x.jpg' &&
-        best.phone === '+41 31 000 00 00' &&
-        best.wheelchair === 'yes' &&
-        best.score === 5.4 &&
-        best.details === true &&
-        best.openNow === true &&
-        JSON.stringify(a.results.map((r: { id: string }) => r.id)) === '["poi:8","poi:12","poi:4","poi:16"]' &&
-        a.results[1].unnamed &&
-        a.results[2].unnamed &&
-        !a.results[0].unnamed &&
-        searches.length === 2 &&
-        searches[1].radiusM === 6000 &&
-        searches[1].tags.length === 2;
-      byTag.push(...[30, 31, 32].map((i) => pharmacy(i, `Apotheke ${i}`, 7.45)));
-      const n1 = (await srch('pharmacy', { center: [7.46, 46.95] }), searches.length);
-      byTag.push(pharmacy(33, 'Apotheke 33', 7.45));
-      const n2 = (await srch('pharmacy', { center: [7.48, 46.95] }), searches.length);
-      await srch('apotheke', { center: [7.46, 46.95] });
-      eq([n1, n2, engineCalls().length], [2, 1, 0]);
-      await srch('apotheke', { bbox: [7.44, 46.94, 7.46, 46.96] });
-      const bboxOk =
-        searches.length === 1 &&
-        !!searches[0].within &&
-        searches[0].radiusM == null &&
-        Math.abs(searches[0].within!.southWest!.lonE7 - 74400000) < 2;
-      const a3 = await PlaceSearch.search('pharmacy open now', { center, origin });
-      assert(
-        a3.openNow && a3.category === 'Pharmacies' && PlaceSearch.attribution === 'Places © OpenStreetMap contributors',
-      );
-      const byName = await srch('Zytglogge'),
-        qn = searches[0];
-      assert(!qn.near && !qn.within);
-      const card = await run(() =>
-        det({
-          title: 'Migros',
-          id: 'poi:30',
-          info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' },
-        }),
-      );
-      assert((await run(() => rev(center))) === null && !calls.length, 'no worker sends no Reverse');
-      const reverse = KANTE.reverse;
-      KANTE.reverse = async (pos: PB.Coord) =>
-        engineAnswer(
-          'Reverse',
-          frame(0, toBinary(PB.ReverseRequestSchema, create(PB.ReverseRequestSchema, { pos }))),
-        )![1];
-      const eng2 =
-        bboxOk &&
-        qn?.q === 'Zytglogge' &&
-        qn.limit === 30 &&
-        !qn.tags.length &&
-        byName.category === null &&
-        byName.results.length === 1 &&
-        byName.results[0].id === 'poi:20' &&
-        !calls.length &&
-        card.photos.length === 1 &&
-        card.photos[0].logo &&
-        card.photos[0].url.endsWith('logo.svg') &&
-        (await run(() => rev(center)))?.title === 'Kramgasse 12' &&
-        (await rev([7.45, 46.95]))?.title === 'Near Bärenpark' &&
-        !calls.length &&
-        (await run(() => rev([9.175, 47.66]))) === null &&
-        !calls.length &&
-        (await rev([7.44, 46.95]))?.title === 'Studio 2.1';
-      KANTE.reverse = reverse;
-      const card2 = await det({
-        title: 'Coop',
-        id: 'poi:31',
-        info: { wikidata: 'Q9', logo: 'https://commons.wikimedia.org/coop.svg' },
+      const both = await det({
+        title: 'Café',
+        info: { phone: '+41 21 803 24 41;+41 78 632 13 89', website: 'a.ch;b.ch' },
       });
-      const card3 = await det({ title: 'Brunnen', id: 'poi:32', info: { wikidata: 'Q10', brandWikidata: 'Q11' } });
-      const poolInput = [
-        ...Array.from({ length: 4 }, (_, i) => ({
-          id: `u${i}`,
-          lngLat: [7.4474 + 0.0001 * i, 46.948] as LngLat,
-          unnamed: true,
-        })),
-        { id: 'n1', lngLat: [7.4527, 46.948] as LngLat },
-        { id: 'n2', lngLat: [7.4554, 46.948] as LngLat },
-      ];
-      assert(
-        preEng &&
-          eng1 &&
-          eng2 &&
-          !calls.length &&
-          card2.photos[0]?.logo &&
-          !card3.photos.length &&
-          (engineDown = true) &&
-          JSON.stringify(nearestPool(poolInput, center, 3).map((r: { id: string }) => r.id)) ===
-            '["u0","u1","u2","n1","n2"]' &&
-          PlaceSearch.matchCategory('polizeiposten') === 'Police' &&
-          PlaceSearch.matchCategory('gendarmerie') === 'Police' &&
-          (await srch('apotheke', { center: [7.4, 46.9] }).catch(() => null)) === null &&
-          !calls.length,
-        'PlaceSearch suite',
+      deepEq([both.phone, both.website], ['+41 21 803 24 41', 'https://a.ch']);
+      // (a saved card of an older version, or one of the engine, asks nobody for more)
+      const shown: string[] = [];
+      await PlaceSearch.showDetails({ title: 'Private', lngLat: center, kanteId: 'poi:50' }, (d) =>
+        shown.push(d.phone),
       );
-      engineDown = false;
-      await KANTE.ready(true);
-      const cards: string[] = [];
-      await run(() =>
-        PlaceSearch.showDetails({ title: 'Private', lngLat: center, kanteId: 'poi:50' }, (d: { phone: string }) =>
-          cards.push(d.phone),
-        ),
-      );
-      deepEq([cards, calls], [[''], []]);
-      KANTE.search = original;
+      deepEq(shown, ['']);
+      eq(await PlaceSearch.reverse(center), null, 'no engine');
+      const { reverse } = KANTE;
+      KANTE.reverse = async (pos) => known[String((pos as PB.Coord).lonE7 / 1e7)];
       deepEq(
-        [
-          splitOpenNow('Apotheke jetzt geöffnet'),
-          splitOpenNow('pharmacie ouvert'),
-          splitOpenNow('Open Air Kino'),
-          openFirst([
-            { openNow: false, n: 1 },
-            { openNow: null, n: 2 },
-            { openNow: true, n: 3 },
-          ]).map((r: { n: number }) => r.n),
-        ],
-        [
-          ['apotheke', true],
-          ['pharmacie', true],
-          ['Open Air Kino', false],
-          [3, 2],
-        ],
+        await Promise.all([center, [7.45, 46.95], [9.175, 47.66], [7.44, 46.95]].map((p) => PlaceSearch.reverse(p as LngLat))),
+        [{ title: 'Kramgasse 12' }, { title: 'Near Bärenpark' }, null, { title: 'Studio 2.1' }],
       );
+      KANTE.reverse = reverse;
+      deepEq(calls, []);
       eq(
         [
           [3, 994, 995, 999, 999.9, 1000, 1049, 1051].map(fmtDist).join(', '),
@@ -738,260 +476,7 @@ await testAsync('a place tapped on the map: its hours in words, raw only when th
   );
 });
 
-await testAsync('late rules redraw the current search only, without a request before them', async () => {
-  const { loadRules } = await import('../src/rules.ts');
-  const ask = await loadRules();
-  let ready = defer<typeof ask>(),
-    available = false;
-  const release = async () => {
-    available = true;
-    ready.res(ask);
-    await settle();
-  };
-  const ll = [7.44, 46.95],
-    center = { toArray: () => ll },
-    input = { value: 'caf' };
-  const map = {
-    getCenter: () => center,
-    getBounds: () => ({
-      contains: () => true,
-      getNorthEast: () => center,
-      getWest: () => 7.3,
-      getEast: () => 7.6,
-      getSouth: () => 46.8,
-      getNorth: () => 47,
-    }),
-    on: nothing,
-  };
-  const journey = { via: null as object | null };
-  const state = {
-    field: 'to',
-    reqId: 0,
-    tripStart: { lngLat: ll } as object | null,
-    results: [] as { origin: string }[],
-  };
-  const frames: string[][] = [];
-  const load = async () => true;
-  const PLACES = {
-    cats: [
-      ['food', 'food', 0, 'Café'],
-      ['toilets', 'wc', 1, 'Public toilet'],
-    ],
-    items: [
-      [...ll, 0, 'Cafeteria'],
-      [ll[0] + 0.02, ll[1], 1, 'Public toilet'],
-    ],
-  };
-  const row = { title: 'Cafeteria', lngLat: ll, origin: 'online', kind: 'cafe', distance: 10 };
-  const keep = { id: 's', p: { title: 'Cafeteria West', kind: 'cafe', ll: [7.45, 46.96] }, role: 'fav' };
-  const personal: string[] = [];
-  const cold = defer<{ results: PB.Place[] }>();
-  let typed = () => false;
-  const render = () => {
-    frames.push(state.results.map((r) => r.origin));
-    typed();
-  };
-  await withMocks(
-    [
-      ['rules.ts', { loadRules: () => ready.p, rulesNow: () => (available ? ask : undefined) }, SRC_URL],
-      ['map.ts', { map }],
-      ['location.ts', { userLngLat: null, gpsOn: () => false }],
-      ['state.ts', { searchState: state, journey }],
-      [
-        'search.ts',
-        {
-          KIND: {},
-          inputs: { to: input },
-          inField: () => true,
-          isPlaceResult: () => true,
-          list: { classList: { contains: () => true }, appendChild: nothing },
-        },
-      ],
-      ['search-pins.ts', { filled: {}, render, fillButton: nothing, fillSubtitle: nothing, onTap: nothing }],
-      ['trip-ends.ts', { choose: nothing, chooseTrip: nothing, openPlaceResult: nothing, startHere: nothing }],
-      ['categories.ts', { categoryForText: nothing, categoryFromHistory: nothing, enterCategory: nothing }],
-      ['saved-places.ts', { SAVED_PLACES: { list: () => [keep] }, notSaved: () => () => true }, SRC_URL],
-      ['history-undo.ts', { clearHistory: nothing }, SRC_URL],
-      [
-        'saved-places-ui.ts',
-        {
-          settingRole: nothing,
-          typedSavedRows: (_: string, saved: unknown[]) => {
-            if (saved[0] === keep) personal.push(input.value);
-            return [];
-          },
-        },
-      ],
-      [
-        'map-places.ts',
-        {
-          PLACES,
-          GROUP_BY_KEY: { food: { label: 'Food' }, toilets: { label: 'Toilets' } },
-          PLACES_NEAR_KM: 2,
-          loadPlaces: load,
-          ensurePlacesNear: load,
-        },
-      ],
-      ['platforms.ts', { PLATFORMS: new Map(), platformKey: nothing }],
-      [
-        'engine.ts',
-        {
-          KANTE: {
-            available: () => true,
-            search: async ({ q }: { q: string }) => (q === 'Bern' || q === 'Thun' ? cold.p : { results: [] }),
-          },
-        },
-        SRC_URL,
-      ],
-      [
-        'places.ts',
-        {
-          PlaceSearch: {
-            search: async () => ({ results: [row] }),
-          },
-          onStreet: nothing,
-          withPlace: nothing,
-          splitOpenNow: (q: string) => [q],
-          onceEach: (v: unknown) => v,
-          describePlaces: (rows: PB.Place[]) => rows.map(() => ({ place: false })),
-        },
-        SRC_URL,
-      ],
-    ],
-    async () =>
-      withGlobals(
-        {
-          document: { hasFocus: () => true },
-        },
-        async () => {
-          const { search, searchKept, searchPlaces, combineResults } = await loadMod('search-places.ts');
-          typed = (await loadMod('search-history-ui.ts')).renderTypedHistory;
-          eq(searchKept(input.value), false);
-          deepEq(searchPlaces(input.value), { kinds: [], names: [], toilets: false });
-          deepEq(combineResults(input.value, { results: [row] }, { kinds: [], names: [], toilets: false }), []);
-          await search(input.value);
-          input.value = 'cafet';
-          await search(input.value);
-          eq(personal, []);
-          eq(frames, []);
-          await release();
-          eq(frames, [['place']]);
-          eq(personal, ['cafet']);
-
-          // A first letter alone does not make a full search, and still needs the rules.
-          ready = defer<typeof ask>();
-          available = false;
-          input.value = 'c';
-          state.results = [];
-          state.reqId++;
-          typed();
-          eq(personal, ['cafet']);
-          await release();
-          eq(personal, ['cafet', 'c']);
-          const hit = {
-            ...row,
-            lngLat: PLACES.items[1].slice(0, 2),
-            origin: 'kante',
-            title: 'WC',
-            kind: 'toilet',
-            kanteId: 'poi:1',
-          };
-          const local = searchPlaces('toilet');
-          eq(local.kinds.length, 1);
-          eq(
-            combineResults('toilet', null, local, [hit]).map((r: { title: string }) => r.title),
-            ['WC'],
-          );
-
-          // A slow opening may outlast the first paint. Only the latest query may update the screen.
-          mock.timers.enable({ apis: ['setTimeout'] });
-          try {
-            input.value = 'Thun';
-            const old = search(input.value);
-            input.value = 'Bern';
-            const current = search(input.value);
-            const flush = () => new Promise((ok) => setImmediate(ok));
-            await flush();
-            mock.timers.tick(2000);
-            await flush();
-            const before = frames.length;
-            assert(!frames.at(-1)?.includes('kante'));
-            cold.res({
-              results: [
-                create(PB.PlaceSchema, {
-                  id: 'st:1',
-                  name: 'Bern',
-                  kind: PlaceKind.STATION,
-                  pos: { lonE7: 74400000, latE7: 469500000 },
-                }),
-              ],
-            });
-            await Promise.all([old, current]);
-            eq(frames.length, before + 1);
-            assert(frames.at(-1)?.includes('kante'));
-          } finally {
-            mock.timers.reset();
-          }
-        },
-      ),
-  );
-});
-
-await testAsync('shared search keeps ambiguous platform names, map aliases and fuzzy matches', async () => {
-  await (await import('../src/rules.ts')).loadRules();
-  const { engineQuery, intent, remoteOf } = await import('../src/search-intent.ts');
-  deepEq(engineQuery('Bern 7').asks, ['Bern 7', 'Bern']);
-  deepEq(engineQuery('Lausanne voie 70').asks, ['Lausanne']);
-  eq(engineQuery('Zytglogge Kante B').platform, 'B');
-  eq(remoteOf('nächste Bäckerei'), 'Bäckerei');
-  const kinds = [
-    ['Public toilet', 'Toilets', 1],
-    ['Kiosk', 'Food', 2],
-  ];
-  deepEq(intent({ map: { text: 'closest WC', kinds } }), { cats: [0], plain: ['wc'], whole: true });
-  const narrow = { previous: 'B', text: 'Ber', names: ['Bern', 'Basel', 'Zürich'] };
-  deepEq(intent({ narrow }), { fitting: 1, keep: [0, 2] });
-});
-
-await testAsync('search ignores repeated text from another generation and waits before selecting', async () => {
-  const { beginSearch, response, selection } = await import('../src/search-intent.ts');
-  const plan = beginSearch('Bern 7', { available: true })!;
-  deepEq(plan.intent.asks, ['Bern 7', 'Bern']);
-  eq(plan.ahead, 0);
-  eq(response(3, 5, 'toBern', 'toBern')?.accept, false);
-  eq(response(5, 5, 'toBern', 'fromBern')?.accept, false);
-  eq(response(5, 5, 'toBern', null)?.accept, false);
-  eq(response(5, 5, 'toBern', 'toBern', { engine: true, pending: 0 })?.done, true);
-  const first = { field: 'to', first: true, place: true, places: 2 };
-  eq(selection({ ...first, waiting: true })?.action, 'wait');
-  eq(selection(first)?.action, 'map');
-  eq(selection({ ...first, tap: true })?.action, 'card');
-  eq(selection({ ...first, tap: true, direct: true })?.action, 'choose');
-  eq(selection({ ...first, assigning: true })?.action, 'choose');
-});
-
-await testAsync('the rules return original search rows with their metadata and actions', async () => {
-  await (await import('../src/rules.ts')).loadRules();
-  const { ranked, suggestions } = await loadMod('search-rank.ts?metadata', SRC_URL);
-  const ll: LngLat = [7.44, 46.95];
-  const row = {
-    title: 'Café',
-    lngLat: ll,
-    kind: 'cafe',
-    origin: 'kante',
-    subtitle: '',
-    kanteId: 'poi:7',
-    photo: 'x',
-  } as const;
-  const rows = ranked('cafe', { online: [{ ...row, photo: '' }], engine: [row] }, false, ll, () => true);
-  assert(rows.length === 1 && rows[0] === row);
-  const p = { title: 'Café', ll, kind: 'cafe', origin: 'kante', sub: '', kanteId: 'poi:7' };
-  const saved: S.SavedPlace = { id: 's', p: { ...p, kanteId: 'poi:8' }, role: 'fav', t: 1 };
-  const typed = suggestions('cafe', rows, [saved], [{ k: 'p', p, id: 'r', s: 1, t: 1 }]);
-  assert(typed?.saved[0] === saved && typed.recent.length === 0);
-});
-
-group('Shared places, search-fill, search-rank & plan-origin');
+group('Shared places & plan-origin');
 test('published widget and add-on addresses, and one level of shared place links', () => {
   deepEq(incomingLink('#go=board&id=8507000'), { kind: 'board', id: '8507000' });
   deepEq(incomingLink('#go=home', '?text=Bern'), { kind: 'home' });
@@ -1004,7 +489,7 @@ test('published widget and add-on addresses, and one level of shared place links
   });
   eq(sharedPlace({ text: 'https://example.org/#go=share&text=Bern' }), null);
 });
-await testAsync('sharedPlace, sharedIn, withoutShare, fillText, planOrigin & ownEnds', async () => {
+await testAsync('sharedPlace, sharedIn, withoutShare, planOrigin & ownEnds', async () => {
   const t = (text: string) => ({ text }),
     u = (url: string) => ({ url }),
     KH = 'Kunsthaus Zürich',
@@ -1098,61 +583,7 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, planOrigin & own
     sharedPlace({ text });
     assert(performance.now() - t0 < 500, 'no ReDoS');
   }
-  const [{ fillText, onStreet, onceEach, placeOf, withPlace }, { planOrigin, sameOrigin, ownEnds }] = await Promise.all(
-    [loadMod('places.ts', SRC_URL), loadMod('state.ts')],
-  );
-  const A = 'address',
-    BS = 'Bahnhofstrasse ';
-  for (const [label, typed, want, kind = A] of [
-    ['Kramgasse 12', 'kramg', 'Kramgasse '],
-    ['Kramgasse 12a', 'kramg', 'Kramgasse '],
-    ['Route de Berne 12bis', 'route de b', 'Route de Berne '],
-    ['Via Cantonale 3/5', 'via cant', 'Via Cantonale '],
-    ['Bahnhofstrasse 7-9', 'bahnhofs', BS],
-    ['Bundesgasse 3.1', 'bundesg', 'Bundesgasse '],
-    ['Avenue du 24-Janvier 3', 'avenue du', 'Avenue du 24-Janvier '],
-    ['  Kramgasse   12 ', 'k', 'Kramgasse '],
-    ['Seestrasse 12/14/16', 'sees', 'Seestrasse '],
-    ['Dammweg 29,31', 'dammw', 'Dammweg '],
-    ['Bahnhofstrasse 12a-c', 'bahnh', BS],
-    ['Seestrasse 12a/b', 'sees', 'Seestrasse '],
-    ['Rue de Lyon 12quater', 'rue de l', 'Rue de Lyon '],
-    ['Rue de Lyon 12 bis', 'rue de l', 'Rue de Lyon '],
-    ['Via S. Gottardo 2b', 'via s', 'Via S. Gottardo '],
-    ['D4 5', 'd4', 'D4 '],
-    ['Rue du 31-Décembre 5', 'rue du 31', 'Rue du 31-Décembre '],
-    ['Rue du 31-Décembre 5', 'rue du 3', 'Rue du 31-Décembre '],
-    ['Rue du 31-Décembre 5', 'rue du 31-décembre 3', 'Rue du 31-Décembre 5 '],
-    ['Kramgasse 12', 'kramgasse 1', 'Kramgasse 12 '],
-    ['Kramgasse 12', '3011 kram', 'Kramgasse 12 '],
-    ['Kramgasse', 'kramg', 'Kramgasse '],
-    ['Rue du 1 Mai', 'rue du', 'Rue du 1 Mai '],
-    ['Route 12 Sud', 'route', 'Route 12 Sud '],
-    ['Avenue du 1er', 'avenue', 'Avenue du 1er '],
-    ['12', '', '12 '],
-    ['Bern Bahnhof', 'bern b', 'Bern Bahnhof ', 'station'],
-    ['Migros Marktgasse 3', 'migros', 'Migros Marktgasse 3 ', 'shop'],
-    ['Tram 9', 't', 'Tram 9 ', 'other'],
-    ['', 'kram', 'kram'],
-  ] as [string, string, string, string?][])
-    eq(fillText(label, kind, typed), want);
-  for (const [val, suf] of [
-    [BS + '10', 1],
-    ['bahnhofstrasse 10a', 1],
-    [BS + '10 b', 1],
-    [BS, 0],
-    [BS + '10 Bern', 0],
-    ['Bahnhofplatz 1', 0],
-    ['Bahnhofstrasse10', 1],
-    ['Bahnhofstrassen 1', 0],
-  ] as const)
-    eq(withPlace(val, BS, '8001 Zürich'), suf ? `${val} 8001 Zürich` : val);
-  const v = (name: string, detail: string, id: string) => ({ name, detail, id });
-  const eng = onceEach([
-    v('Engelberg', 'Village · 6390', 'a'),
-    v('Engelberg OW', 'Stop', 's'),
-    v('Engelberg', 'Village · 6390', 'b'),
-  ]);
+  const { planOrigin, sameOrigin, ownEnds } = await loadMod('state.ts');
   const po = (a: unknown, b: unknown, c: unknown) => planOrigin(a, b, c, (): [number, number] => [8.5, 47.4], 5);
   const first = { ll: [7.4, 46.9] as [number, number], label: 'Map centre' },
     start = { title: 'Bern', lngLat: [7.44, 46.95] as [number, number] };
@@ -1179,20 +610,6 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, planOrigin & own
       withoutShare('?title=a&text=b&url=c') === '' &&
       withoutShare('?lang=de&text=b') === '?lang=de' &&
       withoutShare('?debug&a=%20') === '?debug&a=%20' &&
-      placeOf(A, '8001 Zürich') === '8001 Zürich' &&
-      placeOf(A, ' 3011  Bern ') === '3011 Bern' &&
-      placeOf('station', '8001 Zürich') === null &&
-      placeOf(A, 'Museum · Zürich') === null &&
-      placeOf(A, undefined) === null &&
-      onStreet('bahnhofstrasse 1', BS) &&
-      !onStreet('Bahnhofstr', BS) &&
-      !onStreet('', BS) &&
-      eng.map((x: { id: string }) => x.id).join() === 'a,s' &&
-      onceEach([
-        v('Coop', 'Supermarket · Bahnhofstrasse, Bern', '1'),
-        v('Coop', 'Supermarket · Bahnhofstrasse, Bern', '2'),
-      ]).length === 2 &&
-      onceEach([v('Wil', 'Town · 9500', '1'), v('Wil', 'Village · 8196', '2')]).length === 2 &&
       po(first, null, null) === first &&
       po(were, null, null) === were &&
       sameOrigin(po(first, start, null), po(first, start, null)) &&
@@ -1200,7 +617,7 @@ await testAsync('sharedPlace, sharedIn, withoutShare, fillText, planOrigin & own
       !sameOrigin(po(null, start, null), po(null, null, start.lngLat)) &&
       !sameOrigin(po(null, start, null), null) &&
       !sameOrigin(first, were),
-    'shared/fill/rank/origin',
+    'shared/origin',
   );
   deepEq(
     [
@@ -1468,7 +885,6 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
     [P('Home', [7.45, 46.95]), T0],
     [P('Home', [7.45, 46.95]), T0 + 5 * MIN],
   ]);
-  const h5 = H.frequent(3, [], undefined, T0 + 6 * MIN).length === 0;
   fresh();
   for (let i = 0; i <= 30 * 24 * 6; i++) H.record(P('Busy', [7.5, 47]), T0 + i * 10 * MIN);
   near(H.list()[0].s, 0.5, 0.01);
@@ -1481,14 +897,9 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
     work = H.list().find((e) => H.entryTitle(e) === 'Work')!;
   eq(
     [
-      titles(H.frequent(3, [], undefined, now)),
-      titles(H.frequent(3, H.recent(1), undefined, now)),
-      titles(H.frequent(3, H.recent(2), undefined, now)),
-      titles(H.frequent(3, [], undefined, now + 25 * DAY)),
-      H.frequent(3, [], undefined, now + 90 * DAY).length,
       H.score(work, work.t - DAY),
     ],
-    ['Work, Home', 'Work, Home', 'Home', 'Work', 0, work.s],
+    [work.s],
   );
   near(H.score(work, work.t + H.HALF_LIFE_MS), work.s / 2, 1e-9);
   fresh();
@@ -1505,12 +916,6 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
     [P('Bern Wankdorf', [7.4648, 46.9681]), T0 + MIN],
     [{ k: 'j', from: hp('Bern', BLL), to: hp('Zürich HB', ZLL) }, T0 + 2 * MIN],
   ]);
-  const mat =
-    titles(H.matching('zur', 5)) === 'Bern → Zürich HB, Zürich HB' &&
-    titles(H.matching('wank bern', 5)) === 'Bern Wankdorf' &&
-    !H.matching('xyz', 5).length &&
-    !H.matching('  ', 5).length &&
-    titles(H.matching('zur', 5, (e) => e.k === 'p')) === 'Zürich HB';
   const hs = fresh();
   H.record(
     P('Café Kramgasse', [7.451234567, 46.947654321], {
@@ -1527,10 +932,8 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       h2 &&
       h3 &&
       h4 &&
-      h5 &&
       cap1 &&
       cap2 &&
-      mat &&
       sp.sub === 'Café · Kramgasse 12' &&
       sp.ll[0] === 7.45123 &&
       sp.ll[1] === 46.94765 &&
@@ -1584,15 +987,15 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
       S.list()
         .map((e) => `${e.role}:${S.label(e)}`)
         .join(', ');
-  const typed = (t: string) => S.matching(t, 5).map(S.label).join(', '),
-    rec = () => H.recent(5, S.notSaved()).map(H.entryTitle).join(', ');
+  const rec = () =>
+    H.recent(5, (e) => e.k !== 'p' || !S.find(e.p))
+      .map(H.entryTitle)
+      .join(', ');
   assert(
     (fresh(), H.rememberWhen(() => false), !H.record(P('Secret', [7, 46]), T0) && H.count() === 0) &&
       (H.rememberWhen(() => true), H.record(P('Kept', [7, 46]), T0)) &&
       (H.rememberWhen(() => false),
       !H.recent(5).length &&
-        !H.frequent(5).length &&
-        !H.matching('kept', 5).length &&
         H.count() === 1 &&
         H.clear() &&
         H.count() === 0) &&
@@ -1618,7 +1021,6 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
           !H.record(P('X', [7, 46]), T0) &&
           !H.recent(5).length &&
           !H.list().length &&
-          !H.frequent(3).length &&
           !H.count() &&
           !H.clear(),
       ) &&
@@ -1724,78 +1126,7 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
     !('name' in S.list()[0]) &&
     !S.rename('nope', 'x') &&
     S.rename(cafe.id, 'Café Fédéral') &&
-    !('name' in S.list()[0]) &&
-    (fresh(),
-    S.setRole('home', KRAMGASSE, T0) &&
-      S.setRole('work', OFFICE, T0) &&
-      S.addFav(CAFE, T0) &&
-      S.rename(S.find(CAFE)!.id, 'Coffee with Anna') &&
-      typed('home') === 'Kramgasse 12' &&
-      typed('wo') === 'Wankdorf City' &&
-      typed('kram') === 'Kramgasse 12' &&
-      typed('anna') === 'Coffee with Anna' &&
-      typed('cafe fed') === 'Coffee with Anna' &&
-      !S.matching('xyz', 5).length &&
-      !S.matching(' ', 5).length);
-  // typed text in any script, and Home / Work as the UI names them
-  recF([
-    [P('Москва', [37.6173, 55.7558]), T0],
-    [P('القاهرة', [31.2357, 30.0444]), T0 + MIN],
-    [P('東京駅', [139.7671, 35.6812]), T0 + 2 * MIN],
-  ]);
-  deepEq(
-    ['моск', 'МОСКВА', 'القا', '東京', 'zzz'].map((t) => titles(H.matching(t, 5))),
-    ['Москва', 'Москва', 'القاهرة', '東京駅', ''],
-  );
-  recF([
-    [P('नमस्ते दिल्ली', [77.2, 28.6]), T0],
-    [P('กรุงเทพ', [100.5, 13.75]), T0 + MIN],
-    [P('ベルン', [7.44, 46.95]), T0 + 2 * MIN],
-  ]); // marks stay in their word
-  deepEq(
-    ['दिल्', 'ते', 'กรุง', 'เทพ', 'ベル', 'ルン'].map((t) => titles(H.matching(t, 5))),
-    ['नमस्ते दिल्ली', '', 'กรุงเทพ', '', 'ベルン', ''],
-  );
-  fresh();
-  S.setRole('home', KRAMGASSE, T0);
-  S.setRole('work', OFFICE, T0);
-  for (const [p, name] of [
-    [CAFE, 'Дом друзей'],
-    [ZURICH, 'بيت أمي'],
-    [hp('Tokyo Station', [139.7671, 35.6812]), '東京駅'],
-  ] as const) {
-    S.addFav(p, T0);
-    S.rename(S.find(p)!.id, name);
-  }
-  deepEq(['дом', 'ДОМ д', 'بيت', '東京', 'дом zzz'].map(typed), ['Дом друзей', 'Дом друзей', 'بيت أمي', '東京駅', '']);
-  const said: Record<string, string> = { Home: 'Zuhause', Work: 'Arbeit' },
-    lang = { code: 'de', say: (t: string, cb: (t: string) => void) => cb(said[t]) };
-  await withGlobals({ APP_LANG: lang }, async () => {
-    deepEq(['zuhause', 'arb', 'home'].map(typed), ['Kramgasse 12', 'Wankdorf City', 'Kramgasse 12']);
-    Object.assign(said, { Home: 'Дом', Work: 'عمل' });
-    lang.code = 'ru';
-    deepEq(['дом', 'عمل', 'zuhause'].map(typed), ['Kramgasse 12, Дом друзей', 'Wankdorf City', '']);
-    const { say } = lang,
-      realNow = Date.now,
-      t = realNow();
-    let asked = 0;
-    Object.assign(lang, {
-      code: 'uk',
-      say: () => {
-        asked++;
-      },
-    }); // no connection: no answer
-    try {
-      Date.now = () => t;
-      deepEq([typed('عمل'), typed('عمل'), asked], ['', '', 2]);
-      lang.say = say;
-      Date.now = () => t + 11000;
-      eq(typed('عمل'), 'Wankdorf City');
-    } finally {
-      Date.now = realNow;
-    }
-  });
-  eq(typed('дом'), 'Дом друзей');
+    !('name' in S.list()[0]);
   recF([
     [{ k: 'p', p: ZURICH }, T0],
     [{ k: 'p', p: CAFE }, T0 + MIN],
@@ -1824,8 +1155,7 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
     parsedSp.v === 1 &&
     Object.keys(favItem).sort().join() === 'id,p,role,t' &&
     favItem.p.sub === 'Café · Bärenplatz 31' &&
-    (H.rememberWhen(() => false), S.addFav(ZURICH, T0) && S.count() === 3) &&
-    S.matching('home', 5).length === 1;
+    (H.rememberWhen(() => false), S.addFav(ZURICH, T0) && S.count() === 3);
   fresh();
   for (let i = 0; i < S.MAX_FAVS; i++) S.addFav(ap(`Fav ${i}`, [7 + i / 100, 46]), T0 + i);
   const oneMore = ap('One more', [8, 47]);
@@ -1908,8 +1238,7 @@ await testAsync('search-history, saved-places, saved-journeys & recent links', a
         !S.setRole('home', KRAMGASSE, T0) &&
         !S.addFav(CAFE, T0) &&
         !S.list().length &&
-        S.find(CAFE) === null &&
-        !S.matching('home', 3).length,
+        S.find(CAFE) === null,
     ) &&
       (fresh(),
       J.count(JT0) === 0 &&

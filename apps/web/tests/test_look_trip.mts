@@ -537,7 +537,7 @@ await testAsync(
       addEventListener() {},
       activeElement: null,
     };
-    const list = { places: [], field: 'Cafés', text: '' };
+    const list = { places: [], title: 'Cafés', field: 'Cafés', text: '' };
     await withGlobals(
       {
         document: doc,
@@ -545,6 +545,7 @@ await testAsync(
         HTMLElement: class {},
         innerWidth: 1440,
         innerHeight: 900,
+        requestAnimationFrame() {},
         addEventListener() {},
         matchMedia: () => ({ matches: false, addEventListener() {} }),
       },
@@ -561,10 +562,6 @@ await testAsync(
               endJourney: () => {
                 ended++;
               },
-            },
-            'app/search-places.ts': {
-              loadPlaces: () => new Promise(() => {}),
-              searchPlacesOnline: () => new Promise(() => {}),
             },
             'shell/trip-seam.ts': { TRIP: { look: { goesOn: () => isFollowed } } },
           };

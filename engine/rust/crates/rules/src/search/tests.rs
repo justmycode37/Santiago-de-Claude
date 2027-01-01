@@ -731,3 +731,75 @@ fn a_message_that_cannot_be_read_says_where_and_not_what() {
     assert!(answer(r#"{"step":{"id":901,"now":1}}"#).is_ok());
     assert_eq!(answer(r#"{"stop":{"id":901}}"#).unwrap(), true);
 }
+
+#[test]
+fn the_library_in_any_script() {
+    let mut app = App::new(|_| Some(vec![]));
+    let named = |title: &str, name: &str| Kept {
+        name: Some(name.into()),
+        role: Some("fav".into()),
+        ..kept(title, 7.6)
+    };
+    let recent = ["Москва", "القاهرة", "東京駅", "नमस्ते दिल्ली", "กรุงเทพ", "ベルン"];
+    let recent = recent.iter().enumerate().map(|(i, t)| kept(t, 8. + i as f64)).collect();
+    app.library(vec![named("Café Fédéral", "Дом друзей"), named("Zürich HB", "Anna")], recent);
+    for (text, saved, recent) in [
+        ("моск", vec![], vec![0]),
+        ("МОСКВА", vec![], vec![0]),
+        ("القا", vec![], vec![1]),
+        ("東京", vec![], vec![2]),
+        ("दिल्", vec![], vec![3]),
+        ("ते", vec![], vec![]), // (marks stay in their word)
+        ("กรุง", vec![], vec![4]),
+        ("ルン", vec![], vec![]),
+        ("дом д", vec![0], vec![]),
+        ("cafe fed", vec![0], vec![]),
+        ("anna", vec![1], vec![]),
+    ] {
+        app.search(text);
+        assert_eq!((&app.show.saved, &app.show.recent), (&saved, &recent), "{text}");
+    }
+}
+
+#[test]
+fn the_words_that_an_arrow_fills_in() {
+    for (title, typed, text) in [
+        ("Kramgasse 12", "kramg", "Kramgasse "),
+        ("Kramgasse 12a", "kramg", "Kramgasse "),
+        ("Route de Berne 12bis", "route de b", "Route de Berne "),
+        ("Via Cantonale 3/5", "via cant", "Via Cantonale "),
+        ("Bahnhofstrasse 7-9", "bahnhofs", "Bahnhofstrasse "),
+        ("Bundesgasse 3.1", "bundesg", "Bundesgasse "),
+        ("Avenue du 24-Janvier 3", "avenue du", "Avenue du 24-Janvier "),
+        ("  Kramgasse   12 ", "k", "Kramgasse "),
+        ("Dammweg 29,31", "dammw", "Dammweg "),
+        ("Seestrasse 12a/b", "sees", "Seestrasse "),
+        ("Rue de Lyon 12 bis", "rue de l", "Rue de Lyon "),
+        ("D4 5", "d4", "D4 "),
+        ("Rue du 31-Décembre 5", "rue du 31-décembre 3", "Rue du 31-Décembre 5 "),
+        ("Kramgasse 12", "kramgasse 1", "Kramgasse 12 "),
+        ("Kramgasse 12", "3011 kram", "Kramgasse 12 "),
+        ("Rue du 1 Mai", "rue du", "Rue du 1 Mai "),
+        ("Avenue du 1er", "avenue", "Avenue du 1er "),
+        ("12", "", "12 "),
+    ] {
+        assert_eq!(intent::fill(title, true, typed), text);
+    }
+    assert_eq!(intent::fill("Migros Marktgasse 3", false, "migros"), "Migros Marktgasse 3 ");
+    let mut app = App::new(|_| Some(vec![]));
+    for (typed, asked) in [
+        ("Bahnhofstrasse 10", "Bahnhofstrasse 10 8001 Zürich 10"),
+        ("bahnhofstrasse 10a", "bahnhofstrasse 10a 8001 Zürich 10"),
+        ("Bahnhofstrasse10 b", "Bahnhofstrasse10 b 8001 Zürich 10"),
+        ("Bahnhofstrasse 10 Bern", "Bahnhofstrasse 10 Bern 10"),
+        ("Bahnhofplatz 1", "Bahnhofplatz 1 10"),
+        ("Bahnhofstrassen 1", "Bahnhofstrassen 1 10"),
+    ] {
+        app.types("bahnh");
+        let fill = Fill { title: "Bahnhofstrasse 7-9".into(), address: Some("8001 Zürich".into()) };
+        assert_eq!(app.step(Did { fill: Some(fill), ..Did::default() }).as_deref(), Some("Bahnhofstrasse "));
+        app.asked.clear();
+        app.search(typed);
+        assert!(app.asked.iter().any(|a| a == asked), "{typed}: {:?}", app.asked);
+    }
+}

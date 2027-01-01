@@ -208,4 +208,34 @@ mod tests {
         assert!(!parse("9").unwrap().matches(&train));
         assert!(parse("Zug 9").unwrap().matches(&train));
     }
+
+    #[test]
+    fn which_lines_a_text_means() {
+        let line = |mode, category: &str, name: &str| Line {
+            mode,
+            category: category.into(),
+            name: name.into(),
+            operator: "X".into(),
+            ..Line::default()
+        };
+        let (rail, tram, bus) = (1, 2, 3);
+        for (text, line, yes) in [
+            ("9", line(tram, "T", "9"), true),
+            ("9", line(bus, "B", "9"), true),
+            ("9", line(rail, "IR", "IR9"), false),
+            ("Tram 9", line(tram, "T", "9"), true),
+            ("Tram 9", line(bus, "B", "9"), false),
+            ("bus12", line(bus, "B", "12"), true),
+            ("Linie 10", line(bus, "B", "10"), true),
+            ("s 1", line(rail, "S", "S1"), true),
+            ("S1", line(rail, "S", "S9"), false),
+            ("ic8", line(rail, "IC", "IC8"), true),
+            ("IR 8", line(rail, "IC", "IC8"), false),
+            ("Bus N1", line(bus, "B", "N1"), true),
+            ("1", line(bus, "B", "N1"), false),
+            ("1", line(bus, "N", "N1"), false),
+        ] {
+            assert_eq!(parse(text).unwrap().matches(&line), yes, "{text} / {}", line.name);
+        }
+    }
 }

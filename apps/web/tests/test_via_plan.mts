@@ -205,7 +205,6 @@ const REAL = new Set(
     'said.ts',
     'app/via-host.ts',
     'search-history.ts',
-    'search-intent.ts',
     'app/line-ui.ts',
     'store.ts',
     'rules.ts',

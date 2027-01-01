@@ -2603,6 +2603,7 @@ async function withEvents(
             ).geolocation.getCurrentPosition(...args),
           onPosition: said('position'),
           onPositionError: said('no position'),
+          hereNow: () => null,
           inSwitzerland: ([lng]: ExtLL) => lng > 6 && lng < 10.5,
         },
       ],
@@ -2610,7 +2611,6 @@ async function withEvents(
       ['platforms.ts', { closeBoard: nothing }],
       ['overlays.ts', { overlayGroups: () => ['events'], OVERLAY_MIN_ZOOM: 12, setMenu: nothing }],
       ['categories.ts', { exitCategory: nothing }],
-      ['search-places.ts', { searchOrigin: nothing }],
       ['extensions/host.ts', { hashId: nothing, mapOn: nothing, section: nothing, switchRow: nothing }, SRC_URL],
       ['toast.ts', { showToast: nothing }, SRC_URL],
       [

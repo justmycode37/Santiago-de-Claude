@@ -5,7 +5,7 @@ import { PlaceKind, coord, ll, placeInfo, type Place, type Vehicle } from '../ka
 import { KANTE_LIVE } from '../live.ts';
 import { PLACES, loadBox, rowsIn, type Box } from './map-places.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
-import { loadRules, rulesNow } from '../rules.ts';
+import { loadRules, rulesNow, type Rules } from '../rules.ts';
 import * as Wire from '../search-wire.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
 import { SEARCH_HISTORY, entryTitle, type HistoryEntry, type HistoryPlace } from '../search-history.ts';
@@ -56,7 +56,7 @@ const vehicle = (v: Vehicle): Wire.Vehicle =>
     : {};
 
 /** The map's places around there, for the rules. True: some are new to them. */
-async function tell(box: Box): Promise<boolean> {
+async function tell(ask: Rules, box: Box): Promise<boolean> {
   const fresh = (await loadBox(box)).map(rowsIn).filter(([first, end]) => end > first && !told.has(first));
   for (const [first, end] of fresh) {
     const kinds = PLACES!.cats.map(([group, , rank, label]) => ({
@@ -65,7 +65,7 @@ async function tell(box: Box): Promise<boolean> {
       rank,
       groupLabel: MAP_LAYERS.GROUPS.find((g) => g.key === group)!.label,
     }));
-    Wire.map(rulesNow()!, {
+    Wire.map(ask, {
       file: first,
       ...(!told.size && { kinds }),
       rows: PLACES!.items.slice(first, end).map(([lon, lat, kind, name, x]) => ({
@@ -207,7 +207,7 @@ export class Search {
     if (reply.wake != null) this.timer = setTimeout(() => this.step(), reply.wake);
     for (const held of [places, vehicles]) for (const id of held.keys()) if (id < reply.since) held.delete(id);
     if (reply.show) [this.show, this.rows] = [reply.show, reply.show.rows.map(resultOf)];
-    for (const a of reply.asks) void this.run(a).then((answer) => this.step({ answers: [{ id: a.id, ...answer }] }));
+    for (const a of reply.asks) void this.run(ask, a).then((answer) => this.step({ answers: [{ id: a.id, ...answer }] }));
     if (reply.show || reply.go || library) this.heard(reply.go);
     return reply;
   }
@@ -229,7 +229,7 @@ export class Search {
     };
   }
 
-  private async run({ id, find, map: boxes, vehicles: box, platform: sign }: Wire.Ask): Promise<Partial<Wire.Answer>> {
+  private async run(ask: Rules, { id, find, map: boxes, vehicles: box, platform: sign }: Wire.Ask): Promise<Partial<Wire.Answer>> {
     try {
       if (find) {
         const { q, limit, tags, named, near, radius, within } = find;
@@ -243,7 +243,7 @@ export class Search {
         places.set(id, results);
         return { rows: results.map(found) };
       }
-      if (boxes) for (const b of boxes.boxes) if (await tell(b as Box)) this.step();
+      if (boxes) for (const b of boxes.boxes) if (await tell(ask, b as Box)) this.step();
       if (sign) return { rows: platform(sign) };
       if (!box) return {};
       const { vehicles: list } = await KANTE.vehicles(bbox(box));

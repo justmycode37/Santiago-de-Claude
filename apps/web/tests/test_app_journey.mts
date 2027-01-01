@@ -444,13 +444,13 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
         ],
         [
           'search.ts',
-          { KIND: {}, inputs: {}, isPlaceResult: () => false, list: { append: nothing, classList: { add: nothing } } },
+          { KIND: {}, inputs: {}, list: { append: nothing, classList: { add: nothing } } },
         ],
-        ['search-pins.ts', { fillSubtitle: nothing, onTap: nothing, render: nothing }],
+        ['search-pins.ts', { fillSubtitle: nothing, onTap: nothing, refresh: nothing, render: nothing, tap: nothing, typed: {} }],
         ['pins.ts', { armMapPick: nothing }],
         [
           'trip-ends.ts',
-          { choose: nothing, closeSearch: nothing, openPlaceResult: nothing, setField: nothing, startHere: nothing },
+          { closeSearch: nothing, setField: nothing, startHere: nothing },
         ],
         [
           'search-history-ui.ts',
@@ -1062,7 +1062,7 @@ await testAsync('live-engine: features asked for at once when back online, vehic
   );
 });
 
-await testAsync('categories: time-of-day chip ordering & stale load toast isolation', async () => {
+await testAsync('categories: Departures once you are found, and not over what was opened since', async () => {
   const trip = { req: 0 },
     popup = { req: 0 },
     located: (() => void)[] = [];
@@ -1070,110 +1070,53 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
     top: string | null = null,
     departures = nothing;
   const list = fakeEl(),
-    toast = { textContent: '', shown: false };
-  let toastId = 0,
-    clock = 0;
-  const showToast = (m: string) => (Object.assign(toast, { textContent: m, shown: true }), ++toastId);
-  const hideToast = (id: number) => {
-    if (id === toastId) toast.shown = false;
-  };
-  const shows = (m: string | RegExp) =>
-    toast.shown && (typeof m === 'string' ? toast.textContent === m : m.test(toast.textContent));
-  let online = defer<{ results: unknown[] } | null>(),
-    sheet = defer<object | null>();
-  const searchState: { category: unknown; results: unknown[]; reqId: number } = {
-    category: null,
-    results: [],
-    reqId: 0,
-  };
-
+    opened: unknown[] = [];
+  const offer = (key: string, label: string, newcomer = false) => ({ key, label, newcomer, addon: false });
+  const offers = [offer('offices', 'Town halls & migration', true), offer('bars', 'Bars'), offer('hikes', 'Hikes')];
   await withGlobals({ document: { createElement: () => fakeEl() } }, () =>
     withMocks(
       [
-        [
-          'map.ts',
-          {
-            map: {
-              getCenter: () => ({ toArray: () => [7.44, 46.95] }),
-              getBounds: () => ({
-                getWest: () => 0,
-                getSouth: () => 0,
-                getEast: () => 0,
-                getNorth: () => 0,
-                contains: () => true,
-              }),
-            },
-          },
-        ],
+        ['map.ts', { map: { center: [7.44, 46.95] } }],
         ['overlays.ts', { refreshOverlays: nothing }],
-        ['toast.ts', { showToast, hideToast }, SRC_URL],
-        [
-          'search.ts',
-          { KIND: new Proxy({}, { get: () => ({ color: '', svg: '' }) }), inputs: { to: { value: '' } }, list },
-        ],
-        [
-          'search-places.ts',
-          {
-            NEAR_PHRASE: /$^/,
-            fold: (s: string) => s.toLowerCase(),
-            searchOrigin: () => [7.44, 46.95],
-            searchPlaces: () => ({ kinds: [] }),
-            searchPlacesOnline: () => online.p,
-          },
-        ],
-        ['map-places.ts', { loadPlaces: () => Promise.resolve() }],
+        ['toast.ts', { showToast: nothing }, SRC_URL],
+        ['search.ts', { inputs: { to: { value: '' } }, list }],
+        ['search-icons.ts', { categoryIcon: () => ({ color: '', svg: '' }) }],
         [
           'search-pins.ts',
           {
-            areaChip: {},
             clearPlacePins: nothing,
-            loadPlaceSheet: () => sheet.p,
+            listPlaces: (l: { text: string; title: string; here: boolean }) => opened.push([l.text, l.title, l.here]),
+            tap: nothing,
+            typed: { show: { offers } },
             onTap: (b: FakeEl, run: () => void) => {
               if (b.children[1] === 'Departures') departures = run;
             },
           },
         ],
         ['trip-ends.ts', { closeSearch: nothing, setField: nothing }],
-        ['geo.ts', { distKm: () => 0 }, SRC_URL],
         ['routing.ts', { endJourney: nothing }],
-        ['search-history-ui.ts', { rememberCategory: nothing }],
-        ['state.ts', { journey: trip, popup, searchState }],
+        ['search-history-ui.ts', { rememberCategory: (c: { key: string }) => opened.push(c.key) }],
+        ['state.ts', { journey: trip, popup, searchState: { category: null } }],
         [
-          'places.ts',
-          { PlaceSearch: { wantsDetails: () => false, matchCategory: () => null }, nearestPool: () => [] },
+          'extensions/slots.ts',
+          { SLOTS: { list: () => [{ key: 'hikes', label: 'Hikes', icon: {}, enter: () => opened.push('the hikes') }] } },
           SRC_URL,
         ],
-        ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL],
-        ['extensions/slots.ts', { SLOTS: { list: () => [] } }, SRC_URL],
         ['layers.ts', { LAYERS: { kind: () => ({ open: nothing, closed: nothing }), top: () => top } }, SRC_URL],
         ['platforms.ts', { openNearestBoard: () => (boards++, Promise.resolve(true)) }],
-        [
-          'location.ts',
-          {
-            userLngLat: null,
-            hereNow: () => null,
-            hereLately: () => null,
-            onceHere: (go: () => void) => {
-              located.push(go);
-            },
-          },
-        ],
-        ['now.ts', { nowMs: () => clock }, SRC_URL],
+        ['location.ts', { hereLately: () => null, onceHere: (go: () => void) => located.push(go) }],
       ],
       async () => {
         const cats = await import(new URL('categories.ts?p1', APP_URL).href);
-        const firstChips = (h: number) => {
-          clock = Date.UTC(2026, 11, 10, h - 1, 30);
-          list.children.length = 0;
-          cats.renderCategories();
-          return ((list.children[0] as FakeEl).children[1] as FakeEl).children
-            .map((b) => (b as FakeEl).children[1])
-            .filter((t) => t !== 'Departures')
-            .slice(0, 3)
-            .join(', ');
-        };
-        for (const h of [23, 0, 1, 2, 3, 4]) eq(firstChips(h), 'Bars, Restaurants, Hotels');
-        eq([firstChips(5), firstChips(12)], ['Cafés, Bakeries, Supermarkets', 'Restaurants, Cafés, Supermarkets']);
+        cats.renderCategories();
+        deepEq(
+          list.children.map((li) =>
+            ((li as FakeEl).children[1] as FakeEl).children.map((b) => (b as FakeEl).children[1]),
+          ),
+          [['Town halls & migration'], ['Departures', 'Bars', 'Hikes']],
+        );
+        for (const o of offers.slice(1)) cats.enterCategory(cats.categoryOf(o));
+        deepEq(opened, ['bars', ['bars', 'Bars', false], 'hikes', 'the hikes']);
         const after = (meanwhile: () => void) => {
           // the boards opened once you are found, 5 s after a tap on Departures
           [boards, top] = [0, 'home'];
@@ -1199,72 +1142,14 @@ await testAsync('categories: time-of-day chip ordering & stale load toast isolat
           [1, 1, 0, 0, 0],
           'Departures: once, and not over what was opened since',
         );
-        type Cat = { key: string; label: string; query?: string };
-        const A: Cat = { key: 'cafes', label: 'Cafés', query: 'cafe' },
-          B: Cat = { key: 'bars', label: 'Bars', query: 'bar' };
-        const load = (c: Cat) => {
-          searchState.category = c;
-          online = defer();
-          sheet = defer();
-          return { online, sheet, done: cats.loadCategory(c, false) };
-        };
-        const done = async (
-          l: ReturnType<typeof load>,
-          mod: object | null = {},
-          res: { results: unknown[] } | null = { results: [] },
-        ) => {
-          l.online.res(res);
-          l.sheet.res(mod);
-          await l.done;
-          await tick();
-        };
-        let a = load(A);
-        const b = load(B);
-        assert(shows('Finding the best bars here…'), 'bars loading');
-        await done(a);
-        assert(shows('Finding the best bars here…'), 'stale preserves newer');
-        await done(b);
-        a = load(A);
-        load(B);
-        showToast('Something went wrong.');
-        await done(a);
-        assert(shows('Something went wrong.'), 'stale preserves error');
-        a = load(A);
-        const a2 = load(A);
-        toast.textContent = 'Suche die besten Cafés hier…';
-        await done(a);
-        assert(shows('Suche die besten Cafés hier…'), 'translated preserved');
-        await done(a2);
-        assert(!/Suche/.test(toast.textContent) || !toast.shown, 'current hides translated');
-        a = load(A);
-        a.online.res(null);
-        showToast('The places could not be shown. Check the connection and try again.');
-        a.sheet.res(null);
-        await a.done;
-        await tick();
-        assert(shows(/could not be shown/), 'sheet error preserved');
-        a = load(A);
-        await done(a);
-        assert(shows('No cafés found here.'), 'empty toast');
-        a = load(A);
-        cats.exitCategory();
-        await done(a);
-        assert(!toast.shown, 'exit clears toast');
       },
     ),
   );
 });
 
-await testAsync('trip-ends: Enter opens single place card, Back cancels & ignores superseded requests', async () => {
+await testAsync('trip-ends: a place opens its card, and none that Back or another search took away', async () => {
   const any = anyProxy();
-  let submit: ((e: object) => Promise<void>) | null = null,
-    sheet!: (mod: object | null) => void;
-  const form = {
-    addEventListener: (t: string, fn: (e: object) => Promise<void>) => {
-      if (t === 'submit') submit = fn;
-    },
-  };
-  const searchState: Record<string, unknown> = { field: 'to', reqId: 0, results: [], last: null, placeCategory: null };
+  let sheet!: (mod: object | null) => void;
   const place = { title: 'Café Fédéral', origin: 'place' },
     back: Record<string, () => void> = {};
 
@@ -1289,16 +1174,14 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
           'search.ts',
           stub(['clears', 'destMarker', 'list', 'startMarker', 'toks', 'viaMarkers', 'wrap'], {
             FIELDS: ['from', 'via', 'to'],
-            form,
-            inputs: { from: any, via: any, to: { value: 'cafe federal', blur: nothing, addEventListener: nothing } },
-            isPlaceResult: (r: { origin?: string }) => r.origin === 'place',
+            form: any,
+            inputs: { from: any, via: any, to: any },
             searchPage: { held: null, stays: null, rows: null },
           }),
         ],
-        ['search-places.ts', stub(['search', 'searchKept', 'typeAhead', 'typeAheadOff'])],
         [
           'search-pins.ts',
-          stub(['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'], {
+          stub(['areaChip', 'clearPlacePins', 'pins', 'refresh', 'typed'], {
             loadPlaceSheet: () =>
               new Promise((r) => {
                 sheet = r;
@@ -1307,16 +1190,15 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
         ],
         ['pins.ts', stub(['armPin', 'pinMenu'])],
         ['platforms.ts', stub(['closeBoard'])],
-        ['categories.ts', stub(['enterCategory'], { categoryForText: () => null })],
         ['map-places.ts', stub(['loadPlaces'])],
         ['sheet.ts', stub(['h', 'nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
         ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])],
         ['pill.ts', stub(['replanVia', 'startJourney'])],
         ['routing.ts', stub(['endJourney'])],
         ['follow-cam.ts', stub(['stopFollowCam'])],
-        ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
+        ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'])],
         ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })],
-        ['state.ts', stub(['keptOrigin', 'placeView', 'planOrigin'], { journey: {}, searchState })],
+        ['state.ts', stub(['keptOrigin', 'placeView', 'planOrigin'], { journey: {}, searchState: { field: 'to' } })],
         [
           'shared-journey.ts',
           stub(['sharedQuery', 'chainVias', 'viasKept'], {
@@ -1345,35 +1227,26 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
       ],
       async () => {
         const ends = await import(new URL('trip-ends.ts?p2', APP_URL).href);
-        ends.start();
-        assert(!!submit, 'submit wired');
         const shown: unknown[] = [],
           mod = { showPlace: (r: unknown) => shown.push(r) };
-        const enter = async () => {
-          Object.assign(searchState, { results: [place], last: { field: 'to', text: 'cafe federal' } });
-          await submit!({ preventDefault: nothing });
-        };
+        const open = () => void ends.openPlaceResult(place);
         const resolve = async () => {
           sheet(mod);
           await tick();
         };
-        await enter();
+        open();
         await resolve();
         assert(shown.length === 1 && shown[0] === place, 'opens card');
-        await enter();
+        open();
         back['opening-places']();
         await resolve();
         eq(shown.length, 1);
-        await enter();
-        (searchState.reqId as number)++;
+        open();
+        back.search();
         await resolve();
         eq(shown.length, 1);
-        await enter();
-        searchState.debounce = setTimeout(() => {
-          (searchState.reqId as number)++;
-        }, 0);
-        await enter();
-        await tick(5);
+        open();
+        open();
         await resolve();
         eq(shown.length, 2);
       },

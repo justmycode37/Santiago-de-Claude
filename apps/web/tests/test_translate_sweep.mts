@@ -456,7 +456,7 @@ if (isEntry(import.meta.url)) {
     'live-vehicles.ts': { vehAnswered: () => false, vehFocusNow: () => null, vehShown: () => [] },
     'location.ts': { gpsOn: () => false, userLngLat: null },
     'search.ts': { inputs, KIND: {}, list: new FEl('ul') },
-    'search-pins.ts': { onTap: (n: FEl, fn: () => void) => n.addEventListener('click', fn), render: nothing },
+    'search-pins.ts': { onTap: (n: FEl, fn: () => void) => n.addEventListener('click', fn), refresh: nothing, tap: () => nothing },
     '../saved-places.ts': {
       SAVED_PLACES: { list: () => [], KEY: { onChange: nothing } },
       SAVED_JOURNEYS: { KEY: { onChange: nothing } },
@@ -650,7 +650,7 @@ if (isEntry(import.meta.url)) {
   check(srSay.textContent.includes(TYPED), `and says it (${srSay.textContent})`);
   noName('the toast', [TYPED]);
   check(
-    /showToast\(\['Nothing found in this part of the map for', \{ asIs: `“\$\{text\}”` \}\]\)/.test(
+    /none: \['Nothing found in this part of the map for', \{ asIs: `“\$\{pins\.text\}”` \}\]/.test(
       src('app/search-pins.ts'),
     ),
     'Search this area: what was typed, in the toast',
