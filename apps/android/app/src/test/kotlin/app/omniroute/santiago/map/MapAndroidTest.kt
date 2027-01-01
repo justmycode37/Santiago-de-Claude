@@ -16,7 +16,6 @@ import kante.v1.Place
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Vehicle
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -130,34 +129,25 @@ class MapAndroidTest {
     }
 
     @Test
-    fun routeFitUsesTheResizedMapAndMeasuredBarUntilThePassengerMovesIt() {
+    fun aRouteFitIsKnownUntilThePassengerMovesTheMap() {
         val snapshot = Bundle()
         val fit = MapCamera(17, fit = true)
-        val initial = CameraState(snapshot)
-        initial.record(fit, 1080, 2400, 167f)
-        val rotated = CameraState(snapshot)
-        assertFalse(rotated.pending(fit))
-        assertFalse(rotated.needsRefit(fit, 1080, 2400, 167f))
-        assertTrue(rotated.needsRefit(fit, 1160, 1080, 145f))
-        rotated.record(fit, 1160, 1080, 145f)
-        assertTrue(rotated.needsRefit(fit, 1160, 1080, 185f))
-        rotated.record(fit, 1160, 1080, 185f)
-        assertFalse(rotated.needsRefit(fit, 1160, 1080, 185f))
-        rotated.keepManualView()
-        val portrait = CameraState(snapshot)
-        assertFalse(portrait.needsRefit(fit, 1080, 2400, 167f))
-        assertTrue(portrait.pending(fit.copy(id = 18)))
-        val point = MapCamera(19, zoom = 17.0)
-        portrait.record(point, 1080, 2400, 167f)
-        assertFalse(portrait.needsRefit(point, 1160, 1080, 145f))
+        CameraState(snapshot).record(fit)
+        val again = CameraState(snapshot)
+        assertFalse(again.pending(fit))
+        assertTrue(again.hasAutoFit())
+        again.keepManualView()
+        assertFalse(CameraState(snapshot).hasAutoFit())
+        assertTrue(again.pending(fit.copy(id = 18)))
+        again.record(MapCamera(19, zoom = 17.0))
+        assertFalse(again.hasAutoFit())
     }
 
     @Test
     fun cameraSurvivesAPanelAndAParcelWithoutRepeatingAnOldCommand() {
         val snapshot = Bundle().apply { putLong("command", 21L) }
-        val insets = doubleArrayOf(70.0, 250.0, 70.0, 850.0)
         val look = MapEngineLook(lon = 7.4391, lat = 46.9488, zoom = 17.25, bearing = 123.0, pitch = 47.5)
-        CameraState(snapshot).save(look, insets)
+        CameraState(snapshot).save(look)
         val parcel = Parcel.obtain()
         val restored =
             try {
@@ -168,11 +158,8 @@ class MapAndroidTest {
                 parcel.recycle()
             }
         assertEquals(look, restored.look)
-        assertArrayEquals(insets, restored.edges(1080, 1920), 0.0001)
         assertFalse(restored.pending(MapCamera(21)))
         assertTrue(restored.pending(MapCamera(22)))
-        val rotated = restored.edges(1920, 900)
-        assertTrue(rotated[1] + rotated[3] < 900)
     }
 
     @Test

@@ -2,7 +2,6 @@ package app.omniroute.santiago.map
 
 import android.content.Context
 import android.graphics.PointF
-import android.view.MotionEvent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -189,57 +188,31 @@ class TransitLayerTest {
         assertEquals("zoom", tap(near = true))
     }
 
-    private fun touch(action: Int, x: Float = 100f, second: Boolean = false): MotionEvent {
-        if (!second) return MotionEvent.obtain(1000, 1100, action, x, 100f, 0)
-        val ids = Array(2) { i -> MotionEvent.PointerProperties().apply { id = i } }
-        val at =
-            Array(2) { i ->
-                MotionEvent.PointerCoords().apply {
-                    this.x = x + 80 * i
-                    y = 100f
-                }
-            }
-        val which = action or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-        return MotionEvent.obtain(1000, 1100, which, 2, ids, at, 0, 0, 1f, 1f, 0, 0, 0, 0)
+    /** The finger comes down on what is there, and the engine says what becomes of it. */
+    private fun hold(vararg then: MapHeld, frame: MapFrame = frame()): Coord? {
+        done.clear()
+        return layer.grip(PointF(100f, 100f)).also { then.forEach { layer.held(it, frame) } }
     }
 
-    private val handed = mutableListOf<MotionEvent>()
-
-    private fun send(event: MotionEvent, frame: MapFrame = frame()) =
-        layer.touch(frame, event, 8, { handed += MotionEvent.obtain(it) }) { _, _ -> bern }
-
-    @Test
-    fun aSecondFingerOnAHeldPinIsAPinchOfTheMap() {
-        hit = mark("endpoint", id = "end", movable = true)
-        assertTrue(send(touch(MotionEvent.ACTION_DOWN)))
-        assertTrue(send(touch(MotionEvent.ACTION_MOVE, x = 140f)))
-        assertEquals("end", (last("drag") as JSONObject).getString("id"))
-        // The pin goes back, and the map learns of the first finger before the second.
-        assertFalse(send(touch(MotionEvent.ACTION_POINTER_DOWN, x = 140f, second = true)))
-        assertEquals(JSONObject.NULL, last("drag"))
-        assertEquals(listOf(MotionEvent.ACTION_DOWN), handed.map { it.actionMasked })
-        assertEquals(140f, handed.single().x)
-        assertFalse(send(touch(MotionEvent.ACTION_MOVE, x = 150f)))
-        assertFalse(send(touch(MotionEvent.ACTION_UP)))
-        assertEquals(listOf("gesture"), done)
-        assertEquals(1, handed.size)
-    }
+    private val carried = MapHeld.Carried(bern)
 
     @Test
     fun aHeldPinMovesAndATappedOneOpens() {
         hit = mark("endpoint", id = "end", movable = true)
-        send(touch(MotionEvent.ACTION_DOWN))
-        send(touch(MotionEvent.ACTION_MOVE, x = 140f))
-        send(touch(MotionEvent.ACTION_UP, x = 140f))
+        assertEquals(bern, hold(carried))
+        assertEquals("end", (last("drag") as JSONObject).getString("id"))
+        layer.held(carried, frame())
+        layer.held(MapHeld.Dropped(bern), frame())
         assertEquals(listOf("gesture", "moved End"), done)
-        done.clear()
-        send(touch(MotionEvent.ACTION_DOWN))
-        send(touch(MotionEvent.ACTION_UP, x = 103f))
+        assertEquals(JSONObject.NULL, last("drag"))
+        hold(MapHeld.PutBack(tapped = true))
         assertEquals(listOf("place home"), done)
-        done.clear()
-        send(touch(MotionEvent.ACTION_DOWN))
-        send(touch(MotionEvent.ACTION_CANCEL))
-        assertTrue(done.isEmpty() && handed.isEmpty())
+        // A second finger makes a pinch of it, or the system takes the finger away.
+        hold(carried, MapHeld.PutBack(tapped = false))
+        assertEquals(listOf("gesture"), done)
+        assertEquals(JSONObject.NULL, last("drag"))
+        hit = mark("endpoint", id = "end")
+        assertEquals(null, hold())
     }
 
     @Test
@@ -266,14 +239,9 @@ class TransitLayerTest {
         assertEquals("place st:c", tap(shown))
         // Held and moved it is that place on the way, held and let go it opens as with a tap.
         hit = mark("endpoint", id = "via1", movable = true)
-        done.clear()
-        send(touch(MotionEvent.ACTION_DOWN), shown)
-        send(touch(MotionEvent.ACTION_MOVE, x = 140f), shown)
-        send(touch(MotionEvent.ACTION_UP, x = 140f), shown)
+        hold(carried, MapHeld.Dropped(bern), frame = shown)
         assertEquals(listOf("gesture", "moved Via(index=1)"), done)
-        done.clear()
-        send(touch(MotionEvent.ACTION_DOWN), shown)
-        send(touch(MotionEvent.ACTION_UP), shown)
+        hold(MapHeld.PutBack(tapped = true), frame = shown)
         assertEquals(listOf("place st:c"), done)
     }
 

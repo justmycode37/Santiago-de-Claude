@@ -14,6 +14,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Surface
 import app.omniroute.santiago.kante.EngineLibrary
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import java.io.DataInputStream
@@ -47,6 +48,16 @@ enum class MapWay {
     REVEALS,
 }
 
+/** What becomes of something a finger has hold of ([MapEngineView.grip]). */
+sealed interface MapHeld {
+    data class Carried(val at: Coord) : MapHeld
+
+    data class Dropped(val at: Coord) : MapHeld
+
+    /** It stands where it did. [tapped]: it was not moved at all. */
+    data class PutBack(val tapped: Boolean) : MapHeld
+}
+
 /** What the map says, on the main thread. */
 interface MapEngineEvents {
     /** The map as it was drawn last: its camera has moved, or it has got further. */
@@ -60,6 +71,8 @@ interface MapEngineEvents {
 
     /** The camera went along with something ([MapEngineView.follow]), and a hand took it away. */
     fun onReleased() = Unit
+
+    fun onHeld(now: MapHeld) = Unit
 
     fun onTap(x: Float, y: Float) = Unit
 
@@ -249,6 +262,9 @@ class MapEngineView(
                 STARTS -> events.onMotion(true)
                 RESTS -> rests = true
                 RELEASED -> events.onReleased()
+                CARRIED -> if (e.x.isFinite()) events.onHeld(MapHeld.Carried(coord(e.y, e.x)))
+                DROPPED -> events.onHeld(MapHeld.Dropped(coord(e.y, e.x)))
+                PUT_BACK -> events.onHeld(MapHeld.PutBack(tapped = e.x > 0))
             }
         }
         events.onLook(seen)
@@ -443,23 +459,41 @@ class MapEngineView(
 
     // ---- The camera ----
 
-    /** Goes there. [covered]: what covers the edges there, pixels from left, top, right and bottom; null: as now. */
-    fun travel(to: MapEngineLook, covered: IntArray? = null, how: MapWay = MapWay.AT_ONCE, seconds: Double = 0.0) =
-        tell {
-            MapEngineLibrary.travel(map, to.numbers(), covered?.let(::points), how.ordinal, seconds)
-        }
+    /** Goes there, and stays there while something comes over the map ([cover]). */
+    fun travel(to: MapEngineLook, how: MapWay = MapWay.AT_ONCE, seconds: Double = 0.0) = tell {
+        MapEngineLibrary.travel(map, to.numbers(), how.ordinal, seconds)
+    }
+
+    /**
+     * The same, to where all [places] are seen, no nearer than [nearest]. [apart]: dp between them and what covers the
+     * edges. [bearing]: NaN is as now.
+     */
+    fun fit(
+        places: List<Coord>,
+        apart: DoubleArray,
+        nearest: Double,
+        bearing: Double,
+        how: MapWay,
+        seconds: Double,
+    ) = tell { MapEngineLibrary.fit(map, places.numbers(), apart, nearest, bearing, how.ordinal, seconds) }
 
     /** Goes along with a place, to be told again as that moves on. [seconds] until it is there, about. */
-    fun follow(at: Coord, zoom: Double, covered: IntArray, seconds: Double) = tell {
-        MapEngineLibrary.follow(map, at.lon, at.lat, zoom, points(covered), seconds)
+    fun follow(at: Coord, zoom: Double, seconds: Double) = tell {
+        MapEngineLibrary.follow(map, at.lon, at.lat, zoom, seconds)
     }
 
-    fun letGo() = tell { MapEngineLibrary.follow(map, Double.NaN, Double.NaN, Double.NaN, null, 0.0) }
+    fun letGo() = tell { MapEngineLibrary.follow(map, Double.NaN, Double.NaN, Double.NaN, 0.0) }
 
-    /** Something else covers the edges, and the picture stays where it is. */
-    fun recentre(covered: DoubleArray) = tell {
-        MapEngineLibrary.recentre(map, DoubleArray(4) { covered[it] / density })
+    /** What lies over the edges now, dp from left, top, right and bottom. */
+    fun cover(edges: DoubleArray) = tell { MapEngineLibrary.cover(map, edges) }
+
+    /** What is chosen on the map stays in sight; null: nothing is. */
+    fun choose(at: Coord?, isNew: Boolean) = tell {
+        MapEngineLibrary.choose(map, at?.lon ?: Double.NaN, at?.lat ?: Double.NaN, isNew)
     }
+
+    /** The finger that has just come down has hold of what stands at a place ([MapEngineEvents.onHeld]). */
+    fun grip(at: Coord) = tell { MapEngineLibrary.grip(map, at.lon, at.lat) }
 
     /** What was in the middle is seen so many pixels from it. */
     fun pan(dx: Float, dy: Float) = tell { MapEngineLibrary.pan(map, dx / density, dy / density, 0.0) }
@@ -471,14 +505,15 @@ class MapEngineView(
 
     fun tilt(on: Boolean) = tell { MapEngineLibrary.tilt(map, on) }
 
-    private fun points(pixels: IntArray) = DoubleArray(4) { pixels[it] / density }
-
     private companion object {
         const val TAP = 1
         const val HAND = 2
         const val STARTS = 5
         const val RESTS = 6
         const val RELEASED = 7
+        const val CARRIED = 8
+        const val DROPPED = 9
+        const val PUT_BACK = 10
         const val DROP = 2
         /** Seconds between two looks at what is watched while the map moves. */
         const val LOOK_S = 0.1

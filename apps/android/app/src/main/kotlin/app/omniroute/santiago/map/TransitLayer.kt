@@ -2,7 +2,6 @@ package app.omniroute.santiago.map
 
 import android.content.Context
 import android.graphics.PointF
-import android.view.MotionEvent
 import app.omniroute.santiago.community.eventCount
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.isStation
@@ -26,7 +25,6 @@ import kante.v1.PlaceKind
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Via
-import kotlin.math.hypot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,7 +114,6 @@ internal class TransitLayer(
     private val targets = mutableMapOf<String, Place>()
     private var vias = emptyMap<String, Place>()
     private var drag: String? = null
-    private var down = PointF()
     private var moving = false
 
     private fun pinName(place: Place, language: String): String {
@@ -367,58 +364,29 @@ internal class TransitLayer(
         return true
     }
 
-    /**
-     * True while a finger holds a pin: the map gets none of it. [handOn] gets the finger back as if it only touched
-     * down now, once a second one makes a pinch of it.
-     */
-    fun touch(
-        frame: MapFrame,
-        event: MotionEvent,
-        slop: Int,
-        handOn: (MotionEvent) -> Unit,
-        unproject: (Float, Float) -> Coord?,
-    ): Boolean {
-        val p = PointF(event.x, event.y)
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val marker = hit(p) ?: return false
-            if (marker.optBoolean("movable")) {
-                down = p
-                drag = marker.getString("id")
-                moving = false
-            }
+    /** Where the pin stands that a finger came down on, if it can be moved ([MapEngineView.grip]). */
+    fun grip(at: PointF): Coord? {
+        val pin = hit(at)?.takeIf { it.optBoolean("movable") } ?: return null
+        drag = pin.getString("id")
+        moving = false
+        return pin.getJSONArray("at").let { coord(it.getDouble(1), it.getDouble(0)) }
+    }
+
+    /** What the engine says of the pin a finger has hold of. */
+    fun held(now: MapHeld, frame: MapFrame) {
+        val id = drag ?: return
+        if (now is MapHeld.Carried) {
+            if (!moving) frame.onGesture()
+            moving = true
+            return send("drag", JSONObject().put("id", id).put("at", now.at.at()))
         }
-        val id = drag ?: return false
-        val at = unproject(p.x, p.y)
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> {
-                if (!moving && hypot(p.x - down.x, p.y - down.y) > slop) {
-                    frame.onGesture()
-                    moving = true
-                }
-                if (moving && at != null) send("drag", JSONObject().put("id", id).put("at", at.at()))
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                drag = null
-                send("drag", null)
-                val first = MotionEvent.obtain(event.eventTime, event.eventTime, MotionEvent.ACTION_DOWN, p.x, p.y, 0)
-                try {
-                    handOn(first)
-                } finally {
-                    first.recycle()
-                }
-                return false
-            }
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL -> {
-                drag = null
-                send("drag", null)
-                if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    if (moving && at != null) TripPin.of(id)?.let { frame.onPinMove?.invoke(it, at) }
-                    else if (!moving) endpoint(id, frame)?.let(frame.onPlace)
-                }
-            }
+        drag = null
+        send("drag", null)
+        when (now) {
+            is MapHeld.Dropped -> TripPin.of(id)?.let { frame.onPinMove?.invoke(it, now.at) }
+            is MapHeld.PutBack -> if (now.tapped) endpoint(id, frame)?.let(frame.onPlace)
+            else -> Unit
         }
-        return true
     }
 
     private companion object {

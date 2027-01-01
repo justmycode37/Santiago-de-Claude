@@ -222,13 +222,13 @@ class RouteViewportRestoreTest {
         // Simulate MapSurface settling onto the zoomed-out Bern -> Zurich route overview.
         simulateCameraIdle(model, routeMidpoint, zoom = 7.6, bearing = 0.0, tilt = 0.0)
         val cameraState = CameraState(Bundle())
-        cameraState.record(resultsFit, 1080, 2400, 184f, routeBounds = routeBounds(), trackFit = true)
+        cameraState.record(resultsFit, routeBounds = routeBounds(), trackFit = true)
 
         model.details(requireNotNull(model.active))
         val detailsFit = requireNotNull(model.camera)
         assertTrue(detailsFit.fit)
         assertEquals(RouteReturnViewport(bern.pos, 15.5, 127.0, 42.0), model.routeReturnViewport)
-        cameraState.record(detailsFit, 1080, 2400, 184f, routeBounds = routeBounds(), trackFit = true)
+        cameraState.record(detailsFit, routeBounds = routeBounds(), trackFit = true)
 
         model.closeResults()
 
@@ -262,7 +262,7 @@ class RouteViewportRestoreTest {
                 shapeJobsPending = false,
             ),
         )
-        cameraState.record(restored, 1080, 2400, 88f)
+        cameraState.record(restored)
         assertFalse(cameraState.hasAutoFit())
         assertNull(cameraState.routeFitBounds())
 

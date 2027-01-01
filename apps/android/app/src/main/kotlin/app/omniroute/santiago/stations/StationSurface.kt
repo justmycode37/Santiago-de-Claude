@@ -63,7 +63,7 @@ internal class StationSurface(context: Context, style: BaseMap, private val stat
     fun cover(edges: IntArray) {
         if (edges.contentEquals(covered)) return
         covered = edges
-        engine.travel(MapEngineLook(), edges)
+        engine.cover(DoubleArray(4) { edges[it] / resources.displayMetrics.density.toDouble() })
     }
 
     /** So many steps nearer to the middle of what is free. */
