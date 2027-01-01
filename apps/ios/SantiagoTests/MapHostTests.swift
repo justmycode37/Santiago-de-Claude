@@ -848,11 +848,14 @@ struct MapHostTests {
             model.insets = UIEdgeInsets(top: 62, left: 0, bottom: 140, right: 0)
             model.show(place, zoom: 15.5)
             layer.surface.setMarkers([marker("place", place) { $0.selected = true }])
-            // (the sheet is open and has no height yet; each of these keeps the map from its rest, as its late frames do)
-            for k in 0 ..< 60 {
-                model.insets.bottom = k % 2 == 0 ? 16 : 17
+            // (the sheet is open and has no height yet: the map is sent there anew with each of these, for as long as it waits for the sheet)
+            let began = CACurrentMediaTime()
+            while CACurrentMediaTime() - began < 1.1 {
+                model.insets.bottom = model.insets.bottom == 16 ? 140 : 16
                 try? await Task.sleep(for: .milliseconds(30))
             }
+            // (no frame for longer than the way takes, and than the map waits)
+            Thread.sleep(forTimeInterval: 0.6)
             #expect(!host.isAtRest)
             model.insets.bottom = 433
             #expect(await until { host.isAtRest })
