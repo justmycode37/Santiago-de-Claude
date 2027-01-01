@@ -177,6 +177,10 @@ fn enter(acc: f64) -> f64 {
 }
 
 impl State {
+    pub(super) fn cancel_flight(&mut self) {
+        self.flight = None;
+    }
+
     pub(super) fn next(&mut self, step: i32, version: i64, now: f64, event: Event) -> Decision {
         let mut out = Decision::default();
         match event {

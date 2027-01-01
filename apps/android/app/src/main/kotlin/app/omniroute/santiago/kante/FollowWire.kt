@@ -230,7 +230,8 @@ internal object FollowWire {
         val seen: Boolean = false,
         val startsElsewhere: Boolean = false,
         val steps: List<Live>,
-        val version: Long
+        val version: Long,
+        val walkPaused: Boolean = false
     ) {
         fun write(): JSONObject = JSONObject()
             .put("alight", alight?.let { it })
@@ -259,6 +260,7 @@ internal object FollowWire {
             .put("startsElsewhere", startsElsewhere)
             .put("steps", JSONArray(steps.map { it.write() }))
             .put("version", version)
+            .put("walkPaused", walkPaused)
     }
     data class Piece(
         val km: Double,

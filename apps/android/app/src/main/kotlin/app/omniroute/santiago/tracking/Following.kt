@@ -78,6 +78,7 @@ internal class Following(kept: String? = null) {
                 now = now.toDouble(),
                 offset = host.offset.toDouble(),
                 seen = host.isSeen,
+                walkPaused = !host.isSeen,
                 online = host.isOnline,
                 offers = host.offers,
                 direct = true,

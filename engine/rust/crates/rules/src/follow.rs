@@ -222,6 +222,10 @@ impl Session {
         if std::mem::replace(&mut self.seen, q.seen) && !q.seen {
             self.watch.apply(q.now, watch::Action::Suspend, Default::default());
         }
+        if q.walk_paused {
+            self.asked = None;
+            self.m.guide.cancel_flight();
+        }
         let did = std::mem::take(&mut q.did);
         if let Some(f) = &did.forget {
             self.forget(f.switched);
@@ -255,7 +259,7 @@ impl Session {
             restore: self.restore.take(),
             anchor: self.anchor.take(),
             changed_from,
-            reroute: Some(q.margin_s),
+            reroute: (!q.walk_paused).then_some(q.margin_s),
             station: None,
             steps: std::mem::take(&mut q.steps),
         };

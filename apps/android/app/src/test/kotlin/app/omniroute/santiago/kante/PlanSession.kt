@@ -3,6 +3,7 @@ package app.omniroute.santiago.kante
 import com.google.protobuf.MessageLite
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import kante.v1.PlanRequest
@@ -25,6 +26,7 @@ internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Ans
 
     private lateinit var engine: LocalEngine
     var pending: Set<String> = emptySet()
+    val held = ConcurrentHashMap<Long, String>()
     var request: ((String, ByteArray) -> MessageLite)? = null
     val remoteCalls = ConcurrentLinkedQueue<String>()
 
@@ -62,7 +64,10 @@ internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Ans
     override fun ask(id: Long, method: String, request: ByteArray, alone: Boolean, now: Long) {
         check(alone)
         localMethods.add(method)
-        if (method in pending) return
+        if (method in pending) {
+            held[id] = method
+            return
+        }
         val plan = if (method == "Plan") PlanRequest.parseFrom(request).also(queries::add) else null
         val own =
             when (method) {
@@ -100,7 +105,9 @@ internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Ans
 
     override fun prepare(request: ByteArray, wakes: Boolean, now: Long) = error("prepare")
 
-    override fun cancel(id: Long, now: Long) {}
+    override fun cancel(id: Long, now: Long) {
+        held.remove(id)
+    }
 
     override fun room(memory: Boolean, storage: Boolean) {}
 

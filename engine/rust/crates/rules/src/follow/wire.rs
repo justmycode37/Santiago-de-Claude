@@ -45,6 +45,9 @@ pub struct Now {
     /// Somebody sees the app, and queries can be answered.
     #[serde(default)]
     pub seen: bool,
+    /// The host cannot continue walk requests. A hidden app may still have a navigation service.
+    #[serde(default)]
+    pub walk_paused: bool,
     #[serde(default)]
     pub online: bool,
     /// Another vehicle than planned may be offered. `direct`: its plan is installed as it was made, without a `refresh`.

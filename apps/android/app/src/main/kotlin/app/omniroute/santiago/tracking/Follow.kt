@@ -44,6 +44,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -688,6 +689,7 @@ object Follow {
         private var arrivedAt: Long? = null
         private var liveJob: Job? = null
         private var tickJob: Job? = null
+        private var walkJob: Job? = null
         private var transferJob: Job? = null
         private var transfersDue = false
         // Only in memory, for the path finder. Persist and show the safe journey while it works.
@@ -1282,27 +1284,33 @@ object Follow {
         private fun reroute(a: FollowWire.WalkAsk) {
             val heading = following.fix?.takeIf { (it.speed ?: 0f) >= 0.5f }?.bearing
             val request = routing.walk(a, journey.getLegs(a.step).walk, heading)
-            scope.launch {
-                var refused = false
-                val w =
-                    try {
-                        kante().planWalk(request)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        refused = e is KanteException && e.refused
-                        null
-                    }
-                val answer =
-                    FollowWire.Walked(
-                        id = a.id,
-                        line = w?.let { decodeLL(it.geometry).map { p -> p.place() } },
-                        approximate = w?.approximate == true,
-                        start = w?.approxStart?.toDouble(),
-                        refused = refused,
-                    )
-                recompute(did = Did(walk = answer), walk = w)
-            }
+            walkJob?.cancel()
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    var refused = false
+                    val w =
+                        try {
+                            kante().planWalk(request)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            refused = e is KanteException && e.refused
+                            null
+                        }
+                    if (!isActive) return@launch
+                    walkJob = null
+                    val answer =
+                        FollowWire.Walked(
+                            id = a.id,
+                            line = w?.let { decodeLL(it.geometry).map { p -> p.place() } },
+                            approximate = w?.approximate == true,
+                            start = w?.approxStart?.toDouble(),
+                            refused = refused,
+                        )
+                    recompute(did = Did(walk = answer), walk = w)
+                }
+            walkJob = job
+            job.start()
         }
 
         private fun applyReroute(take: FollowWire.Take, w: kante.v1.Walk) {
@@ -1350,6 +1358,8 @@ object Follow {
                 return reply
             }
             val view = reply.show ?: return reply
+            // The rules also invalidate walks on reroutes and routing preference changes.
+            if (!view.asking) walkJob?.cancel()
             reply.walk?.let(::reroute)
             reply.look?.let(::lookAround)
             reply.plan?.let(::propose)

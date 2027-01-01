@@ -405,9 +405,7 @@ class FollowRideTest {
         assertFalse(Follow.mayDeliverAlarm(app, saved.getString("alarmKey", null)!!))
     }
 
-    /** It is said for as long as an answer would count, not until the engine has given one. */
-    @Test
-    fun reroutingEndsWhenTheyAreOnTheWayAgain() {
+    private fun startOffRouteWalk(): (Int, Double) -> Unit {
         engine.pending = setOf("PlanWalk")
         val later = now / 1000 - 60 - TestTrips.T
         val walk = TestTrips.access().run { toBuilder().setDep((dep + later).toInt()).setArr((arr + later).toInt()) }
@@ -435,6 +433,23 @@ class FollowRideTest {
         assertFalse(Follow.state.value!!.rerouting)
         for (k in 14..26 step 2) at(k, 80.0)
         assertTrue(Follow.state.value!!.rerouting)
+        return ::at
+    }
+
+    @Test
+    fun leavingWithoutAServiceCancelsThePendingWalk() {
+        Follow.preferences(false, false, false, app, PlanOptions.getDefaultInstance())
+        startOffRouteWalk()
+        pumpUntil("walking detour") { engine.held.containsValue("PlanWalk") }
+        Follow.setAppVisible(false)
+        assertFalse(Follow.state.value!!.rerouting)
+        pumpUntil("cancelled walking detour") { !engine.held.containsValue("PlanWalk") }
+    }
+
+    /** It is said for as long as an answer would count, not until the engine has given one. */
+    @Test
+    fun reroutingEndsWhenTheyAreOnTheWayAgain() {
+        val at = startOffRouteWalk()
         for (k in 34..40 step 2) at(k, 0.0)
         assertFalse(Follow.state.value!!.rerouting)
     }
