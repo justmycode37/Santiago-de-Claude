@@ -75,8 +75,14 @@ debug = false
 strip = true
 panic = "abort"
 
+# Enough to name the line where something failed: all a debugger wants takes a sixth of the time to compile.
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
+
+# The largest crate, and quick also as it stands: making it quicker took three times as long as all of its tests.
+[profile.dev.package.kante-rules]
+opt-level = 0
 
 # The map for the website (crates/map), loaded before the first picture: small, but its inner loops are to be fast.
 [profile.map]

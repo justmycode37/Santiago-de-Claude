@@ -1,0 +1,38 @@
+name: What main has built in Rust
+description: Before a build, takes what the last run on main left of it, our own crates too; after it (keep), leaves it for the next. Nothing is kept of a pull request, which no other one would find.
+inputs:
+  name: { description: "What is built", required: true }
+  keep: { description: "After the build", default: "" }
+runs:
+  using: composite
+  steps:
+    - id: of
+      shell: bash
+      run: |
+        echo "key=rust-${{ inputs.name }}-$({ rustc -vV; cat engine/rust/Cargo.{lock,toml}; } | sha1sum | cut -c1-12)-" >> "$GITHUB_OUTPUT"
+        echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV" # Half of what is kept would be for changes within a crate.
+    - uses: actions/cache/restore@v6
+      if: inputs.keep == ''
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          engine/rust/target
+        key: ${{ steps.of.outputs.key }}${{ github.sha }}
+        restore-keys: ${{ steps.of.outputs.key }}
+    # Cargo builds again what has a file newer than the last time, and here all are as new as the checkout. So those that are the same as then get an old date.
+    - if: inputs.keep == ''
+      shell: bash
+      run: |
+        mkdir -p engine/rust/target
+        git -c core.quotepath=off ls-tree -r HEAD | sort > now.txt
+        [ ! -f engine/rust/target/files.txt ] || comm -12 engine/rust/target/files.txt now.txt | cut -f2 | xargs -d '\n' touch -chd 2000-01-01
+        mv now.txt engine/rust/target/files.txt
+    - uses: actions/cache/save@v6
+      if: inputs.keep != '' && github.ref == 'refs/heads/main'
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          engine/rust/target
+        key: ${{ steps.of.outputs.key }}${{ github.sha }}
