@@ -1,6 +1,6 @@
 # Santiago (native iOS)
 
-Santiago uses SwiftUI and MapLibre with swisstopo maps. The shared Rust engine runs on the iPhone. Only service metadata and train formations use the engine’s gRPC-Web API.
+Santiago uses SwiftUI. The shared Rust engine runs on the iPhone and draws its map, flat and in 3D, from swisstopo's data. Only service metadata and train formations use the engine’s gRPC-Web API.
 
 Install Xcode 26, [Rust](https://rustup.rs) and Node.js 24 with npm. From `apps/ios`, run
 `scripts/build-engine.sh` before opening `Santiago.xcodeproj`. This generates the Swift messages and builds

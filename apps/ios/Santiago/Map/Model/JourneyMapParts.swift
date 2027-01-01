@@ -1,8 +1,8 @@
 import CoreLocation
 import Foundation
 
-/// The chosen journey as the map gets it: its parts for the engine, which chooses what of them is seen and how, on the flat map and in the world in 3D
-/// (`TransitLines`), and the way of each, measured, for how far the traveller is on it.
+/// The chosen journey as the map gets it: its parts for the engine, which chooses what of them is seen and how,
+/// and the way of each, measured, for how far the traveller is on it.
 nonisolated struct JourneyMapParts: Sendable {
     struct Line: Sendable, Equatable, Identifiable {
         enum Kind: String, Sendable { case ride, walk }
@@ -10,45 +10,10 @@ nonisolated struct JourneyMapParts: Sendable {
         var id: String
         var kind: Kind
         var step: Int
-        /// Which of the `legs` it is the way of.
-        var leg = 0
         var coordinates: [CLLocationCoordinate2D]
-        /// Of a walk: the station level at each of its points, those on the stairs in shares; none: not known.
-        var levels: [Double] = []
-        /// Of a walk: from which to which point it goes through underpasses.
-        var underpasses: [Range<Int>] = []
         /// How many kilometres into its step it starts, and its length measured.
         var from = 0.0
         var measure = Measure([])
-        /// What a ride goes with: its tunnels are those of its rails.
-        var mode: LineMode?
-        /// It hangs on a cableway's rope.
-        var isOnRope = false
-        /// What drives there, for the heights of its way; nil: it lies on the land, on water or on a rope.
-        var ride: Kante_V1_Mode? {
-            guard kind == .ride, !isOnRope else { return nil }
-            return switch mode {
-            case .train: .rail
-            case .tram: .tram
-            case .bus: .bus
-            case .cable: .funicular
-            case .boat, nil: nil
-            }
-        }
-        var way: WorldWay {
-            if isOnRope { return .rope }
-            return switch mode {
-            case .train, .tram, .cable: .rail
-            case .bus: .road
-            case .boat, nil: .path
-            }
-        }
-
-        /// Whether the piece after one of its points is below the ground.
-        func isUnder(at i: Int) -> Bool {
-            levels.indices.contains(i + 1) && min(levels[i], levels[i + 1]) < 0 || underpasses
-                .contains { $0.contains(i) }
-        }
 
         static func == (a: Line, b: Line) -> Bool {
             a.id == b.id && a.kind == b.kind && a.step == b.step
@@ -97,7 +62,7 @@ nonisolated struct JourneyMapParts: Sendable {
             case .ride(let r):
                 let way = ways.ride(r, step: i)
                 legs.append(TransitLeg(r, step: i, way: way.coordinates, bores: way.levels, isLed: ways.isLed(step: i)))
-                add(way, .ride, step: i, from: 0, r.line.mode, isOnRope: r.mode == .cableway)
+                add(way, .ride, step: i, from: 0)
             case .walk(let w):
                 if let now = rerouted[i], now.line.count > 1 { walk(now, step: i) } else { walk(
                     w,
@@ -118,25 +83,16 @@ nonisolated struct JourneyMapParts: Sendable {
         _ way: Way,
         _ kind: Line.Kind,
         step: Int,
-        from: Double,
-        _ mode: LineMode? = nil,
-        isOnRope: Bool = false,
-        levels: [Double] = [],
-        underpasses: [Range<Int>] = []
+        from: Double
     ) {
         guard way.coordinates.count > 1 else { return }
         lines.append(Line(
             id: "\(step).\(lines.count { $0.step == step })",
             kind: kind,
             step: step,
-            leg: legs.count - 1,
             coordinates: way.coordinates,
-            levels: levels,
-            underpasses: underpasses,
             from: from,
-            measure: way.measure,
-            mode: mode,
-            isOnRope: isOnRope
+            measure: way.measure
         ))
     }
 
@@ -153,9 +109,9 @@ nonisolated struct JourneyMapParts: Sendable {
         // (up to where the new way begins)
         let gone = Way(Array(now.line[...now.behind]))
         if now.behind > 0 {
-            let floors = now.pastLevels.count == now.behind ? now.pastLevels + [now.pastLevels.last ?? 0] : []
-            legs.append(TransitLeg(step: i, path: gone.coordinates, floors: floors))
-            add(gone, .walk, step: i, from: 0, levels: floors)
+            let levels = now.pastLevels.count == now.behind ? now.pastLevels + [now.pastLevels.last ?? 0] : []
+            legs.append(TransitLeg(step: i, path: gone.coordinates, levels: levels))
+            add(gone, .walk, step: i, from: 0)
         }
         walk(w, step: i, way: Way(Array(now.line[now.behind...])), from: gone.measure.cum.last ?? 0, isMoved: true)
     }
@@ -174,36 +130,12 @@ nonisolated struct JourneyMapParts: Sendable {
         let path = way.coordinates
         guard path.count > 1 else {
             let ends = [w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate }
-            legs.append(TransitLeg(w, step: i, way: ends, floors: []))
+            legs.append(TransitLeg(w, step: i, way: ends))
             add(Way(ends), .walk, step: i, from: start)
             return
         }
-        let floors = Self.levels(w, way.measure.cum)
-        legs.append(TransitLeg(w, step: i, way: path, floors: floors, isMoved: isMoved))
-        let underpasses = w.covered.filter { $0.kind == .underpass && $0.to > $0.from }
-            .map { Int($0.from) ..< Int($0.to) }
-        add(way, .walk, step: i, from: start, levels: floors, underpasses: underpasses)
-    }
-
-    /// The level at each point of a walk: on stairs, by how far along them it is.
-    private static func levels(_ w: Kante_V1_Walk, _ cum: [Double]) -> [Double] {
-        guard w.levels.contains(where: { $0.hasLevel && $0.level != 0 }) || w.steps
-            .contains(where: { $0.hasToLevel && $0.toLevel != 0 }) else { return [] }
-        var last = 0.0
-        var out = cum.indices
-            .map { j in if j < w.levels.count, w.levels[j].hasLevel { last = Double(w.levels[j].level) }; return last }
-        for s in w.steps
-            where s.hasLevel && s.hasToLevel && s.level != s.toLevel && s.from <= s.to && Int(s.to) < out.count
-        {
-            let a = Int(s.from), b = Int(s.to), long = cum[b] - cum[a]
-            for j in a ...
-                b
-            {
-                out[j] = Double(s.level) + Double(s.toLevel - s.level) *
-                    (j == b ? 1 : long > 0 ? (cum[j] - cum[a]) / long : 0)
-            }
-        }
-        return out
+        legs.append(TransitLeg(w, step: i, way: path, isMoved: isMoved))
+        add(way, .walk, step: i, from: start)
     }
 
     // MARK: - Rules

@@ -274,7 +274,7 @@ final class LiveStationWalkTests: XCTestCase {
     /// Along a platform in Thun, as the store looks (`lookInside`), with fixes far off for half a minute: the engine's walk is taken. Then the fixes are good again, and the phone is locked and unlocked
     /// further on. Where they are shown on the way is where they are.
     func testThePlaceOnTheWayIsTheirsAfterTheEnginesWalkAndTheLockScreen() throws {
-        let (m, _) = try LevelTests.model("thun"), g = StationRouter.prepare(m),
+        let (m, _) = try StationFiles.model("thun"), g = StationRouter.prepare(m),
             day = StationRouter.Prefs(day: "2026-12-29")
         let to = Station3DPoint.platform(uic: nil, ref: "3"), goal = to.endpoint(in: m)
         // (from the end of the platform that is furthest from the stairs)

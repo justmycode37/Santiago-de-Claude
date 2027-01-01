@@ -47,8 +47,6 @@ struct Scene {
     reduced: bool,
     /// More contrast was asked for.
     strong: bool,
-    // Portion already painted by a renderer of the host's own, during its transition.
-    terrain: f32,
 }
 
 #[derive(Deserialize)]
@@ -525,7 +523,6 @@ impl Vehicles {
             let mut laid = Laid { row: n, at, z, hung, strength, coaches: vec![], bar: None, there: vec![] };
             if row.is_close(&view.camera) {
                 let much = strength
-                    * (1. - d.terrain.clamp(0., 1.))
                     * if d.aside && !marked {
                         0.3
                     } else if d.stale || row.stale {
@@ -611,9 +608,7 @@ impl Vehicles {
             let mut target = Target { id: row.id.clone(), ..Default::default() };
             let (mut spots, mut lift) = (vec![], 0f32);
             let close = row.is_close(&view.camera);
-            // (what a host draws itself is found by its shape too)
-            let is_there = |i: usize| laid.there[i] > 0. || d.terrain >= 1. && !row.hidden.get(i).unwrap_or(&false);
-            for (_, c) in laid.coaches.iter().enumerate().filter(|(i, _)| is_there(*i)) {
+            for (_, c) in laid.coaches.iter().enumerate().filter(|(i, _)| laid.there[*i] > 0.) {
                 let Some((hull, top, scale)) = view.hull(c) else { continue };
                 if distance(top, view.screen) as f64 > 100. + (c.width + 40.) * scale {
                     continue;

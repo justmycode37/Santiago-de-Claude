@@ -148,12 +148,6 @@ nonisolated extension StationRouter {
             let p = points[lo], q = points[hi]
             return XYL(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y), p.level + t * (q.level - p.level))
         }
-
-        /// Metres along the route where a step starts.
-        func distance(ofStep i: Int) -> Double {
-            guard steps.indices.contains(i) else { return 0 }
-            return dists[steps[i].from]
-        }
     }
 
     struct SectorTime: Hashable, Sendable, Decodable {

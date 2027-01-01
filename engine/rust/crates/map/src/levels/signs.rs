@@ -1,19 +1,18 @@
 //! What there is to read on the level that is shown: the numbers of its platforms, its sectors, passages, ways out and shops,
 //! at the height of its floor.
 use super::standing::{Pit, Standing};
+use crate::camera::lon_lat;
 use crate::layers::Frame;
 use crate::transit::paint::{disc, plate, rgba, stroke};
+use crate::transit::Hit;
 use glam::{DVec2, DVec3};
 use kante_station::architecture::levels::{signs::Sign, COVER};
 use kurbo::{BezPath, PathEl};
-use serde_json::json;
 
 /// Seconds one takes to come or go.
 const TAKES: f64 = 0.2;
 /// A name longer than this has two lines, points.
 const LONG: f32 = 150.;
-/// Points from a platform's sign within which a tap is meant for it.
-const NEAR: f64 = 22.;
 /// On the light map and on the dark one: letters, what is behind them, the edge of a plate and what it says.
 const INK: [u32; 2] = [0x444444, 0xe5e5e5];
 const PAPER: [u32; 2] = [0xffffff, 0x212121];
@@ -60,8 +59,6 @@ pub struct Signs {
     /// Of which station and floor they are.
     of: Option<(usize, usize)>,
     marks: Vec<Mark>,
-    /// Those of platforms as they are asked for: what is told, and its box.
-    taps: Vec<(DVec2, f64, String)>,
     last: f64,
 }
 
@@ -170,10 +167,12 @@ impl Signs {
         }
         let step = if f.calm { 1. } else { (f.now - self.last).clamp(0., 0.05) / TAKES };
         self.last = f.now;
-        self.taps.clear();
         let (clip, zoom, size) = (eye.clip(s.place), eye.camera.zoom, eye.camera.size);
         let up = s.sea(&eye) + (scene.floors[floor].z + 0.3) * pit.lift;
         let (mut taken, mut moves): (Vec<[DVec2; 2]>, _) = (vec![], false);
+        // (what the journey's own board says is not said again; one with "41/42" on it says 41 and 42)
+        let boards = std::mem::take(&mut f.scene.boards);
+        let is_said = |x: &str| boards.iter().any(|b| b == x || b.split('/').any(|b| b == x));
         for m in &mut self.marks {
             let sign = &signs[m.sign];
             m.seen = eye.camera.on_screen(&clip, DVec3::new(sign.xy[0], sign.xy[1], up)).map(|p| p.0);
@@ -184,7 +183,8 @@ impl Signs {
                 && sign.to.is_none_or(|to| zoom < to)
                 && b.cmpgt(DVec2::ZERO).all()
                 && a.cmplt(size).all()
-                && is_free;
+                && is_free
+                && !(m.rank == 0 && is_said(&sign.text));
             if fits {
                 taken.push([a - 1., b + 1.]);
             }
@@ -197,20 +197,14 @@ impl Signs {
             m.draw(p, sign, f);
             if goal > 0. {
                 f.reserve_name([a.x, a.y, b.x, b.y].map(|v| v as f32));
-                if let Some(stop) = &sign.stop {
-                    let platform = (sign.kind == "platform").then_some(&sign.text);
-                    let told = json!({"stop": stop, "platform": platform});
-                    self.taps.push((p, (b.x - a.x) / 2., told.to_string()));
+                if !sign.text.is_empty() {
+                    let place = lon_lat(s.there(sign.xy));
+                    let hit = Hit::sign(sign.stop.as_deref(), sign.kind == "platform", place, &sign.text, [a, b]);
+                    f.scene.signs.push(hit);
                 }
             }
         }
+        f.scene.boards = boards;
         moves
-    }
-    pub fn hit(&self, at: DVec2) -> Option<String> {
-        let far = |(p, half, _): &(DVec2, f64, String)| {
-            DVec2::new(((p.x - at.x).abs() - half + 8.).max(0.), p.y - at.y).length()
-        };
-        let all = self.taps.iter().map(|t| (far(t), &t.2)).filter(|t| t.0 < NEAR);
-        all.min_by(|a, b| a.0.total_cmp(&b.0)).map(|t| t.1.clone())
     }
 }

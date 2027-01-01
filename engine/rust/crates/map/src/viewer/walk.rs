@@ -99,6 +99,7 @@ impl You {
         json!({
             "visible": self.at.is_some(),
             "away": self.away,
+            "accuracy": self.accuracy,
             "onWay": self.on_way,
             "step": self.step,
             "level": self.level,
@@ -361,6 +362,18 @@ impl Walk {
             points = vec![scene.at(scene.head.centre, floor.z, 0.)];
         }
         self.frame(&points, Aim { elev: 55., around: Some(0.), most: 75., pad: 1. });
+    }
+    /// A train has come: who still looks at the whole way sees where one gets on it, too.
+    pub fn trains_came(&mut self, here: Here) {
+        let is_whole = self.step.is_none()
+            && self.floor.is_none()
+            && !self.all
+            && self.coaches.is_none()
+            && here.scene.trip().is_some();
+        let is_left = !self.moved && !self.eye && !self.is_playing() && !self.following;
+        if is_whole && is_left && here.trains.iter().any(|v| !v.usual) {
+            self.whole(here);
+        }
     }
     /// The train from its platform, without what is over it. The step one is at stays.
     fn show_train(&mut self, here: Here, coaches: Vec<i32>) {
@@ -631,7 +644,7 @@ impl Walk {
     // ---------- The way plays ----------
 
     fn make_play(&mut self, scene: &Scene) {
-        let path = Path { route: scene.route.clone(), way: scene.head.way.clone(), pov: self.eye, seek: None };
+        let path = Path { route: scene.route.clone(), way: scene.head.way.clone(), pov: self.eye };
         let (pieces, frames) = path.frames().unwrap_or_default();
         self.play = Play { pieces, frames };
     }

@@ -170,7 +170,7 @@ nonisolated struct StationBelowTests {
 
     /// Where they got off is known to some metres: they are looked for there, not all along the platform.
     @Test func whoGotOffHereBeginsHere() async throws {
-        let m = try LevelTests.model("zurich").0, g = R.prepare(m),
+        let m = try StationFiles.model("zurich").0, g = R.prepare(m),
             stop = try #require(m.stops.firstIndex { $0.mode == "train" && $0.ref == "43" }),
             ends = m.stops[stop].walkNodes.map { g.nodes[$0] }.sorted { $0.x < $1.x }, at = try #require(ends.first)
         func sigma(_ within: Double?) async -> (off: Double, sigma: Double) {
@@ -209,7 +209,7 @@ nonisolated struct StationBelowTests {
         ["43", "2"].contains($0.ref) && $0.key != "bern" || ProcessInfo.processInfo.environment["WALK_SEEDS"] != nil
     })
     func theWayIsKeptWithAPoorPosition(_ limit: Limit) async throws {
-        let (key, ref) = (limit.key, limit.ref), m = try LevelTests.model(key).0
+        let (key, ref) = (limit.key, limit.ref), m = try StationFiles.model(key).0
         let env = ProcessInfo.processInfo.environment, seeds = env["WALK_SEEDS"].flatMap(Int.init) ?? 1
         var all: [Score] = []
         for end in Self.ends(m) {

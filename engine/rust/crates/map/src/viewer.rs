@@ -199,6 +199,8 @@ pub struct Viewer {
     platform: Option<String>,
     how: How,
     trains: Vec<Vehicle>,
+    /// Trains came since the last frame.
+    have_come: bool,
     /// The phone has said where one is since the last frame.
     has_moved: bool,
     words: Words,
@@ -438,6 +440,9 @@ impl Viewer {
         }
         // (what is asked of another way or height waits for it)
         let is_there = self.wrong.is_some() || self.way.0 == self.way_here && walk.wants_eye == scene.eye;
+        if is_there && std::mem::take(&mut self.have_come) {
+            walk.trains_came(here);
+        }
         if is_there && !self.todo.is_empty() {
             walk.act(self.todo.remove(0), here);
             is_asked = walk.wants_eye != scene.eye;
@@ -518,6 +523,7 @@ impl Layer for Viewer {
                     (v.targets, v.sector, v.door) = (vec![], None, None);
                 }
                 self.trains = all;
+                self.have_come = true;
                 (self.stale.trains, self.stale.way) = (true, true);
                 self.relabel();
             }
@@ -741,7 +747,6 @@ fn way_parts(scene: &Scene, doors: Vec<route::Door>, step: Option<usize>) -> Vec
         centre: scene.head.centre,
         pov: scene.eye,
         stretch: Some(scene.stretch),
-        compact: false,
         colors: scene.look.way(),
     };
     let glow = if step.is_some() { 0.5 } else { 0.35 };
@@ -791,7 +796,7 @@ fn train_parts(scene: &Scene, v: &Vehicle) -> Vec<Part> {
         targets: v.targets.clone(),
         heading: v.heading,
         dark: look.dark,
-        drawn: Some(look.vehicle()),
+        drawn: look.vehicle(),
         ..Default::default()
     };
     let light = if look.dark { 0.9 } else { 0.95 } * if v.usual { 0.8 } else { 1. };
@@ -807,7 +812,7 @@ fn train_parts(scene: &Scene, v: &Vehicle) -> Vec<Part> {
         "zone" => vec![flat(ZONE, 1.)],
         _ => vec![],
     };
-    let Some((_, _, mesh)) = train.mesh() else { return vec![] };
+    let Some(mesh) = train.mesh() else { return vec![] };
     let mut all = parts(mesh, paint);
     for part in all.iter_mut().filter(|p| p.paint.with == With::Pane) {
         let rgb = look.vehicle()[usize::from(part.paint.order == ZONE)];
@@ -853,7 +858,7 @@ fn puck(order: u8, shapes: &[Shape]) -> Part {
 
 /// The lift one rides in, with the plate of the display over its door.
 fn car_parts() -> Vec<Part> {
-    let mut mesh = rules::car::Car { compact: false }.mesh();
+    let mut mesh = rules::car::cabin();
     mesh.use_group("light");
     let at = |y: f64, z: f64| -> V { [1.27, y, z] };
     mesh.quad(at(-0.25, 1.985), at(0.25, 1.985), at(0.25, 2.175), at(-0.25, 2.175), 0x0D0F12);

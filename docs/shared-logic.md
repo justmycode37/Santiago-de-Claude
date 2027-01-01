@@ -19,7 +19,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Search](../engine/rust/crates/rules/src/search_intent.rs) and [Now](../engine/rust/crates/rules/src/now.rs) | Aliases, intent, ordered queries, categories, result ranking, pins and return-trip suggestions | Search field, Swiss clock, platform index and per-user data |
 | [Saved places and history](../engine/rust/crates/rules/src/place_store.rs), [trips](../engine/rust/crates/rules/src/saved_trips.rs) and [preferences](../engine/rust/crates/rules/src/preferences.rs) | Identity, validation, retention, undo, renewal, defaults and reset semantics | Platform storage transactions, opaque attachments, cross-tab events and permission prompts |
 | [Fares](../engine/rust/crates/rules/src/fares.rs) | Quotes, fare periods, ledger rows, caps and deletion instructions | Published rates, local records, currency and dates for display |
-| [Rail geometry](../engine/rust/crates/rules/src/railway.rs) and [map scenes](../engine/rust/crates/rules/src/scene.rs) | Track graphs and matching, profiles, building and bridge geometry, terrain meshes and indexing | Map files, native map projection, renderer coordinates, GPU resources and view-dependent detail |
+| [Rail geometry](../engine/rust/crates/rules/src/railway.rs) | Track graphs and matching, profiles | Map files |
 | [Map engine](map-engine.md) | Every pixel of the map: style, tiles, names, camera and gestures (the apps move over to it step by step) | A surface, fingers, files, the time of the next frame |
 | [Station files](../engine/rust/crates/ways/src/file.rs) and [transfer endpoints](../engine/rust/crates/rules/src/station.rs) | Reading surveys, 3D companions and compact layouts, defaults, bounds, floor numbers, which graph a transfer uses, platform or bay matching, doors and street links | The file's text, model keys, timetable and map-edge observations, caches, typed drawing records, localized labels |
 | [Vehicles in a station](../engine/rust/crates/rules/src/formation/berth.rs) | Where trains, trams and buses stand, their parts and doors, which way they face, the usual train in place of an unknown one, one vehicle where two share a track | The ride and its formation, drawing |
@@ -268,63 +268,41 @@ Sensor permissions, background execution and camera confirmation still depend on
 
 ## The 3D station viewer
 
-The [viewer](../engine/rust/crates/station/src/architecture/viewer/mod.rs) says what there is to draw. The map's engine asks it in Rust and shows it through [its channels](map-engine.md#one-station-by-itself), on the web and Android already: an app that shows a station so needs nothing of this section. The iPhone's own renderer asks it as scene batch 130, which goes with it. The question is one JSON command. The answer is a JSON header with its length in front, padded to four bytes, and packed little-endian floats after it. It keeps nothing between two questions but the [open stations](../engine/rust/crates/rules/src/ways/library.rs), so views and background builds can overlap.
+The [viewer](../engine/rust/crates/station/src/architecture/viewer/mod.rs) says what there is to draw of a station by itself. Only the map's engine asks it, and shows it through [its channels](map-engine.md#one-station-by-itself): an app hands over the way, the trains and what is tapped, and needs nothing of this section. It keeps nothing between two questions but the [open stations](../engine/rust/crates/station/src/library.rs), so several views can be made at once.
 
-A host opens a station with its two files (`ways.load`) and names it by the number it gets back. Rust reads all it draws from those files, so a host picks and converts nothing. `world` also needs every colour in `COLOURS`. Unknown fields, missing colours, a station without its floors and a way that does not fit are refused with `{"wrong": reason}`. A host must show that as an error and not as an empty station.
-
-| Command | Answer |
+| Rule | |
 | --- | --- |
-| `world` | The station for a way, or whole with `buildings` round it: vertex groups by material, labels, floors in focus, bounding box and the walked line |
-| `route` | The way as drawn: a tube from above, a line on the floor in first person, with one step marked and the last metres into an open coach door |
-| `train`, `car` | A train at its platform and the inside of a lift |
-| `timeline` | When each step starts and ends, and 15 poses a second with where one looks. With `seek`, the time at a distance along the way |
-| `look` | The next view direction: smooth turning, at most 20° up or down, or along the platform |
-| `frame`, `cut` | A camera that fits points into the free part of the screen, and the holes that keep the way visible |
-| `labels` | Which names are shown in the current view, and where |
+| [`World::scene`](../engine/rust/crates/station/src/architecture/viewer/world.rs) | The station for a way, or whole with `buildings` round it: triangles by material, labels, floors in focus, its box and the walked line. It needs every colour in `COLOURS` |
+| [`route::Line`](../engine/rust/crates/station/src/architecture/viewer/route.rs) | The way as drawn: a tube from above, a line on the floor in first person, with one step marked and the last metres into an open coach door |
+| [`Train`](../engine/rust/crates/station/src/architecture/viewer/train.rs), [`cabin`](../engine/rust/crates/station/src/architecture/viewer/car.rs) | A train at its platform and the inside of a lift |
+| [`Path::frames`](../engine/rust/crates/station/src/architecture/viewer/walk.rs) | When each step starts and ends, and 15 poses a second with where one looks. `seek`: the time at a distance along the way |
+| `Look` | The next view direction: smooth turning, at most 20° up or down, or along the platform |
+| [`Frame`, `Cut`](../engine/rust/crates/station/src/architecture/viewer/camera.rs) | A camera that fits points into the free part of the screen, and the holes that keep the way visible |
+| [`Labels`](../engine/rust/crates/station/src/architecture/viewer/labels.rs) | Which names are shown in the current view, and where: how much each matters, how many there is room for, from how far one is of use, which floors are named, what a wall hides in first person, and how they keep clear of each other, of the ends of the way and of the app's controls |
 
-A vertex has 14 floats: position, normal, sRGB colour with alpha, the levels it belongs to, its material and its height on the wall. Without `compact` four more follow: two texture coordinates, the height at which a floor cut takes it and whether it is solid. `compact` puts both views in one upload for a renderer that stretches heights in its shader. iOS asks for one view at a time.
-
-`labels` holds the whole [label policy](../engine/rust/crates/station/src/architecture/viewer/labels.rs): how much each name matters, how many there is room for in each view, from how far one is of use, which floors are named, what a wall hides in first person, and how names keep clear of each other, of the ends of the way and of the app's controls. A host sends the `kind`, `priority`, `near`, `room` and `aside` it got from `world`. It adds its own names as `start`, `end`, `step`, `next`, `coach`, `vehicle`, `stops`, `board` or `picked`, and marks the traveller's own with `chosen`. With them go the camera matrix, the size of the view and the areas its controls cover. If the answer lists names under `measure`, the host measures their text and asks again. It draws `placed` as it is, without filtering or moving anything.
-
-A floor has an internal level and the number its signs show (`levels[].number`). A host shows only the second: platform 31 in Zürich is on −4 of the signs. `identity.floorNumbers` gives it for any level, also for a place on the stairs between two floors.
-
-A new platform uploads the groups, supplies a palette and materials, interpolates between two poses, translates and measures the names, and draws them where it is told. It needs no station geometry, smoothing, timing, ranking or visibility rules.
+A floor has an internal level and the number its signs show (`levels[].number`). An app shows only the second: platform 31 in Zürich is on −4 of the signs. `identity.floorNumbers` gives it for any level, also for a place on the stairs between two floors.
 
 ## The level map
 
-The [levels of a station on the map](../engine/rust/crates/station/src/architecture/levels/mod.rs) are scene batch 131, asked and answered like the viewer: one JSON command, then a JSON header with packed data after it. Batch 132 cuts the edge of a floor into the land and takes packed numbers only. Batches 133 to 135 say [what is seen](#what-is-seen-on-an-open-level) of the vehicles. Apart from those, nothing is kept between two questions. A host hands back `standing` and `state` as it got them and does not read them.
+The [levels of a station on the map](../engine/rust/crates/station/src/architecture/levels/mod.rs) are made by [`Levels::of`](../engine/rust/crates/station/src/architecture/levels/mod.rs): the floors one can look at with their triangles, outlines and signs, and pictures of where each of them is. Only the [map's engine](map-engine.md) asks for them, on a thread for jobs, and keeps what is made as a file. An app says which level was tapped and what the traveller does; it knows nothing of what follows.
 
-| Command | Answer |
+| Rule | |
 | --- | --- |
-| `scene` | The floors one can look at, or `null`. For each its number, name, triangles, outline, the squares without the map's names and, with `flat`, a plan. For the station the signs with the zooms they are read at, `sight` for batch 133, and the places whose height a host looks up |
-| `sea` | How high the station's level 0 is, from the heights found at those places |
-| `near` | Whether to load the station under the map, keep the open one or change over |
-| `board` | The level of a platform or a stop |
-| `walk`, `level` | A walk's part in the station by its levels, and the level so far along it |
-| `go`, `choose` | The level to show, for what the traveller does now or has tapped, and the one they are on |
+| [`Sea`](../engine/rust/crates/station/src/architecture/levels/place.rs) | How high the station's level 0 is, from the heights of the land at its tracks and doors |
+| `Near` | Whether to make the station under the map ready, keep the open one or change over |
+| `Standing::board` | The level of a platform or a stop |
+| [`Here`](../engine/rust/crates/station/src/architecture/levels/guide.rs) | A walk's part in the station by its levels |
+| `State::follow`, `State::choose` | The level to show, for what the traveller does now or has tapped, and the one they are on |
 
-A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards. `scale` turns the model's metres into those of the host's map. Android leaves them as they are and stretches them in its shader.
-
-A new platform uploads the triangles and masks, chooses a colour for each tone, draws the ground where the masks say so, writes the signs and looks up heights. It needs no geometry, sign placement, zoom limits or rule for changing floors.
+A corner has 16 bytes: x, y, z in 1/32 m, a tone, a normal and two texture coordinates. A picture of the masks has one byte for each cell of the grid: 128 at the edge, 127 more for 6 m inwards.
 
 ### What is seen on an open level
 
 [`sight.rs`](../engine/rust/crates/station/src/architecture/levels/sight.rs) decides which vehicles are on the level that is looked at. A vehicle is on one level with all of it: that of the track most of its parts are on, or the one it is coming to under the ground. A tram or a bus has no track among the station's. In the tilted view its height tells the level, on the flat map its nearest stop does. A vehicle goes over from one level to the other in 0.45 s.
 
-Batch 133 takes a u32 with the length of `sight`, that text, zeros up to a multiple of four, and each floor's outline (picture `field` of the masks), lowest floor first. It returns a u32 number for the station. Rust keeps the last four stations. Batches 134 and 135 answer nothing for a number it no longer knows, and the host opens the station again.
-
-A level takes the station's number and the floor's index as u32, then nine f64: `kx`, `x0`, `ky`, `y0`, `sea`, `open`, and the eye's x, y and height. A place `(x, y)` lies at `(x0 + kx·x, y0 + ky·y)` in the station's metres, and all heights are above the sea. `open` says how far the host has opened the level, 0 to 1.
-
-| Batch | Input | Answer |
-| --- | --- | --- |
-| 134, vehicles | u32 flags (1: the view is tilted, with heights and an eye; 2: no level is looked at any more, the first one is closing), number of levels, number of vehicles. The levels, the one looked at first. For each vehicle u32 flags (1: followed or open, so its badge stays) and number of parts, f32 `on` and seconds since it was last asked about (below 0: never). For each part six f32 for its two ends and u32 flags (1: in a tunnel, 2: the bar a cabin hangs on) | All f32. For each vehicle `on`, how much of its badge is there, and where `on` is going (0 or 1). For each part the heights of both ends, how clear each end is, and how much of the part is there |
-| 135, places on the land | u32 flags (1: tilted) and number of places, one level, three f32 for each place | One byte each. 1: it has to go, because the land is open there or it stands between the eye and the level |
-
-A host hands `on` back in the next frame and draws another one while `on` has not arrived. A host that can cut single pixels at the rim uses `1 - on` for that, as the iPhone does. One that draws or drops whole coaches uses how much of the part is there, as the website does. On the flat map, and on Android in the open pit too, a coach is hidden when nothing of it is there, and the map's engine lets it fade.
-
 ## Remaining boundaries and release checks
 
-- Hosts retain UI, lifecycle, sensor capture, platform permissions, widgets, map projection, storage and link integration. They report failed calls, preserve unrelated records and release session handles. Screen controllers still coordinate async work, retain journey payloads and own presentation state. Specialized roof models, terrain cutting and some camera and map interactions remain native. The browser refreshes stored views on the first successful rules load, even if earlier downloads failed. All three adapters delete a bookmark by ID so a temporary clock change cannot discard a second, hidden bookmark.
+- Hosts retain UI, lifecycle, sensor capture, platform permissions, widgets, map projection, storage and link integration. They report failed calls, preserve unrelated records and release session handles. Screen controllers still coordinate async work, retain journey payloads and own presentation state. The browser refreshes stored views on the first successful rules load, even if earlier downloads failed. All three adapters delete a bookmark by ID so a temporary clock change cannot discard a second, hidden bookmark.
 - The [planner replay](../shared/plan-flow.json) exercises the same 18 events through each host adapter, including cancellation, restoration and a late page after a retry. The 36 [journey examples](../shared/example-trips/README.md) cover common outputs. They do not cover every edit, an OS killing a background task, clock changes, corrupted user stores, device performance or upgrades from every installed version.
 - Compare two packed releases using [two.mjs](../engine/client/two.mjs) with a fixed live snapshot. Measure cold and warm latency, bytes transferred, peak client memory, pack time, release size, missing tiles and server CPU. Fixture tests cannot establish national coverage or production resource savings.
 

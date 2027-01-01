@@ -8,7 +8,7 @@ actor IndoorSession {
     nonisolated let queue = DispatchSerialQueue(label: "app.omniroute.santiago.indoor", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    typealias Fix = StationFollower.Fix
+    typealias Fix = StationYou.Fix
     struct GPS: Sendable { var xy: Station3D.XY; var accuracy: Double; var course: Double?; var at: Double }
 
     static let farM = 300.0, gpsFreshS = 60.0, longGapS = 3.0, worstCompass = 60.0

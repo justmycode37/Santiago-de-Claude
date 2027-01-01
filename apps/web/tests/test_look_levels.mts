@@ -111,11 +111,8 @@ const said: unknown[] = [],
       ({
         'levels.state': JSON.stringify(state),
         'levels.places': places && JSON.stringify(places),
-        levels: '{"stop":"8503000","platform":"31"}',
       })[what] ?? undefined,
   });
-let tap: (p: object) => { open(): void } | null = () => null;
-const boards: unknown[] = [];
 Object.assign(globalThis, {
   document: { body: { classList: { contains: () => false } } },
   setInterval: nothing,
@@ -129,11 +126,6 @@ fakeModule('vehicle-follow.ts', { stopFollowing: nothing });
 fakeModule('journey-steps.ts', { modeOf: () => 'train' });
 fakeModule('state.ts', { journey, tracking: {} });
 fakeModule('tracking.ts', { aboardNow: () => false, journeyProgress: () => null });
-fakeModule('platform-store.ts', { PLATFORMS: new Map([['8503000', { edges: [{ key: '30' }, { key: '31' }] }]]) });
-fakeModule('platforms.ts', {
-  addMapTap: (fn: typeof tap) => (tap = fn),
-  openPlatform: (p: { properties: object }) => boards.push(p.properties),
-});
 fakeModule('levels/button.ts', { start: nothing, openAt: (k: string | null) => opened.push(k) });
 let loads = 0;
 fakeModule('../lazy.ts', {
@@ -160,7 +152,7 @@ await testAsync('the picker comes at the first such station, though it takes two
   eq(loads, 2);
   console.warn = warn;
 });
-await testAsync('a level that is chosen, one that comes by the journey, and a sign', async () => {
+await testAsync('a level that is chosen, and one that comes by the journey', async () => {
   const index = await loadMod('levels/index.ts');
   index.start();
   eq(index.levels().station.key, 'zurich');
@@ -183,8 +175,6 @@ await testAsync('a level that is chosen, one that comes by the journey, and a si
   deepEq(said, [['Level 0', 'Platforms 3–18']]);
   const { play } = update('levels.play') as { play: { walk: object[]; step: string; followed: boolean } };
   deepEq(play.walk, [{ line: [[8.54, 47.37]], levels: [0], of: 'zurich' }]);
-  tap({ x: 1, y: 1 })!.open();
-  deepEq(boards, [{ id: '8503000', i: 1 }]);
 });
 await testAsync(
   'one from the list: its levels are open once it is there; if it does not come, that is said once',

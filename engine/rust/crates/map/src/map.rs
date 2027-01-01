@@ -158,8 +158,6 @@ pub struct Map {
     rows: Vec<Row>,
     /// What the table was written for: the zoom, how many looks, whether cableways and the land stand in 3D, and whether it is quiet.
     written: Option<(f64, usize, [bool; 2], bool)>,
-    /// The host covers the ground wholly with its own, and writes the names itself.
-    hides: [bool; 2],
     letters: Letters,
     sprite: Sprite,
     sprite_files: [Option<Vec<u8>>; 2],
@@ -194,11 +192,9 @@ pub struct Map {
     jobs: Vec<Job>,
     built: Vec<(TileId, Built)>,
     pub(crate) gpu: Gpu,
-    /// A second surface, over what the host draws on the ground: the signs are on it.
-    upper: Option<Gpu>,
     /// What the ground was drawn from last, and whether that was something else than in the frame before.
     pub(crate) ground: Option<u64>,
-    ground_changed: bool,
+    pub(crate) ground_changed: bool,
     frame: u64,
     /// The last one that was drawn.
     drawn: u64,
@@ -262,7 +258,6 @@ impl Map {
             look_list: vec![],
             rows: vec![],
             written: None,
-            hides: [false; 2],
             letters: Letters::new(),
             sprite: Sprite::default(),
             sprite_files: [None, None],
@@ -289,7 +284,6 @@ impl Map {
             jobs: vec![],
             built: vec![],
             gpu,
-            upper: None,
             ground: None,
             ground_changed: true,
             frame: 0,
@@ -310,12 +304,6 @@ impl Map {
         if channel == "land" {
             let Ok(on) = serde_json::from_str(json) else { return false };
             self.has_land = on;
-            return true;
-        }
-        if channel == "hides" {
-            let Ok(hides) = serde_json::from_str(json) else { return false };
-            self.hides = hides;
-            (self.signs_changed, self.chosen) = (true, None);
             return true;
         }
         if let Some(set) = channel.strip_prefix("shapes.") {
@@ -414,19 +402,6 @@ impl Map {
         self.ratio = ratio;
     }
 
-    /// The map gets a second surface for its signs, or gives it up.
-    pub fn set_upper(&mut self, gpu: Option<Gpu>) {
-        self.upper = gpu;
-        if let Some(gpu) = &mut self.upper {
-            // (else it gets it with the other, as soon as it comes)
-            if self.sprite.is_here {
-                gpu.sprite(&self.sprite);
-            }
-            gpu.letters(&self.letters.pixels, [0, SHEET]);
-            // (their pixels are not kept: they are asked for again as they are seen)
-        }
-    }
-
     fn deepest(&self) -> u8 {
         self.style.sources.iter().map(|s| s.deepest).max().unwrap_or(0)
     }
@@ -446,7 +421,7 @@ impl Map {
         self.built.clear();
         self.decoding.clear();
         self.layers = vec![("station", Box::<crate::viewer::Viewer>::default())];
-        self.hides = [false, true];
+        self.names.forget();
         self.alone = Some(Alone::default());
     }
     /// The same as `step` without a map.
@@ -479,9 +454,14 @@ impl Map {
         }
     }
 
-    /// Where a place is on the screen, on the land as it is drawn; and whether a hill lies before it. `None`: behind the eye.
+    /// Where a place is on the screen, on the land as it is drawn; and whether a hill lies before it, or the ground is open there. `None`: behind the eye.
+    /// (On the level of a station one looks into it is on that floor.)
     pub fn spot(&self, place: DVec2) -> Option<(DVec2, bool)> {
         let eye = self.eye();
+        if self.gpu.stage.is_open(place) {
+            let on_floor = self.scene.open.as_ref().map(|o| eye.at(place, o.height(o.shown())));
+            return Some((on_floor.unwrap_or_else(|| eye.spot(place))?.0, true));
+        }
         Some((eye.spot(place)?.0, eye.is_hidden(place)))
     }
     /// The place that is seen at a point of the screen; over the horizon `None`.
@@ -614,9 +594,7 @@ impl Map {
                     log::error!("the style's sprite cannot be read: {} and {} bytes", index.len(), image.len());
                     Sprite::none()
                 });
-                for gpu in [Some(&mut self.gpu), self.upper.as_mut()].into_iter().flatten() {
-                    gpu.sprite(&self.sprite);
-                }
+                self.gpu.sprite(&self.sprite);
                 self.written = None;
                 self.signs_changed = true;
             }
@@ -926,6 +904,8 @@ impl Map {
         self.scene.places = self.names.places(&eye, &self.sprite);
         self.scene.names.clear();
         self.scene.hidden.clear();
+        self.scene.open = None;
+        self.scene.signs.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
         for &[lon, lat, l, t, r, b] in &self.obstacles {
             if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {
@@ -968,9 +948,7 @@ impl Map {
             self.gpu.looks(&mut self.rows);
         }
         if let Some(lines) = self.letters.changed.take() {
-            for gpu in [Some(&self.gpu), self.upper.as_ref()].into_iter().flatten() {
-                gpu.letters(&self.letters.pixels, lines);
-            }
+            self.gpu.letters(&self.letters.pixels, lines);
         }
 
         let selected = selected(&self.photos, &self.aerial);
@@ -980,10 +958,9 @@ impl Map {
         if is_on_land {
             self.keep_land();
         }
-        let is_hidden = self.hides[0];
-        let anew = if is_on_land && !is_hidden { self.lay(&camera) } else { vec![] };
+        let anew = if is_on_land { self.lay(&camera) } else { vec![] };
         self.forget_land();
-        self.stale &= is_on_land && !is_hidden;
+        self.stale &= is_on_land;
         moves |= self.stale;
 
         let flat = if is_on_land || self.shapes.is_empty() { vec![] } else { camera.tiles(shapes::DEEPEST) };
@@ -993,7 +970,7 @@ impl Map {
             let place = [camera.middle.x, camera.middle.y, camera.zoom, camera.bearing, camera.pitch];
             place.map(f64::to_bits).hash(&mut h);
             (camera.size.to_array().map(f64::to_bits), camera.covered.map(f64::to_bits), pixels).hash(&mut h);
-            (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, is_hidden, &shown, &selected).hash(&mut h);
+            (self.stamp, self.sprite.is_here, self.look_list.len(), quiet, &shown, &selected).hash(&mut h);
             (&overlaid, self.overlays).hash(&mut h);
             flat.iter().for_each(|t| self.cuts.get(t).map(|c| c.holds).hash(&mut h));
             if is_on_land {
@@ -1012,28 +989,24 @@ impl Map {
         self.ground = ground;
 
         let shade = Shade::of(self.style.ground[1] < 0.5);
-        let has_upper = self.upper.is_some();
-        let quads = if has_upper { vec![] } else { vec![&self.quads[..], &self.scene.quads, &self.scene.top] };
         let layers = &self.layers;
-        let stands = !is_hidden && !self.gpu.stage.is_empty();
+        let stands = !self.gpu.stage.is_empty();
         let solids = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.solid(pass));
         let movers = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.moving(pass));
         let overs = |pass: &mut Pass| layers.iter().for_each(|(_, l)| l.over(pass));
         let mut picture = Picture {
             colour: self.alone.as_ref().map_or(self.style.ground, |a| a.sky),
             frame: Frame { shade: shade.colours, relief: shade.at(camera.zoom), ..self.sizes() },
-            below: if has_upper && is_hidden { &[] } else { &self.scene.below },
-            quads,
+            below: &self.scene.below,
+            quads: vec![&self.quads[..], &self.scene.quads, &self.scene.top],
             solids: stands.then_some(&solids),
             movers: stands.then_some(&movers),
             overs: stands.then_some(&overs),
-            is_still: !self.ground_changed && !has_upper,
+            is_still: !self.ground_changed,
             ..Default::default()
         };
         let (world, zoom) = (camera.world(), camera.zoom as f32);
-        if is_hidden {
-            // (the picture under it is only as empty as it can be)
-        } else if is_on_land {
+        if is_on_land {
             for c in &anew {
                 let (low, side) = c.square();
                 let to = DMat4::from_translation(DVec3::new(-1., 1., 0.))
@@ -1095,22 +1068,6 @@ impl Map {
         }
         self.gpu.draw(to, pixels, &picture);
         moves
-    }
-
-    /// Whether the ground of the last frame, or what stands on it, looks unlike that of the frame before. If not, only the signs on their own
-    /// surface can have moved, and a host may keep what it has drawn of the ground and over it.
-    pub fn ground_changed(&self) -> bool {
-        self.ground_changed
-    }
-
-    /// The signs of the frame `draw` drew last, on their own surface.
-    pub fn draw_upper(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) {
-        let frame = self.sizes();
-        let Some(gpu) = &mut self.upper else { return };
-        // (what lies on the ground is seen on the host's ground too)
-        let below = if self.hides[0] { &self.scene.below[..] } else { &[] };
-        let quads = vec![&self.quads[..], &self.scene.quads, &self.scene.top];
-        gpu.draw(to, pixels, &Picture { frame, below, quads, ..Default::default() });
     }
 
     fn sizes(&self) -> Frame {
@@ -1267,13 +1224,6 @@ impl Map {
 
     fn signs(&mut self, eye: &Eye, shown: &[(TileId, TileId)]) -> bool {
         let camera = eye.camera;
-        if self.hides[1] {
-            self.names.forget();
-            self.quads.clear();
-            self.reserve();
-            self.signs_changed = false;
-            return false;
-        }
         let moved = self.chosen.is_none_or(|(_, c)| c != *camera);
         let is_due = self.chosen.is_none_or(|(at, _)| self.now - at >= CHOOSE || self.now < at);
         if (moved || self.signs_changed || self.room_changed) && is_due {
@@ -1326,9 +1276,6 @@ impl Map {
         self.land.tiles.retain(|t, h| h.is_none() || under.contains(t));
         self.layers.iter_mut().for_each(|(_, l)| l.trim());
         self.gpu.trim();
-        if let Some(upper) = &mut self.upper {
-            upper.trim();
-        }
     }
 
     /// Nothing is on its way, and all that can be drawn is.

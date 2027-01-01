@@ -149,9 +149,9 @@ fn drop(f: &mut Frame<'_>, tip: DVec2, head: DVec2, r: f64, c: Colour) {
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
-pub(super) struct Rect([f64; 4]);
+pub(crate) struct Rect([f64; 4]);
 impl Rect {
-    fn new(p: DVec2, h: DVec2) -> Self {
+    pub(super) fn new(p: DVec2, h: DVec2) -> Self {
         Self([p.x - h.x, p.y - h.y, p.x + h.x, p.y + h.y])
     }
     pub(super) fn center(self) -> DVec2 {

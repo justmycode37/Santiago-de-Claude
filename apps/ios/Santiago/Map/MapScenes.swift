@@ -61,7 +61,7 @@
                     heading: 30
                 )
             },
-            // the list of a station's levels, open beside the map: Zürich HB, or map-levels:lat,lon. (They are made first, in a build for testing for up to 50 s: --wait 60)
+            // the list of a station's levels, open beside the map: Zürich HB, or map-levels:lat,lon.
             "map-levels": { app, at in
                 app.detent = .peek
                 go(
@@ -93,7 +93,7 @@
                 fleet(app, 60)
                 go(app, at, or: zurich, zoom: 17)
             },
-            // one of each formation side by side: map-types:47.3785,8.5385,17.5,0,0,dpz,rabe511-6 (tilted: with `-santiago.world NO`)
+            // one of each formation side by side: map-types:47.3770,8.5405,17.5,0,0,dpz,rabe511-6
             "map-types": { app, at in
                 app.settings.settings.liveVehicles = false
                 app.detent = .peek

@@ -13,7 +13,7 @@ on:
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app, pictures, vehicles or shaders"
+        description: "all, logic, app, pictures or vehicles"
         default: all
       scenes:
         description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
@@ -252,7 +252,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: pictures, path: shots, retention-days: 3 }
 
-  # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/Santiago/Resources/Vehicles`
+  # Builds the vehicles' models anew at full quality (apps/ios/docs/vehicles.md): `gh run download <id> -n vehicles -D apps/ios/scripts/vehicles/made`
   vehicles:
     name: Vehicles
     if: ${{ inputs.only == 'vehicles' }}
@@ -263,50 +263,10 @@ jobs:
       - name: Build
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libegl1 libgl1
-          python="$(apps/ios/scripts/vehicles/setup.sh)"; rm -f apps/ios/Santiago/Resources/Vehicles/*.svm
+          python="$(apps/ios/scripts/vehicles/setup.sh)"; rm -f apps/ios/scripts/vehicles/made/*.svm
           "$python" apps/ios/scripts/vehicles/make.py --jobs "$(nproc)" | tee vehicles.txt; ok=${PIPESTATUS[0]}
           { echo '### Vehicles'; echo '```'; tail -40 vehicles.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$ok"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: vehicles, path: apps/ios/Santiago/Resources/Vehicles, retention-days: 5 }
-
-  # Compiles the 3D map's shaders into platform `.metallib` packs (apps/ios/scripts/shaders/README.md).
-  # Dispatched on native-ios-dev or a feature branch, it commits the updated pack to that branch and also uploads it as an artifact.
-  shaders:
-    name: Shaders
-    if: ${{ inputs.only == 'shaders' }}
-    runs-on: macos-26
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - name: Metal toolchain
-        run: |
-          if ! xcrun -sdk iphoneos metal --version 2>/dev/null; then
-            xcodebuild -downloadComponent MetalToolchain
-          fi
-          xcrun -sdk iphoneos metal --version
-      - name: Build shader packs
-        run: |
-          set -o pipefail
-          apps/ios/scripts/shaders/build.sh | tee shaders.txt
-          apps/ios/scripts/shaders/check.sh | tee -a shaders.txt
-          { echo '### Shaders'; echo '```'; cat shaders.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with: { name: shaders, path: apps/ios/Santiago/Resources/Shaders, retention-days: 5 }
-      - name: Commit updated shader pack
-        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A apps/ios/Santiago/Resources/Shaders
-          if git diff --cached --quiet; then
-            echo "Shader pack already up to date."
-            exit 0
-          fi
-          git commit -m "iOS 3D shaders: update precompiled metallib pack"
-          git fetch --no-tags --depth=20 origin "${GITHUB_REF_NAME}"
-          git rebase "origin/${GITHUB_REF_NAME}"
-          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+        with: { name: vehicles, path: apps/ios/scripts/vehicles/made, retention-days: 5 }

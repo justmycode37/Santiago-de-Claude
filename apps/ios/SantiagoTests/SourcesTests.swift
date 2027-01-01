@@ -98,9 +98,7 @@ struct SourcesTests {
                 "report",
                 "text"
             ], "MenuMeter.swift": ["leg"], "ExploreMeter.swift": ["leg", "memory"],
-            "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried", "run", "end"],
-            "StationShader.swift": ["source"], "LevelShader.swift": ["source"], // (Metal)
-            "ShaderTimes.swift": ["report"], "EngineScenes.swift": ["memory"],
+            "MapDiary.swift": ["line"], "EngineScenes.swift": ["memory"],
             "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
             "OwnName.swift": ["english"], // (kept and compared, never shown)
             "OwnDetect.swift": ["said"], "OwnTracker.swift": ["debugSaid"], // (a trace, only in builds for testing)

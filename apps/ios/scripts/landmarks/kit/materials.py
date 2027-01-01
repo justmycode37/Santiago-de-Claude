@@ -1,7 +1,7 @@
 """The materials of all landmarks. The order is the format: only add at the end.
 
 The drawn map is whitish in light and grey-black in dark mode, and so are the landmarks: no hues there, only the steps between wall, roof,
-window and opening. The light tones are neutral greys like those of the ordinary buildings beside them (WorldLook: walls #E5E5E5 and #303234, roofs
+window and opening. The light tones are neutral greys like those of the ordinary buildings beside them (walls #E5E5E5 and #303234, roofs
 #FFFFFF and #3C3E40); only windows, doors and openings are a little cooler. What a building is
 made of shows in the third tone, for the satellite map. All are sRGB. `gloss` 0–1 is how much sky a face mirrors, on the satellite map only. `course` would be the horizontal joints of
 dressed stone, drawn by the shader; it is 0 everywhere: no drawn lines on buildings, surfaces are calm."""

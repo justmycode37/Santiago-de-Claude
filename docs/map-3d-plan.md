@@ -1,15 +1,14 @@
 # One renderer for everything on the map
 
 An app supplies a surface, fingers, files and a clock. It has no 3D renderer of its own, and none builds a surface of its own for 3D.
-What the engine does, and how, is in [map-engine.md](map-engine.md). This page says who owns what, what the first slices showed, and what is next.
+What the engine does, and how, is in [map-engine.md](map-engine.md). This page says who owns what, and what the first slices showed.
 
 ## Where it stands
 
 | | Web | iPhone | Android |
 | --- | --- | --- | --- |
-| Land, houses, trees, landmarks, cableways, bridges, what is dug, vehicles, stations and levels on the map | the engine | to be handed over | the engine |
-| One station by itself (`station`) | the engine | to be handed over | the engine |
-| Renderer of the app's own, MapLibre | none | the world in 3D | none |
+| All that stands on the land, stations and levels on the map, one station by itself (`station`) | the engine | the engine | the engine |
+| Renderer of the app's own, MapLibre | none | none | none |
 
 ## Who draws what (`crates/map/src`)
 
@@ -52,13 +51,9 @@ Different from the first plan, because the code turned out simpler so:
 - Heights come only from `Eye`. The land grows with the tilt, and so does everything on it.
 - The look's reference is the iPhone's world ([look-13.md](look-13.md)).
 
-## Next: the iPhone
+## What a host sends
 
-It is done when it has one surface, no renderer of its own and no MapLibre. It then sends what the web and Android do:
-
-- `land: true`, and `scenery` with `houses`, `much` (1, less where frames are slow) and `lean` (a data saver, a slow connection, a followed ride). `gone` and `open` only while it still draws something itself.
+- `scenery` with `houses`, `much` (1, less where frames are slow) and `lean` (a data saver, a slow connection, a followed ride), and `land: true`.
 - `stations`, `levels` and its parts, and for a station by itself a second map with `station` ([how](map-engine.md#one-station-by-itself)).
 - For files `app:<path>` out of the bundle or the assets, with `#<from>-<to>` for a part of one: `map/works.bin`, `map/bridge-mouths.txt`, `map/cableways.bin`, `map/cableway-feet.txt`, `map/cableway-halls.txt`, `landmarks/`, `stations/`, `stations3d/`, `vehicles3d/`.
 - For swisstopo's houses the answer 403 means that there are none. It is kept.
-
-What was there only for hosts with a renderer of their own goes with the last of them: the second surface (`show_above`, `set_upper`), `kante_map_ground_changed`, the channel `hides`, `transit.laid`, `transit.lines`, `terrain` of the vehicles, `gone` and `open` of `scenery`, and in the shared rules what makes meshes for the apps (`scene`, `tunnels`).

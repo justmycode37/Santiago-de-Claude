@@ -188,7 +188,7 @@ import Testing
 
     /// From one platform of Bern to another, through the passage below: the station's ways lead, by the phone's motion.
     @Test func aChangeOfPlatformInABigStation() async throws {
-        let trip = MadeTrip(13), model = try LevelTests.model("bern").0, start = trip.start, bern = "st:Parentch:1:sloid:7000"
+        let trip = MadeTrip(13), model = try StationFiles.model("bern").0, start = trip.start, bern = "st:Parentch:1:sloid:7000"
         func spot(_ ref: String) throws -> (at: CLLocationCoordinate2D, level: Double) {
             let r = try #require(StationRouter.route(
                 model, from: Station3DPoint.platform(uic: "8507000", ref: ref).endpoint(in: model),

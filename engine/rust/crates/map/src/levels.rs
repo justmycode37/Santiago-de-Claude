@@ -1,6 +1,7 @@
 //! The levels of the station the map is near, one of them at a time, open above and seen through the land (docs/map-engine.md,
 //! "Levels"). Which station that is, which of its levels is shown and what is written there is decided here; the rules for it and
 //! the shapes are in crates/station/src/architecture/levels. A host has the buttons, and says what a journey does there.
+mod open;
 mod play;
 mod signs;
 mod standing;
@@ -12,6 +13,7 @@ use crate::world::{ramp, Pass, Stage, World};
 use glam::DVec2;
 use kante_station::architecture::levels::guide::{self, Shown, State};
 use kante_station::architecture::levels::place::Near;
+pub(crate) use open::Open;
 use play::{Indoor, Play};
 use serde::Deserialize;
 use serde_json::json;
@@ -195,11 +197,12 @@ impl Layer for Levels {
         };
         let Some(s) = self.ready.iter().find(|s| s.n == n) else { return false };
         frame.hide_stops(&s.scene.stops);
+        frame.scene.open = self.pit.open(s, &frame.eye);
         self.signs.draw(s, floor, &self.pit, frame)
     }
-    /// A platform's sign, which opens its departures as it does on the map from above.
-    fn hit(&self, point: DVec2) -> Option<String> {
-        self.signs.hit(point)
+    /// (its signs are the journey's to tell: `Frame::scene`)
+    fn hit(&self, _: DVec2) -> Option<String> {
+        None
     }
     /// - `state`: the station whose levels can be chosen, the uppermost first, the one that is shown and the one the traveller is
     ///   on; the station whose levels are on their way, and those that have none

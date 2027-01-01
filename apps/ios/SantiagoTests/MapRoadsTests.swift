@@ -63,6 +63,6 @@ struct MapRoadsTests {
         try await until { see(layout, v, 0, roads) != nil }
         let placed = try #require(see(layout, v, 0.1, roads))
         #expect(off(placed.middle, laid) < 1, "on the right of its road")
-        #expect(placed.cars?.isEmpty == false && placed.ride != nil)
+        #expect(placed.cars?.isEmpty == false)
     }
 }

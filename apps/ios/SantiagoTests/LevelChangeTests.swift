@@ -56,7 +56,7 @@ struct LevelChangeTests {
     private func followed() async throws -> (m: Traveller, planned: JourneyTimeline, i: Int) {
         var m = Traveller(Self.legs, to: "Winterthur")
         let planned = m.f.trip, i = try #require(planned.steps.firstIndex { $0.kind == .change }),
-            model = try LevelTests.model("zurich").0
+            model = try StationFiles.model("zurich").0
         let ask = try #require(m.f.stationAsk(i, prefs: Self.prefs))
         let way = try #require(await StationWay.find(ask, stations: StationWalks(load: { _ in model })) { _ in
             throw KanteError(reason: .down)
@@ -84,19 +84,27 @@ struct LevelChangeTests {
             try each(m, s)
         }
     }
-    /// Down over the passages to the tracks, one level after another, and never back.
-    @Test func theMapGoesDownWithTheTraveller() async throws {
+    /// The map's engine hears of the walk with its levels, down from the street, and how far along it they are.
+    @Test func theMapHearsHowFarDownTheyAre() async throws {
         var (m, _, i) = try await followed()
-        let s = try await LevelWordsTests.scene("zurich"), p = try #require(m.f.trip.steps[i].parts),
-            inside = try #require(s.walk(p.coordinates, levels: p.levels))
-        #expect(inside.way.start == 0 && inside.end == -4)
-        var guide = LevelGuide(), seen: [Double?] = []
-        try walk(&m, i, every: 2, acc: 8, underAcc: 8, side: 0) { m, _ in
+        var step = try #require(LevelStep(i, of: m.f.trip, isFollowed: true)), last = 0.0
+        let line = try #require(step.walk.first), levels = line.levels.compactMap(\.self)
+        #expect(line.line.count == line.levels.count && levels.first == 0 && levels.last == -3 && step.ride == nil)
+        try walk(&m, i, every: 20, acc: 8, underAcc: 8, side: 0) { m, _ in
             guard let at = m.f.track?.snap.place, at.i == i else { return }
-            guide.go(.init(step: "\(i)", walk: inside, metres: at.kmIn * 1000), floors: s.levels.map(\.id))
-            if seen.last != guide.level { seen.append(guide.level) }
+            step.metres = at.kmIn * 1000
+            #expect(step.metres >= last)
+            last = step.metres
         }
-        #expect(seen == [0, -1, -4])
+        let start = try #require(step.start(on: -4))
+        #expect(last > 200 && start.key == "walk \(i)" && start.level == -4 && !start.isWaiting)
+        #expect(LiveGeo.distM(start.place, Self.below) < 40)
+        // then they wait at 41/42, until they are on board
+        let wait = try #require(LevelStep(i + 1, of: m.f.trip, isFollowed: true))
+        #expect(wait.ride?.platform == "41/42" && wait.ride?.mode == .train && wait.walk.first?.levels == line.levels)
+        #expect(wait.start(on: -4)?.isWaiting == true)
+        #expect(LevelStep(i + 1, of: m.f.trip, isFollowed: true, isAboard: true) == nil)
+        #expect(LevelStep(i + 1, of: m.f.trip, isFollowed: false) == nil, "a platform that is only looked at")
     }
 
     /// Below ground GPS is tens of metres off: the engine is not asked for a walk from there, which would be one on the street.
@@ -125,8 +133,7 @@ struct LevelChangeTests {
             early = JourneyMapParts(m.f.trip.journey)
         #expect(Array(moved.keys) == [part] && moved[part]?.walk != nil && moved[part]?.behind == 0)
         let a = late.lines.filter { $0.step == part }, b = early.lines.filter { $0.step == part }
-        #expect(a.map(\.levels) == b.map(\.levels) && a.map(\.kind) == b.map(\.kind) && a
-            .contains { $0.levels.contains { $0 < -2 } })
+        #expect(!a.isEmpty && a.map(\.kind) == b.map(\.kind))
         let told = try [late, early].map { try Self.steps($0.legs.filter { $0.step == part }) }
         #expect(told[0] == told[1] && told[0].contains { $0.toLevel < $0.level })
     }
@@ -155,13 +162,13 @@ struct LevelChangeTests {
         #expect(legs.map(\.path.count) == [3, 3] && legs.map(\.isOwnWay) == [true, true] && legs[0].walk == nil)
         #expect(try Self.steps(legs).map(\.from) == [1] && legs.last?.path[1] == c[3].pair)
         let own = parts.lines.filter { $0.step == part }
-        #expect(own.count == 2 && own[0].coordinates.count == 3 && own[0].levels == [])
-        #expect(abs(own[1].from - km[2]) < 1e-9 && own[1].levels.last == -1 && own.map { parts.legs[$0.leg] } == legs)
+        #expect(own.count == 2 && own[0].coordinates.count == 3 && legs[0].levels == [])
+        #expect(abs(own[1].from - km[2]) < 1e-9)
     }
 
     /// Ten minutes at platform 41 with a fix that is off by a hundred metres: nobody takes them up to the street.
     @Test(arguments: [65.0, 120]) func whoWaitsBelowGroundStaysThere(_ accuracy: Double) async throws {
-        let model = try LevelTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
+        let model = try StationFiles.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
             p = Self.below
         await session.start(level: -4, at: model.toLocal(p), key: "wait 4")
         var said: Set<Double> = []
@@ -182,7 +189,7 @@ struct LevelChangeTests {
 
     /// With GPS alone everybody is on the street, surely: the sensors have a level only once the air pressure has said something, and it is the walk's where that began.
     @Test func theSensorsSayALevelOnlyByTheAirPressure() async throws {
-        let model = try LevelTests.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
+        let model = try StationFiles.model("zurich").0, session = IndoorSession(model, options: .init(seed: 7)),
             p = Self.below
         for t in 0 ..< 20 { await session.gps(
             latitude: p.latitude,

@@ -1,6 +1,4 @@
-//! One coach profile for solid and holographic station vehicles.
-//! Detailed cars have recessed window bands, cabs and underframes. The
-//! translucent pass uses the same shell with a drawing in texture space.
+//! The vehicles in a station: one clear shell for each kind, with windows, doors and classes drawn on it.
 use super::{mesh::*, *};
 const DD: &[Point] = &[
     [-1.28, 0.48],
@@ -70,16 +68,13 @@ pub struct Train {
     pub depth: Option<f64>,
     pub stretch: Option<f64>,
     pub off_track: bool,
-    pub compact: bool,
     pub dark: bool,
     pub targets: Vec<i32>,
     pub sectors: Vec<(Point, Point, bool)>,
     pub route: Option<i64>,
     pub heading: Option<f64>,
-    /// All cars in one, with what is on their skins as faces of its own over them, in these colours: a vehicle's, and those of
-    /// the cars that are the traveller's. The cut height is a metre over the foot of the vehicle.
-    #[serde(skip)]
-    pub drawn: Option<[u32; 2]>,
+    /// The colour of a vehicle, and of the cars that are the traveller's.
+    pub drawn: [u32; 2],
 }
 /// What is on a skin is light, and covers so much of what is under it.
 const INK: u32 = 0xf5f5f7;
@@ -129,8 +124,7 @@ pub struct Coach {
     #[serde(default)]
     pub declassed: bool,
 }
-#[derive(Serialize)]
-pub struct Mark {
+struct Mark {
     pub kind: String,
     pub x0: f64,
     pub x1: f64,
@@ -224,13 +218,10 @@ fn marks(l: f64, half: &[Point], car: &Car, cls: i32) -> Vec<Mark> {
     out
 }
 impl Train {
-    pub fn build(self) -> Option<Vec<u8>> {
-        let (skins, foot, mesh) = self.mesh()?;
-        Some(mesh.finish(json!({"skins": skins, "foot": foot})))
-    }
-    /// What is on the skins of its cars, the height of its foot, and its triangles.
-    pub fn mesh(self) -> Option<(Vec<Value>, f64, Mesh)> {
-        let mut m = Mesh::new(self.compact, self.centre);
+    /// All cars in one, with what is on their skins as faces of its own over them. The cut height is a metre over the foot of the
+    /// vehicle. None: it has no length.
+    pub fn mesh(self) -> Option<Mesh> {
+        let mut m = Mesh::new(self.centre);
         m.level(self.level);
         let stretch = self.stretch.unwrap_or(1.);
         let floor = self.floor * stretch;
@@ -242,7 +233,6 @@ impl Train {
         } else {
             floor - self.depth.unwrap_or(1.1).clamp(0.55, 1.5) * stretch + 0.18
         };
-        let mut skins = vec![];
         let near = if self.off_track { 0.2 } else { 1.8 };
         let mut ends = vec![];
         m.use_group("train");
@@ -263,7 +253,7 @@ impl Train {
                 }
             }
         }
-        for (i, car) in self.cars.iter().enumerate() {
+        for car in &self.cars {
             let d = sub(car.b, car.a);
             let l = len(d) - 0.4;
             if !(0.6..=500.).contains(&l) {
@@ -296,17 +286,8 @@ impl Train {
             } else {
                 0xe2e5e9
             };
-            let glass = if self.dark { 0x456888 } else { 0x284461 };
-            let name = format!("car{i}");
-            if self.compact {
-                m.use_group("train")
-            } else {
-                m.use_group(if self.drawn.is_some() { "hull" } else { &name });
-                m.cut = Some(z + 1.);
-                if self.drawn.is_none() {
-                    skins.push(json!({"name":name,"on":on,"marks":marks(l,half,car,cls)}));
-                }
-            }
+            m.use_group("hull");
+            m.cut = Some(z + 1.);
             let profile: Vec<_> =
                 half.iter().copied().chain(half.iter().rev().skip(1).map(|&[x, y]| [-x, y])).collect();
             let mut per = vec![0.];
@@ -317,89 +298,35 @@ impl Train {
             let n = profile.len();
             let nose = 3.4f64.min(l / 3.);
             let mut rings = vec![];
-            let cab = |yes: bool| yes && (!self.compact || l >= 9.);
-            if cab(car.nose_a) {
+            if car.nose_a {
                 rings.extend([(0., 0.84, 0.5), (nose * 0.32, 0.95, 0.8), (nose, 1., 1.)])
             } else {
                 rings.push((0., 1., 1.))
             }
-            if cab(car.nose_b) {
+            if car.nose_b {
                 rings.extend([(l - nose, 1., 1.), (l - nose * 0.32, 0.95, 0.8), (l, 0.84, 0.5)])
             } else {
                 rings.push((l, 1., 1.))
             }
             let base = half[0][1];
             let at = |(x, w, h): (f64, f64, f64), k: usize| q(x, -profile[k][0] * w, base + (profile[k][1] - base) * h);
-            let skin = self.drawn.map_or(0xffffff, |c| c[usize::from(on)]);
+            let skin = self.drawn[usize::from(on)];
             let hull = m.group.clone();
             for pair in rings.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
-                let main = a.1 == 1. && b.1 == 1.;
                 for k in 0..n {
                     let j = (k + 1) % n;
-                    let band = k.min((n - 1).saturating_sub(k + 1));
                     let (s, t, r, v) = (at(a, k), at(a, j), at(b, j), at(b, k));
-                    if !self.compact {
-                        let uv = |x, i: usize| if j == 0 { [-1.; 2] } else { [x / l, per[i] / total] };
-                        m.panel([s, t, r, v], skin, [uv(a.0, k), uv(a.0, j), uv(b.0, j), uv(b.0, k)]);
-                        if [0, 1, n - 2, n - 1, n / 2].contains(&k) {
-                            m.group = "edges".into();
-                            m.line(s, v, self.drawn.map_or(u32::from(on), |c| c[usize::from(on)]));
-                            m.group.clone_from(&hull)
-                        }
-                        continue;
-                    }
-                    if main && j > 0 && (band == 2 && half != LOCO || band == 4 && half == DD) {
-                        let inset = p(left(u), 0.);
-                        let sign = if k < n / 2 { -1. } else { 1. };
-                        // A continuous recessed bay behind the mullions. Shared
-                        // jambs avoid four deep returns around every window.
-                        let count = ((b.0 - a.0) / 2.6).floor().clamp(1., 9.) as usize;
-                        let step = (b.0 - a.0) / count as f64;
-                        let outer = [s, t, r, v];
-                        let inner = outer.map(|v| plus(v, inset, 0.036 * sign));
-                        for e in 0..4 {
-                            let f = (e + 1) % 4;
-                            m.quad(outer[e], outer[f], inner[f], inner[e], 0x505961)
-                        }
-                        let pane = |m: &mut Mesh, x0, x1, col| {
-                            let axis = p(u, 0.);
-                            m.quad(
-                                plus(inner[0], axis, x0),
-                                plus(inner[1], axis, x0),
-                                plus(inner[1], axis, x1),
-                                plus(inner[0], axis, x1),
-                                col,
-                            )
-                        };
-                        let edge = step * 0.11;
-                        pane(&mut m, 0., edge, body);
-                        for i in 0..count {
-                            let x = i as f64 * step;
-                            pane(&mut m, x + edge, x + step - edge, glass);
-                            pane(&mut m, x + step - edge, (x + step + edge).min(b.0 - a.0), body);
-                        }
-                    } else if main && band == 6 && matches!(cls, 1 | 12) && !c.is_some_and(|c| c.declassed) {
-                        let frac = if cls == 12 { 0.5 } else { 1. };
-                        let end = plus(s, diff(v, s), frac);
-                        let top = plus(t, diff(r, t), frac);
-                        m.quad(s, t, top, end, 0xffd20e);
-                        if frac < 1. {
-                            m.quad(end, top, r, v, body)
-                        }
-                    } else {
-                        let color = match band {
-                            6 if kind == "restaurant" => 0xd92836,
-                            0 => 0x475263,
-                            7.. => 0x8a929d,
-                            3 | 4 if !main || half == LOCO => glass,
-                            _ => body,
-                        };
-                        m.quad(s, t, r, v, color)
+                    let uv = |x, i: usize| if j == 0 { [-1.; 2] } else { [x / l, per[i] / total] };
+                    m.panel([s, t, r, v], skin, [uv(a.0, k), uv(a.0, j), uv(b.0, j), uv(b.0, k)]);
+                    if [0, 1, n - 2, n - 1, n / 2].contains(&k) {
+                        m.group = "edges".into();
+                        m.line(s, v, self.drawn[usize::from(on)]);
+                        m.group.clone_from(&hull)
                     }
                 }
             }
-            for (ring, dir, nose) in [(rings[0], -1., car.nose_a), (*rings.last()?, 1., car.nose_b)] {
+            for (ring, dir) in [(rings[0], -1.), (*rings.last()?, 1.)] {
                 let mid = q(ring.0, 0., base + 1.2 * ring.2);
                 for k in 0..n {
                     let (a, b) = (at(ring, k), at(ring, (k + 1) % n));
@@ -408,126 +335,78 @@ impl Train {
                     } else {
                         m.tri(mid, a, b, body)
                     }
-                    if !self.compact {
-                        m.group = "edges".into();
-                        m.line(a, b, self.drawn.map_or(u32::from(on), |c| c[usize::from(on)]));
-                        m.group.clone_from(&hull)
-                    }
-                }
-                if self.compact && cab(nose) && c.is_some_and(|c| !c.closed) && matches!(kind, "coach" | "loco") {
-                    let x = ring.0 + dir * 0.01;
-                    m.mat = 7.;
-                    for (y, h) in [(-0.78, 1.), (0.78, 1.), (0., 2.)] {
-                        m.quad(
-                            q(x, y - 0.13, h),
-                            q(x, y + 0.13, h),
-                            q(x, y + 0.13, h + 0.12),
-                            q(x, y - 0.13, h + 0.12),
-                            0xfff8e8,
-                        )
-                    }
-                    m.mat = 0.;
-                    m.quad(q(x, -0.88, 1.35), q(x, 0.88, 1.35), q(x, 0.84, 1.9), q(x, -0.84, 1.9), glass)
+                    m.group = "edges".into();
+                    m.line(a, b, self.drawn[usize::from(on)]);
+                    m.group.clone_from(&hull)
                 }
             }
-            if self.drawn.is_some() {
-                // (each once on either side, cut where the car bends)
-                m.group = "marks".into();
-                m.solid = true;
-                let height = |v: f64| {
-                    let run = v * total;
-                    let k = per.partition_point(|&p| p <= run).clamp(1, n - 1);
-                    (k - 1, (run - per[k - 1]) / (per[k] - per[k - 1]).max(1e-9))
+
+            // (each once on either side, cut where the car bends)
+            m.group = "marks".into();
+            m.solid = true;
+            let height = |v: f64| {
+                let run = v * total;
+                let k = per.partition_point(|&p| p <= run).clamp(1, n - 1);
+                (k - 1, (run - per[k - 1]) / (per[k] - per[k - 1]).max(1e-9))
+            };
+            let spot = |x: f64, v: f64| {
+                let i = rings.partition_point(|r| r.0 <= x).clamp(1, rings.len() - 1);
+                let share = ((x - rings[i - 1].0) / (rings[i].0 - rings[i - 1].0).max(1e-9)).clamp(0., 1.);
+                let (k, up) = height(v);
+                let on = |r| {
+                    let (a, b) = (at(rings[r], k), at(rings[r], k + 1));
+                    plus(a, diff(b, a), up)
                 };
-                let spot = |x: f64, v: f64| {
-                    let i = rings.partition_point(|r| r.0 <= x).clamp(1, rings.len() - 1);
-                    let share = ((x - rings[i - 1].0) / (rings[i].0 - rings[i - 1].0).max(1e-9)).clamp(0., 1.);
-                    let (k, up) = height(v);
-                    let on = |r| {
-                        let (a, b) = (at(rings[r], k), at(rings[r], k + 1));
-                        plus(a, diff(b, a), up)
-                    };
-                    plus(on(i - 1), diff(on(i), on(i - 1)), share)
+                plus(on(i - 1), diff(on(i), on(i - 1)), share)
+            };
+            let lay = |m: &mut Mesh, [x0, x1]: Point, [v0, v1]: Point| {
+                let within = |cuts: &mut dyn Iterator<Item = f64>, a: f64, b: f64| {
+                    let mut all = vec![a];
+                    all.extend(cuts.filter(|c| *c > a + 1e-6 && *c < b - 1e-6));
+                    all.push(b);
+                    all
                 };
-                let lay = |m: &mut Mesh, [x0, x1]: Point, [v0, v1]: Point| {
-                    let within = |cuts: &mut dyn Iterator<Item = f64>, a: f64, b: f64| {
-                        let mut all = vec![a];
-                        all.extend(cuts.filter(|c| *c > a + 1e-6 && *c < b - 1e-6));
-                        all.push(b);
-                        all
-                    };
-                    let xs = within(&mut rings.iter().map(|r| r.0), x0, x1);
-                    let vs = within(&mut per.iter().map(|p| p / total), v0, v1);
-                    for x in xs.windows(2) {
-                        for v in vs.windows(2) {
-                            let q = [spot(x[0], v[0]), spot(x[0], v[1]), spot(x[1], v[1]), spot(x[1], v[0])];
-                            m.quad(q[0], q[1], q[2], q[3], INK)
-                        }
-                    }
-                };
-                for mark in marks(l, half, car, cls) {
-                    m.alpha = Some(cover(&mark.kind));
-                    let ([x0, x1], [a, b]) = ([mark.x0 * l, mark.x1 * l], [mark.h0, mark.h1]);
-                    let boxes = digit(&mark.kind);
-                    // (a digit is read from outside, so the one on the other side is turned round)
-                    for box_ in boxes {
-                        let up = |v: f64| a + (b - a) * v;
-                        let side = |v: f64| x0 + (x1 - x0) * v;
-                        lay(&mut m, [side(box_[0]), side(box_[2])], [up(box_[1]), up(box_[3])]);
-                        lay(&mut m, [side(1. - box_[2]), side(1. - box_[0])], [1. - up(box_[3]), 1. - up(box_[1])]);
-                    }
-                    if boxes.is_empty() {
-                        lay(&mut m, [x0, x1], [a, b]);
-                        lay(&mut m, [x0, x1], [1. - b, 1. - a]);
-                    }
-                    if mark.kind == "door" {
-                        m.alpha = Some(cover("frame"));
-                        for box_ in FRAME {
-                            let (x, v) = ([box_[0], box_[2]].map(|v| x0 + (x1 - x0) * v), [box_[1], box_[3]]);
-                            let v = v.map(|v| a + (b - a) * v);
-                            lay(&mut m, x, v);
-                            lay(&mut m, x, [1. - v[1], 1. - v[0]]);
-                        }
+                let xs = within(&mut rings.iter().map(|r| r.0), x0, x1);
+                let vs = within(&mut per.iter().map(|p| p / total), v0, v1);
+                for x in xs.windows(2) {
+                    for v in vs.windows(2) {
+                        let q = [spot(x[0], v[0]), spot(x[0], v[1]), spot(x[1], v[1]), spot(x[1], v[0])];
+                        m.quad(q[0], q[1], q[2], q[3], INK)
                     }
                 }
-                (m.alpha, m.solid) = (None, false);
+            };
+            for mark in marks(l, half, car, cls) {
+                m.alpha = Some(cover(&mark.kind));
+                let ([x0, x1], [a, b]) = ([mark.x0 * l, mark.x1 * l], [mark.h0, mark.h1]);
+                let boxes = digit(&mark.kind);
+                // (a digit is read from outside, so the one on the other side is turned round)
+                for box_ in boxes {
+                    let up = |v: f64| a + (b - a) * v;
+                    let side = |v: f64| x0 + (x1 - x0) * v;
+                    lay(&mut m, [side(box_[0]), side(box_[2])], [up(box_[1]), up(box_[3])]);
+                    lay(&mut m, [side(1. - box_[2]), side(1. - box_[0])], [1. - up(box_[3]), 1. - up(box_[1])]);
+                }
+                if boxes.is_empty() {
+                    lay(&mut m, [x0, x1], [a, b]);
+                    lay(&mut m, [x0, x1], [1. - b, 1. - a]);
+                }
+                if mark.kind == "door" {
+                    m.alpha = Some(cover("frame"));
+                    for box_ in FRAME {
+                        let (x, v) = ([box_[0], box_[2]].map(|v| x0 + (x1 - x0) * v), [box_[1], box_[3]]);
+                        let v = v.map(|v| a + (b - a) * v);
+                        lay(&mut m, x, v);
+                        lay(&mut m, x, [1. - v[1], 1. - v[0]]);
+                    }
+                }
             }
-            if self.compact {
-                if !self.off_track {
-                    let gauge = if self.narrow { 0.5 } else { 0.72 };
-                    m.beam(q(l * 0.25, 0., 0.12), q(l * 0.75, 0., 0.12), 1.65, 0.36, 0x434850);
-                    for x in [l * 0.16, l * 0.84] {
-                        m.beam(q(x - 1.5, 0., 0.2), q(x + 1.5, 0., 0.2), gauge * 2., 0.29, 0x292e37);
-                        for y in [-gauge - 0.09, gauge + 0.09] {
-                            for x in [x - 1., x + 1.] {
-                                let wheel = |k: usize| {
-                                    let a = k as f64 * TAU / 8.;
-                                    q(x + a.cos() * 0.4, y, 0.4 + a.sin() * 0.4)
-                                };
-                                for k in 0..8 {
-                                    m.tri(q(x, y, 0.4), wheel(k), wheel(k + 1), 0x59616a)
-                                }
-                            }
-                        }
-                    }
-                }
-                if half == LOCO {
-                    m.beam(q(l * 0.35, 0., 3.85), q(l * 0.65, 0., 3.85), 1.1, 0.35, 0x454951)
-                }
-                if let Some(next) = self.cars.get(i + 1).filter(|n| !car.nose_b && !n.nose_a) {
-                    m.beam(q(l, 0., 0.8), p(add(next.a, unit(sub(next.b, next.a)), 0.2), z + 0.8), 1.4, 2., 0x434950)
-                }
-            } else {
-                m.use_group("ground");
-                m.beam(q(-0.2, 0., 0.2), q(l + 0.2, 0., 0.2), 3.4, 0., 0xffffff);
-            }
+            (m.alpha, m.solid) = (None, false);
+
+            m.use_group("ground");
+            m.beam(q(-0.2, 0., 0.2), q(l + 0.2, 0., 0.2), 3.4, 0., 0xffffff);
             if on {
-                let (offset, width, h) = if self.compact {
-                    (near + 0.12, 0.48, 0.048)
-                } else {
-                    m.use_group("zone");
-                    (3., 1.7, 0.1)
-                };
+                m.use_group("zone");
+                let (offset, width, h) = (3., 1.7, 0.1);
                 let a = p(add(add(car.a, d, 0.08), self.side, offset), floor + h);
                 let b = p(add(add(car.a, d, 0.92), self.side, offset), floor + h);
                 let n = p(left(u), 0.);
@@ -548,6 +427,6 @@ impl Train {
                 }
             }
         }
-        Some((skins, z, m))
+        Some(m)
     }
 }

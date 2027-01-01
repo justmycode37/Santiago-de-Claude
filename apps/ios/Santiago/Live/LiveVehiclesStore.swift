@@ -36,8 +36,6 @@ final class LiveVehiclesStore {
     }
     /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
     var mineKey: String?
-    /// How many vehicles are known (for the card's "not on the map").
-    var knownCount: Int { vehicles.count }
 
     // MARK: Tuning
 
@@ -634,7 +632,7 @@ final class LiveVehiclesStore {
         followedKey = key
         cam = .none
         approach = VehicleApproach(
-            zoom: tappedKey == key ? nil : max(app.map.chosenZoom, Self.nearZoom),
+            zoom: tappedKey == key ? nil : max(app.map.zoom, Self.nearZoom),
             moves: app.map.moves
         )
         moveCamera()

@@ -129,7 +129,7 @@ struct SettingsScreen: View {
                     travelSection($store.settings)
                     displaySection($store.settings)
                     Section {
-                        ForEach(["swisstopo", "OpenStreetMap", "MapLibre Native"], id: \.self) { name in
+                        ForEach(["swisstopo", "OpenStreetMap", "wgpu"], id: \.self) { name in
                             NavigationLink(value: SettingsPlace.acknowledgement(name)) { Text(verbatim: name) }
                         }
                     } header: {
@@ -370,8 +370,8 @@ struct SettingsScreen: View {
                     symbol: "envelope"
                 ) }.tint(.primary)
             }
-            SettingValue(title: "Version", value: Text(verbatim: WorldDiary.app), symbol: "info.circle")
-            let diary = MapModel.has3D ? WorldDiary.last()?.line : nil
+            SettingValue(title: "Version", value: Text(verbatim: MapDiary.app), symbol: "info.circle")
+            let diary = MapModel.has3D ? MapDiary.last()?.line : nil
             if let diary { DiaryRow(line: diary) }
             if CrashShelf.own.hasReport { CrashRow(map: diary) }
             if recordsRides {

@@ -1,38 +1,50 @@
 use super::*;
+use serde_json::json;
 
+/// What a test asks for, by its name.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Command {
+    World(Box<world::World>),
+    Timeline(walk::Path),
+    Route(route::Line),
+    Look(walk::Look),
+}
 struct Answer {
     is: Value,
-    data: Vec<f32>,
+    groups: Vec<(String, Vec<f32>)>,
 }
+/// Numbers of a vertex.
+const WIDE: usize = 18;
 fn ask(command: Value) -> Answer {
-    let is = answered(command);
-    assert!(is.is.get("wrong").is_none(), "{}", is.is);
-    is
+    answered(command).unwrap()
 }
-fn answered(command: Value) -> Answer {
-    let out = prepare(command.to_string().as_bytes());
-    let n = u32::from_le_bytes(out[..4].try_into().unwrap()) as usize;
-    let data = out[(4 + n).next_multiple_of(4)..].as_chunks::<4>().0;
-    let data: Vec<_> = data.iter().map(|b| f32::from_le_bytes(*b)).collect();
-    assert!(data.iter().all(|v| v.is_finite()));
-    Answer { is: serde_json::from_slice(&out[4..4 + n]).unwrap(), data }
+fn answered(command: Value) -> Result<Answer, String> {
+    Ok(match serde_json::from_value(command).map_err(|e| e.to_string())? {
+        Command::World(world) => world.scene().map(|(scene, mesh)| Answer::new(json!(scene), mesh))?,
+        Command::Route(line) => Answer::new(Value::Null, line.mesh().ok_or("a step that is not on the way")?),
+        Command::Look(look) => Answer { is: json!(look.direction()), groups: vec![] },
+        Command::Timeline(path) => {
+            let (pieces, frames) = path.frames().ok_or("a step that is not on the way")?;
+            let frames = frames.iter().flatten().map(|v| *v as f32).collect();
+            Answer { is: json!(pieces), groups: vec![("frames".into(), frames)] }
+        }
+    })
 }
 impl Answer {
-    /// The vertices of a group.
-    fn group(&self, name: &str, stride: usize) -> Vec<&[f32]> {
-        let mut at = 0;
-        for g in self.is["groups"].as_array().unwrap() {
-            let n = g["count"].as_u64().unwrap() as usize * stride;
-            if g["name"] == name {
-                return self.data[at..at + n].chunks(stride).collect();
-            }
-            at += n
-        }
-        vec![]
+    fn new(is: Value, mesh: mesh::Mesh) -> Self {
+        let groups: Vec<(String, Vec<f32>)> = (mesh.parts())
+            .map(|(name, data)| (name, data.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()))
+            .collect();
+        assert!(groups.iter().all(|(_, g)| g.len() % WIDE == 0 && g.iter().all(|v| v.is_finite())));
+        Self { is, groups }
     }
-    fn total(&self, stride: usize) {
-        let n: u64 = self.is["groups"].as_array().unwrap().iter().map(|g| g["count"].as_u64().unwrap()).sum();
-        assert_eq!(n as usize * stride, self.data.len())
+    /// The vertices of a group.
+    fn group(&self, name: &str) -> Vec<&[f32]> {
+        self.groups.iter().filter(|g| g.0 == name).flat_map(|g| g.1.chunks(WIDE)).collect()
+    }
+    fn count(&self) -> usize {
+        self.groups.iter().map(|g| g.1.len() / WIDE).sum()
     }
 }
 
@@ -114,23 +126,17 @@ fn v(row: &Value, i: usize) -> f64 {
 #[test]
 fn both_views_come_from_one_station() {
     let over = world(json!({}));
-    over.total(18);
     // Heights are stretched, the track is under the platform and the centre is the origin.
-    let body = over.group("body", 18);
+    let body = over.group("body");
     let low = body.iter().map(|q| q[1]).fold(f32::INFINITY, f32::min);
     assert!((low + 13.42).abs() < 0.3, "{low}");
     assert!(body.iter().all(|q| q[0].abs() < 45.));
     let eye = world(json!({"pov": true}));
-    eye.total(18);
     for name in ["floors", "walls", "ceilings", "beds", "front:food", "glass"] {
-        assert!(!eye.group(name, 18).is_empty(), "{name}")
+        assert!(!eye.group(name).is_empty(), "{name}")
     }
-    let floor = eye.group("floors", 18);
+    let floor = eye.group("floors");
     assert!(floor.iter().all(|q| q[4].abs() < 0.01 || q[1] <= 0.));
-    // One buffer for a renderer that switches the views itself.
-    let both = world(json!({"compact": true}));
-    both.total(14);
-    assert!(!both.group("over", 14).is_empty() && !both.group("pov", 14).is_empty());
 }
 
 #[test]
@@ -168,7 +174,7 @@ fn labels_say_where_they_belong() {
     // A view of all floors at once is told what is away from the way instead.
     let route = json!({"points": [[500, 0, 0, 0, 0], [510, 0, 0, 0, 10]], "steps": []});
     assert_eq!(world(json!({"route": route})).is["labels"].as_array().unwrap().len(), 0);
-    let all = world(json!({"route": route, "focused": false, "compact": true})).is;
+    let all = world(json!({"route": route, "focused": false})).is;
     assert!(all["labels"].as_array().unwrap().iter().all(|l| l["aside"] == true));
 }
 
@@ -227,7 +233,7 @@ fn playback_is_continuous_and_can_be_sought() {
         let play = ask(json!({"timeline": {"route": route(), "way": way, "pov": pov}}));
         let pieces = play.is.as_array().unwrap();
         assert_eq!(pieces.iter().map(|p| p["step"].as_u64().unwrap()).collect::<Vec<_>>(), [0, 1, 2]);
-        let frames: Vec<_> = play.data.chunks(walk::FRAME).collect();
+        let frames: Vec<_> = play.groups[0].1.chunks(walk::FRAME).collect();
         assert_eq!(frames.len() as u64, pieces.iter().map(|p| p["count"].as_u64().unwrap()).sum::<u64>());
         for ab in frames.windows(2) {
             let step = (0..4).filter(|i| *i != 2).map(|i| (ab[1][i] - ab[0][i]).powi(2)).sum::<f32>().sqrt();
@@ -238,9 +244,9 @@ fn playback_is_continuous_and_can_be_sought() {
             assert_eq!(p[0]["end"], p[1]["start"])
         }
         assert!((frames.last().unwrap()[4] - 69.).abs() < 1e-4);
-        let at = |along: f64| {
-            ask(json!({"timeline": {"route": route(), "way": way, "pov": pov, "seek": along}})).is.as_f64().unwrap()
-        };
+        let path = json!({"route": route(), "way": way, "pov": pov});
+        let (known, _) = serde_json::from_value::<walk::Path>(path).unwrap().frames().unwrap();
+        let at = |along: f64| walk::seek(&known, along);
         assert_eq!(at(0.), 0.);
         assert_eq!(at(38.), pieces[1]["start"].as_f64().unwrap());
         assert_eq!(at(500.), pieces[2]["end"].as_f64().unwrap());
@@ -256,7 +262,7 @@ fn a_lift_ride_looks_where_it_goes_on() {
     });
     let play = ask(json!({"timeline": {"route": route, "pov": true}}));
     assert_eq!(play.is[0]["ride"], true);
-    let first = &play.data[..walk::FRAME];
+    let first = &play.groups[0].1[..walk::FRAME];
     assert_eq!(&first[5..], [0., 0., 20., 0., 0.]);
 }
 
@@ -285,12 +291,11 @@ fn the_way_is_drawn_closed_round_and_on_its_floors() {
         ask(json!({"route": q}))
     };
     let over = draw(json!({"doors": [{"board": true, "spot": [5, 11], "inside": [5, 13], "z": -5}]}));
-    over.total(18);
     for name in ["core", "case", "joints", "marks"] {
-        assert!(!over.group(name, 18).is_empty(), "{name}")
+        assert!(!over.group(name).is_empty(), "{name}")
     }
     // Normals point out of the tube, whichever way it turns.
-    let core = over.group("core", 18);
+    let core = over.group("core");
     for t in core.chunks(3) {
         let at = |i: usize| [t[i][0] as f64, t[i][1] as f64, t[i][2] as f64];
         let n = normal(diff(at(1), at(0)), diff(at(2), at(0)));
@@ -299,12 +304,11 @@ fn the_way_is_drawn_closed_round_and_on_its_floors() {
         assert!(norm(n) < 1e-4 || scalar(n, m) > 0.)
     }
     let one = draw(json!({"step": 1, "only": true}));
-    assert!(one.group("core", 18).iter().all(|q| q[0] >= 7.9 - 0.4 && q[0] <= 16.4));
+    assert!(one.group("core").iter().all(|q| q[0] >= 7.9 - 0.4 && q[0] <= 16.4));
     let floor = draw(json!({"pov": true}));
-    let line = floor.group("line", 18);
+    let line = floor.group("line");
     let walked: Vec<_> = line.iter().filter(|q| q[0] < 5.).collect();
     assert!(!walked.is_empty() && walked.iter().all(|q| (q[1] - 0.04).abs() < 0.01 || q[1] < -4.9));
-    draw(json!({"compact": true, "step": 2, "done": 40})).total(14);
 }
 
 #[test]
@@ -316,23 +320,18 @@ fn measured_props_stand_on_their_floor() {
     let mut model = plan();
     model["props"] = props;
     let with = at(open(model, station()), json!({"pov": true}));
-    let red = with.group("body", 18).into_iter().filter(|q| q[6] > 0.8 && q[7] < 0.1).count();
+    let red = with.group("body").into_iter().filter(|q| q[6] > 0.8 && q[7] < 0.1).count();
     assert!(red > 72, "{red}");
     let none = world(json!({"pov": true}));
-    assert!(with.data.len() > none.data.len());
+    assert!(with.count() > none.count());
 }
 
 #[test]
 fn the_lift_cabin_is_whole() {
-    let car = ask(json!({"car": {}}));
-    car.total(18);
-    let solid = car.group("solid", 18);
+    let car = Answer::new(Value::Null, car::cabin());
+    let solid = car.group("solid");
     assert!(solid.iter().all(|q| q[1] >= -0.05 && q[1] <= 2.35 && q[0] >= -0.33 && q[0] <= 1.33));
-    assert!(!car.group("glass", 18).is_empty() && !car.group("light", 18).is_empty());
-    // One buffer for GLES, of the same cabin.
-    let compact = ask(json!({"car": {"compact": true}}));
-    compact.total(14);
-    assert_eq!(compact.group("car", 14).len() * 18, car.data.len());
+    assert!(!car.group("glass").is_empty() && !car.group("light").is_empty());
 }
 
 #[test]
@@ -343,9 +342,9 @@ fn buildings_and_roofs_are_as_tall_as_the_station() {
     house["shell"] =
         json!([{"kind": "building", "name": "Post", "base": 0, "top": 9, "ring": [[0, 0], [40, 0], [40, 12]]}]);
     let id = open(model, house);
-    assert!(at(id.clone(), json!({})).group("shell", 18).is_empty());
+    assert!(at(id.clone(), json!({})).group("shell").is_empty());
     let both = at(id, json!({"buildings": true}));
-    let shell = both.group("shell", 18);
+    let shell = both.group("shell");
     let top = shell.iter().map(|q| q[1]).fold(0., f32::max);
     assert!((top - 19.8).abs() < 0.01, "{top}");
     // The roof lies on the house, not in it.
@@ -439,12 +438,12 @@ fn an_edge_to_no_node_opens_no_wall() {
     // Without heights nobody knows where its floors are.
     model.as_object_mut().unwrap().remove("heights");
     let wrong = answered(json!({"world": {"station": load(&model), "wayOnly": true}}));
-    assert_eq!(wrong.is["wrong"].as_str().map(|w| w.contains("no heights")), Some(true), "{}", wrong.is);
+    assert!(wrong.is_err_and(|w| w.contains("no heights")));
 }
 
 #[test]
 fn wrong_input_says_what_is_wrong() {
-    let wrong = |q: Value| answered(q).is["wrong"].as_str().unwrap_or_default().to_owned();
+    let wrong = |q: Value| answered(q).err().unwrap_or_default();
     assert!(!wrong(json!({})).is_empty());
     assert!(wrong(json!({"world": {}})).contains("station"));
     assert!(wrong(json!({"world": {"station": 9999999}})).contains("unknown station"));

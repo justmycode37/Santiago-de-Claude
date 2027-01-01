@@ -1,5 +1,5 @@
 #if DEBUG
-    import MapLibre
+    import CoreLocation
     import os
     import UIKit
 
@@ -8,18 +8,15 @@
     final class TourMeter: NSObject {
         static var now: TourMeter?
         private var name = "", lines: [String] = []
-        private var times: [Double] = [], cpu: [Double] = [], memory: UInt64 = 0, graphics = 0
+        private var times: [Double] = [], cpu: [Double] = [], memory: UInt64 = 0
         private var last: CFTimeInterval?, worked = 0.0, every = 1 / 60.0
         private var link: CADisplayLink?
-        private var place: (() -> Double)?, drawn = 0
+        private var place: (() -> Double)?
         private weak var app: AppModel?
         /// Only "Say where to.", come to twice.
         private(set) var isSearchOnly = false
         /// What was done on the page, and how long the main thread was at it.
         private var notes: [String] = []
-        /// The map's own 3D, if it has any.
-        private var world: WorldRenderer? { (app?.map.hostView().world as? WorldMap)?.renderer }
-        private let device = MTLCreateSystemDefaultDevice()
 
         /// - Parameter isFirst: as on the very first start, without the map before it
         static func run(_ app: AppModel, isFirst: Bool = false, isSearchOnly: Bool = false) async {
@@ -50,16 +47,7 @@
         func begin(_ page: String, place: (() -> Double)? = nil) {
             end()
             self.place = place
-            (drawn, name, times, cpu, last, memory, graphics, notes) = (
-                world?.gpu.ring.frame ?? 0,
-                page,
-                [],
-                [],
-                nil,
-                0,
-                0,
-                []
-            )
+            (name, times, cpu, last, memory, notes) = (page, [], [], nil, 0, [])
             let l = CADisplayLink(target: self, selector: #selector(tick))
             l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             l.add(to: .main, forMode: .common)
@@ -80,14 +68,13 @@
                 )
             }
             lines
-                .append("\(name): \(times.count) frames, late \(times.count { $0 > every * 1.5 }) · \(text(times)) ms · main \(text(cpu)) · \(memory >> 20) MB, graphics \(graphics >> 20)" +
+                .append("\(name): \(times.count) frames, late \(times.count { $0 > every * 1.5 }) · \(text(times)) ms · main \(text(cpu)) · \(memory >> 20) MB" +
                     (place.map { String(
                         format: " · at %.2f",
                         $0()
                     ) } ?? "")
-                    + longest + (notes.isEmpty ? "" : " · " + notes.joined(separator: ", ")) + " · map: " +
-                    (world.map { "\($0.gpu.ring.frame - drawn) frames" } ?? "no 3D") +
-                    (app?.map.isAsleep == true ? ", asleep" : ""))
+                    + longest + (notes.isEmpty ? "" : " · " + notes.joined(separator: ", ")) +
+                    (app?.map.isAsleep == true ? " · the map is asleep" : ""))
         }
 
         /// The three longest frames over 33 ms: when each came, how long it was, and how much of it the main thread worked.
@@ -139,10 +126,7 @@
                 cpu.append(work - worked)
             }
             (last, worked, every) = (l.timestamp, work, l.duration)
-            if times.count % 15 == 0 { (memory, graphics) = (
-                max(memory, WorldWatch.memory()),
-                max(graphics, device?.currentAllocatedSize ?? 0)
-            ) }
+            if times.count % 15 == 0 { memory = max(memory, MapWatch.memory()) }
         }
     }
 #endif

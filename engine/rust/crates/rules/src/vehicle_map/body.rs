@@ -52,7 +52,7 @@ impl Geometry {
         });
         Self { line, loop_m, levels, limits, bored, tunnels: Arc::default() }
     }
-    fn tunnels(&self, track: Option<Track>) -> &[[f64; 2]] {
+    pub fn tunnels(&self, track: Option<Track>) -> &[[f64; 2]] {
         match (&self.bored, track) {
             (Some(known), _) => known,
             (_, None) => &[],
@@ -119,10 +119,6 @@ pub fn oldest() -> usize {
 /// The line of a number, for a host that has not registered it itself: a road's.
 pub fn told(id: usize) -> Option<Geometry> {
     lookup(id).or_else(|| super::roads::line(id))
-}
-/// Where a line is in tunnels, by its number.
-pub fn tunnels(id: usize, track: Option<Track>) -> Option<Vec<[f64; 2]>> {
-    told(id).map(|g| g.tunnels(track).to_vec())
 }
 fn lookup(id: usize) -> Option<Geometry> {
     let cache = LINES.lock().unwrap();

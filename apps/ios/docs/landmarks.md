@@ -115,10 +115,10 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
   where the way lies on the land. (The app's land has a height every 3 m: behind an abutment it comes up to the way as much as 3 m later than the real one, and the deck goes on so far.) Only where another structure begins (an approach on its own piers, stairs, a slip road) does the model end at it.
 - The app's test `aBridgesDeckLiesOnItsLine` compares the deck of every model with the lines of the `bridges.bin` beside it, every 2 m: more than 5 cm is red, and so is a piece the file does not have any more. What a script has in `OFF_LINE` stands there, too, with the same limit and its reason.
 - **Under a roof it is dark.** The app has no shadow in there: a floor would shine white between the posts. `m.deck(…, shade=-90)` gives what one walks on a tone of its own (paths and roads, too), beginning 1.5 m or so inside, so that the end is as light as the way behind it.
-- **Ends and tones are those of all bridges.** `kit/bridge.py` settles an end as `BridgeMesh.settled` does, over 9 to 24 m; the app lays the road over the land behind it (`apron`) and paints the materials `road`, `road-edge`, `motorway`,
+- **Ends and tones are those of all bridges.** `kit/bridge.py` settles an end as the app's own bridges do, over 9 to 24 m; the app lays the road over the land behind it (`apron`) and paints the materials `road`, `road-edge`, `motorway`,
   `motorway-edge`, `ballast`, `rail` and `rail-in-road` (a tram's) with `wayTone`. A model needs no strip of its own there, and is drawn 0.7 m nearer to the eye in depth, so that the land does not come through its last metres.
 - **A deck is as wide as the real one, the street behind it as wide as on a map** (Lorrainebrücke: 21.6 m and 6.7 m). The app has the one go over into the other on the land: carriageway, kerbs and pavements run together from the deck's edges to the
-  width the ground's picture has (`BridgeMesh.painted`), straight, half a metre on the wider side with every metre, within 8 to 16 m, and the pavements fade there. Where the land beside it falls by more than 20 cm the pavement ends with what is flat. For that `make.py` reads both ends of every way from the finished model (`kit/ends.py`) and
+  width the ground's picture has , straight, half a metre on the wider side with every metre, within 8 to 16 m, and the pavements fade there. Where the land beside it falls by more than 20 cm the pavement ends with what is flat. For that `make.py` reads both ends of every way from the finished model (`kit/ends.py`) and
   writes them into the app's list (`ends`: how far the deck and what runs on it reach to the left and to the right, how high they are there over the end of the survey's line, how far the deck goes on beyond that). Its end is found to within 5 cm, as far as the deck reaches in its whole width: beyond a corner that is cut off slantwise there would be a hole. The heights are rounded up to the next centimetre and lifted by up to 3 cm where the deck ends higher beside its middle: what goes on may lie on the deck's end, but the end's cut must not show over it, as a dotted hair across the way.
   An end counts, too, where the survey has a last piece of some two metres and then the land. Where the land covers a deck's last metres the way begins there on the land, up to 8 m before the end, and up to 30 m before a tunnel (`back`: the deck's height there). Behind the end it goes on up a bank. At a tunnel's mouth it ends, which the tunnels' own file knows (`tunnels.bin`); and at a wall, where the land goes up in a step. That can only be told on land that is less than a metre off: on coarser land it ends wherever the land is higher than the deck (`BridgeHills.swift`). Nothing is to be done in a model for it, but its carriageway should reach from kerb to kerb, in its own tone.
   A deck without a painted road would end in a dark rectangle that begins on it. The test `test_a_way_is_painted_up_to_the_end_of_its_deck` looks for that; left out are the Polybahn, which ends in its station, the cycle lane on the Quaibrücke's pavement, and the Spreuerbrücke's end in the dark under its roof, at a museum's wall.
@@ -138,8 +138,8 @@ The best known bridges are landmarks, too (group 8), each better than the bridge
 - Piers go 2.5 m into the drawn land. The land counts when faces seen from behind are looked for: nobody sees a pier's open foot through the ground, and from below one looks from 1.7 m over the land,
   as high as that lies there, also in a passage; what shows only from there is not taken out as hidden. The floor of a part called `passage` (the inside of a covered bridge) stays however dark it is there: one walks on it. A thin thing's hole is lost in the mean of all sides, so the largest single place seen from one side counts, too. On a long bridge the rays are up to 30 cm apart, so each such place is measured again with a ray every 5 cm: else a slit of 3 cm counts for a hole. `make.py` names each place.
 - A bridge's `foot` in the file is the lowest land under it, not the land at its origin, which may lie far above its piers' feet (Ganter 41 m): by that height
-  the app decides from how far it draws the model, and there is the shade near the ground. Whether it is in view the app asks of the box from the model's own lowest point to its top (`LandmarkIndex.Entry.box`). `check.py` wants the model's lowest point at most 10 m under it.
-- The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number (`LandmarkIndex.Entry.covers`).
+  the app decides from how far it draws the model, and there is the shade near the ground. Whether it is in view the app asks of the box from the model's own lowest point to its top. `check.py` wants the model's lowest point at most 10 m under it.
+- The houses under a bridge stay: `make.py` writes `"bridge": true` into the app's list for what stands for bridges, and the app then hides no building by its place, only by its number.
 - Look with `look_bridge.py <id>`: the scan unrolled along the bridge from the side, `--plan` from above, `--cross 165,172` a slice of it, `--piers --at 20` what stands 20 m under the deck, `--arch` the back of an arch
   as a curve, `--model` with the model's edges over it.
 - `python3 scripts/prove-bridges.py` fails when the deck of another bridge runs through a landmark's model that does not stand for it.
@@ -169,7 +169,7 @@ A building younger than the scan (`check.py` names its year) cannot be measured 
 
 ## The file: `<id>.slm`
 
-Little endian. `kit/slm.py` writes it, `World/Model/LandmarkFile.swift` reads it.
+Little endian. `kit/slm.py` writes it, the map's engine reads it ([`landmarks`](../../../docs/map-engine.md#trees-landmarks-and-cableways)).
 
 | Part | Bytes | Content |
 |---|---|---|
@@ -201,7 +201,7 @@ list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the lis
 **For the renderer**
 
 - x and y are true metres. The world's are those of Mercator's map: multiply by `LandmarkFile.stretch(latitude:)`, or the model is up to 0.2 m off in 100 m. z is metres above sea.
-- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of 1, so
+- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of 1, so
   it is as light as an ordinary building's.
 - `course` is 0 for every material (no joints are drawn); the field stays in the table for old readers.
 - The surveyed buildings go (`world.replace`) in the same frame in which the model is first drawn.

@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-/// The web map's zoom (MapLibre: Web Mercator, 512-point tiles), so that every zoom threshold of the web app is used as it
+/// The web map's zoom (Web Mercator, 512-point tiles), so that every zoom threshold of the web app is used as it
 /// is, and how it goes together with how far the camera is from the ground, for what follows something.
 nonisolated enum MapZoom {
     /// Metres round the equator, as Web Mercator counts them.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::own::motion::HopMotion;
-use crate::vehicle_map::run;
+use crate::vehicle_map::{body, run};
 use base64::{engine::general_purpose::STANDARD, Engine};
 fn data(name: &str) -> String {
     STANDARD.encode(std::fs::read(format!("../../../../apps/ios/Santiago/Resources/Data/Map/{name}.bin")).unwrap())
@@ -347,8 +347,8 @@ fn who_sits_in_a_train_is_on_the_tracks_the_map_draws_it_on() {
         // Its tunnels too, by the survey, also those of the tracks before and after it.
         for k in ["id", "tail", "lead"] {
             let of = |way: &Value| {
-                let metres = of("tunnels", json!({"way":{"id":way["way"][k],"mode":1}}));
-                let metres: Vec<[f64; 2]> = serde_json::from_value(metres).unwrap();
+                let line = body::told(way["way"][k].as_u64().unwrap() as usize).unwrap();
+                let metres = line.tunnels(Some(kante_tunnel::Track::Train));
                 metres.iter().map(|t| t.map(|m| (m * 100.).round())).collect::<Vec<_>>()
             };
             let there = if laid["way"][k].is_null() { continue } else { of(&laid) };

@@ -67,6 +67,3 @@ apps/ios/Santiago/Kante/RoadsWire.swift linguist-generated=true
 apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/RailWire.kt linguist-generated=true
 apps/ios/Santiago/Kante/RailWire.swift linguist-generated=true
 apps/web/src/rail-wire.ts linguist-generated=true
-apps/web/src/tunnels-wire.ts linguist-generated=true
-apps/android/app/src/main/kotlin/app/omniroute/santiago/kante/TunnelsWire.kt linguist-generated=true
-apps/ios/Santiago/Kante/TunnelsWire.swift linguist-generated=true

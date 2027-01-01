@@ -281,7 +281,11 @@ fn trains_stand_at_their_platforms() {
     let route = way("olten", "2", "7", json!({}));
     view.way(&route);
     let empty = view.see(json!("whole"));
+    // (the picture makes room for it by itself, but not for whoever goes on at that moment)
+    view.act(json!({"step": 1}));
     view.say("station.trains", json!({"trains": [train("olten", "7")]}));
+    view.0.frame();
+    assert_eq!(view.state()["step"], json!(1));
     view.act(json!("whole"));
     // (it shimmers, so it is never at rest)
     for _ in 0..20 {
@@ -367,6 +371,7 @@ fn the_step_goes_with_the_one_who_walks_it() {
     }
     let state = view.state();
     assert_eq!((&state["step"], &state["you"]["onWay"]), (&json!(1), &json!(true)), "{state}");
+    assert_eq!(state["you"]["accuracy"], json!(5.));
     assert!(others(&before, &view.see(json!({"follow": true}))) > ALL / 10);
     assert_eq!(view.state()["following"], json!(true));
     view.say("station.you", json!({"you": {"xy": [9000, 0]}}));

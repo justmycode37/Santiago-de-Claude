@@ -3,7 +3,7 @@
 use crate::build::What;
 use crate::camera::{mercator, TileId};
 use crate::layers::Layer;
-use crate::scenery::{holds, Told};
+use crate::scenery::Told;
 use crate::world::{Covered, Kind, Pass, Program, Solid, Stage, When, World};
 use glam::{DVec2, DVec3};
 use kante_house::tile;
@@ -58,7 +58,6 @@ enum Table {
 #[derive(Default)]
 pub struct Landmarks {
     told: Told,
-    open: Vec<Vec<DVec2>>,
     table: Table,
     standing: Vec<Standing>,
     program: Option<Program>,
@@ -141,9 +140,6 @@ fn kind() -> Kind<'static> {
 impl Layer for Landmarks {
     fn update(&mut self, json: &str) -> bool {
         let Some(told) = Told::read(json) else { return false };
-        if told.open != self.told.open {
-            self.open = told.rings();
-        }
         self.told = told;
         true
     }
@@ -240,7 +236,7 @@ impl Layer for Landmarks {
                 // (the others go, but the coarsest: it is small, and there at once)
                 (0..LEVELS - 1).filter(|l| *l != want).for_each(|l| s.levels[l] = None);
             }
-            if !is_seen || (!s.entry.bridge && holds(self.open.iter().map(Vec::as_slice), s.place)) {
+            if !is_seen {
                 continue;
             }
             let t = s.fade.share(now);

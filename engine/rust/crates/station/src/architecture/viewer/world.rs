@@ -19,8 +19,6 @@ pub struct World {
     pub way_only: bool,
     #[serde(default)]
     pub centre: Point,
-    #[serde(default)]
-    pub compact: bool,
     /// Rails are lines that know how wide they are (`rails`), and lines on the edges of upright faces know those (`Mesh::rim`),
     /// which have no alpha then: whoever draws them sees to it that they stay whole far away.
     #[serde(skip)]
@@ -109,7 +107,6 @@ pub struct Label {
 /// What there is besides the triangles.
 #[derive(Serialize)]
 pub struct Scene {
-    fills: Vec<Value>,
     pub labels: Vec<Label>,
     pub way: Option<Way>,
     pub focus: Option<Focus>,
@@ -321,8 +318,8 @@ impl World {
         let s = &self.solid;
         let mut plan = Plan {
             // What a way needs of the floors does not depend on who laid it.
-            detail: self.compact || self.pov || self.way_only || !self.route.laid && !self.route.points.is_empty(),
-            overview: !self.way_only && (self.compact || !self.pov),
+            detail: self.pov || self.way_only || !self.route.laid && !self.route.points.is_empty(),
+            overview: !self.way_only && !self.pov,
             ..Default::default()
         };
         for f in &s.levels {
@@ -400,14 +397,6 @@ impl World {
         plan.levels.iter().map(|l| (l.z, world.obstacles(l, &plan.storey(l), &lifts))).collect()
     }
 
-    pub fn build(self) -> Result<Vec<u8>, String> {
-        let way_only = self.way_only;
-        let (scene, mesh) = self.scene()?;
-        if way_only {
-            return Ok(packet(json!({"way": scene.way, "focus": scene.focus}), &[]));
-        }
-        Ok(mesh.finish(json!(scene)))
-    }
     pub fn scene(mut self) -> Result<(Scene, Mesh), String> {
         let missing: Vec<_> = COLOURS.into_iter().filter(|&k| !self.way_only && !self.colors.contains_key(k)).collect();
         if !missing.is_empty() {
@@ -420,13 +409,9 @@ impl World {
         let lifts = self.route.lifts();
         let way = self.way(&storeys, &lifts);
         if self.way_only {
-            return Ok((
-                Scene { fills: vec![], labels: vec![], way, focus: self.focus, area: [0.; 6] },
-                Mesh::default(),
-            ));
+            return Ok((Scene { labels: vec![], way, focus: self.focus, area: [0.; 6] }, Mesh::default()));
         }
-        let mut m = Mesh::new(self.compact, self.centre);
-        let mut fills = vec![];
+        let mut m = Mesh::new(self.centre);
         let mut labels = Vec::<Label>::new();
         let mut box3 =
             [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
@@ -461,7 +446,7 @@ impl World {
             box3 = [-100., 0., -100., 100., 0., 100.]
         }
         box3[4] += 3.;
-        let stretch = if self.compact || self.pov { 1. } else { self.stretch.unwrap_or(STRETCH) };
+        let stretch = if self.pov { 1. } else { self.stretch.unwrap_or(STRETCH) };
         let street = plan.levels.iter().position(|l| l.id == 0.);
         for (l, storey) in std::mem::take(&mut storeys) {
             let i = plan.levels.iter().position(|o| o.id == l.id).unwrap_or(0);
@@ -475,151 +460,139 @@ impl World {
             let id = l.id;
             m.level(id);
             let room_at = |at: Point| storey.shops.iter().map(|r| r.i).find(|&i| inside(at, &s.rooms[i].ring));
-            for pov in [false, true] {
-                if !self.compact && self.pov != pov {
-                    continue;
+            let pov = self.pov;
+
+            let fill = |m: &mut Mesh, face: &Face, h: f64, c: u32, mat: u8, down: bool| {
+                m.use_group(match mat {
+                    1 => "floors",
+                    3 => "ceilings",
+                    _ => "body",
+                });
+                m.mat = mat as f64;
+
+                m.solid = !pov;
+                m.surface(face, h, down, c);
+            };
+            let faces = if pov { &storey.floors } else { &storey.overview };
+            for (slab, face) in l.shown().zip(faces) {
+                let y = slab.z * stretch;
+                let depth = if pov { storey.thickness } else { SLAB };
+                let col = if pov { self.c("floor") } else { top };
+                fill(&mut m, face, y, col, u8::from(pov), false);
+                if pov && i > 0 {
+                    fill(&mut m, face, y - depth, self.c("ceil"), 6, true)
                 }
-                m.pass = if pov { "pov" } else { "over" };
-                let scale = if self.compact && !pov { 1. / STRETCH } else { 1. };
-                let mut fill = |m: &mut Mesh, face: &Face, h: f64, c: u32, mat: u8, down: bool| {
-                    m.use_group(if self.compact {
-                        "fill"
-                    } else {
-                        match mat {
-                            1 => "floors",
-                            3 => "ceilings",
-                            _ => "body",
-                        }
-                    });
-                    m.mat = mat as f64;
-                    let first = m.count("fill");
+                if !pov {
+                    fill(&mut m, face, y - depth, tint(top, 0, 0.2), 0, true)
+                }
+                for ab in sides(face) {
+                    m.use_group("body");
                     m.solid = !pov;
-                    m.surface(face, h, down, c);
-                    let n = m.count("fill") - first;
-                    if n > 0 {
-                        fills.push(json!([first, n, id, if pov { 2 } else { 1 }, h, mat, down && mat == 6]))
+                    let face = tint(col, 0, 0.22);
+                    self.is_rimmed(&mut m, pov);
+                    tagged_wall(&mut m, ab, y - depth, depth, face, 0.);
+                    if !pov {
+                        self.rim(&mut m, p(ab[0], y), p(ab[1], y), Rim { high: depth, face, is_side: true })
                     }
-                };
-                let faces = if pov { &storey.floors } else { &storey.overview };
-                for (slab, face) in l.shown().zip(faces) {
-                    let y = slab.z * stretch;
-                    let depth = if pov { storey.thickness } else { SLAB * scale };
-                    let col = if pov { self.c("floor") } else { top };
-                    fill(&mut m, face, y, col, u8::from(pov), false);
-                    if pov && i > 0 {
-                        fill(&mut m, face, y - depth, self.c("ceil"), 6, true)
-                    }
-                    if !pov && !self.compact {
-                        fill(&mut m, face, y - depth, tint(top, 0, 0.2), 0, true)
-                    }
+                }
+            }
+            if !pov {
+                let tinted = self.colors.contains_key("platform");
+                for (_, rings) in self.platforms.iter().filter(|(level, _)| tinted && *level == id) {
+                    fill(
+                        &mut m,
+                        &Face::new(rings, &[], false),
+                        l.z * stretch + 0.012,
+                        tint(top, self.c("platform"), 0.56),
+                        0,
+                        false,
+                    )
+                }
+            } else {
+                for face in &storey.fills {
+                    fill(&mut m, face, l.z, self.c("floor"), 1, false);
                     for ab in sides(face) {
                         m.use_group("body");
-                        m.solid = !pov;
-                        let face = tint(col, 0, 0.22);
-                        self.is_rimmed(&mut m, pov);
-                        tagged_wall(&mut m, ab, y - depth, depth, face, 0.);
-                        if !pov {
-                            self.rim(&mut m, p(ab[0], y), p(ab[1], y), Rim { high: depth, face, is_side: true })
-                        }
+                        tagged_wall(&mut m, ab, l.z - SLAB, SLAB, self.c("wall"), 0.)
                     }
                 }
-                if !pov {
-                    let tinted = self.colors.contains_key("platform");
-                    for (_, rings) in self.platforms.iter().filter(|(level, _)| tinted && *level == id) {
-                        fill(
-                            &mut m,
-                            &Face::new(rings, &[], false),
-                            l.z * stretch + 0.012,
-                            tint(top, self.c("platform"), 0.56),
-                            0,
-                            false,
-                        )
-                    }
+                for face in &storey.ceilings {
+                    fill(&mut m, face, l.z + storey.height, self.c("ceil"), 3, true)
+                }
+                self.enclosure(&mut m, l, &storey, &plan);
+            }
+            for w in s.walls.iter().filter(|w| w.level == id && self.visible(&w.line)) {
+                let rail = w.kind == "rail";
+                if pov && !rail {
+                    continue;
+                }
+                let key = if rail {
+                    "glass"
+                } else if w.kind == "edge" {
+                    "kerb"
                 } else {
-                    for face in &storey.fills {
-                        fill(&mut m, face, l.z, self.c("floor"), 1, false);
-                        for ab in sides(face) {
-                            m.use_group("body");
-                            tagged_wall(&mut m, ab, l.z - SLAB, SLAB, self.c("wall"), 0.)
-                        }
-                    }
-                    for face in &storey.ceilings {
-                        fill(&mut m, face, l.z + storey.height, self.c("ceil"), 3, true)
-                    }
-                    self.enclosure(&mut m, l, &storey, &plan);
-                }
-                for w in s.walls.iter().filter(|w| w.level == id && self.visible(&w.line)) {
-                    let rail = w.kind == "rail";
-                    if pov && !rail {
-                        continue;
-                    }
-                    let key = if rail {
-                        "glass"
-                    } else if w.kind == "edge" {
-                        "kerb"
+                    "wall"
+                };
+                let h = if rail {
+                    1.
+                } else if w.kind == "edge" {
+                    0.22
+                } else {
+                    2.2
+                };
+                for q in w.line.windows(2) {
+                    let ab = [q[0], q[1]];
+                    let z = w.z * stretch;
+                    if rail {
+                        glass(&mut m, false);
+                        wall(&mut m, ab, z, z + h, self.c(key), 1.);
                     } else {
-                        "wall"
-                    };
-                    let h = if rail {
-                        1.
-                    } else if w.kind == "edge" {
-                        0.22
-                    } else {
-                        2.2
-                    } * scale;
-                    for q in w.line.windows(2) {
-                        let ab = [q[0], q[1]];
-                        let z = w.z * stretch;
-                        if rail {
-                            glass(&mut m, false);
-                            wall(&mut m, ab, z, z + h, self.c(key), 1.);
-                        } else {
-                            m.use_group("body");
-                            self.is_rimmed(&mut m, pov);
-                            tagged_wall(&mut m, ab, z, h, self.c(key), 0.)
-                        }
-                        let [a, b] = ab.map(|v| p(v, z + h));
-                        if rail && !pov {
-                            line(&mut m, a, b, self.c("outline"))
-                        } else if !pov {
-                            self.rim(&mut m, a, b, Rim { high: h, face: self.c(key), is_side: false })
-                        }
+                        m.use_group("body");
+                        self.is_rimmed(&mut m, pov);
+                        tagged_wall(&mut m, ab, z, h, self.c(key), 0.)
+                    }
+                    let [a, b] = ab.map(|v| p(v, z + h));
+                    if rail && !pov {
+                        line(&mut m, a, b, self.c("outline"))
+                    } else if !pov {
+                        self.rim(&mut m, a, b, Rim { high: h, face: self.c(key), is_side: false })
                     }
                 }
-                if !pov {
-                    for r in &l.rooms {
-                        let item = &s.rooms[r.i];
-                        let y = item.z * stretch;
-                        let h = item.height.clamp(0.1, 1.6) * scale;
+            }
+            if !pov {
+                for r in &l.rooms {
+                    let item = &s.rooms[r.i];
+                    let y = item.z * stretch;
+                    let h = item.height.clamp(0.1, 1.6);
+                    m.use_group("body");
+                    m.solid = true;
+                    let face = Face::new(std::slice::from_ref(&r.ring), &[], true);
+                    let col = tint(self.c("room"), self.c(&item.kind), 0.22);
+                    m.surface(&face, y + h, false, col);
+                    for ab in sides(&face) {
                         m.use_group("body");
                         m.solid = true;
-                        let face = Face::new(std::slice::from_ref(&r.ring), &[], true);
-                        let col = tint(self.c("room"), self.c(&item.kind), 0.22);
-                        m.surface(&face, y + h, false, col);
-                        for ab in sides(&face) {
-                            m.use_group("body");
-                            m.solid = true;
-                            let face = tint(col, 0, 0.15);
-                            self.is_rimmed(&mut m, false);
-                            tagged_wall(&mut m, ab, y, h, face, 0.);
-                            self.rim(&mut m, p(ab[0], y + h), p(ab[1], y + h), Rim { high: h, face, is_side: true });
-                        }
+                        let face = tint(col, 0, 0.15);
+                        self.is_rimmed(&mut m, false);
+                        tagged_wall(&mut m, ab, y, h, face, 0.);
+                        self.rim(&mut m, p(ab[0], y + h), p(ab[1], y + h), Rim { high: h, face, is_side: true });
                     }
                 }
-                for pin in &l.pins {
-                    if pov
-                        && (storey.fronts.iter().any(|f| f.i == pin.i)
-                            || storey.shops.iter().any(|r| inside(pin.at, &s.rooms[r.i].ring))
-                            || !s.slabs.is_empty() && !l.shown().any(|sl| covers(&sl.rings, pin.at)))
-                    {
-                        continue;
-                    }
-                    let item = &s.pins[pin.i];
-                    m.use_group("body");
-                    pin_mesh(&mut m, p(pin.at, item.z * stretch), scale, self.c(&item.kind));
-                }
-                self.rails(&mut m, l, &storey, pov, stretch);
             }
+            for pin in &l.pins {
+                if pov
+                    && (storey.fronts.iter().any(|f| f.i == pin.i)
+                        || storey.shops.iter().any(|r| inside(pin.at, &s.rooms[r.i].ring))
+                        || !s.slabs.is_empty() && !l.shown().any(|sl| covers(&sl.rings, pin.at)))
+                {
+                    continue;
+                }
+                let item = &s.pins[pin.i];
+                m.use_group("body");
+                pin_mesh(&mut m, p(pin.at, item.z * stretch), self.c(&item.kind));
+            }
+            self.rails(&mut m, l, &storey, pov, stretch);
+
             // A shop has its name once, on its pin or else in its middle.
             for r in &l.rooms {
                 let item = &s.rooms[r.i];
@@ -718,7 +691,7 @@ impl World {
             // From above the floor has its name at the north-west corner of its largest slab.
             let big = l
                 .shown()
-                .filter(|_| self.compact || !self.pov)
+                .filter(|_| !self.pov)
                 .filter_map(|s| s.rings.first())
                 .max_by(|a, b| area(a).total_cmp(&area(b)));
             if let Some(&[x, y]) = big.and_then(|r| r.iter().min_by(|a, b| (a[0] - a[1]).total_cmp(&(b[0] - b[1])))) {
@@ -773,8 +746,7 @@ impl World {
                 }
             }
             if self.layout || self.buildings && sh.kind != "deck" {
-                m.pass = "over";
-                m.use_group(if self.compact && self.layout { "body" } else { "shell" });
+                m.use_group("shell");
                 m.alpha = Some(if self.layout { 0.34 } else { 0.16 });
                 prism(&mut m, &rings, sh.base * stretch, sh.top * stretch, self.c("room"))
             }
@@ -789,8 +761,7 @@ impl World {
                     m.tri(a, b, c, self.c("room"))
                 }
             }
-            if roof.kind == "roof" && (self.compact || self.pov) {
-                m.pass = "pov";
+            if roof.kind == "roof" && self.pov {
                 m.use_group("body");
                 for [a, b, c] in roof.triangles() {
                     m.tri(a, b, c, self.c("ceil"))
@@ -803,7 +774,7 @@ impl World {
                 .as_ref()
                 .is_some_and(|way| !way.reaches([l.x, l.y], far) || far == 0. && !way.levels.contains(&l.level));
         }
-        Ok((Scene { fills, labels, way, focus: self.focus, area: box3 }, m))
+        Ok((Scene { labels, way, focus: self.focus, area: box3 }, m))
     }
 }
 impl World {
@@ -948,7 +919,7 @@ impl World {
                 _ => "shop",
             };
             m.use_group(&format!("front:{key}"));
-            let col = if m.compact { self.c(key) } else { 0xffffff };
+            let col = 0xffffff;
             tagged_wall(m, ab, z + 0.02, s.height - 0.02, col, if key == "room" { 5. } else { 4. })
         };
         for r in &s.shops {
@@ -987,9 +958,9 @@ impl World {
         }
     }
 }
-fn pin_mesh(m: &mut Mesh, at: V, scale: f64, c: u32) {
-    m.crate_at(at, [0.14, 0.14, 1.6 * scale], c);
-    m.ball(up(at, 1.8 * scale), 0.45, scale, c)
+fn pin_mesh(m: &mut Mesh, at: V, c: u32) {
+    m.crate_at(at, [0.14, 0.14, 1.6], c);
+    m.ball(up(at, 1.8), 0.45, c)
 }
 /// A flat or upright concrete face. Its texture repeats every 4 m.
 fn concrete(m: &mut Mesh, q: [V; 4], c: u32) {

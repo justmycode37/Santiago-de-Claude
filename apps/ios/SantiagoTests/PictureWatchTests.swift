@@ -96,7 +96,7 @@ struct PictureWatchTests {
         )
         #expect(
             answers(.ask(0), .came(1), .look(6.1), .ask(20, Self.c), .look(26.1)) == [.yes, .no, .yes, .no],
-            "MapLibre does not say when it gives one up"
+            "nobody says when one is given up"
         )
         #expect(answers(.ask(0, Self.far), .look(6.1)) == [.yes, .no], "one that is not on the screen any more")
     }
@@ -117,7 +117,7 @@ struct PictureWatchTests {
         #expect(answers(.ask(0), .came(4, Self.far), .look(6.1), .came(8), .look(10.1)) == [.yes, .again(3.9), .no])
     }
 
-    /// Asked for, then another page: it is said once the map is seen again and still nothing comes, whether MapLibre asks anew or not.
+    /// Asked for, then another page: it is said once the map is seen again and still nothing comes, whether the map asks anew or not.
     @Test func behindAnotherPageItWaits() {
         #expect(answers(.ask(0), .unseen(6.1), .back(60), .look(66.1)) == [.yes, .no, .yes, .say])
         #expect(answers(.ask(0), .unseen(6.1), .ask(60), .back(60), .look(66.1)) == [.yes, .no, .no, .yes, .say])

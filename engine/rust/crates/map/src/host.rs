@@ -26,8 +26,6 @@ type Done = (u32, TileId, Built);
 struct Live {
     map: Map,
     screen: Screen,
-    /// The signs, over what the app draws on the ground.
-    upper: Option<Screen>,
     instance: wgpu::Instance,
     jobs: Sender<Job>,
     built: Receiver<Done>,
@@ -45,7 +43,7 @@ pub struct Host {
     /// The last of each channel.
     streams: Vec<(String, String)>,
     /// The surface, and the one over it. They live as long as the host shows the map on them.
-    on: [*mut c_void; 2],
+    on: *mut c_void,
     has_failed: bool,
     /// Why there is no map, or was none.
     pub error: String,
@@ -130,26 +128,7 @@ impl Live {
             self.away += 1;
         }
         moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
-        if let Some(upper) = &mut self.upper {
-            moves |= upper.draw(|to, size| {
-                self.map.draw_upper(to, size);
-                false
-            })?;
-        }
         Ok(moves || self.away > 0)
-    }
-
-    unsafe fn show_above(&mut self, on: *mut c_void) -> Result<(), String> {
-        self.map.set_upper(None);
-        self.upper = None;
-        if !on.is_null() {
-            let surface = unsafe { surface(&self.instance, on) }?;
-            let size = pixels(self.map.camera.size, self.map.ratio);
-            let (screen, gpu) = pollster::block_on(Screen::new(&self.instance, surface, size, true))?;
-            self.map.set_upper(Some(gpu));
-            self.upper = Some(screen);
-        }
-        Ok(())
     }
 }
 
@@ -163,7 +142,7 @@ impl Host {
             ratio,
             style: None,
             streams: vec![],
-            on: [std::ptr::null_mut(); 2],
+            on: std::ptr::null_mut(),
             has_failed: false,
             error: String::new(),
             deaths: vec![],
@@ -193,6 +172,14 @@ impl Host {
     fn die(&mut self, why: String) {
         log::error!("{why}");
         self.error = why;
+        self.let_go();
+        let now = self.now;
+        self.deaths.retain(|at| now - at < SHORTLY);
+        self.deaths.push(now);
+        self.has_failed = self.deaths.len() >= DEATHS;
+    }
+    /// The map goes; its camera, what moves that and all it was told stay for the next one.
+    fn let_go(&mut self) {
         if let Some(mut live) = self.live.take() {
             // (a camera that is no camera would be the end of the next map too)
             if live.map.camera.is_valid() {
@@ -204,10 +191,6 @@ impl Host {
             self.asks.extend(live.map.waited().into_iter().map(|id| Ask::Drop { id }));
             let _ = catch_unwind(AssertUnwindSafe(|| drop(live)));
         }
-        let now = self.now;
-        self.deaths.retain(|at| now - at < SHORTLY);
-        self.deaths.push(now);
-        self.has_failed = self.deaths.len() >= DEATHS;
     }
 
     /// Begins, or begins again, with all it was told.
@@ -228,8 +211,8 @@ impl Host {
         let (screen, gpu) = match blind {
             Some(b) => b,
             None => {
-                let surface = unsafe { surface(&instance, self.on[0]) }?;
-                pollster::block_on(Screen::new(&instance, surface, size, false))?
+                let surface = unsafe { surface(&instance, self.on) }?;
+                pollster::block_on(Screen::new(&instance, surface, size))?
             }
         };
         let mut map = Map::resume(style, self.camera, std::mem::take(&mut self.touch), self.ratio, gpu);
@@ -237,10 +220,9 @@ impl Host {
             map.update(channel, json);
         }
         let (jobs, built) = builders();
-        let mut live = Live { map, screen, upper: None, instance, jobs, built, away: 0 };
-        let above = unsafe { live.show_above(self.on[1]) };
+        let live = Live { map, screen, instance, jobs, built, away: 0 };
         self.live = Some(live);
-        above
+        Ok(())
     }
 
     /// Another surface, or null before the one it has goes away. What had failed is tried again.
@@ -248,7 +230,7 @@ impl Host {
     /// # Safety
     /// `on` is one of this system, and lives until the next call.
     pub unsafe fn show_on(&mut self, on: *mut c_void) -> bool {
-        self.on[0] = on;
+        self.on = on;
         if let Some(live) = &mut self.live {
             live.screen.show_on(None);
         }
@@ -269,21 +251,6 @@ impl Host {
         self.live.is_some()
     }
 
-    /// The signs on a surface of their own over the other, or with the ground again: null.
-    /// # Safety
-    /// As `show_on`.
-    pub unsafe fn show_above(&mut self, on: *mut c_void) -> bool {
-        self.on[1] = on;
-        let Some(live) = &mut self.live else { return true };
-        match unsafe { live.show_above(on) } {
-            Ok(()) => true,
-            Err(e) => {
-                self.die(format!("the map's signs cannot be shown on their own: {e}"));
-                false
-            }
-        }
-    }
-
     pub fn resize(&mut self, points: DVec2, ratio: f64) {
         self.ratio = ratio;
         self.camera.size = points.max(DVec2::ONE);
@@ -291,9 +258,6 @@ impl Host {
             live.map.resize(points.x, points.y, ratio);
             let size = pixels(live.map.camera.size, ratio);
             live.screen.resize(size);
-            if let Some(upper) = &mut live.upper {
-                upper.resize(size);
-            }
         }
     }
 
@@ -334,19 +298,16 @@ impl Host {
         }
         true
     }
-    /// `Map::trim`.
+    /// Memory is short: `Map::trim`. A map that is shown nowhere goes altogether, and begins again with the next `show_on`.
     pub fn trim(&mut self) {
-        if let Some(live) = &mut self.live {
+        if !self.is_shown() {
+            self.let_go();
+        } else if let Some(live) = &mut self.live {
             live.map.trim();
         }
     }
     pub fn hit(&mut self, channel: &str, at: DVec2) -> Option<String> {
         self.live.as_mut()?.map.hit(channel, at)
-    }
-
-    /// `Map::ground_changed`; of a map that has begun again: yes.
-    pub fn ground_changed(&self) -> bool {
-        self.live.as_ref().is_none_or(|l| l.map.ground_changed())
     }
 
     /// Goes on to `now` and draws. - Returns: whether another frame has to follow
@@ -392,7 +353,7 @@ impl Host {
         if self.is_blind {
             return true;
         }
-        !self.on[0].is_null()
+        !self.on.is_null()
     }
 
     pub fn now(&self) -> Now {
@@ -516,6 +477,27 @@ mod tests {
         assert_eq!(h.state(), State::Lost);
         h.frame(100.);
         assert!(h.live.is_some() && h.deaths.len() == 2);
+    }
+
+    #[test]
+    fn a_map_that_is_shown_nowhere_goes_when_memory_is_short() {
+        let _alone = crate::gpu::tests::alone();
+        let Some(mut h) = blind() else { return };
+        assert!(h.update("obstacles", "[[7.44, 46.95, -5, -5, 5, 5]]"));
+        h.trim();
+        assert!(h.live.is_some(), "somebody sees it");
+        let (camera, touch) = h.lead();
+        let to = Camera { zoom: 13., ..*camera };
+        touch.travel(camera, to, How::AtOnce);
+        h.is_blind = false;
+        assert!(unsafe { h.show_on(std::ptr::null_mut()) });
+        assert!(h.live.is_some(), "it may come back in a moment");
+        h.trim();
+        assert_eq!((h.live.is_none(), h.state(), h.now().zoom), (true, State::Waits, 13.));
+        assert!(h.deaths.is_empty() && !h.frame(1.));
+        h.is_blind = true;
+        h.frame(1.1);
+        assert_eq!((h.live.is_some(), h.now().zoom, h.streams.len()), (true, 13., 1));
     }
 
     #[test]

@@ -13,7 +13,6 @@ pub struct Screen {
     queue: wgpu::Queue,
     format: wgpu::TextureFormat,
     size: [u32; 2],
-    clear: bool,
     /// The graphics chip is gone.
     is_lost: Arc<AtomicBool>,
     misses: u32,
@@ -23,12 +22,10 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// - `clear`: what lies under the surface is seen through it, and it has nothing but signs (`Map::set_upper`)
     pub async fn new(
         instance: &wgpu::Instance,
         surface: wgpu::Surface<'static>,
         size: [u32; 2],
-        clear: bool,
     ) -> Result<(Self, Gpu), String> {
         let options = wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() };
         let adapter = instance.request_adapter(&options).await.map_err(|e| e.to_string())?;
@@ -47,8 +44,7 @@ impl Screen {
         let formats = surface.get_capabilities(&adapter).formats;
         let format = formats.iter().copied().find(|f| f.remove_srgb_suffix() == *f && f.components() == 4);
         let format = format.ok_or_else(|| format!("no format to draw in: {formats:?}"))?;
-        let make = if clear { Gpu::for_signs } else { Gpu::new };
-        let gpu = make(device.clone(), queue.clone(), format);
+        let gpu = Gpu::new(device.clone(), queue.clone(), format);
         let mut out = Self {
             surface: Some(surface),
             adapter,
@@ -56,7 +52,6 @@ impl Screen {
             queue,
             format,
             size,
-            clear,
             is_lost,
             misses: 0,
             #[cfg(test)]
@@ -92,8 +87,7 @@ impl Screen {
             texture_binding_view_dimension: None,
         }));
         let is_lost = Arc::default();
-        let out =
-            Self { surface: None, adapter, device, queue, format, size, clear: false, is_lost, misses: 0, canvas };
+        let out = Self { surface: None, adapter, device, queue, format, size, is_lost, misses: 0, canvas };
         Some((out, gpu))
     }
     #[cfg(test)]
@@ -121,12 +115,6 @@ impl Screen {
             return log::error!("the surface does not fit the graphics chip");
         };
         (c.format, c.present_mode) = (self.format, wgpu::PresentMode::AutoVsync);
-        if self.clear {
-            // (a canvas names no such mode, and is seen through all the same)
-            use wgpu::CompositeAlphaMode::{Inherit, PreMultiplied};
-            let modes = surface.get_capabilities(&self.adapter).alpha_modes;
-            c.alpha_mode = [PreMultiplied, Inherit].into_iter().find(|m| modes.contains(m)).unwrap_or(c.alpha_mode);
-        }
         surface.configure(&self.device, &c);
     }
 

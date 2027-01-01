@@ -95,15 +95,15 @@ nonisolated enum StationSay {
 
     struct You: Hashable { var text: String; var sure: Bool }
     /// Where you are, and how sure that is; nil when it is not known.
-    static func you(_ u: StationFollower.State, in levels: [Station3D.Level]) -> You? {
-        if let m = u.away {
+    static func you(_ u: StationYou, in levels: [Station3D.Level]) -> You? {
+        if let m = u.place.away {
             let far = m > 1500 ? "\((m / 100).rounded() / 10) km" : "\(Int((m / 50).rounded()) * 50) m"
             return You(text: String(localized: "You’re about \(far) from this station."), sure: false)
         }
-        guard u.visible else { return nil }
-        let acc = Int(u.accuracy.rounded())
-        guard let level = u.level else {
-            let top = u.levelProbs.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(2)
+        guard u.visible, let fix = u.fix else { return nil }
+        let acc = Int(u.place.accuracy.rounded())
+        guard let level = fix.level else {
+            let top = (fix.levelProbs ?? [:]).sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(2)
                 .filter { $0.value >= 0.05 }
             guard top.count > 1 else { return You(text: String(localized: "Floor unknown · ±\(acc) m"), sure: false) }
             return You(
@@ -113,13 +113,12 @@ nonisolated enum StationSay {
                 sure: false
             )
         }
-        if let p = u.levelProb, p <= 0.6 { return You(
+        if let p = fix.levelProb, p <= 0.6 { return You(
             text: String(localized: "Probably level \(levels.tag(level)) (\(percent(p))) · ±\(acc) m"),
             sure: false
         ) }
         return You(
-            text: u
-                .onWay ? String(localized: "You: level \(levels.tag(level)) · ±\(acc) m · on the way") :
+            text: u.place.onWay ? String(localized: "You: level \(levels.tag(level)) · ±\(acc) m · on the way") :
                 String(localized: "You: level \(levels.tag(level)) · ±\(acc) m"),
             sure: true
         )

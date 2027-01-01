@@ -378,6 +378,10 @@ impl Solid {
 }
 
 impl Stage {
+    /// Whether one looked into the ground at a place in the last frame.
+    pub(crate) fn is_open(&self, place: DVec2) -> bool {
+        self.cut.as_ref().is_some_and(|c| c.holds(place))
+    }
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, letters: &wgpu::Texture) -> Self {
         let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries })

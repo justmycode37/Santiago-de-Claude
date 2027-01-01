@@ -19,25 +19,20 @@ KanteMap *kante_map_new(void *on, double width, double height, double ratio, con
 void kante_map_free(KanteMap *map);
 // Another surface, or null before the one it has goes away. What had failed is tried again. False: it does not draw there now.
 bool kante_map_show_on(KanteMap *map, void *on);
-// The names and the signs of the map on a surface of their own, which lies over what the app draws on the ground; it is
-// clear where there are none, and as large as the other. Null: they are drawn with the ground.
-bool kante_map_show_above(KanteMap *map, void *on);
 void kante_map_resize(KanteMap *map, double width, double height, double ratio);
 bool kante_map_style(KanteMap *map, const char *style);
 
 // A complete snapshot of one data stream; the map keeps the last of each. Hit returns JSON or null. Copy it before calling the map again.
 bool kante_map_update(KanteMap *map, const char *channel, const char *json);
 const char *kante_map_hit(KanteMap *map, const char *channel, double x, double y);
-// The device is short of memory, or the app is not seen any more: the map gives back what its last picture does not need.
+// The device is short of memory, or the app is not seen any more: the map gives back what its last picture does not need,
+// or, shown nowhere, all but its camera, its style and its streams.
 void kante_map_trim(KanteMap *map);
 
 // ---- After each frame ----
 
 // Goes on to `now` and draws. False: nothing moves, and no frame is needed until something is told to the map, or it is `due`.
 bool kante_map_frame(KanteMap *map, double now);
-// After a frame: the ground looks unlike that of the frame before. False: at most the signs moved, so what an app has
-// drawn of the ground and over it can stay (docs/map-engine.md, "Two surfaces").
-bool kante_map_ground_changed(KanteMap *map);
 
 // Until it is 0. 1: `address` is to be fetched for `id` (read it before the next call). 2: nobody waits for `id` any more.
 int32_t kante_map_ask(KanteMap *map, uint32_t *id, const char **address);
@@ -89,7 +84,7 @@ void kante_map_tilt(KanteMap *map, bool on);
 // Reduce Motion: nothing glides. It may change at any time.
 void kante_map_calm(KanteMap *map, bool on);
 
-// Where a place is on the screen, on the land as it is drawn. 0: behind the eye, 1: there, 2: there, behind a hill.
+// Where a place is on the screen, on the land as it is drawn. 0: behind the eye, 1: there, 2: there, behind a hill, or over a level of a station one looks into.
 int32_t kante_map_spot(KanteMap *map, double lon, double lat, double *x, double *y);
 // The place at a point of the screen, on the land; false: over the horizon.
 bool kante_map_place(KanteMap *map, double x, double y, double *lon, double *lat);

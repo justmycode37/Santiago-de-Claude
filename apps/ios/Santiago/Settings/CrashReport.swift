@@ -72,7 +72,7 @@ nonisolated struct CrashReport: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .json) { r in
             let file = URL.temporaryDirectory.appending(path: "santiago-crash-report.json")
-            try CrashShelf.own.report([WorldDiary.app] + [r.map].compactMap(\.self)).write(to: file, options: .atomic)
+            try CrashShelf.own.report([MapDiary.app] + [r.map].compactMap(\.self)).write(to: file, options: .atomic)
             return SentTransferredFile(file)
         }
     }

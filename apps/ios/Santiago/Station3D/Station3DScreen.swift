@@ -39,18 +39,23 @@ struct Station3DScreen: View {
 
     var body: some View {
         ZStack {
-            Color(StationPictures.colour(StationLook(dark: scheme == .dark).sky)).ignoresSafeArea()
-            if isReady, let c = store.controller {
+            // (as the engine has the sky, engine/rust/crates/map/src/viewer/look.rs)
+            Color(white: (scheme == .dark ? 0x15 : 0xF6) / 255).ignoresSafeArea()
+            if let scene = store.scene {
+                // (there before it is ready: the engine makes the station once it has a layer to draw on)
                 StationSceneView(
-                    controller: c,
-                    top: topInset + headHeight,
-                    bottom: covered,
-                    right: direction == .rightToLeft ? -64 : 64,
-                    rests: rest == .large
+                    scene: scene,
+                    covered: UIEdgeInsets(
+                        top: topInset + headHeight,
+                        left: direction == .rightToLeft ? 64 : 0,
+                        bottom: covered,
+                        right: direction == .rightToLeft ? 0 : 64
+                    ),
+                    rests: isReady && rest == .large
                 )
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
-                .transition(.opacity)
+                .opacity(isReady ? 1 : 0)
             }
             middle
             Station3DControls(store: store, covered: covered, headHeight: $headHeight, close: close)
@@ -70,14 +75,13 @@ struct Station3DScreen: View {
             }
         }
         .task(id: attempt) {
-            await store.open(look: StationLook(dark: scheme == .dark), still: still, textScale: min(textScale, 1.7))
+            await store.open(isDark: scheme == .dark, textScale: min(textScale, 1.7))
             #if DEBUG
                 if isReady { await StationScenes.start(store) { rest = $0 } }
             #endif
             if isReady { await store.trackUser(location) }
         }
-        .onChange(of: scheme) { _, s in Task { await store.setLook(StationLook(dark: s == .dark)) } }
-        .onChange(of: still) { _, s in store.controller?.still = s }
+        .onChange(of: scheme) { _, s in store.set(dark: s == .dark) }
         .onChange(of: store.isBusy) { _, busy in
             // (the card makes room for the play-through, and comes back after it)
             if busy, rest != .low { before = rest; rest = .low } else if !busy,

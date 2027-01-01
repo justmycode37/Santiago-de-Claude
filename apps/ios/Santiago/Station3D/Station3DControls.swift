@@ -91,7 +91,7 @@ struct Station3DControls: View {
                     isOn: store.state.firstPerson
                 ) {
                     Haptics.play(.toggle(!store.state.firstPerson))
-                    Task { await store.toggleFirstPerson() }
+                    store.toggleFirstPerson()
                 }
                 .glassEffectID("eye", in: glass)
             }
@@ -103,7 +103,7 @@ struct Station3DControls: View {
                 ) { Haptics.play(.toggle(!store.following)); store.follow() }
                     .glassEffectID("follow", in: glass)
             }
-            RoundGlassButton("viewfinder", label: "Recentre") { Haptics.play(.select); store.controller?.recentre() }
+            RoundGlassButton("viewfinder", label: "Recentre") { Haptics.play(.select); store.act(.recentre) }
                 .glassEffectID("recentre", in: glass)
         }
     }
@@ -153,7 +153,7 @@ struct Station3DControls: View {
                 }
             }
             if store.route != nil {
-                let all: () -> Void = { Haptics.play(.select); Task { await store.toggleAll() } }
+                let all: () -> Void = { Haptics.play(.select); store.toggleAll() }
                 line("all", Text("Whole station"), action: all) {
                     Button(action: all) {
                         Image(systemName: "square.3.layers.3d").font(.system(size: 18, weight: .medium))
@@ -166,8 +166,8 @@ struct Station3DControls: View {
                     .accessibilityAddTraits(store.showsAll ? .isSelected : [])
                 }
             }
-            if store.hasBuildings, !store.state.firstPerson {
-                let houses: () -> Void = { Haptics.play(.select); Task { await store.toggleBuildings() } }
+            if store.state.hasBuildings, !store.state.firstPerson {
+                let houses: () -> Void = { Haptics.play(.select); store.toggleBuildings() }
                 line("buildings", Text("Buildings"), action: houses) {
                     Button(action: houses) {
                         Image(systemName: "building.2").font(.system(size: 18, weight: .medium))
@@ -214,7 +214,7 @@ private struct FloorTag: View {
     let id: Double
 
     var body: some View {
-        let on = store.state.floor == id, p = store.user.visible ? store.user.levelProbs[id] ?? 0 : 0
+        let on = store.state.floor == id, p = store.user.visible ? store.user.fix?.levelProbs?[id] ?? 0 : 0
         Text((store.model?.levels ?? []).tag(id))
             .font(.system(size: 17, weight: .medium))
             .foregroundStyle(on ? Palette.onAccent : .primary)
@@ -238,7 +238,7 @@ private struct FloorTag: View {
 
 /// In a lift at eye height: where it is and where it goes.
 private struct LiftSign: View {
-    let lift: StationSceneController.Lift
+    let lift: StationScene.State.Lift
 
     var body: some View {
         HStack(spacing: 10) {
@@ -259,6 +259,6 @@ private struct LiftSign: View {
 extension Station3DStore {
     var floors: [Station3D.Level] { model?.floors(of: route) ?? [] }
     func isHere(_ id: Double) -> Bool {
-        user.visible && user.level.flatMap { model?.levels.floor(of: $0) } == id
+        user.visible && user.fix?.level.flatMap { model?.levels.floor(of: $0) } == id
     }
 }

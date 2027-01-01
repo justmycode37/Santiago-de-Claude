@@ -16,10 +16,10 @@ final class Station3DStore {
     private(set) var phase = Phase.loading
     private(set) var title: String
     private(set) var model: Station3D.Model?
-    private(set) var controller: StationSceneController?
+    private(set) var scene: StationScene?
     private(set) var route: Route?
     /// The step or floor shown, and what moves.
-    private(set) var state = StationSceneController.State()
+    private(set) var state = StationScene.State()
     private(set) var showsAll = false
     private(set) var showsBuildings = false
     private(set) var sources = ""
@@ -29,8 +29,8 @@ final class Station3DStore {
     private(set) var hasJourneyWalk = false
 
     // you
-    private(set) var user = StationFollower.State()
-    private(set) var following = false
+    private(set) var user = StationYou()
+    var following: Bool { state.following }
 
     // the trains
     private(set) var rides: [StationRide] = []
@@ -50,7 +50,9 @@ final class Station3DStore {
     private(set) var exploring = false
     private var chosenStart: String?
 
-    @ObservationIgnored private var look = StationLook(dark: false)
+    /// The way that was asked for, until it is shown.
+    @ObservationIgnored private var next: Route?
+    @ObservationIgnored private var isDark = false
     @ObservationIgnored private var session: IndoorSession?
     @ObservationIgnored private var lastStepAt = 0.0
     @ObservationIgnored private var work: [Task<Void, Never>] = []
@@ -75,9 +77,9 @@ final class Station3DStore {
 
     // MARK: - Opening
 
-    func open(look: StationLook, still: Bool, textScale: CGFloat) async {
+    func open(isDark: Bool, textScale: Double) async {
         phase = .loading
-        self.look = look
+        self.isDark = isDark
         let (found, name) = await Self.find(request.stationID)
         if request.title == nil, let name { title = name }
         guard let key = found else {
@@ -93,6 +95,11 @@ final class Station3DStore {
             self.sources = sources.joined(separator: " · ")
 
             let platform = model.layout == nil ? nil : request.to?.ref
+            let scene = StationScene(key: key, isDark: self.isDark, textScale: textScale, platform: platform,
+                                     loader: loader)
+            scene.onChange = { [weak self] in self?.changed($0) }
+            // (it reads its own files meanwhile)
+            (self.model, self.scene) = (model, scene)
             let first: Route?
             if model.layout != nil {
                 let walk = await journeyWalk(),
@@ -108,26 +115,18 @@ final class Station3DStore {
             } else { first = nil }
             try Task.checkCancellation()
 
-            let c = StationSceneController(model: model, solid: solid, look: self.look)
-            (c.still, c.labelScale, c.platform) = (still, textScale, platform)
-            c.onChange = { [weak self] in self?.changed($0) }
-            c.onRoute = { [weak self] in self?.shown($0) }
-            c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
-            c.onFailure = { [weak self] in self?.phase = Self.unreadable }
-            await c.setRoute(first)
-            try Task.checkCancellation()
+            go(first)
             if first == nil, let end = request.to ?? request.from,
-               let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
-            (self.model, controller, route, state) = (model, c, first, c.state)
-            // (light turned to dark meanwhile)
-            await c.setLook(self.look)
+               let level = level(of: end, in: model) { scene.act(.floor(model.levels.floor(of: level))) }
             if model.layout == nil {
                 choices = await Self.choices(model, day: request.day)
                 announcements = await Self.announcements(model, day: request.day)
             }
             // (closed meanwhile: the trains' tasks would come after `close`, and nobody would end them)
             try Task.checkCancellation()
-            guard c.failure == nil else { phase = Self.unreadable; return }
+            // (it is drawn as soon as its view is on the screen)
+            while !isShown { try await Task.sleep(for: .milliseconds(30)) }
+            guard state.failed == nil else { phase = Self.unreadable; return }
             phase = .ready
             startTrains(trains)
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
@@ -143,16 +142,17 @@ final class Station3DStore {
         )
     }
 
-    func setLook(_ l: StationLook) async {
-        look = l
-        await controller?.setLook(l)
+    func set(dark: Bool) {
+        isDark = dark
+        scene?.show(dark: dark)
     }
 
     func close() {
         asked += 1
         work.forEach { $0.cancel() }
         work = []
-        controller?.halt()
+        // (its view goes with the screen)
+        scene?.onChange = { _ in }
         IndoorNavigator.shared.closed(by: self)
     }
 
@@ -204,47 +204,56 @@ final class Station3DStore {
 
     // MARK: - The steps
 
-    private func changed(_ s: StationSceneController.State) {
-        guard let c = controller else { return }
-        if let i = s.step, i == (c.route?.steps.count ?? 0) - 1, state.step != i { lastStepAt = c.now }
-        if state != s { state = s }
+    /// Another way is to be shown. Only once it is do the steps and the indoor position go by it.
+    private func go(_ r: Route?, stays: Bool = false) {
+        next = r
+        scene?.show(r, stays: stays)
     }
+    /// The way that was asked for last is there, or why it is not.
+    private var isShown: Bool { state.failed != nil || state.ready && state.way == scene?.asked }
 
-    /// Another way is in its place: only now do the steps and the indoor position go by it.
-    private func shown(_ r: Route?) {
-        route = r
+    private func changed(_ s: StationScene.State) {
+        let isNew = s.way != state.way && s.way == scene?.asked
+        if isNew { route = next }
+        if let i = s.step, i == (route?.steps.count ?? 0) - 1, state.step != i { lastStepAt = CACurrentMediaTime() }
+        state = s
+        user.place = s.you
+        if s.failed != nil, phase == .ready { phase = Self.unreadable }
+        guard isNew else { return }
+        if phase == .ready { showTrains() }
         if let session { Task { await session.start(of: route) } }
     }
 
+    func act(_ what: StationScene.Deed) {
+        scene?.act(what)
+    }
     func play() {
-        if state.playing { controller?.pause() } else { controller?.startPlaying() }
+        act(state.playing ? .pause : .play)
     }
-    func toggleFirstPerson() async {
-        guard let c = controller else { return }
-        let on = !c.wish.firstPerson
-        await c.setFirstPerson(on, playing: on)
+    func toggleFirstPerson() {
+        let on = !state.firstPerson
+        act(.eye(on))
+        if on { act(.play) }
     }
-    func toggleAll() async {
+    func toggleAll() {
         showsAll.toggle()
-        await controller?.setShowsAll(showsAll)
+        scene?.set(all: showsAll)
     }
-    /// (a plan without a model always has them)
-    var hasBuildings: Bool { !isLayout && controller?.solid.shell.contains { $0.kind == "building" } ?? false }
-    func toggleBuildings() async {
+    func toggleBuildings() {
         showsBuildings.toggle()
-        await controller?.setBuildings(showsBuildings)
+        scene?.set(buildings: showsBuildings)
     }
     func show(floor id: Double) {
-        controller?.showFloor(state.floor == id ? nil : id)
+        act(state.floor == id ? .whole : .floor(id))
     }
     func follow() {
         let on = !following
-        controller?.setFollowing(on)
-        if on { controller?.locate() }
+        act(.follow(on))
+        if on { act(.locate) }
     }
     /// Done, on the last step: false when it had only just come up under the finger. On a way you picked, back to the choice.
     func finish() -> Bool {
-        guard let c = controller, c.now - lastStepAt >= 0.5 else { return false }
+        guard CACurrentMediaTime() - lastStepAt >= 0.5 else { return false }
         if picked != nil { otherWay(); return false }
         return true
     }
@@ -274,11 +283,11 @@ final class Station3DStore {
             return
         }
         (picked, pickNote) = (goal, nil)
-        await controller?.setRoute(r)
+        go(r)
     }
     func otherWay() {
         (picked, pickNote, exploring) = (nil, nil, true)
-        work.append(Task { await controller?.setRoute(nil) })
+        go(nil)
     }
 
     // MARK: - The trains
@@ -294,12 +303,11 @@ final class Station3DStore {
         return all
     }
     private func startTrains(_ loading: [StationTrain.Role: Task<TrainShown, Never>]) {
-        guard let model, let controller else { return }
+        guard let model else { return }
         rides = StationRide.rides(of: request)
         guard !rides.isEmpty else { return }
         for i in rides.indices { rides[i].place(in: model) }
-        controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
-        overviewAgain()
+        showTrains()
         for r in rides where r.train.isTrain {
             work.append(Task {
                 guard var shown = await loading[r.id]?.value, !Task.isCancelled else { return }
@@ -331,26 +339,26 @@ final class Station3DStore {
         })
     }
     private func drawTrains() async {
-        guard let model, let controller else { return }
+        guard let model else { return }
         for i in rides.indices { rides[i].place(in: model) }
-        controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
+        showTrains()
         let doors = Doors(from: ride(.alight)?.doorStop, to: ride(.board)?.doorStop)
         // (no coach of your class any more: back to the platform)
         guard doors != aimed ?? Doors(), picked == nil, !exploring, !isLayout, let from = request.from,
-              let to = request.to else { return overviewAgain() }
+              let to = request.to else { return }
         aimed = doors
         func end(_ p: Station3DPoint, _ d: StationRouter.StopRef?) -> Endpoint {
             d.map { .stop($0, fallback: p.coordinate.map(model.toLocal), level: p.level, number: p.number) } ?? p
                 .endpoint(in: model)
         }
         guard let r = await Self.way(model, end(from, doors.from), end(to, doors.to), prefs), doors == aimed,
-              picked == nil, !exploring else { return overviewAgain() }
-        if isWhole && !isBusy && !following { await controller.setRoute(r, fly: false) }
-        else { await controller.reaim(r) }
+              picked == nil, !exploring else { return }
+        go(r, stays: true)
     }
-    private func overviewAgain() {
-        if let controller, !controller.moved, route != nil, isWhole, !isBusy, !following,
-           rides.contains(where: { $0.layout?.cars.isEmpty == false }) { controller.whole() }
+    private func showTrains() {
+        guard let model else { return }
+        let all = rides.compactMap(\.vehicle)
+        scene?.show(all + StationVehicle.usual(model, route, shown: all))
     }
 
     func choose(travelClass k: Int) {
@@ -380,6 +388,10 @@ final class Station3DStore {
 
     // MARK: - You
 
+    private func show(_ fix: StationYou.Fix) {
+        user.fix = fix
+        scene?.show(fix)
+    }
     /// Follows where you are, for as long as the view is open.
     func trackUser(_ location: LocationService) async {
         guard !Task.isCancelled, let model else { return }
@@ -390,7 +402,7 @@ final class Station3DStore {
                    l.horizontalAccuracy >= 0,
                    -l.timestamp.timeIntervalSinceNow < 60
                 {
-                    controller?.setUser(.init(
+                    show(.init(
                         xy: model.toLocal(l.coordinate),
                         accuracy: l.horizontalAccuracy,
                         heading: l.course >= 0 ? l.course : nil
@@ -405,7 +417,7 @@ final class Station3DStore {
         await s.start(of: route)
         while !Task.isCancelled {
             if !IndoorNavigator.shared.isResting,
-               let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
+               let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { show(fix) }
             try? await Task.sleep(for: .milliseconds(250))
         }
     }

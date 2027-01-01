@@ -91,24 +91,6 @@ import Testing
         }
     }
 
-    /// From one step to the next the soft part goes over both lines, as if they were one.
-    @Test func aLineKnowsHowFarBeyondItTheyAre() {
-        let l = Self.lines, long = [0: 0.2, 1: 5.0, 2: 0.1]
-        func passed(_ i: Int, _ step: Int, _ km: Double) -> LinePassed {
-            JourneyLead.passed(
-                l[i],
-                Progress(step: step, km: km),
-                long
-            )
-        }
-        #expect(passed(2, 1, 1.25).share > 0.24 && passed(2, 1, 1.25).share < 0.26 && passed(2, 1, 1.25).over == 0)
-        #expect(passed(0, 0, 0.15).share == 1 && abs(passed(0, 0, 0.15).over - 50) < 1, "it goes on in its next piece")
-        #expect(passed(1, 0, 0.05).share == 0 && abs(passed(1, 0, 0.05).over + 50) < 1)
-        #expect(passed(1, 1, 0.02).share == 1 && abs(passed(1, 1, 0.02).over - 20) < 1, "they are 20 m into the ride")
-        #expect(passed(2, 0, 0.19).share == 0 && abs(passed(2, 0, 0.19).over + 10) < 1)
-        #expect(passed(0, 2, 0.05) == .all && passed(3, 0, 0.05) == .none)
-    }
-
     /// A way that comes by the same place twice: the piece they are on, not the nearest of all.
     @Test func ofAWayThatCrossesItselfItIsThePieceTheyAreOn() throws {
         let c = [Self.at(0), Self.at(8000), Self.at(8000, 4000), Self.at(4000, 4000), Self.at(4000, -4000)],
@@ -122,9 +104,16 @@ import Testing
         #expect(abs(try #require(lead.at(5)).km - 20) < 0.01)
     }
 
+    /// Real rides of 24 December 2026, the engine's ways.
+    private struct Rides: Decodable {
+        struct Ride: Decodable { var name: String, ways: [Int] }
+        struct Way: Decodable { var path: String }
+        var rides: [Ride], ways: [Way]
+    }
+
     /// Through the Lötschberg line's spiral at Mitholz and up the hairpins of two mountain roads, where the way comes by the same place again, tens of metres higher: the fixes some metres beside it, and the journey as much as 400 m off.
     @Test func inASpiralItStaysOnTheTimeRoundTheyAreOn() throws {
-        let f = try #require(RideHeightsTests.world).fixture
+        let f: Rides = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/ride-heights.json")
         var close = 0, wrongByTheNearest = 0
         for (name, long) in [
             ("RE1 Frutigen", 12.9),
@@ -153,9 +142,6 @@ import Testing
                     now: Double(n)
                 ) }
                 worst = max(worst, abs(try #require(lead.at(Double(n))).km - km))
-                // (at the very bend of a hairpin both its sides are within what the fix is off, up to some 110 m of way apart: either is where the dot is. Another time round is more than 300 m)
-                let spot = try #require(lead.spot(dot!, now: Double(n), within: 60)), off = abs(spot.km - km)
-                #expect(off < 0.03 || off < 0.15 && spot.metres < 14, "\(name): \(off) km off, \(spot.metres) m beside")
                 // (how it is for whoever takes the nearest within 3 km of where the journey has them)
                 let other = stride(from: max(0, had - 3), to: min(line.lengthKm, had + 3), by: 0.005)
                     .filter { abs($0 - km) > 0.3 }.compactMap { k in line.point(atKm: k).map { LiveGeo.distM(

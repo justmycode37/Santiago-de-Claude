@@ -29,6 +29,18 @@ pub enum LineMode {
     Boat,
     Cable,
 }
+impl LineMode {
+    /// As it is written everywhere.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Train => "train",
+            Self::Tram => "tram",
+            Self::Bus => "bus",
+            Self::Boat => "boat",
+            Self::Cable => "cable",
+        }
+    }
+}
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize, Debug)]

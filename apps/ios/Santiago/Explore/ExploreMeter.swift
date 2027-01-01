@@ -12,7 +12,7 @@
         private var move: ((Double) -> Void)?
 
         /// The app's, and what of it the photos have.
-        static var memory: String { "\(WorldWatch.memory() / 1_000_000) MB, photos \(PhotoMemory.bytes / 1_000_000)" }
+        static var memory: String { "\(MapWatch.memory() / 1_000_000) MB, photos \(PhotoMemory.bytes / 1_000_000)" }
 
         /// - Parameter before: the memory before the page was opened
         /// - Parameter behind: opens the map in front of it, and comes back when a warning that the memory is short was given

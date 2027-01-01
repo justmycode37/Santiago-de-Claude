@@ -7,7 +7,7 @@ import Testing
 
 struct MapZoomTests {
     @Test func zoomIsTheWebsZoom() {
-        // MapLibre: at zoom 0 the world is 512 points across
+        // At zoom 0 the world is 512 points across
         #expect(abs(MapZoom.metresPerPoint(zoom: 0, latitude: 0) - 40_075_016.686 / 512) < 1e-6)
         // Bern at zoom 15: 1.63 m a point
         #expect(abs(MapZoom.metresPerPoint(zoom: 15, latitude: 46.948) - 1.6308) < 0.001)

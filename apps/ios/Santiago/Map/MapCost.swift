@@ -17,8 +17,6 @@ enum MapCost {
         static func add(_ part: String, _ seconds: Double) {
             spent[part, default: 0] += seconds
         }
-        /// When MapLibre began to draw the frame it is at.
-        static var drawingSince: Double?
         private static var spent: [String: Double] = [:]
         static func take() -> [String: Double] {
             defer { spent = [:] }; return spent

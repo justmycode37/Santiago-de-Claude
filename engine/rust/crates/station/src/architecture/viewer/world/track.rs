@@ -45,9 +45,7 @@ impl World {
                         self.stroke(m, up(a, high), up(b, high), self.c("steel"), 0.07)
                     } else {
                         let lift = if tram { 0.04 } else { 0.15 };
-                        if m.compact {
-                            line(m, up(a, lift / STRETCH), up(b, lift / STRETCH), self.c("rail"))
-                        } else if self.strokes {
+                        if self.strokes {
                             self.stroke(m, up(a, lift), up(b, lift), self.c("rail"), 0.14)
                         } else {
                             m.beam(up(a, lift), up(b, lift), 0.14, 0., self.c("rail"))

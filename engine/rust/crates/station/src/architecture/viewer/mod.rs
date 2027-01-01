@@ -1,8 +1,6 @@
-//! Standalone station viewer. SC1/130 has a UTF-8 command and returns a
-//! length-prefixed JSON result, padded to 4 bytes, then packed GPU batches.
+//! A station by itself: what there is to draw, where one looks and which names have room. The map's engine shows it.
 //! No global current station: several views and background builds may coexist.
 use super::*;
-use serde_json::json;
 use std::f64::consts::{PI, TAU};
 pub mod camera;
 pub mod car;
@@ -40,46 +38,4 @@ fn mix(a: f64, b: f64, k: f64) -> f64 {
 }
 fn wrap(a: f64) -> f64 {
     PI - (PI - a).rem_euclid(TAU)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Command {
-    World(Box<world::World>),
-    Train(train::Train),
-    Timeline(walk::Path),
-    Route(route::Line),
-    Car(car::Car),
-    Look(walk::Look),
-    Frame(camera::Frame),
-    Cut(camera::Cut),
-    Labels(labels::Labels),
-}
-/// A question that cannot be answered is told why, as `{"wrong": …}`. A host must not take that for an empty station.
-pub fn prepare(input: &[u8]) -> Vec<u8> {
-    answer(input).unwrap_or_else(|wrong| packet(json!({ "wrong": wrong }), &[]))
-}
-fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
-    let result = match serde_json::from_slice(input).map_err(|e| e.to_string())? {
-        Command::World(world) => return world.build(),
-        Command::Train(train) => return train.build().ok_or("a train without its layout".into()),
-        Command::Route(line) => return line.build().ok_or("a way with a step that is not on it".into()),
-        Command::Car(car) => return Ok(car.build()),
-        Command::Timeline(path) => return path.play().ok_or("a way with a step that is not on it".into()),
-        Command::Look(look) => json!(look.direction()),
-        Command::Frame(frame) => json!(frame.best().ok_or("nothing to frame")?),
-        Command::Cut(cut) => json!(cut.pieces()),
-        Command::Labels(labels) => json!(labels.place()),
-    };
-    Ok(packet(result, &[]))
-}
-pub(super) fn packet(header: Value, data: &[u8]) -> Vec<u8> {
-    let mut out = vec![0; 4];
-    // (into memory: it cannot fail)
-    let _ = serde_json::to_writer(&mut out, &header);
-    let n = (out.len() - 4) as u32;
-    out[..4].copy_from_slice(&n.to_le_bytes());
-    out.resize(out.len().next_multiple_of(4), 0);
-    out.extend_from_slice(data);
-    out
 }

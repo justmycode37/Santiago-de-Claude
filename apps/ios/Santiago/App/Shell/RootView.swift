@@ -159,7 +159,7 @@ private struct MadeAhead: ViewModifier {
 }
 
 /// The page in front is seen, and so is the map while it still draws behind another one. iOS takes no pictures from a layer that is not in the
-/// screen's picture: after the third MapLibre would wait on the main thread for one to come back, a whole second until it gives up.
+/// screen's picture: after the third the map would wait on the main thread for one to come back.
 /// (a view of its own: the shell is not laid out anew when the map is done)
 private struct PageOpacity: ViewModifier {
     @Environment(AppModel.self) private var app

@@ -300,17 +300,15 @@ impl Labels {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use serde_json::json;
 
     /// Seen from straight above: 10 units a metre, the origin in the middle of 1000 by 1000.
     fn answer(view: Value, items: Vec<Value>) -> Value {
         let mut all = json!({
             "matrix": [0.02, 0, 0, 0, 0, 0, 0, 0, 0, -0.02, 0, 0, 0, 0, 0, 1], "size": [1000, 1000]});
         all.as_object_mut().unwrap().extend(view.as_object().unwrap().clone());
-        let out = prepare(json!({"labels": {"view": all, "items": items}}).to_string().as_bytes());
-        let n = u32::from_le_bytes(out[..4].try_into().unwrap()) as usize;
-        let is: Value = serde_json::from_slice(&out[4..4 + n]).unwrap();
-        assert!(is.get("wrong").is_none(), "{is}");
-        is
+        let labels = json!({"view": all, "items": items});
+        json!(serde_json::from_value::<Labels>(labels).unwrap().place())
     }
     pub fn place(view: Value, items: Vec<Value>) -> Vec<(usize, f64, f64, f64, f64, f64)> {
         let is = answer(view, items);

@@ -17,7 +17,7 @@ struct LevelNumberTests {
         let all: Planner = try RepoFiles.json("apps/ios/SantiagoTests/Fixtures/planner-levels.json")
         var n = 0
         for (key, stops) in all.stations {
-            let m = try LevelTests.model(key).0
+            let m = try StationFiles.model(key).0
             for (uic, levels) in stops {
                 for (level, refs) in levels {
                     let said = try #require(Double(level))
@@ -39,7 +39,7 @@ struct LevelNumberTests {
     }
 
     @Test func atZurichTheNumbersAreThoseOfSBBsPlan() throws {
-        let (m, s) = try LevelTests.model("zurich")
+        let (m, s) = try StationFiles.model("zurich")
         func level(_ ref: String) throws -> String {
             m.levels
                 .tag(try #require(m.stops.first { $0.mode == "train" && $0.ref == ref }).level)
@@ -58,7 +58,7 @@ struct LevelNumberTests {
         "lugano",
         "interlaken-west"
     ]) func theWayBack(_ key: String) throws {
-        let m = try LevelTests.model(key).0
+        let m = try StationFiles.model(key).0
         #expect(m.levels.contains { $0.number != $0.id })
         #expect(m.levels.map(\.number) == m.levels.map(\.number).sorted(), "none over one that lies higher")
         for l in m.levels {
@@ -71,7 +71,7 @@ struct LevelNumberTests {
 
     /// The change of the picture that showed it: the row said −3, the steps below it −5 and −4.
     @Test func aWalkThroughZurichHasThePlannersNumbers() throws {
-        let m = try LevelTests.model("zurich").0, prefs = StationRouter.Prefs()
+        let m = try StationFiles.model("zurich").0, prefs = StationRouter.Prefs()
         let w = try #require(StationWalks.walk(
             in: m,
             from: .platform(uic: "8503000", ref: "34"),

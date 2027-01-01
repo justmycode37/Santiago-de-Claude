@@ -5,7 +5,7 @@ use crate::build::What;
 use crate::camera::{lon_lat, TileId};
 use crate::layers::Layer;
 use crate::photo::filled;
-use crate::scenery::{holds, Told};
+use crate::scenery::Told;
 use crate::world::{Kind, Many, Pass, Program, Solid, Stage, When, World};
 use glam::DVec2;
 use kante_scenery::metre;
@@ -50,8 +50,8 @@ struct Grove {
     place: DVec2,
     half: DVec2,
     span: [f64; 2],
-    /// On which pieces of the land, clear of which openings, and whether of the cabins that go over it.
-    stands: Option<([Option<TileId>; 4], u32, bool)>,
+    /// On which pieces of the land, and whether of the cabins that go over it.
+    stands: Option<([Option<TileId>; 4], bool)>,
     /// As the chip has them, once they stand.
     many: Option<Many>,
     since: f64,
@@ -81,8 +81,6 @@ struct Forms {
 #[derive(Default)]
 pub struct Trees {
     told: Told,
-    version: u32,
-    open: Vec<Vec<DVec2>>,
     /// Those of the map with pictures from the air have colours of their own. `None`: no tree is there.
     groves: FxHashMap<(bool, Square), Option<Grove>>,
     has_photos: bool,
@@ -140,7 +138,7 @@ impl Grove {
         Rect { low: self.place - half, high: self.place + half }
     }
     /// Puts every tree on the ground as it is known now; where it is not, on the scan's.
-    fn stand(&self, world: &World, open: &[Vec<DVec2>]) -> Vec<Stand> {
+    fn stand(&self, world: &World) -> Vec<Stand> {
         const STEP: f64 = 6.;
         let metre = metre(self.place.y);
         let lanes = world.eye.lanes(&self.part());
@@ -150,10 +148,8 @@ impl Grove {
             let ground = world.eye.ground(p).unwrap_or(t.ground.into());
             let beside = [DVec2::X, DVec2::NEG_Y].map(|way| world.eye.ground(p + way * STEP * metre));
             let up = beside.map(|g| g.map_or(0., |g| (g - ground) / STEP));
-            if !holds(open.iter().map(Vec::as_slice), p) {
-                let most = lanes.as_ref().and_then(|l| l.highest(p, t.broad.into()));
-                out.extend(tree::stand(t, ground, up, most));
-            }
+            let most = lanes.as_ref().and_then(|l| l.highest(p, t.broad.into()));
+            out.extend(tree::stand(t, ground, up, most));
         }
         out
     }
@@ -321,9 +317,6 @@ impl Trees {
 impl Layer for Trees {
     fn update(&mut self, json: &str) -> bool {
         let Some(told) = Told::read(json) else { return false };
-        if told.open != self.told.open {
-            (self.open, self.version) = (told.rings(), self.version + 1);
-        }
         self.told = told;
         true
     }
@@ -359,11 +352,11 @@ impl Layer for Trees {
             let metre = metre(g.place.y);
             let corners = [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)];
             let corners = corners.map(|(x, y)| world.eye.under(g.place + DVec2::new(x, y) * g.half * metre));
-            let stands = Some((corners, self.version, world.eye.lanes(&g.part()).is_some()));
+            let stands = Some((corners, world.eye.lanes(&g.part()).is_some()));
             let is_known = corners.iter().any(Option::is_some);
             moves |= is_known && has_stood && g.stands != stands;
             if is_known && !has_stood && g.stands != stands {
-                let all = g.stand(world, &self.open);
+                let all = g.stand(world);
                 if g.many.is_none() {
                     g.since = world.now;
                 }
@@ -483,16 +476,12 @@ mod tests {
         assert!(s["squares"] == 1 && s["waits"] == 0 && s["trees"] == 181, "{s}");
         assert!(others(&bare, &with) > 1000, "{} pixels", others(&bare, &with));
 
-        // Another style needs none of the files again; a dark one has other trees, and an opening none.
+        // Another style needs none of the files again; a dark one has other trees.
         town.asked.clear();
         town.map.set_style(&STYLE.replace("f8f8f8", "101010")).unwrap();
         assert!(others(&town.rest(), &with) > 60_000);
         assert!(town.asked.iter().all(|a| !a.contains("vegetation")), "{:?}", town.asked);
         town.map.set_style(STYLE).unwrap();
-        let [w, n, e, s] = [square[0].x - 1e-5, square[0].y - 1e-5, square[1].x + 1e-5, square[1].y + 1e-5];
-        let ring = [(w, n), (e, n), (e, s), (w, s)].map(|(x, y)| lon_lat(DVec2::new(x, y)));
-        let open = town.told(&serde_json::json!({ "houses": true, "open": [ring] }).to_string());
-        assert_eq!(others(&open, &bare), 0);
 
         // From far away each is a lid, and nothing of it is left once the last is out of reach.
         town.told(ON);

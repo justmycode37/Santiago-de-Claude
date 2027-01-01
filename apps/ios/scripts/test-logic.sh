@@ -2,7 +2,7 @@
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
-# feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # What the camera read is matched by the shared rules in Rust (engine/rust/crates/rules): cargo builds them as a small library that these tests load
 # (SantiagoTests/RulesDoor.swift). Without cargo (rustup.rs) the camera's tests fail and say so.
 # The rules of the translations (check-strings.mjs) are checked first.
@@ -36,22 +36,17 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do
   n=$((n + 1))
   ln -s "$d" "$work/Sources/Santiago/Model$n"
 done
-# (the world's drawing, but for the one file that knows the map: Metal is on the Mac too)
-for f in "$S"/World/*/*.swift; do case "$f" in */Model/* | */WorldLayer.swift | */WorldScenes.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/World-$(basename "$f")" ;; esac; done
 # (stores that need neither the app's model nor a screen)
-for f in Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
+for f in Map/MapWatch Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
-# (the 3D stations' scene: SceneKit and Core Text only, but for the view it is shown in)
-mkdir -p "$work/Sources/Santiago/Scene"
-for f in "$S"/Station3D/Scene/*.swift; do case "$f" in *View.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/Scene/$(basename "$f")" ;; esac; done
 # (a copy of the resources the logic reads)
 mkdir -p "$work/Sources/Santiago/Resources"
 for t in "$here"/SantiagoTests/*.swift; do
   if ! grep -q "LOGIC_TEST" "$t"; then continue; fi
   ln -s "$t" "$work/Tests/SantiagoTests/$(basename "$t")"
 done
-# (optimised, but for the tests themselves, which nobody waits for: the world's shapes are worked out again and again, and that alone took 11 of 19 minutes.
+# (optimised, but for the tests themselves, which nobody waits for: or the logic's own sums take most of the time.
 # Not with --asan, nor by the compiler of Xcode 26.6: it crashes in EarlyPerfInliner on WhenUnlocked.deinit, #767)
 optimised=true
 if [ $asan = 1 ] || [[ "$(swift --version 2>/dev/null)" == *"swiftlang-6.3.3.1.3 "* ]]; then optimised=false; fi
@@ -76,8 +71,7 @@ cd "$work"
 # XCTest one comes long before the end, so a plain `tail` would hide it.
 log="$work/test.log"
 ok=0
-# Each process runs its suites one by one: they live on the main thread, and all at once each of them only waits for the others, against its own clock (measured:
-# `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone). Several processes run side by side, and scripts/test-shares.py deals the suites out by how long
+# Each process runs its suites one by one: they live on the main thread, and all at once each of them only waits for the others, against its own clock (measured: 173 s among 234 others, 7 s alone). Several processes run side by side, and scripts/test-shares.py deals the suites out by how long
 # each took the last time. SANTIAGO_TEST_PROCESSES says how many (else two CPUs are left to the Mac).
 both() {
   local ok=0 again n shares pids=() extra=() build_start=$SECONDS

@@ -186,15 +186,6 @@ fn houses_stand_on_the_tilted_map_and_go_when_the_host_says_so() {
     let names: BTreeSet<&str> = hits.iter().map(|h| h["house"].as_str().unwrap()).collect();
     assert!((30..700).contains(&hits.len()) && (1..=3).contains(&names.len()), "{} of {names:?}", hits.len());
 
-    // Something else stands in the place of one, and a hole is open under all.
-    let one = town.told(&format!(r#"{{"houses":true,"gone":["{}"]}}"#, names.first().unwrap()));
-    assert!(others(&one, &with) > 100);
-    let [lon, lat] = File::read(FILE).unwrap().middle();
-    let (w, s, e, n) = (lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01);
-    let open = town.told(&format!(r#"{{"houses":true,"open":[[[{w},{s}],[{e},{s}],[{e},{n}],[{w},{n}]]]}}"#));
-    assert_eq!(others(&open, &bare), 0);
-    assert_eq!(others(&town.told(ON), &with), 0);
-
     // Another style needs no file of them again; the flat map and a journey seen as a whole have none.
     town.asked.clear();
     town.map.set_style(STYLE).unwrap();
@@ -236,33 +227,9 @@ fn a_way_is_seen_through_the_houses_before_it() {
 }
 
 #[test]
-fn a_house_over_an_opening_is_found_by_any_part_of_it() {
-    let square = |x: f64, y: f64, r: f64| {
-        [(-r, -r), (0., -r), (r, -r), (r, 0.), (r, r), (0., r), (-r, r), (-r, 0.)]
-            .map(|(a, b)| DVec2::new(x + a, y + b))
-    };
-    let house = square(0., 0., 10.);
-    for (ring, is_over) in [
-        (square(0., 0., 50.), true),
-        (square(0., 0., 2.), true),
-        (square(9., 9., 3.), true),
-        (square(14., 0., 5.), true),
-        (square(30., 0., 5.), false),
-    ] {
-        assert_eq!(meets(&[ring.to_vec()], &house), is_over, "{ring:?}");
-    }
-    assert!(!meets(&[], &house));
-    // In a court of the opening it stands; over the edge of the court it does not.
-    let court = |r: f64| [square(0., 0., 50.).to_vec(), square(0., 0., r).to_vec()];
-    assert!(!meets(&court(20.), &house) && meets(&court(8.), &house));
-}
-
-#[test]
 fn what_the_host_says_is_read_or_refused() {
     let mut h = Houses::default();
     assert!(h.update(r#"{"houses":true,"much":0.55,"lean":true}"#) && h.told.houses && h.told.lean);
-    assert_eq!((h.told.much, h.version), (0.55, 0));
-    assert!(h.update(r#"{"gone":["ID_213EE396-847F-4AFA-A409-111BA7555F59","?"]}"#) && !h.told.houses);
-    assert_eq!((h.gone.len(), h.version), (1, 1));
+    assert_eq!(h.told.much, 0.55);
     assert!(!h.update(r#"{"house":true}"#) && !h.update("no"));
 }

@@ -10,8 +10,6 @@ pub struct Path {
     pub route: Route,
     pub way: Option<Way>,
     pub pov: bool,
-    /// Only the time at which one has come so far along the graph.
-    pub seek: Option<f64>,
 }
 #[derive(Serialize, Clone)]
 pub struct Piece {
@@ -47,14 +45,6 @@ pub fn seek(pieces: &[Piece], along: f64) -> f64 {
 }
 
 impl Path {
-    pub fn play(&self) -> Option<Vec<u8>> {
-        let (pieces, frames) = self.frames()?;
-        if let Some(along) = self.seek {
-            return Some(packet(json!(seek(&pieces, along)), &[]));
-        }
-        let data: Vec<u8> = frames.iter().flatten().flat_map(|&v| (v as f32).to_le_bytes()).collect();
-        Some(packet(json!(pieces), &data))
-    }
     /// The pieces of a playback, and of each frame: east, north, level, height, metres along the graph, heading (east,
     /// north), then the look in the scene.
     pub fn frames(&self) -> Option<(Vec<Piece>, Vec<[f64; FRAME]>)> {
