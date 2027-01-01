@@ -93,11 +93,17 @@ internal class StationPaths(
         }
     }
 
-    private fun facts(call: StopCall?, outer: WalkPoint): StationWire.Evidence {
+    private fun StopCall?.modelUic(): String? {
+        val q = this?.takeIf { it.hasQuay() }?.quay ?: return null
+        if (q.stationId.isBlank() && q.sloid.isBlank() && q.id.isBlank()) return null
+        return q.stationUic()
+    }
+
+    private fun facts(call: StopCall?, uic: String?, key: String?, outer: WalkPoint): StationWire.Evidence {
         val q = call?.quay
         val p = q?.pos?.takeIf { q.hasPos() } ?: outer.pos.takeIf { outer.hasPos() && !outer.changed(call) }
         val outside = p?.let { StationWire.Position(it.lat, it.lon) }
-        return q?.evidence(q.stationUic()?.let(byUic::get), outside) ?: StationWire.Evidence(outside = outside)
+        return q?.evidence(key, outside, uic) ?: StationWire.Evidence(outside = outside)
     }
 
     private fun StationWire.Endpoint.numbered(): End? {
@@ -116,20 +122,29 @@ internal class StationPaths(
         original: Walk,
         before: StopCall?,
         after: StopCall?,
-        prefs: StationRouter.Prefs,
+        options: PlanOptions,
+        departure: Int,
         allowStreet: Boolean,
     ): StationDecision? {
+        if (byUic.isEmpty()) return null
+        val fromUic = before.modelUic()
+        val toUic = after.modelUic()
+        val fromKey = fromUic?.let(byUic::get)?.takeIf { it.isNotEmpty() }
+        val toKey = toUic?.let(byUic::get)?.takeIf { it.isNotEmpty() }
+        // StationWire.transfer returns null unless at least one end maps to a model key.
+        if (fromKey == null && toKey == null) return null
         val from = before?.quay
         val to = after?.quay
         val selection =
             StationWire.transfer(
                 StationWire.Transfer(
                     change = before != null && after != null,
-                    from = facts(before, original.from),
-                    to = facts(after, original.to),
+                    from = facts(before, fromUic, fromKey, original.from),
+                    to = facts(after, toUic, toKey, original.to),
                 ),
             ) ?: return null
         val key = selection.key
+        val prefs = options.stationPrefs(departure)
         val a = selection.from.takeUnless { it.outside }
         val b = selection.to.takeUnless { it.outside }
         val start = a?.numbered()

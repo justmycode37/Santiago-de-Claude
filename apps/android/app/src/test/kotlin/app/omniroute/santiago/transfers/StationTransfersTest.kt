@@ -13,6 +13,7 @@ import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.stations.Station3D
@@ -27,6 +28,7 @@ import java.time.Instant
 import kante.v1.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -890,5 +892,59 @@ class StationTransfersTest {
         val vertices =
             listOf(coord(46.951, 7.44), point(3), point(4), point(4), coord(-42.0, 172.03), coord(20.0, -166.0))
         assertEquals(vertices, decodePath(encodePath(vertices)))
+    }
+
+    @Test
+    fun unmodelledWalksSkipNeedlessRulesAndAvoidDuplicateUicLookups() = runBlocking {
+        suspend fun count(block: suspend () -> Unit): Map<String, Int> {
+            val counts = mutableMapOf<String, Int>()
+            val previous = checkNotNull(Rules.forTests)
+            Rules.forTests = { question ->
+                val obj = JSONObject(question)
+                val crate = obj.keys().next()
+                val action = obj.optJSONObject(crate)?.keys()?.next() ?: "call"
+                counts.merge("$crate.$action", 1, Int::plus)
+                counts.merge("crate:$crate", 1, Int::plus)
+                previous(question)
+            }
+            try {
+                block()
+            } finally {
+                Rules.forTests = previous
+            }
+            return counts
+        }
+        val q1 = quay("4", "9999999").toBuilder().clearPos().build()
+        val q2 = quay("5", "9999999").toBuilder().clearPos().build()
+        val unmodelled =
+            trip(
+                "u",
+                arrival(q1),
+                walk(300, 60) {
+                    setFrom(WalkPoint.newBuilder().setName("Stop").setQuay(q1).setPos(point(7)))
+                        .setTo(WalkPoint.newBuilder().setName("Stop").setQuay(q2).setPos(point(10)))
+                },
+                departure(q2),
+            )
+        var loads = 0
+        val withKeys = count { assertSame(unmodelled, StationTransfers(keys) { loads++; model }.refine(unmodelled, plain)) }
+        assertEquals(0, loads)
+        assertEquals(0, withKeys["crate:preferences"] ?: 0)
+        assertEquals(0, withKeys["station.transfer"] ?: 0)
+        assertEquals(2, withKeys["identity.uic"] ?: 0)
+        assertEquals(1, withKeys["timeline.moved"] ?: 0)
+
+        val empty = count { assertSame(unmodelled, StationTransfers(emptyMap()) { model }.refine(unmodelled, plain)) }
+        assertEquals(0, empty["crate:preferences"] ?: 0)
+        assertEquals(0, empty["station.transfer"] ?: 0)
+        assertEquals(0, empty["identity.uic"] ?: 0)
+        assertEquals(1, empty["timeline.moved"] ?: 0)
+
+        val mixed = change(a = quay("3", rail), b = quay("9", "9999999"))
+        val mixedCounts = count { StationTransfers(keys) { loads++; model }.refine(mixed, plain) }
+        assertEquals(1, loads)
+        assertEquals(1, mixedCounts["crate:preferences"] ?: 0)
+        assertEquals(1, mixedCounts["station.transfer"] ?: 0)
+        assertEquals(2, mixedCounts["identity.uic"] ?: 0)
     }
 }

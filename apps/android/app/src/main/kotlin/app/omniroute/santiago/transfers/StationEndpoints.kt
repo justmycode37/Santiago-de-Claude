@@ -33,9 +33,12 @@ import kotlinx.coroutines.withContext
 internal fun Quay.stationUic() = StationIdentity.uic(stationId, sloid, id)
 
 internal fun Quay.evidence(key: String? = null, outside: StationWire.Position? = null) =
+    evidence(key, outside, stationUic())
+
+internal fun Quay.evidence(key: String?, outside: StationWire.Position?, uic: String?) =
     StationWire.Evidence(
         key = key,
-        uic = stationUic(),
+        uic = uic,
         reference = label,
         sector = sectors,
         edge = precision == QuayPrecision.QUAY_PRECISION_EDGE,
