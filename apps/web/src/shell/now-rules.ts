@@ -4,7 +4,6 @@ import { distM } from '../geo.ts';
 import { nearbyServices, type BoardDeparture } from '../engine-departures.ts';
 import { homeReminder } from '../reminders.ts';
 import { RefreshFlow } from '../refresh-flow.ts';
-import { PlanFlow } from '../plan-flow.ts';
 import { rulesNow } from '../rules.ts';
 import { swissDayLabel } from '../swiss-time.ts';
 export interface NowLine {
@@ -164,14 +163,6 @@ export function shownOf(
     note: why && asked != null ? { why, asked } : null,
     dim,
   };
-}
-
-// Each card owns its local query. Closing the card also stops any engine retries.
-export function cardPlan(signal?: AbortSignal) {
-  const flow = new PlanFlow();
-  signal?.throwIfAborted();
-  signal?.addEventListener('abort', () => flow.cancel(), { once: true });
-  return flow;
 }
 
 // One slot per card, including separate retry clocks for nearby stops.

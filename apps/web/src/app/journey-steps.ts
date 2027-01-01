@@ -1,4 +1,4 @@
-import { journeyRules as timelineRules } from '../plan-flow.ts';
+import { rulesThere as timelineRules } from '../rules.ts';
 import * as Timeline from '../timeline-wire.ts';
 import { splitPlatform } from '../station-identity.ts';
 import { AIMED, hasForecast, kDur, kDurExact, type ChangeSpare, type StopTime } from './journey-notes.ts';

@@ -131,7 +131,8 @@ impl Trip {
     }
     fn ends_where_it_starts(&self) -> bool {
         let (None, Some(a), Some(b)) = (&self.aboard, &self.from, &self.to) else { return false };
-        if a.here {
+        // (a round trip goes through a via)
+        if a.here || !self.via.is_empty() {
             return false;
         }
         match (&a.station, &b.station) {
@@ -151,7 +152,7 @@ impl Session {
         if let Some(p) = did.plan {
             self.plan(now, trip, p, &mut r);
         } else if let Some(dir) = did.more {
-            self.more(now, dir, &mut r);
+            self.more(now, trip, dir, &mut r);
         } else if let Some(a) = did.answer {
             self.answered(now, trip, days.as_ref(), a, &mut r);
         } else if let Some(f) = did.failed {
@@ -276,8 +277,12 @@ impl Session {
     /// Ends what is under way, and gives what to go back to. A plan that could itself go back leaves that to this one.
     fn before(&mut self, stays: Stays, r: &mut Reply) -> Option<Box<Page>> {
         let was = self.end_work(r).and_then(|w| w.before);
-        let has_any = self.page.results.is_some() || self.page.phase == Phase::Loading;
-        was.or_else(|| has_any.then(|| Box::new(self.page.clone()))).filter(|_| stays != Stays::No)
+        let has = match stays {
+            Stays::No => return None,
+            Stays::Unanswered => self.page.phase == Phase::Loaded,
+            Stays::Always => true,
+        };
+        was.or_else(|| has.then(|| Box::new(self.page.clone())))
     }
 
     fn begin(&mut self, now: f64, spec: Spec, before: Option<Box<Page>>, r: &mut Reply) {
@@ -315,11 +320,14 @@ impl Session {
         self.work = Some(work);
     }
 
-    fn more(&mut self, now: f64, dir: Direction, r: &mut Reply) {
-        let Some(a) = self.page.results.as_ref().filter(|_| self.page.phase == Phase::Loaded) else { return };
+    fn more(&mut self, now: f64, trip: Option<Trip>, dir: Direction, r: &mut Reply) {
+        let Some(a) = self.page.results.as_mut().filter(|_| self.page.phase == Phase::Loaded) else { return };
         let cursor = if dir == Direction::Earlier { &a.earlier } else { &a.later };
         if self.work.is_some() || cursor.is_none() {
             return;
+        }
+        if let Some(trip) = trip {
+            a.trip.via = trip.via;
         }
         let spec = Spec { trip: a.trip.clone(), ..Spec::default() };
         let work =
@@ -335,7 +343,7 @@ impl Session {
             self.retime(&mut work, trip);
         }
         let batch = Batch::read(a);
-        if work.needs_rank && !batch.rows.is_empty() && !batch.chosen.as_ref().is_some_and(|c| c.ranked) {
+        if work.needs_rank && !batch.chosen.as_ref().is_some_and(|c| c.ranked) {
             return self.refuse(now, work, Why::Unsupported, r);
         }
         self.take_batch(now, days, work, batch, r);

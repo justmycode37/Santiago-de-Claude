@@ -1,13 +1,13 @@
 import type { JourneyVia } from '../shared-journey.ts';
 import { viasOf } from '../shared-journey.ts';
-import { journeyRules } from '../plan-flow.ts';
+import { rulesThere } from '../rules.ts';
 import * as Timeline from '../timeline-wire.ts';
 import { endOfTrip, locate, type JourneyStep } from './journey-steps.ts';
 import { tracking, type JourneyDest } from './state.ts';
 
 /** The names of a trip's places in order, none that comes right after itself. */
 export const placeNames = (places: Pick<JourneyDest, 'title' | 'lngLat' | 'kanteId'>[]) =>
-  Timeline.distinct(journeyRules(), { places: places.map(endOfTrip) }).map((i) => places[i].title);
+  Timeline.distinct(rulesThere(), { places: places.map(endOfTrip) }).map((i) => places[i].title);
 
 /** Whose row says the via: the start, the destination, or where the ride of step `i` is boarded or left. */
 export type ViaHost = 'start' | 'end' | `board ${number}` | `alight ${number}`;

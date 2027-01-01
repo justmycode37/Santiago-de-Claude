@@ -36,7 +36,7 @@ function chain(el: HTMLElement): HTMLElement {
 }
 export function connectionRow(conn: Journey, now: number): HTMLElement {
   const out = outsideText(conn),
-    prefs = journey.options?.request?.choose,
+    prefs = journey.options?.trip?.prefer,
     lessOutside = prefs?.lessOutside ?? SETTINGS.prefs().lessOutside,
     preferred = prefs?.lessWalking || prefs?.flatter || prefs?.fewerChanges || lessOutside,
     rides = conn.parts.filter(isRide),
@@ -57,7 +57,7 @@ export function connectionRow(conn: Journey, now: number): HTMLElement {
     : rides.flatMap((r) => ((t) => (t && t !== 'cancelled' ? [stopName(r[t])] : []))(rideTrouble(r)))[0];
   const details: string[] = [];
   if (
-    (prefs?.windowS || preferred) &&
+    (journey.options?.trip?.windowS || preferred) &&
     journey.options?.best.id === conn.id &&
     journey.options.shared?.id !== conn.id &&
     runs(conn) &&

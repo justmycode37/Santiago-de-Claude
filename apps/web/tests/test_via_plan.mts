@@ -1,7 +1,6 @@
 // Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks apps/web/tests/test_via_plan.mts
 import { resolveSettings } from '../src/settings-store.ts';
-import planSteps from '../../../shared/plan-flow.json' with { type: 'json' };
 import SERVER from '../../../shared/server.json' with { type: 'json' };
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -181,7 +180,7 @@ const REAL = new Set(
     'app/state.ts',
     'layers.ts',
     'application.ts',
-    'plan-flow.ts',
+    'planner.ts',
     'plan-wire.ts',
     'station-identity.ts',
     'startup-policy.ts',
@@ -284,7 +283,7 @@ const given: Record<string, Record<string, unknown>> = {
       ok: () => metaKnown,
       ready: async () => null,
       plan: async (b: PlanBody) => {
-        bodies.push(structuredClone(b));
+        bodies.push({ ...structuredClone(b), via: b.via?.length ? structuredClone(b.via) : undefined });
         if (
           (b.via?.length && (typeof refuseVia === 'function' ? refuseVia(b as never) : refuseVia)) ||
           atEnd(b as never)
@@ -516,6 +515,7 @@ interface Sent {
 }
 const rules = (await loadMod('rules.ts', SRC_URL)).rulesNow(),
   inLink = (link: string) => rules('share', { read: { link, now: nowSec() } }) as Sent | null;
+const { foreground } = await loadMod('planner.ts', SRC_URL);
 const J = EJ.KanteJourney,
   RIDES = EJ.ridesOf,
   LEFT_OUT = EJ.viaLeftOut;
@@ -737,89 +737,6 @@ const showDest = async (to: object, n = 2, earlier?: string) => {
 };
 const NOW0 = nowSec() + 3600;
 
-group('A delayed plan, overlapping pages and a retry');
-{
-  const { PlanFlow } = await loadMod('plan-flow.ts', SRC_URL);
-  const { rulesNow } = await loadMod('rules.ts', SRC_URL);
-  {
-    const flow = new PlanFlow();
-    const old = flow.begin(false);
-    const current = flow.begin(true);
-    check(old.signal.aborted && !current.signal.aborted, 'superseding a local plan aborts only its own work');
-    check(!flow.complete(old, {}), 'late results cannot complete the replacement');
-    flow.cancel();
-    check(current.signal.aborted && !flow.current(current), 'closing the trip stops the active request');
-  }
-  {
-    let interrupted = false;
-    const flow = new PlanFlow(() =>
-      interrupted
-        ? () => {
-            throw new Error('interrupted bridge');
-          }
-        : rulesNow(),
-    );
-    const first = flow.begin(false);
-    interrupted = true;
-    flow.cancel();
-    interrupted = false;
-    const next = flow.begin(false);
-    check(first.id === next.id && !flow.finish(first, {}), 'a late answer cannot settle a reused Rust ID');
-    check(flow.finish(next, {}), 'the new request still completes');
-  }
-  {
-    let down = false;
-    const flow = new PlanFlow(() => (down ? undefined : rulesNow()));
-    const ticket = flow.begin(false);
-    down = true;
-    check(!flow.finish(ticket, { later: 'l' }), 'a lost bridge cannot publish results');
-    check(!flow.page('later'), 'there is no page of what was lost');
-    down = false;
-    check(!!flow.begin(true), 'a retry starts over');
-  }
-  {
-    const flow = new PlanFlow();
-    const loading = flow.reserve();
-    flow.cancel();
-    check(!loading(), 'a closed trip cannot dispatch after loading the rules');
-    const plan = { earlier: 'earlier', later: 'later' };
-    const tickets = new Map<string, ReturnType<typeof flow.begin>>();
-    for (const [i, { event, ticket, expect }] of planSteps.entries()) {
-      let outcome: string;
-      switch (event) {
-        case 'start':
-        case 'retry':
-        case 'earlier':
-        case 'later': {
-          const next = event === 'start' || event === 'retry' ? flow.begin(event === 'retry') : flow.page(event);
-          if (next && ticket) tickets.set(ticket, next);
-          outcome = next ? 'accepted' : 'rejected';
-          break;
-        }
-        case 'success':
-        case 'failure': {
-          const prior = ticket && tickets.get(ticket);
-          if (!prior) throw new Error('Missing ticket ' + ticket);
-          outcome = flow.finish(prior, event === 'success' ? plan : undefined) ? 'accepted' : 'rejected';
-          if (outcome === 'accepted') check(!flow.finish(prior, plan), 'duplicate completion rejected');
-          break;
-        }
-        case 'restore':
-          flow.restore(plan);
-          outcome = 'accepted';
-          break;
-        case 'cancel':
-          flow.cancel();
-          outcome = 'accepted';
-          break;
-        default:
-          throw new Error(event);
-      }
-      check(outcome === expect, 'step ' + i + ' ' + event + ' expected ' + expect + ' got ' + outcome);
-    }
-  }
-}
-
 group('1-4: GPS short of via, reload/Earlier, 3 m start refusal & new destination');
 {
   clock = NOW0 * 1000;
@@ -851,9 +768,9 @@ group('1-4: GPS short of via, reload/Earlier, 3 m start refusal & new destinatio
   await backAndForth();
   check(stays(bodies.at(-1)) === '[900]', '2. reload keeps full 900 s');
   resetLogs();
-  const more = await J.more(S.journey.options!, 'earlier');
+  const more = (await foreground.did({ more: 'earlier' })).paged;
   check(
-    more && bodies.length === 1 && bodies[0].page === 'e2' && stays(bodies[0]) === '[900]',
+    more?.failed === false && bodies.length === 1 && bodies[0].page === 'e2' && stays(bodies[0]) === '[900]',
     '2. Earlier keeps full 900 s',
   );
 
@@ -1158,18 +1075,18 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
   );
 
   await planFrom(O, [fresh()], { earlier: 'e1' });
-  const o13 = S.journey.options as unknown as { request: { body: { via?: object[] }; earlier?: string } };
+  const o13 = S.journey.options!;
   refuseVia = true;
   resetLogs();
   answer = plan([nowSec() - 600], false, STRAIGHT, { earlier: 'e2' });
-  await J.more(o13, 'earlier');
-  await J.more(o13, 'earlier');
+  await foreground.did({ more: 'earlier' });
+  await foreground.did({ more: 'earlier' });
   refuseVia = false;
-  await J.more(o13, 'earlier');
+  await foreground.did({ more: 'earlier' });
   const sig13c = bodies.map((b) => `${b.page}:${stays(b)}`).join(' ');
   check(
-    sig13c === 'e1:[900] e1:null e2:[900] e2:null e2:[900]' && LEFT_OUT(o13) && !!o13.request.body.via?.length,
-    '13c. Earlier per-page refusal',
+    sig13c === 'e1:[900] e1:null e2:null e2:null' && LEFT_OUT(o13) && !!o13.trip!.via?.length,
+    '13c. Earlier: refused once, and then left out at once',
   );
 
   fresh();
@@ -1177,11 +1094,10 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
   await showDest({ title: 'Bern, Zytglogge', lngLat: at(240, 0), kanteId: 'st:z' }, 3, 'e9');
   const ok14a = bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via && !!S.journey.conn;
   check(ok14a && S.journey.via?.title === 'Pin' && said.includes(LEFT), '14a. engine station point refusal');
-  const o14 = S.journey.options as unknown as { request: { earlier?: string } };
   resetLogs();
   answer = plan([nowSec() - 600]);
-  await J.more(o14, 'earlier');
-  check(bodies.length === 2 && stays(bodies[0]) === '[900]' && !bodies[1].via, '14b. Earlier refuses again');
+  await foreground.did({ more: 'earlier' });
+  check(bodies.length === 1 && !bodies[0].via?.length, '14b. Earlier leaves it out at once');
 
   const X = at(600, 600),
     tal = { title: 'Hammetschwand Talstation', lngLat: X, kanteId: 'st:tal', stayS: 600 };
@@ -1239,7 +1155,7 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
   check(renders > 0, '16d. dropVia redraws sheet');
   await settle();
   resetLogs();
-  await J.more(S.journey.options!, 'earlier');
+  await foreground.did({ more: 'earlier' }, S.journey.options!.trip);
   check(bodies.length === 1 && !bodies[0].via && viaLeft() === '', '16e. Earlier drops via');
   const dep16 = fresh(null) + 600,
     rides16 = RIDES((plan([dep16]) as unknown as { journeys: object[] }).journeys[0]);
@@ -1275,7 +1191,7 @@ group('13-18: refusals, Earlier too, station point, valley/top, dropVia & no ans
   said.length = 0;
   const b18 = await planFrom(O, [nowSec()], { earlier: 'e1' });
   resetLogs();
-  await J.more(S.journey.options!, 'earlier');
+  await foreground.did({ more: 'earlier' }, S.journey.options!.trip);
   metaKnown = true;
   const hasPlace = !!(b18?.via?.[0] as { place?: object } | undefined)?.place;
   check(
@@ -1565,7 +1481,8 @@ group('20-23: links & shared trips');
   const query = { mode: 'arr', date: '2026-11-24', time: '10:00' },
     target = { friend: {}, paths: [], asking: false, query };
   const join = async (arriveBy: boolean) => {
-    joined = { ...(await J.plans(O, DEST)), request: { body: { arriveBy } } };
+    const o = (await J.plans(O, DEST))!;
+    joined = { journeys: o.list, trip: { ...o.trip, arriveBy } };
     Object.assign(S.journey, { dest: DEST, origin: null, join: target, query: { ...query } });
     resetLogs(true);
     await PILL.startJourney(DEST, true, { ll: O, label: 'Start' });
@@ -1739,20 +1656,6 @@ group('26: a "Leave now" list whose departures have all left');
       nothing,
     ],
     ['followed', () => page.body.classList.add('following'), () => page.body.classList.remove('following')],
-    [
-      'shared',
-      () => {
-        S.journey.shared = {};
-      },
-      nothing,
-    ],
-    [
-      'joined',
-      () => {
-        S.journey.join = {};
-      },
-      nothing,
-    ],
     [
       'on board',
       () => {

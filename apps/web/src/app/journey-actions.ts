@@ -320,7 +320,7 @@ function quoteTicket(conn: Journey) {
   const options = journey.options;
   const access = () => ({
     current: journey.conn === conn && journey.options === options && options?.list.includes(conn) === true,
-    held: !!options?.request?.choose?.wanted || !!journey.join || isOnboard(conn),
+    held: !!options?.held || !!journey.join || isOnboard(conn),
   });
   if (ticketQuotes.has(conn)) return ticketQuotes.get(conn)!;
   const time = (c: StopCall, arr?: boolean) => Date.parse(callIso(c, arr) ?? '') / 1000;

@@ -34,7 +34,7 @@ pub struct Now {
     /// Any number the app chose for this planner. It is kept in memory under it until `stop`.
     pub id: u32,
     pub now: f64,
-    /// What the page asks for now. Read by `plan`, `look` and `restore`, and by what came of a `join`: that may be for another time.
+    /// What the page asks for now. Of `more` only its vias count: those that are behind them by now are not in it. Else read by `plan`, `look` and `restore`, and by what came of a `join`: that may be for another time.
     pub trip: Option<Trip>,
     /// The days of the timetable, where they are known.
     pub days: Option<Period>,

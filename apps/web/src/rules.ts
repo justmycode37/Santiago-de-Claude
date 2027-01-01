@@ -10,6 +10,11 @@ let there: Rules | undefined, coming: Promise<Rules> | undefined;
 export const rulesUrl = (): string => new URL(__RULES__, pageBase()).href;
 /** The rules where they are loaded already. */
 export const rulesNow = () => there;
+/** The rules, for what is only reached once they are loaded. */
+export function rulesThere() {
+  if (!there) throw new Error('The shared rules are not loaded yet');
+  return there;
+}
 // Survives failed attempts. Consumers can hydrate once after any successful retry.
 let ready: (rules: Rules) => void;
 export const rulesReady = new Promise<Rules>((resolve) => {

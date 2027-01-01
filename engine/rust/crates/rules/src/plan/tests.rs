@@ -249,10 +249,11 @@ fn what_came_to_nothing_says_why() {
     p.trip["time"] = json!(NOW as i64);
     p.trip["windowS"] = json!(600);
     p.plan(json!({}));
-    assert_eq!(why(&p.answer(json!([]), json!({}))), (json!("noRoute"), json!("noneInRange"), json!(false)));
+    let none = json!({"choice":choice(&[], None, None, false, true)});
+    assert_eq!(why(&p.answer(json!([]), none.clone())), (json!("noRoute"), json!("noneInRange"), json!(false)));
     p.trip["time"] = json!(NOW as i64 + 86400);
     p.plan(json!({}));
-    assert_eq!(why(&p.answer(json!([]), json!({}))), (json!("failed"), json!("outside"), json!(false)));
+    assert_eq!(why(&p.answer(json!([]), none)), (json!("failed"), json!("outside"), json!(false)));
 }
 
 #[test]
@@ -261,6 +262,10 @@ fn start_and_destination_are_not_the_same() {
     p.trip["to"] = json!({"lat":47.0001,"lon":8.0});
     let r = p.plan(json!({}));
     assert_eq!((&r["ask"], &r["show"]["why"], &r["show"]["list"]), (&Value::Null, &json!("sameEnds"), &json!([])));
+    // A round trip through somewhere else is one.
+    p.trip["via"] = json!([{"place":{"lat":47.2,"lon":8.0},"stayS":0}]);
+    assert!(p.plan(json!({}))["ask"].is_object());
+    p.trip.as_object_mut().unwrap().remove("via");
     // Where they are can be the destination: they walk about.
     p.trip["from"]["here"] = json!(true);
     assert!(p.plan(json!({}))["ask"].is_object());
@@ -572,6 +577,13 @@ fn a_list_whose_rides_have_all_left_is_replaced() {
     let mut p = Planner::with_list();
     p.trip["time"] = json!(50);
     assert!(p.did(gone(json!({})))["ask"].is_null());
+    // Nor does one list take the place of a journey that was sent to them, or of the ways onto a friend's trains.
+    for how in [json!({"link":{"rides":"a"}}), json!({"join":true})] {
+        let mut p = Planner::new();
+        p.plan(how);
+        p.answer(json!([ride(1, "a", NOW as i64)]), json!({}));
+        assert!(p.did(gone(json!({})))["ask"].is_null());
+    }
 }
 
 #[test]

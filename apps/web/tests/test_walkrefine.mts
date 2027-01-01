@@ -4,7 +4,6 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_walkrefine.mts
 import { resolveSettings } from '../src/settings-store.ts';
 import { loadRules } from '../src/rules.ts';
-import { foregroundPlan } from '../src/plan-flow.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
@@ -276,7 +275,6 @@ const KJ = (await loadMod('../engine-journey.ts')).KanteJourney;
 const J = { ...KJ, routed: (leg: FakeEngineWalk): FakeRouted | null => KJ.routed(pbWalk(leg)) };
 
 function app(planKey?: string): AppPage {
-  foregroundPlan.restore({});
   page = {
     asked: [],
     solids: [],
@@ -294,7 +292,7 @@ function app(planKey?: string): AppPage {
     routeKey: '',
     conn: null,
     dest: null,
-    options: { request: {} },
+    options: {},
   });
   S.tracking.geoVersion = 0;
   R.forgetStationWalks();
@@ -388,7 +386,8 @@ const mkPlan = (legs: Leg[]): PlanResponse => {
 async function show(legs: Leg[], dest: LngLat, planKey?: string | false): Promise<FakeStep[]> {
   if (planKey !== false) app(planKey);
   page.planned = mkPlan(legs);
-  const o = await J.plans(A, { lngLat: dest });
+  // (from elsewhere: `dest` may be A)
+  const o = await J.plans([A[0], A[1] - 0.1], { lngLat: dest });
   Object.assign(S.journey, {
     conn: o!.best,
     dest: { lngLat: dest, title: 'Kunsthaus' },
@@ -716,7 +715,7 @@ await testAsync(
       await none;
       R.forgetStationWalks();
       const late = R.stationWalk(st, plan);
-      S.journey.options = { request: {} };
+      S.journey.options = {};
       await ansS(1, [A, B]);
       eq(await late, null, 'another trip is open by now');
       eq(nAsk(), 1);
@@ -750,7 +749,7 @@ await testAsync('the way over the floors: what it is fetched for, and what is st
   const begin = async (more: object = {}, net?: object) => {
     const st = initStep([chStep([[A, B]])], 'bern') as Asked,
       m = Object.assign(model([A, C], false), { laid: [A, D, C].map(([x, y]): XYL => [x, y, 0]) });
-    S.journey.options = { request: {} };
+    S.journey.options = {};
     R.forgetStationWalks();
     Object.defineProperty(navigator, 'connection', { configurable: true, value: net });
     const went = async (street: () => Promise<unknown>) => {

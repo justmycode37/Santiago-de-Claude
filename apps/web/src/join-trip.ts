@@ -1,17 +1,16 @@
 // The local join rules choose stops and rank ways. The app asks for journeys and combines their legs and live times.
 import { KANTE } from './engine.ts';
 import {
-  ask,
   journeyOf,
   KanteJourney,
-  request,
   rideFrom,
   rideLeg,
   rideLegs,
   walkLeg,
   type Journey,
-  type JourneyOptions,
-  type PlanBody,
+  placeRef,
+  planTrip,
+  type RoutingOptions,
 } from './engine-journey.ts';
 import {
   ChangeLevel,
@@ -28,6 +27,7 @@ import {
 import { distM } from './geo.ts';
 import * as JoinWire from './join-wire.ts';
 import { nowMs } from './now.ts';
+import type { Trip } from './plan-wire.ts';
 import { loadRules, type Rules } from './rules.ts';
 import { hear, held } from './said.ts';
 
@@ -138,7 +138,7 @@ async function wayTo(
   from: LngLat,
   c: StopCall,
   stop: JoinWire.Stop,
-  options: PlanBody['options'],
+  options: RoutingOptions,
 ): Promise<Way | null> {
   const quay = c.quay!,
     walkTo = (a: LngLat | null, quayId?: string) =>
@@ -160,7 +160,7 @@ async function wayTo(
   for (let by = stop.by, tries = 0; tries < 2; tries++) {
     const time = by,
       res = await get(() =>
-        ask({
+        KANTE.plan({
           start: { case: 'from', value: { pos: coord(from) } },
           to: { id: quay.stationId, pos: quay.pos },
           options,
@@ -199,13 +199,7 @@ async function wayTo(
   }
   return null;
 }
-async function ways(
-  rules: Rules,
-  get: Get,
-  from: LngLat,
-  friend: Journey,
-  options: PlanBody['options'],
-): Promise<Found[]> {
+async function ways(rules: Rules, get: Get, from: LngLat, friend: Journey, options: RoutingOptions): Promise<Found[]> {
   const rides = friend.legs.flatMap((l, i) => {
       const r = rideLeg(l);
       return r ? [{ r, i }] : [];
@@ -287,13 +281,22 @@ export async function joinPlans(
   from: LngLat,
   dest: { lngLat: LngLat; kanteId?: string },
   friend: Journey,
-): Promise<JourneyOptions | null> {
+): Promise<{ journeys: Journey[] | null; trip: Trip }> {
   const rules = await loadRules(),
-    body = request(from, dest)!,
-    options = KanteJourney.options();
-  Object.assign(body, { time: friend.arr, arriveBy: true });
+    options = KanteJourney.options(),
+    now0 = planTrip(from, dest)!,
+    body = {
+      start: { case: 'from' as const, value: { pos: coord(from) } },
+      to: {
+        pos: coord(dest.lngLat),
+        ...(dest.kanteId?.startsWith('st:') && { id: dest.kanteId }),
+      },
+      options,
+      time: friend.arr,
+      arriveBy: true,
+    };
   const { get, lost } = asker(),
-    [found, alone] = await Promise.all([ways(rules, get, from, friend, options), get(() => ask(body))]);
+    [found, alone] = await Promise.all([ways(rules, get, from, friend, options), get(() => KANTE.plan(body))]);
   if (!found.length && !alone && lost()) throw lost();
   const now = nowMs() / 1000,
     solos = alone?.journeys ?? [],
@@ -354,6 +357,7 @@ export async function joinPlans(
     });
     return j;
   });
-  if (!list.length) return KanteJourney.plans(from, dest);
-  return { list, walk: null, best: list[0], earlier: false, later: false, request: { body } };
+  return list.length
+    ? { journeys: list, trip: { ...now0, time: friend.arr, arriveBy: true } }
+    : { journeys: null, trip: now0 };
 }

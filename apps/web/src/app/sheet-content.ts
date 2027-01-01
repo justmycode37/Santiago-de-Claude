@@ -2,6 +2,7 @@ import { samePlatform } from '../station-identity.ts';
 import { journeySummary, rowState } from './journey-clock.ts';
 import { trainSplit } from '../train-split.ts';
 import { KANTE } from '../engine.ts';
+import { foreground } from '../planner.ts';
 import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { loadTrain, sectionSectors, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
@@ -159,7 +160,10 @@ import { LAYERS } from '../layers.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 
 /** The new look's page of connections (src/shell/search-trip.ts): it draws in place of the sheet and has rows of its own. Nobody sets this without the switch. */
-export const sheetPage: { draw: (() => boolean) | null; row: ((conn: Journey, now: number) => HTMLElement) | null } = {
+export const sheetPage: {
+  draw: (() => boolean) | null;
+  row: ((conn: Journey, now: number) => HTMLElement) | null;
+} = {
   draw: null,
   row: null,
 };
@@ -399,7 +403,11 @@ interface Way {
   arr: number;
 }
 type Shared = ChangeStop & { alight: StopCall; board: StopCall };
-type Lane = { line: LineLike; kind: 'full' | 'in' | 'out' | 'end'; dot?: boolean } | null;
+type Lane = {
+  line: LineLike;
+  kind: 'full' | 'in' | 'out' | 'end';
+  dot?: boolean;
+} | null;
 const spareText = (s: number) => (s < 0 ? 'too late' : s < 60 ? 'tight' : `${Math.floor(s / 60)} min to spare`);
 const wayOf = ({ walkS, dep, arr, way }: OtherWay): Way =>
   way.case === 'ride' || way.case === 'stay'
@@ -756,7 +764,7 @@ export async function pickOnboard(p: OnboardPick) {
   let opts: JourneyOptions | null = null,
     down = false;
   try {
-    opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, journey.via);
+    opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, journey.via);
   } catch {
     down = true;
   }
@@ -1317,26 +1325,19 @@ export async function loadMoreJourneys(dir: JourneyMoreDir) {
   if (!o || journey.more) return;
   journey.more = dir;
   renderBody();
-  const left = viaLeftOut(o);
-  let failed = false,
-    boundary: string | null = null;
-  try {
-    const page = await KanteJourney.more(o, dir, () => journey.conn);
-    if (page && o === journey.options) {
-      boundary = page.boundary;
-      if (journey.list && page.selected && page.selected !== journey.conn) showOption(page.selected);
-    }
-  } catch {
-    failed = true;
-  }
+  // (the vias that are behind them are not asked for again)
+  const reply = await o.planner?.did({ more: dir }, o.trip);
   if (o !== journey.options) return;
   journey.more = null;
+  const page = reply?.paged,
+    { selected } = foreground;
+  if (page && journey.list && selected && selected !== journey.conn) showOption(selected);
   if (!journey.list) return;
-  if (failed) showToast(`${cap(dir)} journeys could not be loaded.`);
-  else if (boundary && dir === 'later') {
-    const ends = dayLabel(fromSwiss(boundary, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
+  if (!page || page.failed) showToast(`${cap(dir)} journeys could not be loaded.`);
+  else if (page.end && dir === 'later') {
+    const ends = dayLabel(fromSwiss(page.end, '12:00')).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase());
     showToast(`No later journeys: the timetable ends on ${ends}.`);
-  } else if (viaLeftOut(o) && !left) sayViaLeftOut();
+  } else if (reply.say.includes('viaLeftOut')) sayViaLeftOut();
   renderBody();
 }
 export function refreshList() {

@@ -20,7 +20,6 @@ import { nowIcon } from './now-icons.ts';
 import { optionOf } from './now-option.ts';
 import { cardShell, type CardShell } from './now-card.ts';
 import {
-  cardPlan,
   cleanAnswers,
   GRACE_S,
   isDue,
@@ -191,14 +190,7 @@ export function cardsOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
           const got = await plans.ask(
             id,
             (signal) =>
-              KanteJourney.plans(
-                from,
-                { lngLat: to.ll, kanteId: to.kanteId },
-                undefined,
-                undefined,
-                undefined,
-                cardPlan(signal),
-              ),
+              KanteJourney.plans(from, { lngLat: to.ll, kanteId: to.kanteId }, undefined, undefined, undefined, signal),
             () => SEARCH_HISTORY.isOn(),
           );
           const card = cards.find((x) => x.target.id === id);

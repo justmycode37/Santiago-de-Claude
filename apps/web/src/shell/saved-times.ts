@@ -8,7 +8,7 @@ import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
 import { restoreSnapshot, snapshotOf } from '../saved-snapshot.ts';
 import { lineLabel } from '../app/line-ui.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
-import { cardPlan, GRACE_S } from './now-rules.ts';
+import { GRACE_S } from './now-rules.ts';
 import type { SavedRide, SavedSays } from './saved-card.ts';
 
 const rides = (j: Journey) => j.parts.filter((p): p is JourneyRide => p.type === 'ride');
@@ -69,14 +69,7 @@ export function savedTimes(s: SavedJourney) {
         if (retried) return void (plan = null);
         // A timetable may reissue trip IDs. Only the engine's wanted journey is the one saved.
         const j = s.j,
-          options = await KanteJourney.plans(
-            j.from.lngLat,
-            j.to,
-            sharedQuery(j),
-            { rides: j.rides },
-            j.via,
-            cardPlan(signal),
-          );
+          options = await KanteJourney.plans(j.from.lngLat, j.to, sharedQuery(j), { rides: j.rides }, j.via, signal);
         if (!current()) return;
         retried = true;
         if (!options?.shared || !saidWith(rides(options.shared)[0])?.leave) return void (plan = null);

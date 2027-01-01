@@ -176,8 +176,8 @@ export const planOpened = () =>
 /** The first vias are gone; `rest`: those that stay. */
 export function viaDropped(rest?: JourneyVia | null) {
   const via = rest ?? undefined,
-    body = journey.options?.request.body;
-  if (body) via ? (body.via = body.via?.slice(-viasOf(via).length)) : delete body.via;
+    trip = journey.options?.trip;
+  if (trip) trip.via = via ? trip.via?.slice(-viasOf(via).length) : [];
   if (journey.shared?.via) [journey.shared, link] = [{ ...journey.shared, via }, ''];
   if (wanted) wanted.d = { ...wanted.d, via };
   if (reading && !journey.dest && planLayer.isOpen()) {

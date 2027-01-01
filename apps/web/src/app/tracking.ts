@@ -36,8 +36,7 @@ import {
   tileKey,
 } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
-import { rulesNow } from '../rules.ts';
-import { journeyRules } from '../plan-flow.ts';
+import { rulesNow, rulesThere } from '../rules.ts';
 import type { HillCue } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, tracking, type JourneyOrigin, type JourneyVia } from './state.ts';
@@ -103,7 +102,7 @@ export function vehicleState(st: JourneyRideStep, now: number): VehicleState | n
       return m < 0 ? undefined : m;
     };
   const tNow = engineNow() + (now - nowMs()) / 1000,
-    place = LiveWire.vehicle(journeyRules(), {
+    place = LiveWire.vehicle(rulesThere(), {
       now: now / 1000,
       engineNow: tNow,
       stops: shown.map((k, m) => ({

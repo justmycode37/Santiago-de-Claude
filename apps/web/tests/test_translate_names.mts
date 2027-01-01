@@ -218,7 +218,6 @@ if (isEntry(import.meta.url)) {
     ranking: object = { ranked: [], pace: 'still' };
   let cardLayer = false,
     planned: object | null = null,
-    downNext = false,
     meta: object | null = null;
   const toasts: string[] = [],
     localTrips: string[] = [],
@@ -302,10 +301,6 @@ if (isEntry(import.meta.url)) {
         liveTrip: async (id: string) => (localTrips.push(id), null),
         plan: async (body: (typeof plansAsked)[number]) => {
           plansAsked.push(body);
-          if (downNext) {
-            downNext = false;
-            throw Object.assign(new Error('down'), { reason: 'down' });
-          }
           return chosen(planned, body);
         },
         walk: () => new Promise(nothing),
@@ -559,12 +554,12 @@ if (isEntry(import.meta.url)) {
     );
     S.journey.options = optsWas;
     SC.renderSheet();
-    const o = { list: [], request: { body: { to: {}, options: {} }, earlier: 'p1' } },
+    const answers = (paged: object) => ({ did: async () => ({ paged, say: [] }) }),
+      o = { list: [], planner: answers({ failed: true }) },
       other = { list: [] };
     for (const meanwhile of ['another trip', 'a journey opened', '']) {
       Object.assign(S.journey, { options: o, list: true });
       toasts.length = 0;
-      downNext = true;
       const p = SC.loadMoreJourneys('earlier');
       if (meanwhile === 'another trip') S.journey.options = other;
       if (meanwhile === 'a journey opened') S.journey.list = false;
@@ -576,9 +571,6 @@ if (isEntry(import.meta.url)) {
       );
       (S.journey as { more?: unknown }).more = null;
     }
-    const plannedWas = planned;
-    planned = { journeys: [] };
-    meta = { validTo: '2000-01-01' };
     for (const opened of [true, false]) {
       const best = { id: 'z', t0: clock, dep: clock / 1000, legs: [], parts: [] };
       Object.assign(S.journey, {
@@ -586,27 +578,7 @@ if (isEntry(import.meta.url)) {
           list: [best],
           best,
           walk: null,
-          request: {
-            body: { to: {}, options: {} },
-            later: 'p2',
-            choose: {
-              shown: {
-                best: best.id,
-                offers: [
-                  {
-                    id: 'z',
-                    rides: '',
-                    dep: clock / 1000,
-                    arr: clock / 1000,
-                    transfers: 0,
-                    cancelled: false,
-                    longWalk: false,
-                    outsideMs: 0,
-                  },
-                ],
-              },
-            },
-          },
+          planner: answers({ failed: false, end: '2000-01-01' }),
         },
         list: true,
       });
@@ -620,8 +592,6 @@ if (isEntry(import.meta.url)) {
       );
       (S.journey as { more?: unknown }).more = null;
     }
-    planned = plannedWas;
-    meta = null;
     Object.assign(S.journey, { options: optsWas, list: listWas });
     SC.renderSheet();
   }

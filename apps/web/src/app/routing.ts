@@ -1,5 +1,5 @@
-import { rulesNow } from '../rules.ts';
-import { foregroundPlan, journeyRules } from '../plan-flow.ts';
+import { rulesNow, rulesThere } from '../rules.ts';
+import { foreground } from '../planner.ts';
 import { sparesData } from '../util.ts';
 import { dropRoom } from './map.ts';
 import { painted } from './painted.ts';
@@ -322,7 +322,7 @@ export function newWalkRev(st: FootStep) {
   const current = () => {
     const now = walkFacts(st),
       end = (k: 0 | 1) => ({ was: was.quays[k], now: now.quays[k], wasAt: was.points[k], nowAt: now.points[k] });
-    const fit = Timeline.late(journeyRules(), {
+    const fit = Timeline.late(rulesThere(), {
       from: end(0),
       to: end(1),
       walked: !!st.walked,
@@ -506,7 +506,7 @@ export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest,
     keep = keepPlan === true;
   planClosed(keep);
-  foregroundPlan.cancel();
+  foreground.clear();
   journey.req++;
   forgetStationWalks();
   SLOTS.forget('journey.planned');

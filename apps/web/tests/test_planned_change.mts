@@ -291,7 +291,7 @@ await testAsync('shared and missed journeys do not get a recommendation badge', 
       best: j.conn,
       shared: shared ? j.conn : null,
       list: [j.conn],
-      request: { choose: { windowS: 600, lessWalking } },
+      trip: { windowS: 600, prefer: { lessWalking } },
     };
     return ROW.connectionRow(j.conn, clock).textContent;
   };

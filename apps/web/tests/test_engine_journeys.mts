@@ -70,6 +70,7 @@ fakeModule(
       trip: () => tripHandler(),
       refresh: (held: unknown[]) => refreshHandler(held),
       walk: () => walkHandler(),
+      ready: async () => null,
       plan: async (req: PlanRequest) => chosen(await planHandler(req), req),
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
     },
@@ -78,7 +79,8 @@ fakeModule(
 );
 fakeModule('settings.ts', { SETTINGS: { prefs: () => prefs, routing: () => resolveSettings(prefs).options } }, SRC_URL);
 
-const [N, { KanteJourney }, { KANTE_BOARD }, { eveningOf, lastConnection }] = await Promise.all([
+const [{ Planner }, N, { KanteJourney, planTrip }, { KANTE_BOARD }, { eveningOf, lastConnection }] = await Promise.all([
+  loadMod('planner.ts', SRC_URL),
   loadMod('journey-notes.ts'),
   loadMod('engine-journey.ts', SRC_URL),
   loadMod('engine-departures.ts', SRC_URL),
@@ -446,7 +448,7 @@ await testAsync('KanteJourney.onboard(): the ride on from here, and its via', as
   };
   const askedOb = () => (sent!.start.case === 'onboard' ? sent!.start.value : null)!;
   const runOb = (next: number | null = 3, via?: unknown, t = Date.now()) =>
-    KanteJourney.onboard(trip, t, 2, next, dest, undefined, via);
+    KanteJourney.onboard(trip, t, 2, next, dest, via);
 
   respond([jOf('a', [rLeg(3, 5), eg(t0 + 580)], t0 + 700)]);
   await runOb(3);
@@ -518,7 +520,9 @@ await testAsync(
     };
     planHandler = async (req) => (asks.push(req), create(PB.PlanResponseSchema, pages[req.page || '']));
     const was = prefs,
-      plan = (want?: unknown) => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null, want);
+      planner = new Planner(),
+      trip = () => planTrip([7.44, 46.95], { lngLat: [7.45, 46.96] }),
+      plan = async (link?: object) => ((await planner.did({ plan: { link } }, trip())).done, planner.options);
     prefs = { ...prefs, lessOutside: true };
     try {
       {
@@ -526,7 +530,7 @@ await testAsync(
           first = [idsOf(o.list), o.best.id, o.shared, o.walk?.id, o.later];
         deepEq([asks.length, first], [1, [['c', 'a'], 'c', null, 'walk-1', true]]);
         const c = o.list[0];
-        await KanteJourney.more(o, 'later');
+        await planner.did({ more: 'later' });
         const sent = asks.at(-1)!.choose!;
         deepEq([idsOf(o.list), o.best.id, o.shared?.id, o.later, o.list[1] === c], [['d', 'c'], 'd', 'd', false, true]);
         deepEq(
@@ -535,70 +539,34 @@ await testAsync(
         );
       }
       pages[''] = { journeys: [], choice: { offers: [] } };
-      eq(await plan(), null);
+      eq((await planner.did({ plan: {} }, trip())).show.phase, 'noRoute');
       pages[''] = { journeys: [], walkOnly: W, choice: { offers: [], best: 'walk-1' } };
       const o = (await plan())!;
-      deepEq([o.list.length, o.best === o.walk, o.shared], [0, true, undefined]);
+      deepEq([o.list.length, o.best === o.walk, o.shared], [0, true, null]);
     } finally {
       prefs = was;
     }
   },
 );
 
-await testAsync('the next page: late trains take the place of what they were', async () => {
-  const T = 1796025600,
-    was = prefs;
-  const j = (trip: string, dep: number, late = 0) =>
-    journey(
-      [
-        ride(
-          line('IC1', 'IC'),
-          'X',
-          { ...call('A', 1, undefined, T + dep), aimedDep: T + dep },
-          call('B', 2, T + dep + 600 + late),
-          { tripId: trip, serviceDate: '2026-11-30' },
-        ),
-      ],
-      [],
-      `${trip}-${late}`,
-    );
-  const offer = (trip: string, dep: number, late = 0) => ({
-    id: `${trip}-${late}`,
-    rides: trip,
-    dep: T + dep,
-    arr: T + dep + 600 + late,
-  });
-  const pages: Record<string, MessageInitShape<typeof PB.PlanResponseSchema>> = {};
-  planHandler = async (req) => create(PB.PlanResponseSchema, pages[req.page || '']);
-  const plan = () => KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] });
-  try {
-    prefs = { ...prefs, lessOutside: false };
-    pages[''] = { journeys: [j('a', 100)], later: 'l:1', choice: { offers: [offer('a', 100)], best: 'a-0' } };
-    pages['l:1'] = {
-      journeys: [j('a', 100, 300), j('b', 900)],
-      choice: { offers: [offer('a', 100, 300), offer('b', 900)], best: 'a-300' },
-    };
-    const o = (await plan())!;
-    const first = await KanteJourney.more(o, 'later', () => o.list[0]);
-    deepEq([idsOf(o.list), o.best.id, first.selected?.id], [['a-300', 'b-0'], 'a-300', 'a-300']);
-
-    pages[''] = {
-      journeys: [j('a', 100), j('x', 500)],
-      earlier: 'e:1',
-      later: 'l:1',
-      choice: { offers: [offer('a', 100), offer('x', 500)], best: 'a-0' },
-    };
-    const shown = (await plan())!;
-    let selected = shown.list[0];
-    const pending = KanteJourney.more(shown, 'later', () => selected);
-    selected = shown.list[1];
-    const added = await pending;
-    deepEq(idsOf(shown.list), ['a-300', 'x-0', 'b-0']);
-    assert(added.selected === selected && shown.earlier && !shown.later);
-  } finally {
-    prefs = was;
-  }
-});
+await testAsync(
+  'a message that the rules refuse is logged, and ends in a failure that can be tried again',
+  async () => {
+    const planner = new Planner(),
+      log = console.error,
+      said: unknown[] = [];
+    console.error = (...a: unknown[]) => void said.push(a.join(' '));
+    try {
+      const wrong = { from: { lat: 'x' }, options: '' } as never,
+        reply = await planner.did({ plan: {} }, wrong);
+      eq([reply.done, reply.show.phase, reply.show.retry], [true, 'failed', true]);
+      eq(said.length, 1);
+      assert(/do not understand: cannot be read, column \d+/.test(String(said[0])), String(said[0]));
+    } finally {
+      console.error = log;
+    }
+  },
+);
 
 await testAsync('Flexible arrivals send a bounded query, preserving defaults and rejecting old answers', async () => {
   const before = prefs,
@@ -642,42 +610,6 @@ await testAsync('Flexible arrivals send a bounded query, preserving defaults and
   } finally {
     prefs = before;
   }
-});
-
-await testAsync('A map refresh keeps the shared trip’s window and preferences without paging', async () => {
-  const requests: PlanRequest[] = [];
-  const T = fromSwiss('2027-01-06', '10:15') / 1000;
-  const trip = journey([
-    walk(WalkKind.ACCESS, T, 60, { approximate: true }),
-    ride(line('IC1', 'IC'), 'B', { ...call('A', 1, undefined, T + 60), aimedDep: T + 60 }, call('B', 2, T + 600)),
-  ]);
-  planHandler = async (req) => {
-    requests.push(req);
-    return create(PB.PlanResponseSchema, {
-      journeys: [trip],
-      later: requests.length === 1 ? 'later' : undefined,
-      choice: { ranked: true, best: trip.id, wanted: trip.id, offers: [{ id: trip.id }] },
-    });
-  };
-  const options = await KanteJourney.plans(
-    [7.44, 46.95],
-    { lngLat: [7.45, 46.96] },
-    {
-      mode: 'dep',
-      date: '2027-01-06',
-      time: '10:15',
-      windowS: 1800,
-      preferences: { lessWalking: true, flatter: false, fewerChanges: true, lessOutside: true },
-    },
-    { rides: `st1|${T + 120}|st2|IC1` },
-  );
-  eq(await KanteJourney.again(options, options.shared), null);
-  deepEq(requests[1], {
-    ...requests[0],
-    choose: { ...requests[0].choose, wanted: { rides: `st1|${T + 60}|st2|IC1` } },
-  });
-  assert(options.request.choose.shown);
-  assert(await KanteJourney.more(options, 'later'), 'the rejected refresh left the visible list pageable');
 });
 
 await testAsync('station board remembers a cancellation through a timetable-only refresh', async () => {
@@ -976,9 +908,10 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
       const c = stopOf(req);
       return c ? toStop(c, req.time!) : res(alone(req.arriveBy ? solo : T + 60));
     });
+  const listed = (o: { journeys: Journey[] | null; trip: unknown }) => ({ ...o, list: o.journeys ?? [] });
   const run = async () => {
     [asks, busy, most] = [[], 0, 0];
-    return joinPlans(HOME, dest, friend);
+    return joinPlans(HOME, dest, friend).then(listed);
   };
   const failsAs = async (why: string, msg: string) =>
     eq(
@@ -1108,7 +1041,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
           changes: [{ level: PB.ChangeLevel.OK, stayS: 600 }],
         }),
       );
-    const sets = (f: unknown) => joinPlans(HOME, dest, f);
+    const sets = (f: unknown) => joinPlans(HOME, dest, f).then(listed);
     planHandler = (req) =>
       slowly(() => {
         const c = stopOf(req);
@@ -1185,21 +1118,16 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     });
     const left = await run();
     eq(
-      [left.list.map((j: Journey) => j.id), left.request.body.arriveBy],
+      [left.list.map((j: Journey) => j.id), left.trip.arriveBy],
       [[`solo${solo}`], true],
       'none caught: the way alone',
     );
     solo = T - 60;
     const gone = await run();
     eq(
-      [
-        gone.list.map((j: Journey) => j.id),
-        gone.list.some(meetingOf),
-        !!gone.request.body.arriveBy,
-        asks.at(-1)!.time ?? null,
-      ],
-      [[`solo${T + 60}`], false, false, null],
-      'the way alone has left: planned from now',
+      [gone.list, gone.trip.arriveBy, gone.trip.time ?? null],
+      [[], false, null],
+      'the way alone has left: a plan from now',
     );
   } finally {
     walkHandler = oldWalk;

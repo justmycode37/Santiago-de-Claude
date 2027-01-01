@@ -1,6 +1,7 @@
 import { STARTUP } from '../startup-policy.ts';
 import { KANTE } from '../engine.ts';
-import { foregroundPlan, planDecision } from '../plan-flow.ts';
+import { foreground } from '../planner.ts';
+import type { Did, Reply } from '../plan-wire.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { boxAround, distM, mercX, mercY } from '../geo.ts';
 import { ll, lls, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
@@ -11,9 +12,9 @@ import { tripKey, lineKey } from './ride-facts.ts';
 import { developerMode } from '../dom.ts';
 import {
   KanteJourney,
-  noTimetable,
   ridesOf,
   viaLeftOut,
+  planTrip,
   viaRefusal,
   type Journey,
   type JourneyOptions,
@@ -192,7 +193,11 @@ export async function nearTrips(
   half: number,
   max: number,
   wide?: { wayM: number; dest: LngLat | null },
-): Promise<{ trips: { trip: Trip; at: number }[]; crowded: boolean; missing: number } | null> {
+): Promise<{
+  trips: { trip: Trip; at: number }[];
+  crowded: boolean;
+  missing: number;
+} | null> {
   if (!KANTE?.available()) return null;
   const res = await KANTE.vehicles(KANTE_LIVE.bboxOf(boxAround(here, half))).catch(() => null);
   if (!res) return null;
@@ -239,9 +244,14 @@ interface RideOffer {
 let made: RideOffer | null = null,
   offer: RideOffer | null = null,
   taken = { key: '', which: '' },
-  note: { el: HTMLElement; title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null = null;
+  note: {
+    el: HTMLElement;
+    title: HTMLElement;
+    body: HTMLElement;
+    go: HTMLButtonElement;
+  } | null = null;
 const planOnboard = (trip: Trip, at: number, m: { lastSeq: number; nextSeq: number | null }) =>
-  KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, journey.dest!, nowMs() / 1000, journey.via);
+  KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, journey.dest!, journey.via);
 async function planAboard(on: Aboard) {
   const trip = await tripOf(on.leg);
   return trip && planOnboard(trip, tripCache.get(tripKey(on.leg))?.at ?? Date.now(), on);
@@ -408,7 +418,7 @@ function accept() {
   });
 }
 function updateRoute(opts: JourneyOptions) {
-  foregroundPlan.cancel();
+  foreground.clear();
   const id = ++journey.req;
   Object.assign(journey, {
     options: opts,
@@ -687,6 +697,7 @@ const changeText = ({ stop, dep, depNow, lineNow }: WantedChange) =>
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing();
   if (journey.shared && journey.shared.rides !== ridesOf(conn)) journey.shared = null;
+  foreground.choose(conn);
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
   if (!rulesNow())
@@ -718,31 +729,15 @@ function drawJourney(still = false) {
   if (!still && !followCamOn() && !vehicleFollowing()) fitJourney();
   journeyShown();
 }
-let mapAskedFor: JourneyOptions | null = null;
 /** A trip known by its rides may have been told without the map, its walks guessed (docs/shared-trips.md#without-the-map). Until the full route is available it is asked for
  *  again, quietly: the page stays where it is and gets the real walks, and what else there is to choose from. */
 export async function askWithMap() {
   const { req, conn, options } = journey,
     isGone = () => req !== journey.req || conn !== journey.conn || bodyCls.contains('following');
-  if (!conn || !options || !rulesNow()) return;
-  if (
-    planDecision({
-      replan: {
-        map: true,
-        wanted: !!options.request?.choose?.wanted,
-        realtime: !!options.realtime,
-        shared: options.shared?.id,
-        selected: conn.id,
-        blocked: mapAskedFor === options || navigator.onLine === false || isGone(),
-        approximate: conn.parts.some((p) => p.type === 'walk' && p.approximate),
-      },
-    }) !== 'replaceLive'
-  )
-    return;
-  mapAskedFor = options;
-  const now = await KanteJourney.again(options, conn).catch(() => null);
-  mapAskedFor = null;
-  if (isGone() || !now?.shared) return;
+  if (!conn || options?.planner !== foreground || !options || navigator.onLine === false || isGone()) return;
+  const { done, back } = await foreground.did({ walks: true }),
+    now = foreground.options;
+  if (!done || back || isGone() || !now?.shared) return;
   const { step, overview, steps } = journey;
   journey.options = now;
   if (journey.shared) journey.shared = { ...journey.shared, rides: ridesOf(now.shared) };
@@ -760,8 +755,7 @@ export function keepShown() {
   const { conn, steps, options, shared, origin, from, query, join, list } = journey;
   const start = searchState.tripStart,
     opened = tripLayer.isOpen();
-  return () => {
-    if (options?.request) foregroundPlan.restore(options.request);
+  return (why?: string) => {
     Object.assign(journey, {
       conn,
       steps,
@@ -786,7 +780,7 @@ export function keepShown() {
     refineJourney(journey.req);
     livePoll();
     globalThis.dispatchEvent?.(new Event('app:live-changed'));
-    showToast('Couldn’t replan. Your journey stays as it was.', 5000);
+    showToast(why ?? 'Couldn’t replan. Your journey stays as it was.', why ? 8000 : 5000);
   };
 }
 export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
@@ -909,6 +903,7 @@ function showPlanFail(msg: string, retry: boolean, restore?: boolean, allowCopy 
   if (sheetDetent !== 'low' && (!allowCopy || !jBody.querySelector('.jcopy'))) placeSheet('low', true);
   if (restore && !retry) restored(false, true);
 }
+const SOON = 'The timetable is still loading on this device. Try again in a moment.';
 let askedStartFor: JourneyDest | null = null;
 export async function startJourney(
   r: JourneyDest,
@@ -916,11 +911,11 @@ export async function startJourney(
   origin?: JourneyOrigin,
   shared?: SharedJourney,
   restore?: boolean,
-  back?: () => void,
+  back?: (why?: string) => void,
   on?: Aboard | null,
-  retry = false,
+  /** The rules have asked for it already. */
+  began?: Promise<Reply>,
 ) {
-  if (!retry) foregroundPlan.cancel();
   const id = ++journey.req,
     stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
@@ -934,15 +929,8 @@ export async function startJourney(
   const here = fixComing() ? null : hereLately(),
     fromYou = !origin && !searchState.tripStart && !here,
     centreNow = fromYou && !prevOrigin;
-  const noPlace =
-      !rulesNow() ||
-      !planDecision({
-        launch: {
-          zoom: map.zoom,
-          mapChosen: !openedOnFallback || viewChosenYet(),
-          distanceM: distM(centre, r.lngLat),
-        },
-      }).mapStart,
+  // Only a view that they chose can stand in for where they are, and not the destination itself.
+  const noPlace = map.zoom < 11 || (openedOnFallback && !viewChosenYet()) || distM(centre, r.lngLat) < 200,
     waitFix = fromYou && (!prevOrigin || !!userLngLat) && fixComing();
   const asking = !waitFix && fromYou && ((centreNow && noPlace) || askedStartFor === r);
   const pickedOrigin =
@@ -1038,51 +1026,61 @@ export async function startJourney(
   const from = journey.origin.ll,
     asked = journey.origin.query || journey.query,
     via = journey.via;
+  const trip = join ? planTrip(from, r) : planTrip(from, r, asked, via, journey.origin.label === 'Your location');
   try {
     startPlatforms();
-    const planned = join
-      ? joinPlans(from, r, join.friend)
-      : on
-        ? planAboard(on)
-        : KanteJourney.plans(from, r, { ...asked, strictWalk: true }, shared, via, foregroundPlan, retry);
-    if (!join && !on) warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
-    const opts = await planned;
-    if (stale()) return;
-    if (!opts && back) return back();
-    if (viaLeftOut(opts)) sayViaLeftOut();
-    if (!opts) {
-      const day = journey.query.date || swissDate(nowMs()),
-        meta = await KANTE.ready(true).catch(() => null);
-      if (stale()) return;
-      const { outside: outOfRange } = planDecision({
-        outcome: { day, validFrom: meta?.validFrom, validTo: meta?.validTo, noRoute: true },
-      });
-      return showPlanFail(
-        outOfRange
-          ? timetableMessage(meta)
-          : journey.query.windowS
-            ? 'No journeys in this range. Try a wider time range or change your walking limit.'
-            : 'No connection found. Try another time or change your walking limit.',
-        false,
-        restore,
-      );
+    const plan = {
+      join: !!join,
+      link: shared && { rides: shared.rides, saved: !!restore },
+      stays: back ? ('always' as const) : ('no' as const),
+    };
+    const planned = on
+      ? planAboard(on)
+      : (began ?? (trip && foreground.did({ plan }, trip, join ? () => joinPlans(from, r, join.friend) : undefined)));
+    if (!join && !on && planned)
+      warmStations([from, ...viasOf(via).map((v) => v.lngLat), r.lngLat], asked.date, planned);
+    const answer = await planned,
+      reply = answer && 'show' in answer ? answer : null;
+    if (stale() || (reply && !reply.done)) return;
+    const opts = !reply ? (answer as JourneyOptions | null) : reply.show.phase === 'loaded' ? foreground.options : null;
+    if (back && (on ? !opts : reply?.back)) {
+      const why = reply?.say.map(viaRefusal).find(Boolean);
+      return back(why ?? (KANTE?.isSoon(foreground.error) ? SOON : undefined));
     }
+    if (!opts) {
+      const why = reply?.show.why ?? 'noWay',
+        isAnswer = why === 'noWay' || why === 'noneInRange',
+        { error } = foreground,
+        failure = engineFailure(error);
+      if (why === 'engine' && !failure && !KANTE?.isSoon(error)) console.error('Planning the journey failed:', error);
+      const meta = why === 'outside' ? await KANTE.ready(true).catch(() => null) : null;
+      if (stale()) return;
+      const msg =
+        why === 'outside'
+          ? timetableMessage(meta)
+          : why === 'noneInRange'
+            ? 'No journeys in this range. Try a wider time range or change your walking limit.'
+            : why === 'sameEnds'
+              ? 'Start and destination can’t be the same.'
+              : why !== 'engine'
+                ? (viaRefusal(why) ?? 'No connection found. Try another time or change your walking limit.')
+                : KANTE?.isSoon(error)
+                  ? SOON
+                  : failure
+                    ? engineMessage(failure, 'Journeys')
+                    : 'Something went wrong while looking for connections.';
+      return showPlanFail(msg, !!reply?.show.retry, restore, !isAnswer);
+    }
+    if (on) foreground.clear();
+    else opts.via = via;
+    if (on ? viaLeftOut(opts) : reply!.say.includes('viaLeftOut')) sayViaLeftOut();
     const found = !!(shared && opts.shared),
       // (a station that is no more has no name to say)
       changes = ((shared && opts.changes) || []).filter((c) => c.stop),
       gone = changes.filter((c) => c.depNow == null).map(changeText)[0];
     // (a link says no more of a line than to know it by)
     if (journey.shared && opts.shared) journey.shared = { ...journey.shared, rides: ridesOf(opts.shared) };
-    const opening = planDecision({
-      open: {
-        linked: !!shared,
-        restoring: !!restore,
-        shared: shared && opts.shared?.id,
-        best: opts.best.id,
-      },
-    });
-    const choices = new Map([opts.best, opts.shared].map((j) => [j?.id, j]));
-    const selected = opening.selected == null ? null : choices.get(opening.selected);
+    const selected = on ? opts.best : shared && !restore && !found ? null : foreground.selected;
     if (selected) {
       // its line first: the list and the map's own line take far longer
       try {
@@ -1095,7 +1093,7 @@ export async function startJourney(
     }
     journey.options = opts;
     if (join) {
-      journey.query = opts.request.body.arriveBy ? join.query : { mode: 'dep', date: '', time: '' };
+      journey.query = opts.trip?.arriveBy ? join.query : { mode: 'dep', date: '', time: '' };
       updateWhenChip();
     }
     if (!selected) return setMsg(gone || 'The shared connection is no longer offered.');
@@ -1118,37 +1116,16 @@ export async function startJourney(
     livePoll();
   } catch (e) {
     if (stale()) return;
-    if (KANTE?.isSoon(e)) {
-      const msg = 'The timetable is still loading on this device. Try again in a moment.';
-      if (back) return (back(), void showToast(msg, 8000));
-      return showPlanFail(msg, true, restore, true);
-    }
-    const refusal =
-        e instanceof Error && e.message === 'This engine does not support flexible journeys yet.'
-          ? e.message
-          : viaRefusal(e),
-      why = engineFailure(e),
-      days = noTimetable(e),
-      ours = !days && !why && !KANTE?.failure(e);
-    if (ours) console.error('Planning the journey failed:', e);
-    const outcome = rulesNow()
-      ? planDecision({
-          outcome: { outside: days, refusal: !!refusal, unavailable: why === 'off', back: !!back },
-        })
-      : { restore: !!back, retry: true };
-    if (back && outcome.restore) return (back(), void (refusal && showToast(refusal, 8000)));
-    const meta = days ? await KANTE.ready(true) : null;
-    if (stale()) return;
-    const msg = days
-      ? timetableMessage(meta)
-      : refusal
-        ? refusal
-        : why
-          ? engineMessage(why, 'Journeys')
-          : ours
-            ? 'Something went wrong while looking for connections.'
-            : 'No public transport connection found for this trip.';
-    showPlanFail(msg, outcome.retry, restore, true);
+    console.error('Planning the journey failed:', e);
+    const why = engineFailure(e),
+      isSoon = KANTE?.isSoon(e);
+    if (back) return back(isSoon ? SOON : undefined);
+    showPlanFail(
+      isSoon ? SOON : why ? engineMessage(why, 'Journeys') : 'Something went wrong while looking for connections.',
+      true,
+      restore,
+      true,
+    );
   }
 }
 /** What is planned next leaves now, and from where you are once you are on the trip, whatever start and time were picked. */
@@ -1159,7 +1136,12 @@ export function leaveFromHere(atStop = false) {
   setField('from', '');
   startMarker.show(null);
 }
-let viaPlan: { req: number; on: Aboard | null; from: JourneyOrigin | null; back: () => void } | null = null;
+let viaPlan: {
+  req: number;
+  on: Aboard | null;
+  from: JourneyOrigin | null;
+  back: (why?: string) => void;
+} | null = null;
 /** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are (without GPS: `startAgain`). With no way on, the journey
  *  stays as it was. False when you are neither on a vehicle nor following the trip. */
 export function replanVia(was: JourneyVia | null, origin?: JourneyOrigin): boolean {
@@ -1167,7 +1149,7 @@ export function replanVia(was: JourneyVia | null, origin?: JourneyOrigin): boole
   const last = !journey.conn && viaPlan?.req === journey.req ? viaPlan : null,
     on = last ? last.on : aboardNow();
   if (!last && !on && !(journey.conn && bodyCls.contains('following'))) return false;
-  const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
+  const back = last?.back ?? ((kept) => (why?: string) => (setVia(was, false), kept(why)))(keepShown());
   const begun = !last && (!!on || nowMs() >= journeyStart()),
     from = last ? last.from : on ? fromStop(on.last) : begun ? startAgain() : null;
   if (begun) leaveFromHere(!!from);
@@ -1184,41 +1166,34 @@ export function retryJourney() {
     (want ? journey.origin : keptOrigin(journey.origin)) || undefined,
     want || journey.shared || undefined,
     !!want,
-    undefined,
-    undefined,
-    true,
   );
 }
-/** The list on show is "Leave now" and every departure on it has left: the phone was locked meanwhile. */
-function listGone() {
-  const { options, query, origin } = journey;
-  if (!rulesNow() || !journey.dest || !options || !journey.list || journey.tab !== 'pt') return false;
-  const departures = options.list.map((c) => {
-    const ride = ridesOfConn(c)[0];
-    return (ride && liveMs(ride.from, 'dep')) ?? c.t0;
-  });
-  return (
-    planDecision({
-      replan: {
-        blocked: document.hidden || navigator.onLine === false || !!(query.date || query.time || origin?.query),
-        wanted: !!journey.shared,
-        joined: !!journey.join,
-        following: bodyCls.contains('following') || !!vehicleFollowing(),
-        aboard: onboardState().kind !== 'idle' || !!isOnboard(journey.conn),
-        departures,
-        now: nowMs(),
-      },
-    }) === 'replace'
-  );
-}
+/** Back at a list: where every departure of "Leave now" has left meanwhile (the phone was locked) it is planned again. */
 async function replanGone() {
-  const { req } = journey;
-  if (!listGone()) return;
-  // (where you were when it was locked is not where you leave from now: without a new position the list stays)
-  if (!searchState.tripStart && userLngLat) await whenLocated();
-  if (!searchState.tripStart && journey.origin?.label === 'Your location' && !hereNow()) return;
-  if (req === journey.req && listGone())
-    void startJourney(journey.dest!, true, undefined, undefined, undefined, keepShown(), undefined, true);
+  const { options, query, origin, dest, via, req, list, tab } = journey;
+  if (document.hidden || !rulesNow() || !dest || !origin || !list || tab !== 'pt' || options?.planner !== foreground)
+    return;
+  const ask = () => {
+    const isHere = !searchState.tripStart && origin.label === 'Your location',
+      here = hereNow() && hereLately(),
+      look: Did = {
+        look: {
+          online: navigator.onLine !== false,
+          follows: bodyCls.contains('following') || !!vehicleFollowing() || onboardState().kind !== 'idle',
+          here: !!here,
+          leave: options.list.map((c) => ((liveMs(ridesOfConn(c)[0]?.from, 'dep') ?? c.t0) as number) / 1000),
+        },
+      },
+      from = (isHere && here && here) || origin.ll;
+    const back = keepShown(),
+      began = foreground.did(look, planTrip(from, dest, origin.query || query, via, isHere) ?? undefined);
+    if (foreground.show?.phase === 'loading')
+      void startJourney(dest, true, undefined, undefined, undefined, back, undefined, began);
+    return began;
+  };
+  if (!(await ask()).locate) return;
+  await whenLocated();
+  if (hereNow() && req === journey.req) await ask();
 }
 export function start() {
   Object.assign(hosts, {
