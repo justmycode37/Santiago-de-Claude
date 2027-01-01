@@ -52,7 +52,7 @@ Use the [generated workflow clients](../../../../tools/workflow-bindings.mts) fo
 
 The Rust [question enum](src/lib.rs) defines the public rule names. [Transport policy](src/transport.rs)
 defines deadlines in milliseconds and the allowlist of session-only operation names. The
-[startup example](examples/startup_policy.rs) emits settings, retention limits and local session policies. Run `node tools/shared.mts`
+[bindings example](examples/bindings.rs) emits the schemas, settings, retention limits and local session policies. Run `node tools/shared.mts`
 from the repository root after changing any of these. It requires Cargo and the locked Rust dependencies. The web, Swift and Kotlin bindings can use this information before
 the timetable opens. `npm run check` detects stale generated files. The [binding generator](../../../../tools/application-bindings.mts) uses the Rust schema for application events and replies. Many other payloads still use hand-written JSON adapters, so a change
 to an optional field, coordinate order or unit needs coverage through the host adapters.
