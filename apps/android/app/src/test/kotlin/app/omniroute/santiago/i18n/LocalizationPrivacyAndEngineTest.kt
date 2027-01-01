@@ -556,6 +556,56 @@ class LocalizationPrivacyAndEngineTest {
     }
 
     @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun returningBetweenBatchesDoesNotRetryTheFirstBatchEarly() {
+        val dispatcher = StandardTestDispatcher()
+        val scope = TestScope(dispatcher)
+        try {
+            lateinit var engine: TranslationEngine
+            val batches = mutableListOf<List<String>>()
+            val offline =
+                OkHttpClient.Builder()
+                    .dispatcher(Dispatcher(DirectExecutorService()))
+                    .addInterceptor { chain ->
+                        batches.add(extractFormQueries(chain.request()))
+                        if (batches.size == 2) {
+                            engine.setForeground(false)
+                            engine.setForeground(true)
+                        }
+                        throw IOException("Offline")
+                    }
+                    .build()
+            val keys =
+                List(GoogleTranslateClient.MAX_BATCH_ITEMS + 1) { "Station label " + ('a' + it / 26) + ('a' + it % 26) }
+            engine =
+                TranslationEngine(
+                    assets = testAssets(keys),
+                    store = MemoryKeyValueStore().apply { put(TranslationEngine.OPT_IN_KEY, "true") },
+                    client = GoogleTranslateClient(offline),
+                    scope = scope,
+                    ioDispatcher = dispatcher,
+                    coalesceDelayMs = 15L,
+                    retryDelayMs = 250L,
+                )
+            engine.setLanguage("es")
+            scope.runCurrent()
+            keys.forEach { engine.translate(it) }
+            scope.advanceTimeBy(15L)
+            scope.runCurrent()
+            assertEquals(2, batches.size)
+            assertTrue(batches.flatten().containsAll(keys))
+            scope.advanceTimeBy(249L)
+            scope.runCurrent()
+            assertEquals(2, batches.size)
+            scope.advanceTimeBy(16L)
+            scope.runCurrent()
+            assertEquals(batches.take(2), batches.drop(2))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun pausesRetriesWhileBackgroundedRespectsCooldownAndResumesAfterCooldown() =
         checkRetryCooldown(failedInBackground = false)
 

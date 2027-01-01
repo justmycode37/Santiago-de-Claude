@@ -85,6 +85,7 @@ class TranslationEngine(
     private var flushJob: Job? = null
     private var saveJob: Job? = null
     private var retryJob: Job? = null
+    private var retryDueOnReturn = false
     private var foreground: Boolean = true
 
     val currentLanguage: String
@@ -102,8 +103,9 @@ class TranslationEngine(
             }
             if (foreground) return
             foreground = true
-            // Respect any unelapsed cooldown from the existing retry timer so rapid reopens add no extra requests.
-            if (retryJob?.isActive != true) {
+            // A failed batch can be waiting for the rest of its flush before the timer even starts.
+            if (retryDelayMs <= 0L || retryDueOnReturn) {
+                retryDueOnReturn = false
                 retryFailedLocked(activeGeneration)
             }
         }
@@ -145,6 +147,7 @@ class TranslationEngine(
             if (!enabled) {
                 flushJob?.cancel()
                 flushJob = null
+                retryDueOnReturn = false
                 retryJob?.cancel()
                 retryJob = null
                 saveJob?.cancel()
@@ -192,6 +195,7 @@ class TranslationEngine(
 
             flushJob?.cancel()
             flushJob = null
+            retryDueOnReturn = false
             retryJob?.cancel()
             retryJob = null
             if (saveJob?.isActive == true && !isBundledLanguage(activeLanguage) && activeWords.isNotEmpty()) {
@@ -619,13 +623,14 @@ class TranslationEngine(
 
     private fun scheduleRetryLocked(gen: Long) {
         if (retryDelayMs <= 0L || retryJob?.isActive == true) return
+        retryDueOnReturn = false
         retryJob = scope.launch {
             delay(retryDelayMs)
             synchronized(lock) {
                 if (activeGeneration != gen) return@launch
                 retryJob = null
-                if (!foreground) return@launch
-                retryFailedLocked(gen)
+                retryDueOnReturn = !foreground
+                if (foreground) retryFailedLocked(gen)
             }
         }
     }
