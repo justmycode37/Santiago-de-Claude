@@ -71,7 +71,7 @@ final class MapSurface {
     var shapes: [MapShape] = []
     /// As the engine was last told of them, under this number.
     var told: [MapShape.Told] = [], number = 0
-    /// The marker chosen last (`MapHost.keepInSight`), and where it is if the engine draws it.
+    /// The marker chosen last (`MapHost.choose`), and where it is if the engine draws it.
     var chosen: String?, chosenAt: CLLocationCoordinate2D?
     private var watches: [ObservationLoop] = []
 
@@ -129,7 +129,7 @@ final class MapSurface {
         host.linesMoved()
     }
     /// Where their dot is seen this moment.
-    var dot: CLLocationCoordinate2D? { host.dot }
+    var dot: CLLocationCoordinate2D? { host.seenDot }
 
     /// The whole map on the screen.
     var bounds: CGRect { host.view.bounds }

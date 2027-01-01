@@ -85,7 +85,7 @@ final class StationScene {
     func cover(_ edges: UIEdgeInsets) {
         guard edges != covered else { return }
         covered = edges
-        view.recentre(edges)
+        view.cover(edges)
     }
 
     private static func style(_ isDark: Bool) -> String {

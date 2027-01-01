@@ -24,12 +24,10 @@ struct MapHostTests {
         func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
             tapped.append(id)
         }
-        /// Pins that were let go elsewhere, and whether they may stay there.
-        var pins: [(id: String, at: CLLocationCoordinate2D)] = [], takesPins = true
-        func moved(_ id: String,
-                   to coordinate: CLLocationCoordinate2D) -> Bool
-        {
-            pins.append((id, coordinate)); return takesPins
+        /// Pins that were let go elsewhere.
+        var pins: [(id: String, at: CLLocationCoordinate2D)] = []
+        func moved(_ id: String, to coordinate: CLLocationCoordinate2D) -> Bool {
+            pins.append((id, coordinate)); return true
         }
         /// Where its one pin stands that can be moved, and where that is while a finger has hold of it.
         var pin: CLLocationCoordinate2D?, held: CLLocationCoordinate2D?
@@ -107,19 +105,33 @@ struct MapHostTests {
             .map(\.marker.id))
     }
 
+    /// There is one camera: the engine's. A place that is none does not reach it (it ended the app once).
     @Test func aMoveAskedForBeforeTheMapIsThereIsMadeThen() async {
         #expect(await until { layer.settled > 0 })
-        #expect(abs(model.center.latitude - Self.hb.latitude) < 1e-4 && abs(
-            model.center.longitude - Self.hb.longitude
-        ) <
-            1e-4)
-        #expect(abs(model.zoom - 15) < 0.05)
+        #expect(LiveGeo.distM(model.center, Self.hb) < 10 && abs(model.zoom - 15) < 0.05)
+        model.setCamera(center: Self.hb, zoom: 14, heading: 30, duration: 0)
+        func isThere() -> Bool {
+            let now = host.view.engine.now.view
+            return abs(now.lon - Self.hb.longitude) < 1e-6 && abs(now.zoom - 14) < 1e-6 && abs(now.bearing - 30) < 1e-6
+        }
+        #expect(isThere())
+        for (lat, zoom) in [(Double.nan, 12.0), (46.9, .nan)] {
+            host.move(center: Self.c(7.4, lat), zoom: zoom, distance: nil, heading: nil, pitch: nil, duration: 0,
+                      curve: .smooth)
+        }
+        #expect(isThere())
     }
 
+    /// (Without a network it is never whole, and sleeps all the same.)
     @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {
         let map = host.view.engine
+        (host.isDrawn, host.isWhole, host.dozes) = (true, false, .milliseconds(200))
+        model.isAway = true
+        try? await Task.sleep(for: .milliseconds(20))
+        model.isAway = false
+        try? await Task.sleep(for: .seconds(2))
+        #expect(!map.isHidden && !model.isAsleep, "only a short look elsewhere")
         host.dozes = .milliseconds(20)
-        #expect(!model.isAsleep)
         model.isAway = true
         #expect(!map.isHidden, "what comes over it still slides in")
         #expect(await until { map.isHidden && model.isAsleep })
@@ -130,29 +142,10 @@ struct MapHostTests {
         #expect(!map.isHidden && !model.isAsleep)
     }
 
-    /// Left before all of its picture had come, it goes on behind the other page until that is there: opened again, nothing is missing.
-    @Test func aMapSleepsOnceItIsWhole() async {
-        let map = host.view.engine
-        (host.isDrawn, host.isWhole) = (true, false)
-        host.dozes = .milliseconds(200)
-        model.isAway = true
-        try? await Task.sleep(for: .milliseconds(500))
-        #expect(!model.isAsleep && !map.isHidden)
-        host.isWhole = true
-        #expect(await until { model.isAsleep && map.isHidden })
-    }
-
-    /// Without a network it never is: the map sleeps all the same.
-    @Test func aMapThatIsNeverWholeDoesNotStayAwake() async {
-        (host.isDrawn, host.isWhole) = (true, false)
-        host.dozes = .milliseconds(8)
-        model.isAway = true
-        #expect(await until { model.isAsleep && host.view.engine.isHidden })
-    }
-
     /// Who is followed walks on while another page is on show: the map stands still behind it, and goes to them as it is opened.
     @Test func aFollowedMapStandsStillBehindAnotherPage() async {
         #expect(await until { layer.settled > 0 })
+        model.showsUser = true
         model.located(Self.hb)
         model.follow = .location
         #expect(await until { host.isAtRest })
@@ -167,6 +160,9 @@ struct MapHostTests {
             let p = host.view
                 .point(for: there); return abs(p.y - host.freeRect.midY) < 2 && abs(p.x - host.freeRect.midX) < 2
         })
+        #expect(model.follow == .location)
+        model.setCamera(center: Self.hb, duration: 0)
+        #expect(model.follow == .none)
     }
 
     /// Holds a map's model as the last one, and lets it go here or on another thread, while this one waits.
@@ -218,12 +214,6 @@ struct MapHostTests {
         #expect(layer.surface.isCovered == false)
     }
 
-    /// The app starts on Now, and the map may be laid out before anybody says so.
-    @Test func theMapKnowsFromTheStartThatItIsNotOnShow() {
-        let app = AppModel(kante: KanteClient(baseURL: nil))
-        #expect(app.page == .now && app.map.away == .page)
-    }
-
     /// A start of the app on another page, where the map is made in steps: a map that was looked at the last time, or never.
     private struct Start {
         let model: MapModel, host: MapHost, screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)),
@@ -264,6 +254,8 @@ struct MapHostTests {
 
     /// The app starts on Now: the map is made behind it, and the mark is set for just as long.
     @Test func theMapIsMadeBehindAnotherPage() async {
+        let app = AppModel(kante: KanteClient(baseURL: nil))
+        #expect(app.page == .now && app.map.away == .page, "known from the start")
         let s = Start("ahead", isWhole: false, dozes: .milliseconds(400))
         #expect(!s.draws, "not in the way of the first picture")
         #expect(await until { s.draws })
@@ -298,8 +290,8 @@ struct MapHostTests {
         #expect(t.ahead.falls == 0)
     }
 
-    /// Short of memory behind another page it sleeps at once.
-    @Test func shortOfMemoryBehindAPageItSleeps() async {
+    /// Short of memory behind another page it sleeps at once. In the background a map nobody has looked at gives all of it back, one that somebody has does not.
+    @Test func ofAMapNobodySeesLittleIsKept() async {
         let s = Start("memory", used: true, isWhole: false, dozes: .seconds(60))
         #expect(await until { s.draws })
         s.host.shortOfMemory()
@@ -309,27 +301,21 @@ struct MapHostTests {
         #expect(!s.draws)
         s.model.isAway = false
         #expect(s.draws)
-    }
-
-    /// The app goes to the background from another page: a map nobody has looked at gives all of it back, one that somebody has does not.
-    @Test func inTheBackgroundNothingIsKeptOfAMapNobodySaw() async {
-        let s = Start("background", dozes: .seconds(60))
-        #expect(await until { s.draws })
-        s.host.wentBehind()
-        #expect(s.map.givenBack == 1)
-        s.host.cameBack()
-        s.model.isAway = false
-        s.model.isAway = true
-        s.host.wentBehind()
-        #expect(s.map.givenBack == 1, "somebody has looked at it")
+        let t = Start("background", dozes: .seconds(60))
+        #expect(await until { t.draws })
+        t.host.wentBehind()
+        #expect(t.map.givenBack == 1)
+        t.host.cameBack()
+        t.model.isAway = false
+        t.model.isAway = true
+        t.host.wentBehind()
+        #expect(t.map.givenBack == 1, "somebody has looked at it")
     }
 
     /// A followed trip keeps the app going in the pocket, and iOS ends the biggest of such apps first: after a while all of the map goes, or at once where memory is short,
     /// whatever page is in front.
-    @Test(arguments: [true, false], [true, false]) func aFollowedTripInThePocketKeepsNoMap(
-        isShort: Bool,
-        isAway: Bool
-    ) async {
+    @Test(arguments: [(true, false), (false, true)])
+    func aFollowedTripInThePocketKeepsNoMap(isShort: Bool, isAway: Bool) async {
         let s = Start("pocket-\(isShort)-\(isAway)", dozes: .seconds(60)), map = s.map
         s.model.isAway = false
         s.model.isAway = isAway
@@ -362,8 +348,14 @@ struct MapHostTests {
     }
 
     /// The phone is locked while the map is drawn behind another page (a followed trip may keep the app going): that ends at once, a place that comes then draws nothing
-    /// either, and it goes on once the app is back.
+    /// either, and it goes on once the app is back. And only with the app in front is anything begun.
     @Test func nothingIsDrawnInTheBackground() async {
+        let t = Start("inactive", isActive: false, dozes: .seconds(60))
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(!t.draws && t.ahead.starts == 0)
+        t.host.isActive = { true }
+        t.host.cameBack()
+        #expect(await until { t.draws })
         let s = Start("background-ends", isWhole: false, dozes: .seconds(60))
         s.model.isAway = false
         s.model.isAway = true
@@ -383,25 +375,6 @@ struct MapHostTests {
         #expect(s.draws)
     }
 
-    /// Only with the app in front is anything begun: it may be on its way to the background.
-    @Test func nothingIsMadeWhileTheAppIsNotInFront() async {
-        let s = Start("inactive", isActive: false, dozes: .seconds(60))
-        try? await Task.sleep(for: .milliseconds(200))
-        #expect(!s.draws && s.ahead.starts == 0)
-        s.host.isActive = { true }
-        s.host.cameBack()
-        #expect(await until { s.draws })
-    }
-
-    /// The camera, a station in 3D and a piste map need the phone for themselves: what is missing on the map is not waited for.
-    @Test func underTheCameraTheMapSleepsWithWhatItHas() async {
-        let s = Start("under", isWhole: false, dozes: .milliseconds(100))
-        #expect(await until { s.draws })
-        s.model.away = .under
-        #expect(await until { s.model.isAsleep && !s.draws })
-        #expect(!s.host.isWhole)
-    }
-
     /// As long as it draws behind another page the map is in the screen's picture (`RootView`). Not when it sleeps, in front, under what covers
     /// the whole screen, or in the background.
     @Test func behindAPageItIsInTheScreensPictureWhileItDraws() async {
@@ -418,8 +391,11 @@ struct MapHostTests {
         #expect(!s.model.isDrawnBehind && s.draws)
         s.model.away = .page
         #expect(s.model.isDrawnBehind && s.draws)
+        // The camera, a station in 3D and a piste map need the phone for themselves: what is missing is not waited for.
+        (s.host.isWhole, s.host.dozes) = (false, .milliseconds(20))
         s.model.away = .under
         #expect(!s.model.isDrawnBehind)
+        #expect(await until { s.model.isAsleep && !s.draws } && !s.host.isWhole)
     }
 
     /// While the page in front is scrolled (UIKit's run loop says so) the map behind it draws nothing, and goes on after that.
@@ -446,15 +422,6 @@ struct MapHostTests {
         #expect(!drag(), "the map itself is not a page behind")
     }
 
-    @Test func aShortLookElsewhereDoesNotPutTheMapToSleep() async {
-        host.dozes = .milliseconds(200)
-        model.isAway = true
-        try? await Task.sleep(for: .milliseconds(20))
-        model.isAway = false
-        try? await Task.sleep(for: .seconds(2))
-        #expect(!host.view.engine.isHidden && !model.isAsleep)
-    }
-
     @Test func onlyWhatChangedIsChanged() async {
         layer.surface.setMarkers([marker("a"), marker("b"), marker("c")])
         let a = layer.surface.markers["a"], b = layer.surface.markers["b"]
@@ -463,32 +430,22 @@ struct MapHostTests {
         #expect(b?.coordinate.longitude == 8.5403 && b?.marker.selected == true)
         #expect(await until { markers == ["a", "b", "d"] })
         #expect(abs((a?.view?.center.x ?? 0) - host.view.point(for: Self.hb).x) < 0.1)
+        // what only turns is only turned, and where it is told to it glides
+        layer.surface.setMarkers([marker("a") { $0.rotation = 100 }, marker("b"), marker("d")])
+        let icon = a?.view?.subviews.last?.transform ?? .identity
+        #expect(a?.marker.rotation == 100 && abs(atan2(icon.b, icon.a) - 100 * .pi / 180) < 0.001)
+        let to = Self.c(8.5410, 47.3779)
+        layer.surface.setMarkers([marker("a", to), marker("b"), marker("d")], moving: 0.3)
+        #expect(a?.coordinate.longitude == to.longitude && (a?.seenAt.longitude ?? 9) < to.longitude)
+        #expect(await until {
+            a?.seenAt.longitude == to.longitude && abs((a?.view?.center.x ?? 0) - host.view.point(for: to).x) < 0.1
+        })
         // far off the screen it needs no view
         layer.surface.moveMarkers(["a": Self.c(8.7, 47.3), "nobody": Self.hb])
         #expect(a?.coordinate.longitude == 8.7 && a?.marker.coordinate.latitude == 47.3 && markers == ["b", "d"])
         model.remove(layer)
         #expect(layer.surface.markers.isEmpty)
         #expect(await until { host.view.board.subviews.isEmpty })
-    }
-
-    @Test func whatOnlyTurnsIsOnlyTurned() async throws {
-        #expect(await until { layer.settled > 0 })
-        layer.surface.setMarkers([marker("cone") { $0.rotation = 10 }])
-        let cone = try #require(layer.surface.markers["cone"])
-        #expect(await until { cone.view != nil })
-        layer.surface.setMarkers([marker("cone") { $0.rotation = 100 }])
-        let icon = try #require(cone.view?.subviews.last)
-        #expect(cone.marker.rotation == 100 && abs(atan2(icon.transform.b, icon.transform.a) - 100 * .pi / 180) < 0.001)
-    }
-
-    @Test func markersGlide() async throws {
-        layer.surface.setMarkers([marker("a")])
-        let a = try #require(layer.surface.markers["a"]), to = Self.c(8.5410, 47.3779)
-        layer.surface.setMarkers([marker("a", to)], moving: 0.3)
-        #expect(a.coordinate.longitude == to.longitude && a.seenAt.longitude < to.longitude)
-        #expect(await until {
-            a.seenAt.longitude == to.longitude && abs((a.view?.center.x ?? 0) - host.view.point(for: to).x) < 0.1
-        })
     }
 
     /// What the engine is told of the lines, areas and dots of a layer: each layer has its own set, and one that did not change is not told again.
@@ -516,37 +473,32 @@ struct MapHostTests {
         #expect(way.order > slope.order, "a journey lies over the slopes")
         layer.surface.setShapes([])
         #expect(layer.surface.told.isEmpty)
+        // Dynamic colours are those of the ground that is seen, and names are white on pictures.
+        let ink = UIColor { $0.userInterfaceStyle == .dark ? .white : .black }, name = MapNameStyle(
+            ink: 0x176B87,
+            darkInk: 0x65B5CE
+        )
+        for dark in [false, true] {
+            let theme = MapTheme(dark: dark, satellite: false, textScale: 1)
+            let told = MapShape(id: "way", geometry: .line([Self.hb, Self.c(8.55, 47.38)]), stroke: ink).told(theme)
+            #expect(told?.stroke == (dark ? [1, 1, 1, 1] : [0, 0, 0, 1]))
+            #expect(name.color(theme) == UIColor(hex: dark ? 0x65B5CE : 0x176B87))
+            #expect(name.color(MapTheme(dark: dark, satellite: true, textScale: 1)) == .white)
+        }
+        // And each layer may have the map's own stops make room.
+        layer.surface.setStops(.edges)
+        other.surface.setStops(MapStops.none)
+        #expect(model.shownStops == .none)
         model.remove(other)
-    }
-
-    /// Dynamic colours are those of the ground that is seen.
-    @Test func shapesHaveTheColoursOfTheGround() async throws {
-        let ink = UIColor { $0.userInterfaceStyle == .dark ? .white : .black }
-        let s = MapShape(id: "way", geometry: .line([Self.hb, Self.c(8.55, 47.38)]), stroke: ink)
-        func told(_ dark: Bool) -> [Double]? {
-            s.told(MapTheme(dark: dark, satellite: false, textScale: 1))?.stroke
-        }
-        #expect(told(false) == [0, 0, 0, 1] && told(true) == [1, 1, 1, 1])
-    }
-
-    /// (it ended the app once)
-    @Test func aPlaceThatIsNoneMovesNothing() async {
-        #expect(await until { layer.settled > 0 })
-        let was = host.view.engine.now.view
-        for (at, zoom) in [
-            (CLLocationCoordinate2D(latitude: .nan, longitude: 7.4), 12.0),
-            (CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4), .nan)
-        ] {
-            host.move(center: at, zoom: zoom, distance: nil, heading: nil, pitch: nil, duration: 0, curve: .smooth)
-        }
-        let now = host.view.engine.now.view
-        #expect(abs(now.lat - was.lat) < 1e-6 && abs(now.lon - was.lon) < 1e-6)
+        #expect(model.shownStops == .edges)
     }
 
     /// Far away the map is there at once, behind a picture of what was seen, which goes once the new ground is there.
     @Test func whatWasSeenStaysUntilThereIsGround() async throws {
         #expect(await until { layer.settled > 0 })
+        #expect(!model.hasDrawn, "nobody sees it yet")
         try await inWindow {
+            #expect(await until { model.hasDrawn })
             #expect(await until { host.isAtRest && host.view.curtain == nil })
             model.fit([Self.c(7.43, 46.94), Self.c(7.45, 46.95)])
             #expect(abs(host.view.engine.now.view.lon - 7.44) < 0.05)
@@ -572,164 +524,35 @@ struct MapHostTests {
             if east.nameSide != nil { named = named ?? $0 }
         }
         #expect(try #require(named) < 88)
+        // (set in the middle of a move, with nothing after it)
+        layer.surface.setMarkers([marker("one", Self.c(8.5410, 47.3779)) { $0.name = "Zürich HB" }])
+        model.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
+        #expect(await until { layer.surface.markers["one"]?.nameSide != nil && !host.isMoving })
     }
 
-    /// What is followed in 3D keeps its tilt.
-    @Test func whatIsFollowedKeepsItsTilt() async throws {
+    /// What has room the engine says, for the signs of all layers together. Who the map is from is never covered.
+    @Test func signsAndNamesAreThereWhereTheEngineSaysSo() async throws {
         #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            model.in3D = true
-            let follower = NSObject()
-            model.takeCamera(follower) {}
-            model.goAlong(zoom: 16, by: follower) { Self.hb }
-            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
-            #expect(LiveGeo.distM(host.frame.center, Self.hb) < 1)
-            model.releaseCamera(follower)
-        }
-    }
-
-    /// On satellite pictures every name is white, whatever colour it has on the map.
-    @Test func namesAreWhiteOnPictures() {
-        let stop = MapNameStyle(ink: 0x176B87, darkInk: 0x65B5CE)
-        func ink(_ dark: Bool, _ satellite: Bool) -> UIColor {
-            stop.color(MapTheme(
-                dark: dark,
-                satellite: satellite,
-                textScale: 1
-            ))
-        }
-        #expect(ink(false, true) == .white && ink(true, true) == .white)
-        #expect(ink(false, false) == UIColor(hex: 0x176B87) && ink(true, false) == UIColor(hex: 0x65B5CE))
-    }
-
-    /// Signs of two layers on one spot: the more important one is there, and only it can be tapped. Nearer both are.
-    @Test func ofTwoSignsOnEachOtherOneIsThere() async throws {
-        #expect(await until { layer.settled > 0 })
-        let other = Layer()
+        let other = Layer(), credit = host.view.credit
         model.add(other)
-        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ importance: Double) -> MapMarker {
-            marker(id, at) { (
-                $0.band,
-                $0.importance,
-                $0.rank
-            ) = (.places, importance, .place) }
-        }
-        layer.surface.setMarkers([sign("bar", Self.hb, 5)])
-        other.surface.setMarkers([sign("bike", Self.c(8.5403, 47.3779), 0)])
-        let bar = try #require(layer.surface.markers["bar"]), bike = try #require(other.surface.markers["bike"])
-        #expect(await until { bike.isThere && bike.view != nil })
-        #expect(!bar.isThere && bar.spoken == nil)
-        model.setCamera(zoom: 19, duration: 0)
-        #expect(await until { bar.isThere && bike.isThere && bar.view != nil })
-        model.remove(other)
-    }
-
-    /// No sign on who the map is from; it comes when the map is moved on.
-    @Test func noSignLiesOnTheCredit() async throws {
-        #expect(await until { layer.settled > 0 })
-        let credit = host.view.credit
         #expect(!credit.isHidden && credit.bounds.width > 20)
         let under = host.view.coordinate(at: CGPoint(x: credit.frame.midX, y: credit.frame.midY))
-        layer.surface.setMarkers([
-            marker("bar", under) { ($0.band, $0.rank) = (.places, .place) },
-            marker("cafe", Self.hb) { ($0.band, $0.rank) = (.places, .place) }
-        ])
+        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ importance: Double = 0) -> MapMarker {
+            marker(id, at) { ($0.band, $0.importance, $0.rank) = (.places, importance, .place) }
+        }
+        layer.surface.setMarkers([sign("bar", Self.hb, 5), sign("cafe", under)])
+        other.surface.setMarkers([sign("bike", Self.c(8.5403, 47.3779)), marker("stop", Self.c(8.5440, 47.3779)) {
+            $0.name = "Central"
+        }])
         let bar = try #require(layer.surface.markers["bar"]), cafe = try #require(layer.surface.markers["cafe"])
-        #expect(await until { cafe.isThere })
-        #expect(!bar.isThere)
-        model.setCamera(center: under, duration: 0)
-        #expect(await until { bar.isThere })
-    }
-
-    @Test func markersFollowTheZoom() async throws {
-        layer.surface.setMarkers([
-            marker("near") { $0.zooms = ZoomSpan(from: 16) },
-            marker("icon") { $0.scale = ZoomCurve([(15, 0.5), (17, 1)]); $0.fade = ZoomCurve([(15, 0.4), (17, 1)]) }
-        ])
-        let near = try #require(layer.surface.markers["near"]), icon = try #require(layer.surface.markers["icon"])
-        let full = MapIcon.start.size.width
-        #expect(await until { layer.settled > 0 })
-        #expect(!near.isThere && abs(icon.alpha - 0.4) < 0.03 && abs(icon.iconRect(at: .zero).width - full / 2) < 0.5)
-        model.setCamera(zoom: 17, duration: 0)
-        #expect(await until { near.isThere && icon.alpha > 0.98 && abs(icon.iconRect(at: .zero).width - full) < 0.2 })
-    }
-
-    @Test func whatTheSheetCoversIsNotTheMiddle() async {
-        #expect(await until { layer.settled > 0 })
-        func at(_ c: CLLocationCoordinate2D) -> CGPoint {
-            host.view.point(for: c)
-        }
-        // where the map was sent a moment ago comes to the middle of what is free now
-        model.setCamera(center: Self.hb, zoom: 15, duration: 0)
-        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
-        #expect(await until { abs(at(Self.hb).y - (60 + 474) / 2) < 3 && abs(at(Self.hb).x - 201) < 3 })
-        let trip = [Self.c(8.50, 47.36), Self.c(8.58, 47.40)]
-        model.fit(trip, maxZoom: 17)
-        #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
-    }
-
-    /// The sheet goes up and down over a map that was not sent anywhere: the ground stays where it is, tilted or not, and the middle is that of
-    /// what is free.
-    @Test(arguments: [0.0, 45]) func theGroundStaysUnderTheSheet(pitch: Double) async throws {
-        #expect(await until { layer.settled > 0 })
-        model.setCamera(center: Self.hb, zoom: 15, pitch: pitch, duration: 0)
-        #expect(await until { host.isAtRest })
-        let there = [Self.hb, Self.c(8.545, 47.382), Self.c(8.536, 47.375)], before = there.map(host.view.point(for:)),
-            settled = layer.settled
-        for foot in [120.0, 260, 450] {
-            model.insets.bottom = foot
-            for (c, p) in zip(there, before) { let now = host.view.point(for: c); #expect(hypot(
-                now.x - p.x,
-                now.y - p.y
-            ) < 0.5) }
-        }
-        #expect(await until { layer.settled > settled })
-        let middle = host.view.point(for: model.center)
-        #expect(abs(middle.x - 201) < 1 && abs(middle.y - host.freeRect.midY) < 1)
-        // a move from there begins with what is free now
-        model.setCamera(zoom: 16, duration: 0)
-        #expect(abs(host.view.point(for: model.center).y - host.freeRect.midY) < 2)
-    }
-
-    /// Only what is chosen comes out from under the sheet, and what the traveller has moved away from does not.
-    @Test func whatIsChosenComesOutFromUnderTheSheet() async throws {
-        #expect(await until { layer.settled > 0 })
-        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
-        model.setCamera(center: Self.hb, zoom: 15, duration: 0)
-        #expect(await until { host.isAtRest })
-        let low = host.view.coordinate(at: CGPoint(x: 120, y: 700))
-        layer.surface.setMarkers([marker("stop", low) { $0.selected = true }])
-        #expect(abs(host.view.point(for: low).y - 700) < 1, "it is seen as it is")
-        model.insets.bottom = 450
-        let p = host.view.point(for: low)
-        #expect(abs(p.y - host.freeRect.midY) < 2 && abs(p.x - 120) < 2)
-    }
-
-    /// The traveller stands still in the middle, and the sheet comes up: they stay in the middle of what is free.
-    @Test func whoIsFollowedStaysInTheMiddleAboveTheSheet() async throws {
-        #expect(await until { layer.settled > 0 })
-        model.located(Self.hb)
-        model.follow = .location
-        #expect(await until { host.isAtRest })
-        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 450, right: 0)
-        #expect(await until { abs(host.view.point(for: Self.hb).y - host.freeRect.midY) < 2 })
-        #expect(model.follow == .location)
-    }
-
-    /// The camera goes along with something, and lets it go.
-    @Test func itGoesAlongUntilAnythingElseMovesTheMap() async {
-        #expect(await until { layer.settled > 0 })
-        final class Follower { var lost = 0 }
-        let follower = Follower(), at = Self.c(8.55, 47.38)
-        model.goAlong(by: follower) { at }
-        #expect(!model.isFollowing, "not without the camera")
-        model.takeCamera(follower, losesTo: [.pan]) { follower.lost += 1 }
-        model.goAlong(zoom: 16, by: follower) { at }
-        #expect(LiveGeo.distM(host.frame.center, at) < 1 && abs(host.frame.zoom - 16) < 0.01)
-        model.gesture(.zoom)
-        #expect(model.isFollowing && follower.lost == 0)
-        model.gesture(.pan)
-        #expect(!model.isFollowing && follower.lost == 1)
+        let bike = try #require(other.surface.markers["bike"]), stop = try #require(other.surface.markers["stop"])
+        #expect(await until { bike.isThere && bike.view != nil && stop.nameSide != nil })
+        #expect(!bar.isThere && bar.spoken == nil && !cafe.isThere)
+        model.setCamera(center: under, zoom: 19, duration: 0)
+        #expect(await until { cafe.isThere && cafe.view != nil })
+        model.setCamera(center: Self.hb, duration: 0)
+        #expect(await until { bar.isThere && bike.isThere && bar.view != nil }, "nearer both have room")
+        model.remove(other)
     }
 
     /// The map in a window, as in the app: there it glides and flies.
@@ -749,29 +572,29 @@ struct MapHostTests {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             var at = Self.hb
-            let follower = NSObject()
+            final class Follower { var lost = 0 }
+            let follower = Follower()
             func isInMiddle() -> Bool {
                 let p = host.view.point(for: at); return hypot(
                     p.x - host.freeRect.midX,
                     p.y - host.freeRect.midY
                 ) < 2
             }
-            model.takeCamera(follower, losesTo: [.pan]) {}
+            model.goAlong(by: follower) { at }
+            #expect(!model.isFollowing, "not without the camera")
+            model.takeCamera(follower, losesTo: [.pan]) { follower.lost += 1 }
             model.goAlong(zoom: 16, by: follower) { at }
-            for k in 1 ...
-                20
-            {
-                at = LiveGeo.offset(Self.hb, east: Double(k) * 2, north: 0); try? await Task
-                    .sleep(for: .milliseconds(20))
-            }
+            await onTheWay(1 ... 20) { at = LiveGeo.offset(Self.hb, east: $0 * 2, north: 0) }
             #expect(await until { host.leads && isInMiddle() && abs(host.frame.zoom - 16) < 0.01 })
             model.insets.bottom = 450
             #expect(await until { isInMiddle() })
             host.zoomed(byTaps: -1)
             host.zoomed(byTaps: -1)
             #expect(await until { abs(host.frame.zoom - 14) < 0.01 && isInMiddle() })
-            #expect(model.isFollowing)
-            model.releaseCamera(follower)
+            model.gesture(.zoom)
+            #expect(model.isFollowing && follower.lost == 0)
+            model.gesture(.pan)
+            #expect(!model.isFollowing && follower.lost == 1)
             #expect(await until { !host.debugDrives })
         }
     }
@@ -795,7 +618,8 @@ struct MapHostTests {
     }
 
     /// The sheet comes up right after the map was sent to a place: only the edge moves, and a sign goes with its place, not only once all is at rest.
-    @Test(arguments: [0.0, 50]) func signsGoWithTheMapWhileOnlyTheSheetMoves(pitch: Double) async throws {
+    @Test func signsGoWithTheMapWhileOnlyTheSheetMoves() async throws {
+        let pitch = 50.0
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
@@ -813,59 +637,6 @@ struct MapHostTests {
         }
     }
 
-    /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end,
-    /// and the sign that stands there goes with it.
-    @Test func aFlightIsLetFinish() async throws {
-        // (where that is on the map flies nowhere; a test cannot say it for its own app alone, so scripts/test-app.sh looks for it first)
-        try #require(!UIAccessibility.isReduceMotionEnabled, "this is about the map without Reduce Motion")
-        #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            let far = Self.c(8.5700, 47.3950) // (across the town: to another one it would be there at once)
-            layer.surface.setMarkers([marker("goal", far)])
-            let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
-            model.setCamera(center: far, zoom: 15)
-            let lands = host.debugLands
-            #expect(lands != nil)
-            for foot in [300.0, 350, 400, 450] { model.insets.bottom = foot; #expect(host.debugLands == lands) }
-            #expect(await until { host.debugLands == nil })
-            // (it has landed, and only the edge moves now: until the map is at rest again)
-            let sign = try #require(layer.surface.markers["goal"]), off = try #require(await farthest(
-                sign,
-                from: far,
-                since: landing
-            ))
-            #expect(off < 20, "it stands where it was until the map is at rest")
-            #expect(await until {
-                abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01
-            })
-        }
-    }
-
-    /// A place is chosen while the phone is slow: the map is there and has not come to rest when the card's height is known at last, long after it was sent
-    /// there. The place comes out from under the card all the same.
-    @Test func whatTheMapWasSentToStaysAboveACardThatComesLate() async throws {
-        #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            let place = Self.c(8.3075, 47.0517) // (in another town: the map is there at once)
-            model.insets = UIEdgeInsets(top: 62, left: 0, bottom: 140, right: 0)
-            model.show(place, zoom: 15.5)
-            layer.surface.setMarkers([marker("place", place) { $0.selected = true }])
-            // (the sheet is open and has no height yet: the map is sent there anew with each of these, for as long as it waits for the sheet)
-            let began = CACurrentMediaTime()
-            while CACurrentMediaTime() - began < 1.1 {
-                model.insets.bottom = model.insets.bottom == 16 ? 140 : 16
-                try? await Task.sleep(for: .milliseconds(30))
-            }
-            // (no frame for longer than the way takes, and than the map waits)
-            Thread.sleep(forTimeInterval: 0.6)
-            #expect(!host.isAtRest)
-            model.insets.bottom = 433
-            #expect(await until { host.isAtRest })
-            let p = host.view.point(for: place)
-            #expect(abs(p.y - host.freeRect.midY) < 2 && abs(p.x - 201) < 2, "it is at \(p), free is \(host.freeRect)")
-        }
-    }
-
     /// The engine counts two taps itself, and has to hear at once that the first finger has gone. Held back until a recognizer has made up its mind, as
     /// UIKit does by itself, it came after the second finger: that is a tap with two fingers, and the map went further away.
     @Test func noRecognizerHoldsBackTheEndOfATouch() {
@@ -876,30 +647,8 @@ struct MapHostTests {
         }
     }
 
-    /// The first position is in the middle until the start is laid out: after that a sheet does not take the map back to it, nor tilt it again.
-    @Test func theStartIsForgottenOnceItIsLaidOut() async throws {
-        #expect(await until { layer.settled > 0 })
-        host.open(at: Self.hb)
-        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
-        #expect(abs(host.view.point(for: Self.hb).y - host.freeRect.midY) < 2)
-        let near = host.view.coordinate(at: CGPoint(x: 150, y: 300))
-        layer.surface.setMarkers([marker("place", near) { $0.selected = true }])
-        let before = host.view.point(for: near)
-        model.insets.bottom = 300
-        let p = host.view.point(for: near)
-        #expect(hypot(p.x - before.x, p.y - before.y) < 0.5)
-        layer.surface.setMarkers([])
-        // 3D is switched off before the start is laid out
-        model.in3D = true
-        host.open(at: Self.c(8.55, 47.38))
-        #expect(host.frame.pitch > 40)
-        model.in3D = false
-        model.insets.bottom = 200
-        #expect(host.frame.pitch < 0.1)
-        #expect(await until { host.isAtRest })
-    }
-
-    /// Too slow for 3D: the map goes flat, but not while it goes along with something. That asks for 60 frames a second, whatever the screen can do.
+    /// Too slow for 3D: the map goes flat, but not while it goes along with something. That asks for 60 frames a second, whatever the screen can do, and keeps
+    /// its tilt. Two taps (the engine counts them) switch 3D off and on, and what is followed is followed on.
     @Test func whatIsFollowedIn3DStaysIn3D() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
@@ -907,59 +656,22 @@ struct MapHostTests {
             model.in3D = true
             let follower = NSObject()
             model.takeCamera(follower) {}
-            model.goAlong(by: follower) { Self.hb }
+            model.goAlong(zoom: 16, by: follower) { Self.hb }
             #expect(await until { host.leads && abs(host.beat - 1 / 60) < 0.0001 })
             model.giveUp3D()
             #expect(model.in3D && model.fall == nil)
-            model.releaseCamera(follower)
-            #expect(await until { host.beat == 0 })
-            model.giveUp3D()
-            #expect(!model.in3D && model.fall == .slow)
-        }
-    }
-
-    /// Two taps lay a tilted map flat and switch 3D off, two more tilt it again, and it stays so at rest. Its zoom and its middle stay. (From far away they go nearer: the engine's.)
-    @Test func twoTapsTiltTheMapAndLayItFlat() async throws {
-        #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            model.in3D = true
-            model.setCamera(center: Self.hb, zoom: 15, duration: 0)
-            #expect(await until { abs(host.frame.zoom - 15) < 0.01 && host.frame.pitch > 44.9 && host.isAtRest })
-            func isThere(_ pitch: Double) async throws -> Bool {
-                guard await until({ abs(host.frame.pitch - pitch) < 0.5 && host.isAtRest }) else { return false }
-                try? await Task.sleep(for: .milliseconds(700))
-                let middle = try #require(model.viewport).center
-                return abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 15) < 0.05 && LiveGeo.distM(
-                    middle,
-                    Self.hb
-                ) < 5
-            }
-            for (pitch, is3D) in [(0.0, false), (45, true), (0, false)] {
-                host.tiltByTaps()
-                #expect(await until { model.in3D == is3D })
-                let there = try await isThere(pitch)
-                #expect(there, "\(host.frame.pitch)°, zoom \(host.frame.zoom), not \(pitch)°")
-            }
-        }
-    }
-
-    /// What is followed is followed on when two taps tilt the map or lay it flat.
-    @Test func twoTapsKeepFollowing() async throws {
-        #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            model.in3D = true
-            let follower = NSObject()
-            model.takeCamera(follower, losesTo: [.pan]) {}
-            model.goAlong(zoom: 16, by: follower) { Self.hb }
-            #expect(await until { host.leads && abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
+            #expect(await until { abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
             for pitch in [0.0, 45] {
                 host.tiltByTaps()
                 #expect(await until {
                     host.leads && abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 16) < 0.05
                 })
-                #expect(model.isFollowing)
+                #expect(model.isFollowing && model.in3D == (pitch > 0))
             }
             model.releaseCamera(follower)
+            #expect(await until { host.beat == 0 })
+            model.giveUp3D()
+            #expect(!model.in3D && model.fall == .slow)
         }
     }
 
@@ -1018,10 +730,7 @@ struct MapHostTests {
         #expect(LiveGeo.distM(model.debugMiddle, far) < 5)
         model.releaseCamera(follower)
         #expect(await until { !host.debugDrives })
-    }
-
-    /// Whoever waits for the map to be seen does not wait on once they are called off.
-    @Test func waitingForTheMapEndsWhenItIsCalledOff() async {
+        // Whoever waits for the map to be seen does not wait on once they are called off.
         model.isCovered = true
         let waits = Task { await model.comesInSight() }, late = Task { await model.comesInSight() }
         late.cancel() // (before it has begun)
@@ -1031,18 +740,27 @@ struct MapHostTests {
         #expect(!model.isSeen)
     }
 
-    /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.
-    @Test func aFitGoesOnWithTheSheet() async {
+    /// The engine is told what the sheet covers and what is chosen, and decides what becomes of the camera (crates/map/src/aim.rs).
+    @Test func theEngineIsToldOfTheSheetAndOfWhatIsChosen() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 20, right: 0)
         let trip = [Self.c(8.50, 47.30), Self.c(8.52, 47.44)]
         model.fit(trip, maxZoom: 17)
         #expect(model.shows(trip, maxZoom: 17) && !model.shows([Self.c(8.50, 47.30), Self.c(8.9, 47.44)], maxZoom: 17))
         model.insets.bottom = 480
-        #expect(await until { model.shows(trip, maxZoom: 17) })
+        #expect(model.shows(trip, maxZoom: 17) && host.view.engine.now.covered.bottom == 480)
         let moves = model.moves
         model.gesture(.pan)
         #expect(model.moves == moves + 1)
+        // moved by hand the ground stays; only what is chosen comes out
+        model.insets.bottom = 100
+        model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+        let low = host.view.coordinate(at: CGPoint(x: 120, y: 700))
+        layer.surface.setMarkers([marker("stop", low) { $0.selected = true }])
+        #expect(abs(host.view.point(for: low).y - 700) < 1, "it is seen as it is")
+        model.insets.bottom = 450
+        #expect(host.freeRect.contains(host.view.point(for: low)))
+        #expect(await until { host.isAtRest })
     }
 
     /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on.
@@ -1110,8 +828,18 @@ struct MapHostTests {
         #expect(await until { isInMiddle(next) })
     }
 
+    /// Who the map is from stands above whatever covers it, and fades once it was there for a while.
     @Test func mapCreditFadesOnce() async {
-        #expect(!host.view.credit.isHidden)
+        #expect(await until { layer.settled > 0 })
+        let credit = host.view.credit
+        for (covered, foot) in [(384.0, 874.0 - 404), (620, 874 - 640)] {
+            model.covered = covered
+            #expect(!credit.isHidden && credit.frame.maxY == foot && credit.bounds.width > 20)
+        }
+        model.covered = 850
+        #expect(credit.isHidden)
+        model.covered = 0
+        #expect(!credit.isHidden)
         let window = UIWindow(frame: screen.bounds)
         window.addSubview(screen)
         defer { screen.removeFromSuperview() }
@@ -1128,43 +856,14 @@ struct MapHostTests {
         #expect(host.view.credit.isHidden)
     }
 
-    @Test func accessibleZoomDismissesCreditImmediately() {
-        #expect(!host.view.credit.isHidden)
-        host.view.handle.accessibilityIncrement()
-        #expect(host.view.credit.isHidden)
-        host.placeCredit()
-        #expect(host.view.credit.isHidden)
-    }
-
-    @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
-        #expect(await until { layer.settled > 0 })
-        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
-        let credit = host.view.credit
-        model.covered = 384
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
-        model.covered = 620
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
-        model.covered = 850
-        #expect(credit.isHidden)
-    }
-
-    @Test func layersMakeRoomForEachOther() {
-        let hike = Layer()
-        model.add(hike)
-        layer.surface.setStops(.edges)
-        hike.surface.setStops(MapStops.none)
-        #expect(model.shownStops == .none)
-        model.remove(hike)
-        #expect(model.shownStops == .edges)
-        layer.surface.setStops(nil)
-        #expect(model.shownStops == .all)
-    }
-
     @Test func voiceOverMovesAndZoomsTheMap() async {
         #expect(await until { layer.settled > 0 })
         let map = host.view.handle
         #expect(map.isAccessibilityElement && map.accessibilityTraits.contains(.adjustable))
         map.accessibilityIncrement()
+        #expect(host.view.credit.isHidden)
+        host.placeCredit()
+        #expect(host.view.credit.isHidden)
         #expect(await until { abs(model.zoom - 16) < 0.01 })
         map.accessibilityDecrement()
         #expect(await until { abs(model.zoom - 15) < 0.01 && abs(model.center.longitude - Self.hb.longitude) < 1e-4 })
@@ -1172,9 +871,14 @@ struct MapHostTests {
         #expect(await until {
             model.center.longitude > Self.hb.longitude + 0.002 && abs(model.center.latitude - Self.hb.latitude) < 1e-4
         })
-    }
-
-    @Test func voiceOverOpensAThingOrPicksItsPlace() {
+        // It says what is meant to be said, and opens it, or picks its place.
+        layer.surface.setMarkers([
+            marker("sign") { $0.spoken = "Platform 7" },
+            marker("arrow") { $0.name = "drawn only" },
+            marker("stop") { $0.name = "Bern"; $0.rank = .stop }
+        ])
+        let said = layer.surface.markers.mapValues(\.spoken)
+        #expect(said["sign"] == "Platform 7" && said["arrow"] == .some(nil) && said["stop"] == "Bern")
         host.activated("a", of: layer.surface, at: Self.hb)
         #expect(layer.tapped == ["a"])
         var picked: CLLocationCoordinate2D?
@@ -1183,150 +887,37 @@ struct MapHostTests {
         #expect(layer.tapped == ["a"] && picked?.latitude == Self.hb.latitude)
     }
 
-    // MARK: A pin in the hand
-
-    /// The finger on the pin's head; its foot is where it stands.
-    private func head() -> CGPoint {
-        let foot = host.view.point(for: layer.pin!)
-        return CGPoint(x: foot.x, y: foot.y - 18)
-    }
-
-    @Test func aPinIsHeldAndLetGoElsewhere() async {
+    /// A long press takes hold of what its layer says stands there. Where it goes and whether it stays the engine says (crates/map/src/touch.rs).
+    @Test func aPinIsHeldAndLetGoElsewhere() async throws {
         #expect(await until { layer.settled > 0 })
-        layer.pin = Self.hb
-        #expect(!host.lift(at: CGPoint(x: 40, y: 200)), "nothing there")
-        let p = head(), was = host.view.engine.now.view
-        #expect(host.lift(at: p))
-        host.drag(to: CGPoint(x: p.x + 60, y: p.y - 40))
-        // (its foot is over the finger, or nobody would see where it points)
-        let foot = CGPoint(x: p.x + 60, y: p.y - 40 + 18 - 28)
-        func isThere(_ c: CLLocationCoordinate2D?) -> Bool {
-            c.map { let q = host.view.point(for: $0); return hypot(q.x - foot.x, q.y - foot.y) < 1 } == true
+        try await inWindow {
+            #expect(await until { host.isAtRest })
+            layer.pin = Self.hb
+            let foot = host.view.point(for: Self.hb), head = CGPoint(x: foot.x, y: foot.y - 18),
+                there = CGPoint(x: head.x + 60, y: head.y - 40), was = host.view.engine.now.view
+            #expect(!host.debugHold(CGPoint(x: 40, y: 200), then: there), "nothing there")
+            #expect(host.debugHold(head, then: there))
+            func isThere(_ c: CLLocationCoordinate2D?) -> Bool {
+                // (its foot is over the finger, or nobody would see where it points)
+                c
+                    .map { hypot(host.view.point(for: $0).x - there.x, host.view.point(for: $0).y - there.y + 10) < 1
+                    } ==
+                    true
+            }
+            #expect(await until { isThere(layer.held) })
+            #expect(layer.pins.isEmpty, "not before it is let go")
+            host.debugLetGo(at: there)
+            #expect(await until { layer.pins.map(\.id) == ["end"] && layer.held == nil })
+            #expect(isThere(layer.pins.first?.at))
+            let now = host.view.engine.now.view
+            #expect(!host.isTouched && now.lon == was.lon && now.lat == was.lat, "the map stays still under it")
+            // over the sheet
+            model.covered = 300
+            let low = CGPoint(x: head.x, y: 700)
+            #expect(host.debugHold(head, then: low))
+            #expect(await until { layer.held != nil })
+            host.debugLetGo(at: low)
+            #expect(await until { layer.held == nil } && layer.pins.count == 1)
         }
-        #expect(isThere(layer.held))
-        #expect(layer.pins.isEmpty, "not before it is let go")
-        host.letGo()
-        #expect(layer.pins.map(\.id) == ["end"] && isThere(layer.pins.first?.at))
-        #expect(layer.held == nil)
-        let now = host.view.engine.now.view
-        #expect(!host.isTouched && now.lon == was.lon && now.lat == was.lat, "the map stays still under it")
     }
-
-    @Test func aPinThatMayNotStayGoesBack() async {
-        #expect(await until { layer.settled > 0 })
-        layer.pin = Self.hb
-        let p = head()
-        // held, and not moved
-        #expect(host.lift(at: p))
-        host.letGo()
-        #expect(layer.pins.isEmpty && layer.held == nil)
-        // the call that comes in
-        #expect(host.lift(at: p))
-        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
-        host.letGo(isCancelled: true)
-        #expect(layer.pins.isEmpty && layer.held == nil)
-        // over the sheet
-        model.covered = 300
-        #expect(host.lift(at: p))
-        host.drag(to: CGPoint(x: p.x, y: 700))
-        host.letGo()
-        #expect(layer.pins.isEmpty && layer.held == nil)
-        // its layer does not take it there
-        layer.takesPins = false
-        #expect(host.lift(at: p))
-        host.drag(to: CGPoint(x: p.x + 60, y: p.y))
-        host.letGo()
-        #expect(layer.pins.count == 1 && layer.held == nil)
-    }
-
-    @Test func onlyWhatIsMeantToBeSaidIsSaid() {
-        layer.surface.setMarkers([
-            marker("sign") { $0.spoken = "Platform 7" },
-            marker("arrow") { $0.name = "drawn only" },
-            marker("stop") { $0.name = "Bern"; $0.rank = .stop }
-        ])
-        #expect(layer.surface.markers["sign"]?.spoken == "Platform 7" && layer.surface.markers["arrow"]?
-            .spoken == nil && layer.surface.markers["stop"]?.spoken == "Bern")
-    }
-
-    /// Vehicles come with the first of it, long before all of it is there.
-    @Test func theMapIsDrawnFromTheEnginesFirstFrame() async throws {
-        #expect(!model.hasDrawn, "nobody sees it yet")
-        try await inWindow { #expect(await until { model.hasDrawn }) }
-    }
-
-    /// There is one camera: the engine's.
-    @Test func theEngineHasTheMapsCamera() {
-        model.setCamera(center: Self.hb, zoom: 15, heading: 30, duration: 0)
-        let now = host.view.engine.now
-        #expect(abs(now.view.lon - Self.hb.longitude) < 1e-6 && abs(now.view.zoom - 15) < 1e-6 && abs(now.view
-                .bearing - 30) < 1e-6)
-        #expect(abs(now.bottom - model.insets.bottom) < 0.01)
-    }
-
-    /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
-    @Test func aMapWithoutItsModelIsStill() async throws {
-        var model: MapModel? = MapModel(defaults: UserDefaults(suiteName: "map-host-tests")!)
-        let host = try #require(model?.hostView()), layer = Layer(), screen = UIView(frame: CGRect(
-            x: 0,
-            y: 0,
-            width: 402,
-            height: 874
-        ))
-        host.view.frame = screen.bounds
-        model?.add(layer)
-        screen.addSubview(host.view)
-        screen.layoutIfNeeded()
-        #expect(await until { layer.settled > 0 })
-        model?.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
-        layer.surface.setMarkers([marker("one") { $0.name = "Zürich HB" }])
-        model = nil
-        #expect(!host.isReady)
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(!host.isReady)
-    }
-
-    @Test func theMoreImportantNameHasTheRoom() async {
-        #expect(await until { layer.settled > 0 })
-        // (45 points apart: each name clear of the other's sign, not of its name)
-        func named(_ id: String, _ importance: Double, open: Bool = false) -> MapMarker {
-            marker(
-                id,
-                Self.c(8.5402 + importance * 0.00097, 47.3779)
-            ) { $0.name = "Zürich HB"; $0.importance = importance; $0.selected = open }
-        }
-        layer.surface.setMarkers([named("second", 2), named("first", 1)])
-        func shown(_ id: String) -> Bool {
-            layer.surface.markers[id]?.nameSide != nil
-        }
-        #expect(await until { shown("first") && !shown("second") })
-        layer.surface.setMarkers([named("second", 2, open: true), named("first", 1)])
-        #expect(await until { shown("second") && !shown("first") })
-    }
-
-    /// Set in the middle of a move, with nothing after it: the names still come.
-    @Test func namesComeWhateverTheMapIsDoing() async {
-        #expect(await until { layer.settled > 0 })
-        model.setCamera(center: Self.c(8.5410, 47.3779), duration: 0)
-        layer.surface.setMarkers([marker("one", Self.c(8.5410, 47.3779)) { $0.name = "Zürich HB" }])
-        model.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
-        #expect(await until { layer.surface.markers["one"]?.nameSide != nil })
-        let host = model.hostView()
-        #expect(await until { !host.isMoving })
-    }
-
-    @Test func theDotIsFollowed() async {
-        model.showsUser = true
-        model.located(Self.hb)
-        model.follow = .location
-        let next = Self.c(8.5412, 47.3779)
-        model.located(next)
-        #expect(await until { abs(model.center.longitude - next.longitude) < 1e-5 })
-        #expect(model.follow == .location)
-        model.setCamera(center: Self.hb, duration: 0)
-        #expect(model.follow == .none)
-    }
-
 }

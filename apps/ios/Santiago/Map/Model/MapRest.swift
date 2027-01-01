@@ -12,11 +12,8 @@ nonisolated struct MapRest {
     var lastMoved: Double
 
     /// Seconds to wait before the next look; 0 or less: it rests now.
-    /// - Parameters:
-    ///   - arrives: when a move to somewhere is over; nil: there is none. It is not at rest on its way.
-    ///   - glides: the map follows somebody
-    func wait(now: Double, arrives: Double? = nil, glides: Bool = false) -> Double {
-        if let arrives, arrives > now { return min(arrives - now, 0.03) }
+    /// - Parameter glides: the map follows somebody
+    func wait(now: Double, glides: Bool = false) -> Double {
         let quiet = lastMoved + Self.quiet - now
         return glides ? min(quiet, began + Self.often - now) : quiet
     }
