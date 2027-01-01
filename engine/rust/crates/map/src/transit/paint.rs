@@ -148,32 +148,6 @@ fn drop(f: &mut Frame<'_>, tip: DVec2, head: DVec2, r: f64, c: Colour) {
     disc(f, head, r, c);
 }
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
-pub(crate) struct Rect([f64; 4]);
-impl Rect {
-    pub(super) fn new(p: DVec2, h: DVec2) -> Self {
-        Self([p.x - h.x, p.y - h.y, p.x + h.x, p.y + h.y])
-    }
-    pub(super) fn center(self) -> DVec2 {
-        let [a, b, c, d] = self.0;
-        DVec2::new(a + c, b + d) / 2.
-    }
-    fn half(self) -> DVec2 {
-        let [a, b, c, d] = self.0;
-        DVec2::new(c - a, d - b) / 2.
-    }
-    fn meets(self, b: Self) -> bool {
-        ((self.center() - b.center()).abs() - (self.half() + b.half())).max_element() < 2.
-    }
-    pub(super) fn distance(self, p: DVec2) -> f64 {
-        ((p - self.center()).abs() - self.half()).max(DVec2::ZERO).length()
-    }
-    fn inside(self, view: Self) -> bool {
-        let [x, y, r, b] = self.0;
-        let [l, t, w, h] = view.0;
-        x >= l && y >= t && r <= w && b <= h
-    }
-}
 #[derive(Clone, Copy)]
 pub(super) enum Icon<'a> {
     /// An end of the trip; in outline where it begins or goes past.
@@ -443,10 +417,9 @@ impl<'a> Scene<'a> {
                 let label = Rect::new(rect.center() + off * sides_of[side], h);
                 (label.inside(safe) && !avoid.boxes.iter().any(|&x| label.meets(x))).then_some((side, label))
             };
-            let candidates = || sides.get(&id).copied().into_iter().chain(order).filter_map(fits);
-            let free = candidates().find(|(_, label)| !taken.iter().any(|&x| label.meets(x)) && free(m, label));
-            // (what is chosen says its name, even over its neighbours)
-            let Some((side, label)) = free.or_else(|| candidates().next().filter(|_| m.selected)) else { continue };
+            let is_free = |r: Rect| !taken.iter().any(|&x| r.meets(x)) && free(m, &r);
+            let candidates = sides.get(&id).copied().into_iter().chain(order).filter_map(fits);
+            let Some((side, label)) = crate::room::side(candidates, is_free, m.selected) else { continue };
             let colour = if matches!(m.icon, Icon::Stop(..) | Icon::Edge(_)) {
                 v.accent()
             } else if v.dark {

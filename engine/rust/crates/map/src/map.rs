@@ -8,6 +8,7 @@ use crate::letters::{Letters, Range, SHEET};
 use crate::look::{Look, Row};
 use crate::names::{Names, Quad, Source};
 use crate::photo::{filled, Overlay};
+use crate::room::HostSigns;
 use crate::rule::Unknown;
 use crate::shapes::{self, Shapes};
 use crate::sprite::Sprite;
@@ -163,7 +164,7 @@ pub struct Map {
     sprite_files: [Option<Vec<u8>>; 2],
     pub layers: crate::layers::Layers,
     scene: crate::layers::Scene,
-    obstacles: Vec<[f64; 6]>,
+    host_signs: HostSigns,
     reserved: [Vec<[f64; 4]>; 2],
     names: Names,
     /// When the signs were last chosen, for which camera, and whether something has changed since.
@@ -263,7 +264,7 @@ impl Map {
             sprite_files: [None, None],
             layers: crate::layers::standard(),
             scene: Default::default(),
-            obstacles: vec![],
+            host_signs: HostSigns::default(),
             reserved: Default::default(),
             names: Names::default(),
             chosen: None,
@@ -296,10 +297,8 @@ impl Map {
         if self.alone.is_none() && crate::layers::is_of("station", channel) {
             self.be_alone();
         }
-        if channel == "obstacles" {
-            let Ok(obstacles) = serde_json::from_str(json) else { return false };
-            self.obstacles = obstacles;
-            return true;
+        if channel == "signs" {
+            return self.host_signs.update(json);
         }
         if channel == "land" {
             let Ok(on) = serde_json::from_str(json) else { return false };
@@ -348,6 +347,12 @@ impl Map {
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
         if channel == "shapes" {
             return self.shapes.hit(&self.eye(), at);
+        }
+        if channel == "signs" {
+            let mut signs = std::mem::take(&mut self.host_signs);
+            let given = signs.lay(&self.eye());
+            self.host_signs = signs;
+            return Some(given);
         }
         let mut layers = self.layers.iter().filter(|(name, _)| crate::layers::is_of(name, channel)).map(|(_, l)| l);
         if let Some((_, part)) = channel.split_once('.') {
@@ -398,7 +403,7 @@ impl Map {
     }
 
     pub fn resize(&mut self, width: f64, height: f64, ratio: f64) {
-        self.camera.size = glam::DVec2::new(width.max(1.), height.max(1.));
+        self.touch.resized(&mut self.camera, glam::DVec2::new(width.max(1.), height.max(1.)));
         self.ratio = ratio;
     }
 
@@ -915,11 +920,7 @@ impl Map {
         self.scene.open = None;
         self.scene.signs.clear();
         let was_quiet = std::mem::take(&mut self.scene.quiet);
-        for &[lon, lat, l, t, r, b] in &self.obstacles {
-            if let Some((at, _)) = eye.spot(crate::mercator(lon, lat)) {
-                self.scene.taken.push([at.x + l, at.y + t, at.x + r, at.y + b]);
-            }
-        }
+        self.scene.taken.extend(self.host_signs.seen(&eye).map(|r| r.0));
         let mut moves = false;
         for (_, layer) in &mut self.layers {
             // (each begins above the names)

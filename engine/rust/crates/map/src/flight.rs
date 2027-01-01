@@ -1,5 +1,6 @@
 //! How the camera gets from one place to another: at once, straight, or in a flight that rises to see where it goes
 //! (van Wijk and Nuij, "Smooth and efficient zooming and panning", 2003), and which of them suits the way.
+use crate::aim::is_in_sight;
 use crate::camera::Camera;
 
 /// How fast a flight is, screens a second along its path, and how high it rises.
@@ -9,6 +10,8 @@ const CURVE: f64 = 1.42;
 const LONGEST: f64 = 2.5;
 const SHORT: f64 = 0.34;
 const REVEAL: f64 = 0.6;
+/// In less than so many seconds nobody sees what a flight through more than so many zooms passes.
+const HURRIED: (f64, f64) = (1., 3.);
 
 /// What a host asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,12 +19,28 @@ pub enum How {
     AtOnce,
     /// Straight there, in so many seconds.
     Glide(f64),
-    /// In a flight of so many seconds at most; 0: `LONGEST`. A longer one is flown faster.
+    /// In a flight of so many seconds at most; 0: `LONGEST`. A longer one is flown faster, or not at all: each zoom it
+    /// passes has tiles of its own to be fetched (`HURRIED`).
     Fly(f64),
     /// As suits the way: straight if it is near, in a flight if it is further, at once if it is far.
     Suits,
     /// As `Suits`, but only if the middle of where it goes is not in the free part already.
     Reveals,
+    /// At once, by who steers the camera in every frame: it was not sent there, and comes back to nothing.
+    Steers,
+}
+impl How {
+    /// As a host says it: 0 at once, 1 straight, 2 in a flight, 3 as suits the way, 4 only if it is not seen already, 5 steered.
+    pub fn of(number: u8, seconds: f64) -> Self {
+        match number {
+            1 => Self::Glide(seconds),
+            2 => Self::Fly(seconds),
+            3 => Self::Suits,
+            4 => Self::Reveals,
+            5 => Self::Steers,
+            _ => Self::AtOnce,
+        }
+    }
 }
 
 /// The path of a flight, s from 0 to `long`.
@@ -82,25 +101,34 @@ pub enum Way {
     Glides(f64),
     Flies(f64),
 }
+impl Way {
+    /// As a host hears it: 0 it stays, -1 it is there at once.
+    pub fn seconds(self) -> f64 {
+        match self {
+            Self::Stays => 0.,
+            Self::AtOnce => -1.,
+            Self::Glides(s) | Self::Flies(s) => s,
+        }
+    }
+}
 
 /// - `least`: the furthest zoom there is. `is_moving`: it is on its way somewhere, so where things are seen now says nothing.
 pub fn way(from: &Camera, to: &Camera, how: How, least: f64, is_moving: bool) -> Way {
     let reveals = how == How::Reveals;
-    if reveals && !is_moving {
-        let [low, high] = to.free(to.covered);
-        let seen = from.see(&from.clip(), to.middle);
-        if seen.is_some_and(|(p, _)| p.cmpge(low).all() && p.cmple(high).all()) {
-            return Way::Stays;
-        }
+    if reveals && !is_moving && is_in_sight(from, to.middle, to.covered) {
+        return Way::Stays;
     }
     if is_same(from, to) {
         return Way::Stays;
     }
     let path = || Path::new(from, to, least).seconds();
     let (near, near_there, soonest) = match how {
-        How::AtOnce => return Way::AtOnce,
+        How::AtOnce | How::Steers => return Way::AtOnce,
         How::Glide(s) if s <= 0. => return Way::AtOnce,
         How::Glide(s) => return Way::Glides(s),
+        How::Fly(most) if most > 0. && most < HURRIED.0 && (to.zoom - from.zoom).abs() > HURRIED.1 => {
+            return Way::AtOnce
+        }
         How::Fly(most) => return Way::Flies(path().clamp(SHORT, if most > 0. { most.max(SHORT) } else { LONGEST })),
         How::Suits => (1., 1., SHORT),
         How::Reveals => (2., 3., REVEAL),
@@ -171,6 +199,11 @@ mod tests {
         // …unless a flight was asked for.
         assert_eq!(way(&from, &at(9.4, 46.95, 16.), How::Fly(3.), 6., false), Way::Flies(3.));
         assert_eq!(way(&from, &at(9.4, 46.95, 16.), How::Glide(0.), 6., false), Way::AtOnce);
+        // In a short time through many zooms: none of them would be seen, and all of them asked for.
+        let short = |zoom| way(&from, &at(7.47, 46.95, zoom), How::Fly(0.7), 6., false);
+        assert!(matches!(short(12.5), Way::Flies(s) if s <= 0.7));
+        assert_eq!((short(11.5), short(18.5)), (Way::AtOnce, Way::AtOnce));
+        assert!(matches!(way(&from, &at(7.47, 46.95, 11.5), How::Fly(3.), 6., false), Way::Flies(_)));
     }
 
     #[test]

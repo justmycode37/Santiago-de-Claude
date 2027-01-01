@@ -1,11 +1,12 @@
 //! The map for the apps of the phones, and for whatever else can call C: `apps/ios/KanteEngine/include/kante_map.h` says how
 //! it is used. A map is used by one thread at a time. Its tiles are built on threads of its own.
+use crate::aim::Goal;
 use crate::camera::{mercator, Camera};
-use crate::flight::{How, Way};
+use crate::flight::How;
 use crate::host::Host;
 use crate::map::{Answer, Ask};
 use crate::now::Now;
-use crate::touch::{Event, Hand, Lead, Tilt};
+use crate::touch::{Event, Grip, Hand, Lead, Tilt};
 use glam::DVec2;
 use std::ffi::{c_char, c_void, CStr, CString};
 
@@ -113,6 +114,12 @@ pub unsafe extern "C" fn kante_map_now(map: *mut Handle) -> Now {
     unsafe { with(map, Now::default(), |h| h.now()) }
 }
 /// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_goal(map: *mut Handle) -> Now {
+    unsafe { with(map, Now::default(), |h| h.goal()) }
+}
+/// # Safety
 /// `map` came from `kante_map_new`. Copy the returned string before the next call on this handle.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_error(map: *mut Handle) -> *const c_char {
@@ -170,6 +177,24 @@ pub unsafe extern "C" fn kante_map_finger(map: *mut Handle, what: i32, id: i64, 
     }
 }
 /// # Safety
+/// `map` came from `kante_map_new`; `covered` is null or has four numbers.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_grip(
+    map: *mut Handle,
+    lon: f64,
+    lat: f64,
+    how: i32,
+    covered: *const [f64; 4],
+) -> bool {
+    unsafe {
+        with(map, false, |h| {
+            let Some((foot, _)) = h.spot(mercator(lon, lat)) else { return false };
+            let (camera, touch) = h.lead();
+            touch.grip(camera, foot, Grip::of(how as u8), edges(covered))
+        })
+    }
+}
+/// # Safety
 /// `map` came from `kante_map_new`.
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_wheel(map: *mut Handle, x: f64, y: f64, dx: f64, dy: f64, is_swipe: bool, now: f64) {
@@ -185,7 +210,9 @@ pub unsafe extern "C" fn kante_map_wheel(map: *mut Handle, x: f64, y: f64, dx: f
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut f64) -> i32 {
     let Some(h) = (unsafe { map.as_mut() }) else { return 0 };
-    let (what, at) = match h.host.events.pop_front() {
+    let event = h.host.events.pop_front();
+    let place = |h: &Handle, at| h.host.place(at).map(|p| DVec2::from(crate::camera::lon_lat(p)));
+    let (what, at) = match event {
         None => return 0,
         Some(Event::Tap(at)) => (1, at),
         Some(Event::Taken(hand)) => (2, DVec2::new(f64::from(hand_number(hand)), 0.)),
@@ -194,6 +221,9 @@ pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut 
         Some(Event::Starts) => (5, DVec2::ZERO),
         Some(Event::Rests) => (6, DVec2::ZERO),
         Some(Event::Released) => (7, DVec2::ZERO),
+        Some(Event::Carried(foot)) => (8, place(h, foot).unwrap_or(DVec2::NAN)),
+        Some(Event::Dropped(foot)) => (9, place(h, foot).unwrap_or(DVec2::NAN)),
+        Some(Event::PutBack(is_tap)) => (10, DVec2::new(f64::from(u8::from(is_tap)), 0.)),
     };
     unsafe { (*x, *y) = (at.x, at.y) };
     what
@@ -220,19 +250,10 @@ pub unsafe extern "C" fn kante_map_travel(
     unsafe {
         with(map, 0., |h| {
             let (camera, touch) = h.lead();
-            let how = match how {
-                1 => How::Glide(seconds),
-                2 => How::Fly(seconds),
-                3 => How::Suits,
-                4 => How::Reveals,
-                _ => How::AtOnce,
-            };
+            let how = How::of(how as u8, seconds);
             let mut to = touch.to(camera, view.numbers(), how);
             to.covered = edges(covered).unwrap_or(to.covered);
-            match touch.travel(camera, to, how) {
-                Way::Stays | Way::AtOnce => 0.,
-                Way::Glides(s) | Way::Flies(s) => s,
-            }
+            touch.travel(camera, to, how).seconds()
         })
     }
 }
@@ -261,13 +282,57 @@ pub unsafe extern "C" fn kante_map_follow(
 /// # Safety
 /// `map` came from `kante_map_new`; `covered` has four numbers.
 #[no_mangle]
-pub unsafe extern "C" fn kante_map_recentre(map: *mut Handle, covered: *const [f64; 4]) {
+pub unsafe extern "C" fn kante_map_cover(map: *mut Handle, covered: *const [f64; 4]) {
     unsafe {
         with(map, (), |h| {
             let (camera, touch) = h.lead();
             if let Some(covered) = edges(covered) {
-                touch.recentre(camera, covered);
+                touch.cover(camera, covered);
             }
+        })
+    }
+}
+/// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_choose(map: *mut Handle, lon: f64, lat: f64, is_new: bool) {
+    unsafe {
+        with(map, (), |h| {
+            let (camera, touch) = h.lead();
+            touch.choose(camera, Some(mercator(lon, lat)), is_new);
+        })
+    }
+}
+/// # Safety
+/// `map` came from `kante_map_new`.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_see(map: *mut Handle, on: bool) {
+    unsafe { with(map, (), |h| h.lead().1.see(on)) }
+}
+/// # Safety
+/// `map` came from `kante_map_new`; `all` has `count` pairs; `apart` and `covered` are null or have four numbers.
+#[no_mangle]
+pub unsafe extern "C" fn kante_map_fit(
+    map: *mut Handle,
+    all: *const [f64; 2],
+    count: usize,
+    apart: *const [f64; 4],
+    nearest: f64,
+    bearing: f64,
+    covered: *const [f64; 4],
+    way: i32,
+    seconds: f64,
+) -> f64 {
+    unsafe {
+        with(map, 0., |h| {
+            let (camera, touch) = h.lead();
+            let goal = Goal::Places {
+                places: places(all, count).iter().map(|p| mercator(p[0], p[1])).collect(),
+                apart: edges(apart).unwrap_or_default(),
+                nearest,
+                bearing,
+            };
+            touch.show(camera, goal, edges(covered), How::of(way as u8, seconds)).seconds()
         })
     }
 }
@@ -387,21 +452,20 @@ pub unsafe extern "C" fn kante_now_shows(
     unsafe { now.as_ref().is_some_and(|n| n.shows(places(all, count), edges(free).unwrap_or_default())) }
 }
 /// # Safety
-/// As `kante_now_shows`; `to` can be written.
+/// As `kante_now_shows`; `covered` and `apart` have four numbers.
 #[no_mangle]
-pub unsafe extern "C" fn kante_now_fit(
+pub unsafe extern "C" fn kante_now_holds(
     now: *const Now,
     all: *const [f64; 2],
     count: usize,
-    free: *const [f64; 4],
+    covered: *const [f64; 4],
+    apart: *const [f64; 4],
     nearest: f64,
-    bearing: f64,
-    to: *mut View,
 ) -> bool {
-    let fit = |n: &Now| unsafe { n.fit(places(all, count), edges(free).unwrap_or_default(), nearest, bearing) };
-    let Some([lon, lat, zoom, bearing, pitch]) = (unsafe { now.as_ref() }).and_then(fit) else { return false };
-    unsafe { *to = View { lon, lat, zoom, bearing, pitch } };
-    true
+    let holds = |n: &Now| unsafe {
+        n.holds(places(all, count), edges(covered).unwrap_or_default(), edges(apart).unwrap_or_default(), nearest)
+    };
+    unsafe { now.as_ref() }.is_some_and(holds)
 }
 /// # Safety
 /// `now` came from `kante_map_now`.

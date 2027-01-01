@@ -1,4 +1,5 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
+mod aim;
 mod bridges;
 mod build;
 mod cableways;
@@ -27,6 +28,7 @@ mod mesh;
 mod names;
 mod now;
 mod photo;
+mod room;
 mod rule;
 mod scenery;
 mod screen;
@@ -48,6 +50,7 @@ mod world;
 use kante_tile as tile;
 pub use kante_works::Goes;
 
+pub use aim::Goal;
 pub use build::{make, Built, What};
 pub use camera::{lon_lat, mercator, Camera, TileId};
 pub use cut::{Cut, Holes, Masks};

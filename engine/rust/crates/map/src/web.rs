@@ -1,13 +1,14 @@
 //! The map for the browser: a canvas, and a worker that builds the tiles (apps/web/src/map-engine).
+use crate::aim::Goal;
 use crate::build::Built;
 use crate::camera::{lon_lat, mercator, Camera, TileId};
-use crate::flight::{How, Way};
+use crate::flight::How;
 use crate::gpu::Gpu;
 use crate::map::{Answer, Ask, Job, Map};
 use crate::now::{Now, State};
 use crate::screen::Screen;
 use crate::style::Style;
-use crate::touch::{Event, Hand, Lead, Tilt};
+use crate::touch::{Event, Grip, Hand, Lead, Tilt};
 use glam::DVec2;
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use std::sync::Arc;
@@ -158,22 +159,30 @@ impl WebMap {
     /// - Returns: seconds it takes
     pub fn travel(&mut self, camera: &[f64], covered: &[f64], how: u8, seconds: f64, x: f64, y: f64) -> f64 {
         let m = &mut self.map;
-        let how = match how {
-            1 => How::Glide(seconds),
-            2 => How::Fly(seconds),
-            3 => How::Suits,
-            4 => How::Reveals,
-            _ => How::AtOnce,
-        };
+        let how = How::of(how, seconds);
         let mut to = m.touch.to(&m.camera, camera.try_into().unwrap_or([f64::NAN; 5]), how);
         to.covered = edges(covered).unwrap_or(to.covered);
         if (x, y) != (0., 0.) {
             to.hold(to.middle, to.centre() + DVec2::new(x, y));
         }
-        match m.touch.travel(&mut m.camera, to, how) {
-            Way::Stays | Way::AtOnce => 0.,
-            Way::Glides(s) | Way::Flies(s) => s,
-        }
+        m.touch.travel(&mut m.camera, to, how).seconds()
+    }
+    /// The same, to where all places are seen so far `apart` from what covers the edges, no nearer than `nearest`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self,
+        places: &[f64],
+        apart: &[f64],
+        nearest: f64,
+        bearing: f64,
+        covered: &[f64],
+        how: u8,
+        seconds: f64,
+    ) -> f64 {
+        let places = places.as_chunks().0.iter().map(|&[lon, lat]| mercator(lon, lat)).collect();
+        let goal = Goal::Places { places, apart: edges(apart).unwrap_or_default(), nearest, bearing };
+        let m = &mut self.map;
+        m.touch.show(&mut m.camera, goal, edges(covered), How::of(how, seconds)).seconds()
     }
     /// The camera goes along with a place, to be told again as that moves on. Not a number: no place any more, and zoom and
     /// bearing as they are.
@@ -184,20 +193,28 @@ impl WebMap {
         let lead = Lead { place: mercator(lon, lat), zoom: is(zoom), bearing: is(bearing), covered };
         m.touch.follow(&mut m.camera, lead.place.is_finite().then_some(lead), takes);
     }
-    /// Something else covers the edges, and the picture stays where it is.
-    pub fn recentre(&mut self, covered: &[f64]) {
+    /// Something else covers the edges now: a card has come, or a sheet moves. What the map was just sent to comes to the
+    /// middle of what is free; else the picture stays, and only what is chosen comes out from under it.
+    pub fn cover(&mut self, covered: &[f64]) {
         if let Some(covered) = edges(covered) {
-            self.map.touch.recentre(&mut self.map.camera, covered);
+            self.map.touch.cover(&mut self.map.camera, covered);
         }
+    }
+    /// The place of what is chosen, which stays in sight; no number: nothing is. `is_new`: it was chosen this moment.
+    pub fn choose(&mut self, lon: f64, lat: f64, is_new: bool) {
+        self.map.touch.choose(&mut self.map.camera, Some(mercator(lon, lat)), is_new);
+    }
+    /// The pointer that has just gone down takes hold of what stands at a place: it moves that, and not the map.
+    /// - `how`: 0 a mouse, 1 a finger, 2 a finger that was held still on it. `covered`: what covers the edges in truth
+    /// - Returns: whether it has it
+    pub fn grip(&mut self, lon: f64, lat: f64, how: u8, covered: &[f64]) -> bool {
+        let m = &mut self.map;
+        let Some((foot, _)) = m.spot(mercator(lon, lat)) else { return false };
+        m.touch.grip(&m.camera, foot, Grip::of(how), edges(covered))
     }
     /// What was in the middle is seen so many points from it.
     pub fn pan(&mut self, dx: f64, dy: f64, takes: f64) {
         self.map.touch.pan(&mut self.map.camera, DVec2::new(dx, dy), takes);
-    }
-    /// So many steps nearer; the middle stays where it is.
-    pub fn zoom(&mut self, steps: f64, takes: f64, now: f64) {
-        let at = self.map.camera.centre();
-        self.map.touch.zoom(&self.map.camera, steps, at, takes, now);
     }
 
     /// Where a place is on the screen; none behind the eye.
@@ -212,22 +229,16 @@ impl WebMap {
     pub fn bounds(&self) -> Vec<f64> {
         self.at().bounds().into()
     }
-    /// - `places`: longitude and latitude, one after the other
-    pub fn shows(&self, places: &[f64], free: &[f64]) -> bool {
-        self.at().shows(places.as_chunks().0, edges(free).unwrap_or_default())
-    }
     /// Whether what a search has found, the best first, has to be fitted.
     pub fn misses(&self, places: &[f64], free: &[f64]) -> bool {
         self.at().misses(places.as_chunks().0, edges(free).unwrap_or_default())
     }
-    /// The view that shows all places between the edges, no nearer than `nearest`; none without places.
-    /// - `covered`: what covers the edges there; empty: as now
-    pub fn fit(&self, places: &[f64], free: &[f64], covered: &[f64], nearest: f64, bearing: f64) -> Option<Vec<f64>> {
-        let mut now = self.at();
-        if let Some(covered) = edges(covered) {
-            [now.left, now.top, now.right, now.bottom] = covered;
-        }
-        now.fit(places.as_chunks().0, edges(free).unwrap_or_default(), nearest, bearing).map(Vec::from)
+    /// Whether `show` would change nothing worth a move, where the camera is or where it is on its way to.
+    pub fn holds(&self, places: &[f64], apart: &[f64], nearest: f64, covered: &[f64]) -> bool {
+        let there = self.map.touch.goal(&self.map.camera);
+        let covered = edges(covered).unwrap_or(there.covered);
+        let now = Now::of(&there, &self.map.touch, State::Whole);
+        now.holds(places.as_chunks().0, covered, edges(apart).unwrap_or_default(), nearest)
     }
 
     pub fn tilt(&mut self, on: bool) {
@@ -242,8 +253,20 @@ impl WebMap {
     }
 
     /// What happened: `["tap", x, y]`, `["taken", hand]`, `["tilted", on]`, `["starts"]`, `["rests"]`, `["released"]`.
+    /// What a pointer holds: `["carried", lon, lat]` (its foot is there now), `["dropped", lon, lat]`, `["put back", tap]`.
     pub fn events(&mut self) -> Array {
+        let what = self.map.touch.events();
+        let place = |at| self.map.place(at).map_or([f64::NAN; 2], |p| lon_lat(p).into());
         let event = |e: Event| match e {
+            Event::Carried(foot) => {
+                let [lon, lat] = place(foot);
+                Array::of3(&"carried".into(), &lon.into(), &lat.into())
+            }
+            Event::Dropped(foot) => {
+                let [lon, lat] = place(foot);
+                Array::of3(&"dropped".into(), &lon.into(), &lat.into())
+            }
+            Event::PutBack(is_tap) => Array::of2(&"put back".into(), &is_tap.into()),
             Event::Tap(at) => Array::of3(&"tap".into(), &at.x.into(), &at.y.into()),
             Event::Taken(hand) => {
                 let hand = match hand {
@@ -259,7 +282,7 @@ impl WebMap {
             Event::Released => Array::of1(&"released".into()),
             Event::Tilted(on) => Array::of2(&"tilted".into(), &on.into()),
         };
-        self.map.touch.events().into_iter().map(event).collect()
+        what.into_iter().map(event).collect()
     }
     pub fn numbers(&self) -> Vec<usize> {
         self.map.numbers().into()

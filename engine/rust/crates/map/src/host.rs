@@ -2,8 +2,10 @@
 //! here, so that the map begins again by itself, as it was, where the graphics chip was lost or something went wrong.
 use crate::build::{Built, What};
 use crate::camera::{Camera, TileId};
+use crate::land::Eye;
 use crate::map::{viewport, Answer, Ask, Job, Map, VIEWPORT};
 use crate::now::{Now, State};
+use crate::room::HostSigns;
 use crate::screen::Screen;
 use crate::style::Style;
 use crate::touch::{Event, Touch};
@@ -264,11 +266,12 @@ impl Host {
 
     pub fn resize(&mut self, points: DVec2, ratio: f64) {
         self.ratio = ratio;
-        self.camera.size = points.max(DVec2::ONE);
         if let Some(live) = &mut self.live {
             live.map.resize(points.x, points.y, ratio);
             let size = pixels(live.map.camera.size, ratio);
             live.screen.resize(size);
+        } else {
+            self.touch.resized(&mut self.camera, points.max(DVec2::ONE));
         }
     }
 
@@ -318,7 +321,13 @@ impl Host {
         }
     }
     pub fn hit(&mut self, channel: &str, at: DVec2) -> Option<String> {
-        self.live.as_mut()?.map.hit(channel, at)
+        if let Some(live) = &mut self.live {
+            return live.map.hit(channel, at);
+        }
+        // (the host draws these, maybe before there is a map to draw on: then the land is flat)
+        let (_, json) = self.streams.iter().find(|(c, _)| c == channel && c == "signs")?;
+        let mut signs = HostSigns::default();
+        signs.update(json).then(|| signs.lay(&Eye::new(&self.camera, None)))
     }
 
     /// Goes on to `now` and draws. - Returns: whether another frame has to follow
@@ -367,6 +376,14 @@ impl Host {
         !self.on.is_null()
     }
 
+    /// The map where it will be once nothing that it was told moves it any more.
+    pub fn goal(&self) -> Now {
+        let (camera, touch) = match &self.live {
+            Some(l) => (&l.map.camera, &l.map.touch),
+            None => (&self.camera, &self.touch),
+        };
+        Now::of(&touch.goal(camera), touch, self.state())
+    }
     pub fn now(&self) -> Now {
         match &self.live {
             Some(l) => Now::of_map(&l.map, self.state()),
@@ -463,7 +480,7 @@ mod tests {
     fn a_lost_chip_and_a_panic_cost_a_frame_and_nothing_that_was_told() {
         let _alone = crate::gpu::tests::alone();
         let Some(mut h) = blind() else { return };
-        assert!(h.update("obstacles", "[[7.44, 46.95, -5, -5, 5, 5]]"));
+        assert!(h.update("signs", r#"{"signs": [], "boxes": []}"#));
         let (camera, touch) = h.lead();
         let to = Camera { zoom: 13., ..*camera };
         touch.travel(camera, to, How::AtOnce);
@@ -477,6 +494,7 @@ mod tests {
         assert!(!h.asks.is_empty() && h.asks.iter().all(|a| matches!(a, Ask::Drop { .. })));
         h.frame(1.1);
         assert!(h.live.is_some());
+        (70..130).for_each(|i| _ = h.frame(f64::from(i) / 60.));
         assert_eq!((h.now().zoom, h.now().bottom), (13., 200.));
         assert_eq!(h.live.as_ref().unwrap().map.numbers()[3], 0);
         h.trim();
@@ -494,7 +512,7 @@ mod tests {
     fn a_map_that_is_shown_nowhere_goes_when_memory_is_short() {
         let _alone = crate::gpu::tests::alone();
         let Some(mut h) = blind() else { return };
-        assert!(h.update("obstacles", "[[7.44, 46.95, -5, -5, 5, 5]]"));
+        assert!(h.update("signs", r#"{"signs": [], "boxes": []}"#));
         h.trim();
         assert!(h.live.is_some(), "somebody sees it");
         let (camera, touch) = h.lead();
