@@ -21,7 +21,9 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.MapPopup
+import app.omniroute.santiago.search.SEARCH_RESULTS_SURFACE_TAG
 import app.omniroute.santiago.system.Fix
+import app.omniroute.santiago.tracking.Follow
 import java.io.File
 import java.time.LocalDate
 import kante.v1.*
@@ -366,6 +368,149 @@ class PlannerUiTest {
         ui.runOnIdle {
             assertTrue(requireNotNull(model.camera).fit)
             assertFalse(requireNotNull(model.camera).revealOnly)
+        }
+    }
+
+    @Test
+    fun clearingStartHidesTheOldRouteWhileWaitingForLocation() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertNull(model.origin)
+            assertEquals(zurich, model.destination)
+            assertEquals(Locate.Start, model.waitingFor)
+            assertNull(model.active)
+            assertNull(model.plan)
+            assertNull(model.plannedFrom)
+            assertEquals(1, sent.size)
+            assertFalse(Panel.Results in model.stack)
+        }
+    }
+
+    @Test
+    fun clearingAnOriginWithoutADestinationLeavesTheCurrentSheetAlone() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.push(Panel.Board(bern))
+            model.clearStart()
+            assertNull(model.origin)
+            assertNull(model.waitingFor)
+            assertEquals(Panel.Board(bern), model.panel)
+        }
+    }
+
+    @Test
+    fun cancellingTheWaitForAReplacementStartReturnsToTheOriginalMap() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.locationDenied()
+            assertEquals(Panel.Search(true), model.panel)
+            assertTrue(model.back())
+            assertNull(model.panel)
+            assertEquals(bern.pos, model.camera?.target)
+            assertEquals(14.5, model.camera?.zoom)
+        }
+    }
+
+    @Test
+    fun aLatePositionAfterClearingStartDoesNotCoverTheBoard() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.show(bern)
+            org.robolectric.Shadows.shadowOf(host.get().application)
+                .grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            model.position(Fix(bern.pos, 15f, SystemClock.elapsedRealtime(), null, null))
+            assertEquals(Panel.Board(bern), model.panel)
+            assertNull(model.waitingFor)
+            assertEquals(1, sent.size)
+        }
+    }
+
+    @Test
+    fun clearingTheDestinationAfterCancellingLocateStillRestoresTheOriginalMap() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.onNodeWithContentDescription("Show my location").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Center, model.waitingFor)
+            assertTrue(model.back())
+        }
+        ui.onNodeWithContentDescription("Clear the destination").performClick()
+        ui.runOnIdle {
+            assertEquals(bern.pos, model.camera?.target)
+            assertEquals(14.5, model.camera?.zoom)
+        }
+    }
+
+    @Test
+    fun showingTheSameStartSearchKeepsThePendingLocationRequest() {
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(host.get().application)
+                .grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            model.destination = zurich
+            model.search(true)
+        }
+        ui.onNode(
+                hasText("Your location") and
+                    hasClickAction() and
+                    hasAnyAncestor(hasTestTag(SEARCH_RESULTS_SURFACE_TAG)),
+            )
+            .performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.push(Panel.Search(true))
+            assertEquals(Locate.Start, model.waitingFor)
+            model.position(Fix(bern.pos, 15f, SystemClock.elapsedRealtime(), null, null))
+        }
+        awaitPlan()
+        ui.runOnIdle {
+            assertEquals(bern.pos, sent.single().from.pos)
+            assertEquals(zurich.id, sent.single().to.id)
+        }
+    }
+
+    @Test
+    fun clearingStartAboveGuidanceResumesFollowingTheTrip() {
+        val app = host.get().application
+        try {
+            ui.runOnIdle {
+                Follow.start(app, offer().journeysList.single(), bern.name, zurich.name)
+                model.openGuidance()
+                model.origin = bern
+                model.choose(zurich)
+            }
+            awaitPlan()
+            ui.onNodeWithContentDescription("Start from where you are").performClick()
+            ui.runOnIdle {
+                assertEquals(Panel.FollowRide, model.panel)
+                assertTrue(model.lockPosition && model.faceForward)
+            }
+        } finally {
+            Follow.stop(app)
         }
     }
 
