@@ -15,9 +15,9 @@ seen by any of them, and what is tried by hand instead.
 
 Somebody has to be logged in at the screen of the Mac that runs the app's tests. GitHub's Macs are; they have Reduce Motion turned on, with which the map flies
 nowhere, so the job turns it off where UIKit reads it (`com.apple.Accessibility`), and `test-app.sh` asks UIKit before it builds anything. What the app does with
-Reduce Motion is therefore checked by no test in the app.
+Reduce Motion is therefore checked by no test in the app; where the map goes with it is, in `crates/map`.
 
-**How many need the app.** 611 tests, held in [app-tests.max](../apps/ios/scripts/app-tests.max): a check lets that number only fall. About 100 is the aim, once what they
+**How many need the app.** 554 tests, held in [app-tests.max](../apps/ios/scripts/app-tests.max): a check lets that number only fall. About 100 is the aim, once what they
 check is in Rust ([below](#what-goes-next)).
 
 **What still uses a simulator or an emulator, and tests nothing.** `scripts/dev.sh shot` and the jobs for pictures of both apps, by hand; `apps/android/tools/perf` and the making
@@ -50,7 +50,7 @@ where a tap lands.
 | HapticTouch (4): felt once | `HapticTests.oneTouchOneAnswer`, `ofOneTurnOnlyTheStrongestIsFelt`; `HapticsPlayTests.aDragBlocksNothingWithoutAFinger` |
 | Pages (4): the front page has the taps, each is as it was left | `ShellHostTests.testOnlyWhatIsInFrontIsThereForVoiceOver`, `PressedTests.testAPageIsAsItWasLeft` |
 | SheetPull (5): at the step under way, and where they read | `LiveSessionTests.testWhatTheSheetShowsUnderWay`, `testATappedStepIsInView`; `TripListTests.keepsWhatTheyReadWhenTheSheetChangesItsHeight`, `followsTheTripButNotOutOfAHand` |
-| OpenPlace (2): a pin above its card | `MapHostTests.whatTheMapWasSentToStaysAboveACardThatComesLate` |
+| OpenPlace (2): a pin above its card | In `crates/map`, over thousands of screens and late cards, also with Reduce Motion: `what_is_opened_stands_above_its_card_however_late_that_comes`, `with_reduce_motion_it_comes_to_the_middle_too` |
 | WidgetLook (2), LiveActivityLook (1) | Only the views, drawn in the app: `OutsideViewsTests.noCardOfATripIsCutOff`, `theCardOfATripIsTheSameByDayAndByNight`, `noWidgetTakesLongToDraw` |
 | Photo (1): satellite and back | `ShellHostTests.testABlurOverAPhotoCanGoAtAnyTime` |
 
@@ -98,7 +98,6 @@ What these tests of the app check is going to be decided in Rust, and becomes ar
 
 | | Tests in the app today | Where it goes |
 |---|---:|---|
-| Map and sheet: camera, sheet, signs, two taps | `MapHost` 66, `VehicleLayer` 15, `RailFade` 11 | `crates/map`. About 30 stay |
 | Trips: following, another way, restarts, late answers | `LiveSession` 135 | Days of the traveller. About 13 stay |
 | Journeys, search, departures, Now | `JourneyStore` 94, `NowStore` 41, `SearchStore` 35, `NearbyDepartures` 25, `LastWayStore` 13 | Each with the branch that moves it to Rust. About 6 stay |
 
