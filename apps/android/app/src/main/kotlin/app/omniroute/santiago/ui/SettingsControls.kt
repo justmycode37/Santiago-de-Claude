@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1489,9 +1490,12 @@ internal fun SantiagoSpeedSlider(
     val lastIndex = (presets.size - 1).coerceAtLeast(1)
     val clampedIndex = selectedIndex.coerceIn(0, lastIndex)
 
+    // (the touch handlers below outlive a composition: what they call and write is to be today's)
+    val latestSelect by rememberUpdatedState(onSelectIndex)
+    val latestIndex by rememberUpdatedState(clampedIndex)
     var dragging by remember { mutableStateOf(false) }
-    var dragPos by remember(clampedIndex) { mutableFloatStateOf(clampedIndex.toFloat()) }
-    var lastHapticStop by remember(clampedIndex) { mutableStateOf(clampedIndex) }
+    var dragPos by remember { mutableFloatStateOf(clampedIndex.toFloat()) }
+    var lastHapticStop by remember { mutableStateOf(clampedIndex) }
 
     val targetPos = if (dragging) dragPos else clampedIndex.toFloat()
     val animatedPos by
@@ -1597,10 +1601,10 @@ internal fun SantiagoSpeedSlider(
                             }
                             detectTapGestures { offset ->
                                 val next = posForX(offset.x).roundToInt().coerceIn(0, lastIndex)
-                                if (next != clampedIndex) {
+                                if (next != latestIndex) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                                onSelectIndex(next)
+                                latestSelect(next)
                             }
                         }
                         .pointerInput(lastIndex) {
@@ -1619,7 +1623,7 @@ internal fun SantiagoSpeedSlider(
                                 onDragEnd = {
                                     val snapped = dragPos.roundToInt().coerceIn(0, lastIndex)
                                     dragging = false
-                                    onSelectIndex(snapped)
+                                    latestSelect(snapped)
                                 },
                                 onDragCancel = {
                                     dragging = false
