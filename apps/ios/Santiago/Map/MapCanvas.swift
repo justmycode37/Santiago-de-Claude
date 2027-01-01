@@ -1,3 +1,4 @@
+import CoreLocation
 import KanteEngine
 import UIKit
 
