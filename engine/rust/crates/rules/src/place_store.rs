@@ -567,7 +567,7 @@ struct Entry {
     item: Item,
 }
 
-fn score(t: f64, s: f64, now: f64) -> f64 {
+pub(super) fn score(t: f64, s: f64, now: f64) -> f64 {
     s * (-(now - t).max(0.) / HALF_LIFE).exp2()
 }
 

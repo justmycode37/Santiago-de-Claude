@@ -19,6 +19,7 @@ pub fn application_schema() -> Value {
     schema["join"] = join::schema();
     schema["timeline"] = timeline::schema();
     schema["map-files"] = map_files::schema();
+    schema["search"] = search::wire::schema();
     schema["roads"] = roads::schema();
     schema
 }
@@ -56,6 +57,7 @@ mod ranking;
 mod reminders;
 mod ride;
 mod saved_trips;
+mod search;
 mod search_intent;
 mod sessions;
 mod share;
@@ -106,6 +108,7 @@ enum Question {
     Preferences(preferences::Question),
     Railway(railway::Question),
     Ranking(ranking::Question),
+    Search(search::Question),
     SearchIntent(search_intent::Question),
     Reminders(reminders::Question),
     Ride(ride::Question),
@@ -161,6 +164,7 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Preferences(q)) => Ok(json(q.resolve())),
         Ok(Question::Railway(q)) => Ok(q.answer()),
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
+        Ok(Question::Search(q)) => search::answer(q.get()),
         Ok(Question::SearchIntent(q)) => Ok(q.answer()),
         Ok(Question::Reminders(q)) => Ok(q.answer()),
         Ok(Question::Ride(q)) => Ok(q.answer()),

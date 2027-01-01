@@ -106,6 +106,30 @@ fn weeks(values: Values, now: &Wall) -> Values {
     values.into_iter().filter_map(|(key, value)| Some((key, weekly(&value, date)?.0.into_owned()))).collect()
 }
 
+/// The day, and the minutes of it, on a clock in Switzerland at this moment (ms since 1970): an hour ahead of UTC, and in summer two.
+pub(super) fn swiss(ms: f64) -> (Date, i32) {
+    let utc = (ms / 60_000.).floor() as i64;
+    let at = |minutes: i64| (Date::from_epoch_days(minutes.div_euclid(1440) as i32), minutes.rem_euclid(1440) as i32);
+    let (day, minute) = at(utc);
+    let day = day.unwrap_or_default();
+    // (it changes at one in the morning, UTC, on the last Sundays of March and October)
+    let changed = |month| {
+        let last = Date::from_ymd_opt(day.year(), month, 31).unwrap_or_default();
+        let sunday = shift(last, -((weekday(last) as i32 + 1) % 7));
+        (day, minute) >= (sunday, 60)
+    };
+    let (day, minute) = at(utc + if changed(3) && !changed(10) { 120 } else { 60 });
+    (day.unwrap_or_default(), minute)
+}
+
+/// Whether it is open at this moment, if that can be said, and the line that says so.
+pub(super) fn open_at(value: &str, ms: f64) -> Option<(Option<bool>, String)> {
+    let hours = parse(value)?;
+    let (date, t) = swiss(ms);
+    let said = hours.state(date, t)?.describe(date, t);
+    Some((said["open"].as_bool(), said["text"].as_str()?.into()))
+}
+
 /// A missing or unsupported schedule is unknown, an empty result is closed.
 /// The date is a civil day count, independent of the device's local timezone.
 pub(super) fn visit(value: &str, day: i32) -> Option<Spans> {
@@ -537,6 +561,24 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clock_in_switzerland() {
+        let at = |ms: f64| {
+            let (day, t) = swiss(ms);
+            format!("{day} {}", hhmm(t))
+        };
+        assert_eq!(at(1_774_745_999_000.), "2026-03-29 01:59");
+        assert_eq!(at(1_774_746_000_000.), "2026-03-29 03:00");
+        assert_eq!(at(1_792_889_999_000.), "2026-10-25 02:59");
+        assert_eq!(at(1_792_890_000_000.), "2026-10-25 02:00");
+        assert_eq!(at(1_798_758_000_000.), "2027-01-01 00:00");
+        assert_eq!(
+            open_at("Mo-Fr 08:00-18:30", 1_763_971_200_000.).unwrap(),
+            (Some(true), "Open · Closes 18:30".into())
+        );
+        assert!(open_at("by arrangement", 0.).is_none());
+    }
 
     #[test]
     fn trimmed_values_share_the_parsed_week() {

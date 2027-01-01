@@ -4,6 +4,7 @@ mod lines;
 mod workflow;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 pub(super) use workflow::{inside, km};
@@ -136,7 +137,7 @@ impl Question {
     }
 }
 
-fn norm(s: &str) -> String {
+pub(super) fn norm(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -150,7 +151,7 @@ pub(super) fn words(s: &str) -> impl Iterator<Item = &str> {
     s.split(|c: char| !c.is_alphanumeric() && !is_combining_mark(c)).filter(|w| !w.is_empty())
 }
 
-fn stem_phrase(text: &str) -> String {
+pub(super) fn stem_phrase(text: &str) -> String {
     fold(text)
         .split_whitespace()
         .map(|w| {
@@ -166,17 +167,20 @@ fn stem_phrase(text: &str) -> String {
         .join(" ")
 }
 
+/// The words that the map's kinds of place are known by, besides their own.
+pub(super) static ALIASES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+    let raw: HashMap<&str, &str> =
+        serde_json::from_str(include_str!("../../../../../shared/search-aliases.json")).unwrap();
+    raw.into_iter().map(|(k, v)| (stem_phrase(k), stem_phrase(v))).collect()
+});
+pub(super) fn map_words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+}
+
 fn map_kinds(text: &str, kinds: &[(String, String, u8)]) -> Value {
-    use std::collections::{HashMap, HashSet};
-    static ALIASES: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-        let raw: HashMap<&str, &str> =
-            serde_json::from_str(include_str!("../../../../../shared/search-aliases.json")).unwrap();
-        raw.into_iter().map(|(k, v)| (stem_phrase(k), stem_phrase(v))).collect()
-    });
+    use std::collections::HashSet;
     let q = fold(&near_phrase(text).0);
-    let split = |s: &str| {
-        s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect::<Vec<_>>()
-    };
+    let split = map_words;
     let plain = split(&q)
         .into_iter()
         .filter(|w| {
@@ -247,7 +251,7 @@ fn map_kinds(text: &str, kinds: &[(String, String, u8)]) -> Value {
     json!({"plain":plain,"cats":cats,"whole":whole})
 }
 
-fn fit(name: &str, text: &str, query: &[&str]) -> u8 {
+pub(super) fn fit(name: &str, text: &str, query: &[&str]) -> u8 {
     let local = name.rsplit(", ").next().unwrap_or(name);
     if text.is_empty() {
         3
@@ -262,7 +266,7 @@ fn fit(name: &str, text: &str, query: &[&str]) -> u8 {
     }
 }
 
-fn split_open(text: &str) -> (String, bool) {
+pub(super) fn split_open(text: &str) -> (String, bool) {
     let q = fold(text);
     let parts = q.split_whitespace().collect::<Vec<_>>();
     for i in 0..parts.len() {
@@ -299,7 +303,7 @@ fn phrase_len(words: &[&str], phrases: &[&str], suffix: bool) -> usize {
     0
 }
 
-fn near_phrase(text: &str) -> (String, bool) {
+pub(super) fn near_phrase(text: &str) -> (String, bool) {
     let folded = fold(text);
     let words = folded.split_whitespace().collect::<Vec<_>>();
     let suffix = phrase_len(
@@ -395,7 +399,7 @@ fn near_phrase(text: &str) -> (String, bool) {
     (stripped, start > 0 || end < words.len())
 }
 
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let q = fold(text);
     match q.split_once(' ') {
         Some((
@@ -408,16 +412,16 @@ fn plain(text: &str) -> String {
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct Category {
-    label: String,
-    tags: Vec<String>,
-    names: Option<String>,
+    pub label: String,
+    pub tags: Vec<String>,
+    pub names: Option<String>,
     #[serde(skip_serializing)]
     words: Vec<String>,
     #[serde(default, skip_serializing)]
     aliases: Vec<String>,
 }
 
-static CATEGORIES: LazyLock<Vec<Category>> = LazyLock::new(|| {
+pub(super) static CATEGORIES: LazyLock<Vec<Category>> = LazyLock::new(|| {
     let mut list: Vec<Category> =
         serde_json::from_str(include_str!("../../../../../shared/search-categories.json")).unwrap();
     for c in &mut list {
@@ -430,7 +434,7 @@ static CATEGORIES: LazyLock<Vec<Category>> = LazyLock::new(|| {
 });
 
 // Exact dictionary words win over a prefix or a secondary alias. A chain alone remains a name.
-fn matches(text: &str, whole: bool) -> Vec<&'static Category> {
+pub(super) fn matches(text: &str, whole: bool) -> Vec<&'static Category> {
     let (stripped, near) = near_phrase(&split_open(text).0);
     let q = plain(&stripped);
     let brand = matches!(q.as_str(), "migros" | "coop" | "denner" | "aldi" | "lidl" | "spar" | "volg" | "eth" | "epfl");
@@ -459,7 +463,7 @@ pub(super) fn category(text: &str, whole: bool) -> Option<&'static Category> {
     matches(text, whole).into_iter().next()
 }
 
-fn around(text: &str) -> Option<(&'static str, String)> {
+pub(super) fn around(text: &str) -> Option<(&'static str, String)> {
     let text = split_open(text).0;
     let q = fold(&text);
     let parts = q.split_whitespace().collect::<Vec<_>>();
@@ -496,7 +500,7 @@ fn digits(s: &str) -> impl Iterator<Item = &str> {
     s.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty())
 }
 
-fn number_only(s: &str) -> bool {
+pub(super) fn number_only(s: &str) -> bool {
     let s = s.trim();
     let rest = s.trim_start_matches(|c: char| c.is_ascii_digit());
     !s.is_empty() && rest.len() < s.len() && (rest.is_empty() || matches!(rest.trim().as_bytes(), [b'a'..=b'z']))
@@ -529,7 +533,7 @@ fn house(s: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn fill(title: &str, address: bool, typed: &str) -> String {
+pub(super) fn fill(title: &str, address: bool, typed: &str) -> String {
     let name = norm(title);
     if name.is_empty() {
         return typed.to_owned();
@@ -547,7 +551,7 @@ fn zip_code(s: &str) -> bool {
     s.len() == 4 && s.bytes().all(|n| n.is_ascii_digit())
 }
 
-fn town(detail: &str) -> Option<String> {
+pub(super) fn town(detail: &str) -> Option<String> {
     norm(detail)
         .split('·')
         .map(str::trim)
@@ -666,7 +670,7 @@ fn without_stops(text: &str) -> String {
 pub(super) struct Intent {
     pub asks: Vec<String>,
     pub stop_asked: bool,
-    platform: Option<String>,
+    pub platform: Option<String>,
     pub house_number: Option<String>,
     postcode: Option<String>,
 }
