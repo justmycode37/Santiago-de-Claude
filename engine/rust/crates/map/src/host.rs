@@ -55,6 +55,12 @@ pub struct Host {
     is_blind: bool,
 }
 
+/// The words of a panic.
+pub(crate) fn said(why: &(dyn std::any::Any + Send)) -> String {
+    let text = why.downcast_ref::<&str>().map(ToString::to_string);
+    text.or_else(|| why.downcast_ref::<String>().cloned()).unwrap_or_default()
+}
+
 /// The threads that build the tiles; they end when the map goes.
 fn builders() -> (Sender<Job>, Receiver<Done>) {
     let (jobs, open) = channel::<Job>();
@@ -84,6 +90,9 @@ fn builders() -> (Sender<Job>, Receiver<Done>) {
 fn instance() -> wgpu::Instance {
     let mut how = wgpu::InstanceDescriptor::new_without_display_handle();
     how.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::GL;
+    // The map draws nothing whose count the chip makes up. To check that, wgpu would compile shaders of its own while the
+    // map opens, and the app would wait for them.
+    how.flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
     wgpu::Instance::new(how)
 }
 
@@ -127,6 +136,10 @@ impl Live {
             }
             self.away += 1;
         }
+        // (what was seen last stays until then)
+        if !self.screen.is_lost() && !self.map.can_draw() {
+            return Ok(true);
+        }
         moves |= self.screen.draw(|to, size| self.map.draw(to, size))?;
         Ok(moves || self.away > 0)
     }
@@ -161,9 +174,7 @@ impl Host {
         match catch_unwind(AssertUnwindSafe(|| f(self))) {
             Ok(v) => v,
             Err(why) => {
-                let text = why.downcast_ref::<&str>().map(ToString::to_string);
-                let text = text.or_else(|| why.downcast_ref::<String>().cloned());
-                self.die(format!("the map has panicked: {}", text.unwrap_or_default()));
+                self.die(format!("the map has panicked: {}", said(&*why)));
                 or
             }
         }
@@ -498,6 +509,24 @@ mod tests {
         h.is_blind = true;
         h.frame(1.1);
         assert_eq!((h.live.is_some(), h.now().zoom, h.streams.len()), (true, 13., 1));
+    }
+
+    #[test]
+    fn a_shader_that_cannot_be_compiled_leaves_nobody_waiting() {
+        use crate::later::tests::{How, HOW};
+        let _alone = crate::gpu::tests::alone();
+        HOW.set(How::Fails);
+        let Some(mut h) = blind() else { return };
+        let mut frames = 0;
+        // (as `kante_map_frame` has it)
+        while h.safely(true, |h| h.frame(f64::from(frames) / 60.)) {
+            frames += 1;
+            assert!(frames < 3000, "frames without end");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!((h.state(), h.deaths.len()), (State::Failed, DEATHS));
+        assert!(h.error.ends_with("no such shader"), "{}", h.error);
+        assert!(!h.frame(50.) && h.live.is_none(), "it is given up");
     }
 
     #[test]

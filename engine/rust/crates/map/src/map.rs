@@ -875,9 +875,17 @@ impl Map {
         self.land.elevation != ground
     }
 
+    /// Whether what this frame needs of the chip is there. If not, it is being made, and another frame has to follow.
+    pub fn can_draw(&mut self) -> bool {
+        let photo = self.style.photos.is_some() || self.overlay.is_some();
+        let ground = self.alone.is_none().then(|| self.is_on_land());
+        self.gpu.is_ready(ground, photo, self.style.relief != usize::MAX)
+    }
+
     /// Draws the map as it is now into `to`. - Returns: whether another frame has to follow.
     pub fn draw(&mut self, to: &wgpu::TextureView, pixels: [u32; 2]) -> bool {
         self.drawn = self.frame;
+        let before = self.gpu.stage.maker.made();
         let camera = self.camera;
         let deepest = self.deepest();
         let is_on_land = self.is_on_land();
@@ -1067,7 +1075,7 @@ impl Map {
             };
         }
         self.gpu.draw(to, pixels, &picture);
-        moves
+        moves | self.gpu.stage.maker.is_more_than(before)
     }
 
     fn sizes(&self) -> Frame {

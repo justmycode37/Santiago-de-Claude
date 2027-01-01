@@ -1,5 +1,6 @@
 use super::*;
 use crate::gpu::tests::{alone, gpu};
+use crate::later::tests::{How, HOW};
 use crate::map::{Answer, Ask, Map};
 use crate::Camera;
 use std::collections::BTreeSet;
@@ -45,13 +46,13 @@ pub(crate) struct Town {
 impl Town {
     /// Over the three houses of the file.
     pub fn new() -> Option<Self> {
-        let [lon, lat] = File::read(FILE).unwrap().middle();
-        Self::over(mercator(lon, lat), 500, STYLE, files)
+        Self::over(middle(), 500, STYLE, files)
     }
     /// The same over another place, on land so many metres above the sea.
     /// - `files`: what there is of an address besides
     pub fn over(middle: DVec2, metres: u32, style: &str, files: fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let _alone = alone();
+        HOW.set(How::Apart);
         let gpu = gpu().or_else(|| {
             eprintln!("no graphics chip: nothing was looked at");
             None
@@ -96,12 +97,15 @@ impl Town {
         while let Some(job) = self.map.job() {
             self.map.built(job.stamp, job.id, job.run());
         }
-        self.map.draw(&self.picture.create_view(&Default::default()), SIZE) || moves
+        !self.map.can_draw() || self.map.draw(&self.picture.create_view(&Default::default()), SIZE) || moves
     }
     /// The picture once nothing moves any more.
     pub fn rest(&mut self) -> Vec<u8> {
         let mut still = 0;
         for _ in 0..200 {
+            while self.map.gpu.stage.maker.is_busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             let known = self.asked.len();
             still = if self.frame() || self.asked.len() > known { 0 } else { still + 1 };
             if still > 3 {
@@ -123,6 +127,10 @@ impl Town {
         assert!(self.map.update("scenery", what), "{what}");
         self.rest()
     }
+}
+pub(crate) fn middle() -> DVec2 {
+    let [lon, lat] = File::read(FILE).unwrap().middle();
+    mercator(lon, lat)
 }
 /// The three houses, and what says where they are.
 pub(crate) fn files(address: &str) -> Option<Vec<u8>> {

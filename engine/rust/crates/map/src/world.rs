@@ -5,11 +5,12 @@ use crate::camera::TileId;
 use crate::cut::{metres_round, Cut, Holes};
 use crate::gpu::{picture, room, sampler, texture, uniform, write, DEPTH, SAMPLES, STRIDE};
 use crate::land::Eye;
+use crate::later::{self, Later, Maker};
 use crate::photo::Photos;
 use glam::{DVec2, DVec3, Vec3, Vec3Swizzles};
 use kante_scenery::landmark::Footprint;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
@@ -271,21 +272,25 @@ pub struct Stage {
     pub(crate) has_ropes: bool,
     /// The pieces of the ground in sight over which all bridges stand in this frame: there they are no lines on the ground.
     pub(crate) bridged: FxHashSet<TileId>,
+    pub(crate) maker: Maker,
     /// Counts what was given to the chip: with the places it tells whether a picture would be another.
     writes: Cell<u64>,
 }
 
 /// How a kind of thing is drawn, and how where something may be left out. They are made when they are first needed.
 pub struct Program {
+    recipe: Arc<Recipe>,
+    /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
+    asks: bool,
+    made: [Later; 2],
+}
+struct Recipe {
     device: wgpu::Device,
     format: wgpu::TextureFormat,
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     kind: Kind<'static>,
     each: Option<wgpu::VertexBufferLayout<'static>>,
-    /// Its shader has `isOut`. What has not is never left out, as what lies in the opening itself.
-    asks: bool,
-    made: [OnceCell<wgpu::RenderPipeline>; 2],
 }
 /// The shaders of a kind of thing, and what a corner of it is.
 pub struct Kind<'a> {
@@ -308,13 +313,21 @@ pub enum When {
 }
 impl Program {
     /// - `asks`: something may be left out there
-    fn pipeline(&self, asks: bool) -> &wgpu::RenderPipeline {
-        self.made[usize::from(asks)].get_or_init(|| {
-            let constants: &[(&str, f64)] = if asks { &[("0", 1.)] } else { &[] };
-            let options = || wgpu::PipelineCompilationOptions { constants, ..Default::default() };
-            let corner = Some(self.kind.corner.clone());
-            let buffers: Vec<_> = [corner].into_iter().chain(self.each.clone().map(Some)).collect();
-            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    /// - Returns: `None` while it is being made
+    pub(crate) fn pipeline(&self, maker: &Maker, asks: bool) -> Option<&wgpu::RenderPipeline> {
+        let recipe = self.recipe.clone();
+        self.made[usize::from(asks)].get(maker, move || recipe.make(asks))
+    }
+}
+impl Recipe {
+    fn make(&self, asks: bool) -> wgpu::RenderPipeline {
+        let constants: &[(&str, f64)] = if asks { &[("0", 1.)] } else { &[] };
+        let options = || wgpu::PipelineCompilationOptions { constants, ..Default::default() };
+        let corner = Some(self.kind.corner.clone());
+        let buffers: Vec<_> = [corner].into_iter().chain(self.each.clone().map(Some)).collect();
+        later::pipeline(
+            &self.device,
+            &wgpu::RenderPipelineDescriptor {
                 label: Some(self.kind.name),
                 layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
@@ -344,8 +357,8 @@ impl Program {
                 }),
                 multiview_mask: None,
                 cache: None,
-            })
-        })
+            },
+        )
     }
 }
 
@@ -448,6 +461,7 @@ impl Stage {
             none,
             has_ropes: false,
             bridged: Default::default(),
+            maker: Maker::new(),
             writes: Cell::new(0),
         }
     }
@@ -470,12 +484,14 @@ impl Stage {
         Program {
             // (`ASKS` in shaders/world.slang)
             asks: matches!(&kind.shader.source, wgpu::ShaderSource::Wgsl(text) if text.contains("@id(0) override")),
-            shader: self.device.create_shader_module(kind.shader.clone()),
-            device: self.device.clone(),
-            format: self.format,
-            layout,
-            kind,
-            each,
+            recipe: Arc::new(Recipe {
+                shader: self.device.create_shader_module(kind.shader.clone()),
+                device: self.device.clone(),
+                format: self.format,
+                layout,
+                kind,
+                each,
+            }),
             made: Default::default(),
         }
     }
@@ -660,7 +676,7 @@ impl Stage {
             .as_ref()
             .map(|c| ([c.share, c.tops[0], c.tops[1], c.dim].map(f64::to_bits), c.was, c.now))
             .hash(&mut h);
-        self.writes.get().hash(&mut h);
+        (self.writes.get(), self.maker.made()).hash(&mut h);
         h.finish()
     }
 }
@@ -687,12 +703,17 @@ impl Pass<'_, '_> {
     pub fn is_seen(&self) -> bool {
         self.how == How::Colour
     }
+    pub(crate) fn maker(&self) -> &Maker {
+        &self.stage.maker
+    }
     /// What is drawn from here on is of this kind.
     pub fn with(&mut self, program: &Program) {
-        let all = program.pipeline(false);
+        let maker = &self.stage.maker;
+        let all = program.pipeline(maker, false);
         let may = program.asks && (self.stage.cut.is_some() || !self.stage.holes.is_empty());
-        let some = if may { program.pipeline(true) } else { all };
-        self.with = Some([all.clone(), some.clone()]);
+        // (until it can be left out it is drawn whole, which is better than not at all)
+        let some = if may { program.pipeline(maker, true).or(all) } else { all };
+        self.with = all.zip(some).map(|(all, some)| [all.clone(), some.clone()]);
         self.set = None;
     }
     /// And stands at this place (`World::stand`, `World::lie`).
@@ -725,19 +746,23 @@ impl Pass<'_, '_> {
     }
     /// Some of its triangles, by the numbers of their corners, so many times over.
     pub fn part(&mut self, solid: &Solid, which: Range<u32>, times: u32) {
-        self.ask(false);
+        if !self.ask(false) {
+            return;
+        }
         self.pass.set_bind_group(1, &solid.bound, &[]);
         self.pass.set_vertex_buffer(0, solid.vertices.slice(..));
         self.pass.set_index_buffer(solid.indices.slice(..), solid.format);
         self.pass.draw_indexed(which, 0, 0..times);
     }
     /// - `holed`: something is left out there though no place is open
-    fn ask(&mut self, holed: bool) {
+    /// - Returns: whether there is anything to draw it with yet
+    fn ask(&mut self, holed: bool) -> bool {
         let asks = holed || self.stage.places[self.place as usize].cut[2] > 0.;
         if let Some(with) = self.with.as_ref().filter(|_| self.set != Some(asks)) {
             self.pass.set_pipeline(&with[usize::from(asks)]);
             self.set = Some(asks);
         }
+        self.with.is_some()
     }
     /// The land itself: the meshes of the pieces of the ground in sight, which of them have holes, and which are finer.
     pub(crate) fn land<'m>(
@@ -753,7 +778,9 @@ impl Pass<'_, '_> {
                 self.pass.set_index_buffer(triangles.slice(..), wgpu::IndexFormat::Uint16);
             }
             self.at((self.stage.of_layers + i) as u32);
-            self.ask(holed);
+            if !self.ask(holed) {
+                return;
+            }
             self.pass.set_vertex_buffer(0, mesh.slice(..));
             self.pass.draw_indexed(0..*count, 0, 0..1);
         }

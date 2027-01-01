@@ -44,6 +44,8 @@ tile ──┘  areas and lines to triangles   ─→ │ one draw a tile
 
 **Signs are laid out by the processor** ([`names.rs`](../engine/rust/crates/map/src/names.rs)). Four times a second it is decided which have room, the important ones first, and who was there stays. Between that a frame only moves them. Letters come from distance fields, so they are sharp in every size.
 
+**No frame waits for a shader to be compiled** ([`later.rs`](../engine/rust/crates/map/src/later.rs)). The system does that when a kind of thing is first drawn, and keeps it for the next start. It takes as long as it likes, on a busy computer over a minute. So a thread of its own asks for it. Until it is done the kind of thing is missing, and where the ground itself cannot be drawn yet the last picture stays. If a shader cannot be compiled, the map is made anew as after any other error, and given up after the third time. The web has no such thread: there the frame that needs a pipeline first still waits for it.
+
 **Edges are smooth** through four samples a pixel for areas and through the shader for lines.
 
 **The camera** ([`camera.rs`](../engine/rust/crates/map/src/camera.rs)) has the lens MapLibre has, so a zoom means the same as before. The flat map is the world seen from straight above.

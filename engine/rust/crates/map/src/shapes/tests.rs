@@ -1,5 +1,6 @@
 use super::*;
 use crate::gpu::tests::{alone, gpu, read};
+use crate::later::tests::{How, HOW};
 use crate::map::{Answer, Ask, Map};
 use crate::Camera;
 
@@ -30,6 +31,7 @@ struct Sheet {
 impl Sheet {
     fn new() -> Option<Self> {
         let _alone = alone();
+        HOW.set(How::Apart);
         let Some(gpu) = gpu() else {
             eprintln!("no graphics chip: nothing was looked at");
             return None;
@@ -65,6 +67,10 @@ impl Sheet {
             }
             while let Some(job) = self.map.job() {
                 self.map.built(job.stamp, job.id, job.run());
+            }
+            // (as on a screen: nothing is made by the one who draws)
+            while !self.map.can_draw() || self.map.gpu.stage.maker.is_busy() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
             self.map.draw(&self.picture.create_view(&Default::default()), [SIDE; 2]);
         }

@@ -16,6 +16,8 @@ mod host;
 mod houses;
 mod land;
 mod landmarks;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
+mod later;
 pub mod layers;
 mod letters;
 mod levels;

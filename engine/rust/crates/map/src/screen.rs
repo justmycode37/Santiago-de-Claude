@@ -97,6 +97,10 @@ impl Screen {
         let out = Self { surface: None, adapter, device, queue, format, size, is_lost, unfinished, misses: 0, canvas };
         Some((out, gpu))
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn is_lost(&self) -> bool {
+        self.is_lost.load(Relaxed)
+    }
     #[cfg(test)]
     pub fn lose(&self) {
         self.is_lost.store(true, Relaxed);

@@ -4,11 +4,13 @@ use super::model::{self, Car, Model, CORNER, LEVELS, PAGE};
 use crate::build::What;
 use crate::camera::TileId;
 use crate::gpu::{picture, sampler, uniform, DEPTH, SAMPLES};
+use crate::later::{self, Later, Maker};
 use crate::world::{Pass, Stage, World};
 use glam::{DVec2, DVec3};
 use kante_coach::{Bar, Coach, Look, DISC};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 /// Pixels a metre from which on a car has a shape of its own, and all of it; between two shapes there is some of both, over so
 /// much of its size.
@@ -134,11 +136,30 @@ struct Gear {
     paints: wgpu::Sampler,
     /// For what has no page.
     plain: wgpu::BindGroup,
-    model: wgpu::RenderPipeline,
-    boxes: wgpu::RenderPipeline,
-    shade: wgpu::RenderPipeline,
-    mark: wgpu::RenderPipeline,
+    recipe: Arc<Recipe>,
+    /// As `PIPES`.
+    pipes: [Later; 4],
     parts: wgpu::Buffer,
+}
+
+/// How a shape of a kind is drawn: the name of its shaders, whether it has corners of its own, which of its sides are left
+/// out, whether it hides what is behind it, and what of it is seen.
+type Pipe = (&'static str, bool, Option<wgpu::Face>, bool, wgpu::CompareFunction);
+const PIPES: [Pipe; 4] = {
+    use wgpu::{CompareFunction::*, Face::*};
+    [
+        ("model", true, Some(Back), true, LessEqual),
+        ("box", false, Some(Back), true, LessEqual),
+        ("shade", false, None, false, LessEqual),
+        // (of its room the far side)
+        ("mark", false, Some(Front), true, Greater),
+    ]
+};
+struct Recipe {
+    device: wgpu::Device,
+    format: wgpu::TextureFormat,
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
 }
 
 /// What some parts are drawn as.
@@ -460,6 +481,7 @@ impl Bodies {
     /// Draws them, after everything else that stands on the map.
     pub fn draw(&self, pass: &mut Pass<'_, '_>) {
         let (Some(gear), Some(place)) = (&self.gear, self.place) else { return };
+        let Some([model, boxes, shade, mark]) = gear.pipes(pass.maker()) else { return };
         pass.at(place);
         let p = &mut *pass.pass;
         let run = |range: &Range<u32>| {
@@ -474,13 +496,13 @@ impl Bodies {
                 // (each on what is there without any of them, and before any has its own depth: else one train would shine
                 // through another)
                 As::Seen => {
-                    p.set_pipeline(&gear.shade);
+                    p.set_pipeline(&shade);
                     p.draw(0..4, count.clone());
-                    p.set_pipeline(&gear.mark);
+                    p.set_pipeline(&mark);
                     p.draw(0..14, count);
                 }
                 As::Plain => {
-                    p.set_pipeline(&gear.boxes);
+                    p.set_pipeline(&boxes);
                     p.draw(0..3 * BOX as u32, count);
                 }
                 As::Own(key, car, level) => {
@@ -490,12 +512,12 @@ impl Bodies {
                     };
                     p.set_bind_group(1, bound, &[]);
                     if *level == 2 {
-                        p.set_pipeline(&gear.boxes);
+                        p.set_pipeline(&boxes);
                         p.draw(0..3 * BOX as u32, count);
                         continue;
                     }
                     let l = &s.cars[usize::from(*car)].levels[usize::from(*level)];
-                    p.set_pipeline(&gear.model);
+                    p.set_pipeline(&model);
                     p.set_vertex_buffer(1, s.corners.slice(l.at as u64..l.numbers_at() as u64));
                     p.set_index_buffer(s.numbers.slice(l.numbers_at() as u64..), wgpu::IndexFormat::Uint16);
                     p.draw_indexed(0..l.numbers as u32, 0, count);
@@ -581,35 +603,26 @@ impl Page {
     }
 }
 
-impl Gear {
-    fn new(stage: &Stage) -> Self {
-        let device = &stage.device;
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("car"),
-            entries: &[uniform(0, false, size_of::<Values>() as u64), picture(1, true), sampler(2)],
-        });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("../vehicles.wgsl"));
-        let part = wgpu::vertex_attr_array![
+impl Recipe {
+    fn make(&self, (name, has_corners, cull, writes, compare): Pipe) -> wgpu::RenderPipeline {
+        const PART: &[wgpu::VertexAttribute] = &wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Uint32, 4 => Float32x2, 5 => Float32x4
         ];
-        let corner = wgpu::vertex_attr_array![6 => Sint16x4, 7 => Sint8x4, 8 => Uint16x2];
+        const CORNERS: &[wgpu::VertexAttribute] = &wgpu::vertex_attr_array![6 => Sint16x4, 7 => Sint8x4, 8 => Uint16x2];
         let buffer = |stride, step_mode, attributes| {
             Some(wgpu::VertexBufferLayout { array_stride: stride as u64, step_mode, attributes })
         };
-        let parts = buffer(size_of::<Part>(), wgpu::VertexStepMode::Instance, &part[..]);
-        let corners = buffer(CORNER, wgpu::VertexStepMode::Vertex, &corner[..]);
-        let (one, both) = (&[parts.clone()][..], &[parts.clone(), corners][..]);
-        let pipes = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("vehicles"),
-            bind_group_layouts: &[Some(&stage.shared), Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = |name: &str, buffers: &[_], cull, writes, compare| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let parts = buffer(size_of::<Part>(), wgpu::VertexStepMode::Instance, PART);
+        let corners = buffer(CORNER, wgpu::VertexStepMode::Vertex, CORNERS);
+        let both = [parts, corners];
+        let buffers = if has_corners { &both[..] } else { &both[..1] };
+        later::pipeline(
+            &self.device,
+            &wgpu::RenderPipelineDescriptor {
                 label: Some(name),
-                layout: Some(&pipes),
+                layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
-                    module: &shader,
+                    module: &self.shader,
                     entry_point: Some(&format!("{name}Vertex")),
                     compilation_options: Default::default(),
                     buffers,
@@ -635,11 +648,11 @@ impl Gear {
                     ..Default::default()
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &shader,
+                    module: &self.shader,
                     entry_point: Some(&format!("{name}Fragment")),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: stage.format,
+                        format: self.format,
                         blend: (name == "shade").then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                         write_mask: match name {
                             "mark" => wgpu::ColorWrites::empty(),
@@ -650,14 +663,34 @@ impl Gear {
                 }),
                 multiview_mask: None,
                 cache: None,
-            })
-        };
-        use wgpu::{CompareFunction::*, Face::*};
-        let model = pipeline("model", both, Some(Back), true, LessEqual);
-        let boxes = pipeline("box", one, Some(Back), true, LessEqual);
-        let shade = pipeline("shade", one, None, false, LessEqual);
-        // (of its room the far side)
-        let mark = pipeline("mark", one, Some(Front), true, Greater);
+            },
+        )
+    }
+}
+impl Gear {
+    /// As `PIPES`, once all are there.
+    fn pipes(&self, maker: &Maker) -> Option<[wgpu::RenderPipeline; 4]> {
+        // (all of them are asked for at once)
+        let all: [_; 4] = std::array::from_fn(|i| {
+            let recipe = self.recipe.clone();
+            self.pipes[i].get(maker, move || recipe.make(PIPES[i])).cloned()
+        });
+        let [Some(model), Some(boxes), Some(shade), Some(mark)] = all else { return None };
+        Some([model, boxes, shade, mark])
+    }
+    fn new(stage: &Stage) -> Self {
+        let device = &stage.device;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("car"),
+            entries: &[uniform(0, false, size_of::<Values>() as u64), picture(1, true), sampler(2)],
+        });
+        let shader = device.create_shader_module(wgpu::include_wgsl!("../vehicles.wgsl"));
+        let pipes = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("vehicles"),
+            bind_group_layouts: &[Some(&stage.shared), Some(&layout)],
+            immediate_size: 0,
+        });
+        let recipe = Arc::new(Recipe { device: device.clone(), format: stage.format, shader, layout: pipes });
         let paints = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -673,7 +706,7 @@ impl Gear {
         });
         let blank = texture(stage, 1, 1, &[204, 207, 209, 255]);
         let plain = Self::bound(stage, &layout, &paints, &Values::default(), &blank);
-        Self { layout, paints, plain, model, boxes, shade, mark, parts }
+        Self { layout, paints, plain, recipe, pipes: Default::default(), parts }
     }
 
     fn bind(&self, stage: &Stage, values: &Values, page: &wgpu::TextureView) -> wgpu::BindGroup {
