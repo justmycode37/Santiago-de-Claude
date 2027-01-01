@@ -2870,6 +2870,8 @@ group(
     best: (t: number) => object | null = () => null,
     /** Whether the planned one is cancelled, by the plan and by its live trip. */
     off: { plan?: boolean; live?: boolean } = {},
+    /** Been at on the way to the planned one. */
+    been: Via | null = null,
   ) => {
     const t = fresh(null) + 1200,
       planned = leg('12-plan', t + late);
@@ -2881,10 +2883,20 @@ group(
           dep: t + late - 300,
           arr: t + late + 120,
           durationS: 420,
-          legs: [walkLeg(WalkKind.ACCESS, [O, at(400, -100)], t + late - 300, 280, qA), planned, ...on(t + late)],
+          legs: [
+            ...(been
+              ? [
+                  walkLeg(WalkKind.TO_VIA, [O, been.lngLat], t - 1000, 150),
+                  walkLeg(WalkKind.FROM_VIA, [been.lngLat, at(400, -100)], t + late - 300, 280, qA),
+                ]
+              : [walkLeg(WalkKind.ACCESS, [O, at(400, -100)], t + late - 300, 280, qA)]),
+            planned,
+            ...on(t + late),
+          ],
         },
       ],
     } as MessageInitShape<typeof PlanResponseSchema>);
+    S.journey.via = been as never;
     await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
     if (off.live != null) rideStep().s.live[0].trip = { ...tripOf('12-plan', t + late), cancelled: off.live };
     trip = ridden(t);
@@ -3141,6 +3153,54 @@ group(
     settingsSaid.forEach((f) => f());
     clockOff = 0;
     clockSaid.forEach((f) => f());
+  }
+  // Accepted, they are asked first whether they have been at the stop on the way. Each answer leads to the new route
+  const shop = (): Via => ({ title: 'Shop', lngLat: at(200, -50), stayS: 0 }),
+    failed = 'Couldn’t update the route. Try again.',
+    update = () => (note()!.children[1].children[2].fire('click'), settle(5));
+  for (const [answered, left] of [
+    ['Yes', undefined],
+    ['No', 'Shop'],
+  ] as const) {
+    await go(600, change, another, early(660), {}, shop());
+    check(isAsking(), `35a. ${answered}: offered`);
+    const planned = bodies.length;
+    said.length = 0;
+    await update();
+    check(!isAsking() && said.join().includes('Shop?'), `35b. ${answered}: asked (${said})`);
+    eq(bodies.length, planned, `35c. ${answered}: nothing is planned before they have said`);
+    await clickBtn(answered, 5);
+    deepEq(
+      [bodies.length, rideStep().s.legs[0].tripId, S.journey.via?.title, said.at(-1)],
+      [planned + 1, '12-own', left, 'Route updated'],
+      `35d. ${answered}: planned once more, without a stop they have been at, and installed`,
+    );
+  }
+  {
+    // They plan anew instead of answering: that is their way then, and nobody tells them of the offer
+    await go(600, change, another, early(660), {}, shop());
+    await update();
+    said.length = 0;
+    await replan(early(700)(nowSec()));
+    await clickBtn('No', 5);
+    await fix(400, -1200, clock + 4000);
+    check(bodies.length > 0 && !said.includes(failed), `35e. another choice: ${said}`);
+  }
+  {
+    // What the rules refuse they never hear: the offer comes to nothing, and that is said
+    await go(600, change, another, early(660));
+    const was = rideStep().s.legs[0].tripId;
+    answer = early(660)(nowSec());
+    (answer as { journeys: { arr: number }[] }).journeys[0].arr = NaN;
+    said.length = 0;
+    await update();
+    await fix(400, -1200, clock + 4000);
+    await settle(5);
+    deepEq(
+      [rideStep().s.legs[0].tripId, said.filter((s) => s === failed).length],
+      [was, 1],
+      `35f. a message refused: said once, the route stays (${said})`,
+    );
   }
   [around, trip] = [null, null];
 }

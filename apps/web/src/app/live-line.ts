@@ -39,7 +39,7 @@ import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
-import { trackingView } from './follow.ts';
+import { follow, trackingView } from './follow.ts';
 import { keepShown, leaveFromHere, startJourney, updateProgress } from './pill.ts';
 import { journey, tracking } from './state.ts';
 import { viasOf } from '../shared-journey.ts';
@@ -443,6 +443,7 @@ export function replan() {
   const { req, conn } = journey;
   const still = () => journey.req === req && journey.conn === conn && !journey.list,
     underWay = document.body.classList.contains('following') || !!strayed();
+  follow({ cancel: true }); // (an offer they took goes with its question)
   askViasDone(
     false,
     still,

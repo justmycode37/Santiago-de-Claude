@@ -1,6 +1,7 @@
 //! Walking guidance: when a walk is asked for again, and which answer is taken. `follow` keeps one state per journey.
 //! Positions are [longitude, latitude]. Fix and clock times are milliseconds on the same clock.
 use crate::geo::{off_segment, Line, Place};
+use crate::sessions::ticket;
 #[cfg(test)]
 use serde::{Deserialize, Serialize};
 
@@ -116,7 +117,8 @@ enum ResultKind {
 pub(super) struct State {
     pub(super) step: i32,
     pub(super) version: i64,
-    sequence: u32,
+    /// The number of the last one asked for.
+    asked: u32,
     last_on: Option<(f64, f64)>,
     candidate: Option<Candidate>,
     off_since: Option<f64>,
@@ -175,26 +177,22 @@ fn enter(acc: f64) -> f64 {
 }
 
 impl State {
-    /// Without what it knew. An answer to what was asked before is none to what it asks next.
-    pub(super) fn renewed(&self) -> Self {
-        Self { sequence: self.sequence, ..Self::default() }
-    }
     pub(super) fn next(&mut self, step: i32, version: i64, now: f64, event: Event) -> Decision {
         let mut out = Decision::default();
         match event {
             Event::Fix(f) => {
                 if self.step != step || self.version != version {
-                    *self = Self { step, version, ..self.renewed() };
+                    *self = Self { step, version, ..Self::default() };
                 }
                 self.fix(f, now, &mut out);
             }
             Event::Idle { reset } => {
                 if reset || self.version != version {
-                    *self = self.renewed();
+                    *self = Self::default();
                 }
             }
             Event::Answer(a) => {
-                if a.id == self.sequence && self.flight.is_some() {
+                if a.id == self.asked && self.flight.is_some() {
                     let (reply, anchor) = a.settle(step);
                     out.take = self.settle(reply, step, version, now);
                     if out.take {
@@ -203,7 +201,7 @@ impl State {
                 }
             }
         }
-        out.id = self.sequence;
+        out.id = self.asked;
         out.asking = self.flight.is_some();
         out
     }
@@ -250,7 +248,7 @@ impl State {
                 self.off_since.get_or_insert(now);
                 if let Some(km) = self.confirm(&f) {
                     if ready && self.flight.is_none() {
-                        self.sequence = self.sequence.wrapping_add(1);
+                        self.asked = ticket();
                         self.flight = Some(Flight { at: now, from: f.p });
                         self.candidate = None;
                         out.from_km = Some(km);
@@ -343,6 +341,8 @@ mod tests {
     struct Walk {
         state: State,
         version: i64,
+        /// The numbers of what was asked for. Here they are told and answered as 1, 2, 3.
+        ids: Vec<u32>,
     }
 
     fn fix(at: i32, d: i32) -> Value {
@@ -361,9 +361,17 @@ mod tests {
     }
 
     impl Walk {
-        fn send(&mut self, now: i32, event: Value) -> Value {
+        fn send(&mut self, now: i32, mut event: Value) -> Value {
+            if let Some(n) = event["answer"]["id"].as_u64() {
+                event["answer"]["id"] = json!(self.ids[n as usize - 1]);
+            }
             let out = self.state.next(0, self.version, f64::from(now), serde_json::from_value(event).unwrap());
-            json!(out)
+            if out.asking && !self.ids.contains(&out.id) {
+                self.ids.push(out.id);
+            }
+            let mut out = json!(out);
+            out["id"] = json!(self.ids.iter().position(|id| out["id"] == *id).map(|n| n + 1));
+            out
         }
 
         fn away(&mut self, at: i32) -> Value {

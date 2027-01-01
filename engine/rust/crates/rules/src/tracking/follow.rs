@@ -240,8 +240,17 @@ pub(crate) struct Memory {
 impl Memory {
     /// For fixes that are judged from the start. What the vehicle's tracker said before is no news.
     pub(crate) fn afresh(&self) -> Self {
-        let (guide, last_seen, early_at) = (self.guide.renewed(), self.last_seen, self.early_at);
-        Self { guide, last_seen, early_at, ..Self::default() }
+        Self { last_seen: self.last_seen, early_at: self.early_at, ..Self::default() }
+    }
+    /// The same by a clock that is `by` (ms) further on. Where a position last had them stays: by the clock alone they would be on the way.
+    pub(crate) fn moved(&self, by: f64) -> Self {
+        let moved = |r: Option<Reading>| r.map(|r| Reading { t: r.t + by, ..r });
+        Self {
+            last_seen: self.last_seen.map(|(i, km, t)| (i, km, t + by)),
+            strayed: moved(self.strayed),
+            last_on_way: moved(self.last_on_way),
+            ..self.afresh()
+        }
     }
 }
 /// What a transition found out about the steps, and what it asks for.

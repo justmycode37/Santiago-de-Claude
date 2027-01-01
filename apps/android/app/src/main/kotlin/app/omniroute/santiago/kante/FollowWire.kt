@@ -205,7 +205,7 @@ internal object FollowWire {
         companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
     data class Now(
-        val alight: Boolean = false,
+        val alight: Boolean? = null,
         val destination: List<Double>? = null,
         val did: Did = Did(),
         val direct: Boolean = false,
@@ -233,7 +233,7 @@ internal object FollowWire {
         val version: Long
     ) {
         fun write(): JSONObject = JSONObject()
-            .put("alight", alight)
+            .put("alight", alight?.let { it })
             .put("destination", destination?.let { JSONArray(it.map { it }) })
             .put("did", did.write())
             .put("direct", direct)
@@ -465,7 +465,6 @@ internal object FollowWire {
         val near: Boolean,
         val prepare: Double? = null,
         val prompt: Boolean,
-        val scheduled: Double,
         val soon: Boolean
     ) {
         companion object { fun read(data: JSONObject) = Exit(
@@ -481,7 +480,6 @@ internal object FollowWire {
             near = data.get("near") as Boolean,
             prepare = data.get("prepare").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             prompt = data.get("prompt") as Boolean,
-            scheduled = (data.get("scheduled") as Number).toDouble(),
             soon = data.get("soon") as Boolean
         ) }
     }
@@ -592,14 +590,16 @@ internal object FollowWire {
         val key: String,
         val lastSeq: Int,
         val nextSeq: Int? = null,
-        val taking: Boolean
+        val taking: Boolean,
+        val which: Which
     ) {
         companion object { fun read(data: JSONObject) = Plan(
             id = (data.get("id") as Number).toLong(),
             key = data.get("key") as String,
             lastSeq = (data.get("lastSeq") as Number).toInt(),
             nextSeq = data.get("nextSeq").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            taking = data.get("taking") as Boolean
+            taking = data.get("taking") as Boolean,
+            which = Which.read(data.get("which") as String)
         ) }
     }
     data class Position(
@@ -626,17 +626,20 @@ internal object FollowWire {
     }
     data class Replace(
         val key: String,
-        val step: Int
+        val step: Int,
+        val which: Which
     ) {
         companion object { fun read(data: JSONObject) = Replace(
             key = data.get("key") as String,
-            step = (data.get("step") as Number).toInt()
+            step = (data.get("step") as Number).toInt(),
+            which = Which.read(data.get("which") as String)
         ) }
     }
     data class Show(
         val aboard: Boolean,
         val ahead: List<StepCall>,
         val arrived: Boolean,
+        val asking: Boolean,
         val below: Boolean,
         val boarded: Boolean,
         val boardedKm: Double,
@@ -678,13 +681,13 @@ internal object FollowWire {
         val track: On? = null,
         val upcoming: Boolean,
         val usable: Boolean,
-        val waiting: Int? = null,
-        val watch: Boolean
+        val waiting: Int? = null
     ) {
         companion object { fun read(data: JSONObject) = Show(
             aboard = data.get("aboard") as Boolean,
             ahead = (data.get("ahead") as JSONArray).let { a -> List(a.length()) { i -> StepCall.read(a.get(i) as JSONObject) } },
             arrived = data.get("arrived") as Boolean,
+            asking = data.get("asking") as Boolean,
             below = data.get("below") as Boolean,
             boarded = data.get("boarded") as Boolean,
             boardedKm = (data.get("boardedKm") as Number).toDouble(),
@@ -726,8 +729,7 @@ internal object FollowWire {
             track = data.get("track").takeUnless { it === JSONObject.NULL }?.let { On.read(it as JSONObject) },
             upcoming = data.get("upcoming") as Boolean,
             usable = data.get("usable") as Boolean,
-            waiting = data.get("waiting").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            watch = data.get("watch") as Boolean
+            waiting = data.get("waiting").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() }
         ) }
     }
     enum class Start(val wire: String) {
@@ -791,6 +793,12 @@ internal object FollowWire {
             step = (data.get("step") as Number).toInt(),
             time = (data.get("time") as Number).toLong()
         ) }
+    }
+    enum class Which(val wire: String) {
+        LATER("later"),
+        EARLIER("earlier"),
+        ANOTHER("another");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
     data class Reply(
         val accepted: Boolean,

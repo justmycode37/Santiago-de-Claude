@@ -42,8 +42,8 @@ nonisolated struct TripFollower: Sendable {
         var isSeen = true
         /// Another vehicle than planned may be offered.
         var offers = false
-        /// "Get off now" is wanted; and iOS says those that are booked.
-        var alight = false, rings = true
+        /// "Get off now" is wanted (nil: not known yet); and iOS says those that are booked.
+        var alight: Bool? = false, rings = true
         /// The tracker of the vehicle they are in (`OwnTracker.number`).
         var own: UInt32?
     }
@@ -80,6 +80,8 @@ nonisolated struct TripFollower: Sendable {
     /// Every fix of the last two and a half minutes as it came, and the last that counted.
     private(set) var recent: [LiveFix] = []
     private(set) var taken: LiveFix?
+    /// Those the rules have not heard: they refused what came with them.
+    private var unheard: [LiveFix] = []
     private(set) var course = CourseTracker()
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
@@ -128,7 +130,9 @@ nonisolated struct TripFollower: Sendable {
                        now: Double) -> FollowWire.Reply?
     {
         for fix in fixes { hear(fix) }
-        guard let reply = ask(now, did, fixes) else { return nil }
+        unheard = (unheard + fixes).suffix(60)
+        guard let reply = ask(now, did, unheard) else { return nil }
+        unheard = []
         if let keep = reply.keep { kept = keep }
         if let show = reply.show { hear(show, now: now) }
         return reply

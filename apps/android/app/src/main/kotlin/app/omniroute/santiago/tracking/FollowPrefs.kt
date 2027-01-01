@@ -84,7 +84,7 @@ internal object TimetableAlerts {
         view.exits.mapNotNull { x ->
             val at = x.prepare?.takeIf { x.i >= fromLeg } ?: return@mapNotNull null
             val r = m.steps[x.i] as RideStep
-            val t1 = x.scheduled.toLong()
+            val t1 = r.t1 ?: return@mapNotNull null
             val name = r.leg.to.quay.stationName
             TimedAlert(
                 id = STOP_ID + r.index,

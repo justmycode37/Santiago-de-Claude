@@ -52,9 +52,9 @@ pub struct Now {
     pub offers: bool,
     #[serde(default)]
     pub direct: bool,
-    /// "Get off now" is wanted. `rings`: the device says those that were booked by itself, also while the app sleeps.
-    #[serde(default)]
-    pub alight: bool,
+    /// "Get off now" is wanted. None: nobody knows yet, as while they are asked whether notices may be shown. That is not "no": what was said stays.
+    /// `rings`: the device says those that were booked by itself, also while the app sleeps.
+    pub alight: Option<bool>,
     #[serde(default)]
     pub rings: bool,
     /// Counts the plans that were installed, and the changes of the lines.
@@ -269,7 +269,8 @@ pub struct Reply {
     pub accepted: bool,
     pub install: bool,
     pub rejected: bool,
-    /// The offer they took came to nothing, as the clock or the settings are others now.
+    /// What they accepted came to nothing else: the clock, the settings or the plan are others now, or its trip is not at hand any more.
+    /// It ends in exactly one of `install`, `rejected` and `lost`, in this reply or a later one, unless they end it (`cancel`).
     pub lost: bool,
     pub alarms: Vec<Alarm>,
     /// To store with the journey, where it is other than before.
@@ -321,12 +322,24 @@ pub struct Plan {
     pub last_seq: i32,
     pub next_seq: Option<i32>,
     pub taking: bool,
+    pub which: Which,
+}
+/// How another vehicle goes to the ride they were to be on.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Which {
+    Later,
+    Earlier,
+    #[default]
+    Another,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct Replace {
     pub step: usize,
     pub key: String,
+    pub which: Which,
 }
 /// "Get off now" of a ride: said now, or booked for a time, or taken back.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -367,6 +380,8 @@ pub struct Show {
     pub gone: Option<usize>,
     pub passed: Option<usize>,
     pub offer: Option<Offer>,
+    /// The way on from where they are is being asked for (`walk`).
+    pub asking: bool,
     /// They are in a vehicle that is none of the journey.
     pub other: bool,
     /// The ride of which "Get off now" was said.

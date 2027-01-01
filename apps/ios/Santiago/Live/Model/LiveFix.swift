@@ -32,7 +32,7 @@ nonisolated struct LiveFix: Sendable, Equatable {
     }
 
     init?(_ l: CLLocation) {
-        guard l.horizontalAccuracy >= 0 else { return nil }
+        guard l.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(l.coordinate) else { return nil }
         let time = l.timestamp.timeIntervalSince1970 + AppClock.shared.offset // (in the app's time)
         self.init(coordinate: l.coordinate, accuracy: l.horizontalAccuracy, time: time * 1000,
                   speed: l.speed >= 0 ? l.speed : nil, course: l.course >= 0 && l.courseAccuracy >= 0 ? l.course : nil,

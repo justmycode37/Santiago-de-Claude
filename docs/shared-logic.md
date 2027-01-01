@@ -37,14 +37,14 @@ The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](
 
 A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/follow/wire.rs). The rules keep everything they know of it in memory, under a number the host picks, and decide the order of things. `step` tells them how things stand now, with at most one thing that happened. `stop` ends it and says which alarms to take back. The types are generated for each app ([`follow-wire.ts`](../apps/web/src/follow-wire.ts), `FollowWire.swift`, `FollowWire.kt`).
 
-**Call `step`** with each fix, about once a second, and whenever something below happened. Send all of it each time: both clocks, what the settings are, whether the app is seen, the steps with their live times, the last fixes as the phone gave them. The rules find out what is new. A clock put right, other settings, the app out of sight or another plan (`journey` counts them) need no message of their own.
+**Call `step`** with each fix, about once a second, and whenever something below happened. Send all of it each time: both clocks, what the settings are, whether the app is seen, the steps with their live times, the last fixes as the phone gave them. The rules find out what is new. A clock put right, other settings, the app out of sight or another plan (`journey` counts them) need no message of their own. What nobody knows yet is not "no": leave `alight` out while they are still being asked whether notices may be shown. A message that was refused (`wrong`) was not heard: send its fixes again with the next.
 
 | Something happened | `did` |
 | --- | --- |
 | The engine has answered `walk`, `look` or `plan`, or failed to | `walk`, `trips` or `way`, with the `id` of the request |
 | They take the offer, or decline it | `accept`, `dismiss` |
 | All is asked that had to be (stops they want to make), after `accept` | `refresh` |
-| They are choosing another way themselves | `cancel` |
+| They are choosing another way themselves, also while they are asked something about an offer | `cancel` |
 | Their position was forgotten, or a simulation began or ended | `forget` |
 | The system lost its alarms, or they read otherwise now | `rebook` |
 | A station's plan has them on a walk, or off its way | `station` |
@@ -57,12 +57,12 @@ A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/f
 | `show` | Draw it. `marks` has one entry for each step |
 | `walk`, `look`, `plan` | Ask the engine **on this device**: a walk from `from`, the vehicles around `center` (`ride.pick` says whose trips to read), the way on from the vehicle `key`. Return whatever came of it. When to ask again is decided here |
 | `take` | The way asked for is theirs. Put it in place of the step's line, after `walked`, and call again |
-| `replace` | The ride goes by the times of the vehicle `key` from now on |
-| `accepted`, `install`, `rejected`, `lost` | What became of the offer they took. Install its plan on `install` alone |
+| `replace` | The ride goes by the times of the vehicle `key` from now on. `which`, as in `plan`, says whether that is a `later` or an `earlier` one than planned, or just `another` |
+| `accepted`, `install`, `rejected`, `lost` | What became of the offer they took: after `accepted`, exactly one of the others, in that reply or a later one, unless they `cancel`. Install its plan on `install` alone, and tell them of the other two |
 | `alarms` | "Get off now" for a ride: say it `now`, `book` it, or take it `off` |
-| `keep` | Store this text with the journey. After the app was ended, send it as `kept` |
+| `keep` | Store this text beside the journey, by itself: it changes often. After the app was ended, send it as `kept` |
 
-An `id` that is no longer the last one asked for changes nothing, so a host never checks whether an answer is late. `peek` shows another moment without any effect.
+An `id` that is no longer the last one asked for changes nothing, and none is ever given twice, not even to the next journey. So a host never checks whether an answer is late. `peek` shows another moment without any effect.
 
 Another way to the destination begins where `show.onward.start` says: `vehicle` is on from the one in `aboard`, `position` where they are, `stop` at the one in `last`, `restart` where `restart` says. `null` means that nothing is known yet: wait for a position.
 

@@ -55,6 +55,9 @@ internal class Following(kept: String? = null) {
     var fix: Fix? = null
         private set
 
+    /** The fixes the rules have not heard: they refused what came with them. */
+    private var unheard = emptyList<Fix>()
+
     /** They go on by another plan. */
     fun replanned() {
         journey++
@@ -68,6 +71,7 @@ internal class Following(kept: String? = null) {
     /** Says how things stand, and what came of what was asked for. [now] is the clock of [m]. */
     fun tell(m: TripModel, now: Long, host: Host, fix: Fix? = null, did: Did = Did()): FollowWire.Reply? {
         val options = host.options
+        unheard = (unheard + listOfNotNull(fix?.takeIf { it.validSensorReading() })).takeLast(60)
         val q =
             FollowWire.Now(
                 id = id,
@@ -87,20 +91,24 @@ internal class Following(kept: String? = null) {
                 pace = options.walkSpeed.takeIf { it > 0 }?.toDouble() ?: 1.3,
                 marginS = options.transferMarginS.toDouble(),
                 options = FollowRouting(options).encode(),
-                fixes = listOfNotNull(fix?.takeIf { it.validSensorReading() }?.wire()),
+                fixes = unheard.map { it.wire() },
                 own = host.own,
                 kept = kept,
                 did = did,
             )
         val told = FollowWire.step(q)
-        val reply = if (told?.needsLayout == true) FollowWire.step(q.copy(layout = m.steps.map { it.line() })) else told
-        reply?.keep?.let { kept = it }
-        if (reply?.take != null) return reply
-        show = reply?.show
+        val reply =
+            (if (told?.needsLayout == true) FollowWire.step(q.copy(layout = m.steps.map { it.line() })) else told)
+                ?: return null
+        val sent = unheard
+        unheard = emptyList()
+        reply.keep?.let { kept = it }
+        if (reply.take != null) return reply
+        show = reply.show
         this.fix =
             show?.fix?.let { r ->
                 val t = r.t.toLong()
-                val heard = fix?.takeIf { it.t + host.offset == t } ?: this.fix
+                val heard = sent.find { it.t + host.offset == t } ?: this.fix
                 Fix(r.ll.ll(), r.acc, t, heard?.bearing, r.speed?.toFloat(), heard?.speedAccuracy)
             }
         return reply

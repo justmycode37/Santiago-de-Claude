@@ -427,6 +427,7 @@ object Follow {
                 return
             }
             session = s
+            if (!p.contains("alarmKey")) save(app, s)
             s.begin()
             reportedKmh = Double.NaN
             reportPace()
@@ -632,6 +633,15 @@ object Follow {
             .apply()
     }
 
+    /** What the rules know changes all along the way: the journey itself is not written again for that. */
+    private fun saveKept(app: Context, s: Session) {
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString("kept", s.following.kept)
+            .putBoolean("arrived", s.isOver)
+            .apply()
+    }
+
     // ---------------------------------------------------------------- one trip followed
 
     private class Session(
@@ -686,8 +696,6 @@ object Follow {
         private val walked: Set<Int>
             get() = reroutes.keys + view?.marks.orEmpty().withIndex().filter { it.value.walked }.map { it.index }
 
-        /** The walk from where they are that is being asked for. */
-        private var askedWalk: Long? = null
         private var closed = false
 
         /** The trips of the vehicles around, by key, each with when it came (elapsed ms). */
@@ -848,7 +856,6 @@ object Follow {
          */
         private fun ride(leg: Int, found: LiveTrip): Boolean {
             val next = journey.on(leg, found.trip) ?: return false
-            val was = model.steps[leg] as RideStep
             trips[next.getLegs(leg).ride.key] = found
             journey = next
             rebuild(geometry = true)
@@ -861,19 +868,18 @@ object Follow {
             liveJob?.cancel()
             syncJobs()
             refreshTransfers()
-            if (visible) onRide(sayRide(was, model.steps[leg] as RideStep))
             return true
         }
 
-        private fun sayRide(was: RideStep, now: RideStep): String {
-            val by = (now.t0 ?: 0L) - (was.t0 ?: 0L)
+        private fun sayRide(r: FollowWire.Replace): String {
             val text =
-                when {
-                    now.t0 == null || was.t0 == null || abs(by) < 30_000 -> "Looks like you are on another {1}"
-                    by > 0 -> "Looks like you are on a later {1}"
-                    else -> "Looks like you are on an earlier {1}"
+                when (r.which) {
+                    FollowWire.Which.LATER -> "Looks like you are on a later {1}"
+                    FollowWire.Which.EARLIER -> "Looks like you are on an earlier {1}"
+                    FollowWire.Which.ANOTHER -> "Looks like you are on another {1}"
                 }
-            return translate(text).replace("{1}", lineLabel(now.leg.line).ifEmpty { now.leg.line.category })
+            val line = (model.steps[r.step] as RideStep).leg.line
+            return translate(text).replace("{1}", lineLabel(line).ifEmpty { line.category })
         }
 
         /** Takes the offer [o], through the places on the way after the first [been], and the journey to follow. */
@@ -887,8 +893,10 @@ object Follow {
             fun accept(way: FollowWire.Way? = null): RideTaken {
                 val reply = recompute(did = Did(accept = FollowWire.Accept(o.id, way)))
                 return when {
-                    reply?.install == true -> RideTaken.TAKEN
-                    reply?.rejected == true -> RideTaken.TOO_LATE
+                    closed -> RideTaken.ENDED
+                    reply == null -> RideTaken.FAILED
+                    reply.install -> RideTaken.TAKEN
+                    reply.rejected -> RideTaken.TOO_LATE
                     else -> RideTaken.GONE
                 }
             }
@@ -1272,7 +1280,6 @@ object Follow {
         }
 
         private fun reroute(a: FollowWire.WalkAsk) {
-            askedWalk = a.id
             val heading = following.fix?.takeIf { (it.speed ?: 0f) >= 0.5f }?.bearing
             val request = routing.walk(a, journey.getLegs(a.step).walk, heading)
             scope.launch {
@@ -1286,7 +1293,6 @@ object Follow {
                         refused = e is KanteException && e.refused
                         null
                     }
-                if (askedWalk == a.id) askedWalk = null
                 val answer =
                     FollowWire.Walked(
                         id = a.id,
@@ -1340,7 +1346,8 @@ object Follow {
             val reply = following.tell(model, now, host(), sample, did) ?: return null
             reply.take?.let {
                 applyReroute(it, walk!!)
-                return recompute(quiet, forceAlarms)
+                recompute(quiet, forceAlarms)
+                return reply
             }
             val view = reply.show ?: return reply
             reply.walk?.let(::reroute)
@@ -1351,13 +1358,15 @@ object Follow {
                 reroutes.putAll(times)
                 rebuild(geometry = false)
             }
-            if (reply.keep != null) save(app, this)
+            if (reply.keep != null) saveKept(app, this)
             getOff(reply, view, now, did.rebook)
-            val replaced = reply.replace?.let { r -> tripCache[r.key]?.let { r.step to it } }
+            val replaced = reply.replace?.let { r -> tripCache[r.key]?.let { r to it } }
             if (replaced != null) {
-                val (leg, found) = replaced
-                if (ride(leg, LiveTrip(found.trip, now - (EngineClock.elapsedMs() - found.at)))) {
-                    return recompute(quiet, forceAlarms = true)
+                val (r, found) = replaced
+                if (ride(r.step, LiveTrip(found.trip, now - (EngineClock.elapsedMs() - found.at)))) {
+                    if (visible) onRide(sayRide(r))
+                    recompute(quiet, forceAlarms = true)
+                    return reply
                 }
             }
             val described =
@@ -1370,7 +1379,7 @@ object Follow {
                         from = from,
                         to = to,
                         startedAt = startedAt,
-                        rerouting = askedWalk != null,
+                        rerouting = view.asking,
                         liveAt = liveAt,
                         offline = offline,
                         rideOffer = onOffer?.offer,
