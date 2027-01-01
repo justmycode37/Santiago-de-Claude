@@ -2083,9 +2083,8 @@ constructor(
                             "No journeys in this range. Try a wider time range or change your walking limit."
                         else "No connections found"
                     refreshCoverage()
-                } else {
-                    moveRouteFit()
-                    if (chosen != null) details(chosen)
+                } else if (panel == Panel.Results && pinTarget == null) {
+                    if (chosen == null) moveRouteFit() else details(chosen)
                 }
             } catch (e: IOException) {
                 ensureActive()
