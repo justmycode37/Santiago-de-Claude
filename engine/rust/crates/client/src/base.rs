@@ -2,11 +2,12 @@
 use anyhow::{ensure, Result};
 #[cfg(not(target_arch = "wasm32"))]
 use kante_answer::file::put;
-use kante_answer::file::{get, get_steps, get_vec, put_steps, In, Out};
+use kante_answer::file::{get, InV4, OutV4};
 use kante_core::ground::Cell;
 use kante_core::*;
+use kante_raptor::PrecomputedBounds;
 use kante_search::{near::NearCatalog, shards};
-use kante_shapes::Shapes;
+use kante_shapes::{Block, Shapes};
 use serde::{Deserialize, Serialize};
 
 /// `lifts`: of the whole walking network, see `WalkRouter::part`. `trips`: `Timetable::trips_fingerprint`.
@@ -24,16 +25,18 @@ pub struct Map {
 pub struct Base {
     pub map: Map,
     pub tt: Timetable,
+    pub bounds: PrecomputedBounds,
     pub links: kante_answer::state::StopLinks,
     pub paths: Footpaths,
     pub shapes: Shapes,
 }
 /// The file `base`, and of which release it is.
 pub fn read(data: &[u8]) -> Result<(u64, Base)> {
-    kante_answer::file::read(data, 0, |r| {
+    kante_answer::file::read_v4(data, 0, |r| {
         Ok(Base {
             map: get(r)?,
             tt: get_timetable(r)?,
+            bounds: get_bounds(r)?,
             links: get_links(r)?,
             paths: get_footpaths(r)?,
             shapes: get_shapes(r)?,
@@ -42,7 +45,7 @@ pub fn read(data: &[u8]) -> Result<(u64, Base)> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn put_timetable(w: &mut Out, tt: &Timetable) -> Result<()> {
+pub fn put_timetable(w: &mut OutV4, tt: &Timetable) -> Result<()> {
     let mut rest = tt.clone();
     (rest.trips, rest.trip_times, rest.times) = Default::default();
     (rest.strings, rest.stop_patterns) = Default::default();
@@ -58,23 +61,23 @@ pub fn put_timetable(w: &mut Out, tt: &Timetable) -> Result<()> {
     };
     let (heads, names): (Vec<i32>, Vec<i32>) = tt.trips.iter().map(|t| (of(t.headsign), of(t.short_name))).unzip();
     put(w, &words)?;
-    put_steps(w, tt.trips.iter().map(|t| t.service as i32))?;
+    w.put_steps(tt.trips.iter().map(|t| t.service as i32))?;
     for col in [heads, names] {
-        put_steps(w, col.into_iter())?;
+        w.put_steps(col.into_iter())?;
     }
-    put_steps(w, tt.trips.iter().map(|t| i32::from(t.headway_s) << 8 | i32::from(t.flags)))?;
-    put_steps(w, tt.trip_times.iter().map(|t| t.off as i32))?;
-    put_steps(w, tt.trip_times.iter().map(|t| t.start))?;
-    put_steps(w, tt.times.iter().copied())?;
+    w.put_steps(tt.trips.iter().map(|t| i32::from(t.headway_s) << 8 | i32::from(t.flags)))?;
+    w.put_steps(tt.trip_times.iter().map(|t| t.off as i32))?;
+    w.put_steps(tt.trip_times.iter().map(|t| t.start))?;
+    w.put_steps(tt.times.iter().copied())?;
     let ids = trip_ids::TripIds::encode((0..tt.trips.len() as u32).map(|t| tt.str(tt.trips[t as usize].gtfs_id)));
     put(w, &(&ids.templates, &ids.literal))?;
     for col in [&ids.keys, &ids.numbers] {
-        put_steps(w, col.iter().map(|&v| i32::from(v)))?;
+        w.put_steps(col.iter().map(|&v| i32::from(v)))?;
     }
     Ok(())
 }
 
-pub fn get_timetable(r: &mut In) -> Result<Timetable> {
+pub fn get_timetable(r: &mut InV4) -> Result<Timetable> {
     let mut tt: Timetable = get(r)?;
     tt.strings = get::<Vec<String>>(r)?.into();
     let none = Trip {
@@ -88,17 +91,17 @@ pub fn get_timetable(r: &mut In) -> Result<Timetable> {
         flags: 0,
         pad: 0,
     };
-    let mut trips = get_vec(r, |service| Trip { service: service as u32, ..none })?;
+    let mut trips = r.get_vec(|service| Trip { service: service as u32, ..none })?;
     let n = trips.len();
-    get_steps(r, n, |i, v| trips[i].headsign = v as u32)?;
-    get_steps(r, n, |i, v| trips[i].short_name = v as u32)?;
-    get_steps(r, n, |i, v| (trips[i].headway_s, trips[i].flags) = ((v >> 8) as u16, v as u8))?;
-    let mut times = get_vec(r, |off| TripTimes { off: off as u32, start: 0 })?;
+    r.get_steps(n, |i, v| trips[i].headsign = v as u32)?;
+    r.get_steps(n, |i, v| trips[i].short_name = v as u32)?;
+    r.get_steps(n, |i, v| (trips[i].headway_s, trips[i].flags) = ((v >> 8) as u16, v as u8))?;
+    let mut times = r.get_vec(|off| TripTimes { off: off as u32, start: 0 })?;
     ensure!(times.len() == n, "times cut short");
-    get_steps(r, n, |i, v| times[i].start = v)?;
-    tt.times = get_vec(r, |t| t)?.into();
+    r.get_steps(n, |i, v| times[i].start = v)?;
+    tt.times = r.get_vec(|t| t)?.into();
     let (templates, literal) = get(r)?;
-    let (keys, numbers) = (get_vec(r, |v| v as u16)?, get_vec(r, |v| v as u16)?);
+    let (keys, numbers) = (r.get_vec(|v| v as u16)?, r.get_vec(|v| v as u16)?);
     ensure!(keys.len() == n && numbers.len() == n, "ids cut short");
     tt.ids =
         Some(std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys: keys.into(), numbers: numbers.into() }));
@@ -118,44 +121,200 @@ pub fn get_timetable(r: &mut In) -> Result<Timetable> {
     Ok(tt)
 }
 
-/// Where the boarding points join the walking network. Which edge that is comes with the map.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn put_links(w: &mut Out, l: &LinkData) -> Result<()> {
-    put(w, &l.links.iter().map(|&l| FlatStopLink { osm_id: 0, snap_edge: u32::MAX, ..l }).collect::<Vec<_>>())?;
-    put(w, &l.side_strings)
-}
-pub fn get_links(r: &mut In) -> Result<kante_answer::state::StopLinks> {
-    Ok(kante_answer::state::StopLinks { links: get(r)?, side_strings: get(r)? })
+pub fn put_bounds(w: &mut OutV4, b: &PrecomputedBounds) -> Result<()> {
+    w.put_u32_steps(b.csr_off.iter().copied())?;
+    w.put_u32(b.csr_from.len() as u32)?;
+    for row in b.csr_off.windows(2) {
+        let mut last = 0u32;
+        for &u in &b.csr_from[row[0] as usize..row[1] as usize] {
+            w.put_u32(u.wrapping_sub(last))?;
+            last = u;
+        }
+    }
+    w.put_steps(b.csr_w.iter().copied())?;
+    w.put_steps(b.pat_span.iter().map(|s| s.0))?;
+    w.put_steps(b.pat_span.iter().map(|s| s.1.wrapping_sub(s.0)))
 }
 
-pub fn put_footpaths(w: &mut Out, f: &Footpaths) -> Result<()> {
-    put_steps(w, f.off.iter().map(|&v| v as i32))?;
-    put_steps(w, f.edges.iter().map(|e| e.to as i32))?;
-    put_steps(w, f.edges.iter().map(|e| i32::from(e.var_m)))?;
-    put_steps(w, f.edges.iter().map(|e| i32::from(e.fix_s)))
+pub fn get_bounds(r: &mut InV4) -> Result<PrecomputedBounds> {
+    let csr_off: Vec<u32> = r.get_vec(|v| v as u32)?;
+    let n_edges = r.get_u32()? as usize;
+    ensure!(csr_off.last().copied().unwrap_or(0) as usize == n_edges, "bounds csr length mismatch");
+    let mut csr_from = Vec::with_capacity(n_edges);
+    for row in csr_off.windows(2) {
+        let mut last = 0u32;
+        for _ in row[0]..row[1] {
+            last = last.wrapping_add(r.get_u32()?);
+            csr_from.push(last);
+        }
+    }
+    let csr_w: Vec<time::Secs> = r.get_vec(|v| v)?;
+    let mut pat_span: Vec<(time::Secs, time::Secs)> = r.get_vec(|lo| (lo, 0))?;
+    let n_pat = pat_span.len();
+    r.get_steps(n_pat, |i, d| pat_span[i].1 = pat_span[i].0.wrapping_add(d))?;
+    Ok(PrecomputedBounds { csr_off, csr_from, csr_w, pat_span })
 }
-pub fn get_footpaths(r: &mut In) -> Result<Footpaths> {
-    let off = get_vec(r, |v| v as u32)?;
-    let mut edges = get_vec(r, |to| FootpathEdge { to: to as u32, var_m: 0, fix_s: 0 })?;
+
+/// Where the boarding points join the walking network. Columnar delta-coded for speed & size.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn put_links(w: &mut OutV4, l: &LinkData) -> Result<()> {
+    let links = &l.links;
+    w.put_u32(links.len() as u32)?;
+    let (mut llat, mut llon) = (0i32, 0i32);
+    for x in links.iter() {
+        w.put_u8(x.matched as u8)?;
+        if x.matched != LinkMatch::None {
+            w.put_i32(x.snap_pos.lat.wrapping_sub(llat))?;
+            w.put_i32(x.snap_pos.lon.wrapping_sub(llon))?;
+            (llat, llon) = (x.snap_pos.lat, x.snap_pos.lon);
+            w.put_f32_le(x.snap_frac)?;
+            w.put_f32_le(x.snap_dist_m)?;
+            w.put_u8(x.level as u8)?;
+            w.put_u8(x.osm_type)?;
+            w.put_u8(x.side_side)?;
+            w.put_u8(x.side_ref_kind)?;
+            if x.side_side <= 7 {
+                w.put_u32(x.side_street)?;
+                w.put_u32(x.side_place)?;
+                w.put_f32_le(x.side_dist_m)?;
+                w.put_i32(i32::from(x.side_line_bearing))?;
+            }
+        }
+    }
+    put(w, &l.side_strings)
+}
+pub fn get_links(r: &mut InV4) -> Result<kante_answer::state::StopLinks> {
+    let n = r.get_u32()? as usize;
+    let mut links = Vec::with_capacity(n);
+    let (mut llat, mut llon) = (0i32, 0i32);
+    for _ in 0..n {
+        let matched = match r.get_u8()? {
+            0 => LinkMatch::None,
+            1 => LinkMatch::Sloid,
+            2 => LinkMatch::Label,
+            3 => LinkMatch::Nearest,
+            _ => anyhow::bail!("bad link match kind"),
+        };
+        if matched == LinkMatch::None {
+            links.push(FlatStopLink {
+                osm_id: 0,
+                snap_edge: u32::MAX,
+                snap_frac: 0.0,
+                snap_pos: LatLon::NONE,
+                snap_dist_m: 0.0,
+                side_street: 0,
+                side_place: 0,
+                side_dist_m: 0.0,
+                side_line_bearing: 0,
+                matched: LinkMatch::None,
+                level: LEVEL_NONE,
+                osm_type: 0,
+                side_side: u8::MAX,
+                side_ref_kind: u8::MAX,
+                pad: 0,
+            });
+        } else {
+            llat = llat.wrapping_add(r.get_i32()?);
+            llon = llon.wrapping_add(r.get_i32()?);
+            let snap_frac = r.get_f32_le()?;
+            let snap_dist_m = r.get_f32_le()?;
+            let level = r.get_u8()? as Level2;
+            let osm_type = r.get_u8()?;
+            let side_side = r.get_u8()?;
+            let side_ref_kind = r.get_u8()?;
+            let (side_street, side_place, side_dist_m, side_line_bearing) = if side_side <= 7 {
+                (r.get_u32()?, r.get_u32()?, r.get_f32_le()?, r.get_i32()? as i16)
+            } else {
+                (0, 0, 0.0, 0)
+            };
+            links.push(FlatStopLink {
+                osm_id: 0,
+                snap_edge: u32::MAX,
+                snap_frac,
+                snap_pos: LatLon { lat: llat, lon: llon },
+                snap_dist_m,
+                side_street,
+                side_place,
+                side_dist_m,
+                side_line_bearing,
+                matched,
+                level,
+                osm_type,
+                side_side,
+                side_ref_kind,
+                pad: 0,
+            });
+        }
+    }
+    Ok(kante_answer::state::StopLinks { links: links.into(), side_strings: get(r)? })
+}
+
+pub fn put_footpaths(w: &mut OutV4, f: &Footpaths) -> Result<()> {
+    w.put_steps(f.off.iter().map(|&v| v as i32))?;
+    w.put_steps(f.edges.iter().map(|e| e.to as i32))?;
+    w.put_steps(f.edges.iter().map(|e| i32::from(e.var_m)))?;
+    w.put_steps(f.edges.iter().map(|e| i32::from(e.fix_s)))
+}
+pub fn get_footpaths(r: &mut InV4) -> Result<Footpaths> {
+    let off = r.get_vec(|v| v as u32)?;
+    let mut edges = r.get_vec(|to| FootpathEdge { to: to as u32, var_m: 0, fix_s: 0 })?;
     let n = edges.len();
-    get_steps(r, n, |i, v| edges[i].var_m = v as u16)?;
-    get_steps(r, n, |i, v| edges[i].fix_s = v as u16)?;
+    r.get_steps(n, |i, v| edges[i].var_m = v as u16)?;
+    r.get_steps(n, |i, v| edges[i].fix_s = v as u16)?;
     Ok(Footpaths { off: off.into(), edges: edges.into(), ..Default::default() })
 }
 
 /// The lines the vehicles run along, without their points (`kante_shapes::Block`).
 #[cfg(not(target_arch = "wasm32"))]
-pub fn put_shapes(w: &mut Out, s: &Shapes) -> Result<()> {
+pub fn put_shapes(w: &mut OutV4, s: &Shapes) -> Result<()> {
     for col in [&s.pattern_shape, &s.shape_off, &s.shape_hops] {
-        put_steps(w, col.iter().map(|&v| v as i32))?;
+        w.put_steps(col.iter().map(|&v| v as i32))?;
     }
     put(w, &(&s.relation, &s.hop_kind, &s.hop_m))
 }
-pub fn get_shapes(r: &mut In) -> Result<Shapes> {
-    let mut col = || Ok::<_, anyhow::Error>(flat::Arr::from(get_vec(r, |v| v as u32)?));
+pub fn get_shapes(r: &mut InV4) -> Result<Shapes> {
+    let mut col = || Ok::<_, anyhow::Error>(flat::Arr::from(r.get_vec(|v| v as u32)?));
     let (pattern_shape, shape_off, shape_hops) = (col()?, col()?, col()?);
     let (relation, hop_kind, hop_m) = get(r)?;
     Ok(Shapes { pattern_shape, shape_off, shape_hops, relation, hop_kind, hop_m, ..Default::default() })
+}
+
+/// Compact delta-coded shape block (`shapes/{i}.bin`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn put_shape_block(w: &mut OutV4, (ends, pts): &Block) -> Result<()> {
+    w.put_u32(ends.len() as u32)?;
+    let mut prev = 0u32;
+    for &e in ends {
+        w.put_u32(e - prev)?;
+        prev = e;
+    }
+    w.put_u32(pts.len() as u32)?;
+    let (mut llat, mut llon) = (0i32, 0i32);
+    for p in pts {
+        w.put_i32(p.lat.wrapping_sub(llat))?;
+        w.put_i32(p.lon.wrapping_sub(llon))?;
+        (llat, llon) = (p.lat, p.lon);
+    }
+    Ok(())
+}
+pub fn get_shape_block(r: &mut InV4) -> Result<Block> {
+    let n_hops = r.get_u32()? as usize;
+    let mut ends = Vec::with_capacity(n_hops);
+    let mut acc = 0u32;
+    for _ in 0..n_hops {
+        acc = acc.checked_add(r.get_u32()?).ok_or_else(|| anyhow::anyhow!("shape block overflow"))?;
+        ends.push(acc);
+    }
+    let n_pts = r.get_u32()? as usize;
+    let mut pts = Vec::with_capacity(n_pts);
+    let (mut llat, mut llon) = (0i32, 0i32);
+    for _ in 0..n_pts {
+        llat = llat.wrapping_add(r.get_i32()?);
+        llon = llon.wrapping_add(r.get_i32()?);
+        pts.push(LatLon { lat: llat, lon: llon });
+    }
+    Ok((ends, pts))
 }
 
 /// The base unpacked in a file, on a phone: its large arrays are read where they lie, which takes none of the app's own memory.
@@ -168,7 +327,7 @@ pub mod kept {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
     /// One more with every change to how any of it is laid out, and to what `read` above makes of the file `base`.
-    const LAYOUT: u32 = 2;
+    const LAYOUT: u32 = 3;
     type Ids<'a> = (
         &'a Vec<(String, String)>,
         &'a std::collections::BTreeMap<u32, String>,
@@ -209,10 +368,19 @@ pub mod kept {
     pub fn write(path: &Path, release: u64, b: &Base) -> Result<()> {
         let ids = b.tt.ids.as_ref().map(|i| (&i.templates, &i.literal, &i.keys, &i.numbers));
         let ids: Option<Ids> = ids;
+        let bounds = (&b.bounds.csr_off, &b.bounds.csr_from, &b.bounds.csr_w, &b.bounds.pat_span);
         save(
             path,
             release,
-            &(&b.map, &b.tt, ids, (&b.links.links, &b.links.side_strings), &b.paths, (&b.shapes, &b.shapes.hop_m)),
+            &(
+                &b.map,
+                &b.tt,
+                bounds,
+                ids,
+                (&b.links.links, &b.links.side_strings),
+                &b.paths,
+                (&b.shapes, &b.shapes.hop_m),
+            ),
         )
     }
     /// Under a name of its own until it is whole and on the disk: what another engine has mapped is never written to.
@@ -246,17 +414,20 @@ pub mod kept {
         type Kept = (
             Map,
             Timetable,
+            (Vec<u32>, Vec<u32>, Vec<time::Secs>, Vec<(time::Secs, time::Secs)>),
             Option<(Vec<(String, String)>, std::collections::BTreeMap<u32, String>, flat::Arr<u16>, flat::Arr<u16>)>,
             (flat::Arr<FlatStopLink>, flat::Strs),
             Footpaths,
             (Shapes, flat::Arr<f32>),
         );
-        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept = load(path, release)?;
+        let (map, mut tt, (csr_off, csr_from, csr_w, pat_span), ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept =
+            load(path, release)?;
+        let bounds = PrecomputedBounds { csr_off, csr_from, csr_w, pat_span };
         shapes.hop_m = hop_m;
         tt.ids = ids.map(|(templates, literal, keys, numbers)| {
             std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers })
         });
-        Ok(Base { map, tt, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes })
+        Ok(Base { map, tt, bounds, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes })
     }
     /// The same for the walks between stops that only some questions need.
     pub fn footpaths(path: &Path, release: u64, f: Footpaths) -> Footpaths {

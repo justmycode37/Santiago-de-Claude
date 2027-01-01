@@ -32,7 +32,7 @@ pub struct Shapes {
 
 /// The lines of `BLOCK` hops: where each ends in the points.
 pub type Block = (Vec<u32>, Vec<LatLon>);
-pub const BLOCK: usize = 2048;
+pub const BLOCK: usize = 256;
 pub struct Lazy {
     pub ground: std::sync::Arc<kante_core::Ground>,
     pub blocks: Vec<Option<Block>>,
@@ -91,6 +91,92 @@ impl Shapes {
                 self.pts[from as usize..self.hop_off[b] as usize].to_vec(),
             )
         })
+    }
+    /// Reorder unique hops by `(mode_tier, morton(midpoint))` so rides along the same mode and
+    /// corridor share tiny shape blocks and delta-encode tightly in `base.bin`.
+    pub fn reorder_for_client(&self, tt: &Timetable) -> Shapes {
+        let n_hops = self.hop_kind.len();
+        if n_hops == 0 {
+            return Shapes {
+                timetable: self.timetable,
+                pattern_shape: self.pattern_shape.clone(),
+                shape_off: self.shape_off.clone(),
+                shape_hops: self.shape_hops.clone(),
+                relation: self.relation.clone(),
+                hop_off: self.hop_off.clone(),
+                pts: self.pts.clone(),
+                hop_kind: self.hop_kind.clone(),
+                hop_m: self.hop_m.clone(),
+                lazy: None,
+            };
+        }
+        let mut tier = vec![2u8; n_hops];
+        for (p, &s) in self.pattern_shape.iter().enumerate() {
+            if s == NONE {
+                continue;
+            }
+            let mode = tt.lines[tt.patterns[p].line as usize].mode;
+            let t = match mode {
+                kante_core::Mode::Rail | kante_core::Mode::RackRail | kante_core::Mode::Metro => 0u8,
+                kante_core::Mode::Tram
+                | kante_core::Mode::Boat
+                | kante_core::Mode::Funicular
+                | kante_core::Mode::Cableway
+                | kante_core::Mode::Lift => 1u8,
+                _ => 2u8,
+            };
+            for &h in self.hops_of(s) {
+                let slot = &mut tier[h as usize];
+                if t < *slot {
+                    *slot = t;
+                }
+            }
+        }
+        fn part1by1(mut n: u32) -> u32 {
+            n &= 0xFFFF;
+            n = (n | (n << 8)) & 0x00FF_00FF;
+            n = (n | (n << 4)) & 0x0F0F_0F0F;
+            n = (n | (n << 2)) & 0x3333_3333;
+            (n | (n << 1)) & 0x5555_5555
+        }
+        let morton = |h: usize| -> u32 {
+            let pts = &self.pts[self.hop_off[h] as usize..self.hop_off[h + 1] as usize];
+            let p = if pts.is_empty() { LatLon::NONE } else { pts[pts.len() / 2] };
+            let y = ((p.lat - 440_000_000).clamp(0, 120_000_000) / 1832) as u32;
+            let x = ((p.lon - 40_000_000).clamp(0, 160_000_000) / 2442) as u32;
+            part1by1(x) | (part1by1(y) << 1)
+        };
+        let mut keys: Vec<(u8, u32, u32)> = (0..n_hops).map(|h| (tier[h], morton(h), h as u32)).collect();
+        keys.sort_unstable();
+        let mut remap = vec![0u32; n_hops];
+        let mut hop_off = Vec::with_capacity(n_hops + 1);
+        let mut pts = Vec::with_capacity(self.pts.len());
+        let mut hop_kind = Vec::with_capacity(n_hops);
+        let mut hop_m = Vec::with_capacity(self.hop_m.len());
+        hop_off.push(0u32);
+        for (new_h, &(_, _, old_h)) in keys.iter().enumerate() {
+            let old = old_h as usize;
+            remap[old] = new_h as u32;
+            pts.extend_from_slice(&self.pts[self.hop_off[old] as usize..self.hop_off[old + 1] as usize]);
+            hop_off.push(pts.len() as u32);
+            hop_kind.push(self.hop_kind[old]);
+            if !self.hop_m.is_empty() {
+                hop_m.push(self.hop_m[old]);
+            }
+        }
+        let shape_hops: Vec<u32> = self.shape_hops.iter().map(|&h| remap[h as usize]).collect();
+        Shapes {
+            timetable: self.timetable,
+            pattern_shape: self.pattern_shape.clone(),
+            shape_off: self.shape_off.clone(),
+            shape_hops: shape_hops.into(),
+            relation: self.relation.clone(),
+            hop_off: hop_off.into(),
+            pts: pts.into(),
+            hop_kind: hop_kind.into(),
+            hop_m: hop_m.into(),
+            lazy: None,
+        }
     }
     pub fn hop(&self, h: u32) -> &[LatLon] {
         if let Some(l) = &self.lazy {

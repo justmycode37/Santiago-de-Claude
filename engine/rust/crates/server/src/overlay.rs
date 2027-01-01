@@ -21,14 +21,19 @@ struct Files {
     app: Arc<App>,
     trips: OnceLock<u64>,
     now: Mutex<Made>,
+    now_v4: Mutex<Made>,
     profiles: Mutex<Made>,
     days: Mutex<HashMap<i32, (String, Bytes)>>,
+    days_v4: Mutex<HashMap<i32, (String, Bytes)>>,
 }
 
 impl Files {
     fn occupancy(&self) -> Option<(i32, i32, u64)> {
         let f = self.app.occupancy.read().clone();
         f.days.map(|(a, b)| (a, b, f.version))
+    }
+    fn occupancy_secs(&self) -> Option<(kante_core::time::Secs, kante_core::time::Secs)> {
+        self.app.occupancy.read().compute_secs_range()
     }
     fn profiles_version(&self) -> Option<u64> {
         let p = self.app.profiles.read();
@@ -46,7 +51,7 @@ impl Files {
         }
         Ok(slot.insert((tag, make()?.into())).clone())
     }
-    fn now(&self) -> anyhow::Result<(String, Bytes)> {
+    fn now_tag(&self) -> (u64, Option<(i32, i32, u64)>, Option<u64>, String) {
         let trips = *self.trips.get_or_init(|| self.app.tt.trips_fingerprint());
         let (occupancy, profiles) = (self.occupancy(), self.profiles_version());
         // (what is said of the feeds changes without new delays, too)
@@ -59,8 +64,20 @@ impl Files {
             occupancy.map_or(0, |o| o.2),
             profiles.unwrap_or(0)
         );
+        (trips, occupancy, profiles, tag)
+    }
+    fn now(&self) -> anyhow::Result<(String, Bytes)> {
+        let (trips, occupancy, profiles, tag) = self.now_tag();
         Self::file(&self.now, tag, || {
             file::write_one(0, &Overlay { occupancy, profiles, ..Overlay::of(&self.app, trips) })
+        })
+    }
+    fn now_v4(&self) -> anyhow::Result<(String, Bytes)> {
+        let (trips, occupancy, profiles, tag) = self.now_tag();
+        let occupancy_secs = self.occupancy_secs();
+        Self::file(&self.now_v4, format!("v4-{tag}"), || {
+            let overlay = Overlay { occupancy, profiles, occupancy_secs, ..Overlay::of(&self.app, trips) };
+            file::write_v4(0, |w| overlay.write_v4(w))
         })
     }
     fn day(&self, date: i32) -> anyhow::Result<Option<(String, Bytes)>> {
@@ -73,6 +90,18 @@ impl Files {
         let forecast = self.app.occupancy.read().clone();
         let made = (tag, Bytes::from(file::write_one(0, &forecast.day(date))?));
         days.retain(|_, f| f.0.starts_with(&format!("{v:x}-")));
+        days.insert(date, made.clone());
+        Ok(Some(made))
+    }
+    fn day_v4(&self, date: i32) -> anyhow::Result<Option<(String, Bytes)>> {
+        let Some((_, _, v)) = self.occupancy().filter(|o| (o.0..=o.1).contains(&date)) else { return Ok(None) };
+        let (tag, mut days) = (format!("v4-{v:x}-{date}"), self.days_v4.lock());
+        if let Some(f) = days.get(&date).filter(|f| f.0 == tag) {
+            return Ok(Some(f.clone()));
+        }
+        let forecast = self.app.occupancy.read().clone();
+        let made = (tag, Bytes::from(file::write_v4(0, |w| forecast.write_day_v4(date, w))?));
+        days.retain(|_, f| f.0.starts_with(&format!("v4-{v:x}-")));
         days.insert(date, made.clone());
         Ok(Some(made))
     }
@@ -111,11 +140,14 @@ pub fn routes(app: Arc<App>, dir: &std::path::Path) -> Router {
         app,
         trips: OnceLock::new(),
         now: Default::default(),
+        now_v4: Default::default(),
         profiles: Default::default(),
         days: Default::default(),
+        days_v4: Default::default(),
     });
     Router::new()
         .route("/live/now", get(|State(f): State<Arc<Files>>, h: HeaderMap| answer(h, move || f.now().map(Some))))
+        .route("/live/v4/now", get(|State(f): State<Arc<Files>>, h: HeaderMap| answer(h, move || f.now_v4().map(Some))))
         .route(
             "/live/profiles",
             get(|State(f): State<Arc<Files>>, h: HeaderMap| {
@@ -128,6 +160,10 @@ pub fn routes(app: Arc<App>, dir: &std::path::Path) -> Router {
         .route(
             "/live/occupancy/{day}",
             get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, move || f.day(day))),
+        )
+        .route(
+            "/live/v4/occupancy/{day}",
+            get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, move || f.day_v4(day))),
         )
         .with_state(files)
         .merge(self::files(dir))

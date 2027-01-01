@@ -24,7 +24,12 @@ fn main() -> anyhow::Result<()> {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build()?;
     let read = |name: &str| {
         if name.starts_with("live/") || name.starts_with("occupancy/") {
-            let file = live?.join(name.trim_start_matches("live/"));
+            let rel = if name.starts_with("occupancy/") {
+                format!("v4/{name}")
+            } else {
+                name.trim_start_matches("live/").to_owned()
+            };
+            let file = live?.join(&rel);
             let data = std::fs::read(&file).ok();
             if data.is_none() {
                 eprintln!("no {}", file.display());
@@ -98,8 +103,8 @@ fn main() -> anyhow::Result<()> {
             ("footpaths", e.app.fp_normal.edges.len(), e.app.fp_normal.edges.heap_bytes()),
             (
                 "station_norm",
-                e.app.station_norm.len(),
-                strings(&mut e.app.station_norm.iter().map(|k| k.capacity() + 24)),
+                e.app.station_norm.get().map_or(0, Vec::len),
+                e.app.station_norm.get().map_or(0, |v| strings(&mut v.iter().map(|k| k.capacity() + 24))),
             ),
         ] {
             println!("  {:6.1} MB {n:9} {what}", mem::mb(bytes));
@@ -113,7 +118,7 @@ fn main() -> anyhow::Result<()> {
     }
     if live.is_some() {
         mem::reset_peak();
-        let now = read("live/now");
+        let now = read("live/v4/now");
         let clock = std::env::var("NOW").ok().map(|t| t.parse().unwrap());
         pool.install(|| e.live(now.as_deref(), clock))?;
         drop(now);

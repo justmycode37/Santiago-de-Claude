@@ -57,18 +57,23 @@ pub fn pack(
         save(&ground::file_of(cell), file::write_one(release, &tile)?)
     })?;
     for (name, paths) in [("few", &app.fp_few), ("step-free", &app.fp_step_free)] {
-        save(&format!("footpaths/{name}"), file::write(release, |w| base::put_footpaths(w, paths))?)?;
+        save(&format!("footpaths/{name}"), file::write_v4(release, |w| base::put_footpaths(w, paths))?)?;
     }
-    let shapes = app.shapes.as_ref().context("no shapes")?;
+    let raw_shapes = app.shapes.as_ref().context("no shapes")?;
+    let shapes = raw_shapes.reorder_for_client(tt);
     shapes
         .blocks()
         .enumerate()
         .collect::<Vec<_>>()
         .par_iter()
-        .try_for_each(|(i, b)| save(&format!("shapes/{i}"), file::write_one(release, b)?))?;
+        .try_for_each(|(i, b)| save(&format!("shapes/{i}"), file::write_v4(release, |w| base::put_shape_block(w, b))?))?;
     let queue = Mutex::new(Vec::new());
     let near = index.near(|name, near| {
-        queue.lock().unwrap().push((name.to_owned(), file::write_one(release, near)?));
+        let encoded = near.encode_compact();
+        queue.lock().unwrap().push((name.to_owned(), file::write_v4(release, |w| {
+            w.put_u32(encoded.len() as u32)?;
+            w.put_bytes(&encoded)
+        })?));
         Ok(())
     })?;
     for (name, data) in queue.into_inner().unwrap() {
@@ -77,6 +82,7 @@ pub fn pack(
     index.kinds(&near, |name, tile| save(name, file::write_one(release, &tile)?))?;
     let mut text = index.shards(tt, |key, shard| save(&format!("search/{key}"), file::write_one(release, shard)?))?;
     crate::suggest::build(app, index, &mut text, |name, page| save(name, file::write_one(release, page)?))?;
+    let bounds = app.router.export_bounds();
     let map = base::Map {
         cells,
         lifts: walk.lifts(),
@@ -88,12 +94,13 @@ pub fn pack(
     };
     save(
         "base",
-        file::write(release, |w| {
+        file::write_v4(release, |w| {
             file::put(w, &map)?;
             base::put_timetable(w, tt)?;
+            base::put_bounds(w, &bounds)?;
             base::put_links(w, links)?;
             base::put_footpaths(w, &app.fp_normal)?;
-            base::put_shapes(w, shapes)
+            base::put_shapes(w, &shapes)
         })?,
     )?;
     let total = AtomicU64::new(0);

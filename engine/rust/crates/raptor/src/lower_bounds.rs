@@ -53,6 +53,15 @@ impl Csr<Secs> {
     }
 }
 
+/// Precomputed minimum-travel-time station graph and pattern time spans, to skip scanning all trips at startup.
+#[derive(Clone)]
+pub struct PrecomputedBounds {
+    pub csr_off: Vec<u32>,
+    pub csr_from: Vec<u32>,
+    pub csr_w: Vec<Secs>,
+    pub pat_span: Vec<(Secs, Secs)>,
+}
+
 /// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
 pub(crate) struct Graph {
     id: u64,
@@ -113,6 +122,51 @@ impl Graph {
             stops: Csr::build(tt.stations.len(), &stops),
             conts: Csr::build(tt.patterns.len(), &conts),
         }
+    }
+
+    pub(crate) fn from_precomputed(tt: &Timetable, csr_off: Vec<u32>, csr_from: Vec<Node>, csr_w: Vec<Secs>) -> Graph {
+        let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
+        let mut conts: Vec<(Node, Node, ())> = Vec::with_capacity(tt.continuations.len());
+        for c in &tt.continuations {
+            let (pa, pb) = (
+                &tt.patterns[tt.trips[c.from as usize].pattern as usize],
+                &tt.patterns[tt.trips[c.to as usize].pattern as usize],
+            );
+            if pa.n_stops == 0 || pb.n_stops < 2 {
+                continue;
+            }
+            conts.push((tt.trips[c.to as usize].pattern, tt.trips[c.from as usize].pattern, ()));
+        }
+        conts.sort_unstable();
+        conts.dedup();
+        // Build station -> stops CSR directly in O(stops) without sorting!
+        let n_st = tt.stations.len();
+        let mut stop_off = vec![0u32; n_st + 1];
+        for &v in &st {
+            stop_off[v as usize + 1] += 1;
+        }
+        for i in 0..n_st {
+            stop_off[i + 1] += stop_off[i];
+        }
+        let mut fill = stop_off.clone();
+        let mut stop_from = vec![0u32; st.len()];
+        for (s, &v) in st.iter().enumerate() {
+            let at = &mut fill[v as usize];
+            stop_from[*at as usize] = s as Node;
+            *at += 1;
+        }
+        let n_stops = st.len();
+        Graph {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            st,
+            csr: Csr { off: csr_off, from: csr_from, w: csr_w },
+            stops: Csr { off: stop_off, from: stop_from, w: vec![(); n_stops] },
+            conts: Csr::build(tt.patterns.len(), &conts),
+        }
+    }
+
+    pub(crate) fn export_csr(&self) -> (Vec<u32>, Vec<Node>, Vec<Secs>) {
+        (self.csr.off.clone(), self.csr.from.clone(), self.csr.w.clone())
     }
 
     fn nodes(&self) -> usize {

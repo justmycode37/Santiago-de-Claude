@@ -292,22 +292,35 @@ fn is_name(name: &str) -> bool {
 fn is_release(name: &str) -> bool {
     name.len() == 16 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
-/// The same release header is stored with the cached timetable.
+/// The same release header is stored with the cached timetable. Supports dual-published
+/// `{"format":3,"release":"...","v4":{"format":4,"release":"..."}}` for zero-downtime cutover.
 #[derive(serde::Deserialize)]
 struct Release {
     format: u32,
     release: String,
+    #[serde(default)]
+    v4: Option<Box<Release>>,
 }
 
-fn read_release(json: &[u8]) -> Option<Release> {
-    serde_json::from_slice(json).ok()
+fn read_release(json: &[u8], want_format: u32) -> Option<(u32, String)> {
+    let r: Release = serde_json::from_slice(json).ok()?;
+    if r.format == want_format {
+        return Some((r.format, r.release));
+    }
+    if let Some(sub) = r.v4 {
+        if sub.format == want_format {
+            return Some((sub.format, sub.release));
+        }
+    }
+    Some((r.format, r.release))
 }
 
 impl<S: Source> Session<S> {
     /// `noted`: what `Do::Note` said another time. `again`: in the place of another one that has just ended, whose files are there: it can be asked at once.
     pub fn new(source: S, rules: Rules, noted: Option<&[u8]>, again: bool, now: i64) -> Self {
-        let header = noted.and_then(read_release).filter(|r| r.format == rules.format && is_release(&r.release));
-        let noted = header.map(|r| r.release);
+        let header =
+            noted.and_then(|b| read_release(b, rules.format)).filter(|(f, r)| *f == rules.format && is_release(r));
+        let noted = header.map(|(_, r)| r);
         let is_there = again && noted.is_some();
         Session {
             source,
@@ -768,8 +781,8 @@ impl<S: Source> Session<S> {
             return;
         }
         // (what is no release is the page of a network that wants a sign-in)
-        let next = match (status, read_release(data)) {
-            (200, Some(r)) => (r.format, r.release),
+        let next = match (status, read_release(data, self.rules.format)) {
+            (200, Some((f, r))) => (f, r),
             (404, _) => (0, String::new()),
             _ => {
                 if self.state == State::Closed {
@@ -971,7 +984,8 @@ impl<S: Source> Session<S> {
     }
     fn get_live(&mut self) {
         let what = For::Live { had: self.live.there };
-        self.get(what, "live/now".into(), self.live.etag.clone(), LIVE_PAUSE, LIVE_PAUSE + 1000);
+        let path = if self.rules.format >= 4 { "live/v4/now" } else { "live/now" };
+        self.get(what, path.into(), self.live.etag.clone(), LIVE_PAUSE, LIVE_PAUSE + 1000);
     }
     fn got_live(&mut self, had: bool, status: u32, data: Vec<u8>, etag: &str, date: i64, came: i64) {
         match status {
@@ -1061,7 +1075,13 @@ impl<S: Source> Session<S> {
     fn path(&self, name: &str) -> String {
         match name {
             _ if name.starts_with("live/") => name.into(),
-            _ if is_of_now(name) => format!("live/{name}"),
+            _ if is_of_now(name) => {
+                if self.rules.format >= 4 {
+                    format!("live/v4/{name}")
+                } else {
+                    format!("live/{name}")
+                }
+            }
             _ => format!("client/{}/{name}.bin", self.release.as_deref().unwrap_or_default()),
         }
     }

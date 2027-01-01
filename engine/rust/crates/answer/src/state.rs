@@ -74,7 +74,7 @@ pub struct App {
     pub search: Option<Box<dyn Places>>,
     pub stop_grid: PointGrid,
     ids: Ids,
-    pub station_norm: Vec<String>,
+    pub station_norm: std::sync::OnceLock<Vec<String>>,
     pub live: RwLock<LiveState>,
     pub profiles: RwLock<crate::profiles::Profiles>,
     pub occupancy: RwLock<Arc<crate::occupancy::Forecast>>,
@@ -89,26 +89,41 @@ pub struct App {
     pub guess: f32,
 }
 
-/// The timetable's stations and stops in the order of their ids, to find them by it without a second copy of all the ids.
+/// The timetable's stations and stops in the order of their ids, built lazily on first lookup.
 struct Ids {
-    stations: Vec<StationIdx>,
-    stops: Vec<StopIdx>,
-    sloids: Vec<StopIdx>,
+    with_sloids: bool,
+    stations: std::sync::OnceLock<Vec<StationIdx>>,
+    stops: std::sync::OnceLock<Vec<StopIdx>>,
+    sloids: std::sync::OnceLock<Vec<StopIdx>>,
 }
 impl Ids {
-    fn new(tt: &Timetable, with_sloids: bool) -> Ids {
-        fn sorted<'a>(all: impl Iterator<Item = u32>, id: impl Fn(u32) -> &'a str) -> Vec<u32> {
-            let mut v: Vec<u32> = all.collect();
-            v.sort_unstable_by_key(|&i| (id(i), i));
-            v
-        }
-        let stops = || 0..tt.stops.len() as u32;
-        let sloid = |s: u32| tt.stops[s as usize].sloid.as_str();
+    fn new(with_sloids: bool) -> Ids {
         Ids {
-            stations: sorted(0..tt.stations.len() as u32, |s| &tt.stations[s as usize].gtfs_id),
-            stops: sorted(stops(), |s| &tt.stops[s as usize].gtfs_id),
-            sloids: sorted(stops().filter(|&s| with_sloids && !sloid(s).is_empty()), sloid),
+            with_sloids,
+            stations: std::sync::OnceLock::new(),
+            stops: std::sync::OnceLock::new(),
+            sloids: std::sync::OnceLock::new(),
         }
+    }
+    fn sorted<'a>(all: impl Iterator<Item = u32>, id: impl Fn(u32) -> &'a str) -> Vec<u32> {
+        let mut v: Vec<u32> = all.collect();
+        v.sort_unstable_by_key(|&i| (id(i), i));
+        v
+    }
+    fn stations(&self, tt: &Timetable) -> &[StationIdx] {
+        self.stations.get_or_init(|| Self::sorted(0..tt.stations.len() as u32, |s| &tt.stations[s as usize].gtfs_id))
+    }
+    fn stops(&self, tt: &Timetable) -> &[StopIdx] {
+        self.stops.get_or_init(|| Self::sorted(0..tt.stops.len() as u32, |s| &tt.stops[s as usize].gtfs_id))
+    }
+    fn sloids(&self, tt: &Timetable) -> &[StopIdx] {
+        self.sloids.get_or_init(|| {
+            if !self.with_sloids {
+                return Vec::new();
+            }
+            let sloid = |s: u32| tt.stops[s as usize].sloid.as_str();
+            Self::sorted((0..tt.stops.len() as u32).filter(|&s| !sloid(s).is_empty()), sloid)
+        })
     }
     fn find<'a, 'b>(all: &'b [u32], id: &str, of: impl Fn(u32) -> &'a str) -> &'b [u32] {
         let from = all.partition_point(|&i| of(i) < id);
@@ -338,8 +353,8 @@ impl App {
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
             stop_grid: PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0),
-            ids: Ids::new(&tt, with_sloids),
-            station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
+            ids: Ids::new(with_sloids),
+            station_norm: std::sync::OnceLock::new(),
             live: RwLock::new(LiveState { view: None, meta: Default::default(), siri_at: None, gtfs_at: None }),
             profiles: Default::default(),
             occupancy: Default::default(),
@@ -378,8 +393,11 @@ impl App {
     pub fn trip_stops(&self, t: TripIdx) -> &[StopIdx] {
         self.tt.pattern_stops(self.tt.trips[t as usize].pattern)
     }
+    pub fn station_norm(&self) -> &[String] {
+        self.station_norm.get_or_init(|| self.tt.stations.iter().map(|s| text::normalize(&s.name)).collect())
+    }
     pub fn quays_of(&self, id: &str) -> Vec<StopIdx> {
-        let known = Ids::find(&self.ids.sloids, id, |s| &self.tt.stops[s as usize].sloid);
+        let known = Ids::find(self.ids.sloids(&self.tt), id, |s| &self.tt.stops[s as usize].sloid);
         if known.is_empty() {
             self.stop_by_id(id).into_iter().collect()
         } else {
@@ -387,10 +405,10 @@ impl App {
         }
     }
     pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> {
-        Ids::find(&self.ids.stops, id, |s| &self.tt.stops[s as usize].gtfs_id).last().copied()
+        Ids::find(self.ids.stops(&self.tt), id, |s| &self.tt.stops[s as usize].gtfs_id).last().copied()
     }
     pub fn station_by_id(&self, id: &str) -> Option<StationIdx> {
-        Ids::find(&self.ids.stations, id, |s| &self.tt.stations[s as usize].gtfs_id).last().copied()
+        Ids::find(self.ids.stations(&self.tt), id, |s| &self.tt.stations[s as usize].gtfs_id).last().copied()
     }
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {
         self.live.read().view.clone()

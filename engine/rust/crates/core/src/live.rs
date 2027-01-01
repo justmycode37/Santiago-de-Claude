@@ -281,6 +281,61 @@ impl TripLive {
     pub fn has_quay_changes(&self) -> bool {
         !self.quay_changes().is_empty()
     }
+    #[inline]
+    pub fn raw_delays(&self) -> &[i16] {
+        &self.delays
+    }
+    #[inline]
+    pub fn skipped_lo(&self) -> u64 {
+        self.skipped_lo
+    }
+    #[inline]
+    pub fn skipped_hi(&self) -> &[u64] {
+        self.extra.as_deref().map_or(&[], |e| &e.skipped_hi)
+    }
+    #[inline]
+    pub fn delay_overflow(&self) -> &[(u32, Secs)] {
+        self.extra.as_deref().map_or(&[], |e| &e.delay_overflow)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_raw(
+        delays: Vec<i16>,
+        skipped_lo: u64,
+        skipped_hi: Vec<u64>,
+        quay: Vec<(u16, StopIdx)>,
+        delay_overflow: Vec<(u32, Secs)>,
+        updated_at: i64,
+        observed_pos: i16,
+        first_live: i16,
+        observed_kind: u8,
+        sources: u8,
+        cancelled: bool,
+        inaccurate: bool,
+        congestion: bool,
+    ) -> Self {
+        let extra = if skipped_hi.is_empty() && quay.is_empty() && delay_overflow.is_empty() {
+            None
+        } else {
+            Some(Box::new(TripLiveExtra {
+                skipped_hi: skipped_hi.into_boxed_slice(),
+                quay: quay.into_boxed_slice(),
+                delay_overflow: delay_overflow.into_boxed_slice(),
+            }))
+        };
+        Self {
+            delays: delays.into_boxed_slice(),
+            skipped_lo,
+            updated_at,
+            extra,
+            observed_pos,
+            first_live,
+            observed_kind,
+            sources,
+            cancelled,
+            inaccurate,
+            congestion,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]

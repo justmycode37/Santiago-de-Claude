@@ -23,16 +23,16 @@ use ground::{Square, Tile};
 use places::Local;
 
 /// Of the files: a program reads only those of its own format. One more with every change to what is in them.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 /// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
 const WAYS_KEPT: usize = 40_000;
 /// Bound the working set of a single query, including long intercity walks.
 const WAYS_AT_MOST: usize = 300_000;
-/// Lines of rides, in blocks.
-const SHAPES_KEPT: usize = 12;
-const SHAPES_AT_REST: usize = 4;
+/// Lines of rides, in blocks of 256 hops (fewer total hops in RAM than before).
+const SHAPES_KEPT: usize = 64;
+const SHAPES_AT_REST: usize = 16;
 /// Without the map a walk is guessed from its length as the crow flies, which was up to 17 % too short: so much is added.
 const GUESSED: f32 = 1.25;
 
@@ -111,13 +111,13 @@ impl Engine {
         Ok(Some(e))
     }
     fn of(release: u64, base: base::Base) -> Result<Engine> {
-        let base::Base { map, tt, links, paths, shapes } = base;
+        let base::Base { map, tt, bounds, links, paths, shapes } = base;
         ensure!(
             links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1,
             "links or footpaths of another timetable"
         );
         let (tt, ground) = (Arc::new(tt), Arc::new(Ground::new(map.cells.iter().copied())));
-        let mut app = App::new(tt.clone(), Router::new(tt), true);
+        let mut app = App::new(tt.clone(), Router::with_bounds(tt, bounds), true);
         (app.links, app.fp_normal, app.walk_bbox, app.walks_abroad) =
             (Some(links), paths, map.walk_bbox, map.walks_abroad);
         if !shapes.is_empty() {
@@ -237,7 +237,8 @@ impl Engine {
                 let (day, mut f) = (day.parse()?, self.app.occupancy.write());
                 let f = Arc::get_mut(&mut f).context("in use")?;
                 if let Some(d) = data {
-                    f.add(file::read_one(d, 0)?);
+                    let compact = file::read_v4(d, 0, kante_answer::occupancy::Forecast::read_day_v4)?.1;
+                    f.add_compact(compact);
                 }
                 f.have.get_or_insert_default().insert(day);
             }
@@ -265,11 +266,12 @@ impl Engine {
                     "shapes" => {
                         let lazy = self.app.shapes.as_mut().and_then(|s| s.lazy.as_mut()).context("no shapes")?;
                         let n = rest.parse()?;
-                        *lazy.blocks.get_mut(n).context("no such block")? = Some(file::read_one(data, self.release)?);
+                        *lazy.blocks.get_mut(n).context("no such block")? =
+                            Some(file::read_v4(data, self.release, base::get_shape_block)?.1);
                         self.shapes.push(n);
                     }
                     "footpaths" => {
-                        let paths = file::read(data, self.release, base::get_footpaths)?.1;
+                        let paths = file::read_v4(data, self.release, base::get_footpaths)?.1;
                         #[cfg(not(target_arch = "wasm32"))]
                         let paths = match &self.folder {
                             Some(f) => base::kept::footpaths(
@@ -291,7 +293,8 @@ impl Engine {
 
     /// The server's live data, and what its clock says (this device's own may be wrong). Nothing: the timetable alone.
     pub fn live(&mut self, data: Option<&[u8]>, now: Option<i64>) -> Result<()> {
-        let o: Overlay = data.map(|d| file::read_one(d, 0)).transpose()?.unwrap_or_default();
+        let o: Overlay =
+            data.map(|d| file::read_v4(d, 0, Overlay::read_v4).map(|x| x.1)).transpose()?.unwrap_or_default();
         ensure!(data.is_none() || o.trips == self.trips, "live data of another timetable");
         if let Some(now) = now {
             kante_answer::moment::set_clock(now);
@@ -301,6 +304,7 @@ impl Engine {
             *self.app.occupancy.write() = Arc::new(kante_answer::occupancy::Forecast {
                 days: o.occupancy.map(|o| (o.0, o.1)),
                 have: o.occupancy.map(|_| Default::default()),
+                secs_range: o.occupancy_secs,
                 ..Default::default()
             });
         }
@@ -357,7 +361,10 @@ impl Engine {
             }
             self.join()?;
             self.ground.take();
-            if method != "Search" && self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
+            if matches!(method, "Vehicles" | "Due" | "GetTrip")
+                && self.profiles.0.is_some()
+                && self.profiles.0 != self.profiles.1
+            {
                 self.ground.want("live/profiles".into());
             }
             note("ask");
@@ -404,9 +411,6 @@ impl Engine {
             let known = if is_lost { answers::Plan::asked(app, asked).ok().and_then(|p| p.known(app)) } else { None };
             known.map_or(whole, Ok)
         });
-        if self.profiles.0.is_some() && self.profiles.0 != self.profiles.1 {
-            self.ground.want("live/profiles".into());
-        }
         let mut wants = self.ground.take();
         wants.retain(|w| !w.starts_with("occupancy/") && (lines || !w.starts_with("shapes/")));
         if !wants.is_empty() {
@@ -1039,7 +1043,8 @@ mod tests {
             side_strings: Default::default(),
         };
         let paths = Footpaths { off: vec![0; tt.stops.len() + 1].into(), ..Default::default() };
-        Engine::of(1, base::Base { map, tt, links, paths, shapes: Default::default() }).unwrap()
+        let bounds = Router::new(Arc::new(tt.clone())).export_bounds();
+        Engine::of(1, base::Base { map, tt, bounds, links, paths, shapes: Default::default() }).unwrap()
     }
 
     #[test]

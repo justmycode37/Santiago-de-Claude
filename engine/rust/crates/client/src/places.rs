@@ -55,7 +55,15 @@ impl Local {
         }
         match (file.strip_prefix("search/").and_then(|k| k.parse().ok()), p.near.as_mut()) {
             (None, Some(near)) if file.starts_with("kinds/") => near.add_kinds(file, file::read_one(data, release)?)?,
-            (None, Some(near)) => near.add(file, file::read_one(data, release)?),
+            (None, Some(near)) => {
+                let raw = file::read_v4(data, release, |r| {
+                    let n = r.get_u32()? as usize;
+                    let mut buf = vec![0u8; n];
+                    r.get_bytes(&mut buf)?;
+                    Ok(buf)
+                })?.1;
+                near.add(file, kante_search::near::Near::decode_compact(&raw)?);
+            }
             (Some(key), _) => {
                 if let Some(t) = &mut p.text {
                     file::read_one::<Shard>(data, release)?; // (kept as it came, which is smaller, but only if it is whole)

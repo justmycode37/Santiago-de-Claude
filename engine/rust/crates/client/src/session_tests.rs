@@ -1618,6 +1618,10 @@ fn malformed_or_conflicting_release_headers_do_not_activate_files() {
     for bad in
         [r#"{"format":2,"release":"00000000000000aa""#, r#"{"format":2,"format":3,"release":"00000000000000aa"}"#]
     {
-        assert!(read_release(bad.as_bytes()).is_none());
+        assert!(read_release(bad.as_bytes(), 2).is_none());
     }
+    // Dual-published header lets format-3 and format-4 clients coexist on the same origin.
+    let dual = br#"{"format":3,"release":"00000000000000aa","v4":{"format":4,"release":"00000000000000bb"}}"#;
+    assert_eq!(read_release(dual, 3), Some((3, "00000000000000aa".into())));
+    assert_eq!(read_release(dual, 4), Some((4, "00000000000000bb".into())));
 }

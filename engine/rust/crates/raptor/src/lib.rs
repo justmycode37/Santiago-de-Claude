@@ -4,7 +4,7 @@
 mod lower_bounds;
 mod memo;
 mod plan;
-pub use lower_bounds::RideBounds;
+pub use lower_bounds::{PrecomputedBounds, RideBounds};
 #[cfg(feature = "stats")]
 pub use plan::stats;
 pub use plan::MAX_CONT_GAP;
@@ -89,6 +89,40 @@ impl Router {
             target_bounds: AtomicBool::new(true),
             memo: Default::default(),
         }
+    }
+
+    /// Construct a router from precomputed station lower bounds and pattern time spans (avoids scanning all trips at open).
+    pub fn with_bounds(tt: Arc<Timetable>, bounds: PrecomputedBounds) -> Self {
+        let ok = bounds.pat_span.len() == tt.patterns.len()
+            && bounds.csr_off.len() == tt.stations.len() + 1
+            && bounds.csr_from.len() == bounds.csr_w.len()
+            && bounds.csr_off.last().copied().unwrap_or(0) as usize == bounds.csr_from.len();
+        if !ok {
+            return Self::new(tt);
+        }
+        let mut has_cont = vec![0u64; tt.trips.len() / 64 + 1];
+        for c in &tt.continuations {
+            has_cont[c.from as usize >> 6] |= 1 << (c.from & 63);
+        }
+        assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
+        let lb_graph = lower_bounds::Graph::from_precomputed(&tt, bounds.csr_off, bounds.csr_from, bounds.csr_w);
+        Router {
+            tt,
+            pat_span: bounds.pat_span,
+            has_cont,
+            days: DayCache::default(),
+            ids: OnceLock::new(),
+            pat_bbox: OnceLock::new(),
+            hop_bbox: OnceLock::new(),
+            lb_graph,
+            target_bounds: AtomicBool::new(true),
+            memo: Default::default(),
+        }
+    }
+
+    pub fn export_bounds(&self) -> PrecomputedBounds {
+        let (csr_off, csr_from, csr_w) = self.lb_graph.export_csr();
+        PrecomputedBounds { csr_off, csr_from, csr_w, pat_span: self.pat_span.clone() }
     }
 
     pub fn set_target_bounds(&self, on: bool) {
