@@ -880,9 +880,6 @@ class StationTransfersTest {
         val wheelchair = plain.toBuilder().setWheelchair(true).setWalkSpeed(1.306f).build().stationPrefs(T)
         assertTrue(wheelchair.stepFree && wheelchair.fewerStairs && wheelchair.noEscalators)
         assertEquals(4.7, wheelchair.walkKmh, .0001)
-        assertEquals(40, walkLimit(100.5, 200.0, change = true, marginS = 60))
-        assertEquals(100, walkLimit(100.5, 200.0, change = false, marginS = 60))
-        assertNull(walkLimit(100.5, 200.0, change = false, marginS = 60, finalWalk = true))
     }
 
     @Test

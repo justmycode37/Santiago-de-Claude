@@ -4,52 +4,52 @@ use crate::live::vehicle::{timed, Due};
 use serde::{Deserialize, Serialize};
 
 /// A ride of the journey comes with its path and its stops along it, any other `trip` as the engine answers it.
-#[derive(Deserialize)]
-struct Given {
-    key: String,
+#[derive(Default, Deserialize)]
+pub(crate) struct Given {
+    pub key: String,
     #[serde(default)]
-    planned: bool,
+    pub planned: bool,
     #[serde(default)]
-    live: bool,
+    pub live: bool,
     /// The ride planned does not run. A whole `trip` says so itself.
     #[serde(default)]
-    cancelled: bool,
+    pub cancelled: bool,
     #[serde(default)]
-    path: Vec<Point>,
+    pub path: Vec<Point>,
     #[serde(default)]
-    stops: Vec<Stop>,
-    trip: Option<Whole>,
+    pub stops: Vec<Stop>,
+    pub trip: Option<Whole>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Whole {
-    line: String,
-    cancelled: bool,
+pub(crate) struct Whole {
+    pub line: String,
+    pub cancelled: bool,
     /// Encoded, with the place in it of each call.
-    path: String,
-    path_at: Vec<i64>,
-    calls: Vec<Call>,
+    pub path: String,
+    pub path_at: Vec<i64>,
+    pub calls: Vec<Call>,
 }
 
 #[derive(Deserialize)]
-struct Call {
-    seq: i32,
-    arr: Option<f64>,
-    dep: Option<f64>,
+pub(crate) struct Call {
+    pub seq: i32,
+    pub arr: Option<f64>,
+    pub dep: Option<f64>,
     #[serde(default)]
-    skipped: bool,
+    pub skipped: bool,
     #[serde(default)]
-    station: String,
-    ll: Option<Point>,
+    pub station: String,
+    pub ll: Option<Point>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(from = "Given")]
-pub(super) struct Candidate {
+pub(crate) struct Candidate {
     pub key: String,
     pub planned: bool,
-    live: bool,
+    pub live: bool,
     pub path: Vec<Point>,
     pub stops: Vec<Stop>,
     pub line: String,
@@ -57,12 +57,12 @@ pub(super) struct Candidate {
     pub unknown: bool,
 }
 
-#[derive(Deserialize)]
-pub(super) struct Stop {
+#[derive(Clone, Deserialize)]
+pub(crate) struct Stop {
     pub seq: i32,
-    km: f64,
-    arr: Option<f64>,
-    dep: Option<f64>,
+    pub km: f64,
+    pub arr: Option<f64>,
+    pub dep: Option<f64>,
     #[serde(default)]
     pub station: String,
 }

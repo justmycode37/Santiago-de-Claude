@@ -158,3 +158,20 @@ internal object TestTrips {
     fun fix(p: LL, tS: Long, acc: Double = 8.0, speed: Float? = null, bearing: Float? = null) =
         Fix(p, acc, tS * 1000, bearing, speed)
 }
+
+/** A trip as the shared rules have it, from one moment to the next. */
+internal class Followed(
+    private val model: TripModel,
+    private val host: Following.Host = Following.Host(),
+    kept: String? = null,
+) {
+    private val following = Following(kept)
+
+    fun show(now: Long, fix: Fix? = null, host: Following.Host = this.host) =
+        following.tell(model, now, host, fix)!!.show!!
+
+    fun state(now: Long, x: Extras = Extras(), fix: Fix? = null): FollowState =
+        show(now, fix).let { describe(model, it, following.fix, now, x) }
+}
+
+internal fun TripModel.state(now: Long, x: Extras = Extras(), fix: Fix? = null) = Followed(this).state(now, x, fix)

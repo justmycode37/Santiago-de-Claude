@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.KanteClient
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -54,13 +55,12 @@ class FollowRoutingTest {
                 .build()
         val client = KanteClient("https://example.invalid/", http)
         val here = TestTrips.walkStart
-        val ask = WalkRerouter.Ask(0, TestTrips.access(), here, 0.0, 75.0, TestTrips.stopA, "Alpha", 80, now)
+        val ask = FollowWire.WalkAsk(from = here.place(), id = 1, limitS = 80, step = 0, time = now / 1000)
         val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
-        val match = RideDetect.Match("other", 1.0, 3, 4, 5, 1.0)
         try {
             assertTrue(runCatching { routing.nearby(client, here, 8.0, 45.0, 3) }.isFailure)
-            assertTrue(runCatching { routing.alternative(client, journey, trip, match, now, null) }.isFailure)
-            assertTrue(runCatching { routing.detour(client, ask, now) }.isFailure)
+            assertTrue(runCatching { routing.alternative(client, journey, trip, 5, 4, now, null) }.isFailure)
+            assertTrue(runCatching { client.planWalk(routing.walk(ask, TestTrips.access(), 75f)) }.isFailure)
             assertEquals(emptyList<String>(), sent)
         } finally {
             http.dispatcher.executorService.shutdown()
@@ -139,16 +139,16 @@ class FollowRoutingTest {
 
     @Test
     fun walkingDetourKeepsPlatformCourseDeadlineAndSettings() {
-        val ask =
-            WalkRerouter.Ask(0, TestTrips.access(), TestTrips.walkStart, 0.0, 75.0, TestTrips.stopA, "Alpha", 80, now)
-        val request = routing.walk(ask, now)
+        val here = TestTrips.walkStart
+        val ask = FollowWire.WalkAsk(from = here.place(), id = 1, limitS = 80, step = 0, time = now / 1000)
+        val request = routing.walk(ask, TestTrips.access(), 75f)
         assertEquals(options, request.options)
-        assertEquals(ask.from.coord(), request.from.pos)
+        assertEquals(here.coord(), request.from.pos)
         assertEquals(75f, request.from.heading, 0f)
         assertEquals("Alpha", request.to.quay)
         assertEquals(80f, request.limitS, 0f)
         assertEquals((now / 1000).toInt(), request.time)
-        val onward = routing.walk(ask.copy(heading = null, limitS = null, toQuay = null), now)
+        val onward = routing.walk(ask.copy(limitS = null), TestTrips.egress(), null)
         assertFalse(onward.hasLimitS())
         assertFalse(onward.from.hasHeading())
         assertFalse(onward.to.hasQuay())

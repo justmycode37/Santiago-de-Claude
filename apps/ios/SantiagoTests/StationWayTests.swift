@@ -143,7 +143,7 @@ final class StationWayTests: XCTestCase {
         t.takeStationWay(try XCTUnwrap(found), for: 0, speed: 1.3)
         let now = t.start
         var f = TripFollower(t, options: .init(walkKmh: 4.7))
-        _ = f.note(LiveFix(coordinate: south(300), accuracy: 5, time: now * 1000), now: now)
+        f.tell(fixes: [LiveFix(coordinate: south(300), accuracy: 5, time: now * 1000)], now: now)
         XCTAssertEqual(f.guidance(now: now)?.cue, "Take the lift up, to Bahnhofplatz")
     }
 

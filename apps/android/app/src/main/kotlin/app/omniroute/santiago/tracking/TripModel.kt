@@ -4,6 +4,7 @@ import app.omniroute.santiago.journeys.Part
 import app.omniroute.santiago.journeys.course
 import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.journeys.updated
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
@@ -75,10 +76,8 @@ internal fun TripModel.skipsEndpoint(r: RideStep): Boolean =
 /** A trip's answer from GetTrip and when it came (ms, timetable clock). */
 internal data class LiveTrip(val trip: Trip, val at: Long)
 
-/**
- * A walk rerouted from where you were: the part already walked (not snapped onto again) and when you get to its end.
- */
-internal data class Reroute(val walked: List<LL>, val etaMs: Long, val sPerM: Double = 1 / 1.3)
+/** A walk from where you were: what is behind you of it, and when you get to its end. */
+internal data class Reroute(val walked: List<FollowWire.WalkedPiece>, val etaMs: Long? = null)
 
 /**
  * One leg of the journey laid out for tracking: its line in travel order, its cumulative km, and its live times (ms).
@@ -118,6 +117,7 @@ internal class FootStep(
     override val cum: DoubleArray,
     /** How many of `line`'s points are of a part already walked before a reroute: GPS is not snapped onto them. */
     val walkedPoints: Int,
+    val behind: List<FollowWire.WalkedPiece>,
     /** The engine routed it on real paths (not a straight guess): leaving it shows sooner, and it may be rerouted. */
     val routed: Boolean,
     /** Guessed stretches (km ranges along `line`): a straight line onto the network. */
@@ -252,7 +252,11 @@ internal fun buildModel(
     val legs = journey.legsList
     val rides = arrayOfNulls<RideStep>(legs.size)
     legs.forEachIndexed { i, l -> if (l.hasRide()) rides[i] = rideStep(i, l.ride, trips[l.ride.key], decode) }
-    val schedule = journey.course(setOut = true, etas = reroutes.mapValues { it.value.etaMs })?.legs.orEmpty()
+    val schedule =
+        journey
+            .course(setOut = true, etas = reroutes.mapNotNull { (i, r) -> r.etaMs?.let { i to it } }.toMap())
+            ?.legs
+            .orEmpty()
     val steps = legs.mapIndexed { i, l ->
         rides[i]
             ?: run {
@@ -262,11 +266,17 @@ internal fun buildModel(
                 if (own.isEmpty())
                     own =
                         listOfNotNull(w.from.takeIf { it.hasPos() }?.pos?.ll(), w.to.takeIf { it.hasPos() }?.pos?.ll())
-                val walked = re?.walked.orEmpty()
+                val behind = re?.walked.orEmpty()
+                val walked = behind.flatMap { p -> p.points.map { it.ll() } }
                 val line = walked + own
                 val cum = Geo.cumKm(line)
                 val o = walked.size
                 val guessed = ArrayList<ClosedFloatingPointRange<Double>>()
+                var from = 0
+                for (p in behind) {
+                    if (p.guess && p.points.size > 1) guessed += cum[from]..cum[from + p.points.lastIndex]
+                    from += p.points.size
+                }
                 if (own.size > 1) {
                     val z = o + own.size - 1
                     if (w.approximate) guessed += cum[o]..cum[z]
@@ -289,6 +299,7 @@ internal fun buildModel(
                     line = line,
                     cum = cum,
                     walkedPoints = o,
+                    behind = behind,
                     routed = routed,
                     guessed = guessed,
                     t0 = t0,

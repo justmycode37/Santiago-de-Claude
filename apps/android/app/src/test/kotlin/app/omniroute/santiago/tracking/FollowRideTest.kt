@@ -143,7 +143,7 @@ class FollowRideTest {
     @Test
     fun theRideGoesByTheVehicleTheyAreOn() {
         Follow.start(app, journey(planned), "Alpha", "Gamma", startsElsewhere = false)
-        val alarm = Follow.timetableAlerts().single().atMs
+        val alarm = Follow.stopAlert.atMs
         // They look around by a fix no older than twenty seconds, and are sure by two fixes fifteen seconds apart, the
         // first of them five seconds after that look at the earliest: the last one comes while the test runs.
         ride(5..60 step 5)
@@ -166,7 +166,7 @@ class FollowRideTest {
         assertEquals(
             "the alarm for their stop is by its times",
             alarm - 300_000,
-            Follow.timetableAlerts().single().atMs,
+            Follow.stopAlert.atMs,
         )
         val kept = Journey.parseFrom(android.util.Base64.decode(saved.getString("journey", null), 2))
         assertEquals(ridden.tripId, kept.getLegs(0).ride.tripId)
@@ -337,8 +337,8 @@ class FollowRideTest {
     /** Picked elsewhere, the trip has nothing to say to someone who is not on its way yet. */
     @Test
     fun aTripPickedElsewhereLooksForNoVehicleBeforeTheyAreOnItsWay() {
-        val far = GpsFilter.offset(TestTrips.stopA, 0.0, 3_000.0)
-        fun along(metres: Double) = GpsFilter.offset(far, metres, 0.0)
+        val far = Geo.offset(TestTrips.stopA, 0.0, 3_000.0)
+        fun along(metres: Double) = Geo.offset(far, metres, 0.0)
         val beside =
             Vehicle.newBuilder()
                 .setTripId(ridden.tripId)

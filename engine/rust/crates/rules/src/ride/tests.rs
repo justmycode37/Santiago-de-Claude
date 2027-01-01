@@ -349,7 +349,7 @@ fn ranking_by_heading_then_destination_and_coarse_fix_when_stationary() {
 }
 
 #[derive(Default)]
-struct Watch(Value);
+struct Watch(watch::State);
 impl Watch {
     fn send(&mut self, t: i32, event: Value) -> Value {
         self.send_with(t, event, &trip("a", 0))
@@ -357,15 +357,18 @@ impl Watch {
     fn send_with(&mut self, t: i32, event: Value, found: &Value) -> Value {
         self.send_all(t, event, std::slice::from_ref(found))
     }
-    fn send_all(&mut self, t: i32, mut event: Value, found: &[Value]) -> Value {
-        event["state"] = self.0.clone();
+    fn send_all(&mut self, t: i32, event: Value, found: &[Value]) -> Value {
         let mut fs = ride();
         for at in (105..=t).step_by(5) {
             fs.push(fix(at, (at - 20) as f64 * 10.))
         }
-        let o = ask(json!({"ask":"watch","watch":event,"now":t*1000,"fixes":fs,"cands":found}));
-        self.0 = o["state"].clone();
-        o
+        let q = serde_json::from_value(json!({"fixes":fs,"cands":found})).unwrap();
+        let o = self.0.apply(f64::from(t * 1000), serde_json::from_value(event).unwrap(), q);
+        let s = &self.0;
+        let asked = s.pending.as_ref().filter(|_| o.plan).map(|p| p.id);
+        json!({"look":o.look,"replace":o.replace,"switch":o.switch,"rejected":o.rejected,"accepted":o.accepted,
+            "decision":o.decision,"offer":s.offer.as_ref().map(|p| p.id),"taken":s.taken,
+            "plan":asked.filter(|_| !s.taking),"refresh":asked.filter(|_| s.taking)})
     }
     fn observe(&mut self, t: i32) -> Value {
         self.send(t, json!({"kind":"observe","active":true,"available":true,"rides":[]}))
@@ -494,9 +497,10 @@ fn a_way_must_arrive_in_time_and_not_turn_straight_back() {
         let way: watch::Way = serde_json::from_value(way).unwrap();
         way.sensible(100_000., end.as_f64(), planned, Some(5))
     };
+    let at = |m: f64| [point(m)[1], point(m)[0]];
     let way = |arrival, exit: Value| {
         json!({"arrival":arrival,"exit":exit,
-        "from":point(0.),"onward":[point(600.),point(150.)]})
+        "from":at(0.),"onward":[at(600.),at(150.)]})
     };
     let end = json!(990_000);
     assert!(sensible(way(990_000 + 1_800_000, json!(9)), end.clone(), false));
@@ -510,7 +514,7 @@ fn a_way_must_arrive_in_time_and_not_turn_straight_back() {
     assert!(!sensible(way(300_000, json!(5)), end.clone(), false));
     assert!(sensible(way(300_000, json!(5)), end.clone(), true));
     let mut on = way(300_000, json!(5));
-    on["onward"] = json!([point(600.), point(5000.)]);
+    on["onward"] = json!([at(600.), at(5000.)]);
     assert!(sensible(on, end.clone(), false));
     let mut through = way(300_000, json!(5));
     through["through"] = json!(true);
@@ -699,8 +703,8 @@ fn nearby_vehicles_are_picked_by_their_way_and_the_travellers() {
 #[test]
 fn replanning_keeps_dismissals_but_rejects_old_lookups_and_plans() {
     let (mut w, id) = Watch::proposed();
-    w.send(115, json!({"kind":"dismiss","key":"a"}));
-    assert!(w.answer(&id)["offer"].is_null());
+    assert_eq!(w.answer(&id)["offer"], id);
+    assert!(w.send(116, json!({"kind":"dismiss"}))["offer"].is_null());
     w.send(117, json!({"kind":"replan"}));
     let lookup = w.observe(120)["look"]["id"].clone();
     assert!(w.observe(135)["plan"].is_null());
@@ -716,6 +720,17 @@ fn expired_offers_and_cancelled_refreshes_cannot_switch() {
     let (mut w, _, refresh) = Watch::accepted();
     w.send(116, json!({"kind":"cancel"}));
     assert_eq!(w.answer(&refresh)["switch"], false);
+}
+#[test]
+fn who_stays_on_past_their_stop_is_offered_the_way_on_from_there() {
+    let plan = |exit: i32| {
+        let mut w = Watch::default();
+        let rides = json!([{"keys":["a"],"exit":exit}]);
+        let event = json!({"kind":"observe","active":true,"available":true,"rides":rides});
+        [100, 110, 115].iter().any(|&t| w.send(t, event.clone())["plan"].is_number())
+    };
+    assert!(plan(3));
+    assert!(!plan(9), "their stop is still ahead");
 }
 #[test]
 fn a_through_ride_is_never_offered_as_an_alternative() {

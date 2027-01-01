@@ -62,15 +62,8 @@ await (await loadMod('rules.ts', SRC_URL)).loadRules();
 fakeModule('toast.ts', { showToast: nothing }, SRC_URL);
 fakeModule('settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }), onChange: nothing } }, SRC_URL);
 let forgot: boolean[] = [];
-const passed = -1;
-fakeModule('tracking.ts', {
-  tripLive: () => true,
-  passedAt: () => passed,
-  trackingView: () => ({
-    exits: [{ i: 0, arrives: step.t1, isAhead: true, wasOn: false, isThere: false, isFar: false }],
-  }),
-  forgetTrack: (switched: boolean) => ((tracking.track = null), void forgot.push(switched)),
-});
+fakeModule('tracking.ts', { tripLive: () => true });
+fakeModule('follow.ts', { follow: nothing, hosts: {}, lastView: () => null });
 fakeModule('live-engine.ts', { ownTimesCame: (correct: boolean) => void (correct && correctTimes([ride])) });
 fakeModule('ride-trouble.ts', { rideTrouble: () => null });
 fakeModule('journey-steps.ts', { stopName: () => 'Bern' });
@@ -79,12 +72,13 @@ mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
 const geo = await loadMod('geo-core.ts'),
   vehicle = await loadMod('own-vehicle.ts'),
   { correctTimes, start } = await loadMod('own-ride.ts'),
-  { journey, tracking } = await loadMod('state.ts');
+  { journey } = await loadMod('state.ts');
 /** The page opens, and the browser says what the permission is. */
 async function open() {
   geo.startGeoCore();
   vehicle.start();
   start();
+  geo.onForgotten((switched: boolean) => void forgot.push(switched));
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
 }
 await open();
@@ -127,7 +121,6 @@ function aboard(simulated: boolean) {
   ride = tram(leaves);
   step = { type: 'ride', s: ride, t1: (leaves + 220) * 1000, arrLL: STOPS[2] };
   Object.assign(journey, { conn: {}, steps: [step], list: false });
-  Object.assign(tracking, { gotOff: null, getOff: null, track: null });
   let metres = 0;
   for (let t = -40; t < 60; t++) {
     const speed = Math.min(10, Math.max(0, t));
@@ -135,8 +128,6 @@ function aboard(simulated: boolean) {
     give(east(ZERO, metres), speed, simulated);
     second();
   }
-  tracking.track = { i: 0, kmIn: metres / 1000 };
-  tracking.getOff = ride;
   eq(vehicle.ownKey(), `a|${DAY}`, 'they are in it');
   assert(vehicle.ownShown(clock), 'it is drawn where the phone is');
   assert(ride.live[0].trip !== ride.live[0].engine && by() > 0, 'its place makes the times');
@@ -156,15 +147,14 @@ function gone(switched: boolean) {
     [null, null, null, null],
     'the vehicle',
   );
-  eq([!!OWN.status?.isGoing, !!OWN.status?.wantsGps, OWN.following(() => 0).detected], [false, false, false]);
-  eq([tracking.track, tracking.gotOff, tracking.getOff], [null, null, null], 'the journey');
+  eq([!!OWN.status?.isGoing, !!OWN.status?.wantsGps], [false, false]);
   eq([ride.live[0].trip === ride.live[0].engine, by()], [true, 0], 'the times of the engine');
   eq(forgot, [switched]);
 }
 /** Nor does anything come back by itself. */
 function stays() {
   for (let i = 0; i < 20; i++) second();
-  eq([vehicle.ownKey(), by(), tracking.track, tracking.getOff], [null, 0, null, null]);
+  eq([vehicle.ownKey(), by()], [null, 0]);
 }
 const allow = (state: string) => ((permission.state = state), permission.dispatchEvent(new Event('change')));
 
@@ -214,10 +204,10 @@ await testAsync('they are abroad', async () => {
 await testAsync('a simulated ride begins, and ends', async () => {
   aboard(false);
   give(ZERO, 0, true);
-  eq([vehicle.ownKey(), tracking.track, tracking.getOff, by(), forgot], [null, null, null, 0, [true]]);
+  eq([vehicle.ownKey(), by(), forgot], [null, 0, [true]]);
   aboard(true);
   geo.restorePosition();
-  eq([vehicle.ownKey(), tracking.track, tracking.getOff, by(), forgot.includes(true)], [null, null, null, 0, true]);
+  eq([vehicle.ownKey(), by(), forgot.includes(true)], [null, 0, true]);
   assert(!forgot.includes(false));
 });
 await testAsync('a permission taken back during a simulated ride leaves that alone', async () => {

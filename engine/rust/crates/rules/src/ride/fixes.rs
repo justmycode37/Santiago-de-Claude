@@ -3,14 +3,14 @@ use crate::motion::{course, Fix as SensorFix, Need};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Deserialize)]
-pub(super) struct Fix {
+pub(crate) struct Fix {
     #[serde(skip)]
     pub index: usize,
     pub ll: Point,
     pub t: f64,
     pub acc: f64,
-    speed: Option<f64>,
-    course: Option<f64>,
+    pub speed: Option<f64>,
+    pub course: Option<f64>,
 }
 
 #[derive(Serialize)]

@@ -96,7 +96,7 @@ final class LiveArrivalPlatformTests: XCTestCase {
                 "along the platform, and the walk"
             )
             XCTAssertLessThan(
-                LiveGeo.distM(try XCTUnwrap(t.f.shownPosition(now: t.now)), T.at(p.e, p.n)),
+                LiveGeo.distM(CLLocationCoordinate2D(try XCTUnwrap(t.f.trackingView(now: t.now)?.dot)), T.at(p.e, p.n)),
                 1,
                 "the dot stays where they are"
             )

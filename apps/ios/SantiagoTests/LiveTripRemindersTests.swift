@@ -1132,8 +1132,8 @@ final class LiveTripRemindersTests: XCTestCase {
                     m.live { $0 = OwnPlan.corrected($0, by: times, isSeen: isSeen) }
                 }
                 p.look(m)
-                if !isSeen, let comes = m.f.comesAt(0) { XCTAssertEqual(
-                    comes,
+                if !isSeen, let comes = m.f.trackingView(now: t)?.exits.first?.comesAt { XCTAssertEqual(
+                    comes / 1000,
                     there - 10,
                     accuracy: 25,
                     "both say the same"
@@ -1263,5 +1263,26 @@ final class LiveTripRemindersTests: XCTestCase {
         }
         XCTAssertEqual(said(), ["Not enough time to change at Thun"])
         XCTAssertEqual(said(), [])
+    }
+
+    /// The second notice, as the rules have it: which vehicle that is, and what is booked goes with the trip.
+    func testGetOffNowIsBookedAndTakenBack() throws {
+        var m = Traveller([Town.ride(
+            "3",
+            Town.stop(1, "a", "Bern", Town.at(0, 0), at: Town.noon + 600),
+            Town.stop(3, "c", "Wabern", Town.at(4000, 0), at: Town.noon + 1200)
+        )], to: "Wabern")
+        m.f.host.alight = true
+        m.wait(until: Town.noon)
+        var r = TripReminders()
+        let orders = r.getOff(m.takeAlarms(), m.f, now: m.now)
+        guard case .book(let n) = try XCTUnwrap(orders.first) else { return XCTFail("\(orders)") }
+        XCTAssertEqual([n.title, n.body], [
+            "Get off now: Wabern", "The \(LiveNews.name(m.f.trip.rides[0].line)) is at your stop."
+        ])
+        XCTAssertEqual(try XCTUnwrap(n.at), Town.noon + 1192, accuracy: 1)
+        XCTAssertEqual(r.offs, [n.id])
+        XCTAssertTrue(r.stop().contains(.cancel(n.id)))
+        XCTAssertTrue(r.offs.isEmpty)
     }
 }

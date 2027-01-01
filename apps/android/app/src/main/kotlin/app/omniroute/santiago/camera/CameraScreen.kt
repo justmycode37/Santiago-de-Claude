@@ -507,6 +507,10 @@ private fun rememberGuidance(
     val measuredAt by rememberUpdatedState(measured)
     var guide by remember(journey, first) { mutableStateOf(Guidance(CameraPhase.BOARD)) }
     var follower by remember(journey) { mutableStateOf<CameraGuidance?>(null) }
+    DisposableEffect(follower) {
+        val used = follower
+        onDispose { used?.stop() }
+    }
     LaunchedEffect(journey, first, resumed) {
         if (!resumed) return@LaunchedEffect
         val tracker = follower ?: withContext(Dispatchers.Default) { CameraGuidance(journey) }.also { follower = it }

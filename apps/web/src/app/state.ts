@@ -8,7 +8,7 @@ import type { FieldSearch, SearchField, SearchResult } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
 import type { JourneyQuery } from './trip-ends.ts';
 import type { JourneyDest, JourneyVia, SharedJourney } from '../shared-journey.ts';
-import type { TrackState } from './tracking.ts';
+import type { TrackState } from './follow.ts';
 
 export type { JourneyDest, JourneyVia };
 export const homeView = { returning: false };
@@ -91,12 +91,9 @@ export const tracking = {
   viaAsk: 0,
   geoVersion: 1,
   track: null as TrackState | null,
-  arrivedAt: null as JourneyStep[] | null,
-  /** The last position good enough to tell on the trip of these steps; `astray`: it had you off the way, or your ride gone without you. Only here, never stored. */
   autoStep: 0,
   userPickedAt: 0,
-  /** The ride they have got off, by the vehicle's place and theirs, and the one they have to get off now (own-ride.ts). */
-  gotOff: null as JourneyRide | null,
+  /** The ride they have to get off now (own-ride.ts). */
   getOff: null as JourneyRide | null,
   /** How often that has been said: said anew it buzzes and speaks again. */
   getOffNo: 0,

@@ -117,7 +117,14 @@ nonisolated enum Town {
     }
 }
 
-/// A traveller on a trip.
+/// A walk that was asked for: the rules' own question (nil: one routed again for its platform), and the engine's.
+struct WalkAsk {
+    var told: FollowWire.WalkAsk?
+    var step: Int
+    var request: Kante_V1_WalkRequest
+}
+
+/// A traveller on a trip, and the app that does as the rules say.
 struct Traveller {
     enum Answer { case walk(Kante_V1_Walk), refused, down, none }
     struct Shown { var i = -1, km = 0.0, off = false, arrived = false, says: Guidance?, done = 0.0, share = 0.0
@@ -129,6 +136,8 @@ struct Traveller {
     var now: Double
     var asked: [(ask: WalkAsk, at: Double)] = []
     var answer: (WalkAsk) -> Answer = { .walk(Town.way($0.request)) }
+    /// Of "Get off now", since they were taken last.
+    private(set) var alarms: [FollowWire.Alarm] = []
 
     init(
         _ legs: [Kante_V1_Leg],
@@ -153,17 +162,29 @@ struct Traveller {
     var shown: Shown {
         let t = f.track
         return Shown(i: t?.i ?? -1, km: t?.km ?? 0, off: t?.off ?? false, arrived: t?.arrived ?? false, says: says,
-                     done: ((t?.snap.walkedKmIn ?? t?.kmIn) ?? 0) * 1000, share: f.share(now: now))
+                     done: ((t?.walkedKmIn ?? t?.kmIn) ?? 0) * 1000, share: f.share(now: now))
+    }
+    mutating func heed(_ reply: FollowWire.Reply?) {
+        alarms += reply?.alarms ?? []
+        guard let told = reply?.walk, let request = f.walkRequest(told) else { return }
+        let ask = WalkAsk(told: told, step: told.step, request: request)
+        asked.append((ask, now))
+        give(ask, answer(ask))
+    }
+    mutating func takeAlarms() -> [FollowWire.Alarm] {
+        defer { alarms = [] }
+        return alarms
     }
     mutating func give(_ ask: WalkAsk, _ a: Answer) {
-        var taken = false
+        guard let told = ask.told else { return }
+        let version = f.version
         switch a {
-        case .walk(let w): taken = f.answered(ask, walk: w, now: now)
-        case .refused: f.answered(ask, walk: nil, refused: true, now: now)
-        case .down: f.answered(ask, walk: nil, now: now)
+        case .walk(let w): heed(f.answered(told, walk: w, now: now))
+        case .refused: heed(f.answered(told, walk: nil, refused: true, now: now))
+        case .down: heed(f.answered(told, walk: nil, now: now))
         case .none: break
         }
-        if taken { watch.took(ask.step, in: f.trip) }
+        if f.version != version { watch.took(ask.step, in: f.trip) }
     }
     @discardableResult
     mutating func fix(
@@ -174,13 +195,10 @@ struct Traveller {
         course: Double? = nil
     ) -> Shown {
         now = when
-        if let ask = f.note(
-            LiveFix(coordinate: p, accuracy: acc, time: when * 1000, speed: speed, course: course),
+        heed(f.tell(
+            fixes: [LiveFix(coordinate: p, accuracy: acc, time: when * 1000, speed: speed, course: course)],
             now: when
-        ) {
-            asked.append((ask, when))
-            give(ask, answer(ask))
-        }
+        ))
         return shown
     }
     @discardableResult
@@ -195,7 +213,7 @@ struct Traveller {
         fix(Town.at(e, n), when, acc: acc, speed: speed, course: course)
     }
     mutating func wait(until t: Double) {
-        now = t; f.follow(now: t)
+        now = t; heed(f.tell(now: t))
     }
 
     /// The engine's answer for the trip of ride `n`, as `change` has it.
@@ -228,11 +246,7 @@ struct Traveller {
     /// Asks again for the walks that a moved platform or another time makes different.
     mutating func refineWalks() {
         let due = f.walkRequests(watch.due(f.trip), now: now)
-        for d in due { asked.append((
-            WalkAsk(step: d.step, run: f.reroute.run, id: 0, from: d.request.from.pos.coordinate, fromKm: 0,
-                    request: d.request),
-            now
-        )) }
+        asked += due.map { (WalkAsk(step: $0.step, request: $0.request), now) }
         if !due.isEmpty { f.rewalked(due.map { ($0.step, Town.way($0.request)) }, watch: &watch, now: now) }
     }
 }

@@ -57,7 +57,7 @@ where it stands), `stands` (the same, but only once nothing else explains it: a 
 | `said`, `rawTimes`, `place` | The iPhone's recordings and its camera, which goes ahead of the dot |
 | `begin`, `advance`, `leave`, `steady` | Tests alone, which drive a vehicle by itself |
 
-`{"get-off":{"sync":{"state":…,"looks":[…],"now":…}}}` answers with the new `state` and `orders`. A look's `seen` has the metres `left`, the `speed`, the `usual` speed on the last stretch, and how long (s) a train has `stood` of which the tracker knows nothing. Orders: `book` a notice (`at`: null for at once) or `cancel` it.
+"Get off now" comes with the followed journey ([following live](shared-logic.md#following-live)): it asks this tracker by its number.
 
 ## What is left to an app
 
@@ -66,7 +66,7 @@ One more app needs these, and no rule of its own:
 - **Tell**: each fix, each answer with vehicles, the trip of the followed journey, and while `isNearExit` their steps: as its system counts them (`step`), or what the phone feels (`motion`).
 - **Both clocks**, and `reset` when the app goes on at another time or may not know where they are any more. With it goes at once what was made of it: the vehicle and the dot, the times by its place (the engine's hold again), and the notice if it is being said.
 - **Look** once a second while something is followed, for `gotOff` and the times, and ask for closer fixes while `wantsGps` (the need `vehicle` of the shared location plan).
-- **Pass on** to the followed journey (`tracking`) what it says: `detected`, `watched`, `carriedOn`, `underWay`, `standing`, `gotOff`, `early`. What follows from it is decided there.
+- **Name it** to the followed journey (`own` in `follow`). What follows from where the vehicle is, and from getting off, is decided there.
 - **Draw** the vehicle at `share` of the piece, and the dot at `dot`.
 - **Its length**: the one it is drawn with, the operator's own vehicle where that is known. The rules take that of a followed ride from `prepare` alone, not from `know`.
 - **Ask** `select` for the ride with all legs of the journey, and tell the tracker of that one alone. A train that changes its number is one ride (`group`) of several legs.

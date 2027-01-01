@@ -1,0 +1,844 @@
+//! Following a journey live: where they are on it, the walk asked for again from there, another vehicle than planned, and the word to get off.
+//! One session for each journey followed, by a number the app chose. The app tells how things stand (`Now`) and gets what to show and what to do (`Reply`).
+//! Here are the order of the steps, the numbers of what was asked for and which answers still count. docs/shared-logic.md
+#[cfg(test)]
+mod rides;
+#[cfg(test)]
+mod tests;
+mod walked;
+pub(super) mod wire;
+
+use crate::geo::{dist_m, Place};
+use crate::get_off::{self, Order};
+use crate::guidance;
+use crate::motion::{Filter, Fix};
+use crate::own;
+use crate::ride::{self, watch, Candidate};
+use crate::sessions::{lock, Sessions};
+use crate::tracking::follow::{
+    Effects, Input, Live, Memory, Observation, Position, Reading, Restore, Station, StationAdvance, Vehicle, View,
+};
+use crate::tracking::projection::Step as Line;
+use crate::tracking::{Piece, Walk};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use walked::{behind, go_on, without_loops};
+use wire::*;
+
+/// Fixes are looked back on for so long (ms).
+const RECENT_MS: f64 = 150_000.;
+/// A clock put right by less than this (ms) is the same clock.
+const SAME_MS: f64 = 2000.;
+
+static SESSIONS: Sessions<Session> = Sessions::new();
+
+/// Read by itself, as serde's own words may quote what they could not read (`answer`).
+pub(super) type Question = Box<serde_json::value::RawValue>;
+
+/// An error never quotes a fix or a trip.
+pub(super) fn answer(input: &str) -> Result<Value, String> {
+    let action: Action = serde_json::from_str(input).map_err(|e| format!("cannot be read, column {}", e.column()))?;
+    Ok(match action {
+        Action::Step(q) => {
+            let session = SESSIONS.get(q.id);
+            let mut s = lock(&session);
+            if q.peek {
+                let r = s.clone().step(*q)?;
+                json!(Reply { needs_layout: r.needs_layout, show: r.show, ..Reply::default() })
+            } else {
+                json!(s.step(*q)?)
+            }
+        }
+        Action::Stop(q) => {
+            let mut book = match SESSIONS.end(q.id) {
+                Some(session) => std::mem::take(&mut lock(&session).book),
+                None => Kept::read(q.kept.as_deref()).get_off,
+            };
+            json!(book.stop().into_iter().map(|o| alarm(o, &[])).collect::<Vec<_>>())
+        }
+    })
+}
+
+/// What is known of the rides whatever the clock says, by the vehicle that each begins with. No place is in it.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Kept {
+    gone: Option<String>,
+    early: Option<String>,
+    passed: Option<String>,
+    riding: BTreeSet<String>,
+    arrived: bool,
+    get_off: get_off::State,
+}
+impl Kept {
+    fn read(kept: Option<&str>) -> Self {
+        kept.and_then(|k| serde_json::from_str(k).ok()).unwrap_or_default()
+    }
+}
+
+/// They got off the ride of this step.
+#[derive(Clone, Copy)]
+struct Off {
+    step: usize,
+    at: f64,
+    place: Option<Place>,
+}
+/// What was found out of a step. `at_end`: when they came to its end, and where that was.
+#[derive(Clone, Default)]
+struct Found {
+    mark: Mark,
+    at_end: Option<(f64, Place)>,
+    /// Told by the vehicle, not by a fix.
+    is_told: bool,
+    pieces: Vec<Piece>,
+    /// Counts the changes of its line.
+    laid: u32,
+}
+#[derive(Clone)]
+struct Asked {
+    id: u32,
+    step: usize,
+    /// The platform that it leads to.
+    goal: Option<String>,
+    from_km: f64,
+    laid: u32,
+    at: f64,
+}
+
+#[derive(Clone, Default)]
+struct Session {
+    /// How far the clock was ahead of the device's, and what it said.
+    clock: Option<(f64, f64)>,
+    journey: Option<i64>,
+    version: i64,
+    /// The version of the lines as the rules count it.
+    revision: i64,
+    layout: Arc<Vec<Line>>,
+    /// The vehicle that the ride of each step begins with.
+    keys: Vec<Option<String>>,
+    /// The vehicle and the stop where they get off, by step: the ride's key in the book.
+    exits: Vec<String>,
+    options: Option<String>,
+    seen: bool,
+
+    /// By the device's clock.
+    filter: Filter,
+    recent: Vec<Fix>,
+    fix: Option<(Fix, Place, f64)>,
+    heard: f64,
+
+    m: Memory,
+    restore: Option<Restore>,
+    found: Vec<Found>,
+    asked: Option<Asked>,
+    anchor: Option<Position>,
+    station: Option<(Station, f64)>,
+    off: Option<Off>,
+
+    watch: watch::State,
+    near: Arc<Vec<Candidate>>,
+    crowded: bool,
+
+    book: get_off::State,
+    /// What is booked is for other moments of the device now.
+    rebook: bool,
+    /// Those said of which nothing is shown any more.
+    hushed: BTreeSet<String>,
+    kept: String,
+}
+
+impl Session {
+    fn step(&mut self, mut q: Now) -> Result<Reply, String> {
+        let mut out = Reply::default();
+        if q.steps.is_empty() {
+            return Ok(out);
+        }
+        let is_new = self.journey != Some(q.journey);
+        let layout = q.layout.take().map(laid).transpose()?;
+        match &layout {
+            None if is_new || self.version != q.version || self.layout.len() != q.steps.len() => {
+                out.needs_layout = true;
+                return Ok(out);
+            }
+            Some(l) if l.len() != q.steps.len() => return Err("not one line for each step".into()),
+            _ => {}
+        }
+        self.clock_moved(&q, &mut out);
+        if is_new {
+            self.begin(&q);
+        }
+        self.keys = keys(&q.steps);
+        self.exits = exits(&q.steps);
+        let changed_from = layout.map(|l| self.relay(l, q.version));
+        if self.options.as_ref().is_some_and(|o| *o != q.options) {
+            out.lost |= self.ends_accepted(watch::Action::Routing, q.now);
+            self.m.guide = self.m.guide.renewed();
+            self.asked = None;
+        }
+        self.options = Some(std::mem::take(&mut q.options));
+        if std::mem::replace(&mut self.seen, q.seen) && !q.seen {
+            self.watch.apply(q.now, watch::Action::Suspend, Default::default());
+        }
+        let did = std::mem::take(&mut q.did);
+        if let Some(f) = &did.forget {
+            self.forget(f.switched);
+        }
+        self.hear(&q.fixes, q.now - q.offset);
+        if let Some(w) = did.walk {
+            out.take = self.walked(w, &q);
+            if out.take.is_some() {
+                return Ok(out);
+            }
+        }
+
+        if let Some(s) = did.station.as_ref().filter(|s| s.strayed.is_some()) {
+            out.take = self.strayed(s, &q);
+            return Ok(out);
+        }
+
+        let vehicle = self.vehicle(&q);
+        self.time_walks(&q);
+        let mut input = Input {
+            now: q.now,
+            version: self.revision,
+            planned: q.planned,
+            pace: Some(q.pace),
+            end: q.end,
+            destination: q.destination,
+            starts_elsewhere: q.starts_elsewhere,
+            fix: self.fix.map(|(raw, point, acc)| Observation { point, acc, raw: reading(&raw, q.offset) }),
+            recent: self.recent.iter().map(|f| reading(f, q.offset)).collect(),
+            vehicle,
+            restore: self.restore.take(),
+            anchor: self.anchor.take(),
+            changed_from,
+            reroute: Some(q.margin_s),
+            station: None,
+            steps: std::mem::take(&mut q.steps),
+        };
+        self.mark(&mut input, q.margin_s);
+        input.station = self.station(did.station, &input);
+        let (effects, view) =
+            input.advance(&self.layout.clone(), &mut self.m).ok_or("the steps do not fit their lines")?;
+        self.note(&effects, &input, &mut out);
+
+        let active = q.offers && view.watch;
+        self.answered(did.way, did.trips, active, &q, &mut out);
+        let taps = [
+            did.dismiss.then_some(watch::Action::Dismiss),
+            did.cancel.then_some(watch::Action::Cancel),
+            did.accept.map(|a| watch::Action::Take { id: a.id, end: q.end, way: a.way }),
+            did.refresh.map(|t| watch::Action::Refresh { id: t.id }),
+        ];
+        for tap in taps.into_iter().flatten() {
+            let o = self.watch.apply(q.now, tap, Default::default());
+            self.watched(o, &mut out);
+        }
+        self.observe(active, &q, &input.steps, &mut out);
+
+        let said = self.alarms(&view, did.rebook, &q, &mut out);
+        out.show = Some(self.show(view, said, q.offset));
+        let keep = serde_json::to_string(&self.known()).unwrap();
+        if keep != self.kept {
+            self.kept.clone_from(&keep);
+            out.keep = Some(keep);
+        }
+        Ok(out)
+    }
+
+    // MARK: What is other than before
+
+    fn known(&self) -> Kept {
+        let key = |i: Option<usize>| i.and_then(|i| self.keys.get(i)?.clone());
+        // (not yet with those of before the end of the app)
+        let r = self.restore.clone().unwrap_or_else(|| self.restoring());
+        Kept {
+            gone: key(r.gone),
+            early: key(r.early),
+            passed: key(r.passed),
+            riding: r.riding.iter().filter_map(|&i| key(Some(i))).collect(),
+            arrived: r.arrived,
+            get_off: self.book.clone(),
+        }
+    }
+    fn restoring(&self) -> Restore {
+        let m = &self.m;
+        Restore { gone: m.gone, early: m.early, passed: m.passed, riding: m.riding.clone(), arrived: m.permanent }
+    }
+    fn restored(&self, k: &Kept) -> Restore {
+        let at = |key: &Option<String>| key.as_ref().and_then(|k| self.keys.iter().position(|x| x.as_ref() == Some(k)));
+        Restore {
+            gone: at(&k.gone),
+            early: at(&k.early),
+            passed: at(&k.passed),
+            riding: k.riding.iter().filter_map(|k| at(&Some(k.clone()))).collect(),
+            arrived: false,
+        }
+    }
+    /// The fixes are judged afresh. What is known of the rides stays.
+    fn afresh(&mut self, known: Option<Restore>) {
+        self.m = self.m.afresh();
+        (self.restore, self.asked, self.anchor, self.station) = (known, None, None, None);
+    }
+    /// Another plan than before, or the first one.
+    fn begin(&mut self, q: &Now) {
+        let is_first = self.journey.is_none();
+        let known = if is_first { Kept::read(q.kept.as_deref()) } else { self.known() };
+        self.journey = Some(q.journey);
+        self.keys = keys(&q.steps);
+        // (who arrived by another plan goes on now)
+        let arrived = is_first && known.arrived;
+        self.afresh(Some(Restore { arrived, ..self.restored(&known) }));
+        self.book = known.get_off;
+        self.m.last_seen = None;
+        (self.off, self.found, self.near, self.crowded) = (None, Vec::new(), Arc::default(), false);
+        self.watch.apply(q.now, watch::Action::Replan, Default::default());
+    }
+    /// The clock of the journey was put right, or the device's back: the moments kept move with it.
+    fn clock_moved(&mut self, q: &Now, out: &mut Reply) {
+        let was = self.clock.replace((q.offset, q.now));
+        let by = was.map_or(0., |(offset, now)| jump(q.offset - offset, q.now - now));
+        if by.abs() < SAME_MS {
+            return;
+        }
+        for f in &mut self.found {
+            let shift = |t: &mut Option<f64>| *t = t.map(|t| t + by);
+            shift(&mut f.mark.seen);
+            shift(&mut f.mark.eta);
+            f.at_end = f.at_end.map(|(t, p)| (t + by, p));
+        }
+        if let Some(off) = &mut self.off {
+            off.at += by;
+        }
+        self.book.moved(by / 1000.);
+        self.rebook = true;
+        self.m.last_seen = self.m.last_seen.map(|(i, km, t)| (i, km, t + by));
+        let known = self.restore.take().unwrap_or_else(|| self.restoring());
+        self.afresh(Some(known));
+        (self.near, self.crowded) = (Arc::default(), false);
+        out.lost |= self.ends_accepted(watch::Action::Clock, q.now);
+    }
+    /// Whether the rider had taken an offer that this ends.
+    fn ends_accepted(&mut self, action: watch::Action, now: f64) -> bool {
+        let had = self.watch.accepted.is_some() || self.watch.taking;
+        self.watch.apply(now, action, Default::default());
+        had
+    }
+    /// Where they were counts no more: the journey goes by its times until there is another fix.
+    /// What came of its rides stays, so that nobody is told to get off a ride they have left. Unless none of it was so.
+    fn forget(&mut self, switched: bool) {
+        (self.filter, self.fix, self.off) = (Filter::default(), None, None);
+        self.recent.clear();
+        self.hushed.extend(self.book.said().cloned());
+        let known = self.restore.take().unwrap_or_else(|| self.restoring());
+        self.afresh((!switched).then_some(Restore { early: None, arrived: false, ..known }));
+        self.m.last_seen = None;
+        for f in &mut self.found {
+            if switched || f.is_told {
+                (f.at_end, f.is_told) = (None, false);
+            }
+        }
+        if switched {
+            self.book = get_off::State::default();
+        }
+    }
+    /// The first step whose line is another one now.
+    fn relay(&mut self, layout: Vec<Line>, version: i64) -> usize {
+        self.version = version;
+        self.revision += 1;
+        self.found.resize_with(layout.len(), Found::default);
+        // (by itself, wherever in the journey it is)
+        let is_same = |i: usize| self.layout.get(i).is_some_and(|l| *l == Line { start: l.start, ..layout[i].clone() });
+        for (i, f) in self.found.iter_mut().enumerate() {
+            if !is_same(i) {
+                f.laid += 1;
+                f.pieces.clear();
+            }
+        }
+        // (another walk's line is nothing to the one they are on)
+        if usize::try_from(self.m.guide.step).is_ok_and(|i| i < layout.len() && is_same(i)) {
+            self.m.guide.version = self.revision;
+        }
+        let changed = (0..layout.len()).find(|&i| self.layout.get(i) != layout.get(i));
+        self.layout = Arc::new(layout);
+        changed.unwrap_or(self.layout.len())
+    }
+
+    // MARK: Fixes and the vehicle
+
+    fn hear(&mut self, fixes: &[Fix], device: f64) {
+        // (the device's clock was put back: what comes now is new all the same)
+        let ahead = device + 5000.;
+        if self.heard > ahead {
+            self.recent.retain(|f| f.t <= ahead);
+            (self.filter, self.heard) = (Filter::default(), self.recent.last().map_or(f64::NEG_INFINITY, |f| f.t));
+            self.fix = self.fix.filter(|f| f.0.t <= ahead);
+        }
+        let mut fixes: Vec<_> = fixes.iter().filter(|f| f.t > self.heard && f.t <= ahead).collect();
+        fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
+        for f in fixes {
+            self.heard = f.t;
+            let is = self.filter.update(*f);
+            if is.taken {
+                self.fix = Some((*f, is.ll, is.acc));
+            }
+            self.recent.push(*f);
+        }
+        self.recent.retain(|f| f.t > device - RECENT_MS);
+    }
+    fn vehicle(&mut self, q: &Now) -> Vehicle {
+        let (steps, now) = (&q.steps, q.now);
+        let v = q.own.and_then(|id| own::aboard(id, now / 1000., (now - q.offset) / 1000.));
+        let on = |id: &str| steps.iter().position(|s| s.legs.iter().any(|l| l.key == id));
+        let to = |id: &str, seq: i64| {
+            steps.iter().position(|s| s.legs.last().is_some_and(|l| l.key == id && i64::from(l.to) == seq))
+        };
+        if let Some((v, off)) = v.as_ref().and_then(|v| Some((v, v.got_off.as_ref()?))) {
+            let is_on = v.id.as_ref() == Some(&off.id);
+            match to(&off.id, off.seq) {
+                // (they are in it again)
+                Some(step) if is_on => self.off = self.off.filter(|o| o.step != step),
+                // (the train goes on under another number, with them)
+                Some(step) if steps.get(step + 1).is_some_and(|s| s.through) => {}
+                Some(step) if self.off.is_none_or(|o| o.step < step) => {
+                    let at = now - (v.now - off.t) * 1000.;
+                    self.off = Some(Off { step, at, place: off.at });
+                    if let Some(f) = self.found.get_mut(step).filter(|f| f.at_end.is_none()) {
+                        f.at_end = off.at.or(steps[step].to).map(|p| (at, p));
+                        f.is_told = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let off = self.off;
+        let left = Vehicle {
+            got_off: off.map(|o| o.step),
+            off_at: off.map(|o| o.at),
+            off_place: off.and_then(|o| o.place),
+            ..Vehicle::default()
+        };
+        let Some(v) = v else { return left };
+        let step = v.id.as_deref().and_then(on);
+        Vehicle {
+            carried_on: step.filter(|_| v.is_aboard),
+            under_way: step.filter(|_| v.is_under_way),
+            watched: v.id.is_none() && v.has_plan,
+            detected: v.id.is_some(),
+            standing: v.id.as_deref().zip(v.stands).and_then(|(id, seq)| to(id, seq)),
+            early: v.got_off_early.as_ref().and_then(|e| on(&e.id)),
+            early_at: v.got_off_early.as_ref().map(|e| e.t * 1000.),
+            ..left
+        }
+    }
+
+    // MARK: The walk from where they are
+
+    /// What the engine says of the way from where they were. Whether they go by it from now on.
+    fn walked(&mut self, w: Walked, q: &Now) -> Option<Take> {
+        let asked = self.asked.take_if(|a| a.id == w.id)?;
+        let (i, t) = (asked.step, self.m.track);
+        let (line, found) = (self.layout.get(i)?, self.found.get(i)?);
+        let mut walked = behind(line, asked.from_km);
+        let left = walked.last().and_then(|p| p.points.last().copied()).or_else(|| line.first_ahead());
+        if let Some((a, b)) = left.zip(w.line.as_ref().and_then(|l| l.first().copied())) {
+            go_on(&mut walked, a, b, None);
+        }
+        let walked = without_loops(walked);
+        // (another line since, or it leads elsewhere now)
+        let is_same = asked.laid == found.laid && asked.goal == goal(&q.steps, i);
+        let answer = guidance::Answer {
+            id: w.id,
+            current: t.map(|t| t.snap.i as i32),
+            superseded: !is_same || self.station.as_ref().is_some_and(|(s, _)| s.step == i && s.at >= asked.at),
+            arrived: self.m.permanent || t.is_some_and(|t| t.arrived),
+            missed: t.is_some_and(|t| t.missed.is_some()),
+            refused: w.refused,
+            approximate: w.approximate,
+            start: w.start,
+            line: w.line,
+            point: self.fix.map(|f| f.1),
+            at: self.fix.map(|f| f.0.t + q.offset),
+            acc: self.fix.map(|f| f.2.max(f.0.acc)),
+            done_km: Some(walked.iter().map(WalkedPiece::km).sum()),
+        };
+        let version = if is_same { self.revision } else { self.m.guide.version };
+        let d = self.m.guide.next(i as i32, version, q.now, guidance::Event::Answer(Box::new(answer)));
+        self.anchor = d.anchor.filter(|_| d.take).map(|a| Position { i, km_in: a.km_in });
+        self.anchor.map(|_| Take { step: i, walked })
+    }
+    /// What is behind them on a walk through a station: the street to it, its way as far as they were on that, and from there where they went.
+    fn strayed(&self, s: &Matched, q: &Now) -> Option<Take> {
+        let new = s.strayed.as_ref()?;
+        let t = self.m.track.filter(|t| t.snap.i == s.step && !t.arrived && t.missed.is_none())?;
+        let line = self.layout.get(s.step).filter(|l| !l.ride())?;
+        let was_matched = self.station.as_ref().is_some_and(|(w, _)| w.step == s.step);
+        let km = match (line.walked, new.joined) {
+            (0, Some(m)) => s.from_km + m / 1000.,
+            (0, None) if q.steps[s.step].indoor && !was_matched => s.from_km.min(t.snap.km_in),
+            // (nobody looked for a while, as with the phone locked: as far as they were on the way since)
+            (0, None) => t.snap.km_in,
+            _ if new.past.is_none() => t.snap.km_in,
+            _ => line.done(),
+        };
+        let mut walked = behind(line, km);
+        let reach = |walked: &mut Vec<WalkedPiece>, p: Option<&Place>, level: Option<&f64>| {
+            if let Some((&a, &b)) = walked.last().and_then(|w| w.points.last()).zip(p) {
+                go_on(walked, a, b, level.copied());
+            }
+        };
+        if let Some(past) = &new.past {
+            reach(&mut walked, past.points.first(), past.levels.first());
+            walked.push(past.clone());
+        }
+        reach(&mut walked, Some(&new.to), new.level.as_ref());
+        Some(Take { step: s.step, walked: without_loops(walked) })
+    }
+    /// How long the walks from where they were take. Their new line says how fast they are, and what is walked of them counts too.
+    fn time_walks(&mut self, q: &Now) {
+        for (i, st) in q.steps.iter().enumerate() {
+            let f = &mut self.found[i];
+            if f.pieces == st.pieces {
+                continue;
+            }
+            f.pieces.clone_from(&st.pieces);
+            let line = &self.layout[i];
+            let on = match (self.anchor, self.m.track) {
+                (Some(a), _) if a.i == i => Some(a.km_in),
+                (None, Some(t)) if t.snap.i == i => self.fix.and_then(|f| line.ahead_of(f.1)).map(|(_, km)| km),
+                _ => None,
+            };
+            let times = (!st.pieces.is_empty()).then(|| {
+                Walk {
+                    pieces: st.pieces.clone(),
+                    pace: q.pace,
+                    done_km: line.done(),
+                    on_km: on.map_or(0., |km| km - line.done()),
+                    now: q.now,
+                    fix_at: self.fix.map(|f| f.0.t + q.offset),
+                    past_eta: f.mark.eta.filter(|_| self.m.track.is_some_and(|t| t.snap.i > i)),
+                }
+                .times()
+            });
+            f.mark.eta = times.as_ref().map(|t| t.eta);
+            f.mark.rate = times.as_ref().map(|t| t.s_per_m);
+            f.mark.walk_s = times.as_ref().map(|t| t.walk_s);
+            f.mark.minutes = times.as_ref().map(|t| t.minutes);
+        }
+    }
+
+    // MARK: The steps
+
+    /// Each with what is known of it by now.
+    fn mark(&mut self, input: &mut Input, margin_s: f64) {
+        for (i, f) in self.found.iter_mut().enumerate() {
+            f.mark.limit_s = if f.pieces.is_empty() { None } else { input.budget(i, margin_s).limit_s };
+            let st = &mut input.steps[i];
+            // (a walk that ends elsewhere now has not come to its end yet)
+            let is_there = |p: Place| !st.legs.is_empty() || st.to.is_some_and(|to| dist_m(p, to) < 1.);
+            (f.mark.got, f.mark.place) = f.at_end.filter(|e| is_there(e.1)).unzip();
+            (st.got, st.seen, st.rate, st.eta) = (f.mark.got.is_some(), f.mark.seen, f.mark.rate, f.mark.eta);
+        }
+    }
+    fn station(&self, did: Option<Matched>, input: &Input) -> Option<Station> {
+        let was = self.station.as_ref();
+        let on = |s: &Matched| self.m.track.is_some_and(|t| t.snap.i == s.step && !t.arrived && t.missed.is_none());
+        let Some(s) = did.filter(|s| on(s) && !self.layout[s.step].ride()) else {
+            return was.map(|(s, _)| s.clone());
+        };
+        let was = was.filter(|(w, _)| w.step == s.step && !s.new_line);
+        let ride = input.steps.get(s.step + 1).filter(|_| self.layout[s.step + 1].ride());
+        Some(Station {
+            step: s.step,
+            at: input.now,
+            goal: ride.map(|r| r.key.clone()),
+            there: s.there,
+            elsewhere: s.elsewhere,
+            walked_at: was.map_or(input.now, |(w, _)| w.walked_at),
+            advance: Some(StationAdvance { metres: s.metres, from_km: s.from_km, previous: was.map(|(_, m)| *m) }),
+        })
+    }
+    fn note(&mut self, e: &Effects, input: &Input, out: &mut Reply) {
+        if let Some(((metres, at), s)) = e.station_walk.zip(input.station.as_ref()) {
+            self.station = Some((Station { walked_at: at, advance: None, ..s.clone() }, metres));
+        }
+        for &(i, at) in &e.reached {
+            let f = &mut self.found[i];
+            f.at_end = input.steps[i].to.map(|p| (at, p));
+            (f.mark.got, f.mark.place) = (Some(at), input.steps[i].to);
+        }
+        if let Some(i) = e.walked {
+            self.found[i].mark.walked = true;
+        }
+        for f in self.found.iter_mut().skip(e.seen_from.unwrap_or(usize::MAX)) {
+            if f.mark.got.is_none() {
+                f.mark.seen = Some(input.now);
+            }
+        }
+        if let Some((i, at)) = e.eta {
+            self.found[i].mark.eta = Some(at);
+        }
+        let Some(d) = &e.walk else { return };
+        if !d.asking {
+            self.asked = None;
+        }
+        if let Some(((from_km, b), fix)) = d.from_km.zip(d.budget).zip(input.fix) {
+            let step = self.m.guide.step as usize;
+            let laid = self.found[step].laid;
+            self.asked = Some(Asked { id: d.id, step, goal: goal(&input.steps, step), from_km, laid, at: input.now });
+            out.walk = Some(WalkAsk { id: d.id, step, from: fix.point, time: b.time, limit_s: b.limit_s });
+        }
+    }
+
+    // MARK: Another vehicle than planned
+
+    fn watched(&self, o: watch::Output, out: &mut Reply) {
+        out.accepted |= o.accepted;
+        out.install |= o.switch;
+        out.rejected |= o.rejected;
+        if let Some(p) = self.watch.pending.as_ref().filter(|_| o.plan) {
+            let taking = self.watch.taking;
+            out.plan = Some(Plan { id: p.id, key: p.key.clone(), last_seq: p.last, next_seq: p.next, taking });
+        }
+    }
+    fn answered(&mut self, way: Option<Planned>, trips: Option<Trips>, active: bool, q: &Now, out: &mut Reply) {
+        if let Some(w) = way {
+            let is_asked = self.watch.pending.as_ref().is_some_and(|p| p.id == w.id);
+            let o = if w.missing {
+                if is_asked {
+                    self.near = Arc::default();
+                }
+                self.watch.apply(q.now, watch::Action::Missing { id: w.id }, Default::default())
+            } else {
+                let planned = watch::Action::Planned { id: w.id, active, end: q.end, way: w.way, down: w.down };
+                self.watch.apply(q.now, planned, Default::default())
+            };
+            self.watched(o, out);
+        }
+        if let Some(t) = trips {
+            let looked = watch::Action::Looked { id: t.id, ok: t.trips.is_some() };
+            if self.watch.apply(q.now, looked, Default::default()).accepted {
+                self.crowded = t.crowded;
+                self.near = Arc::new(t.trips.unwrap_or_default().into_iter().map(candidate).collect());
+            }
+        }
+    }
+    fn observe(&mut self, active: bool, q: &Now, steps: &[Live], out: &mut Reply) {
+        let rides: Vec<_> = (0..steps.len()).filter(|&i| active && self.layout[i].ride()).collect();
+        let mut around = watch::Around::default();
+        if active {
+            around.crowded = self.crowded;
+            around.fixes.extend(self.recent.iter().filter(|f| q.rides_since.is_none_or(|t| f.t >= t)).map(|f| {
+                ride::Fix {
+                    index: 0,
+                    ll: [f.ll.lon, f.ll.lat],
+                    t: f.t + q.offset,
+                    acc: f.acc,
+                    speed: f.speed,
+                    course: f.course,
+                }
+            }));
+            around.cands.extend(rides.iter().filter_map(|&i| planned(&steps[i], &self.layout[i])));
+            around.cands.extend(self.near.iter().cloned());
+        }
+        let action = watch::Action::Observe {
+            direct: q.direct,
+            active,
+            available: q.seen && q.online,
+            rides: rides.iter().map(|&i| facts(&steps[i], steps.get(i + 1))).collect(),
+        };
+        let o = self.watch.apply(q.now, action, around);
+        out.look = o.look.as_ref().map(|l| Look {
+            id: l.id,
+            center: Place { lat: l.center[1], lon: l.center[0] },
+            heading: l.heading,
+            half: l.half,
+        });
+        out.replace = o.replace.zip(self.watch.taken.clone()).map(|((i, _), key)| Replace { step: rides[i], key });
+        self.watched(o, out);
+    }
+
+    // MARK: "Get off now"
+
+    /// The ride of which it is said, if any.
+    fn alarms(&mut self, view: &View, rebook: bool, q: &Now, out: &mut Reply) -> Option<usize> {
+        let now = q.now / 1000.;
+        let looks: Vec<_> = view
+            .exits
+            .iter()
+            .map(|e| get_off::Look {
+                key: self.exits[e.i].clone(),
+                is_ahead: q.alight && e.look.is_ahead,
+                was_on: q.alight && e.look.was_on,
+                seen: None,
+                ..e.look.clone()
+            })
+            .collect();
+        let mut orders = Vec::new();
+        if !q.rings {
+            orders.extend(self.book.due(&looks, now).into_iter().map(|key| Order::Book { key, at: None }));
+        }
+        let is_anew = std::mem::take(&mut self.rebook) || rebook;
+        orders.extend(self.book.sync(looks.clone(), is_anew, now));
+        out.alarms.extend(orders.into_iter().map(|o| alarm(o, &self.exits)));
+        if !q.alight {
+            self.hushed.extend(self.book.said().cloned());
+        }
+        self.hushed.retain(|key| self.book.is_said(key));
+        let is_said = |l: &&get_off::Look| l.is_ahead && self.book.is_said(&l.key) && !self.hushed.contains(&l.key);
+        let ahead = looks.iter().rev().find(is_said).and_then(|l| self.exits.iter().position(|k| *k == l.key));
+        ahead.or_else(|| out.alarms.iter().rev().find(|a| a.kind == AlarmKind::Now)?.step)
+    }
+
+    fn show(&self, view: View, get_off: Option<usize>, offset: f64) -> Show {
+        let m = &self.m;
+        let offer = self.watch.offer.as_ref().map(|o| Offer {
+            id: o.id,
+            key: o.key.clone(),
+            last_seq: o.last,
+            next_seq: o.next,
+            taken: self.watch.taken.as_ref() == Some(&o.key),
+        });
+        Show {
+            view,
+            track: m.track.map(|t| On {
+                i: t.snap.i,
+                km_in: t.snap.km_in,
+                km: t.snap.km,
+                d: t.snap.d,
+                aside: t.aside,
+                walked_km_in: t.snap.walked_km_in,
+                off: t.counts.off,
+                on_route: t.counts.on_route,
+                arrived: t.arrived,
+                missed: t.missed,
+            }),
+            settled: m.permanent,
+            fix: self.fix.map(|(raw, point, acc)| Reading { ll: point, t: raw.t + offset, acc, speed: raw.speed }),
+            riding: m.riding.iter().copied().collect(),
+            rolling: m.rolling.iter().copied().collect(),
+            boarding: m.boarding.result,
+            early: m.early,
+            gone: m.gone,
+            passed: m.passed,
+            offer,
+            other: self.watch.other,
+            get_off,
+            marks: self.found.iter().map(|f| f.mark.clone()).collect(),
+        }
+    }
+}
+
+/// By how much a clock was put right, and not only gone on, that is `by` further ahead of the device's now and has moved by `moved`.
+fn jump(by: f64, moved: f64) -> f64 {
+    if by == 0. {
+        // (the device's was put back)
+        return if moved < -2000. { moved } else { 0. };
+    }
+    // (else the device's was put wrong or right with it, and this one goes on)
+    let is_moved = if by > 0. { moved >= by - 1000. } else { moved < 0. };
+    if is_moved {
+        by
+    } else {
+        0.
+    }
+}
+fn reading(f: &Fix, offset: f64) -> Reading {
+    Reading { ll: f.ll, t: f.t + offset, acc: f.acc, speed: f.speed }
+}
+/// The platform that a walk leads to.
+fn goal(steps: &[Live], walk: usize) -> Option<String> {
+    Some(steps.get(steps.get(walk)?.next?)?.key.clone())
+}
+fn keys(steps: &[Live]) -> Vec<Option<String>> {
+    steps.iter().map(|s| s.legs.first().map(|l| l.key.clone())).collect()
+}
+fn exits(steps: &[Live]) -> Vec<String> {
+    steps.iter().map(|s| s.legs.last().map_or_else(String::new, |l| format!("{}|{}", l.key, l.to))).collect()
+}
+fn alarm(o: Order, exits: &[String]) -> Alarm {
+    let (key, at, kind) = match o {
+        Order::Book { key, at: None } => (key, None, AlarmKind::Now),
+        Order::Book { key, at } => (key, at.map(|t| t * 1000.), AlarmKind::Book),
+        Order::Cancel { key } => (key, None, AlarmKind::Off),
+    };
+    Alarm { step: exits.iter().position(|k| *k == key), key, kind, at }
+}
+/// The lines as the rules measure on them.
+fn laid(lines: Vec<wire::Line>) -> Result<Vec<Line>, String> {
+    let mut start = 0.;
+    lines
+        .into_iter()
+        .map(|l| {
+            if l.points.len() != l.km.len() || l.walked > l.points.len() {
+                return Err("not one distance for each point".into());
+            }
+            let line = Line {
+                start,
+                points: l.points.iter().zip(&l.km).map(|(p, km)| [p.lat, p.lon, *km]).collect(),
+                walked: l.walked,
+                guesses: l.guesses.iter().map(|g| [g.a, g.b]).collect(),
+                mode: l.mode,
+                levels: l.levels,
+                stops: l.stops,
+            };
+            start += l.km.last().copied().unwrap_or_default();
+            Ok(line)
+        })
+        .collect()
+}
+
+/// The ride of a step as the vehicle planned for it goes, where its way and its times are known.
+fn planned(st: &Live, l: &Line) -> Option<Candidate> {
+    let first = st.legs.first()?;
+    let seq = |k: usize| st.legs.iter().flat_map(|l| &l.stops).find(|s| s.call == k).map(|s| s.seq);
+    let secs = |t: Option<f64>| t.map(|t| t / 1000.);
+    let stops: Vec<_> = l
+        .stops
+        .iter()
+        .zip(&st.calls)
+        .enumerate()
+        .filter_map(|(k, (&km, c))| {
+            let arr = secs(c.at).filter(|_| k > 0);
+            Some(ride::Stop { seq: seq(k)?, km, arr, dep: secs(c.dep), station: String::new() })
+        })
+        .collect();
+    let path: Vec<_> = l.points.iter().map(|p| [p[1], p[0]]).collect();
+    (path.len() > 1 && stops.len() > 1).then(|| {
+        let g = ride::Given {
+            key: first.key.clone(),
+            planned: true,
+            live: st.live,
+            cancelled: first.cancelled,
+            path,
+            stops,
+            trip: None,
+        };
+        g.into()
+    })
+}
+fn facts(st: &Live, next: Option<&Live>) -> watch::Ride {
+    watch::Ride {
+        keys: st.legs.iter().map(|l| l.key.clone()).collect(),
+        exit: st.legs.first().map_or(0, |l| l.to),
+        continues: next.is_some_and(|n| n.through),
+        got: st.got,
+        line: st.line.clone(),
+        stations: st.calls.iter().filter(|c| !c.skipped).map(|c| c.station.clone().unwrap_or_default()).collect(),
+    }
+}
+fn candidate(t: Trip) -> Candidate {
+    let calls = t.calls.into_iter().map(|c| ride::Call {
+        seq: c.seq,
+        arr: c.arr,
+        dep: c.dep,
+        skipped: c.skipped,
+        station: c.station,
+        ll: c.at.map(|p| [p.lon, p.lat]),
+    });
+    let trip =
+        ride::Whole { line: t.line, cancelled: t.cancelled, path: t.path, path_at: t.path_at, calls: calls.collect() };
+    ride::Given { key: t.key, live: t.live, trip: Some(trip), ..Default::default() }.into()
+}

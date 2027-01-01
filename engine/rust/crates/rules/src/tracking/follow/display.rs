@@ -1,4 +1,60 @@
-use super::*;
+use super::{alerts::Exit, onward::Onward, *};
+
+/// A call of a step of the journey.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct StepCall {
+    step: usize,
+    call: usize,
+}
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+pub(crate) struct StationFix {
+    point: Place,
+    accuracy: f64,
+    speed: Option<f64>,
+}
+/// Where they are in the journey, and what is said of it.
+#[derive(Clone, Serialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct View {
+    pub(crate) station: Option<usize>,
+    pub(crate) station_fix: Option<StationFix>,
+    pub(crate) position: Option<Place>,
+    pub(crate) camera_aboard: bool,
+    pub(crate) leg_end: Option<f64>,
+    pub(crate) due: bool,
+    pub(crate) live: bool,
+    pub(crate) watch: bool,
+    pub(crate) onward: Onward,
+    pub(crate) exits: Vec<Exit>,
+    pub(crate) i: usize,
+    pub(crate) km_in: f64,
+    /// `clock`: where the times alone have them, from the start of the journey on.
+    pub(crate) progress: Option<Position>,
+    pub(crate) clock: Option<travel::Timed>,
+    pub(crate) share: f64,
+    pub(crate) fraction: f64,
+    pub(crate) below: bool,
+    pub(crate) gps: bool,
+    pub(crate) usable: bool,
+    pub(crate) dot: Option<Place>,
+    pub(crate) arrived: bool,
+    pub(crate) ended: bool,
+    pub(crate) upcoming: bool,
+    /// The vehicle has moved off with them, which it has so far into its ride (km).
+    pub(crate) boarded: bool,
+    pub(crate) boarded_km: f64,
+    pub(crate) aboard: bool,
+    pub(crate) waiting: Option<usize>,
+    pub(crate) ahead: Vec<StepCall>,
+    pub(crate) get_off_next: bool,
+    pub(crate) can_alert: bool,
+    pub(crate) missed: Option<usize>,
+    pub(crate) off: bool,
+    pub(crate) notices: Vec<&'static str>,
+}
 
 impl Trip<'_> {
     fn waiting(&self, m: &Memory, t: Track) -> Option<usize> {
@@ -26,7 +82,7 @@ impl Trip<'_> {
             && l.changes_level(s.km_in) != Some(true))
         .then_some(r)
     }
-    fn ahead(&self, i: usize, km: f64, gps: bool) -> Vec<(usize, usize)> {
+    fn ahead(&self, i: usize, km: f64, gps: bool) -> Vec<StepCall> {
         let mut ahead = Vec::new();
         if !self.ride(i) {
             return ahead;
@@ -46,12 +102,12 @@ impl Trip<'_> {
                         continue;
                     }
                 }
-                ahead.push((j, k));
+                ahead.push(StepCall { step: j, call: k });
             }
         }
         ahead
     }
-    pub(super) fn display(&self, m: &mut Memory) -> Value {
+    pub(super) fn display(&self, m: &mut Memory) -> View {
         let t = m.track;
         let active = t.filter(|t| !t.counts.off);
         let wait = t.and_then(|t| self.waiting(m, t));
@@ -202,7 +258,7 @@ impl Trip<'_> {
             let speed = if before_exit || self.age() > 10_000. { None } else { f.raw.speed };
             let point = if before_exit { dot.unwrap_or(f.point) } else { f.point };
             let acc = if before_exit { f.raw.acc.max(50.) } else { f.raw.acc };
-            (speed.unwrap_or_default() < 4.).then(|| json!({"point":point,"accuracy":acc,"speed":speed}))
+            (speed.unwrap_or_default() < 4.).then_some(StationFix { point, accuracy: acc, speed })
         });
         let position = if self.usable(m) || left.is_some() { dot } else { l.at(km) };
         let upcoming = !gps && !aboard && !arrived && start.is_some_and(|at| self.now() < at - 60_000.);
@@ -215,10 +271,43 @@ impl Trip<'_> {
         let due = exit && st.t1.map_or(gps, |at| at > self.now() && (gps || at - self.now() <= 120_000.));
         let scanning =
             aboard && (gps || st.onboard || st.through || st.t0.is_some_and(|at| self.now() > at + 120_000.));
-        json!({"station":station,"stationFix":station_fix,"position":position,"cameraAboard":scanning,"legEnd":leg_end,"due":due,"live":self.live,"watch": self.live && self.usable(m) && !t.is_some_and(|t|t.arrived) && (!self.input.starts_elsewhere || t.is_some_and(|t|t.counts.on_route)), "onward":self.onward(m,progress),"exits":self.exits(m),"i":i,"kmIn":km,"progress":progress,"clock":clock,"share":share,"fraction":if arrived || ended{1.}else{fraction},
-            "below":t.is_some_and(|t|self.below(t)), "gps":gps,"usable":self.usable(m),"dot":dot,"arrived":arrived,"ended":ended,"upcoming":upcoming,
-            "boarded":boarded,"aboard":aboard,"waiting":wait,"ahead":ahead,"getOffNext":exit,"canAlert":can_alert,
-            "missed":missed,"off":off,"notices":notices,"keptMissed":self.kept_missed(m),
-            "thresholds":self.layout.iter().enumerate().map(|(i,_)|self.threshold(m,i)).collect::<Vec<_>>()})
+        View {
+            station,
+            station_fix,
+            position,
+            camera_aboard: scanning,
+            leg_end,
+            due,
+            live: self.live,
+            watch: self.live
+                && self.usable(m)
+                && !t.is_some_and(|t| t.arrived)
+                && (!self.input.starts_elsewhere || t.is_some_and(|t| t.counts.on_route)),
+            onward: self.onward(m, progress),
+            exits: self.exits(m),
+            i,
+            km_in: km,
+            progress,
+            clock,
+            share,
+            fraction: if arrived || ended { 1. } else { fraction },
+            below: t.is_some_and(|t| self.below(t)),
+            gps,
+            usable: self.usable(m),
+            dot,
+            arrived,
+            ended,
+            upcoming,
+            boarded,
+            boarded_km: self.threshold(m, i),
+            aboard,
+            waiting: wait,
+            ahead,
+            get_off_next: exit,
+            can_alert,
+            missed,
+            off,
+            notices,
+        }
     }
 }

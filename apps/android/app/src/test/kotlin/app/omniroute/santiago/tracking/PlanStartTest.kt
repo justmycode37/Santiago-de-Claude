@@ -16,9 +16,8 @@ class PlanStartTest {
     private val m = TestTrips.model()
 
     private fun start(tS: Long, here: LL? = null, now: Long = tS, fix: Fix? = null): PlanStart? {
-        val tracker = Tracker(startsElsewhere = false)
-        tracker.update(m, fix, tS * 1000)
-        return m.startOnward(tracker.view!!, here, now * 1000)
+        val view = Followed(m, Following.Host(startsElsewhere = false)).show(tS * 1000, fix)
+        return m.startOnward(view, here, now * 1000)
     }
 
     @Test

@@ -13,7 +13,7 @@ class FollowAlarmTest {
     @get:org.junit.Rule val applicationRules = app.omniroute.santiago.kante.SharedRules.use()
     private val start = TestTrips.T * 1000L
     private val model = TestTrips.model()
-    private val alert = TimetableAlerts.stopAlerts(model, 0, false, start).single()
+    private val alert = model.stopAlerts(start).single()
     private val initial = StopAlarmBook().reconcile("one", listOf(alert), true)
     private val booking = initial.pending.getValue(alert.id)
 
@@ -41,12 +41,12 @@ class FollowAlarmTest {
     @Test
     fun unchangedLiveUpdateKeepsThePendingIntentEvenDuringDeliveryWindow() {
         val now = alert.atMs + 10_000L
-        val valid = TimetableAlerts.remaining(model, 1, false, now) { it }
+        val valid = model.stopAlerts(now, fromLeg = 1)
         assertEquals(listOf(alert), valid)
         val next = initial.reconcile("one", valid, true)
         assertSame(booking, next.pending.getValue(alert.id))
         assertEquals(alert, next.due(booking.token, now))
-        assertTrue(TimetableAlerts.remaining(model, 1, false, alert.untilMs) { it }.isEmpty())
+        assertTrue(model.stopAlerts(alert.untilMs, fromLeg = 1).isEmpty())
     }
 
     @Test
@@ -140,18 +140,18 @@ class FollowAlarmTest {
                 .build()
         val journey = TestTrips.journey().toBuilder().removeLegs(2).addLegs(Leg.newBuilder().setRide(next)).build()
         val through = TestTrips.model(journey)
-        val only = TimetableAlerts.stopAlerts(through, 0, false, start).single()
+        val only = through.stopAlerts(start).single()
         assertTrue(only.title.contains("Delta"))
         assertEquals(start + 1600_000, only.untilMs)
         val now = start + 700_000
-        val state = describe(through, Tracker(), null, now, Extras())
+        val state = through.state(now)
         assertTrue(state.onBoard)
         assertEquals("Gamma", state.nextStop)
         assertEquals(3, state.stopsToGo)
         assertFalse(state.getOffNext)
         assertTrue(FollowText.title(state) { it }.contains("Delta"))
         assertEquals(start + 1600_000, FollowText.target(state, now))
-        val dwell = describe(through, Tracker(), null, start + 935_000, Extras())
+        val dwell = through.state(start + 935_000)
         assertTrue(dwell.onBoard)
         assertFalse(dwell.getOffNext)
         assertEquals("Beta", dwell.nextStop)
@@ -163,8 +163,8 @@ class FollowAlarmTest {
                 .removeLegs(2)
                 .addLegs(Leg.newBuilder().setRide(next))
                 .build()
-        assertTrue(TimetableAlerts.stopAlerts(TestTrips.model(cancelled), 0, false, start).isEmpty())
-        val change = describe(TestTrips.model(cancelled), Tracker(), null, now, Extras())
+        assertTrue(TestTrips.model(cancelled).stopAlerts(start).isEmpty())
+        val change = TestTrips.model(cancelled).state(now)
         assertEquals("This stop or journey is no longer available.", FollowText.title(change) { it })
         assertFalse(FollowText.body(change, now, { it }).contains("Next:"))
         assertNull(FollowText.target(change, now))
@@ -176,8 +176,8 @@ class FollowAlarmTest {
         val ride = leg.toBuilder().setTo(leg.to.toBuilder().setSkipped(true)).build()
         val m = TestTrips.model(TestTrips.journey(ride))
         val now = start + 720_000
-        assertTrue(TimetableAlerts.stopAlerts(m, 0, false, start).isEmpty())
-        val state = describe(m, Tracker(), null, now, Extras())
+        assertTrue(m.stopAlerts(start).isEmpty())
+        val state = m.state(now)
         assertFalse(state.getOffNext)
         assertTrue(FollowNotice.STOP_SKIPPED in state.notices)
         assertNull(FollowText.chip(state, now) { it })
@@ -188,7 +188,7 @@ class FollowAlarmTest {
         val leg = TestTrips.ride()
         val ride = leg.toBuilder().setIntermediate(0, leg.getIntermediate(0).toBuilder().setSkipped(true)).build()
         val m = TestTrips.model(TestTrips.journey(ride))
-        val state = describe(m, Tracker(), null, start + 400_000, Extras())
+        val state = m.state(start + 400_000)
         assertTrue(state.getOffNext)
         assertEquals("Gamma", state.nextStop)
         assertEquals(1, state.stopsToGo)
@@ -204,7 +204,7 @@ class FollowAlarmTest {
                 .clearIntermediate()
                 .build()
         val m = TestTrips.model(TestTrips.journey(ride))
-        val alert = TimetableAlerts.stopAlerts(m, 0, false, start).single()
+        val alert = m.stopAlerts(start).single()
         assertEquals(start + 825_000, alert.atMs)
         assertEquals(start + 900_000, alert.untilMs)
     }
@@ -212,13 +212,9 @@ class FollowAlarmTest {
     @Test
     fun noGpsWaitsForTheTimetableWindowAndNeverVibratesAfterArrival() {
         val now = start + 700_000
-        val state = describe(model, Tracker(), null, now, Extras())
+        val state = model.state(now)
         assertTrue(state.getOffNext)
-        fun due(at: Long): Boolean {
-            val tracker = Tracker()
-            tracker.update(model, null, at)
-            return tracker.view!!.getBoolean("due")
-        }
+        fun due(at: Long) = Followed(model).show(at).due
         assertFalse(due(now))
         assertTrue(due(alert.atMs))
         assertFalse(due(alert.untilMs))
@@ -226,7 +222,7 @@ class FollowAlarmTest {
 
     @Test
     fun liveChipCountsToDepartureExitAndDestination() {
-        fun state(at: Long) = describe(model, Tracker(), null, start + at, Extras())
+        fun state(at: Long) = model.state(start + at)
         val walking = state(60_000)
         assertEquals("4 min", FollowText.chip(walking, start + 60_000) { it })
         assertEquals(FollowText.clock(start + 300_000), FollowText.chip(walking, start - 3600_000) { it })

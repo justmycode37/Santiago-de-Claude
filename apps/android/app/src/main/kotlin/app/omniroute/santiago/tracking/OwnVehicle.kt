@@ -95,7 +95,7 @@ internal fun LL.place() = listOf(lat, lon)
 
 private fun Coord.place() = listOf(lat, lon)
 
-private fun List<Double>.ll() = LL(this[0], this[1])
+internal fun List<Double>.ll() = LL(this[0], this[1])
 
 internal fun u32(v: Int): Long = Integer.toUnsignedLong(v)
 
@@ -196,7 +196,8 @@ internal class OwnVehicle(
     var toldAtMs = 0L
         private set
 
-    private val tracker = TRACKERS.incrementAndGet().toLong()
+    /** The number the rules know it by. */
+    val tracker = TRACKERS.incrementAndGet().toLong()
     private var fixed = false
     private var offset = offsetMs()
     /** The way of the vehicle as the rules have it now: a drawn [piece] holds until this is another one. */

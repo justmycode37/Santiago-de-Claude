@@ -21,6 +21,7 @@ import {
   applyLiveTimes,
   buildSteps,
   changeRoomS,
+  liveMs,
   type JourneyChangeStep,
   type JourneyStep,
   type JourneyWalkStep,
@@ -43,7 +44,9 @@ import { KanteJourney, timelinePlatform, timelinePoint, walkQuay, type Journey }
 import * as Timeline from '../timeline-wire.ts';
 import { coord } from '../kante-api.ts';
 import { isGuessed } from './journey-notes.ts';
-import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
+import { follow, trackingView } from './follow.ts';
+import { nowMs } from '../now.ts';
+import { SETTINGS } from '../settings.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-actions.ts';
@@ -392,8 +395,8 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
       _modelDrawn: modelDrawn,
       ...(setKante && { kanteWalk: walks.every((w) => !w.approx) }),
     });
-    if (st.walked) rerouteTimes(st);
-    else timeWalk(st, walks, journey.steps);
+    // (what is left of one walked already is timed as it is followed)
+    if (!st.walked) timeWalk(st, walks, journey.steps);
     queueSheet(true);
     (walks.every(answered) ? current.done : current.retry)();
   };
@@ -413,11 +416,13 @@ function refineStep(st: FootStep, plan: StationWalkPlan | null, task: WalkTask) 
       });
     });
   if (first) return void current.done();
-  const re = st.walked ? rerouteAsk(st) : null;
-  if (st.walked && !re) return void current.retry();
-  const limit = re ? re.limitS : st.type === 'change' && lines.length === 1 ? changeRoomS(st) : null;
+  const limit = st.walked
+    ? trackingView()?.marks[journey.steps.indexOf(st)]?.limitS
+    : st.type === 'change' && lines.length === 1
+      ? changeRoomS(st)
+      : null;
   task(
-    walkLines(st, lines, limit, re?.time),
+    walkLines(st, lines, limit, st.walked ? Math.floor(nowMs() / 1000) : undefined),
     (res) =>
       current() &&
       commit(
@@ -529,7 +534,7 @@ export function endJourney(keepPlan?: boolean) {
     steps: [],
   });
   for (const fn of [vehUpdate, refreshOverlays]) fn();
-  tracking.track = null;
+  follow();
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
   for (const m of [nowMarker, vehMarker, pinMenu]) m.remove();
   destMarker.show(null);

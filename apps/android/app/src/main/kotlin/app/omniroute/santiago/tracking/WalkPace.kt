@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.kante.RuleName
+import app.omniroute.santiago.kante.Rules
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -83,3 +85,15 @@ internal object PaceStops {
         return (motion("preset", request) as? Number)?.toInt() ?: current ?: 0
     }
 }
+
+internal fun motion(operation: String, input: Any): Any? =
+    Rules.ask(RuleName.MOTION, JSONObject().put(operation, input))
+
+internal fun Fix.validSensorReading() = ll.lat in -90.0..90.0 && ll.lon in -180.0..180.0 && acc.isFinite() && acc >= 0.0
+
+internal fun Fix.sensorFix(): JSONObject =
+    JSONObject()
+        .put("ll", JSONArray().put(ll.lat).put(ll.lon))
+        .put("t", t)
+        .put("acc", acc)
+        .put("speed", speed?.takeIf { it.isFinite() })
