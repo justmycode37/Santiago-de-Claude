@@ -575,7 +575,8 @@ class TranslationEngine(
                             failed = anyFailed,
                         )
                     if (anyAdded) scheduleCacheSave(gen, language, allowlist)
-                    if (anyFailed && foreground) scheduleRetryLocked(gen)
+                    // A failure can arrive just after onStop. Keep the cooldown even for a quick return.
+                    if (anyFailed) scheduleRetryLocked(gen)
                     if (morePending) scheduleFlushLocked(gen)
                 }
             }
@@ -617,7 +618,7 @@ class TranslationEngine(
     }
 
     private fun scheduleRetryLocked(gen: Long) {
-        if (!foreground || retryDelayMs <= 0L || retryJob?.isActive == true) return
+        if (retryDelayMs <= 0L || retryJob?.isActive == true) return
         retryJob = scope.launch {
             delay(retryDelayMs)
             synchronized(lock) {

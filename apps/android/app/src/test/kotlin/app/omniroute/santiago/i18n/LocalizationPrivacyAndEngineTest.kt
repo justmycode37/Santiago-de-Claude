@@ -555,9 +555,14 @@ class LocalizationPrivacyAndEngineTest {
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun pausesRetriesWhileBackgroundedRespectsCooldownAndResumesAfterCooldown() {
+    fun pausesRetriesWhileBackgroundedRespectsCooldownAndResumesAfterCooldown() =
+        checkRetryCooldown(failedInBackground = false)
+
+    @Test fun aFailureAfterLeavingTheAppAlsoRespectsCooldownOnReturn() = checkRetryCooldown(failedInBackground = true)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun checkRetryCooldown(failedInBackground: Boolean) {
         val attempts = AtomicInteger(0)
         val offlineHttp =
             OkHttpClient.Builder()
@@ -586,6 +591,7 @@ class LocalizationPrivacyAndEngineTest {
             engine.setLanguage("es")
             engine.translate("Saved")
             scope.runCurrent()
+            if (failedInBackground) engine.setForeground(false)
             scope.advanceTimeBy(15L)
             scope.runCurrent()
             assertEquals("Expected initial attempt", 1, attempts.get())
