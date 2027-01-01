@@ -522,49 +522,18 @@ final class LiveSessionTests: XCTestCase {
         }
         var ground: WalkCues.HillGround? {
             guard isKnown, let plan else { return nil }
-            return .init(heights: plan.points.indices.map { [600, 599, 597, 596][$0 % 4] }, streets: [])
+            // (the street the walk goes along: beside none nothing is said of a hill)
+            let ends = [Town.at(-650, 0), Town.at(0, 0)].map(\.pair)
+            return .init(heights: plan.points.indices.map { [600, 599, 597, 596][$0 % 4] },
+                         streets: [.init(a: ends[0], b: ends[1], separated: false)])
         }
     }
-
-    // DIAG begin
-    func testDiagDownhill() async throws {
-        try RulesDoor.open()
-        for mode in ["none", "once", "second", "real"] {
-            let land = Land()
-            land.isKnown = true
-            app = made(); restart()
-            app.map.debugLand = land
-            if mode != "real" { app.location.pretend(nil) }
-            var real: [String] = []
-            app.location.listen("diag") { l in real.append(String(format: "%.1f:%.5f,%.5f±%.0f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000), l.coordinate.latitude, l.coordinate.longitude, l.horizontalAccuracy)) }
-            list("a", in: 10, walk: 600)
-            func fix(_ c: CLLocationCoordinate2D) {
-                app.location.onFix?(CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
-            }
-            let sim = CLLocationCoordinate2D(latitude: 46.9490, longitude: 7.4390)
-            tracking.start(journeyID: "a")
-            if mode == "once" { fix(sim) }
-            let began = Date(); var last = Date(), turns = 0, said = ""
-            while Date().timeIntervalSince(began) < 12 {
-                if mode == "second", Date().timeIntervalSince(last) > 1 { last = Date(); fix(sim) }
-                fix(Town.at(-600, 0)); turns += 1
-                let now = "\(tracking.guidance?.headline ?? "-")|\(String(describing: tracking.guidance?.kind))|km \(tracking.follower?.track.map { "\($0.i) \(Int($0.kmIn * 1000))" } ?? "-")|asks \(land.asks)"
-                if now != said { said = now; print("DIAG", mode, String(format: "%.2f", Date().timeIntervalSince(began)), turns, now) }
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-            print("DIAG", mode, "end", turns, said, "real", real.count, real.prefix(20))
-            app.location.stopListening("diag")
-            tracking.stop()
-        }
-    }
-    // DIAG end
 
     /// "Walk downhill" at the start of a walk comes as soon as the land there is known, and is looked up once.
     func testTheFirstStepsDownhill() async throws {
         try RulesDoor.open()
         let land = Land()
         app.map.debugLand = land
-        app.location.pretend(nil) // (the simulator has one, well on the way to the stop, and says it in between)
         list("a", in: 10, walk: 600)
         func stand() {
             app.location.onFix?(CLLocation(
@@ -900,9 +869,12 @@ final class LiveSessionTests: XCTestCase {
         window.isHidden = false
         return window
     }
-    /// Its walk is told as that of the journey they are on. (How far they are on it there is to tell only once they are to have set out.)
+    /// Its walk and its ride are told as those of the journey they are on; the train's waits for its tracks. (How far they are there is to tell only once they are
+    /// to have set out.)
     private func isFollowed(_ map: (host: MapHost, layer: JourneyMapLayer), onTheWay: Bool) -> Bool {
-        drawn(map.layer).first?.kind == "walk" && map.host.lead != nil && (map.layer.went != nil) == onTheWay
+        let ways = drawn(map.layer)
+        return ways.map(\.kind) == ["walk", "ride"] && !ways.contains(where: \.isWaiting) && map.host.lead != nil &&
+            (map.layer.went != nil) == onTheWay
     }
     /// What the engine is told of the journey's ways. (Not the records: they have the times.)
     private struct Way: Equatable { var step: Int, kind: String, path: [[Double]], isWaiting: Bool }
@@ -950,7 +922,7 @@ final class LiveSessionTests: XCTestCase {
             app.open(.tracking("old"))
             var map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old")
-            await until("its walk is drawn, \(what)") { isFollowed(map, onTheWay: minutes < 60) }
+            await until("its lines are drawn, \(what)") { isFollowed(map, onTheWay: minutes < 60) }
             let before = drawn(map.layer), steps = tracking.trip?.steps.count
             XCTAssertEqual(ends(before.first).map { $0 < 1 }, [true, true], what)
             app.map.remove(map.layer)
@@ -960,14 +932,14 @@ final class LiveSessionTests: XCTestCase {
             await until("it is opened, \(what)") { app.mapPath.last == .tracking("old") }
             map = try showMap(in3D: in3D)
             tracking.start(journeyID: "old") // (as its screen does)
-            await until("its line is drawn, \(what)") { isFollowed(map, onTheWay: minutes < 60) }
+            await until("its lines are drawn again, \(what)") { isFollowed(map, onTheWay: minutes < 60) }
             let after = drawn(map.layer)
             XCTAssertEqual(after.map(\.step), before.map(\.step), what)
             XCTAssertEqual(after.map(\.kind), before.map(\.kind), what)
             XCTAssertEqual(ends(after.first).map { $0 < 1 }, [true, true], what)
             XCTAssertEqual(tracking.trip?.steps.count, steps, what)
             // (on the way time has gone on)
-            if minutes > 60 { XCTAssertEqual(after.first, before.first, what) }
+            if minutes > 60 { XCTAssertEqual(after, before, what) }
             XCTAssertEqual(tracking.own?.startsHere, true, what)
             XCTAssertEqual(tracking.camera.state, .on, what)
             app.map.remove(map.layer)
