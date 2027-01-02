@@ -92,7 +92,7 @@ final class SavedCardStore {
 
     // A replacement timetable supplies new ride IDs. The first live question for them is still due.
     private nonisolated static func renewed(_ saved: SavedJourney, _ timeline: JourneyTimeline) -> Bool {
-        saved.checked != nil && saved.heard == nil && !timeline.rides.contains { $0.live.contains { $0.told != nil } }
+        saved.checked != nil && saved.heard == nil && !timeline.rides.contains { $0.live.contains { $0.trip != nil } }
     }
 
     private nonisolated enum Update: Sendable {
@@ -171,21 +171,17 @@ final class SavedCardStore {
         _ timeline: JourneyTimeline, _ bookmark: SavedJourney, _ engine: JourneyEngine,
         _ options: Kante_V1_PlanOptions, _ at: Date
     ) async throws -> Update {
-        var q = timeline.wholeQuestion
         do {
-            let answer = try await engine.refresh([q.journey])
-            guard answer.realtime, answer.said.count == 1, answer.said[0].leave > 0,
-                  answer.said[0].rides.count == timeline.rides.count
-            else {
-                throw KanteError(reason: .down)
-            }
-            // A missing trip is no observation, even after its scheduled arrival.
-            q.asks = q.asks.filter { ask in
-                answer.trips.contains { $0.tripID == ask.trip && $0.serviceDate == ask.date }
-            }
-            guard !q.asks.isEmpty else { throw KanteError(reason: .down) }
+            let t = at.timeIntervalSince1970
+            guard let ask = timeline.ask(now: t, whole: true)?.requests.first else { throw KanteError(reason: .down) }
+            let answer = try await engine.refresh(ask.question)
+            // (a missing trip is no observation, even after its scheduled arrival)
+            guard let heard = JourneyTimeline.heard(answer, of: [timeline], now: t)[0], heard.checked,
+                  heard.news != .none
+            else { throw KanteError(reason: .down) }
             var updated = timeline
-            updated.take(answer, to: q, at: at)
+            updated.take(heard.shown)
+            updated.lay(now: t)
             let oldest = updated.rides.flatMap(\.live).map(\.at).min() ?? .distantPast
             return .save(updated, heard: oldest > .distantPast ? oldest.timeIntervalSince1970 : bookmark.heard)
         } catch let e as KanteError where e.code == KanteError.notFound {

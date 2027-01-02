@@ -5,9 +5,6 @@ nonisolated enum JoinWire {
         var maxWalkMin: Double
         var walkS: UInt32
     }
-    struct Batches: Codable, Sendable {
-        var legs: [Int]
-    }
     struct Best: Codable, Sendable {
         var ways: [Feeder]
     }
@@ -94,7 +91,6 @@ nonisolated enum JoinWire {
         var way: Int? = nil
     }
     static func access(_ input: Access) -> Departure? { Rules.ask(.join, ["access": input]) }
-    static func batches(_ input: Batches) -> [[Int]]? { Rules.ask(.join, ["batches": input]) }
     static func best(_ input: Best) -> Selection? { Rules.ask(.join, ["best": input]) }
     static func calls(_ input: Calls) -> [Stop]? { Rules.ask(.join, ["calls": input]) }
     static func change(_ input: Change) -> Transfer? { Rules.ask(.join, ["change": input]) }

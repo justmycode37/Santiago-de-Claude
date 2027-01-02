@@ -34,7 +34,7 @@ final class NowStoreTests: XCTestCase {
                 self.lock.withLock { self._trips.append(r.id) }
                 throw KanteError(reason: .refused)
             },
-            reverse: { _ in throw KanteError(reason: .down) }, refresh: { q in
+            reverse: { _ in throw KanteError(reason: .down) }, refresh: SaidStandIn.refresh { q in
                 self.lock.withLock { self._trips += q.flatMap(\.trips) }
                 return SaidStandIn.refresh(q, self.liveTrips)
             })

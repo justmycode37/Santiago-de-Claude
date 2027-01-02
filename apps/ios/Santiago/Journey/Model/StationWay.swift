@@ -207,12 +207,3 @@ nonisolated extension JourneyTimeline {
         return .with { $0.kind = .transfer; $0.dep = UInt32(max(0, t0)) }
     }
 }
-
-nonisolated extension Journey {
-    /// Another way for one of its walks.
-    mutating func setWalk(_ w: Kante_V1_Walk, part p: Int) {
-        guard parts.indices.contains(p), let old = parts[p].walk, old != w else { return }
-        newWalks.insert(p)
-        parts[p] = .walk(w)
-    }
-}

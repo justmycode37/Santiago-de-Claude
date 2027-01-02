@@ -112,7 +112,7 @@ nonisolated extension NowOption {
     /// A journey of the engine; nil for one that cannot be made (cancelled, a stop that is left out, a change that is missed).
     /// - Parameter avoidsStairs: few stairs or none were asked for
     init?(_ t: JourneyTimeline, avoidsStairs: Bool = false) {
-        guard t.journey.canBeMade, !t.isBroken(now: t.start) else { return nil }
+        guard t.journey.canBeMade, !t.isBroken else { return nil }
         let first = t.rides.first
         leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
         arrive = t.end

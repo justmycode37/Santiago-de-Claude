@@ -259,9 +259,7 @@ nonisolated extension TripFollower {
                 $0.arrived ? false : steps($0.i).kind != .ride && !steps($0.i).isFinal && steps($0.i).nextRide != nil
             } ??
             false
-        // (standing at a via with its stay not over: the change after it is still to be made)
-        let staying = walking && trackingView(now: now)?.staying ?? 0 > 0
-        if let n = brokenChange(from: t.map { $0.i + (walking && !staying ? 1 : 0) } ?? 0, now: now) {
+        if let n = trackingView(now: now)?.trip?.lost {
             let r = trip.rides[n], dep = r.from.live(arrival: false) ?? 0
             var g = off(.noTime, "time|\(n)", step: step(ofRide: n), line: r.line)
             g.place = r.from.stopName
@@ -272,25 +270,6 @@ nonisolated extension TripFollower {
     }
     private func steps(_ i: Int) -> JourneyStep {
         trip.steps[i]
-    }
-
-    /// The first ride ahead that cannot be reached in time by the live times.
-    private func brokenChange(from: Int, now: Double) -> Int? {
-        for (i, st) in trip.steps.enumerated() where i >= from {
-            if st.kind == .change {
-                let a = trip.rides[st.from!], b = trip.rides[st.next!]
-                guard let arr = a.to.live(arrival: true), let dep = b.from.live(arrival: false) else { continue }
-                let stay = st.spare?.stayS ?? 0, via = stay > 0 ? trip.vias(at: st).last : nil,
-                    spot = via.flatMap { trip.visit($0.number) }.flatMap { $0.step == i ? $0 : nil }
-                if now < dep || now < arr || now < (spot?.arrival ?? arr) + stay,
-                   trip.spare(at: i)?.level == .missed { return st.next }
-            } else if st.kind == .walk, trip.viaSpare(at: i)?.level == .missed, let n = trip.viaOnward(i) {
-                let there = st.via == .to ? st.over : i > 0 ? trip.steps[i - 1].over : nil,
-                    stay = Double(trip.vias(at: st).first?.stayS ?? 0)
-                if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + stay { return n }
-            }
-        }
-        return nil
     }
 
     // MARK: On the way

@@ -188,13 +188,6 @@ nonisolated struct TripFollower: Sendable {
         return f
     }
 
-    /// The journey as it is asked for when the rules want to `hear` of it.
-    func question(_ due: [FollowWire.LegAt]) -> JourneyTimeline.LiveQuestion {
-        .init(journey: trip.journey.asked(), asks: due.compactMap { at in
-            trip.steps[at.step].ride.map { trip.ask($0, at.leg) }
-        })
-    }
-
     // MARK: The walk from where they are
 
     /// The question to the engine that `ask` stands for.
@@ -378,13 +371,6 @@ nonisolated struct TripFollower: Sendable {
         return line.point(atKm: 0).map { (LiveGeo.bearing(p, $0), nil) }
     }
     private static let atWayM = 60.0
-
-    // MARK: Live times
-
-    /// Writes the engine's answer to `q` in (nil: none came); `tell` follows.
-    mutating func took(_ answer: Kante_V1_RefreshResponse?, to q: JourneyTimeline.LiveQuestion, at asked: Double) {
-        trip.write(answer, to: q, at: Date(timeIntervalSince1970: asked))
-    }
 }
 nonisolated extension FollowWire {
     static func point(_ p: CLLocationCoordinate2D) -> [Double] {

@@ -179,7 +179,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// Whether the bell is worth showing: for a trip that can be made, or to take back one that is set.
     func offersLeave(_ t: JourneyTimeline, now: Double) -> Bool {
         var query = request(.offer, for: t, now: now)
-        query.blocked = t.rides.contains { $0.trouble() != nil } || t.isBroken(now: now)
+        query.blocked = t.rides.contains { $0.trouble() != nil } || t.isBroken
         return query.decision.offer
     }
     static func leaveNotice(_ t: JourneyTimeline, now: Double) -> TripNotice? {
@@ -301,7 +301,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
         query.wanted = wanted
         query.live = isLive
         query.followed = true
-        query.blocked = t.isBroken(now: now)
+        query.blocked = t.isBroken
         return apply(query, to: t, journey: journey())
     }
     mutating func dropLeave(of t: JourneyTimeline) -> [NoticeOrder] {

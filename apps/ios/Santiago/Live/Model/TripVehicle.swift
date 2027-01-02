@@ -36,7 +36,7 @@ nonisolated enum TripVehicle {
     }
 
     private static func first(_ n: Int, of r: JourneyRide) -> Int? {
-        r.seqIndex[n][r.legs[n].from.seq]
+        r.stop(n, r.legs[n].from.seq)
     }
     private static func input(_ p: Kante_V1_Position) -> LiveWire.Position {
         .init(

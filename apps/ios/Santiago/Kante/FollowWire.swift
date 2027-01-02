@@ -50,8 +50,8 @@ nonisolated enum FollowWire {
         var switched: Bool = false
     }
     struct Heard: Codable, Sendable {
+        var answer: String? = nil
         var id: UInt32
-        var ok: Bool
     }
     struct Lay: Codable, Sendable {
         var bare: Bool = false
@@ -135,22 +135,16 @@ nonisolated enum FollowWire {
     struct Told: Codable, Sendable {
         var destination: String? = nil
         var edges: [Edges] = []
-        var heard: [TripHeard] = []
         var journey: String = ""
         var marginS: Double = 0.0
         var origin: String? = nil
         var pace: Double = 0.0
-        var said: String? = nil
         var vias: [Wish] = []
         var ways: [WayTold] = []
     }
-    struct TripHeard: Codable, Sendable {
-        var at: Double = 0.0
-        var trip: String = ""
-    }
     struct Trips: Codable, Sendable {
+        var answer: String? = nil
         var id: Int
-        var known: String? = nil
     }
     struct Via: Codable, Sendable {
         var point: Point? = nil
@@ -199,6 +193,8 @@ nonisolated enum FollowWire {
     struct Laid: Codable, Sendable {
         var end: Double
         var lines: [Shape]? = nil
+        var lost: Int? = nil
+        var shown: Shown? = nil
         var start: Double
         var steps: [Stage]
         var vias: [Spot?]
@@ -226,6 +222,17 @@ nonisolated enum FollowWire {
         var path: String
         var stopAt: [Int]
         var walked: Int
+    }
+    struct Shown: Codable, Sendable {
+        var arrival: Double
+        var journey: String? = nil
+        var parts: [ShownPart]
+    }
+    struct ShownPart: Codable, Sendable {
+        var first: Int
+        var last: Int
+        var turns: [Int]
+        var waitS: Double
     }
     enum Side: String, Codable, Sendable { case to, from }
     struct Spot: Codable, Sendable {
@@ -321,15 +328,11 @@ nonisolated enum FollowWire {
         var soon: Bool
     }
     struct Hear: Codable, Sendable {
-        var due: [LegAt]
         var id: UInt32
+        var question: String
     }
     struct LastStop: Codable, Sendable {
         var call: Int? = nil
-        var step: Int
-    }
-    struct LegAt: Codable, Sendable {
-        var leg: Int
         var step: Int
     }
     struct Look: Codable, Sendable {
@@ -361,6 +364,10 @@ nonisolated enum FollowWire {
         var onRoute: Bool
         var walkedKmIn: Double? = nil
     }
+    struct Onto: Codable, Sendable {
+        var step: Int
+        var which: Which
+    }
     struct Onward: Codable, Sendable {
         var aboard: Aboard? = nil
         var last: LastStop? = nil
@@ -388,11 +395,6 @@ nonisolated enum FollowWire {
         var speed: Double? = nil
         var t: Double
     }
-    struct Replace: Codable, Sendable {
-        var key: String
-        var step: Int
-        var which: Which
-    }
     struct Show: Codable, Sendable {
         var aboard: Bool
         var ahead: [StepCall]
@@ -406,6 +408,7 @@ nonisolated enum FollowWire {
         var boarding: BoardingAt
         var cameraAboard: Bool
         var canAlert: Bool
+        var checked: Double? = nil
         var clock: Timed? = nil
         var dot: [Double]? = nil
         var due: Bool
@@ -500,9 +503,9 @@ nonisolated enum FollowWire {
         var look: Look? = nil
         var lost: Bool
         var needsTrip: Bool
+        var onto: Onto? = nil
         var plan: Plan? = nil
         var rejected: Bool
-        var replace: Replace? = nil
         var show: Show? = nil
         var take: Take? = nil
         var walk: WalkAsk? = nil

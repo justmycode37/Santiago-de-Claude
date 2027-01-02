@@ -55,12 +55,14 @@ final class JourneySheetTests: XCTestCase {
         stays: [(leg: Int, s: Int)] = [],
         _ change: (inout Kante_V1_Journey) -> Void = { _ in }
     ) -> JourneyTimeline {
-        JourneyTimeline(
+        var t = JourneyTimeline(
             Journey(SaidStandIn.said(api(change), stays: stays)),
             destination: "Home",
             via: via,
             extraMin: extraMin
         )
+        t.lay(now: ctx(0).now)
+        return t
     }
     private func names(_ items: [SheetItem]) -> [String] {
         items.map {
@@ -552,7 +554,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertFalse(skipped.canRecommend)
         XCTAssertFalse(missed.canRecommend)
         XCTAssertTrue(timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }
-            .isBroken(now: 0))
+            .isBroken)
         let open = timeline { $0.outside.secs = 420 }
         XCTAssertNil(open.row(ctx(0)).outside)
         XCTAssertNotNil(open.row(ctx(0) { $0.lessOutside = true }).outside)
@@ -608,8 +610,8 @@ final class JourneySheetTests: XCTestCase {
 
     /// The first train is so late that the change is lost: the page says so first, before the journey is followed too, and does not count down to it.
     func testAJourneyWhoseChangeIsLostSaysSo() {
-        let t = timeline { $0.legs[1].ride.to.arr = Fx.at(48); $0.legs[1].ride.to.live = true },
-            a = t.firstAction(ctx(0))
+        var t = timeline { $0.legs[1].ride.to.arr = Fx.at(48); $0.legs[1].ride.to.live = true }
+        let a = t.firstAction(ctx(0))
         XCTAssertEqual(a.text, "Not enough time to change at Olten · S3 leaves 12:50")
         XCTAssertEqual(a.state, .lost)
         XCTAssertNil(a.platform)
@@ -620,13 +622,14 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertNil(row.state)
         XCTAssertFalse(row.gone)
         XCTAssertEqual(t.row(ctx(6)).title, "Left 2 min ago")
+        XCTAssertTrue(t.canBeMade(ctx(12) { $0.onboard = true }), "on board the rest is still the trip")
+        XCTAssertEqual(t.firstAction(ctx(12) { $0.onboard = true }).stop, "Olten")
+        t.lay(now: ctx(51).now)
         XCTAssertEqual(
             t.firstAction(ctx(51)).text,
             "S3 Next stop: Aarau · 13:10",
             "both trains are behind the traveller, however they went on"
         )
-        XCTAssertTrue(t.canBeMade(ctx(12) { $0.onboard = true }), "on board the rest is still the trip")
-        XCTAssertEqual(t.firstAction(ctx(12) { $0.onboard = true }).stop, "Olten")
     }
 
     /// In the late first train the button leads back to the trip, not to a journey from the stop they have left.
@@ -655,10 +658,10 @@ final class JourneySheetTests: XCTestCase {
     func testARideAfterTheViaThatIsLostSaysSo() {
         let stop = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: olten), stayS: 600)
         let t = timeline(via: stop, stays: [(leg: 3, s: 600)]) { $0.legs[1].ride.to.live = true }
-        XCTAssertEqual(t.lostChange(now: ctx(0).now), 1, "10 min there and 5 to walk, with 10 between the trains")
+        XCTAssertEqual(t.lost, 1, "10 min there and 5 to walk, with 10 between the trains")
         XCTAssertEqual(t.firstAction(ctx(0)).state, .lost)
         XCTAssertNil(timeline(via: JourneyVia(place: stop.place, stayS: 120)) { $0.legs[1].ride.to.live = true }
-            .lostChange(now: ctx(0).now))
+            .lost)
     }
 
     /// Zürich HB 41/42 to 14 as of 28 December 2026: 180 s between the trains, the engine's walk 180 s, the station's own way 191 s. It is tight, until the first
@@ -676,7 +679,7 @@ final class JourneySheetTests: XCTestCase {
             t.lay(now: 0)
             let isMissed = late > 0, c = ctx(0), step = walk(t, 1, c).spare
             XCTAssertEqual(t.spare(at: 2)?.seconds, spare)
-            XCTAssertEqual(t.lostChange(now: c.now), isMissed ? 1 : nil)
+            XCTAssertEqual(t.lost, isMissed ? 1 : nil)
             XCTAssertEqual(t.canBeMade(c), !isMissed)
             XCTAssertEqual(t.row(c).flagText, isMissed ? "Missed connection" : "Tight connection")
             XCTAssertEqual(step?.level, isMissed ? .missed : .tight)
@@ -820,8 +823,8 @@ final class JourneySheetTests: XCTestCase {
         let later = ctx(30) // (an answer counts as today's truth for 100 s)
         func hear(cancelled: Bool, at: UInt32) {
             t.hear(
-                t.toAsk(now: Double(at)).map { a in
-                    .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (a.trip, a.date, cancelled) }
+                t.rides.flatMap(\.legs).map { l in
+                    .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (l.tripID, l.serviceDate, cancelled) }
                 },
                 at: Double(at)
             )

@@ -146,34 +146,6 @@ struct OwnVehicleTests {
         #expect(OwnPlan.hop(hops, at: 320)?.behind != nil)
     }
 
-    @Test func theTimesFollowThePlaceOfTheVehicle() {
-        var trip = Kante_V1_Trip()
-        trip.calls = [
-            call(3, at(0), arr: nil, dep: 100),
-            call(4, at(2000), arr: 200, dep: 240),
-            call(6, at(5000), arr: 400, dep: nil)
-        ]
-        let now = OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: 405), .init(seq: 6, arr: 565, dep: nil)])
-        #expect(now.calls.map { $0.hasArr ? $0.arr : 0 } == [0, 380, 565])
-        #expect(now.calls[1].dep == 405 && now.calls[1].aimedArr == 200 && now.calls[1].hasForecast(arrival: true))
-        #expect(now.calls[0] == trip.calls[0])
-        #expect(OwnPlan.corrected(trip, by: []) == trip)
-    }
-
-    /// Without a signal it is as late as it was when it was seen last: nobody observes that.
-    @Test func whatIsReckonedIsNotObserved() {
-        var trip = Kante_V1_Trip()
-        trip.calls = [call(3, at(0), arr: nil, dep: 100), call(4, at(2000), arr: 200, dep: nil)]
-        trip.liveInfo.state = .timetable
-        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: true).liveInfo
-            .state == .observed)
-        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo
-            .state == .predicted)
-        trip.liveInfo.state = .predicted
-        #expect(OwnPlan.corrected(trip, by: [.init(seq: 4, arr: 380, dep: nil)], isSeen: false).liveInfo
-            .state == .predicted)
-    }
-
     /// "16:19", "16:19 +1" and "16:20 +1" within a minute: another minute is said only once it is clearly another one, and seconds are never far off.
     @Test func theMinuteThatIsSaidIsSteady() {
         var own = OwnTimes(), said: [Double] = [], dice = Dice(4)

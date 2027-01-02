@@ -145,12 +145,13 @@ final class ExampleTripsTests: XCTestCase {
             let order = x.answers.flatMap(\.journeys).map(\.id)
             for i in list.indices {
                 // (only what the app asks for by itself: `JourneyStore.poll`)
-                guard let q = list[i].question(now: now.timeIntervalSince1970) else { continue }
+                guard list[i].isDue(now.timeIntervalSince1970) else { continue }
                 guard var answer = x.fresh, answer.said.count == order.count,
                       let n = order.firstIndex(of: list[i].journey.id)
                 else { throw Wrong("nothing is stored of \(list[i].journey.id) after the news") }
                 (answer.trips, answer.said) = (x.news, [answer.said[n]])
-                list[i].take(answer, to: q, at: now)
+                list[i].take(answer: answer, at: now.timeIntervalSince1970)
+                list[i].lay(now: now.timeIntervalSince1970)
             }
         }
         var c = SheetContext(now: now.timeIntervalSince1970)

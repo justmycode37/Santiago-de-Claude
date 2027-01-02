@@ -5,12 +5,6 @@ nonisolated enum LiveWire {
         var now: Double
         var position: Position
     }
-    struct Halt: Codable, Sendable {
-        var arr: Double? = nil
-        var dep: Double? = nil
-        var km: Double = 0.0
-        var skipped: Bool = false
-    }
     struct HopMotion: Codable, Sendable {
         var accel: Double
         var brake: Double
@@ -18,13 +12,6 @@ nonisolated enum LiveWire {
         var lenM: Double
     }
     enum Kind: String, Codable, Sendable { case cancelled, from, to, platform, timing }
-    struct Leg: Codable, Sendable {
-        var at: Double? = nil
-        var end: Double
-        var live: Bool = false
-        var plannedLive: Bool = false
-        var rideEnd: Double? = nil
-    }
     struct Memory: Codable, Sendable {
         var alert: Told? = nil
         var cancelled: Bool
@@ -46,17 +33,6 @@ nonisolated enum LiveWire {
         var seq: Int = 0
         var skipped: Bool = false
         var stop: Int? = nil
-    }
-    struct Poll: Codable, Sendable {
-        var asking: Bool = false
-        var early: Bool = false
-        var end: Double
-        var failed: Bool = false
-        var legs: [Leg] = []
-        var lowPower: Bool = false
-        var now: Double
-        var offline: Bool = false
-        var start: Double
     }
     struct Position: Codable, Sendable {
         var arr: Double? = nil
@@ -84,23 +60,10 @@ nonisolated enum LiveWire {
         var now: Double
         var starts: [Double?]
     }
-    struct Run: Codable, Sendable {
-        var age: Double = 0.0
-        var calls: [Passing] = []
-        var first: Int? = nil
-        var live: Bool = false
-        var position: Position? = nil
-    }
     enum Stop: String, Codable, Sendable { case from, to }
     struct Told: Codable, Sendable {
         var kind: Kind
         var was: String? = nil
-    }
-    struct Vehicle: Codable, Sendable {
-        var engineNow: Double? = nil
-        var legs: [Run] = []
-        var now: Double
-        var stops: [Halt]
     }
     struct Moved: Codable, Sendable {
         var arr: Double? = nil
@@ -129,24 +92,7 @@ nonisolated enum LiveWire {
         var state: [Memory]
         var withdrawn: Bool
     }
-    enum Notice: String, Codable, Sendable { case none, offline, stale }
-    struct Schedule: Codable, Sendable {
-        var active: Bool
-        var delayS: Double
-        var due: [Int]
-        var notice: Notice
-    }
-    struct Whereabouts: Codable, Sendable {
-        var at: Int? = nil
-        var engine: Moved? = nil
-        var from: Int? = nil
-        var km: Double
-        var leg: Int
-        var to: Int? = nil
-    }
     static func advance(_ input: Advance) -> Moved? { Rules.ask(.live, ["advance": input]) }
     static func news(_ input: News) -> Changes? { Rules.ask(.live, ["news": input]) }
-    static func poll(_ input: Poll) -> Schedule? { Rules.ask(.live, ["poll": input]) }
     static func riding(_ input: Riding) -> Int? { Rules.ask(.live, ["riding": input]) }
-    static func vehicle(_ input: Vehicle) -> Whereabouts? { Rules.ask(.live, ["vehicle": input]) }
 }

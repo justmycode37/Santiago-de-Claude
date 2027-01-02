@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import SwiftProtobuf
 
 // The journey as steps: walks, changes, rides and the arrival, as the shared rules lay them out by what is known now
 // (docs/shared-logic.md#following-live). Times are Unix seconds. Steps name a ride by its number among the journey's rides.
@@ -108,11 +107,6 @@ nonisolated struct StepWay: Sendable {
     }
 }
 
-nonisolated extension SwiftProtobuf.Message {
-    /// It as the rules are told of it.
-    var words: String { (try? serializedData())?.base64EncodedString() ?? "" }
-}
-
 /// The time to spare before a departure, and how it is said.
 nonisolated struct Spare: Sendable, Equatable {
     enum Level: String, Decodable, Sendable {
@@ -155,6 +149,8 @@ nonisolated struct JourneyTimeline: Sendable {
     /// When to set out, or without a walk when the first ride leaves, and when it is over, as things are now.
     private(set) var start: Double
     private(set) var end: Double
+    /// The first ride ahead that cannot be reached in time.
+    private(set) var lost: Int?
     /// Where the vias are, from the first; nil: the journey does not go through that one, or not any more.
     private var spots: [FollowWire.Spot?] = []
     private var drawn: [String] = []
@@ -192,14 +188,9 @@ nonisolated struct JourneyTimeline: Sendable {
 
     // MARK: Laid out by the rules
 
-    /// The journey as the engine planned it, and what only the phone knows of it.
+    /// The journey, and what only the phone knows of it.
     var told: FollowWire.Told {
-        let plan = Kante_V1_Journey.with { ($0.dep, $0.arr, $0.legs) = (
-            journey.api.dep,
-            journey.api.arr,
-            journey.api.legs
-        ) }
-        return .init(
+        .init(
             destination: destination,
             edges: edges.map { n, all in
                 let own = PlatformPack.platformKey(rides[n].from.quay.label)
@@ -209,9 +200,7 @@ nonisolated struct JourneyTimeline: Sendable {
                     ride: n
                 )
             },
-            heard: rides.flatMap { r in zip(r.legs, r.live).compactMap { leg, live in live.told(of: leg) } },
-            journey: plan.words, marginS: Double(extraMin * 60), origin: origin, pace: pace,
-            said: journey.api.hasSaid ? journey.api.said.words : nil,
+            journey: journey.words, marginS: Double(extraMin * 60), origin: origin, pace: pace,
             vias: (via?.all ?? []).map { .init(place: .init($0.place), stayS: Double($0.stayS)) },
             ways: ways.map(\.told)
         )
@@ -223,7 +212,8 @@ nonisolated struct JourneyTimeline: Sendable {
     /// Shows the steps as they are laid out now. True: one of them lies elsewhere than before.
     @discardableResult
     mutating func take(_ laid: FollowWire.Laid) -> Bool {
-        (start, end, spots) = (laid.start, laid.end, laid.vias)
+        (start, end, spots, lost) = (laid.start, laid.end, laid.vias, laid.lost)
+        if let shown = laid.shown { journey.show(shown); rides = journey.rides }
         guard let lines = laid.lines else {
             for (i, stage) in laid.steps.enumerated() where steps.indices.contains(i) { steps[i].laid = stage }
             return false
@@ -311,80 +301,16 @@ nonisolated struct JourneyTimeline: Sendable {
         journey.setWalk(st.way.flatMap { ways[$0].walk } ?? st.walks[0], part: p)
     }
 
-    /// Writes a ride's trip into it (leg `n` of ride `ride`), asked for at `at`; `lay` follows.
-    mutating func apply(_ trip: Kante_V1_Trip, ride: Int, leg n: Int, at: Date) {
-        guard rides.indices.contains(ride), rides[ride].live.indices.contains(n) else { return }
-        rides[ride].live[n] = RideLive(trip: trip, at: at)
-        rides[ride].apply(trip, leg: n)
-        sync(ride)
-    }
-    /// They are on `trip` in place of the vehicle planned for ride `n` (`JourneyRide.on`), asked for at `at`: the ride is that one's from here on, with its times
-    /// and platforms, and it is asked for in place of the other. False where it is none for this ride. `lay` follows.
-    mutating func ride(_ n: Int, with trip: Kante_V1_Trip, at: Date) -> Bool {
-        guard rides.indices.contains(n), let new = rides[n].on(trip), case let was = rides[n].legs[0],
-              let k = journey.api.legs
-                  .firstIndex(where: {
-                      $0.rideLeg?.tripID == was.tripID && $0.rideLeg?.serviceDate == was.serviceDate && $0.rideLeg?.from
-                          .seq == was.from.seq
-                  }) else { return false }
-        rides[n] = new
-        journey.api.legs[k].ride = new.legs[0]
-        journey.unsay(leg: new.leg)
-        apply(trip, ride: n, leg: 0, at: at)
-        return true
-    }
-    mutating func noteFailure(ride: Int, leg n: Int) {
-        guard rides.indices.contains(ride), rides[ride].live.indices.contains(n) else { return }
-        rides[ride].live[n].fails += 1
-        sync(ride)
-    }
-    /// Their trip is over, and there is nothing more to hear of it.
-    mutating func noteOver(ride: Int, leg n: Int, at: Date) {
-        rides[ride].live[n].at = at
-        sync(ride)
-    }
-    /// What the engine says of the journey now.
-    mutating func hear(_ said: Kante_V1_JourneySaid) {
-        journey.hear(said)
-        tellRides()
-    }
-    private mutating func tellRides() {
-        for (n, r) in journey.rides.enumerated() { rides[n].said = r.said }
+    /// It is as an answer makes it, `heard` of these rides here or elsewhere. `lay` follows.
+    mutating func take(_ heard: TimelineWire.Shown) {
+        journey.show(.init(heard))
+        rides = journey.rides
         version += 1
     }
-    /// The rides whose vehicle they are in go by its place: that knows better when it is where than what the engine heard last. Its own answers stay beside it
-    /// (`RideLive.engine`). `lay` follows.
-    /// - Parameter times: those of the trip `tripID|serviceDate`; none: the engine's own hold, again where the place of a vehicle made others before
-    /// - Returns: whether anything is by a place now, or is not any more
-    @discardableResult
-    mutating func correct(isSeen: Bool, by times: (String) -> [OwnRide.Times]) -> Bool {
-        var own: [Kante_V1_Trip] = [], isCorrected = false
-        for (i, r) in rides.enumerated() {
-            for (n, l) in r.live.enumerated() {
-                guard let told = l.told else { continue }
-                let times = times("\(r.legs[n].tripID)|\(r.legs[n].serviceDate)")
-                if !times.isEmpty {
-                    isCorrected = true
-                    apply(OwnPlan.corrected(told, by: times, isSeen: isSeen), ride: i, leg: n, at: l.at)
-                    (rides[i].live[n].engine, rides[i].live[n].fails) = (told, l.fails)
-                    sync(i)
-                } else if l.engine != nil {
-                    isCorrected = true
-                    apply(told, ride: i, leg: n, at: l.at)
-                    rides[i].live[n].fails = l.fails
-                    sync(i)
-                }
-                if rides[i].live[n].engine != nil, let trip = rides[i].live[n].trip { own.append(trip) }
-            }
-        }
-        if own.isEmpty, let said = journey.engineSaid { hear(said) }
-        guard !own.isEmpty, let said = Rules.said(journey.asked(), by: own) else { return isCorrected }
-        journey.hearOwn(said)
-        tellRides()
-        return isCorrected
-    }
-    private mutating func sync(_ n: Int) {
-        let r = rides[n]; journey.updateRide(n) { $0 = r }
+    /// What was heard of the same plan elsewhere since. `lay` follows.
+    mutating func takeNews(of other: Self) {
+        journey = other.journey
+        rides = journey.rides
         version += 1
     }
 
@@ -407,9 +333,6 @@ nonisolated struct JourneyTimeline: Sendable {
         let st = steps[i]
         guard st.kind == .walk, let t = st.spare, let s = t.spare else { return nil }
         return Spare(s, level: .init(t), estimated: st.estimated, extraMin: extraMin)
-    }
-    func viaOnward(_ i: Int) -> Int? {
-        steps[i].onward.flatMap { steps[$0].ride }
     }
 
     // MARK: The vias

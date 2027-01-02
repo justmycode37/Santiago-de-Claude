@@ -194,46 +194,69 @@ nonisolated enum SaidStandIn {
         return say(legs, dep: dep, arr: last?.walkLeg?.arr ?? last?.ride.to.arr ?? 0, stays: stays(j.said, legs.count))
     }
 
-    /// The engine's library says it by the times of the train they are in; without it (scripts/test-logic.sh) this does.
-    static func open() {
-        #if !canImport(KanteEngine)
-            Rules.openedSaid = { journey, trips in
-                guard var j = try? Kante_V1_HeldJourney(serializedBytes: journey),
-                      let own = try? Kante_V1_RefreshResponse(serializedBytes: trips) else { return nil }
-                for i in j.legs.indices {
-                    guard case .ride(var h)? = j.legs[i].kind else { continue }
-                    h.clearLastAt()
-                    j.legs[i].ride = h
-                }
-                return try? held(j, own.trips).serializedData()
-            }
-        #endif
+    /// The journeys of a question of the rules.
+    static func asked(_ question: String) -> [Kante_V1_HeldJourney] {
+        Kante_V1_RefreshRequest(words: question)?.journeys ?? []
     }
-
+    /// An engine that is asked so.
+    static func refresh(
+        _ answer: @escaping @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
+    ) -> @Sendable (String) async throws -> String {
+        { try await answer(asked($0)).words }
+    }
     static func refresh(_ journeys: [Kante_V1_HeldJourney], _ trips: [Kante_V1_Trip]) -> Kante_V1_RefreshResponse {
         .with { ($0.trips, $0.said, $0.realtime) = (trips, journeys.map { held($0, trips) }, true) }
     }
 }
 
-nonisolated extension JourneyTimeline {
-    /// The engine has been asked, and has these trips; nil: no answer came.
-    mutating func hear(_ trips: [Kante_V1_Trip]?, at: Double) {
-        guard let q = question(now: at) else { return }
-        take(trips.map { SaidStandIn.refresh([q.journey], $0) }, to: q, at: Date(timeIntervalSince1970: at))
+nonisolated extension Kante_V1_HeldJourney {
+    /// The trips it is asked for on.
+    var trips: [String] {
+        legs.compactMap { if case .ride(let r)? = $0.kind { "\(r.tripID)|\(r.serviceDate)" } else { nil } }
     }
-    /// The engine has this trip for leg `n` of a ride, and says what the journey is by it. `requay` and `applyLiveTimes` follow.
+}
+
+nonisolated extension JourneyTimeline {
+    /// What the engine is asked of all of it, whenever it runs.
+    var question: String { ask(now: 0, whole: true)?.requests.first?.question ?? "" }
+    var asked: Kante_V1_HeldJourney { SaidStandIn.asked(question).first ?? .init() }
+    /// It is asked for now.
+    func isDue(_ now: Double, early: Bool = false) -> Bool {
+        ask(now: now, early: early)?.requests.isEmpty == false
+    }
+
+    /// The engine has answered this; nil: no answer came. `lay` follows.
+    mutating func take(answer: Kante_V1_RefreshResponse?, at: Double) {
+        if let heard = Self.heard(answer?.words, of: [self], now: at)[0] { take(heard.shown) }
+    }
+    /// The engine has been asked, if it is time for that, and has these trips; nil: no answer came.
+    mutating func hear(_ trips: [Kante_V1_Trip]?, at: Double) {
+        guard isDue(at) else { return }
+        take(answer: trips.map { SaidStandIn.refresh([asked], $0) }, at: at)
+        lay(now: at)
+    }
+    /// The engine has this trip for leg `n` of a ride, and says what the journey is by it. `lay` follows.
     mutating func hear(_ trip: Kante_V1_Trip, ride: Int, leg n: Int, at: Date) {
-        var trip = trip, asked = journey.asked(), leg = rides[ride].legs[n]
-        (trip.tripID, trip.serviceDate) = (leg.tripID, leg.serviceDate)
-        apply(trip, ride: ride, leg: n, at: at)
-        hear(SaidStandIn.held(asked, [trip]))
+        let trip = own(trip, ride, n)
+        take(answer: SaidStandIn.refresh([asked], [trip]), at: at.timeIntervalSince1970)
+    }
+    /// The same of an engine that says nothing by it.
+    mutating func apply(_ trip: Kante_V1_Trip, ride: Int, leg n: Int, at: Date) {
+        let trip = own(trip, ride, n)
+        take(answer: .with { ($0.trips, $0.realtime) = ([trip], true) }, at: at.timeIntervalSince1970)
+    }
+    private func own(_ trip: Kante_V1_Trip, _ ride: Int, _ n: Int) -> Kante_V1_Trip {
+        var trip = trip
+        (trip.tripID, trip.serviceDate) = (rides[ride].legs[n].tripID, rides[ride].legs[n].serviceDate)
+        return trip
     }
 }
 
 nonisolated extension AwaitedJourney {
     mutating func hear(_ trips: [Kante_V1_Trip], at: Double) {
-        guard let q = timeline.question(now: at, isEarly: true) else { return }
-        take(SaidStandIn.refresh([q.journey], trips), to: q, at: Date(timeIntervalSince1970: at))
+        guard timeline.isDue(at, early: true) else { return }
+        let answer = SaidStandIn.refresh([timeline.asked], trips)
+        if let heard = JourneyTimeline.heard(answer.words, of: [timeline], now: at)[0] { take(heard.shown, now: at) }
     }
 }
 
@@ -260,7 +283,7 @@ nonisolated extension JourneyEngine {
             walk: walk,
             trip: trip,
             reverse: reverse,
-            refresh: { try await Self.refresh($0, trip) }
+            refresh: SaidStandIn.refresh { try await Self.refresh($0, trip) }
         )
     }
     /// The engine is down where it has none of the trips for that; one it refuses it does not know.
