@@ -3,6 +3,7 @@ package app.omniroute.santiago.ui
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.arrivalDelayMin
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
@@ -98,6 +99,64 @@ class MapChromePillTest {
         assertEquals(1, pillLateMinutes(2_200, 2_220))
         assertEquals(6, pillLateMinutes(2_200, 2_520))
         assertEquals(0, pillLateMinutes(2_200, 2_000))
+    }
+
+    @Test
+    fun pillLateMinutesReportsLiveDelayEvenWhenJourneyArrMatchesArrivalMs() {
+        val delayed =
+            Journey.newBuilder()
+                .setId("j-late")
+                .setDep(1_000)
+                .setArr(2_740)
+                .addLegs(
+                    Leg.newBuilder()
+                        .setRide(
+                            RideLeg.newBuilder()
+                                .setLine(Line.newBuilder().setName("10").setCategory("B").setMode(Mode.MODE_BUS))
+                                .setFrom(
+                                    StopCall.newBuilder()
+                                        .setDep(1_200)
+                                        .setAimedDep(1_200)
+                                        .setQuay(Quay.newBuilder().setStationName("A")),
+                                )
+                                .setTo(
+                                    StopCall.newBuilder()
+                                        .setArr(2_540)
+                                        .setAimedArr(2_000)
+                                        .setLive(true)
+                                        .setQuay(Quay.newBuilder().setStationName("B")),
+                                ),
+                        ),
+                )
+                .build()
+        val state =
+            FollowState(journey = delayed, legIndex = 0, position = null, bearing = null, arrivalMs = 2_740_000L)
+        assertEquals(9, state.arrivalDelayMin)
+        assertEquals(9, pillLateMinutes(state))
+
+        val early =
+            delayed
+                .toBuilder()
+                .setLegs(
+                    0,
+                    delayed
+                        .getLegs(0)
+                        .toBuilder()
+                        .setRide(
+                            delayed
+                                .getLegs(0)
+                                .ride
+                                .toBuilder()
+                                .setTo(
+                                    delayed.getLegs(0).ride.to.toBuilder().setArr(1_880),
+                                ),
+                        ),
+                )
+                .build()
+        val earlyState =
+            FollowState(journey = early, legIndex = 0, position = null, bearing = null, arrivalMs = 1_880_000L)
+        assertEquals(-2, earlyState.arrivalDelayMin)
+        assertEquals(0, pillLateMinutes(earlyState))
     }
 
     @Test
