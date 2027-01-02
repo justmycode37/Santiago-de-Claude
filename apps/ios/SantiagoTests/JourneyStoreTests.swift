@@ -1083,16 +1083,22 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
         await plan()
         let kept = store.keepable(try XCTUnwrap(store.timelines["b"])), store = store!
+        // (no answer before the other plan is under way: an early one is never seen loading)
+        let first = Gate(), second = Gate()
+        engine.gate = first
         async let found = store.reopen(kept)
         while store.phase != .loading { await Task.yield() }
         store.plan(keepSelection: true)
+        await first.open()
         guard case .found(let j) = await found else { return XCTFail() }
         XCTAssertEqual(j.id, "b")
         // (they plan another trip meanwhile: neither found nor gone)
+        engine.gate = second
         async let other = store.reopen(kept)
         while store.phase != .loading { await Task.yield() }
         app.to = AppPlace(name: "Chur", coordinate: .init(latitude: 46.85, longitude: 9.53), kind: .pin)
         store.plan()
+        await second.open()
         guard case .unanswered = await other else { return XCTFail() }
     }
 
