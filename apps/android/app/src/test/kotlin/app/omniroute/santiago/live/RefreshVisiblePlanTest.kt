@@ -8,6 +8,7 @@ import kante.v1.Position
 import kante.v1.PositionState
 import kante.v1.Trip
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -163,5 +164,58 @@ class RefreshVisiblePlanTest {
         online.value = true
         runCurrent()
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun explorerTripPollingWakesEarlyForNewerFleetUpdateWhileHealthy() = runTest {
+        val online = MutableStateFlow(true)
+        val wake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var calls = 0
+        var fail = false
+        val runningTrip =
+            Trip.newBuilder()
+                .setTripId("T1")
+                .setServiceDate("2026-12-22")
+                .setPosition(Position.newBuilder().setState(PositionState.POSITION_STATE_BETWEEN))
+                .build()
+
+        val job = launch {
+            runExplorerTripPolling(
+                online = online,
+                initialAgeMs = { null },
+                initiallyFailed = { false },
+                randomUnit = { 0.5 },
+                wake = wake,
+                fetch = {
+                    calls++
+                    if (fail) throw IOException("offline")
+                    runningTrip
+                },
+                onAnswer = {},
+                onFailed = {},
+                isEnded = { false },
+            )
+        }
+
+        runCurrent()
+        assertEquals(1, calls)
+
+        // At 15 s (halfway through the 30 s interval), a newer fleet live update triggers an immediate refresh.
+        advanceTimeBy(15_000L)
+        runCurrent()
+        assertEquals(1, calls)
+        wake.tryEmit(Unit)
+        runCurrent()
+        assertEquals(2, calls)
+
+        // During failure backoff, wake signals do not bypass exponential backoff.
+        fail = true
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertEquals(3, calls)
+        wake.tryEmit(Unit)
+        runCurrent()
+        assertEquals(3, calls)
+        job.cancel()
     }
 }

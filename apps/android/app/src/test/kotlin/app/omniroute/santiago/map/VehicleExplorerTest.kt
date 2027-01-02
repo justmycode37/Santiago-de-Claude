@@ -185,7 +185,7 @@ class VehicleExplorerTest {
     }
 
     @Test
-    fun reportCombinesFreshFleetEtaWithTripStopAndServiceDate() {
+    fun reportCombinesFreshFleetStatusWithTripForecastStopAndServiceDate() {
         val wrongDay = tram().setServiceDate("2026-12-15").build()
         val moving =
             tram()
@@ -204,13 +204,58 @@ class VehicleExplorerTest {
         assertNull(report.position?.trip)
         assertEquals("Bärenplatz", report.stop?.name)
         assertEquals("B", report.stop?.platform)
-        assertEquals(122, report.stop?.time)
+        assertEquals(110, report.stop?.time)
         assertEquals("Bahnhof", report.board?.name)
         assertEquals(VehicleStatus.PREDICTED, report.status)
         assertTrue(report.congestion && report.uncertain)
         val fallback = vehicleReport(target, stream.copy(vehicles = listOf(wrongDay)), answer, false, 6_000, 105)
         assertEquals(VehicleStatus.TIMETABLE, fallback.status)
         assertEquals(answer.trip, fallback.position?.trip)
+    }
+
+    @Test
+    fun reportKeepsTripForecastTimesForNextAndOnwardStopsInsteadOfFleetAnimation() {
+        val third = coord(46.94, 7.445)
+        val onTimeTrip =
+            trip()
+                .setCalls(2, stop(8, "Bärenplatz", next, 120, 120).toBuilder().setAimedArr(120))
+                .addCalls(stop(9, "Zytglogge", third, 240, 240).toBuilder().setAimedArr(240))
+                .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED).setUpdatedAt(100))
+                .build()
+        val fittedFleet =
+            tram()
+                .setArr(185) // motion-fitted (+65 s) vs raw forecast 120
+                .setOnward(Onward.newBuilder().setNextSeq(9).setTo(third).setDep(190).setArr(305))
+                .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED).setUpdatedAt(100))
+                .build()
+        val stream = TimedFleet(listOf(fittedFleet), 105, 5_000)
+        val answer = TimedTrip(onTimeTrip, 3_000)
+
+        // While approaching Stop 8, displayed arrival and aimed stay on the forecast (120), never fleet arr (185).
+        val approaching = vehicleReport(target, stream, answer, false, 6_000, 105)
+        assertEquals("Bärenplatz", approaching.stop?.name)
+        assertEquals(120, approaching.stop?.time)
+        assertEquals(120, approaching.stop?.aimed)
+
+        // After switching to onward Stop 9, displayed arrival stays on the forecast (240), never onward.arr (305).
+        val onward = vehicleReport(target, stream, answer, false, 6_000, 195)
+        assertEquals("Zytglogge", onward.stop?.name)
+        assertEquals(240, onward.stop?.time)
+        assertEquals(240, onward.stop?.aimed)
+
+        // Before GetTrip arrives, do not display motion-fitted fleet arr as the stop time or countdown.
+        val beforeTrip = vehicleReport(target, stream, null, false, 6_000, 105)
+        assertEquals("Bärenplatz", beforeTrip.stop?.name)
+        assertNull(beforeTrip.stop?.time)
+
+        // Only a genuinely newer live observation or state wakes GetTrip early.
+        assertFalse(fittedFleet.hasNewerLiveUpdateThan(onTimeTrip))
+        val newerDelay =
+            fittedFleet
+                .toBuilder()
+                .setLiveInfo(LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_OBSERVED).setUpdatedAt(130))
+                .build()
+        assertTrue(newerDelay.hasNewerLiveUpdateThan(onTimeTrip))
     }
 
     @Test

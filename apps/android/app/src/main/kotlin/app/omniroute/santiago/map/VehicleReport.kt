@@ -9,6 +9,7 @@ import kante.v1.LiveState
 import kante.v1.Place
 import kante.v1.PositionState
 import kante.v1.StopCall
+import kante.v1.Trip
 import kante.v1.Vehicle
 
 internal enum class VehicleStatus {
@@ -72,6 +73,15 @@ internal fun Vehicle.status(): VehicleStatus {
         basis == Basis.BASIS_OBSERVED_STOP || info == LiveState.LIVE_STATE_OBSERVED -> VehicleStatus.OBSERVED
         else -> VehicleStatus.APPROXIMATE
     }
+}
+
+internal fun Vehicle.hasNewerLiveUpdateThan(trip: Trip?): Boolean {
+    if (trip == null || !hasLiveInfo()) return false
+    val fleet = liveInfo
+    if (!trip.hasLiveInfo()) return fleet.hasUpdatedAt() || fleet.state != LiveState.LIVE_STATE_UNSPECIFIED
+    val known = trip.liveInfo
+    return (fleet.hasUpdatedAt() && (!known.hasUpdatedAt() || fleet.updatedAt.toUInt() > known.updatedAt.toUInt())) ||
+        (fleet.state != LiveState.LIVE_STATE_UNSPECIFIED && fleet.state != known.state)
 }
 
 /** Prefer a fresh live marker, then the current trip, then a still reference point. */
@@ -144,17 +154,13 @@ internal fun vehicleReport(
     val onward =
         v.hasOnward() && (v.from == v.to || (now >= v.onward.dep.toUInt().toLong() && now >= v.arr.toUInt().toLong()))
     val seq = if (onward) v.onward.nextSeq else v.nextSeq
-    val eta = if (onward) v.onward.arr else v.arr
     val call = calls.firstOrNull { !it.skipped && it.seq == seq }
     val next =
         when {
-            call != null ->
-                call.asVehicleStop(false).let {
-                    // The fleet can be newer than the periodically refreshed trip.
-                    it.copy(time = eta.takeIf { t -> t != 0 && (!newerTrip || it.time == null) } ?: it.time)
-                }
-            (!onward || v.from == v.to) && v.nextStop.isNotBlank() ->
-                VehicleStop(v.nextStop, null, eta.takeIf { it != 0 })
+            // Vehicle.arr and Onward.arr are fitted for map motion; stop times and countdowns come from the trip
+            // forecast.
+            call != null -> call.asVehicleStop(false)
+            (!onward || v.from == v.to) && v.nextStop.isNotBlank() -> VehicleStop(v.nextStop, null, null)
             else -> null
         }
     val status = if (elapsedMs - located.received >= VEHICLE_DIM_MS) VehicleStatus.PAUSED else v.status()
