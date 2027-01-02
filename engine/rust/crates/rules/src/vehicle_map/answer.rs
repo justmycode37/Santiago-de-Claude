@@ -548,7 +548,7 @@ mod tests {
         assert_eq!(asked.south_west, Some(Coord { lat_e7: 469_000_000, lon_e7: 74_000_000 }));
         assert_eq!(asked.north_east, Some(Coord { lat_e7: 470_000_000, lon_e7: 75_000_000 }));
         let train = vehicle("a", line(1, "IC", "1"), [STOPS[0], STOPS[1]], [100, 200], 0.5);
-        let all = Vehicles::decode(&answer(150, &[train.clone()])[..]).unwrap();
+        let all = Vehicles::decode(&answer(150, std::slice::from_ref(&train))[..]).unwrap();
         assert_eq!(Vehicle::decode(&all.vehicles[0][..]).unwrap(), train);
         assert_eq!((train.id().as_deref(), train.is_live()), (Some("a|20270102"), true));
         assert_eq!(train.line().show("Thun").0, "IC 1");

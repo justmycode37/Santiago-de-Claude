@@ -704,7 +704,7 @@ impl Live {
         out
     }
     pub fn file(&mut self, address: &str, file: Option<&[u8]>) {
-        if self.lines.file(address, file, self.at) {
+        if self.lines.file(address, file, self.at, &mut self.fleet.roads()) {
             return;
         }
         let Some(n) = ROSTER.iter().position(|r| *r == address) else { return };
@@ -734,11 +734,11 @@ impl Live {
     }
     /// What is to be worked out away from the frames (`lines::run`), one after another.
     pub fn job(&mut self) -> Option<Vec<Option<Vec<u8>>>> {
-        self.lines.job(self.at)
+        self.lines.job(self.at, &mut self.fleet.roads())
     }
     pub fn made(&mut self, bytes: Option<&[u8]>) {
         let mut ready = vec![];
-        for (id, found) in self.lines.made(bytes, self.at) {
+        for (id, found) in self.lines.made(bytes, self.at, &mut self.fleet.roads()) {
             match found {
                 Found::On(laid) => ready.extend(self.recorded(&laid, true)),
                 Found::Nowhere => ready.extend(self.going(&id).and_then(|g| self.recorded(&g, false))),
@@ -748,6 +748,10 @@ impl Live {
             self.has_changed |= ready.iter().any(|r| self.tier(&r.id) < 2) || self.goes;
             self.put(ready, self.at)
         }
+    }
+    /// The map was lost, and what was on its way for it: all of that is asked for again.
+    pub fn resume(&mut self) {
+        self.lines.again(self.at, &mut self.fleet.roads())
     }
     /// Who has waited long enough for tracks goes as it was sent.
     fn hurry(&mut self, clock: f64) {
@@ -816,7 +820,7 @@ impl Live {
             ..Default::default()
         };
         self.laying = self.fleet.picture(&picture, Some(sees)).ok();
-        self.lines.look(&roads::View {
+        let look = roads::View {
             zoom: view.zoom,
             tilted: view.tilted,
             view: view.bounds,
@@ -825,7 +829,8 @@ impl Live {
             dear: self.lines.dear,
             loads: true,
             all: false,
-        })
+        };
+        self.lines.look(&look, &mut self.fleet.roads())
     }
     pub fn rows(&self) -> impl Iterator<Item = Row<'_>> {
         let place = |p: Place| [p.lat, p.lon];

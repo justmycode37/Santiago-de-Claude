@@ -81,7 +81,7 @@ impl Question {
             if id == fleets.len() {
                 fleets.push(None)
             }
-            fleets[id] = Some(Fleet::default());
+            fleets[id] = Some(Fleet { of_roads: roads::Whose::Shared, ..Default::default() });
             return json!(id);
         }
         let Some(slot) = fleets.get_mut(id) else { return Value::Null };
@@ -320,12 +320,12 @@ impl Record {
         [self.way.as_ref(), self.behind.as_ref(), onward].into_iter().flatten()
     }
     /// The ways of a bus are to be laid on roads.
-    fn note(&self, roads: &mut roads::Shared) {
+    fn note(&self, roads: &mut roads::State) {
         self.ways().filter(|_| self.road()).for_each(|w| roads.note(w))
     }
     /// A bus goes over to the roads its ways are laid on, as far as they are; not where it has been seen. From a way on a
     /// road to one without it does not step aside.
-    fn dress(&mut self, roads: &mut roads::Shared, kept: &Kept) {
+    fn dress(&mut self, roads: &mut roads::State, kept: &Kept) {
         if !self.road() {
             return;
         }
@@ -794,7 +794,7 @@ impl Vehicle {
             up: None,
         }
     }
-    fn dress(&mut self, roads: &mut roads::Shared) {
+    fn dress(&mut self, roads: &mut roads::State) {
         self.undressed = false;
         let Some(sent) = &self.sent else { return };
         let mut new = Record::clone(sent);
@@ -806,7 +806,7 @@ impl Vehicle {
     }
     /// It is in view: its roads are wanted. Whether it is left out until they are known, for a moment at most. (One that
     /// is drawn already goes on.)
-    fn is_waiting(&mut self, clock: f64, own: bool, roads: &mut roads::Shared) -> bool {
+    fn is_waiting(&mut self, clock: f64, own: bool, roads: &mut roads::State) -> bool {
         let Some(r) = self.record.as_ref().filter(|r| r.road()) else { return false };
         let is_new = |w: &&Way| !self.kept.plain && !self.kept.ways.iter().any(|k| k.key == w.key);
         r.ways().filter(is_new).for_each(|w| roads.want(w));
@@ -839,7 +839,8 @@ pub(super) struct Fleet {
     /// The one a phone is in, while it is shown where that has it, and where it fades out from.
     own: Option<String>,
     fade: Option<Leaves>,
-    /// The roads its buses are laid on (`roads::State::version`).
+    /// The roads its buses are laid on, and which of them they have seen (`roads::State::version`).
+    of_roads: roads::Whose,
     roads: u64,
     /// …or how far beside its track it still goes, where nothing may fade or glide.
     comes: Option<Comes>,
@@ -1116,7 +1117,7 @@ impl Fleet {
     }
 
     pub(super) fn put(&mut self, q: Put) {
-        let mut roads = roads::shared();
+        let mut roads = self.of_roads.open();
         roads.begin();
         for r in q.rows {
             let r = Arc::new(r.pin().timed());
@@ -1141,7 +1142,7 @@ impl Fleet {
 
     /// Buses whose road has become known since the last time go on there.
     fn dress(&mut self) {
-        let mut roads = roads::shared();
+        let mut roads = self.of_roads.open();
         let is_new = self.roads != roads.version();
         self.roads = roads.version();
         for v in self.vehicles.iter_mut().filter(|v| v.undressed || is_new && v.sent.as_ref().is_some_and(|r| r.road()))
@@ -1197,7 +1198,7 @@ impl Fleet {
             let old = v.shown.take();
             let shown = if let Some(o) = q.own.as_ref().filter(|_| is_own) {
                 let mut record = Record { measured: true, ..o.record.clone().pin() };
-                let mut roads = roads::shared();
+                let mut roads = self.of_roads.open();
                 record.note(&mut roads);
                 record.dress(&mut roads, &v.kept);
                 drop(roads);
@@ -1288,7 +1289,7 @@ impl Fleet {
         let mut said = json!({"rows":rows,"fastest":laying.fastest,"wait":laying.wait});
         if q.roads {
             // (the host is to have ways laid on them: `lay` of the roads)
-            said["lay"] = json!(q.bodies() && roads::shared().is_due())
+            said["lay"] = json!(q.bodies() && self.of_roads.open().is_due())
         }
         said
     }
@@ -1297,7 +1298,7 @@ impl Fleet {
         let bodies = q.bodies();
         self.badges = !bodies;
         let mut waiting = false;
-        let mut roads = (q.roads && bodies).then(roads::shared);
+        let mut roads = (q.roads && bodies).then(|| self.of_roads.open());
         if let Some(roads) = roads.as_mut().filter(|_| q.only.is_none()) {
             roads.picture()
         }
@@ -1482,6 +1483,9 @@ impl Fleet {
     pub(super) fn retain(&mut self, stays: impl Fn(&str) -> bool) {
         self.vehicles.retain(|v| stays(&v.id))
     }
+    pub(super) fn roads(&mut self) -> roads::Opening<'_> {
+        self.of_roads.open()
+    }
     pub(super) fn ids(&self) -> impl Iterator<Item = &str> {
         self.vehicles.iter().map(|v| v.id.as_str())
     }
@@ -1494,7 +1498,6 @@ impl Fleet {
     /// are not all there are.
     fn drawn(&mut self, some: impl Iterator<Item = usize>, partly: bool) {
         let on_screen: HashSet<usize> = some.collect();
-        let mut roads = None;
         for (i, v) in self.vehicles.iter_mut().enumerate() {
             if !on_screen.contains(&i) {
                 if !partly && !v.kept.ways.is_empty() {
@@ -1513,7 +1516,7 @@ impl Fleet {
                 if w.key.is_none() || v.kept.ways.iter().any(|k| k.key == w.key) {
                     continue;
                 }
-                if !w.on_road && !v.kept.plain && !roads.get_or_insert_with(roads::shared).is_off(w) {
+                if !w.on_road && !v.kept.plain && !self.of_roads.open().is_off(w) {
                     (v.kept.plain, v.undressed) = (true, true)
                 }
                 v.kept.ways.push(w.clone())

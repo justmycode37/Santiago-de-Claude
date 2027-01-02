@@ -356,21 +356,72 @@ fn a_train_runs_on_the_surveys_tracks_and_they_are_let_go_of_without_trains() {
 
 #[test]
 fn a_worker_that_began_anew_gets_the_survey_once_more() {
-    let mut lines = Lines::default();
+    let (mut lines, mut roads) = (Lines::default(), roads::State::default());
     let going = Going { id: "a".into(), mode: 1, hop: Hop::at(BERN.into()), t: None, point: None };
     lines.want(vec![going]);
-    let open = |lines: &mut Lines| {
+    {
         for f in lines.files(0.) {
-            lines.file(&f, Some(b"?"), 0.);
+            lines.file(&f, Some(b"?"), 0., &mut roads);
         }
-        lines.job(0.).unwrap()
-    };
-    open(&mut lines);
+        lines.job(0., &mut roads).unwrap();
+    }
     // (it could not read it: nobody waits, and it is asked for again later)
     let lost = crate::vehicles::run(&open_nothing());
-    assert_eq!(lines.made(lost.as_deref(), 0.).len(), 1);
+    assert_eq!(lines.made(lost.as_deref(), 0., &mut roads).len(), 1);
     assert!(!lines.may_come(1.) && lines.may_come(30.));
 }
 fn open_nothing() -> Vec<Option<Vec<u8>>> {
     super::super::lines::tests::job_without_survey()
+}
+
+/// Each asks for its own tiles and has its own, though both look at one street and share a worker.
+#[test]
+fn two_maps_take_no_roads_from_each_other() {
+    let told: Value = serde_json::from_str(include_str!("../../../tests/roads/laid.json")).unwrap();
+    let file = BASE64.decode(told["file"].as_str().unwrap()).unwrap();
+    let way = |k: usize| serde_json::from_value::<Vec<[f64; 2]>>(told["ways"][k]["way"].clone()).unwrap();
+    let on = |trip: &str, k: usize| {
+        let path = way(k);
+        let mut v = vehicle(trip, line(3, "B", "12"), [path[0], path[path.len() - 1]], [T - 50, T + 50], 0.5);
+        samples::along(&mut v, &path);
+        v
+    };
+    let map = |k: usize| {
+        let mut m = Map::new(vec![on("a", k)]);
+        let at = way(k)[1];
+        m.view = View { zoom: 17., middle: at, ..view(NOW, 17.) };
+        m.view.bounds = [at[0] - 1e-4, at[1] - 1e-4, at[0] + 1e-4, at[1] + 1e-4];
+        (m.view.wide, m.view.scale) = (m.view.bounds, 1.);
+        m
+    };
+    let mut maps = [map(0), map(0)];
+    // (frame by frame by turns: what one has in view is nothing the other one has to wait for)
+    (0..5).for_each(|_| maps.iter_mut().for_each(|m| m.run(0.1)));
+    let tiles =
+        |m: &mut Map| -> Vec<String> { m.live.files().into_iter().filter(|f| !f.starts_with("app:")).collect() };
+    let [one, other] = &mut maps;
+    assert_eq!((tiles(one).len(), tiles(one)), (1, tiles(other)));
+    for m in [&mut *one, other] {
+        assert!(m.shown().is_empty(), "its road is on the way");
+        let tile = tiles(m).remove(0);
+        m.live.file(&tile, Some(&file));
+    }
+    let work = |m: &mut Map| {
+        let mut found = 0;
+        while let Some(job) = m.live.job() {
+            let made = crate::vehicles::run(&job).unwrap();
+            found += super::super::lines::tests::roads_found(&made);
+            m.live.made(Some(&made))
+        }
+        found
+    };
+    assert_eq!((work(one), work(other)), (1, 1));
+    maps.iter_mut().for_each(|m| m.run(0.1));
+    assert!(maps.iter().all(|m| m.shown() == ["a"]));
+    // One goes. The other one still has the street, for the next bus too.
+    let [mut one, other] = maps;
+    drop(other);
+    one.knows = Some(vec![on("a", 0), on("b", 1)]);
+    one.run(16.);
+    assert!(tiles(&mut one).is_empty() && work(&mut one) > 0);
 }

@@ -605,6 +605,12 @@ pub struct Match {
     key: u64,
     laid: Option<Laid>,
 }
+#[cfg(test)]
+impl Match {
+    pub fn has_road(&self) -> bool {
+        self.laid.is_some()
+    }
+}
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct Opened {
@@ -765,22 +771,49 @@ pub struct State {
 }
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
-/// All the maps of an app have the same roads.
-pub struct Shared(MutexGuard<'static, Option<State>>);
-pub fn shared() -> Shared {
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    state.get_or_insert_default();
-    Shared(state)
+/// Whose roads a fleet has. A map has its own: what it looks at, asks for and lets go of is nothing to another one. The fleets that hosts
+/// open by a number have some together, as what these ask of them names no fleet.
+pub enum Whose {
+    Own(Box<State>),
+    Shared,
 }
-impl std::ops::Deref for Shared {
-    type Target = State;
-    fn deref(&self) -> &State {
-        self.0.as_ref().unwrap()
+impl Default for Whose {
+    fn default() -> Self {
+        Self::Own(Box::default())
     }
 }
-impl std::ops::DerefMut for Shared {
+impl Whose {
+    pub fn open(&mut self) -> Opening<'_> {
+        match self {
+            Self::Own(state) => Opening::Own(state),
+            Self::Shared => shared(),
+        }
+    }
+}
+pub enum Opening<'a> {
+    Own(&'a mut State),
+    Shared(MutexGuard<'static, Option<State>>),
+}
+pub fn shared() -> Opening<'static> {
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    state.get_or_insert_default();
+    Opening::Shared(state)
+}
+impl std::ops::Deref for Opening<'_> {
+    type Target = State;
+    fn deref(&self) -> &State {
+        match self {
+            Self::Own(state) => state,
+            Self::Shared(state) => state.as_ref().unwrap(),
+        }
+    }
+}
+impl std::ops::DerefMut for Opening<'_> {
     fn deref_mut(&mut self) -> &mut State {
-        self.0.as_mut().unwrap()
+        match self {
+            Self::Own(state) => state,
+            Self::Shared(state) => state.as_mut().unwrap(),
+        }
     }
 }
 impl State {
@@ -970,19 +1003,27 @@ impl Question {
         }
     }
 }
-/// For who reads the tiles: one is held from now on, if it can be read.
-pub fn read(tile: Tile, file: &[u8]) -> bool {
-    shared().shelf.want(&[tile], &[], Try::default());
-    take_file(tile, file)
-}
-/// …these are not any more.
-pub fn drop(tiles: &[Tile]) {
-    shared().shelf.want(&[], tiles, Try::default())
-}
-/// …and ways on what is held.
-pub fn matched(open: Vec<Open>) -> Vec<Match> {
-    let drawn = shared().shelf.drawn();
-    lay(open, &drawn)
+/// The tiles of a map where they are read, away from it: in a worker of the browser, on a thread of the phone.
+#[derive(Default)]
+pub struct Read(HashMap<Tile, Arc<Roads>>);
+impl Read {
+    /// What is in a file, if it can be read.
+    pub fn of(tile: Tile, file: &[u8]) -> Option<Self> {
+        Some(Self(HashMap::from([(tile, Arc::new(Roads::read(file, tile)?))])))
+    }
+    /// That is held from now on.
+    pub fn add(&mut self, tiles: Self) {
+        self.0.extend(tiles.0)
+    }
+    /// …these are not any more.
+    pub fn drop(&mut self, tiles: &[Tile]) {
+        self.0.retain(|t, _| !tiles.contains(t))
+    }
+    /// …and lays ways on what is held. (Others may read theirs meanwhile.)
+    pub fn layer(&self) -> impl FnOnce(Vec<Open>) -> Vec<Match> {
+        let drawn = Drawn(self.0.clone());
+        move |open| lay(open, &drawn)
+    }
 }
 fn lay(open: Vec<Open>, drawn: &Drawn) -> Vec<Match> {
     let of = |o: Open| Match { key: o.key, laid: drawn.lay(&Line { points: o.points, cum: o.cum }) };
