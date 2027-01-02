@@ -1104,6 +1104,7 @@ final class LiveSessionTests: XCTestCase {
     /// Another platform, and the way there; then no network, and the app is opened again twice: platform, way and alarm are as they were, and the
     /// station is asked for the way to the new platform.
     func testAMovedPlatformStaysAfterTheAppWasEnded() async throws {
+        defer { EngineClock.ahead = 0 }
         // (where the walk begins: from the simulator's own place, inside the station, the way would be another one)
         let street = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
         app.location.pretend(CLLocation(
@@ -1132,7 +1133,6 @@ final class LiveSessionTests: XCTestCase {
                 online: { false },
                 isDown: true
             ) }
-            tracking.network.offlineS = 0.3
             await goOn("a")
             func check() throws {
                 let t = try XCTUnwrap(tracking.trip)
@@ -1145,6 +1145,7 @@ final class LiveSessionTests: XCTestCase {
                 XCTAssertEqual(alarm, before)
             }
             try check()
+            EngineClock.ahead += 11 // (so long the network has to be away before it is said)
             await until("it is said that the times are old") { tracking.stale?.isOffline == true }
             await until("the station is asked") { !platforms.isEmpty }
             XCTAssertEqual(Set(platforms), ["3"])
