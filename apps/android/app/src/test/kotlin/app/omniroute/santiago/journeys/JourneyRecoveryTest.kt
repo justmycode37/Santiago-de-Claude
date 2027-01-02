@@ -140,6 +140,41 @@ class JourneyRecoveryTest {
     // ---- 1. A GPS start is re-acquired, never replaced by an old coordinate
 
     @Test
+    fun closingThenReopeningHomeDoesNotBringBackAnOldVia() {
+        val model = planner()
+        model.fix = fixAt(46.9487, 7.4392)
+        assertTrue(model.library.savePlace(zurich, "home"))
+        model.launchShortcut("home")
+        awaitPlan(model, 0)
+        model.addVia(basel)
+        assertEquals(basel.id, awaitPlan(model, 1).getVia(0).place.id)
+        model.choose(geneva, start = true)
+        assertEquals(basel.id, awaitPlan(model, 2).getVia(0).place.id)
+        model.closeResults()
+        model.launchShortcut("home")
+        val reopened = awaitPlan(model, 3)
+        assertEquals(zurich.id, reopened.to.id)
+        assertTrue(reopened.viaList.isEmpty())
+        assertTrue(model.askedVias.isEmpty())
+    }
+
+    @Test
+    fun switchingDestinationsAndBackDoesNotRestoreDiscardedVias() {
+        val model = planner()
+        model.origin = bern
+        assertTrue(model.library.savePlace(zurich, "home"))
+        val home = model.library.places.single().place
+        model.choose(home)
+        awaitPlan(model, 0)
+        model.addVia(basel)
+        assertEquals(basel.id, awaitPlan(model, 1).getVia(0).place.id)
+        model.choose(geneva)
+        assertTrue(awaitPlan(model, 2).viaList.isEmpty())
+        model.choose(home)
+        assertTrue(awaitPlan(model, 3).viaList.isEmpty())
+    }
+
+    @Test
     fun staleLiveStartIsNotPinnedAndIsReacquiredThroughLocate() {
         val model = planner()
         val journey = trip("cancelled", ride("c1", 600, 1800) { setCancelled(true) })

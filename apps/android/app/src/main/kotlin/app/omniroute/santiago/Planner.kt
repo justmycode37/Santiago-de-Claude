@@ -314,7 +314,15 @@ constructor(
         }
 
     var origin by mutableStateOf<Place?>(null)
-    var destination by mutableStateOf<Place?>(null)
+    private var routeEnd by mutableStateOf<Place?>(null, referentialEqualityPolicy())
+    var destination: Place?
+        get() = routeEnd
+        set(value) {
+            // A saved place can supply the same object again in an entirely new trip.
+            if (sharedVias?.first !== value) sharedVias = null
+            routeEnd = value
+        }
+
     var onboard by mutableStateOf<OnboardRef?>(null)
     var onLine by mutableStateOf("")
     var windowS by mutableStateOf(0)
@@ -375,7 +383,7 @@ constructor(
     var plannedFrom by mutableStateOf<Place?>(null)
     var plannedTo by mutableStateOf<Place?>(null)
     /** The places on the way of a shared journey, with the destination it was opened with: gone with another one. */
-    private var sharedVias by mutableStateOf<Pair<Place, List<Via>>?>(null)
+    private var sharedVias by mutableStateOf<Pair<Place, List<Via>>?>(null, referentialEqualityPolicy())
 
     private fun viasTo(to: Place) = sharedVias?.takeIf { it.first === to }?.second.orEmpty()
 
