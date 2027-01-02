@@ -995,6 +995,7 @@ fn vehicle_of(
             forecast_dep: forecast(next),
         })
     });
+    let next_stop = if p.next_seq.is_none() { onward.as_ref().map_or(next, |o| o.next_seq as usize) } else { next };
     Some(pb::Vehicle {
         trip_id: run.id.clone(),
         service_date: time::fmt_date(run.date),
@@ -1004,7 +1005,7 @@ fn vehicle_of(
         to: p.to,
         dep: p.dep.unwrap_or_else(|| wire::ts(t)),
         arr: p.arr.unwrap_or_else(|| wire::ts(t)),
-        next_stop: app.stop_name(run.calls[next].stop).to_string(),
+        next_stop: app.stop_name(run.calls[next_stop].stop).to_string(),
         next_seq: next as u32,
         live: live as i32,
         frac: p.frac,
@@ -1182,5 +1183,92 @@ mod tests {
                 && !is_part(&parts, "Landquart")
         );
         assert!(divided_parts("Bern").len() == 1 && divided_parts("").is_empty());
+    }
+
+    #[test]
+    fn standing_vehicle_names_the_onward_stop_as_next_stop() {
+        let mut tt = Timetable {
+            start_date: 20_820,
+            n_days: 1,
+            service_words: 1,
+            agencies: vec![Agency { gtfs_id: "sbb".into(), name: "SBB".into() }],
+            lines: vec![Line {
+                gtfs_route_id: "ic6".into(),
+                name: "IC6".into(),
+                category: "IC".into(),
+                mode: Mode::Rail,
+                route_type: 2,
+                agency: 0,
+            }],
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1 }],
+            pattern_stops: vec![0, 1, 2].into(),
+            pattern_flags: vec![0; 3].into(),
+            strings: ["", "t1"].into_iter().collect(),
+            trips: vec![Trip {
+                pattern: 0,
+                service: 0,
+                headsign: 0,
+                short_name: 0,
+                gtfs_id: 1,
+                sjyid: 0,
+                flags: 0,
+                headway_s: 0,
+                pad: 0,
+            }]
+            .into(),
+            service_bits: vec![0b1].into(),
+            stop_pattern_off: vec![0, 1, 2, 3].into(),
+            stop_patterns: vec![(0, 0), (0, 1), (0, 2)],
+            ..Timetable::default()
+        };
+        for (i, (name, pos)) in [
+            ("Thun", LatLon::from_deg(46.755, 7.629)),
+            ("Bern", LatLon::from_deg(46.949, 7.439)),
+            ("Olten", LatLon::from_deg(47.352, 7.908)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            tt.stations.push(Station {
+                gtfs_id: format!("st_{i}"),
+                name: name.into(),
+                pos,
+                didok: 0,
+                stops: vec![i as u32],
+                weight: 1,
+                modes: Mode::Rail.bit(),
+            });
+            tt.stops.push(Stop {
+                gtfs_id: format!("q_{i}"),
+                sloid: String::new(),
+                station: i as u32,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: Precision::Edge,
+                compass: -1,
+                access: QuayAccess::Unknown,
+                modes: 0,
+            });
+        }
+        tt.set_times(&[
+            10 * 3600,
+            10 * 3600,
+            10 * 3600 + 28 * 60,
+            10 * 3600 + 32 * 60,
+            10 * 3600 + 58 * 60,
+            10 * 3600 + 58 * 60,
+        ]);
+        let app = App::bare(tt);
+        let bbox = BBox::from_deg(46.5, 7.0, 47.5, 8.5);
+        // Standing at Bern (10:28-10:32): next_seq stays Bern (1) for fleet tracking, while next_stop names Olten.
+        let at_bern = vehicles_in(&app, None, &bbox, time::to_unix(app.tt.start_date, 10 * 3600 + 30 * 60));
+        assert_eq!(at_bern.vehicles.len(), 1);
+        let v = &at_bern.vehicles[0];
+        assert_eq!((v.from, v.next_seq, v.onward.as_ref().map(|o| o.next_seq)), (v.to, 1, Some(2)));
+        assert_eq!(v.next_stop, "Olten");
+        // Between Thun and Bern (10:15): next_stop is still Bern (1).
+        let before_bern = vehicles_in(&app, None, &bbox, time::to_unix(app.tt.start_date, 10 * 3600 + 15 * 60));
+        assert_eq!((before_bern.vehicles[0].next_stop.as_str(), before_bern.vehicles[0].next_seq), ("Bern", 1));
     }
 }
