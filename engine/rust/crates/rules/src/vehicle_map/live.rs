@@ -212,6 +212,8 @@ pub struct Live {
     laying: Option<Laying>,
     at: f64,
     follows: Option<String>,
+    /// The map was there once.
+    is_whole: bool,
 }
 
 /// Where the trams of each line halt at a platform, and the sectors of platforms, by the place of the stop (1e-5 degrees).
@@ -251,7 +253,15 @@ impl Live {
     fn take(&mut self, name: &str, value: Value) -> bool {
         match name {
             "on" => set(&mut self.on, value),
-            "seen" => set(&mut self.seen, value),
+            "seen" => {
+                let is_known = set(&mut self.seen, value);
+                // (there may be no more frames until somebody sees it again, and by then they are elsewhere)
+                if self.seen == Seen::No {
+                    self.stop();
+                    self.lines.leave()
+                }
+                is_known
+            }
             "open" => set(&mut self.open, value),
             "trips" => set(&mut self.trips, value),
             "mine" => set(&mut self.mine, value),
@@ -694,8 +704,11 @@ impl Live {
 
     // ---- Files and jobs
 
-    /// What is to be fetched now.
+    /// What is to be fetched now: files of the app.
     pub fn files(&mut self) -> Vec<String> {
+        if !self.is_whole {
+            return vec![];
+        }
         let mut out = self.lines.files(self.at);
         if self.mode != Mode::Nothing || !self.told.is_empty() {
             let missing = ROSTER.iter().zip(&self.roster).filter(|(_, r)| r.is_none());
@@ -704,7 +717,7 @@ impl Live {
         out
     }
     pub fn file(&mut self, address: &str, file: Option<&[u8]>) {
-        if self.lines.file(address, file, self.at, &mut self.fleet.roads()) {
+        if self.lines.file(address, file, self.at) {
             return;
         }
         let Some(n) = ROSTER.iter().position(|r| *r == address) else { return };
@@ -731,6 +744,14 @@ impl Live {
             }
         }
         self.lay(ids, self.at)
+    }
+    /// The tiles of the map's ground (the deepest there are, x and y) whose roads buses drive on, as they came.
+    pub fn tiles(&self) -> Vec<[u32; 2]> {
+        self.lines.tiles().collect()
+    }
+    /// One of them; nothing: the map has none there now.
+    pub fn tile(&mut self, tile: [u32; 2], file: Option<&[u8]>) {
+        self.lines.tile(tile, file, self.at, &mut self.fleet.roads())
     }
     /// What is to be worked out away from the frames (`lines::run`), one after another.
     pub fn job(&mut self) -> Option<Vec<Option<Vec<u8>>>> {
@@ -768,6 +789,7 @@ impl Live {
     pub fn step(&mut self, view: &View) {
         self.at = view.now;
         self.follows.clone_from(&view.follows);
+        self.is_whole |= view.is_whole;
         self.took(view);
         self.seek(view);
         self.guests(view.now);

@@ -122,6 +122,7 @@ struct Cover {
 #[derive(Default)]
 pub struct Transit {
     stops: Vec<stops::Station>,
+    halts: Option<kante_rules::vehicles::Halts>,
     filter: Stops,
     search: Vec<Pin>,
     places: Vec<Pin>,
@@ -252,8 +253,8 @@ impl Transit {
         let Ok(message) = serde_json::from_str(json) else { return false };
         match message {
             Update::Pack(data) => {
-                let Some(index) = stops::read(&data) else { return false };
-                self.stops = index;
+                let Some((index, halts)) = stops::read(&data) else { return false };
+                (self.stops, self.halts) = (index, Some(halts));
             }
             Update::Stops(s) => self.filter = s,
             Update::Search(p) => self.search = ready(p),
@@ -481,6 +482,9 @@ impl Transit {
 }
 
 impl crate::layers::Layer for Transit {
+    fn halts(&mut self) -> Option<kante_rules::vehicles::Halts> {
+        self.halts.take()
+    }
     fn update(&mut self, json: &str) -> bool {
         self.replace(json)
     }

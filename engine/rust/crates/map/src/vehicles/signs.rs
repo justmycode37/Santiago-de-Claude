@@ -53,7 +53,7 @@ impl<'a> Sign<'a> {
         } else {
             (1. - 0.3 * (15. - zoom)).max(0.6)
         };
-        let label = if close || marked { row.label.as_str() } else { "" };
+        let label = if close || marked { row.look.label.as_str() } else { "" };
         let label_width = if label.is_empty() { 0. } else { canvas.measure(label, 14.)[0] + 4. };
         let size = Vec2::new(25. + label_width, 23.) * scale;
         let offset = if carried {
@@ -65,8 +65,8 @@ impl<'a> Sign<'a> {
         };
         let mut destination = String::new();
         let mut width = 0.;
-        if (zoom >= 17. || marked && close) && !row.headsign.trim().is_empty() {
-            destination = format!("→ {}", row.headsign.trim().chars().take(48).collect::<String>());
+        if (zoom >= 17. || marked && close) && !row.look.headsign.trim().is_empty() {
+            destination = format!("→ {}", row.look.headsign.trim().chars().take(48).collect::<String>());
             width = canvas.measure(&destination, 11.)[0];
             if width > 160. {
                 while width > 160. && destination.len() > 4 {
@@ -102,15 +102,15 @@ impl<'a> Sign<'a> {
         rect(at - Vec2::Y * self.offset, self.size.x, self.size.y)
     }
     fn draw(&self, canvas: &mut impl Canvas, strong: bool) {
-        let (dark, extra) = (canvas.dark(), self.row.extra);
-        let [bg, fg, day, night] = self.row.colors;
+        let (dark, extra) = (canvas.dark(), self.row.look.extra);
+        let [bg, fg, day, night] = self.row.look.colors;
         let (line, paper, text) = if dark { (night, 0x16191e, 0xe5e5e5) } else { (day, 0xffffff, 0x343b42) };
         let round = strong.then(|| kante_line::strong_edge(bg, line, fg, dark)).flatten();
         let line = if strong { kante_line::outline(line, fg, dark) } else { line };
-        let ink = color(if self.row.live { fg } else { line }, self.alpha);
+        let ink = color(if self.row.look.live { fg } else { line }, self.alpha);
         let rim = round.unwrap_or_else(|| kante_line::rim(bg, fg, extra, dark));
-        let edge = color(if self.row.live { rim } else { line }, self.alpha);
-        let fill = color(if self.row.live { bg } else { paper }, self.alpha);
+        let edge = color(if self.row.look.live { rim } else { line }, self.alpha);
+        let fill = color(if self.row.look.live { bg } else { paper }, self.alpha);
         let r = self.badge;
         let s = self.scale;
         let radius = if self.label.is_empty() { 11.5 * s } else { 6. * s };

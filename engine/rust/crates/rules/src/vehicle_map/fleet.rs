@@ -209,14 +209,19 @@ pub(super) struct Put {
 }
 
 /// What one looks like, whatever it does.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Deserialize)]
 pub struct Look {
+    #[serde(default)]
     pub label: String,
+    #[serde(default)]
     pub headsign: String,
     /// Background, foreground, daylight and night line colours, 0xRRGGBB.
     pub colors: [u32; 4],
+    #[serde(default)]
     pub live: bool,
+    #[serde(default)]
     pub extra: bool,
+    #[serde(default)]
     pub make: Make,
 }
 

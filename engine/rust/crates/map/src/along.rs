@@ -62,8 +62,6 @@ pub(crate) enum Told {
     Compass(Option<Facing>),
     /// The trip that is followed, in the words of the rules (`follow`, `Show::lead`); null: none is any more. The first one takes the camera.
     Trip(Option<Box<Trip>>),
-    /// Where the followed vehicle is while the map has none such; null: nobody knows.
-    At(Option<Place>),
 }
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -422,47 +420,20 @@ impl With {
     }
 }
 
-/// What the map draws of a vehicle, which not every app moves on in each frame: between two steps it goes on as it went, for as long as the last one took.
-struct Steps {
-    at: DVec2,
-    pace: DVec2,
-    t: f64,
-    took: f64,
-}
-impl Steps {
-    /// Seconds between two steps of something that is seen to move; one that is moved on more seldom leaps on purpose.
-    const SELDOM: f64 = 0.3;
-    fn place(was: &mut Option<Self>, at: DVec2, now: f64) -> DVec2 {
-        match was {
-            Some(s) if s.at == at => at + s.pace * (now - s.t).clamp(0., s.took),
-            _ => {
-                let (from, t) = was.as_ref().map_or((at, now), |s| (s.at, s.t));
-                let (took, by) = (now - t, at - from);
-                let goes_on = took > 1e-4 && took < Self::SELDOM && by.length() < FASTEST * took / metres(at);
-                let (pace, took) = if goes_on { (by / took, took) } else { Default::default() };
-                *was = Some(Self { at, pace, t: now, took });
-                at
-            }
-        }
-    }
-}
-
 pub struct Along {
     who: Who,
     trip: Option<Box<Trip>>,
     here: Option<Dot>,
     compass: Option<Facing>,
-    /// The vehicle, from how near at least it is looked at, and where it is while the map has none such.
+    /// The vehicle, and from how near at least it is looked at.
     id: Option<String>,
     near: f64,
-    at: Option<Place>,
-    /// Where the map draws it in this frame, or the seat of the traveller in the vehicle that carries them; and whether one looks into a station there.
+    /// Where it is in this frame, or the seat of the traveller in the vehicle that carries them; and whether one looks into a station there.
     pub drawn: Option<DVec2>,
     pub is_deep: bool,
     /// Where who is followed was in the last frame that the camera went along.
     there: Option<DVec2>,
 
-    steps: Option<Steps>,
     glide: Option<Glide>,
     with: Option<With>,
     /// Something was told that the glide does not know yet.
@@ -495,11 +466,9 @@ impl Default for Along {
             compass: None,
             id: None,
             near: 0.,
-            at: None,
             drawn: None,
             is_deep: false,
             there: None,
-            steps: None,
             glide: None,
             with: None,
             is_news: false,
@@ -553,7 +522,7 @@ impl Along {
                 return self.take(who);
             }
             Told::Follow(Whom { who: Who::Vehicle, id, near }) => {
-                (self.id, self.near, self.at) = (id, if near { NEAR } else { 0. }, None);
+                (self.id, self.near) = (id, if near { NEAR } else { 0. });
                 return self.take(if self.id.is_some() { Who::Vehicle } else { Who::Nobody });
             }
             Told::Follow(Whom { who: Who::Trip, .. }) if self.trip.is_none() => {}
@@ -566,7 +535,6 @@ impl Along {
                 }
             }
             Told::Compass(way) => self.compass = way,
-            Told::At(at) => self.at = at,
             Told::Trip(None) => {
                 let was = self.trip.take();
                 if was.is_some() && self.who == Who::Trip {
@@ -589,7 +557,7 @@ impl Along {
         let goes_on = matches!((self.who, who), (Who::Here, Who::Facing) | (Who::Facing, Who::Here));
         if !goes_on {
             (self.glide, self.with, self.walk, self.noted, self.is_theirs) = (None, None, None, None, false);
-            (self.due, self.steps, self.there) = (None, None, None);
+            (self.due, self.there) = (None, None);
             self.near = if who == Who::Vehicle { self.near } else { NEAR };
         } else if let Some(g) = self.glide.as_mut().filter(|_| who == Who::Here) {
             // (north is up again)
@@ -648,7 +616,7 @@ impl Along {
             match self.who {
                 Who::Nobody => {}
                 Who::Trip => self.look(camera, edges, lies, now, at_once),
-                Who::Vehicle => self.look_at(self.at.map(|at| (at, None, None)), camera, now),
+                Who::Vehicle => self.look_at(None, camera, now),
                 Who::Here | Who::Facing => self.look_at(self.here.map(|d| (d.at, d.speed, d.acc)), camera, now),
             }
         }
@@ -661,8 +629,7 @@ impl Along {
             false => g.step(seconds),
         }
         let glides = g.place.as_mut().map(|p| p.place(now));
-        let drawn = self.drawn.map(|at| Steps::place(&mut self.steps, at, now));
-        let place = drawn.or(glides)?;
+        let place = self.drawn.or(glides)?;
         self.there = Some(place);
         let mut covered = edges;
         if self.who == Who::Trip {

@@ -3,13 +3,14 @@
 use crate::build::{Built, What};
 use crate::camera::{Camera, TileId};
 use crate::land::Eye;
-use crate::map::{viewport, Answer, Ask, Job, Map, ALONG, VIEWPORT};
+use crate::map::{of_live, viewport, Answer, Ask, Job, Map, ALONG, LIVE, VIEWPORT};
 use crate::now::{Now, State};
 use crate::room::HostSigns;
 use crate::screen::Screen;
 use crate::style::Style;
 use crate::touch::{Event, Touch};
 use glam::DVec2;
+use kante_rules::vehicles::Live;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -25,7 +26,7 @@ const SHORTLY: f64 = 60.;
 type Done = (u32, TileId, Built);
 
 /// What there is while the map has something to draw with.
-struct Live {
+struct Shown {
     map: Map,
     screen: Screen,
     instance: wgpu::Instance,
@@ -36,10 +37,11 @@ struct Live {
 }
 
 pub struct Host {
-    live: Option<Live>,
+    live: Option<Shown>,
     /// The camera while there is no map: the app and fingers move it all the same.
     camera: Camera,
     touch: Touch,
+    vehicles: Live,
     ratio: f64,
     style: Option<Arc<Style>>,
     /// The last of each channel.
@@ -123,7 +125,7 @@ fn pixels(points: DVec2, ratio: f64) -> [u32; 2] {
     (points * ratio).round().as_uvec2().into()
 }
 
-impl Live {
+impl Shown {
     /// - Returns: whether another frame has to follow
     fn frame(&mut self, now: f64) -> Result<bool, String> {
         while let Ok((stamp, id, built)) = self.built.try_recv() {
@@ -154,6 +156,7 @@ impl Host {
             live: None,
             camera,
             touch,
+            vehicles: Live::default(),
             ratio,
             style: None,
             streams: vec![],
@@ -199,6 +202,7 @@ impl Host {
                 self.camera = live.map.camera;
             }
             self.touch = std::mem::take(&mut live.map.touch);
+            self.vehicles = std::mem::take(&mut live.map.live);
             // What it asked for the next map asks for again.
             self.asks.clear();
             self.asks.extend(live.map.waited().into_iter().map(|id| Ask::Drop { id }));
@@ -228,12 +232,13 @@ impl Host {
                 pollster::block_on(Screen::new(&instance, surface, size))?
             }
         };
-        let mut map = Map::resume(style, self.camera, std::mem::take(&mut self.touch), self.ratio, gpu);
+        let kept = (std::mem::take(&mut self.touch), std::mem::take(&mut self.vehicles));
+        let mut map = Map::resume(style, self.camera, kept, self.ratio, gpu);
         for (channel, json) in &self.streams {
             map.update(channel, json);
         }
         let (jobs, built) = builders();
-        let live = Live { map, screen, instance, jobs, built, away: 0 };
+        let live = Shown { map, screen, instance, jobs, built, away: 0 };
         self.live = Some(live);
         Ok(())
     }
@@ -304,6 +309,9 @@ impl Host {
             let (camera, touch) = self.lead();
             return touch.hear(camera, json);
         }
+        if channel == LIVE {
+            return self.vehicles().hear(json);
+        }
         if self.live.as_mut().is_some_and(|l| !l.map.update(channel, json)) {
             return false;
         }
@@ -327,6 +335,9 @@ impl Host {
     pub fn hit(&mut self, channel: &str, at: DVec2) -> Option<String> {
         if let Some(live) = &mut self.live {
             return live.map.hit(channel, at);
+        }
+        if let Some(told) = of_live(&self.vehicles, channel, at) {
+            return Some(told);
         }
         // (the host draws these, maybe before there is a map to draw on: then the land is flat)
         let (_, json) = self.streams.iter().find(|(c, _)| c == channel && c == "signs")?;
@@ -359,6 +370,9 @@ impl Host {
         if self.events.is_empty() {
             let events = self.lead().1.events();
             self.events.extend(events);
+            if self.vehicles().has_changed() {
+                self.events.push_back(Event::Vehicles)
+            }
         }
         self.events.pop_front()
     }
@@ -420,6 +434,12 @@ impl Host {
         match &mut self.live {
             Some(l) => (&mut l.map.camera, &mut l.map.touch),
             None => (&mut self.camera, &mut self.touch),
+        }
+    }
+    fn vehicles(&mut self) -> &mut Live {
+        match &mut self.live {
+            Some(l) => &mut l.map.live,
+            None => &mut self.vehicles,
         }
     }
 }
@@ -517,6 +537,54 @@ mod tests {
         assert_eq!(h.state(), State::Lost);
         h.frame(100.);
         assert!(h.live.is_some() && h.deaths.len() == 2);
+    }
+
+    /// Said once, before there is a map: no app says it again, whatever becomes of the map.
+    #[test]
+    fn vehicles_go_on_where_the_map_was_lost() {
+        use kante_rules::vehicles::{samples, CALL};
+        const T: u32 = 1_798_900_000;
+        let _alone = crate::gpu::tests::alone();
+        let mut h = host();
+        h.is_blind = true;
+        assert!(h.update("live", r#"{"on":true,"seen":"yes"}"#) && h.streams.is_empty());
+        if Screen::blind([8, 8]).is_none() {
+            return;
+        }
+        let train = |trip: &str| {
+            let ends = [[46.94, 7.44], [46.96, 7.44]];
+            samples::vehicle(trip, samples::line(1, "S", "1"), ends, [T - 300, T + 300], 0.5)
+        };
+        let answer = samples::answer(T, &[train("a")]);
+        // (there is no survey: with a job for the tracks it would be lost while that is under way)
+        let run = |h: &mut Host, from: u32, engine: bool| {
+            let mut calls = 0;
+            for i in 0..40 {
+                h.frame(f64::from(from) + f64::from(i) / 10.);
+                while let Some(ask) = h.asks.pop_front() {
+                    let Ask::Fetch { id, address } = ask else { continue };
+                    let is_call = address.starts_with(CALL);
+                    calls += usize::from(is_call);
+                    match is_call {
+                        true if !engine => {}
+                        true => h.answer(id, Answer::File(answer.clone())),
+                        false => h.answer(id, Answer::Nothing),
+                    }
+                }
+            }
+            calls
+        };
+        assert_eq!(run(&mut h, 1, true), 1);
+        let is_there = |h: &mut Host| h.hit("vehicles.a|20270102", DVec2::NEG_ONE).is_some();
+        assert!(is_there(&mut h) && std::iter::from_fn(|| h.event()).any(|e| e == Event::Vehicles));
+        h.safely((), |_| panic!("as in a test"));
+        assert!(h.live.is_none() && is_there(&mut h));
+        // It is asked as before, not at once; and a question that was under way is asked by the next map.
+        assert_eq!(run(&mut h, 5, true), 0);
+        assert_eq!(run(&mut h, 20, false), 1);
+        h.safely((), |_| panic!("as in a test"));
+        assert_eq!(run(&mut h, 24, true), 1);
+        assert!(is_there(&mut h));
     }
 
     #[test]

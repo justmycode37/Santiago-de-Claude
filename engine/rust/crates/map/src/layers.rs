@@ -1,6 +1,5 @@
 //! App layers belong to one map and survive style changes. Hosts send data and pick results.
 //! Coordinates and font sizes are logical points, colours are straight RGBA bytes.
-use crate::along::Along;
 use crate::land::Eye;
 use crate::letters::{Block, Letters, Setting, EM};
 use crate::names::Quad;
@@ -19,8 +18,14 @@ pub trait Layer: wgpu::WasmNotSend {
     fn tell(&self, _part: &str) -> Option<String> {
         None
     }
-    /// What the camera goes along with by it: where that is in this frame.
-    fn along(&self, _along: &mut Along) {}
+    /// Whether one looks into a station by it: the camera that goes along with somebody stays near there.
+    fn is_deep(&self) -> bool {
+        false
+    }
+    /// Where trams halt and trains have their sectors, if an app has told of it since this was asked last.
+    fn halts(&mut self) -> Option<kante_rules::vehicles::Halts> {
+        None
+    }
     /// A file asked for with `Frame::ask`; nothing: there is none. A layer keeps what it needs, or adds its pictures.
     fn file(&mut self, _address: &str, _file: Option<&[u8]>, _now: f64) {}
 
@@ -80,7 +85,7 @@ pub fn standard() -> Layers {
         ("stations", Box::<crate::stations::Stations>::default()),
         ("levels", Box::<crate::levels::Levels>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
-        ("vehicles", Box::<crate::vehicles::Vehicles>::default()),
+        ("vehicles", Box::new(crate::vehicles::Vehicles::live())),
         ("follow", Box::<crate::vehicles::Vehicles>::default()),
         ("hill", Box::<crate::hill::Hill>::default()),
     ]

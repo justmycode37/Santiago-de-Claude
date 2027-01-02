@@ -111,6 +111,7 @@ pub struct World<'a> {
     pub(crate) cells: &'a [TileId],
     pub(crate) files: &'a mut Vec<String>,
     pub(crate) makes: &'a mut Vec<Make>,
+    pub(crate) live: &'a kante_rules::vehicles::Live,
 }
 /// In whose place something else stands.
 #[derive(Clone, Default)]

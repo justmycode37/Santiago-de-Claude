@@ -295,6 +295,8 @@ pub enum Event {
     Carried(DVec2),
     Dropped(DVec2),
     PutBack(bool),
+    /// Other vehicles are known, or something else of them: what an app shows of one may be asked for again (`Map::hit`, `vehicles.<id>`).
+    Vehicles,
 }
 
 pub struct Touch {

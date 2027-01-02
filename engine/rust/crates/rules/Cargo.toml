@@ -27,6 +27,8 @@ serde_json = { workspace = true, features = ["raw_value"] }
 unicode-normalization = { version = "0.1", default-features = false }
 
 [features]
+# Answers of an engine, for the tests of other crates.
+samples = []
 # The standalone browser rules module is the only Wasm artifact exporting the JSON ABI.
 web = []
 bindings = ["dep:schemars", "kante-line/bindings"]

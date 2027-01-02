@@ -1,7 +1,7 @@
 //! The map: what it needs, what it has, and what of it is drawn in a frame. It knows neither the network nor the clock
 //! nor threads: the host brings files and time, and runs its jobs where it likes.
 use crate::build::{make, Built, House, Run, Sign, SignKind, What};
-use crate::camera::{Camera, TileId};
+use crate::camera::{lon_lat, mercator, Camera, TileId};
 use crate::gpu::{Aerial, Cell, Draw, Frame, Gpu, Ground, Picture, Tile, TileMesh, CELL};
 use crate::land::{self, Eye, Heights, Land, Shade};
 use crate::letters::{Letters, Range, SHEET};
@@ -17,6 +17,7 @@ use crate::tile::EXTENT;
 use crate::touch::Touch;
 use crate::world::{self, Pass, World};
 use glam::{DMat4, DVec2, DVec3};
+use kante_rules::vehicles::{self, Live};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -55,11 +56,18 @@ enum Need {
     File(String),
     /// The same of one that is made ready first, and which of its files.
     Made(What, TileId, usize, String),
+    /// One of the live vehicles', and what the engine on the device is asked for them.
+    Live(String),
+    Call(String),
 }
 impl Need {
     /// It is the same in every style.
     fn is_of_layers(&self) -> bool {
-        matches!(self, Self::File(_) | Self::Made(..) | Self::Overlay(_))
+        matches!(self, Self::File(_) | Self::Made(..) | Self::Overlay(_)) || self.is_live()
+    }
+    /// The map is whole without it.
+    fn is_live(&self) -> bool {
+        matches!(self, Self::Live(_) | Self::Call(_))
     }
 }
 
@@ -127,6 +135,9 @@ struct Cut {
 pub struct Map {
     pub camera: Camera,
     pub touch: Touch,
+    /// The vehicles that go round on it, and the files of the deepest tiles here, which these find their roads in.
+    pub live: Live,
+    grounds: FxHashMap<[u32; 2], Vec<u8>>,
     /// Pixels a point.
     pub ratio: f64,
     style: Arc<Style>,
@@ -208,6 +219,8 @@ struct Alone {
     due: Option<f64>,
 }
 
+/// The level of the tiles that buses find their roads in, and the layer with these.
+const ROADS: (u8, &str) = (14, "transportation");
 /// Tiles that are kept though they are not seen.
 const KEPT: usize = 48;
 /// Seconds between two choices of the signs while the map moves.
@@ -223,7 +236,7 @@ const AGAIN: usize = 4;
 impl Map {
     pub fn new(style: &str, camera: Camera, ratio: f64, gpu: Gpu) -> Result<Self, Unknown> {
         let (camera, touch) = Self::begin(camera);
-        Ok(Self::resume(Arc::new(Style::read(style)?), camera, touch, ratio, gpu))
+        Ok(Self::resume(Arc::new(Style::read(style)?), camera, (touch, Live::default()), ratio, gpu))
     }
     /// The camera as it can be, and what moves it.
     pub(crate) fn begin(camera: Camera) -> (Camera, Touch) {
@@ -231,11 +244,20 @@ impl Map {
         touch.pose(&mut start, camera, 0.);
         (start, touch)
     }
-    /// The map in place of one that was lost, with its camera as it moves.
-    pub(crate) fn resume(style: Arc<Style>, camera: Camera, touch: Touch, ratio: f64, gpu: Gpu) -> Self {
+    /// The map in place of one that was lost, with its camera as it moves and its vehicles as they go.
+    pub(crate) fn resume(
+        style: Arc<Style>,
+        camera: Camera,
+        (touch, mut live): (Touch, Live),
+        ratio: f64,
+        gpu: Gpu,
+    ) -> Self {
+        live.resume();
         Self {
             camera,
             touch,
+            live,
+            grounds: FxHashMap::default(),
             ratio,
             style,
             stamp: 0,
@@ -317,9 +339,16 @@ impl Map {
         if channel == ALONG {
             return self.touch.hear(&self.camera, json);
         }
+        if channel == LIVE {
+            return self.live.hear(json);
+        }
         // (several may share a channel: each takes its own from it)
         let layers = self.layers.iter_mut().filter(|(name, _)| crate::layers::is_of(name, channel));
-        layers.fold(false, |known, (_, l)| l.update(json) | known)
+        let is_known = layers.fold(false, |known, (_, l)| l.update(json) | known);
+        if let Some(halts) = self.layers.iter_mut().find_map(|(_, l)| l.halts()) {
+            *self.live.halts() = halts
+        }
+        is_known
     }
 
     fn set_overlay(&mut self, json: &str) -> bool {
@@ -363,7 +392,7 @@ impl Map {
         }
         let mut layers = self.layers.iter().filter(|(name, _)| crate::layers::is_of(name, channel)).map(|(_, l)| l);
         if let Some((_, part)) = channel.split_once('.') {
-            return layers.find_map(|l| l.tell(part));
+            return layers.find_map(|l| l.tell(part)).or_else(|| of_live(&self.live, channel, at));
         }
         layers.find_map(|l| l.hit(at)).or_else(|| self.meets(channel, at))
     }
@@ -491,7 +520,8 @@ impl Map {
     /// When a frame has to follow though nothing moves and nobody touches the map.
     pub fn due(&self) -> Option<f64> {
         let alone = self.alone.as_ref().and_then(|a| a.due);
-        self.again.into_iter().chain(self.touch.due()).chain(alone).min_by(f64::total_cmp)
+        let live = self.live.due().filter(|_| self.alone.is_none());
+        self.again.into_iter().chain(self.touch.due()).chain(alone).chain(live).min_by(f64::total_cmp)
     }
 
     fn drop_need(&mut self, id: u32) {
@@ -526,7 +556,9 @@ impl Map {
                     .replace("{fontstack}", &font.replace(' ', "%20"))
                     .replace("{range}", &format!("{from}-{}", from + 255))
             }
-            Need::File(address) | Need::Made(_, _, _, address) => address.clone(),
+            Need::File(address) | Need::Made(_, _, _, address) | Need::Live(address) | Need::Call(address) => {
+                address.clone()
+            }
         };
         self.next += 1;
         self.needs.insert(self.next, need.clone());
@@ -551,6 +583,7 @@ impl Map {
         let file = match answer {
             Answer::File(f) => Some(f),
             Answer::Nothing => None,
+            Answer::Failed if matches!(need, Need::Call(_)) => None,
             Answer::Failed => {
                 let times = self.failed.get(&need).map_or(0, |f| f.1) + 1;
                 let wait = f64::from(times.min(5)).exp2();
@@ -575,6 +608,11 @@ impl Map {
             Need::Made(what, id, n, _) => self.gather(what, id, n, file),
             Need::Tile(t, source) => {
                 let Some(Slot::Loading(files)) = self.tiles.get_mut(&t) else { return };
+                if (t.z, Some(source))
+                    == (ROADS.0, self.style.layers.iter().find(|l| l.from == ROADS.1).map(|l| l.source))
+                {
+                    self.grounds.extend(file.clone().map(|f| ([t.x, t.y], f)))
+                }
                 files[source] = Some(file);
                 if files.iter().all(Option::is_some) {
                     let files = std::mem::take(files).into_iter().flatten().collect();
@@ -593,6 +631,8 @@ impl Map {
                     layer.file(&address, file.as_deref(), self.now);
                 }
             }
+            Need::Live(address) => self.live.file(&address, file.as_deref()),
+            Need::Call(address) => self.live.called(&address, file.as_deref()),
             Need::SpriteIndex => self.sprite_files[0] = Some(file.unwrap_or_default()),
             Need::SpriteImage => self.sprite_files[1] = Some(file.unwrap_or_default()),
             Need::Letters(range) => {
@@ -641,6 +681,9 @@ impl Map {
             self.land.ways.take(id, file);
             self.signs_changed = true;
             return;
+        }
+        if what == What::Lines {
+            return self.live.made(file);
         }
         for (_, layer) in &mut self.layers {
             layer.made(what, id, file, &self.gpu.stage, self.now);
@@ -714,10 +757,15 @@ impl Map {
     pub fn step(&mut self, now: f64) -> bool {
         self.now = now;
         self.frame += 1;
+        if self.alone.is_none() {
+            self.live.step(&self.view());
+        }
         (self.held_up, self.again) = (false, None);
         if self.touch.is_following() {
-            (self.touch.along.drawn, self.touch.along.is_deep) = (None, false);
-            self.layers.iter().for_each(|(_, l)| l.along(&mut self.touch.along));
+            // (the traveller is at their seat)
+            let at = self.touch.along.vehicle().map_or_else(|| self.live.seat(), |id| self.live.place(id));
+            self.touch.along.drawn = at.map(|[lat, lon]| mercator(lon, lat));
+            self.touch.along.is_deep = self.layers.iter().any(|(_, l)| l.is_deep());
         }
         let mut moves = self.touch.step(&mut self.camera, now);
         // A few at a time, so that no frame waits for all of them.
@@ -800,7 +848,77 @@ impl Map {
         if self.sprite_files[1].is_none() {
             self.need(Need::SpriteImage);
         }
+        self.lie();
+        self.bring();
         moves | self.stand()
+    }
+
+    /// What the live vehicles have to know of the map.
+    fn view(&self) -> vehicles::View {
+        let c = &self.camera;
+        let around = |[w, s, e, n]: [f64; 4]| [s, w, n, e];
+        let [lon, lat] = lon_lat(c.middle);
+        let is_tilted = c.pitch > 0.;
+        // (far enough round it for what is long, and on land for what stands high)
+        let far = DVec2::splat(1.5 * c.size.length() * if is_tilted { 3. } else { 1. } / c.world());
+        let ([w, n], [e, s]) = (lon_lat(c.middle - far), lon_lat(c.middle + far));
+        vehicles::View {
+            now: self.now,
+            bounds: around(c.bounds()),
+            wide: [s, w, n, e],
+            middle: [lat, lon],
+            zoom: c.zoom,
+            tilted: is_tilted,
+            scale: c.world() / (ROUND * lat.to_radians().cos()),
+            rests: !self.touch.is_moving(),
+            calm: self.touch.is_calm(),
+            follows: self.touch.along.vehicle().map(Into::into),
+            is_whole: self.held_up || self.is_whole(),
+        }
+    }
+    /// Where the vehicles in view are, for the camera of this frame.
+    fn lie(&mut self) {
+        let view = self.view();
+        let (camera, is_on_land) = (self.camera, self.is_on_land());
+        let eye = Eye::new(&camera, is_on_land.then_some(&self.land));
+        let size = camera.size;
+        self.live.lie(&view, &|[lat, lon], metres| {
+            let (at, round) = (mercator(lon, lat), metres * view.scale);
+            let Some((p, depth)) = eye.spot(at) else {
+                // (what is behind the eye may be long enough to be seen)
+                let far = (at - camera.middle).length() * camera.world();
+                return if far < round + size.y { 2 } else { 0 };
+            };
+            let off = (-p).max(p - size).max(DVec2::ZERO) - round / depth;
+            match off.max_element() {
+                d if d <= 0. => 2,
+                d if d <= size.max_element() => 1,
+                _ => 0,
+            }
+        });
+    }
+    /// Has done for them what they wait for.
+    fn bring(&mut self) {
+        let call = self.live.call().map(|c| Need::Call(c.into()));
+        let is_old = |n: &Need| matches!(n, Need::Call(_)) && Some(n) != call.as_ref();
+        let old: Vec<u32> = self.needs.iter().filter(|(_, n)| is_old(n)).map(|(id, _)| *id).collect();
+        old.into_iter().for_each(|id| self.drop_need(id));
+        let files = self.live.files();
+        call.into_iter().chain(files.into_iter().map(Need::Live)).for_each(|n| self.need(n));
+        for [x, y] in self.live.tiles() {
+            let id = TileId { z: ROADS.0, x, y };
+            let waits = match self.tiles.get(&id) {
+                Some(Slot::Loading(files)) => (0..files.len()).all(|n| !self.failed.contains_key(&Need::Tile(id, n))),
+                _ => false,
+            };
+            if !waits {
+                self.live.tile([x, y], self.grounds.get(&[x, y]).map(Vec::as_slice))
+            }
+        }
+        if let Some(files) = self.live.job() {
+            self.next += 1;
+            self.decode(What::Lines, TileId { z: 0, x: self.next, y: 0 }, files)
+        }
     }
 
     /// Finds out what stands on the land in this frame.
@@ -833,6 +951,7 @@ impl Map {
             layer: 1,
             files: &mut files,
             makes: &mut makes,
+            live: &self.live,
         };
         let mut moves = false;
         for (_, layer) in &mut self.layers {
@@ -1280,6 +1399,10 @@ impl Map {
         for t in oldest(old, KEPT) {
             self.tiles.remove(&t);
         }
+        self.forget_grounds();
+    }
+    fn forget_grounds(&mut self) {
+        self.grounds.retain(|[x, y], _| self.tiles.contains_key(&TileId { z: ROADS.0, x: *x, y: *y }));
     }
 
     /// The device is short of memory, or nobody sees the map: what the last picture was not drawn from goes, and what
@@ -1287,6 +1410,7 @@ impl Map {
     pub fn trim(&mut self) {
         let last = self.drawn;
         self.tiles.retain(|_, s| !matches!(s, Slot::Here(r) if r.used < last));
+        self.forget_grounds();
         self.photos.retain(|_, (seen, _)| *seen >= last);
         self.covers.retain(|_, (seen, _)| *seen >= last);
         self.cuts.retain(|_, c| c.used >= last);
@@ -1300,10 +1424,10 @@ impl Map {
 
     /// Nothing is on its way, and all that can be drawn is.
     pub fn is_whole(&self) -> bool {
-        self.waiting.is_empty()
-            && self.decoding.is_empty()
-            && self.jobs.is_empty()
-            && self.built.is_empty()
+        self.waiting.iter().all(Need::is_live)
+            && self.decoding.iter().all(|d| d.0 == What::Lines)
+            && self.jobs.iter().all(|j| j.what == What::Lines)
+            && self.built.iter().all(|(_, b)| matches!(b.raw, Some((What::Lines, _))))
             && !self.signs_changed
             && !self.fades
             && !self.stale
@@ -1326,6 +1450,16 @@ impl Map {
 
 /// Who the camera goes along with (src/along.rs): what happens there, and no picture of how it stands.
 pub(crate) const ALONG: &str = "along";
+/// What the live vehicles have to know (`kante_rules::vehicles::Live::hear`): it is heard once, and no picture of how it stands either.
+pub(crate) const LIVE: &str = "live";
+/// What they say of themselves: `vehicles.near` of those round a longitude and latitude, else `Live::tell`.
+pub(crate) fn of_live(live: &Live, channel: &str, at: DVec2) -> Option<String> {
+    match channel.strip_prefix("vehicles.")? {
+        "near" => live.near([at.y, at.x]),
+        part => live.tell(part),
+    }
+}
+const ROUND: f64 = 40_075_016.686;
 pub(crate) const VIEWPORT: &str = "viewport";
 /// What covers the map at its edges (null: as before), and whether two fingers turn it.
 pub(crate) fn viewport(camera: &mut Camera, touch: &mut Touch, json: &str) -> bool {

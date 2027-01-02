@@ -76,6 +76,8 @@ mod vehicle_map;
 use vehicle_map::roads;
 /// The vehicles of a map, for the map itself (crates/map).
 pub mod vehicles {
+    #[cfg(feature = "samples")]
+    pub use crate::vehicle_map::answer::samples;
     pub use crate::vehicle_map::fleet::Look;
     pub use crate::vehicle_map::lines::run;
     pub use crate::vehicle_map::live::{spot, Halts, Live, Row, View, CALL, NEAR};

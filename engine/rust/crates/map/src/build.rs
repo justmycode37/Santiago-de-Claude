@@ -82,14 +82,16 @@ pub enum What {
     Dug,
     /// The bridges of a square, the long ones or the others (src/bridges.rs).
     Bridges,
+    /// The tracks and roads that vehicles go along (`kante_rules::vehicles::run`): of no place, and no layer's.
+    Lines,
 }
 impl What {
     /// By their numbers, by which a browser's workers are told of them.
-    const ALL: [Self; 16] = {
+    const ALL: [Self; 17] = {
         use What::*;
         [
             Ground, Photo, Land, Houses, Station, Vehicle, Levels, Overlay, Trees, Landmark, Cableways, Hill, Viewer,
-            Ways, Dug, Bridges,
+            Ways, Dug, Bridges, Lines,
         ]
     };
     /// It is for a layer or an overlay, and the same in every style.
@@ -206,6 +208,7 @@ pub fn make(what: What, style: &Style, id: TileId, files: &[Option<Vec<u8>>]) ->
         What::Bridges => file.and_then(crate::bridges::read),
         What::Hill => crate::hill::read(style, files),
         What::Viewer => crate::viewer::read(files),
+        What::Lines => kante_rules::vehicles::run(files),
     };
     let raw = raw.unwrap_or_default();
     Built { raw: Some((what, raw)), ..Default::default() }

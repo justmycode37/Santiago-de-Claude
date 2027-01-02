@@ -58,10 +58,14 @@ struct Kept {
     /// The maps that need it.
     needed: HashSet<u64>,
     roads: HashMap<u64, roads::Read>,
-    /// Maps that were closed: a job of theirs may still be under way, and leaves nothing here.
-    gone: HashSet<u64>,
+    /// The maps there are, where they and the worker are one program: a job of one that was closed since leaves nothing here.
+    open: HashSet<u64>,
 }
 impl Kept {
+    /// (a browser's worker knows of none, and ends with its page)
+    fn is_closed(&self, map: u64) -> bool {
+        cfg!(not(target_arch = "wasm32")) && !self.open.contains(&map)
+    }
     fn leave(&mut self, map: u64) {
         self.needed.remove(&map);
         if self.needed.is_empty() {
@@ -81,16 +85,19 @@ impl Desk {
     fn kept(&self) -> MutexGuard<'_, Kept> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
+    fn open(&self, map: u64) {
+        self.kept().open.insert(map);
+    }
     /// A map is closed.
     fn forget(&self, map: u64) {
         let mut kept = self.kept();
         kept.leave(map);
         kept.roads.remove(&map);
-        kept.gone.insert(map);
+        kept.open.remove(&map);
     }
     fn run(&self, files: &[Option<Vec<u8>>]) -> Option<Vec<u8>> {
         let ask: Ask = bincode::deserialize(files.first()?.as_ref()?).ok()?;
-        if self.kept().gone.contains(&ask.map) {
+        if self.kept().is_closed(ask.map) {
             return None;
         }
         // (nobody waits for the desk while files are read or ways are laid)
@@ -107,7 +114,7 @@ impl Desk {
         let (rails, lay) = {
             let mut kept = self.kept();
             // (closed since)
-            if kept.gone.contains(&ask.map) {
+            if kept.is_closed(ask.map) {
                 return None;
             }
             if survey.is_some() {
@@ -185,12 +192,13 @@ struct Map(u64);
 impl Default for Map {
     fn default() -> Self {
         static LAST: AtomicU64 = AtomicU64::new(0);
-        Self(LAST.fetch_add(1, Ordering::Relaxed) + 1)
+        let map = Self(LAST.fetch_add(1, Ordering::Relaxed) + 1);
+        DESK.open(map.0);
+        map
     }
 }
 impl Drop for Map {
     fn drop(&mut self) {
-        // (a browser's worker ends with its page)
         DESK.forget(self.0)
     }
 }
@@ -206,8 +214,8 @@ pub struct Lines {
     wait: VecDeque<Going>,
     /// What the worker said last of each, by its number.
     had: HashMap<String, Had>,
-    /// Tiles asked for, those that have come, and those that are dropped.
-    tiles: HashMap<String, Tile>,
+    /// Tiles of the map that are waited for, those that have come, and those that are dropped.
+    tiles: HashSet<Tile>,
     here: Vec<(Tile, Vec<u8>)>,
     drop: Vec<Tile>,
     /// The rides, tiles and number of the tiles of the job under way.
@@ -256,10 +264,8 @@ impl Lines {
     /// The roads of what is looked at.
     pub fn look(&mut self, view: &roads::View, roads: &mut State) {
         let change = roads.tiles(view);
-        for w in change.ask {
-            self.tiles.insert(w.address, w.tile);
-        }
-        self.tiles.retain(|_, t| !change.drop.contains(t));
+        self.tiles.extend(change.ask.iter().map(|w| w.tile));
+        self.tiles.retain(|t| !change.drop.contains(t));
         self.here.retain(|(t, _)| !change.drop.contains(t));
         self.drop.extend(change.drop)
     }
@@ -279,22 +285,12 @@ impl Lines {
         if is_due && !self.wait.is_empty() && !self.dear {
             self.survey = Survey::Comes(Default::default())
         }
-        let mut out: Vec<String> = self.tiles.keys().cloned().collect();
-        if let Survey::Comes(files) = &self.survey {
-            let missing = files.iter().zip(FILES).filter(|(f, _)| matches!(f, File::Asked));
-            out.extend(missing.map(|(_, address)| address.to_owned()))
-        }
-        out
+        let Survey::Comes(files) = &self.survey else { return vec![] };
+        let missing = files.iter().zip(FILES).filter(|(f, _)| matches!(f, File::Asked));
+        missing.map(|(_, address)| address.to_owned()).collect()
     }
     /// One of them; nothing: it cannot be had. - Returns: whether it was one of these.
-    pub fn file(&mut self, address: &str, file: Option<&[u8]>, clock: f64, roads: &mut State) -> bool {
-        if let Some(tile) = self.tiles.remove(address) {
-            match file {
-                Some(f) => self.here.push((tile, f.to_vec())),
-                None => _ = roads.failed(tile, clock),
-            }
-            return true;
-        }
+    pub fn file(&mut self, address: &str, file: Option<&[u8]>, clock: f64) -> bool {
         let Some(n) = FILES.iter().position(|f| *f == address) else { return false };
         if let Survey::Comes(files) = &mut self.survey {
             files[n] = File::Here(file.map(Into::into));
@@ -304,6 +300,20 @@ impl Lines {
             }
         }
         true
+    }
+
+    /// The tiles of the map it waits for: that loads them anyway.
+    pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+        self.tiles.iter().copied()
+    }
+    /// One of them; nothing: the map has none there now.
+    pub fn tile(&mut self, tile: Tile, file: Option<&[u8]>, clock: f64, roads: &mut State) {
+        if self.tiles.remove(&tile) {
+            match file {
+                Some(f) => self.here.push((tile, f.to_vec())),
+                None => _ = roads.failed(tile, clock),
+            }
+        }
     }
 
     /// The next job, if there is one and none is under way.
@@ -436,6 +446,7 @@ pub mod tests {
     #[test]
     fn a_map_that_goes_takes_nothing_from_another_one() {
         let desk = Desk::default();
+        [1, 2].iter().for_each(|map| desk.open(*map));
         assert!([1, 2].iter().all(|map| desk.run(&whole(*map)).is_some()));
         desk.forget(1);
         assert!(desk.kept().rails.is_some() && desk.kept().roads.keys().eq([&2]));
@@ -449,11 +460,13 @@ pub mod tests {
         let desk = Desk::default();
         let is_empty = |desk: &Desk| {
             let k = desk.kept();
-            k.rails.is_none() && k.needed.is_empty() && k.roads.is_empty()
+            k.rails.is_none() && k.needed.is_empty() && k.roads.is_empty() && k.open.is_empty()
         };
+        desk.open(1);
         desk.forget(1);
         assert!(desk.run(&whole(1)).is_none() && is_empty(&desk));
         for map in 2..8 {
+            desk.open(map);
             std::thread::scope(|s| {
                 s.spawn(|| desk.run(&whole(map)));
                 std::thread::sleep(std::time::Duration::from_millis(map * 4));
@@ -467,11 +480,12 @@ pub mod tests {
         lines.want(vec![Going { id: "a".into(), mode: 1, hop: Hop::at([46.95, 7.44].into()), t: None, point: None }]);
         lines.files(0.);
         let (file, mut roads) = (survey(), State::default());
-        FILES.iter().for_each(|f| _ = lines.file(f, file.as_deref(), 0., &mut roads));
+        FILES.iter().for_each(|f| _ = lines.file(f, file.as_deref(), 0.));
         let late = lines.job(0., &mut roads).unwrap();
         drop(lines);
         assert!(run(&late).is_none());
-        assert!(!DESK.kept().needed.contains(&map) && !DESK.kept().roads.contains_key(&map));
+        let kept = DESK.kept();
+        assert!(!kept.needed.contains(&map) && !kept.roads.contains_key(&map) && !kept.open.contains(&map));
     }
 
     /// How many ways of buses a job has found a road for.
@@ -480,9 +494,9 @@ pub mod tests {
         said.open.iter().filter(|m| m.has_road()).count()
     }
     /// One for a worker that has no survey.
-    pub fn job_without_survey() -> Vec<Option<Vec<u8>>> {
+    pub fn job_without_survey(lines: &Lines) -> Vec<Option<Vec<u8>>> {
         let hop = Hop::at(Place { lat: 46.95, lon: 7.44 });
         let ride = Going { id: "a".into(), mode: 1, hop, t: None, point: None };
-        job(0, |a| (a.leaves, a.rides) = (true, vec![(ride, 0)]))
+        job(lines.map.0, |a| (a.leaves, a.rides) = (true, vec![(ride, 0)]))
     }
 }

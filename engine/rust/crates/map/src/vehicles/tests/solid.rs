@@ -117,11 +117,6 @@ fn what_is_hidden_is_paler() {
     t["tunnel"] = json!([false, true, false]);
     let half = reds(&told(&mut town, &[&t]));
     assert!(half[0] > free[0] / 3 && half[1] > under[1] / 5, "{half:?}");
-    // A height that is known counts.
-    t = cars(&town, 25.);
-    let on_land = told(&mut town, &[&t]);
-    t["heights"] = json!([[20., 20.], [20., 20.], [20., 20.]]);
-    assert!(others(&told(&mut town, &[&t]), &on_land) > 1000);
 }
 
 #[test]

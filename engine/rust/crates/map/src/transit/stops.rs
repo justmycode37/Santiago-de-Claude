@@ -3,6 +3,8 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::read::GzDecoder;
+use kante_rules::vehicles::Halts;
+use std::collections::HashMap;
 use std::io::Read;
 
 pub(super) struct Station {
@@ -20,9 +22,32 @@ pub(super) struct Station {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Header {
     sizes: [usize; 8],
     refs: Vec<String>,
+    /// By the place of a platform ("lon,lat" in 1e-5 degrees, as all places here): its station, its name and its sectors.
+    #[serde(default)]
+    sectors: HashMap<String, (String, String, Vec<(String, f64, f64)>)>,
+    /// …where the trams of each line halt there.
+    #[serde(default)]
+    tram_marks: HashMap<String, HashMap<String, [f64; 2]>>,
+}
+impl Header {
+    fn halts(self) -> Halts {
+        let spot = |key: &str| {
+            let (lon, lat) = key.split_once(',')?;
+            Some([lon.parse().ok()?, lat.parse().ok()?])
+        };
+        let place = |x: f64, y: f64| [y / 1e5, x / 1e5];
+        let sectors = self.sectors.into_iter().filter_map(|(key, (_, _, all))| {
+            Some((spot(&key)?, all.into_iter().map(|(name, x, y)| (name, place(x, y))).collect()))
+        });
+        let marks = self.tram_marks.into_iter().filter_map(|(key, lines)| {
+            Some((spot(&key)?, lines.into_iter().map(|(line, [x, y])| (line, place(x, y))).collect()))
+        });
+        Halts { marks: marks.collect(), sectors: sectors.collect() }
+    }
 }
 
 fn number(bytes: &mut &[u8]) -> Option<u32> {
@@ -41,7 +66,7 @@ fn number(bytes: &mut &[u8]) -> Option<u32> {
     None
 }
 
-pub(super) fn read(encoded: &str) -> Option<Vec<Station>> {
+pub(super) fn read(encoded: &str) -> Option<(Vec<Station>, Halts)> {
     const MAX: usize = 16 * 1024 * 1024;
     if encoded.len() > MAX {
         return None;
@@ -128,7 +153,7 @@ pub(super) fn read(encoded: &str) -> Option<Vec<Station>> {
         return None;
     }
     stations.sort_by_key(|s| s.rank);
-    Some(stations)
+    Some((stations, h.halts()))
 }
 
 pub(super) fn show<'a>(

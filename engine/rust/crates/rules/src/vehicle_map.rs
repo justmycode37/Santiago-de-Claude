@@ -1,5 +1,5 @@
 //! Display, placement and interpolation of public vehicles on a map (`fleet`), and the parts of it that other views use.
-mod answer;
+pub(crate) mod answer;
 pub(super) mod body;
 mod coaches;
 mod contact;

@@ -250,8 +250,10 @@ impl WebMap {
 
     /// What happened: `["tap", x, y]`, `["taken", hand]`, `["tilted", on]`, `["starts"]`, `["rests"]`, `["follows", who]`.
     /// What a pointer holds: `["carried", lon, lat]` (its foot is there now), `["dropped", lon, lat]`, `["put back", tap]`.
+    /// `["vehicles"]`: others are known, or something else of them.
     pub fn events(&mut self) -> Array {
-        let what = self.map.touch.events();
+        let mut what = self.map.touch.events();
+        what.extend(self.map.live.has_changed().then_some(Event::Vehicles));
         let place = |at| self.map.place(at).map_or([f64::NAN; 2], |p| lon_lat(p).into());
         let event = |e: Event| match e {
             Event::Carried(foot) => {
@@ -262,6 +264,7 @@ impl WebMap {
                 let [lon, lat] = place(foot);
                 Array::of3(&"dropped".into(), &lon.into(), &lat.into())
             }
+            Event::Vehicles => Array::of1(&"vehicles".into()),
             Event::PutBack(is_tap) => Array::of2(&"put back".into(), &is_tap.into()),
             Event::Tap(at) => Array::of3(&"tap".into(), &at.x.into(), &at.y.into()),
             Event::Taken(hand) => {

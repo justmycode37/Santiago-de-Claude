@@ -224,6 +224,7 @@ pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut 
         Some(Event::Carried(foot)) => (8, place(h, foot).unwrap_or(DVec2::NAN)),
         Some(Event::Dropped(foot)) => (9, place(h, foot).unwrap_or(DVec2::NAN)),
         Some(Event::PutBack(is_tap)) => (10, DVec2::new(f64::from(u8::from(is_tap)), 0.)),
+        Some(Event::Vehicles) => (11, DVec2::ZERO),
     };
     unsafe { (*x, *y) = (at.x, at.y) };
     what

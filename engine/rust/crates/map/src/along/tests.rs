@@ -456,44 +456,18 @@ fn a_vehicle_stays_in_the_middle() {
     assert_eq!(m.follows(), [0]);
 }
 
-/// As on Android, which moves its vehicles on thirty times a second, and not all that evenly.
-#[test]
-fn a_vehicle_drawn_in_steps_is_gone_along_with_evenly() {
-    let mut m = Map::new();
-    m.tell(&json!({"follow":{"who":"vehicle","id":"tram"}}));
-    let (mut ways, mut was) = (Vec::new(), m.c.middle);
-    for i in 0..600 {
-        if i % 5 == 0 || i % 5 == 2 {
-            let p = at(15. * f64::from(i) * FRAME, 0.);
-            m.t.along.drawn = Some(mercator(p[1], p[0]));
-        }
-        m.frame();
-        ways.push((xy(m.c.middle) - xy(was)).length() / FRAME);
-        was = m.c.middle;
-    }
-    assert!(ways[300..].iter().all(|v| (v - 15.).abs() < 1.), "{:?}", &ways[300..320]);
-    // (and comes to rest where it stands)
-    m.frames(3.);
-    assert!((xy(m.c.middle).x - 15. * 597. * FRAME).abs() < 1., "{}", xy(m.c.middle));
-    assert!(!m.moves);
-}
 #[test]
 fn a_vehicle_chosen_on_the_map_is_looked_at_from_as_near_as_the_map_is() {
     let mut m = Map::new();
     let there = mercator(HOME[1] + 0.0005, HOME[0]);
     m.tell(&json!({"follow": {"who": "vehicle", "id": "a"}})).frames(1.);
     assert!(!m.moves && m.c.middle == mercator(HOME[1], HOME[0]), "nobody knows yet where it is");
-    // While the map has none such, the app says where it is by its times.
-    for k in 0..40 {
-        m.tell(&json!({"at": at(5. * f64::from(k) * 0.25, 0.)})).frames(0.25);
-    }
-    assert!(xy(m.c.middle).distance(DVec2::new(50., 0.)) < 5. && (m.c.zoom - 15.).abs() < 0.01);
     m.t.along.drawn = Some(there);
     m.frames(4.);
     assert!((m.c.middle - there).length() * m.c.world() < 0.5);
-    // Gone from the map and from the app's answers, it stays where it is.
+    // Gone from the map, it stays where it is.
     (m.t.along.drawn, m.moves) = (None, false);
-    m.tell(&json!({"at": null})).frames(2.);
+    m.frames(2.);
     assert!((m.c.middle - there).length() * m.c.world() < 0.5 && !m.moves);
     assert_eq!(m.follows(), [3]);
     m.tell(&json!({"follow": {"who": "nobody"}})).frames(2.);

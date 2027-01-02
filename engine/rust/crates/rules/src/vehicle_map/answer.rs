@@ -463,9 +463,10 @@ impl Trip {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "samples"))]
 pub mod samples {
     //! Answers of an engine, for the tests of what is made of them.
+    pub use super::Vehicle;
     use super::*;
 
     fn coord([lat, lon]: [f64; 2]) -> Option<Coord> {

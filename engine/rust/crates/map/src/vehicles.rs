@@ -7,7 +7,6 @@ mod signs;
 pub mod solid;
 
 use crate::{
-    along::Along,
     build::What,
     land::Eye,
     layers::{Frame, Layer},
@@ -17,7 +16,8 @@ use crate::{
     Camera, TileId,
 };
 use glam::{DMat4, DVec2, DVec3, Vec2};
-use kante_coach::{Bar, Coach, Lie, Make};
+use kante_coach::{Bar, Coach, Lie};
+use kante_rules::vehicles::{Live, Look};
 use kante_station::architecture::levels::sight;
 use kante_tunnel::Track;
 use kante_works::Goes;
@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use signs::Room;
 pub use solid::read;
 use solid::{Bodies, Train};
+use std::sync::Arc;
 
 type Place = [f64; 2];
 type Rect = [f32; 4];
@@ -43,9 +44,7 @@ struct Scene {
     /// Where in it the traveller's dot is: its badge stands over that. Without it, over its middle.
     seat: Option<Place>,
     aside: bool,
-    stale: bool,
     any_zoom: bool,
-    reduced: bool,
     /// More contrast was asked for.
     strong: bool,
 }
@@ -58,56 +57,69 @@ struct Row {
     id: String,
     mode: i32,
     at: Place,
-    /// Background, foreground, daylight and night line colours, 0xRRGGBB.
-    colors: [u32; 4],
-    #[serde(default)]
-    label: String,
-    #[serde(default)]
-    headsign: String,
-    #[serde(default)]
-    live: bool,
-    #[serde(default)]
-    extra: bool,
+    #[serde(flatten)]
+    look: Arc<Look>,
     #[serde(default)]
     stale: bool,
     #[serde(default)]
     strength: Option<f32>,
-    #[serde(default)]
-    make: Make,
     #[serde(default)]
     cars: Vec<[Place; 2]>,
     #[serde(default)]
     seen: Option<[usize; 2]>,
     #[serde(default)]
     tunnel: Vec<bool>,
-    /// Metres over the plane of the map's middle, of each car's two ends and of all of it: where a host knows better
-    /// than the map. Without them it stands on the map's land, bridges and tunnel floors, and goes behind hills.
-    #[serde(default)]
-    heights: Vec<[f64; 2]>,
-    #[serde(default)]
-    z: Option<f64>,
-    #[serde(default)]
-    behind: bool,
-    #[serde(default)]
-    hidden: Vec<bool>,
     #[serde(default)]
     platform: Option<Platform>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
+/// The sectors of the platform one comes to.
+#[derive(Deserialize)]
 struct Platform {
     to: Place,
     sectors: Vec<(String, Place)>,
-    lines: Vec<Vec<Place>>,
+}
+
+impl Scene {
+    /// As the live ones are in this frame.
+    fn of(live: &Live) -> Self {
+        // (a train that is looked at shows where its doors will be)
+        let looked = live.focus().or(live.open());
+        let platform = |id: &str, to| {
+            let sectors = live.sectors(to);
+            (looked.is_some_and(|l| l == id) && !sectors.is_empty()).then(|| Platform { to, sectors: sectors.to_vec() })
+        };
+        let rows = live.rows().map(|r| Row {
+            marker: false,
+            id: r.id.into(),
+            mode: r.mode,
+            at: r.at,
+            look: r.look.clone(),
+            stale: r.stale,
+            strength: Some(r.strength as f32),
+            platform: platform(r.id, r.to).filter(|_| r.mode == RAIL),
+            cars: r.cars,
+            seen: r.seen,
+            tunnel: r.tunnel,
+        });
+        Self {
+            rows: rows.collect(),
+            focus: live.focus().cloned(),
+            open: live.open().cloned(),
+            carried: live.carries().cloned(),
+            seat: live.seat(),
+            aside: live.is_aside(),
+            any_zoom: live.is_any_zoom(),
+            strong: live.is_strong(),
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Default)]
 struct History {
     room: Option<Room>,
     tunnel: Vec<f32>,
-    /// How much of each part has gone, as from the plan of another level.
-    gone: Vec<f32>,
     /// Which way a funicular went up.
     up: Option<bool>,
     /// How much of it is before the land; nothing: it has just come.
@@ -136,6 +148,8 @@ struct Laid {
 #[derive(Serialize, Default)]
 struct Target {
     id: String,
+    #[serde(skip)]
+    look: Option<Arc<Look>>,
     z: usize,
     badge: Option<Rect>,
     sign: Option<Rect>,
@@ -145,6 +159,9 @@ struct Target {
 }
 
 impl Target {
+    fn words(&self) -> (&str, &str) {
+        self.look.as_ref().map_or(("", ""), |l| (&l.label, &l.headsign))
+    }
     fn hull(&mut self, polygon: Vec<Vec2>) {
         let r = bounds(&polygon);
         self.bounds = if self.hulls.is_empty() { r } else { union(self.bounds, r) };
@@ -182,6 +199,30 @@ pub struct Vehicles {
     /// Seconds since the frame before, or more where nothing is to glide.
     step: f32,
     bodies: Bodies,
+    /// It has the live ones, not what an app tells of.
+    is_live: bool,
+}
+impl Vehicles {
+    pub fn live() -> Self {
+        Self { is_live: true, ..Default::default() }
+    }
+    fn show(&mut self, scene: Scene) {
+        self.scene = scene;
+        self.laid.clear();
+        if self.scene.rows.is_empty() {
+            self.targets.clear();
+            self.history.clear();
+            self.last = None;
+        }
+    }
+}
+/// One of them for who cannot see it.
+#[derive(Serialize)]
+struct Said<'a> {
+    #[serde(flatten)]
+    target: &'a Target,
+    label: &'a str,
+    headsign: &'a str,
 }
 
 #[derive(Serialize)]
@@ -195,19 +236,18 @@ struct Hit<'a> {
 impl Layer for Vehicles {
     fn update(&mut self, json: &str) -> bool {
         let Ok(scene) = serde_json::from_str::<Scene>(json) else { return false };
-        self.scene = scene;
-        self.laid.clear();
-        if self.scene.rows.is_empty() {
-            self.targets.clear();
-            self.history.clear();
-            self.last = None;
-        }
+        self.is_live = false;
+        self.show(scene);
         true
     }
     fn hit(&self, point: DVec2) -> Option<String> {
         // An accessibility snapshot in logical points, in draw order.
         if point.x < 0. && point.y < 0. {
-            return serde_json::to_string(&self.targets).ok();
+            let said = |target| {
+                let (label, headsign) = Target::words(target);
+                Said { target, label, headsign }
+            };
+            return serde_json::to_string(&self.targets.iter().map(said).collect::<Vec<_>>()).ok();
         }
         let p = point.as_vec2();
         let mut hits: Vec<_> = self
@@ -237,20 +277,14 @@ impl Layer for Vehicles {
         let eye = frame.eye;
         self.paint(&eye, frame)
     }
-    fn along(&self, along: &mut Along) {
-        // (the traveller is at their seat; without one, in the middle of what carries them)
-        let scene = &self.scene;
-        let (id, seat) = along.vehicle().map_or((scene.carried.as_deref(), scene.seat), |id| (Some(id), None));
-        let row = id.and_then(|id| scene.rows.iter().find(|r| r.id == id));
-        if let Some([lat, lon]) = row.map(|r| seat.unwrap_or(r.at)) {
-            along.drawn = Some(mercator(lon, lat));
-        }
-    }
     fn stand(&mut self, world: &mut World<'_>) -> bool {
         let eye = world.eye;
         // (over pictures from the air it is day)
         let dark = world.dark && world.photos.is_none();
-        let mut moves = self.settle(&eye, world.now);
+        if self.is_live {
+            self.show(Scene::of(world.live))
+        }
+        let mut moves = self.settle(&eye, world.now, world.calm);
         match world.open_now().and_then(|c| c.looked.as_ref()) {
             Some(looked) => moves |= self.look(looked, &eye),
             None => self.history.values_mut().for_each(|h| h.level = None),
@@ -262,8 +296,8 @@ impl Layer for Vehicles {
                     coaches: &l.coaches,
                     there: &l.there,
                     bar: l.bar.as_ref(),
-                    looks: &row.make.looks,
-                    colour: row.colors[if dark { 3 } else { 0 }],
+                    looks: &row.look.make.looks,
+                    colour: row.look.colors[if dark { 3 } else { 0 }],
                 }
             })
             .collect();
@@ -469,6 +503,7 @@ impl View {
 const SUNK: f64 = 8.;
 /// Metres from the land from which on a way is taken for one on a bridge or in a tunnel.
 const OFF: f64 = 2.;
+const RAIL: i32 = 1;
 const BUS: i32 = 3;
 const CABLEWAY: i32 = 7;
 /// How much of it is seen there on a map without land, which hides nothing.
@@ -500,10 +535,10 @@ impl Row {
 
 impl Vehicles {
     /// Finds out where all of them are now. - Returns: whether something is still on its way.
-    fn settle(&mut self, sight: &impl Sight, now: f64) -> bool {
+    fn settle(&mut self, sight: &impl Sight, now: f64, calm: bool) -> bool {
         let view = View::new(sight.camera());
         let d = &self.scene;
-        let dt = if d.reduced { 1. } else { self.last.map_or(1., |last| (now - last).clamp(0., 0.1) as f32) };
+        let dt = if calm { 1. } else { self.last.map_or(1., |last| (now - last).clamp(0., 0.1) as f32) };
         (self.last, self.step) = (Some(now), dt);
         self.laid.clear();
         let fade =
@@ -514,46 +549,43 @@ impl Vehicles {
             let h = history.entry(row.id.clone()).or_insert(self.history.remove(&row.id).unwrap_or_default());
             let marked = d.is_marked(row);
             // (what the land hides goes and comes softly; what is under it is seen through it)
-            let lies = row.z.is_none() && row.heights.is_empty();
             let under = row.tunnel.contains(&true);
             let land = sight.height(row.at);
             // (its way on the map is only roughly that of its rope)
-            let hung = sight.rope(row.at, row.toward(&view), row.mode).filter(|_| lies);
+            let hung = sight.rope(row.at, row.toward(&view), row.mode);
             let at = hung.map_or(row.at, |h| h.at);
-            let way = hung.map(|h| h.z - row.make.arm);
+            let way = hung.map(|h| h.z - row.look.make.arm);
             let way = way.or_else(|| sight.way(row.at, row.toward(&view), row.mode));
             let is_off = way.zip(land).is_some_and(|(way, land)| (way - land).abs() > OFF);
-            let is_seen = marked || under || is_off || !(row.behind || lies && sight.is_hidden(at));
+            let is_seen = marked || under || is_off || !sight.is_hidden(at);
             let clear = ease(h.clear.get_or_insert(f32::from(is_seen)), is_seen, dt / 0.25, &mut moves);
             let strength = fade * clear * row.strength.unwrap_or(1.).clamp(0., 1.);
             if strength <= 0. {
                 continue;
             }
-            let z = row.z.or(way).unwrap_or_default();
+            let z = way.unwrap_or_default();
             let mut laid = Laid { row: n, at, z, hung, strength, coaches: vec![], bar: None, there: vec![] };
             if row.is_close(&view.camera) {
                 let much = strength
                     * if d.aside && !marked {
                         0.3
-                    } else if d.stale || row.stale {
+                    } else if row.stale {
                         0.55
                     } else {
                         1.
                     };
-                for (was, goal) in [(&mut h.tunnel, &row.tunnel), (&mut h.gone, &row.hidden)] {
-                    if was.len() != row.cars.len() {
-                        *was = (0..row.cars.len()).map(|i| f32::from(goal.get(i) == Some(&true))).collect()
-                    }
-                    for (i, was) in was.iter_mut().enumerate() {
-                        ease(was, goal.get(i) == Some(&true), dt / 0.35, &mut moves);
-                    }
+                let is_under = |i: usize| row.tunnel.get(i) == Some(&true);
+                if h.tunnel.len() != row.cars.len() {
+                    h.tunnel = (0..row.cars.len()).map(|i| f32::from(is_under(i))).collect()
+                }
+                for (i, was) in h.tunnel.iter_mut().enumerate() {
+                    ease(was, is_under(i), dt / 0.35, &mut moves);
                 }
                 laid.stand(row, h, sight, &view);
                 laid.there = (laid.coaches.iter())
                     .map(|c| {
-                        let of = |all: &[f32]| all.get(c.part).copied().unwrap_or_default();
-                        let pale = if land.is_none() { 1. - (1. - PALE) * of(&h.tunnel) } else { 1. };
-                        much * pale * (1. - of(&h.gone))
+                        let under = h.tunnel.get(c.part).copied().unwrap_or_default();
+                        much * if land.is_none() { 1. - (1. - PALE) * under } else { 1. }
                     })
                     .collect();
             }
@@ -615,7 +647,7 @@ impl Vehicles {
             let row = &d.rows[laid.row];
             let (marked, z) = (d.is_marked(row), laid.z);
             let aside = d.aside && !marked;
-            let mut target = Target { id: row.id.clone(), ..Default::default() };
+            let mut target = Target { id: row.id.clone(), look: Some(row.look.clone()), ..Default::default() };
             let (mut spots, mut lift) = (vec![], 0f32);
             let close = row.is_close(&view.camera);
             for (_, c) in laid.coaches.iter().enumerate().filter(|(i, _)| laid.there[*i] > 0.) {
@@ -651,7 +683,7 @@ impl Vehicles {
                 let opacity = laid.strength
                     * if aside {
                         0.3
-                    } else if d.stale || row.stale {
+                    } else if row.stale {
                         0.45
                     } else {
                         1.
@@ -686,7 +718,7 @@ impl Vehicles {
 impl Laid {
     /// Puts its parts where they are.
     fn stand(&mut self, row: &Row, h: &mut History, sight: &impl Sight, view: &View) {
-        let make = &row.make;
+        let make = &row.look.make;
         // (far beside the picture nothing of it is seen; behind the eye it can be long enough to reach into it)
         let near = view.project(view.local(self.at, self.z));
         let scale = near.map_or(view.scale, |(_, depth)| view.scale / depth);
@@ -699,21 +731,14 @@ impl Laid {
             return;
         }
         let mut cars: Vec<_> = row.cars.iter().map(|c| c.map(|p| view.metres(p))).collect();
-        let mut seas: Vec<_> = (row.cars.iter().enumerate())
-            .map(|(i, car)| {
-                let told = row.heights.get(i).map(|z| z.map(Some));
-                let sunk = SUNK * f64::from(h.tunnel[i]);
-                told.unwrap_or_else(|| match row.z {
-                    Some(z) => [Some(z - sunk); 2],
-                    None => {
-                        let toward = view.along(car);
-                        car.map(|p| {
-                            let land = sight.height(p).unwrap_or_default();
-                            let way = sight.way(p, toward, row.mode).unwrap_or(land);
-                            // (its track may lie beside the one the engine knows the tunnel of)
-                            Some(if way < land - OFF { way } else { way - sunk })
-                        })
-                    }
+        let mut seas: Vec<_> = (row.cars.iter().zip(&h.tunnel))
+            .map(|(car, under)| {
+                let (sunk, toward) = (SUNK * f64::from(*under), view.along(car));
+                car.map(|p| {
+                    let land = sight.height(p).unwrap_or_default();
+                    let way = sight.way(p, toward, row.mode).unwrap_or(land);
+                    // (its track may lie beside the one the engine knows the tunnel of)
+                    Some(if way < land - OFF { way } else { way - sunk })
                 })
             })
             .collect();
@@ -749,13 +774,6 @@ impl Platform {
         }
         let (ink, halo) = if canvas.dark() { (0xd4dce0, 0x16191e) } else { (0x3b4c53, 0xffffff) };
         let point = |p| view.project(view.local(p, z)).map(|(a, _)| a);
-        for line in &self.lines {
-            for pair in line.windows(2) {
-                if let (Some(a), Some(b)) = (point(pair[0]), point(pair[1])) {
-                    canvas.line(a, b, 1., color(ink, 0.7))
-                }
-            }
-        }
         for (letter, p) in &self.sectors {
             if let Some(at) = point(*p) {
                 canvas.text(at, letter, 12., color(ink, 1.), color(halo, 1.), 1.5)

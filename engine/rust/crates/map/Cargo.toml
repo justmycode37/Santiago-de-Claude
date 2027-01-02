@@ -8,6 +8,7 @@ base64 = "0.22"
 kante-coach.workspace = true
 kante-house.workspace = true
 kante-line = { path = "../line" }
+kante-rules.workspace = true
 kante-scenery.workspace = true
 kante-station.workspace = true
 kante-tile.workspace = true
@@ -45,8 +46,8 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
 
-[dev-dependencies]
-kante-rules.workspace = true
-
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "0.4"
+
+[dev-dependencies]
+kante-rules = { workspace = true, features = ["samples"] }

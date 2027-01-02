@@ -361,17 +361,17 @@ fn a_worker_that_began_anew_gets_the_survey_once_more() {
     lines.want(vec![going]);
     {
         for f in lines.files(0.) {
-            lines.file(&f, Some(b"?"), 0., &mut roads);
+            lines.file(&f, Some(b"?"), 0.);
         }
         lines.job(0., &mut roads).unwrap();
     }
     // (it could not read it: nobody waits, and it is asked for again later)
-    let lost = crate::vehicles::run(&open_nothing());
+    let lost = crate::vehicles::run(&open_nothing(&lines));
     assert_eq!(lines.made(lost.as_deref(), 0., &mut roads).len(), 1);
     assert!(!lines.may_come(1.) && lines.may_come(30.));
 }
-fn open_nothing() -> Vec<Option<Vec<u8>>> {
-    super::super::lines::tests::job_without_survey()
+fn open_nothing(lines: &Lines) -> Vec<Option<Vec<u8>>> {
+    super::super::lines::tests::job_without_survey(lines)
 }
 
 /// Each asks for its own tiles and has its own, though both look at one street and share a worker.
@@ -397,14 +397,13 @@ fn two_maps_take_no_roads_from_each_other() {
     let mut maps = [map(0), map(0)];
     // (frame by frame by turns: what one has in view is nothing the other one has to wait for)
     (0..5).for_each(|_| maps.iter_mut().for_each(|m| m.run(0.1)));
-    let tiles =
-        |m: &mut Map| -> Vec<String> { m.live.files().into_iter().filter(|f| !f.starts_with("app:")).collect() };
+    let tiles = |m: &Map| m.live.tiles();
     let [one, other] = &mut maps;
     assert_eq!((tiles(one).len(), tiles(one)), (1, tiles(other)));
     for m in [&mut *one, other] {
         assert!(m.shown().is_empty(), "its road is on the way");
         let tile = tiles(m).remove(0);
-        m.live.file(&tile, Some(&file));
+        m.live.tile(tile, Some(&file));
     }
     let work = |m: &mut Map| {
         let mut found = 0;
@@ -423,5 +422,5 @@ fn two_maps_take_no_roads_from_each_other() {
     drop(other);
     one.knows = Some(vec![on("a", 0), on("b", 1)]);
     one.run(16.);
-    assert!(tiles(&mut one).is_empty() && work(&mut one) > 0);
+    assert!(tiles(&one).is_empty() && work(&mut one) > 0);
 }

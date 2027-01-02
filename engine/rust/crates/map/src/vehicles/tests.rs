@@ -3,6 +3,7 @@ use crate::houses::tests::{Town, STYLE};
 use serde_json::{json, Value};
 
 mod golden;
+mod live;
 mod solid;
 
 pub(super) struct Picture {
@@ -79,7 +80,7 @@ impl Vehicles {
     /// A frame without the bodies. - Returns: whether another is needed.
     fn frame(&mut self, pic: &mut Picture) -> bool {
         let here = Here(pic.camera, pic.land, pic.hill);
-        self.settle(&here, pic.now) | self.paint(&here, pic)
+        self.settle(&here, pic.now, false) | self.paint(&here, pic)
     }
 }
 
@@ -147,16 +148,15 @@ fn open_badge_wins_and_a_long_train_has_other_places() {
 }
 
 #[test]
-fn hidden_and_cut_coaches_have_no_hits_and_tunnel_fades_settle() {
+fn cut_coaches_have_no_hits_and_tunnel_fades_settle() {
     let mut layer = Vehicles::default();
     let mut pic = Picture::new(19.);
     let mut t = train("a");
     t["seen"] = json!([1, 3]);
-    t["hidden"] = json!([false, false, true]);
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
     layer.frame(&mut pic);
     assert!(layer.hit(DVec2::new(150., 240.)).is_none());
-    assert!(layer.hit(DVec2::new(490., 240.)).is_none());
+    assert!(layer.hit(DVec2::new(490., 240.)).is_some());
     t["tunnel"] = json!([false, true, false]);
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
     pic.now += 0.1;
@@ -167,16 +167,6 @@ fn hidden_and_cut_coaches_have_no_hits_and_tunnel_fades_settle() {
     }
     assert!(!layer.frame(&mut pic));
     assert_eq!(layer.history["a"].tunnel[1], 1.);
-    t["hidden"] = json!([true, true, true]);
-    assert!(layer.update(&json!({"rows":[t]}).to_string()));
-    pic.now += 0.1;
-    assert!(layer.frame(&mut pic));
-    assert_eq!(layer.targets.len(), 1);
-    for _ in 0..4 {
-        pic.now += 0.1;
-        layer.frame(&mut pic);
-    }
-    assert!(layer.targets.is_empty() && !layer.frame(&mut pic));
 }
 
 #[test]
@@ -227,11 +217,11 @@ fn badges_leave_station_names_free() {
 fn land_before_one_takes_it_away_softly_but_not_the_one_that_is_open() {
     let mut layer = Vehicles::default();
     let mut pic = Picture::new(18.);
-    let mut t = train("a");
+    (pic.camera.pitch, pic.land) = (60., Some(20.));
+    let t = train("a");
     assert!(layer.update(&json!({"rows":[t]}).to_string()));
     layer.frame(&mut pic);
-    t["behind"] = json!(true);
-    assert!(layer.update(&json!({"rows":[t]}).to_string()));
+    pic.hill = true;
     pic.now = 0.1;
     assert!(layer.frame(&mut pic));
     assert_eq!(layer.targets.len(), 1);
@@ -245,32 +235,6 @@ fn land_before_one_takes_it_away_softly_but_not_the_one_that_is_open() {
     pic.now += 0.1;
     layer.frame(&mut pic);
     assert_eq!(layer.targets.len(), 1);
-}
-
-#[test]
-fn it_stands_on_the_land_unless_its_height_is_known_and_a_hill_hides_it() {
-    let mut layer = Vehicles::default();
-    let mut pic = Picture::new(18.);
-    (pic.camera.pitch, pic.land) = (60., Some(20.));
-    let mut t = train("a");
-    let mut top = |t: &Value, pic: &mut Picture| {
-        assert!(layer.update(&json!({"rows":[t]}).to_string()));
-        pic.now += 1.;
-        for _ in 0..20 {
-            pic.now += 0.1;
-            layer.frame(pic);
-        }
-        layer.targets.first().map(|t| t.bounds[3])
-    };
-    let on_land = top(&t, &mut pic).unwrap();
-    t["z"] = json!(0);
-    assert!(top(&t, &mut pic).unwrap() > on_land + 10.);
-    t["heights"] = json!([[20, 20], [20, 20], [20, 20]]);
-    assert!((top(&t, &mut pic).unwrap() - on_land).abs() < 0.01);
-    pic.hill = true;
-    assert!(top(&t, &mut pic).is_some());
-    t = train("a");
-    assert!(top(&t, &mut pic).is_none());
 }
 
 #[test]
@@ -312,7 +276,7 @@ fn it_is_on_the_deck_the_street_the_floor_of_the_tunnel_or_the_rope() {
         let mut all = Vehicles::default();
         all.update(&json!({"rows":[row]}).to_string());
         let eye = Eye::new(&town.map.camera, Some(&town.map.land));
-        all.settle(&eye, 0.);
+        all.settle(&eye, 0., false);
         let l = &all.laid[0];
         assert_eq!(l.bar.is_some(), mode == 7);
         let apart = mercator(l.at[1], l.at[0]).distance(middle) * 40_075_017. * lon_lat(middle)[1].to_radians().cos();
