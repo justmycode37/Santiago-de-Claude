@@ -22,13 +22,14 @@ rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 prost = "0.14"
+rayon.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 
-# What writes the files for it: `kante-client`, on the machine that builds the release.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon.workspace = true
+# Contended locks need WebAssembly's atomic wait/notify instructions.
+[target.'cfg(all(target_arch = "wasm32", target_feature = "atomics"))'.dependencies]
+parking_lot = { workspace = true, features = ["nightly"] }
 
 # An app has one library of ours in it: the map's functions come with it.
 [target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]

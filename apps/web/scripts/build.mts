@@ -127,9 +127,13 @@ const LIBRARIES: { name: string; define?: string; files: () => LibraryFile[] }[]
     define: '__ORT_DIST__',
     files: () =>
       libFiles(
-        'onnxruntime-web/dist',
+        'node_modules/onnxruntime-web/dist',
         'ort.wasm.min.js ort.wasm.min.js.map ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm',
       ),
+  },
+  {
+    name: 'kante',
+    files: () => libFiles('engine/client/program/threads', 'pool.mjs thread.mjs kante_client.js kante_client_bg.wasm'),
   },
 ];
 const LIBRARY_DIR = new RegExp(`(^|/)(?:${LIBRARIES.map((l) => l.name).join('|')})-[0-9a-f]{10}/`);
@@ -815,26 +819,28 @@ export async function makeScripts(release: boolean, config = true, rules = rules
   const built: Built = new Map(),
     dirs: Record<string, string> = {},
     libs: Made[] = [];
-  const wk = Object.fromEntries(Object.entries(WORKERS).map(([k, s]) => [k, scriptFile(release, s)])) as Record<
-    keyof typeof WORKERS,
-    BuiltScript
-  >;
+  const library = (l: (typeof LIBRARIES)[number]) => {
+    const files = l.files();
+    const sources = files.map(([f, from]) => `${f}:${fs.statSync(at(from)).mtimeMs}`).join();
+    const { key, made } = hashedDir(`lib:${l.name}`, l.name, sources, () =>
+      files.map(([f, from]) => [f, readBin(from)] as const),
+    );
+    dirs[l.name] = key;
+    libs.push(...made);
+  };
+  LIBRARIES.forEach(library);
+  const wk = Object.fromEntries(
+    Object.entries(WORKERS).map(([k, s]) => [
+      k,
+      scriptFile(release, s, undefined, { __KANTE_THREADS__: JSON.stringify(dirs.kante + '/') }),
+    ]),
+  ) as Record<keyof typeof WORKERS, BuiltScript>;
   const wkFiles = Object.fromEntries(Object.entries(wk).map(([k, w]) => [k, w.file])) as Record<
     keyof typeof WORKERS,
     string
   >;
   const sw = scriptFile(release, SERVICE_WORKER, 'sw'),
     data = namedData(release, rules);
-  const library = (l: (typeof LIBRARIES)[number]) => {
-    const files = l.files();
-    const sources = files.map(([f, from]) => `${f}:${fs.statSync(at(`node_modules/${from}`)).mtimeMs}`).join();
-    const { key, made } = hashedDir(`lib:${l.name}`, l.name, sources, () =>
-      files.map(([f, from]) => [f, readBin(`node_modules/${from}`)] as const),
-    );
-    dirs[l.name] = key;
-    libs.push(...made);
-  };
-  LIBRARIES.forEach(library);
   const define = {
     ...data.define,
     ...Object.fromEntries(

@@ -55,6 +55,8 @@ export const serve =
       'Content-Length': part ? part.end - part.start + 1 : stat.size,
       ...(part && { 'Content-Range': `bytes ${from}-${to}/${stat.size}` }),
       'Cache-Control': 'no-cache',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Embedder-Policy': 'credentialless',
     });
     if (req.method === 'HEAD') res.end();
     else pipeline(fs.createReadStream(file, part), res, () => {});

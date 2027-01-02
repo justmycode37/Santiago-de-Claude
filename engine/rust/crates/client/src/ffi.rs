@@ -85,6 +85,12 @@ fn caught<T>(f: impl FnOnce() -> anyhow::Result<T>) -> Result<T, Fault> {
     }
 }
 impl Core for Handle {
+    fn legacy(&self) -> bool {
+        self.engine.ground.bundled_detail
+    }
+    fn plan_files(&self, request: &[u8]) -> Vec<String> {
+        self.engine.endpoint_files(request)
+    }
     fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
         self.run(|e| e.ask_with(method, request, lines))
     }

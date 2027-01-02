@@ -1,7 +1,7 @@
 //! What is known right now, for a browser that has the timetable itself: the server's merged live data as one file, and
 //! the forecast and learned times that go with it.
 
-use crate::occupancy::Forecast;
+use crate::occupancy::{Call, Forecast};
 use crate::{pb, App};
 use kante_core::{time::Date, *};
 use prost::Message;
@@ -97,7 +97,56 @@ impl Overlay {
     }
 }
 
+/// Separate columns let gzip share stopping patterns across trains. Times are
+/// deltas within a train, so departures an hour apart share the same bytes.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Day {
+    trains: Vec<(u32, u32, u32)>,
+    stations: Vec<u32>,
+    times: Vec<i32>,
+    levels: Vec<[u8; 2]>,
+}
+
 impl Forecast {
+    pub fn compact_day(&self, date: Date) -> Day {
+        let mut out = Day::default();
+        let mut keys: Vec<_> = self.trains.keys().filter(|k| k.1 == date).copied().collect();
+        keys.sort_unstable();
+        for k in keys {
+            let (off, len) = self.trains[&k];
+            out.trains.push((k.0, k.2, len));
+            let mut last = 0;
+            for c in &self.calls[off as usize..(off + len) as usize] {
+                out.stations.push(c.uic);
+                out.times.push(c.secs - last);
+                out.levels.push([c.first, c.second]);
+                last = c.secs;
+            }
+        }
+        out
+    }
+    pub fn add_day(&mut self, date: Date, day: Day) -> anyhow::Result<()> {
+        let n = day.stations.len();
+        anyhow::ensure!(
+            n == day.times.len()
+                && n == day.levels.len()
+                && day.trains.iter().map(|k| u64::from(k.2)).sum::<u64>() == n as u64,
+            "inconsistent occupancy columns"
+        );
+        let mut at = 0;
+        for (operator, number, len) in day.trains {
+            self.trains.insert((operator, date, number), (self.calls.len() as u32, len));
+            let mut secs: i32 = 0;
+            for _ in 0..len {
+                secs = secs.wrapping_add(day.times[at]);
+                let [first, second] = day.levels[at];
+                self.calls.push(Call { uic: day.stations[at], secs, first, second });
+                at += 1;
+            }
+        }
+        Ok(())
+    }
+
     /// The trains of one day.
     pub fn day(&self, date: Date) -> Forecast {
         let mut out = Forecast { days: Some((date, date)), ..Default::default() };
@@ -115,4 +164,29 @@ impl Forecast {
         self.trains.extend(day.trains.into_iter().map(|(k, (off, len))| (k, (off + from, len))));
         self.calls.extend(day.calls);
     }
+}
+
+#[test]
+fn occupancy_columns_round_trip_and_reject_bad_lengths() -> anyhow::Result<()> {
+    let mut f = Forecast::default();
+    for day in [10, 11] {
+        for number in 1..=3 {
+            f.trains.insert((7, day, number), (f.calls.len() as u32, 2));
+            for uic in [42, 60] {
+                f.calls.push(Call { uic, secs: 86000 + uic as i32 * 10, first: number as u8, second: 2 });
+            }
+        }
+    }
+    let mut out = Forecast::default();
+    for day in [11, 10] {
+        let bytes = crate::file::write_one(0, &f.compact_day(day))?;
+        out.add_day(day, crate::file::read_one(&bytes, 0)?)?;
+    }
+    assert_eq!(out.calls.len(), f.calls.len());
+    assert_eq!(out.at(7, 10, 3, 60, 86600), Some((3, 2)));
+    assert_eq!(out.at(7, 11, 1, 42, 86420), Some((1, 2)));
+    let mut bad = f.compact_day(11);
+    bad.times.pop();
+    assert!(out.add_day(11, bad).is_err());
+    Ok(())
 }

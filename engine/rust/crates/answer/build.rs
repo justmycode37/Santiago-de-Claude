@@ -7,6 +7,9 @@ use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 
+#[path = "src/station_model.rs"]
+mod station_model;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proto");
     let file = root.join("kante/v1/engine.proto");
@@ -44,7 +47,8 @@ fn stations() -> Result<(), Box<dyn std::error::Error>> {
         }
         let data = read(name).map_err(|e| format!("read {name}.js: {e}"))?;
         let mut compressed = DeflateEncoder::new(fs::File::create(out.join(name))?, Compression::best());
-        compressed.write_all(data.as_bytes())?;
+        let model = station_model::Model::read(name, &data)?;
+        compressed.write_all(&bincode::serialize(&model)?)?;
         compressed.finish()?;
         entries.push_str(&format!("(\"{name}\", include_bytes!(\"{name}\")),\n"));
     }

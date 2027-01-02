@@ -21,7 +21,10 @@ pub struct Map {
     pub text: Option<shards::Catalog>,
 }
 
+// Format 3 ends after the shapes. Keep that prefix readable during a server rollout.
+type Indexes = (kante_raptor::Bounds, kante_search::near::Split);
 pub struct Base {
+    pub indexes: Option<Indexes>,
     pub map: Map,
     pub tt: Timetable,
     pub links: kante_answer::state::StopLinks,
@@ -37,6 +40,7 @@ pub fn read(data: &[u8]) -> Result<(u64, Base)> {
             links: get_links(r)?,
             paths: get_footpaths(r)?,
             shapes: get_shapes(r)?,
+            indexes: if std::io::BufRead::fill_buf(r)?.is_empty() { None } else { Some(get(r)?) },
         })
     })
 }
@@ -168,7 +172,7 @@ pub mod kept {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
     /// One more with every change to how any of it is laid out, and to what `read` above makes of the file `base`.
-    const LAYOUT: u32 = 2;
+    const LAYOUT: u32 = 3;
     type Ids<'a> = (
         &'a Vec<(String, String)>,
         &'a std::collections::BTreeMap<u32, String>,
@@ -212,7 +216,15 @@ pub mod kept {
         save(
             path,
             release,
-            &(&b.map, &b.tt, ids, (&b.links.links, &b.links.side_strings), &b.paths, (&b.shapes, &b.shapes.hop_m)),
+            &(
+                &b.map,
+                &b.tt,
+                ids,
+                (&b.links.links, &b.links.side_strings),
+                &b.paths,
+                (&b.shapes, &b.shapes.hop_m),
+                &b.indexes,
+            ),
         )
     }
     /// Under a name of its own until it is whole and on the disk: what another engine has mapped is never written to.
@@ -250,13 +262,14 @@ pub mod kept {
             (flat::Arr<FlatStopLink>, flat::Strs),
             Footpaths,
             (Shapes, flat::Arr<f32>),
+            Option<Indexes>,
         );
-        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m)): Kept = load(path, release)?;
+        let (map, mut tt, ids, (links, side_strings), paths, (mut shapes, hop_m), indexes): Kept = load(path, release)?;
         shapes.hop_m = hop_m;
         tt.ids = ids.map(|(templates, literal, keys, numbers)| {
             std::sync::Arc::new(trip_ids::TripIds { templates, literal, keys, numbers })
         });
-        Ok(Base { map, tt, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes })
+        Ok(Base { indexes, map, tt, links: kante_answer::state::StopLinks { links, side_strings }, paths, shapes })
     }
     /// The same for the walks between stops that only some questions need.
     pub fn footpaths(path: &Path, release: u64, f: Footpaths) -> Footpaths {

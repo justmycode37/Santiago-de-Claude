@@ -1746,8 +1746,12 @@ impl<'a> Engine<'a> {
                     seeds.push(Seed { tau: r0, trip: first.trip, pos, day: first.day, lv: lv(layer, vstart) });
                 }
             } else {
-                self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| {
-                    seeds.push(Seed { tau: dep - a, trip, pos, day, lv: lv(layer, vstart) });
+                // A longer actual walk can bring a later boarding into this window.
+                // Bound its departure by the window end, retaining the long-walk handicap.
+                let extra = if a > walk { (q.access_max - walk).max(0) } else { 0 };
+                let end = r0.saturating_add(window);
+                self.trips_in(h, p, i, r0, end.saturating_add(extra), |trip, day, dep| {
+                    seeds.push(Seed { tau: dep.min(end) - a, trip, pos, day, lv: lv(layer, vstart) });
                 });
             }
         }
@@ -1922,7 +1926,7 @@ impl<'a> Engine<'a> {
             legs.push(Leg::Egress { from: vs % n_st, dep: a, arr });
             (arr, slot)
         };
-        let dep;
+        let mut dep;
         loop {
             let mut rec = *s.boards.get(s.par[slot].board[k] as usize)?;
             let mut to_pos = s.par[slot].pos[k] as usize;
@@ -1969,9 +1973,12 @@ impl<'a> Engine<'a> {
                 break;
             }
             if k == 1 && q.onboard.is_none() {
-                let acc = s.acc_stops.iter().find(|x| x.0 == board_stop)?.2;
+                let (_, _, acc, late) = *s.acc_stops.iter().find(|x| x.0 == board_stop)?;
                 let extra: Secs = self.stays[..rec.layer()].iter().sum();
                 dep = first_dep - acc - extra;
+                if q.access_max > 0 && late > 0 {
+                    dep = dep.min(q.from + q.window - late);
+                }
                 legs.push(Leg::Access { to: board_stop, dep, arr: dep + acc });
                 break;
             }

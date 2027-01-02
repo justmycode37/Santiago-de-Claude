@@ -93,6 +93,7 @@ impl App {
         let release: serde_json::Value = serde_json::from_slice(
             &std::fs::read(dir.join("release.json")).context("missing client release, run kante client")?,
         )?;
+        let release = release.get("v4").unwrap_or(&release);
         let id = release["release"]
             .as_str()
             .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))

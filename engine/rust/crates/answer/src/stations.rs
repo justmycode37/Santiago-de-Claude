@@ -1,14 +1,18 @@
 //! A model can refine a change between two known train platforms. Only the
 //! public station graph is cached, never a passenger's preferences or times.
 use crate::pb::{self, station_walk::End};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
+#[path = "station_model.rs"]
+#[allow(dead_code)] // Model::read is used by the build script and tests.
+mod station_model;
 use flate2::read::DeflateDecoder;
 use kante_core::{time, StairsPref, WalkProfile};
 use kante_ways::identity::{platform_changed, split_platform, station_uic};
-use kante_ways::{Change, Limits, Prefs, Station};
+use kante_ways::{Change, Limits, Prefs};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use serde_json::{json, Value};
+use station_model::Model;
 use std::collections::VecDeque;
 use std::io::Read as _;
 use std::sync::{Arc, OnceLock};
@@ -21,16 +25,16 @@ pub(crate) type Measurements = Mutex<FxHashMap<RouteKey, Arc<OnceLock<Option<u32
 type Entry = Arc<OnceLock<Option<Model>>>;
 include!(concat!(env!("OUT_DIR"), "/stations.rs"));
 
-fn inflate(bytes: &[u8]) -> Result<String> {
-    let mut data = String::new();
-    DeflateDecoder::new(bytes).read_to_string(&mut data)?;
-    Ok(data)
+fn unpack(bytes: &[u8]) -> Result<Model> {
+    let mut data = Vec::new();
+    DeflateDecoder::new(bytes).read_to_end(&mut data)?;
+    Ok(bincode::deserialize(&data)?)
 }
 
 /// Full release builds check every graph, leaving the runtime cache cold.
 pub fn validate() -> Result<()> {
     for &(key, bytes) in MODELS {
-        Model::read(key, &inflate(bytes)?).with_context(|| format!("invalid station graph {key}.js"))?;
+        unpack(bytes).with_context(|| format!("invalid station graph {key}.js"))?;
     }
     Ok(())
 }
@@ -47,7 +51,7 @@ impl Stations {
         #[cfg(test)]
         self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let i = MODELS.binary_search_by_key(&key, |entry| entry.0).ok().context("missing station")?;
-        Model::read(key, &inflate(MODELS[i].1)?)
+        unpack(MODELS[i].1)
     }
 
     // Parallel journeys share one load. Reading, decoding and routing never hold the cache lock.
@@ -259,44 +263,7 @@ impl pb::StationWalk {
     }
 }
 
-struct Model {
-    graph: Station,
-    origin: [f64; 2],
-    tracks: FxHashMap<(String, String), Option<usize>>,
-}
 impl Model {
-    fn read(key: &str, data: &str) -> Result<Self> {
-        let m = kante_ways::file::payload(data)
-            .and_then(|v| kante_ways::file::model(v, key))
-            .map_err(anyhow::Error::msg)?;
-        let origin = serde_json::from_value(m["origin"].clone())?;
-        let mut tracks: FxHashMap<(String, String), Option<usize>> = FxHashMap::default();
-        let stops = m["stops"].as_array().context("missing stops")?;
-        for (i, s) in stops.iter().enumerate() {
-            let (Some(uic), Some(label)) = (s["uic"].as_str(), s["ref"].as_str()) else { continue };
-            if s["mode"] == "train" && !label.is_empty() && label.bytes().all(|c| c.is_ascii_digit()) {
-                tracks.entry((uic.into(), label.into())).and_modify(|p| *p = None).or_insert(Some(i));
-            }
-        }
-        // A combined designation such as Zürich's 41/42 is usable only if
-        // both tracks share a platform and neither has its own closure.
-        for area in m["areas"].as_array().into_iter().flatten().filter(|a| a["kind"] == "platform") {
-            let Some([a, b]) = area["refs"].as_array().map(Vec::as_slice) else { continue };
-            let (Some(a), Some(b)) = (a.as_str(), b.as_str()) else { continue };
-            for uic in m["uics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                let open = |label: &str| {
-                    tracks.get(&(uic.into(), label.into())).copied().flatten().filter(|&i| stops[i]["closed"].is_null())
-                };
-                if let (Some(i), Some(_)) = (open(a), open(b)) {
-                    tracks.insert((uic.into(), format!("{a}/{b}")), Some(i));
-                }
-            }
-        }
-        let graph = Station::new(&m).map_err(anyhow::Error::msg)?;
-        ensure!(graph.has_complete_edges(), "missing or invalid station edges");
-        Ok(Self { graph, origin, tracks })
-    }
-
     fn end(&self, uic: &str, q: &pb::Quay) -> Option<(Value, usize)> {
         let i = (*self.tracks.get(&(uic.into(), split_platform(&q.label).0.into()))?)?;
         let p = q.pos?;
@@ -323,7 +290,9 @@ mod tests {
         let keys = expected.values().copied().collect::<BTreeSet<_>>();
         assert_eq!(MODELS.iter().map(|e| e.0).collect::<Vec<_>>(), keys.into_iter().collect::<Vec<_>>());
         for &(key, bytes) in MODELS {
-            assert_eq!(inflate(bytes)?, std::fs::read_to_string(dir.join(format!("{key}.js")))?);
+            let source = std::fs::read_to_string(dir.join(format!("{key}.js")))?;
+            let expected = Model::read(key, &source)?;
+            assert_eq!(bincode::serialize(&expected)?, bincode::serialize(&unpack(bytes)?)?);
         }
         validate()
     }

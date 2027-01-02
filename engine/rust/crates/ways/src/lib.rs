@@ -58,7 +58,7 @@ fn label(v: &Value) -> String {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Walk,
@@ -109,6 +109,7 @@ impl Prefs {
     }
 }
 
+#[derive(Serialize, Deserialize)]
 struct Edge {
     a: usize,
     b: usize,
@@ -125,6 +126,7 @@ struct Edge {
     platform: Option<usize>,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Area {
     level: f64,
     pub refs: Vec<String>,
@@ -172,6 +174,7 @@ impl Area {
 }
 
 /// Immutable once built. Queries may use different days, speeds and access needs concurrently.
+#[derive(Serialize, Deserialize)]
 pub struct Station {
     nodes: Vec<Point>,
     // A dangling edge has no arcs, but later edges keep their model indices.
@@ -179,19 +182,35 @@ pub struct Station {
     levels: Vec<(f64, f64)>,
     numbers: numbers::Numbers,
     platforms: Vec<Area>,
+    #[serde(with = "metadata")]
     stops: Vec<Value>,
+    #[serde(with = "metadata")]
     entrances: Vec<Value>,
+    #[serde(with = "metadata")]
     sectors: Vec<Value>,
     pub stop_nodes: Vec<Vec<usize>>,
     components: Vec<usize>,
     main: usize,
+    #[serde(with = "metadata")]
     closures: Vec<(Value, Vec<usize>)>,
     outgoing: Vec<Vec<usize>>,
     incoming: Vec<Vec<usize>>,
     /// Halls and passages with their closures.
+    #[serde(with = "metadata")]
     halls: Vec<(Area, Value)>,
     /// Read with the first walk that is drawn: the obstacles of a large station take a while.
+    #[serde(skip)]
     floors: std::sync::OnceLock<floor::Floors>,
+}
+// Bincode cannot decode an untyped JSON value. Only the model metadata needs JSON.
+mod metadata {
+    use serde::{Deserialize, Serialize};
+    pub fn serialize<S: serde::Serializer>(v: &impl Serialize, s: S) -> Result<S::Ok, S::Error> {
+        serde_json::to_vec(v).map_err(serde::ser::Error::custom)?.serialize(s)
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<T, D::Error> {
+        serde_json::from_slice(&Vec::<u8>::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
 }
 fn root(comp: &mut [usize], mut n: usize) -> usize {
     while comp[n] != n {

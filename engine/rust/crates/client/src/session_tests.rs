@@ -19,6 +19,7 @@ struct World {
     room: (bool, bool),
     /// What the engine wants for a question, and what else it does with it.
     wants: Vec<&'static str>,
+    endpoint: Vec<String>,
     bad: Option<&'static str>,
     prepared: Option<Vec<u8>>,
     breaks: bool,
@@ -60,6 +61,9 @@ impl Fake {
     }
 }
 impl Core for Fake {
+    fn plan_files(&self, _: &[u8]) -> Vec<String> {
+        self.w.borrow().endpoint.clone()
+    }
     fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
         self.used()?;
         let mut w = self.w.borrow_mut();
@@ -185,6 +189,7 @@ impl App {
             etag: "a",
             room: MB_FREE,
             wants: vec![],
+            endpoint: vec![],
             bad: None,
             prepared: None,
             breaks: false,
@@ -738,6 +743,45 @@ fn timetable_cannot_substitute_for_live_vehicle_or_refresh_data() {
         a.w().says.insert("live/now".into(), (404, ""));
         assert_eq!(a.answer(method, true).0, "None", "{method}");
     }
+}
+
+#[test]
+fn overlaps_endpoint_files_with_live() {
+    for delay in [50, 200] {
+        let mut a = App::open();
+        a.w().wants = vec!["detail/1"];
+        a.w().endpoint = vec!["detail/1".into()];
+        a.w().takes.insert("live/now".into(), 100);
+        a.w().takes.insert("client/00000000000000aa/detail/1.bin".into(), delay);
+        let (answer, elapsed) = a.answer("Plan", false);
+        assert_eq!(answer, "Plan detail/1 live");
+        assert_eq!(a.times("detail/1.bin"), 1);
+        assert!(elapsed < delay + 100);
+    }
+}
+
+#[test]
+fn a_new_plan_can_reuse_an_in_flight_prefetch() {
+    let mut a = App::open();
+    a.w().wants = vec!["detail/1"];
+    a.w().endpoint = vec!["detail/1".into()];
+    a.w().takes.insert("live/now".into(), 100);
+    a.w().takes.insert(format!("client/{A}/detail/1.bin"), 200);
+    let first = a.ask("Plan", false);
+    a.run(50);
+    a.s.cancel(first, a.t);
+    assert_eq!(a.answer("Plan", false).0, "Plan detail/1 live");
+    assert_eq!(a.times("detail/1.bin"), 1);
+}
+
+#[test]
+fn a_missing_prefetch_is_optional() {
+    let mut a = App::open();
+    a.w().endpoint = vec!["detail/1".into()];
+    let path = "client/00000000000000aa/detail/1.bin";
+    a.w().takes.insert(path.into(), 100);
+    a.w().says.insert(path.into(), (503, ""));
+    assert_eq!(a.answer("Plan", false).0, "Plan  live");
 }
 
 #[test]
@@ -1611,6 +1655,22 @@ fn whatever_happens() {
         let said = a.answer("Plan", false).0;
         assert!(said.starts_with("Plan ") && said.ends_with(" live"), "seed {seed}: {said}");
     }
+}
+
+#[test]
+fn opens_format_three_until_the_server_publishes_four() {
+    let mut a = App::new(false);
+    a.s.rules.format = 4;
+    a.w().release = format!(r#"{{"format":3,"release":"{A}"}}"#).into_bytes();
+    a.s.front(true, a.t);
+    a.run(100);
+    assert_eq!(a.s.release.as_deref(), Some(A));
+    let dual = format!(r#"{{"format":3,"release":"{A}","v4":{{"format":4,"release":"{B}"}}}}"#);
+    a.w().release = dual.into_bytes();
+    a.s.check();
+    a.run(100);
+    assert_eq!(a.s.release.as_deref(), Some(B));
+    assert_eq!(a.s.path("occupancy/123"), "live/v4/occupancy/123");
 }
 
 #[test]

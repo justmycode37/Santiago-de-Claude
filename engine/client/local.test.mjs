@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { loadProgram } from './local.mjs';
 import { kanteClient } from '../../tools/lib.mts';
 import { fromBinary, toJson } from '@bufbuild/protobuf';
 import { FileDescriptorProtoSchema } from '@bufbuild/protobuf/wkt';
@@ -47,6 +48,19 @@ test('the schema for Python is the one the web app has', () => {
 });
 
 const program = new URL('program/kante_client_bg.wasm', import.meta.url);
+test('the default program starts a shared Rayon pool and opens a session', {
+  skip: !existsSync(program) && 'Build the Rust program with engine/client/build.sh first.',
+}, async () => {
+  const { program: engine, memory } = await loadProgram();
+  assert.ok(memory.buffer instanceof SharedArrayBuffer);
+  const session = new engine.Session(undefined, false, 0);
+  session.front(true, 0);
+  const task = session.next(0);
+  assert.equal(task.kind, 'get');
+  task.free();
+  session.free();
+});
+
 test('the worker leaves the standalone rules ABI out of its binary', {
   skip: !existsSync(program) && 'Build the Rust program with engine/client/build.sh first.',
 }, () => {
