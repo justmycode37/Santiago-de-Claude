@@ -46,7 +46,7 @@ export const FOLLOWS = { nothing: 0, here: 1, facing: 2, vehicle: 3, trip: 4, st
 const WHO = ['nobody', 'here', 'facing', '', 'trip', 'trip', 'nobody'];
 type Place = [lat: number, lon: number];
 /** South, west, north, east. */
-type Within = [number, number, number, number];
+export type Within = [number, number, number, number];
 /** What the live vehicles are told of: each part when it is another one (`Live` in engine/rust/crates/rules/src/vehicle_map/live.rs). A vehicle goes by `trip|day`. */
 export interface LiveTold {
   /** They are wanted on the map wherever it is near enough. */

@@ -147,6 +147,8 @@ pub struct Vehicle {
     dep: u32,
     #[prost(uint32, tag = "8")]
     arr: u32,
+    #[prost(string, tag = "9")]
+    next_stop: String,
     #[prost(uint32, tag = "10")]
     next_seq: u32,
     #[prost(int32, tag = "11")]
@@ -288,6 +290,8 @@ impl Vehicle {
 
 #[derive(Clone, PartialEq, Message)]
 struct Quay {
+    #[prost(string, tag = "4")]
+    station_name: String,
     #[prost(message, optional, tag = "8")]
     pos: Option<Coord>,
 }
@@ -443,7 +447,9 @@ impl Trip {
             to: to.map(Coord::of),
             dep: leaves.unwrap_or(0),
             arr: arrives.unwrap_or(0),
-            next_seq: call(next).map(|c| c.seq).or(p.next_seq).unwrap_or(0),
+            // (one that stands does so at its next stop: as the engine's answers have it)
+            next_stop: call(end).and_then(|c| Some(c.quay.as_ref()?.station_name.clone())).unwrap_or_default(),
+            next_seq: call(end).map(|c| c.seq).or(p.next_seq).unwrap_or(p.seq),
             live: self.live,
             frac: p.frac,
             basis: p.basis,
@@ -503,6 +509,10 @@ pub mod samples {
     pub fn forecast(v: Vehicle) -> Vehicle {
         Vehicle { basis: 2, forecast_dep: Some(v.dep), ..v }
     }
+    /// It has gone so much of its way.
+    pub fn gone(v: Vehicle, frac: f32) -> Vehicle {
+        Vehicle { frac, ..v }
+    }
     pub fn asked(question: &[u8]) -> [f64; 4] {
         let b = Request::decode(question).unwrap().bbox.unwrap();
         let [a, c] = [b.south_west, b.north_east].map(|c| Coord::place(c.as_ref()).unwrap());
@@ -515,7 +525,7 @@ pub mod samples {
     pub fn trip(id: &str, line: Line, stops: &[[f64; 2]], dep: u32, state: i32, seq: u32) -> Trip {
         let call = |(k, p): (usize, &[f64; 2])| Call {
             seq: k as u32,
-            quay: Some(Quay { pos: coord(*p) }),
+            quay: Some(Quay { station_name: format!("{k}"), pos: coord(*p) }),
             arr: Some(dep + 120 * k as u32 - 20),
             dep: Some(dep + 120 * k as u32),
             ..Default::default()
@@ -579,7 +589,7 @@ mod tests {
         assert!(hop.behind.is_some() && !hop.way.path.unwrap().is_guessed());
         // (at a stop it goes nowhere, and the next hop is the one from there)
         let waits = trip("a", line(1, "S", "1"), &STOPS, 1000, AT, 1).vehicle().unwrap().hop(|_| None).unwrap();
-        assert!(waits.stands() && waits.way.path.is_none());
+        assert!(waits.stands() && waits.way.path.is_none() && waits.seq == 1);
         assert_eq!(waits.onward.map(|o| (o.to, o.dep)), Some((STOPS[2].into(), 1120.)));
     }
 

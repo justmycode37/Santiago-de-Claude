@@ -1,6 +1,5 @@
-import { Mark } from '../map-engine/marks.ts';
 import { FOLLOWS, dropRoom, map } from './map.ts';
-import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
+import { onFollowVehicle, tellTrip, vehLine, vehicleOf, vehiclesOfLine } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { jBody, jHandle, jHead, journeyEl } from './journey-map.ts';
@@ -9,26 +8,15 @@ import { goToStep, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
-import {
-  fmtTime,
-  icon,
-  lineLabel,
-  lineVars,
-  liveMs,
-  modeOf,
-  planMs,
-  stopName,
-  type LineLike,
-} from './journey-steps.ts';
-import { vehMarkerShows } from './tracking.ts';
+import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName, type LineLike } from './journey-steps.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { journey, placeView } from './state.ts';
 import { KANTE } from '../engine.ts';
-import { KANTE_LIVE, legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../live.ts';
+import { KANTE_LIVE, legNow, nearestVehicle, type LineGroup } from '../live.ts';
 import { LAYERS } from '../layers.ts';
 import { focusOn } from '../announce.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import { engineNow, nowMs } from '../now.ts';
+import { nowMs } from '../now.ts';
 import { icon as lookIcon } from '../shell/icons.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { PositionState, ll as apiLL, type StopCall, type Trip, type Vehicle } from '../kante-api.ts';
@@ -53,13 +41,10 @@ let lineSess: { group: LineGroup<Vehicle>; like: LineLike; label: string } | nul
 let raf = 0,
   textAt = 0,
   legAt = 0,
-  focusSent = '',
   startedAt = 0,
   shownText: Said = [],
-  touchedAt = 0,
-  placedAt = 0;
-let cardEl: HTMLDivElement | null = null,
-  placed: Mark | null = null;
+  touchedAt = 0;
+let cardEl: HTMLDivElement | null = null;
 const keyOf = (f: { tripId: string; serviceDate: string }) => `${f.tripId}|${f.serviceDate}`,
   llOf = (c: StopCall | undefined) => (c?.quay?.pos ? apiLL(c.quay.pos) : null);
 const trackLayer = LAYERS.kind('track', { close: () => stopFollowing() }),
@@ -87,11 +72,9 @@ function setSaid(e: HTMLElement, t: Said) {
 const latLon = ([lon, lat]: LngLat): [number, number] => [lat, lon];
 function setFollow(next: Followed | null, full = true) {
   if (full) cancelAnimationFrame(raf);
-  [cur, own, focusSent, shownText] = [next, null, '', []];
-  if (full) showPlaced(null, 0);
-  vehFocus(next ? keyOf(next) : null);
+  [cur, own, shownText] = [next, null, []];
+  tellTrip(null);
   renderCard();
-  // (the map draws it, and so goes along with it by itself; for while it does not: `frame`)
   if (next) map.goAlong({ follow: { who: 'vehicle', id: keyOf(next), near: full && !next.onMap } });
   if (full && journey.conn) [queueSheet, renderBar].forEach((fn) => fn());
   if (full) raf = next ? requestAnimationFrame(frame) : 0;
@@ -146,7 +129,7 @@ export function showLine(g: LineGroup<Vehicle>, box: KanteBbox) {
   lineLayer.open();
   const like = KANTE_LIVE.journeyLike(g.line, g.headsigns[0]);
   lineSess = { group: g, like, label: lineName(like) };
-  vehLine({ key: g.key, match: (l) => lineKey(l) === g.key, box });
+  vehLine({ key: g.key, box });
   renderCard();
   focusCard([cardEl, document.getElementById('results')]);
   if (g.vehicles.length)
@@ -220,7 +203,7 @@ function renderCard() {
         : [kBadge(cur.line, 'lg'), text, kBtn('pill-btn small', stop, stopFollowing, 'End')]),
     );
   } else if (lineSess) {
-    const vs = vehAnswered() ? [...vehShown()] : lineSess.group.vehicles,
+    const vs = vehiclesOfLine() ?? lineSess.group.vehicles,
       you = gpsOn() && !!userLngLat && map.sees(userLngLat);
     const at = you ? userLngLat! : map.center,
       pick = nearestVehicle(vs, at, you);
@@ -305,64 +288,37 @@ function frame() {
         false,
       );
   }
-  const s = vehFocusNow(),
-    text = t - textAt > 1000 && ((textAt = t) || true);
-  if (s && t - s.at < 1000) {
-    showPlaced(null, t);
-    const how = s.old ? 'Live updates paused' : KANTE_LIVE.liveText(s.v.info, { basis: s.v.basis }, dev).text;
-    return void (
-      text &&
-      setText(
-        s.old && dev
-          ? [`Not updated for ${Math.max(1, Math.round(s.old / 60000))} min: the live data is not coming through`]
-          : [...(how ? [how, ' · '] : []), 'Next stop: ', { name: s.v.nextStop }],
-      )
-    );
-  }
-  if (t - startedAt < 1500) return void (text && setText(['Looking for it…']));
-  const w = elsewhere(now),
-    sendAt = w.at ? w.at.map((x) => x.toFixed(3)).join() : '';
-  if (sendAt !== focusSent && ((focusSent = sendAt) || true)) vehFocus(keyOf(cur), w.at);
-  showPlaced(w.ll || null, t);
-  const near = w.ll || w.stop;
-  map.goAlong({ at: near ? latLon(near) : null });
-  if (text) setText(w.text);
+  if (t - textAt < 1000) return;
+  textAt = t;
   ask(now);
-}
-function showPlaced(p: LngLat | null, t: number) {
-  if (!p || !cur || (cur.ride && vehMarkerShows(cur.ride))) return void placed?.remove();
-  const el = (placed ??= new Mark(
-    Object.assign(document.createElement('div'), { className: 'route-veh dim follow-placed' }),
-  )).element;
-  const j = cur.line,
-    key = [lineLabel(j), j.category, j.operator, j.to].join('|');
-  if (el.dataset.key !== key && (el.dataset.key = key)) {
-    el.setAttribute('aria-hidden', 'true');
-    lineVars(Object.assign(el, { innerHTML: icon(modeOf(j.category)) }), j).append(lineLabel(j));
+  const known = vehicleOf(keyOf(cur));
+  if (known && answerOf(cur)?.trip.position?.state !== PositionState.BEFORE_START) {
+    const { vehicle: v, stale } = known,
+      how = stale ? 'Live updates paused' : KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(v), { basis: v.basis }, dev).text;
+    return setText([...(how ? [how, ' · '] : []), 'Next stop: ', { name: v.nextStop }]);
   }
-  if (!placed.isOn || t - placedAt >= 100) ((placedAt = t) || true) && placed.show(map, p);
+  setText(t - startedAt < 1500 ? ['Looking for it…'] : elsewhere(now));
 }
-/** `ll`: where it is. `stop`: the stop that the map shows meanwhile. */
-function elsewhere(now: number): { ll?: LngLat | null; stop?: LngLat | null; at?: LngLat | null; text: Said } {
+/** What the engine said last of its trip: for the journey, or asked here. */
+function answerOf(f: Followed): { trip: Trip; at: number } | null {
+  const key = keyOf(f),
+    ride = rideLive(f, key);
+  if (own?.key === key && own.trip && (!ride?.trip || own.at > ride.at)) return { trip: own.trip, at: own.at };
+  return ride?.trip ? { trip: ride.trip, at: ride.at } : null;
+}
+/** What is known of one that is not on the map. */
+function elsewhere(now: number): Said {
   const f = cur!,
     key = keyOf(f),
-    rl = rideLive(f, key),
-    dev = developerMode();
-  const ans =
-    own?.key === key && own.trip && (!rl?.trip || own.at > rl.at)
-      ? { trip: own.trip, at: own.at }
-      : rl?.trip
-        ? { trip: rl.trip, at: rl.at }
-        : null;
+    dev = developerMode(),
+    ans = answerOf(f);
   const board =
     f.ride && keyOf(f.ride.legs[0]) === key
       ? f.ride.from
       : f.seq != null && ans
         ? ans.trip.calls.find((c) => c.seq === f.seq) || null
         : null;
-  const boardLL = llOf(board || undefined),
-    atBoard: Said = board ? ['; at ', { name: stopName(board) }, ` ${fmtTime(liveMs(board, 'dep'))}`] : [];
-  const atStop = (text: Said, stop = boardLL) => ({ stop, text });
+  const atBoard: Said = board ? ['; at ', { name: stopName(board) }, ` ${fmtTime(liveMs(board, 'dep'))}`] : [];
   if (!ans) {
     const fail = own?.key === key ? own.fail : null,
       why =
@@ -376,23 +332,20 @@ function elsewhere(now: number): { ll?: LngLat | null; stop?: LngLat | null; at?
               ? 'No live data for this trip'
               : '';
     const plan = why && board ? planMs(board, 'dep') : null;
-    return !why
-      ? { text: ['Looking for it…'] }
-      : atStop(
-          board && plan
-            ? [why, '; leaves ', { name: stopName(board) }, ` at ${fmtTime(plan)} by the timetable`]
-            : [why],
-        );
+    if (!why) return ['Looking for it…'];
+    return board && plan
+      ? [why, '; leaves ', { name: stopName(board) }, ` at ${fmtTime(plan)} by the timetable`]
+      : [why];
   }
   const tr = ans.trip,
     pos = tr.position,
     age = now - ans.at;
-  if (tr.cancelled) return atStop(['Cancelled today']);
+  if (tr.cancelled) return ['Cancelled today'];
   if (pos && age >= 120000)
-    return atStop([
+    return [
       dev ? `No live position: the last answer is ${Math.round(age / 60000)} min old` : 'Live updates paused',
       ...atBoard,
-    ]);
+    ];
   if (pos?.state === PositionState.BEFORE_START) {
     const first = tr.calls[0],
       dep = first ? KANTE_LIVE.liveDep(first) : null,
@@ -400,25 +353,10 @@ function elsewhere(now: number): { ll?: LngLat | null; stop?: LngLat | null; at?
     const start: Said = first?.quay
       ? ['Not on its way yet: starts from ', { name: first.quay.stationName }]
       : ['Not on its way yet: starts from its first stop'];
-    return {
-      stop: llOf(first) ?? boardLL,
-      at: llOf(first),
-      text: [...start, ...(dep ? [` at ${fmtTime(dep * 1000)}`] : []), ...(here ? [] : atBoard)],
-    };
+    return [...start, ...(dep ? [` at ${fmtTime(dep * 1000)}`] : []), ...(here ? [] : atBoard)];
   }
-  if (pos?.state === PositionState.ENDED) return atStop(['This trip has ended'], llOf(tr.calls.at(-1)));
-  const p = pos ? KANTE_LIVE.advance(pos, tr.calls, engineNow()) : null,
-    here = p && tripPoint(tr, p);
-  const how = here && KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis }, dev);
-  return here && how
-    ? {
-        ll: here,
-        at: tripPoint(tr, pos!),
-        text: [
-          dev ? `${how.text} · placed by its times, not seen on the live map` : how.text || 'Approximate position',
-        ],
-      }
-    : atStop(['No position for it in the live data', ...atBoard]);
+  if (pos?.state === PositionState.ENDED) return ['This trip has ended'];
+  return ['No position for it in the live data', ...atBoard];
 }
 function ask(now: number) {
   const f = cur!,
@@ -435,7 +373,11 @@ function ask(now: number) {
     fail: null as string | null,
   });
   (req.trip ? KANTE.liveTrip : KANTE.trip)(f.tripId, f.serviceDate).then(
-    (tr) => own === req && Object.assign(req, { trip: tr, at: nowMs(), busy: false, fail: null }),
+    (trip) => {
+      if (own !== req) return;
+      Object.assign(req, { trip, at: nowMs(), busy: false, fail: null });
+      tellTrip(trip); // (the map has it by this where no answer does)
+    },
     (e) => own === req && Object.assign(req, { busy: false, fail: KANTE.failure(e) || 'down' }),
   );
 }

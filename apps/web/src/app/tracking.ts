@@ -18,8 +18,7 @@ import {
 } from './journey-steps.ts';
 export { stopKms };
 import { rideTrip } from './live-engine.ts';
-import { vehShowsTrip } from './live-vehicles.ts';
-import { MODE_NAME } from './sheet.ts';
+import { vehUpdate } from './live-vehicles.ts';
 import { developerMode, mk } from '../dom.ts';
 import {
   bearingDeg,
@@ -49,7 +48,7 @@ import { enginePosition, isLiveTrip, passings } from '../live-position.ts';
 import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
-import { ownDot, ownMap } from './own-vehicle.ts';
+import { dotOnMap } from './own-vehicle.ts';
 import { tripKey } from '../own.ts';
 import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
@@ -58,10 +57,6 @@ export interface TimedPlace extends FollowWire.Position {
   ended?: boolean;
   walkedKmIn?: number | null;
 }
-type VehicleState = { km: number; at?: string | null; from?: string | null; to?: string | null } & (
-  | { engine: LiveWire.Moved; tNow: number; trip: Trip }
-  | { engine?: undefined; tNow?: undefined; trip?: undefined }
-);
 const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumOf(cs), km) : null);
 const activeTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
 export function stepLine(st: JourneyStep): LngLat[] {
@@ -91,18 +86,6 @@ export function tripLayout(): NonNullable<typeof layCache> {
 }
 export const nearestOnLine = (cs: LngLat[], p: LngLat): { d: number; km: number } =>
   ((q) => (q ? { d: q.d, km: q.km } : { d: Infinity, km: 0 }))(projectOnto(cs, cumKm(cs), p));
-const seconds = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
-export function vehicleState(st: JourneyRideStep, now: number): VehicleState | null {
-  const { s } = st,
-    place = trackingView(now)?.trip?.steps[journey.steps.indexOf(st)]?.vehicle;
-  if (!place) return null;
-  const name = (m: number | null) => (m == null ? null : stopName(s.stops[m]));
-  const { km, engine } = place,
-    shownAt = { km, at: name(place.at), from: name(place.from), to: name(place.to) };
-  return engine
-    ? { ...shownAt, engine, tNow: engineNow() + (now - nowMs()) / 1000, trip: s.live[place.leg].trip! }
-    : shownAt;
-}
 const timeProgress = (now = nowMs()): TimedPlace | null => {
   const view = trackingView(now);
   return view?.progress ? { ...view.progress, ended: view.ended } : null;
@@ -119,12 +102,14 @@ export function rideGone(s: JourneyRide): 'measured' | 'unconfirmed' {
 export function placeUserDot() {
   if (!userLngLat) return;
   const dot = lastView()?.dot;
-  userMarker.move(ownDot() || (dot ? lngLat(dot) : userLngLat));
+  userMarker.move(dotOnMap() ?? (dot ? lngLat(dot) : userLngLat));
   startPin(userLngLat);
 }
-// (the dot goes with the vehicle, frame by frame)
-ownMap.dot = () => (userMarker.isOn ? userMarker.at : null);
-ownMap.moved = (at) => userMarker.isOn && void userMarker.move(at);
+// (in its vehicle, or while the map goes along with it, the dot moves with the map)
+map.hear('drawn', () => {
+  const at = userMarker.isOn && dotOnMap();
+  if (at) userMarker.move(at);
+});
 export function trackJourney() {
   follow();
   placeUserDot();
@@ -221,107 +206,21 @@ export function progressTime() {
 const mkMarker = (cls: string, k: string, v: string, el = mk('div', cls)) => (
   el.setAttribute(k, v), [el, new Mark(el)] as const
 );
-const [nowEl, nowMarker] = mkMarker('route-now', 'aria-hidden', 'true'),
-  [vehEl, vehMarker] = mkMarker('route-veh', 'role', 'img');
-export { nowMarker, vehMarker };
-vehEl.addEventListener('click', () => vehEl.title && showToast(vehEl.title, 5000));
-function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
-  const { s } = st,
-    n = Math.max(
-      0,
-      s.legs.findIndex((_, x) => !!rideTrip(s, x, true)),
-    );
-  const trip = v.trip || rideTrip(s, n, true),
-    info = trip && KANTE_LIVE.liveInfoOf(trip),
-    dev = developerMode();
-  if (!trip && s.live.some((k) => k.trip && k.fails >= 2))
-    return KANTE_LIVE.liveText({ state: LiveState.STALE }, null, dev);
-  if (v.engine) {
-    const p = v.engine,
-      calls = new Map((v.trip.calls || []).map((c) => [c.seq, c]));
-    const dep =
-      p.state === PositionState.BETWEEN && !p.stepped && KANTE_LIVE.depMeasured(info, p.seq)
-        ? (p.dep ?? KANTE_LIVE.liveDep(calls.get(p.seq)))
-        : null;
-    const obs = info?.observedSeq != null ? calls.get(info.observedSeq) : null;
-    return KANTE_LIVE.liveText(
-      info,
-      {
-        basis: v.trip.position?.basis,
-        from: v.from,
-        leftS: dep != null ? Math.max(0, v.tNow - dep) : null,
-        observedAt: obs?.quay?.stationName,
-      },
-      dev,
-    );
-  }
-  if (info?.state === LiveState.STALE) return KANTE_LIVE.liveText(info, null, dev);
-  return s.stops.some((x) => hasForecast(x, 'dep') || hasForecast(x, 'arr'))
-    ? { text: dev ? 'Estimated from forecasts' : '', dim: false }
-    : KANTE_LIVE.liveText({ state: LiveState.TIMETABLE }, null, dev);
-}
-let vehShown: { st: JourneyRideStep; path: LngLat[]; km: number; at: number } | null = null,
-  vehAnim = 0,
-  vehAnimAt = 0,
-  vehDrawnKm = NaN;
-export const vehMarkerShows = (ride: JourneyRide) => !!vehMarker.isOn && vehShown?.st.s === ride;
-function moveVehMarker(st: JourneyRideStep, km: number, now: number) {
-  const s = vehShown?.st === st && vehShown.path === st.path ? vehShown : null;
-  const ahead = vehicleState(st, now + 1000),
-    rate = ahead ? Math.max(0, ahead.km - km) : 0;
-  const k = s ? KANTE_LIVE.glide(s.km, km, rate, (now - s.at) / 1000, Math.max(0.5, 60 * rate)) : km;
-  vehShown = { st, path: st.path, km: k, at: now };
-  if (Math.abs(k - vehDrawnKm) < 0.0005 && vehMarker.isOn) return;
-  vehDrawnKm = k;
-  vehMarker.move(pointAlong(st.path, k)!);
-}
-function animateVehMarker(t: number) {
-  vehAnim = 0;
-  if (!vehMarker.isOn || !vehShown || document.hidden) return;
-  vehAnim = requestAnimationFrame(animateVehMarker);
-  if (t - vehAnimAt < 50) return;
-  vehAnimAt = t;
-  const now = nowMs(),
-    v = vehicleState(vehShown.st, now);
-  if (v) moveVehMarker(vehShown.st, v.km, now);
-}
+const nowEl = mk('div', 'route-now');
+nowEl.setAttribute('aria-hidden', 'true');
+export const nowMarker = new Mark(nowEl);
+/** Where they are by the times, while no position says it and the map does not have the vehicle they ride. */
 export function updateNowMarker() {
   const now = nowMs(),
-    t = activeTrack();
-  const ride = journey.list
-    ? undefined
-    : journey.steps.find(
-        (st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!,
-      );
-  const drawn = !!ride && ride.s.legs.some((l) => vehShowsTrip(l.tripId, l.serviceDate));
-  const v = ride && !drawn && !(t && journey.steps[t.i] === ride && !t.missed) ? vehicleState(ride, now) : null;
-  if (v && ride!.path.length > 1) {
-    const j = ride!.s.line,
-      key = [lineLabel(j), j.category, j.operator, j.to].join('|'),
-      how = vehicleHonesty(ride!, v);
-    if (vehEl.dataset.key !== key) {
-      Object.assign(vehEl, { innerHTML: icon(modeOf(j.category)) }).dataset.key = key;
-      lineVars(vehEl, j).appendChild(document.createTextNode(lineLabel(j)));
-    }
-    vehEl.title = how.text;
-    vehEl.setAttribute(
-      'aria-label',
-      `${MODE_NAME[modeOf(j.category)] || 'Vehicle'} ${lineLabel(j)}${how.text ? `: ${how.text}` : ''}`,
-    );
-    vehEl.classList.toggle('dim', how.dim);
-    moveVehMarker(ride!, v.km, now);
-    if (!vehMarker.isOn) vehMarker.show(map);
-    vehAnim ||= requestAnimationFrame(animateVehMarker);
-  } else {
-    vehMarker.remove();
-    vehShown = null;
-  }
-  const tp = !journey.list && !gpsOn() && !ride ? timeProgress(now) : null;
-  const pos = tp && !tp.ended ? pointAlong(stepLine(journey.steps[tp.i]), tp.kmIn) : null;
-  if (!journey.list)
-    nowEl.title = developerMode() ? 'Estimated from the live timetable (no GPS)' : 'Estimated position';
-  if (pos) nowMarker.show(map, pos);
-  else if (!pos) nowMarker.remove();
+    place = journey.list || gpsOn() ? null : timeProgress(now),
+    step = place && journey.steps[place.i],
+    isDrawn = step?.type === 'ride' && step.s.legs.some((leg) => map.hit(`vehicles.${tripKey(leg)}`, 0, 0)),
+    at = step && !place.ended && !isDrawn ? pointAlong(stepLine(step), place.kmIn) : null;
+  map.tellLive({ mine: ((leg) => leg && tripKey(leg))(aboardNow(now)?.leg) ?? null });
+  vehUpdate(); // (another ride may be under way by now)
+  nowEl.title = developerMode() ? 'Estimated from the live timetable (no GPS)' : 'Estimated position';
+  if (at) nowMarker.show(map, at);
+  else nowMarker.remove();
 }
 export function walkingGrade(path: RoutedWalk, fix: Fix | null, now: number, metres: number): HillCue | null {
   const origin = path.coords[0],

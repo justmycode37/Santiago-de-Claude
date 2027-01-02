@@ -1,12 +1,11 @@
 // The followed journey and the vehicle the traveller sits in (own-vehicle.ts): which ride it is to be, the times it makes, and the word
 // "Get off now" (when it is said: follow.ts). All of it is worked out in this page, and only while the page runs: a locked phone lets it sleep.
 import { journey, tracking } from './state.ts';
-import { OWN, ownKey, ownMap, ownOn } from './own-vehicle.ts';
+import { OWN, ownKey, ownOn } from './own-vehicle.ts';
 import { onForgotten, takenFix } from './geo-core.ts';
 import { tripKey } from '../own.ts';
 import { onMotion } from '../motion.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import { ll } from '../kante-api.ts';
 import { engineNow } from '../now.ts';
 import { stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { follow, hosts, lastView } from './follow.ts';
@@ -48,11 +47,8 @@ function rideNow(): { s: JourneyRide; n: number } | null {
 function plan() {
   const at = rideNow();
   if (!at) return OWN.follow(null);
-  const { s, n } = at,
-    { tripId, serviceDate, line = s.line, from } = s.legs[n];
-  // (as long as it is drawn: the rules take the length of this one from its plan alone)
-  const length = ownMap.lengthOf({ tripId, serviceDate, line }, ll(from!.quay?.pos));
-  OWN.follow(OWN.planOf(s, n, s.live[n].trip, length));
+  const { s, n } = at;
+  OWN.follow(OWN.planOf(s, n, s.live[n].trip));
 }
 
 // MARK: They are off it

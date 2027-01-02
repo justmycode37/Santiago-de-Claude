@@ -62,7 +62,6 @@ import {
   trackJourney,
   tripLive,
   updateNowMarker,
-  vehMarker,
   aboardNow,
   fromStop,
   startAgain,
@@ -117,7 +116,7 @@ import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
 import { goAnotherWay, redrawRoute, renderLive } from './live-line.ts';
-import { vehStop, vehUpdate } from './live-vehicles.ts';
+import { vehUpdate } from './live-vehicles.ts';
 import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { TRIP } from '../shell/trip-seam.ts';
 import { followsTrip, letGo } from './follows.ts';
@@ -757,7 +756,7 @@ export async function startJourney(
   if (!wasOpen) openSheet(showResults ? 'mid' : 'low');
   else if (sheetDetent === 'full' && overSearch()) placeSheet('low', true);
   else if (showResults && sheetDetent === 'low') placeSheet('mid', true);
-  [vehMarker, nowMarker].forEach((m) => m.remove());
+  nowMarker.remove();
   setRoute([]);
   // To the destination only while the start is not known: from the plan on, both are in view
   if (!replanned && !journey.origin)
@@ -767,7 +766,7 @@ export async function startJourney(
     progressTimer: setInterval(tick, 5000),
     mapTimer: setInterval(() => !document.hidden && void askWithMap(), STARTUP.journeyPollS * 1000),
   });
-  vehStop();
+  vehUpdate();
   if (waitFix) {
     setMsg('Finding where you are…');
     inputs.from.placeholder = 'Your location';

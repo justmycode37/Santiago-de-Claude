@@ -61,6 +61,12 @@ await (await loadMod('rules.ts', SRC_URL)).loadRules();
 
 fakeModule('toast.ts', { showToast: nothing }, SRC_URL);
 fakeModule('settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }), onChange: nothing } }, SRC_URL);
+/** What the map draws of the vehicle they are in: it was told so with its last frame. */
+const map = { hit: (channel: string) => hits[channel], carry: (own: string) => ((carried = own), true) },
+  hits: Record<string, string> = {};
+let carried: string | null = null;
+fakeModule('map.ts', { map });
+const drawn = () => ((map as unknown as { tell(event: string): void }).tell('draws'), carried);
 let forgot: boolean[] = [];
 fakeModule('tracking.ts', { tripLive: () => true });
 fakeModule('follow.ts', { follow: nothing, hosts: {}, lastView: () => null });
@@ -127,7 +133,7 @@ function aboard(simulated: boolean) {
     second();
   }
   eq(vehicle.ownKey(), `a|${DAY}`, 'they are in it');
-  assert(vehicle.ownShown(clock), 'it is drawn where the phone is');
+  eq(JSON.parse(drawn()!).own?.id, `a|${DAY}`, 'it is drawn where the phone is');
   storage.setItem(MAP_PICTURE, '{}');
   if (!simulated) assert(kept()[0], 'the next start would open there');
   forgot = [];
@@ -137,7 +143,7 @@ const kept = () => [LAST_LOCATION, MAP_PICTURE, MAP_GRANTED].map((name) => stora
 /** Nothing of where they were is left, before anything else has come. */
 function gone(switched: boolean) {
   const { OWN } = vehicle;
-  eq([vehicle.ownKey(), vehicle.ownShown(clock), vehicle.ownDot()], [null, null, null], 'the vehicle');
+  eq([vehicle.ownKey(), drawn()], [null, '{"own":null}'], 'the vehicle');
   eq([!!OWN.status?.isGoing, !!OWN.status?.wantsGps], [false, false]);
   eq(forgot, [switched]);
 }
@@ -217,7 +223,7 @@ for (const now of ['denied', 'prompt'])
     permission.state = now;
     forgot = [];
     await open();
-    eq([vehicle.ownKey(), vehicle.ownDot(), geo.userLngLat, geo.hereLately()], [null, null, null, null]);
+    eq([vehicle.ownKey(), vehicle.dotOnMap(), geo.userLngLat, geo.hereLately()], [null, null, null, null]);
     eq([kept(), forgot.includes(false)], [[false, false, false], true]);
     stays();
   });

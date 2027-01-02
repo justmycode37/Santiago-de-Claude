@@ -28,7 +28,7 @@ import {
   type JourneyWalkStep,
   type WalkEnd,
 } from './journey-steps.ts';
-import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
+import { nowMarker, placeUserDot } from './tracking.ts';
 import { latLon, lngLat } from '../geo.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { queueSheet, refreshList } from './sheet-content.ts';
@@ -409,7 +409,7 @@ export function endJourney(keepPlan?: boolean) {
   for (const fn of [vehUpdate, refreshOverlays]) fn();
   follow();
   Object.assign(sheet, { focus: null, msg: '', retry: false, headKey: '', y: window.innerHeight });
-  for (const m of [nowMarker, vehMarker, pinMenu]) m.remove();
+  for (const m of [nowMarker, pinMenu]) m.remove();
   destMarker.show(null);
   if (!keep) startMarker.show(null);
   closeTimeSheet();

@@ -1,9 +1,8 @@
-// The vehicle the traveller sits in (src/own.ts, with the rules from Rust), on a made-up tram: found, drawn where the phone is, its times, and off it again.
+// The vehicle the traveller sits in (src/own.ts, with the rules from Rust), on a made-up tram: found, given to the map where the phone has it, and measured on the tracks that the map knows.
 //   node --experimental-test-module-mocks apps/web/tests/test_own.mts
 import { LiveState, Mode, decodePath, encodePath, type StopCall, type Trip } from '../src/kante-api.ts';
 import type * as wire from '../src/own-wire.ts';
 import {
-  C,
   SRC_URL,
   assert,
   callAt,
@@ -14,14 +13,11 @@ import {
   near,
   quayAt,
   test,
-  testAsync,
-  way,
   withRules,
   east,
 } from './test-util.mts';
 
 const { OwnVehicle, tripKey } = await loadMod('own.ts', SRC_URL);
-const { VehicleFleet } = await loadMod('live.ts', SRC_URL);
 const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
 withRules();
 await loadRules();
@@ -62,28 +58,45 @@ const ride = () => {
     ],
   };
 };
-const hop = (id: string, k: number, side = 0) => ({
-  tripId: id,
-  serviceDate: DAY,
-  line: LINE,
-  headsign: '',
-  from: C([STOPS[k - 1][0], STOPS[k - 1][1] + side]),
-  to: C([STOPS[k][0], STOPS[k][1] + side]),
-  dep: 4600 + 120 * (k - 1),
-  arr: 4580 + 120 * k,
-  nextSeq: k,
-  way: way(
-    encodePath(
-      [STOPS[k - 1], STOPS[k]].map((p) => [p[0], p[1] + side]),
-      5,
-    ),
-  ),
-});
+const bare = { motion: null, run: null, survey: null };
+/** One that goes from stop `k - 1` to the next, so many metres to the north, as the map tells of it. */
+const near1 = (id: string, k: number, north = 0): wire.Near => {
+  const [from, to] = [STOPS[k - 1], STOPS[k]].map((p): LngLat => [p[0], p[1] + north / 111320]),
+    hop = {
+      ...{ from: [from[1], from[0]], to: [to[1], to[0]], dep: 4600 + 120 * (k - 1), arr: 4580 + 120 * k, seq: k },
+      ...{ way: { ...bare, path: encodePath([from, to], 5), start: 0, end: 1 }, behind: null, onward: null },
+      ...{ mode: 'tram' as const, name: '9', marks: { from: null, to: null, onward: null }, onRequest: false },
+    };
+  return { id: `${id}|${DAY}`, length: 40, isLive: true, likely: null, hop };
+};
 
+/** A map, and what it was told. */
+function aMap() {
+  const told = { carried: [] as string[], laid: [] as (wire.Plan | null)[], near: [] as (LngLat | null)[] };
+  return {
+    told,
+    plan: undefined as string | undefined,
+    takes: true,
+    near(at: LngLat | null) {
+      told.near.push(at);
+      return JSON.stringify([near1('a', 1), near1('b', 1, 33)]);
+    },
+    shown: () => undefined,
+    lay: (plan: wire.Plan | null) => void told.laid.push(plan),
+    dot: () => null,
+    carry(text: string) {
+      told.carried.push(text);
+      return this.takes;
+    },
+    length: () => 40,
+  };
+}
 let device = 900;
-const own = () => {
+const own = (map = aMap()) => {
   device = 900;
-  return new OwnVehicle(rulesNow, () => ({ engine: device + 3600, device }));
+  const { told } = map;
+  const host = { ...map, plan: () => map.plan, carry: (text: string) => (told.carried.push(text), map.takes) };
+  return new OwnVehicle(rulesNow, () => ({ engine: device + 3600, device }), host);
 };
 type Own = ReturnType<typeof own>;
 /** They stand at the first stop, and go off at 1000: ten m/s after ten seconds. `seconds` of it. */
@@ -92,169 +105,90 @@ function go(o: Own, seconds: number, each = (_t: number, _metres: number) => {})
   for (device = 960; device < 1000 + seconds; device++) {
     const speed = Math.min(10, Math.max(0, device - 1000));
     metres += speed;
-    o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed, course: 90 }, {}, null);
+    o.fix({ ll: east(ZERO, metres), acc: 6, t: device * 1000, speed, course: 90 });
     each(device, metres);
   }
   device--;
   return metres;
 }
-const known = (o: Own) =>
-  o.know(
-    [hop('a', 1), hop('b', 1, 0.0003)],
-    () => 40,
-    () => true,
-  );
+type Ridden = { id: string; share: number; hop?: wire.Hop; dot?: number[] } | null;
+const last = (map: ReturnType<typeof aMap>) => (JSON.parse(map.told.carried.at(-1)!) as { own: Ridden }).own;
 
 group('The vehicle they sit in');
-test('on the ride of their journey: seconds after it leaves, and drawn where the phone is', () => {
-  const o = own();
-  o.follow(o.planOf(ride(), 0, trip(), 40));
+test('on the ride of their journey: seconds after it leaves, and given to the map where the phone is', () => {
+  const map = aMap(),
+    o = own(map);
+  o.follow(o.planOf(ride(), 0, trip()));
+  eq(
+    map.told.laid.at(-1)?.hops[0].name,
+    '9',
+    'the map lays it on its tracks, and finds where a tram of that line halts',
+  );
   let since: number | null = null;
   const metres = go(o, 50, (t) => {
-    if (t === 960) known(o);
+    o.draw();
+    if (t === 960) o.know();
     if (o.status?.id) since ??= t;
   });
-  eq(o.status?.id, `a|${DAY}`);
+  eq([o.status?.id, o.status?.isUnderWay], [`a|${DAY}`, true]);
   assert(since! < 1012, `known at ${since}`);
-  const on = o.show()!,
-    v = hop('a', 1),
-    drawn = o.drawn(v, on)!,
-    fleet = new VehicleFleet();
-  // (the map takes it as it is, whatever its times say, and holds it back for nobody)
-  fleet.own = (v: ReturnType<typeof hop>) => o.drawn(v, on);
-  fleet.frame([v, hop('b', 1)], 4600, 0, { zoom: 14 });
-  const shown = fleet.shown();
-  near((shown[`a|${DAY}`].at[1] - ZERO[0]) / (east(ZERO, 1)[0] - ZERO[0]), metres, 25, 'the middle of the tram');
-  eq(drawn.rec.nextSeq, 1);
-  eq(o.drawn(hop('b', 1), on), null, 'not another one');
-  eq([o.status!.id, o.status!.isUnderWay], [`a|${DAY}`, true], 'the ride of the journey');
-  assert(shown[`b|${DAY}`].f < 0.01, 'the other one goes by its times');
+  const on = last(map)!;
+  eq(on.id, `a|${DAY}`);
+  near(on.share * 900, metres, 25, 'the middle of the tram');
+  eq(on.hop ?? null, null, 'its way is told once');
+  // The map was lost, and does not know it: all of it is said again.
+  map.takes = false;
+  o.draw();
+  map.takes = true;
+  o.draw();
+  eq(last(map)?.hop?.seq, 1);
+  // Nobody is anywhere any more: that is said once.
+  o.reset();
+  o.draw();
+  const said = map.told.carried.length;
+  o.draw();
+  eq([last(map), map.told.carried.length], [null, said]);
 });
 test('without a journey too, from the vehicles around', () => {
-  const o = own();
-  go(o, 88, (t) => void (t % 15 === 0 && known(o)));
+  const map = aMap(),
+    o = own(map);
+  o.know();
+  eq(map.told.near, [], 'nobody knows where they are');
+  go(o, 88, (t) => void (t % 15 === 0 && o.know()));
+  assert(map.told.near.length > 3 && map.told.near[0], 'those round them');
   assert(!o.status?.id || o.status.id === `a|${DAY}`, `never another one: ${o.status?.id}`);
   assert(o.status!.isGoing, 'they go in a vehicle, whichever it is');
 });
-test('a vehicle that the answer has only half of costs none of the others', () => {
-  const told: wire.Near[][] = [],
-    o = new OwnVehicle(
-      () => (name: string, q: { track?: wire.Track }) => {
-        if (q.track?.op === 'know') told.push(q.track.near!);
-        return rulesNow()(name, q);
-      },
-      () => ({ engine: 4600, device: 1000 }),
-    ),
-    whole = hop('a', 1),
-    half = { nextSeq: 2, to: undefined, dep: 4720, arr: 4820 };
-  o.fix({ ll: ZERO, acc: 6, t: 1_000_000, speed: 0, course: null }, {}, null);
-  const ids = (...all: object[]) => {
-    told.length = 0;
-    o.know(
-      all,
-      () => 40,
-      () => true,
-    );
-    return told.map((near) => near.map((n) => n.id[0]).join('')).join();
-  };
-  eq(ids(whole, hop('b', 1)), 'ab');
-  eq(ids({ ...hop('b', 1), to: undefined }, whole, { ...hop('c', 1), from: undefined }), 'a');
-  eq(ids({ ...hop('b', 1), nextSeq: undefined }, { ...hop('c', 1), dep: NaN }, whole), 'a');
-  eq(ids({ ...hop('b', 1), way: undefined, behind: undefined }, whole), 'ba', 'without a way it is still one');
-  eq(ids({ ...whole, onward: half }), 'a');
-  eq(told[0][0].hop.onward, null, 'where it goes after that is not known then');
-});
-group('On the tracks that were measured');
-/** The worker's answer: the tracks lie so many metres to the north of the line. */
-const north = (rides: wire.Trip[], metres: number): wire.Hop[] =>
-  rides.map(({ hop: h }) => {
-    const pts = decodePath(h.way.path, 5).map((p) => [p[0], p[1] + metres / 111320]);
-    const survey = {
-      ...{ points: encodePath(pts), cum: null, rope: null, tail: null, lead: null, before: null, after: 60 },
-      ...{
-        side: [0, 1, pts[0][1], pts[0][0], 0],
-        passes: false,
-        limits: null,
-        levels: null,
-        tailLevels: null,
-        leadLevels: null,
-      },
-    };
-    return { ...h, way: { ...h.way, survey } };
-  });
-const settled = () => new Promise((done) => setImmediate(done));
-await testAsync('they are asked for once they are in it, and then it is measured and drawn on them', async () => {
-  const o = own(),
-    asked: [boolean, string | null][] = [];
-  let there = false;
-  o.tracks = (rides: wire.Trip[], linked: boolean, mine: string | null) => (
-    asked.push([linked, mine]), there ? Promise.resolve(north(rides, 6)) : null
-  );
-  o.follow(o.planOf(ride(), 0, trip(), 40));
-  eq(asked, [[true, null]], 'a ride of the journey, and they are not in it yet');
+test('it is measured on the tracks once the map has them', () => {
+  const map = aMap(),
+    o = own(map),
+    plan = o.planOf(ride(), 0, trip());
+  o.follow(plan);
   go(o, 40);
-  eq(asked.at(-1), [true, `a|${DAY}`], 'that is worth loading them for');
-  const lat = () => (o.show()!.at[0] - ZERO[1]) * 111320;
+  o.draw();
+  const lat = () => (o.status!.at![0] - ZERO[1]) * 111320;
   near(lat(), 0, 0.1);
-  there = true;
-  o.tracksCame(1);
-  await settled();
+  const hops = plan!.hops.map((h: wire.Hop) => {
+    const points = decodePath(h.way.path, 5).map((p): LngLat => [p[0], p[1] + 6 / 111320]),
+      ends = { tail: null, lead: null, before: null, after: 60, tailLevels: null, leadLevels: null },
+      side = [0, 1, points[0][1], points[0][0], 0],
+      line = { points: encodePath(points), cum: null, rope: null, side, passes: false, limits: null, levels: null };
+    return { ...h, way: { ...h.way, survey: { ...ends, ...line } } };
+  });
+  map.plan = JSON.stringify({ id: 'another', hops });
+  o.know();
+  o.draw();
+  near(lat(), 0, 0.1, 'of a ride that is not followed any more');
+  map.plan = JSON.stringify({ id: `a|${DAY}`, hops });
+  o.know();
+  o.draw();
   near(lat(), 6, 0.1, 'the place in the vehicle');
-  const n = asked.length;
-  o.fix({ ll: east(ZERO, 360), acc: 6, t: device * 1000, speed: 10, course: 90 }, {}, null);
-  eq(asked.length, n, 'not asked for again');
-  const v = { ...hop('a', 1), laidPoint: ZERO },
-    on = o.show()!,
-    { rec } = o.drawn(v, on)!,
-    laid = rec.way!.laid!;
-  near((laid.pts[0][1] - ZERO[1]) * 111320, 6, 0.1);
-  eq([laid.ver, !!laid.shape, laid.beyond!.after, rec.laidPoint], [1, true, 60, null]);
-  near(laid.sideFrom![1], laid.pts[0][1], 1e-6);
-  eq([laid.sideTo, rec.onward!.way!.laid!.ver], [null, 1]);
-  // (the plan is told anew with each answer of the engine: the map knows a line by its points)
-  const late = trip();
-  late.calls[2] = { ...late.calls[2], arr: late.calls[2].arr! + 60 };
-  o.follow(o.planOf(ride(), 0, late, 40));
-  await settled();
-  assert(o.drawn(v, o.show()!)!.rec.way!.laid === laid, 'the same line');
-});
-await testAsync('an answer that comes too late counts no more, and without one it is as it was sent', async () => {
-  const told: { op: string; ids: string[]; laid: boolean }[] = [],
-    waits: ((hops: wire.Hop[] | null) => void)[] = [],
-    o = new OwnVehicle(
-      () => (name: string, q: { track?: wire.Track }) => {
-        const { op, plan, near } = q.track ?? {};
-        if (op === 'plan') told.push({ op, ids: [plan?.id ?? ''], laid: !!plan?.hops[0].way.survey });
-        if (op === 'know') told.push({ op, ids: near!.map((v) => v.id), laid: !!near![0]?.hop.way.survey });
-        return rulesNow()(name, q);
-      },
-      () => ({ engine: 4600, device: 1000 }),
-    );
-  let rides: wire.Trip[] = [];
-  o.tracks = (asked: wire.Trip[]) => ((rides = asked), new Promise((done) => waits.push(done)));
-  const one = o.planOf(ride(), 0, trip(), 40);
-  o.follow(one);
-  o.follow(one);
-  eq([told.length, waits.length], [0, 1], 'asked once');
+  assert(last(map)?.hop?.way.survey, 'and so the map draws it');
+  const laid = map.told.laid.length;
+  o.follow(plan);
+  eq(map.told.laid.length, laid, 'not asked for again');
   o.follow(null);
-  waits[0](north(rides, 6));
-  await settled();
-  eq(told, [{ op: 'plan', ids: [''], laid: false }], 'no journey is followed any more');
-  o.follow(one);
-  waits[1](null);
-  await settled();
-  eq(told.at(-1), { op: 'plan', ids: [`a|${DAY}`], laid: false });
-  o.fix({ ll: ZERO, acc: 6, t: 1_000_000, speed: 0, course: null }, {}, null);
-  known(o);
-  waits[2](north(rides, 6));
-  await settled();
-  eq([told.at(-1)!.op, told.at(-1)!.laid], ['know', true]);
-  const n = told.length;
-  known(o);
-  o.reset();
-  waits[3](north(rides, 6));
-  await settled();
-  eq(told.length, n, 'where they were counts no more, nor what was round it');
+  eq(map.told.laid.at(-1), null);
 });
 
 group('Without it all is as before');
@@ -262,25 +196,28 @@ test('no rules yet, no fix, or a question nobody can read: nothing is known, and
   const none = new OwnVehicle(
     () => undefined,
     () => ({ engine: 0, device: 0 }),
+    aMap(),
   );
-  none.fix({ ll: ZERO, acc: 5, t: 0 }, {}, null);
+  none.fix({ ll: ZERO, acc: 5, t: 0 });
   none.follow(null);
-  eq([none.status, none.show()], [null, null]);
-  const o = own();
-  known(o);
-  eq(o.status, null);
-  o.fix({ ll: [NaN, NaN], acc: NaN, t: 0 }, {}, null);
-  eq(o.show(), null);
+  none.draw();
+  eq(none.status, null);
+  const map = aMap(),
+    o = own(map);
+  o.fix({ ll: [NaN, NaN], acc: NaN, t: 0 });
+  o.know();
+  o.draw();
+  eq(map.told.carried, []);
   // (a question that the rules cannot read is no fault of the page's)
   const deaf = new OwnVehicle(
     () => () => {
       throw new Error('cannot be read');
     },
     () => ({ engine: 0, device: 0 }),
+    map,
   );
-  deaf.fix({ ll: ZERO, acc: 5, t: 0 }, {}, null);
-  known(deaf);
-  const t = trip();
-  eq([deaf.planOf(ride(), 0, t, 40), deaf.select([], { off: -1, from: 0, now: 0 })], [null, null]);
+  deaf.fix({ ll: ZERO, acc: 5, t: 0 });
+  deaf.know();
+  eq([deaf.planOf(ride(), 0, trip()), deaf.select([], { off: -1, from: 0, now: 0 })], [null, null]);
 });
 finish('own vehicle');

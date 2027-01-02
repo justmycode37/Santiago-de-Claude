@@ -31,8 +31,7 @@ export const mapBox = document.getElementById('map')!;
 const face = mk('div', 'map-face');
 /** The tracks of the country are kept with the build's own files. */
 declare const __RAILS_DIR__: string | undefined;
-const own = (name: string) =>
-  typeof __RAILS_DIR__ === 'string' ? name.replace(/^rails(?=\/)/, __RAILS_DIR__) : name;
+const own = (name: string) => (typeof __RAILS_DIR__ === 'string' ? name.replace(/^rails(?=\/)/, __RAILS_DIR__) : name);
 face.tabIndex = 0;
 face.setAttribute('role', 'region');
 face.setAttribute('aria-label', 'Map');

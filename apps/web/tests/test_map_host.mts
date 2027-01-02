@@ -110,6 +110,7 @@ const { MapEngine, LIES } = (await loadMod('map-engine/map-engine.ts', SRC_URL))
   MapEngine: typeof Host;
   LIES: number;
 };
+let knows = async (_question: Uint8Array) => new Uint8Array();
 const script = page(
     'export default async () => {}; export const WebMap = globalThis.MapProgram; export const WebTiles = null;',
   ),
@@ -121,6 +122,7 @@ const script = page(
       style: 'light',
       view: [7, 47, 15, 0, 0],
       input: true,
+      vehicles: (question) => knows(question),
     }),
   next = () => frames.splice(0).forEach((fn) => fn?.(performance.now())),
   /** What is heard of it, in short. */
@@ -201,21 +203,34 @@ test('it says who it may go along with, each thing once, and hears at once with 
       ['along', '{"trip":{"here":null}}'],
     ],
   );
-  // The engine forgets with each vehicle where the last one was: the next may stand at the same stop.
-  engine.told = [];
-  for (const id of ['a', 'b']) {
-    map.goAlong({ follow: { who: 'vehicle', id } });
-    map.goAlong({ at: [46.6, 8.6] });
-    map.goAlong({ at: [46.6, 8.6] });
-  }
-  deepEq(
-    engine.told.map(([, , json]) => Object.keys(JSON.parse(json as string))[0]),
-    ['follow', 'at', 'follow', 'at'],
-  );
   map.goAlong({ follow: { who: 'here' } });
   frame([8.6, 46.6, 13, 0, 0], true);
   frame([8.6, 46.6, 13, 0, 0], false);
   eq(news(), 'starts, rests');
+});
+test('what the live vehicles go by is told as it changes, and a loss of the map is no reason to say more', () => {
+  engine.told = [];
+  map.tellLive({ on: true, seen: 'yes', open: null });
+  map.tellLive({ on: true, seen: 'away' });
+  map.tellLive({ seen: 'away' });
+  map.beginAnew();
+  const own = '{"own":{"id":"a"}}';
+  assert(map.carry(own));
+  deepEq(
+    engine.told.map(([, channel, json]) => [channel, json]),
+    [
+      ['live', '{"on":true,"seen":"yes","open":null}'],
+      ['live', '{"seen":"away"}'],
+      ['live', '{"anew":true}'],
+      ['live', own],
+    ],
+  );
+  let changes = 0;
+  map.hear('vehicles', () => changes++);
+  engine.events_ = [['vehicles']];
+  frame([8.6, 46.6, 13, 0, 0], false);
+  eq(changes, 1);
+  news();
 });
 test('a pin under the pointer goes along with it, and is put down or goes back', () => {
   const heard: unknown[] = [],
@@ -268,6 +283,27 @@ await testAsync('files are the network’s or the site’s own, whole or some by
     ],
   );
 });
+await testAsync('a question for vehicles goes to the engine on this device, not to the network', async () => {
+  const questions: number[][] = [];
+  engine.answers = [];
+  fetched.length = 0;
+  knows = async (q) => {
+    questions.push([...q]);
+    if (questions.length > 1) throw new Error('not now');
+    return new TextEncoder().encode('them');
+  };
+  for (const id of [4, 5]) {
+    engine.asks_ = [{ id, address: 'kante:vehicles/-_8B' }];
+    frame([8.6, 46.6, 13, 0, 0], false);
+    await settle();
+  }
+  deepEq([questions[0], fetched.length], [[0xfb, 0xff, 0x01], 0]);
+  deepEq(engine.answers, [
+    [4, 'them', false],
+    [5, undefined, true],
+  ]);
+  news();
+});
 await testAsync('it is whole once all is drawn and nothing moves', async () => {
   let whole = 0;
   map.whenWhole(() => whole++);
@@ -301,6 +337,12 @@ await testAsync('a chip that is taken away gets all it was told again, but not f
   deepEq(
     along.map(([, , json]) => json),
     ['{"here":{"at":[46.6,8.6],"acc":5}}', '{"trip":{"here":null}}', '{"follow":{"who":"here"}}'],
+  );
+  // (nor did it forget what the vehicles go by; where they are in one is told with the next frame)
+  const live = Program.all.at(-1)!.told.filter(([, channel]) => channel === 'live');
+  deepEq(
+    live.map(([, , json]) => json),
+    ['{"on":true,"seen":"away","open":null}'],
   );
   let later = 0;
   map.whenWhole(() => later++);

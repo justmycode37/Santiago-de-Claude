@@ -3,8 +3,10 @@
 import { compassNow, onCompass, sensorNeedsAsking } from '../compass.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { currentSize, onPage } from '../shell/pages.ts';
-import { askForCompass, hereNow, isOutside, onFix, onForgotten, takenFix, userMarker } from './location.ts';
+import { askForCompass, hereNow, isOutside, onFix, onForgotten, takenFix, userLngLat } from './location.ts';
 import { FOLLOWS, LIES, map, type Room } from './map.ts';
+import { lngLat } from '../geo.ts';
+import { lastView } from './follow.ts';
 import { mapCover } from './map-cover.ts';
 
 /** What a compass that was just allowed has to say something: ms. */
@@ -25,11 +27,12 @@ export const letGo = () => map.follows !== FOLLOWS.nothing && map.goAlong({ foll
 export const northUp = () => map.go({ bearing: 0, pitch: LIES }, 500);
 
 function tellHere() {
-  const at = userMarker.at,
-    fix = takenFix(),
+  const fix = takenFix(),
+    // (on the trip that is followed they are on its way)
+    dot = lastView()?.dot,
     here =
       hereNow() && !isOutside() && fix
-        ? { at: [at[1], at[0]] as [number, number], acc: fix.acc, speed: fix.speed }
+        ? { at: (dot ?? lngLat(userLngLat!)) as [number, number], acc: fix.acc, speed: fix.speed }
         : null;
   map.goAlong({ here });
 }

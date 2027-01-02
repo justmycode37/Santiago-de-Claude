@@ -20,6 +20,7 @@ fakeModule('geo-core.ts', {
   fixAge: () => 500,
   takenFix: () => ({ ll: [7.44, 46.95], acc: 5 }),
 });
+fakeModule('map.ts', { map: {} });
 fakeModule('../rules.ts', { rulesNow: () => () => (asked++, { ...said }), loadRules: async () => asked++ });
 fakeModule('../now.ts', {
   nowMs: () => 0,
@@ -50,10 +51,8 @@ test('nothing is started, asked, booked or drawn', () => {
   vehicle.start();
   ride.start();
   mock.timers.tick(60_000);
-  const trip = { tripId: 'a', serviceDate: '2026-12-29', calls: [] };
   eq([vehicle.ownOn, listeners, kept, asked], [false, 0, 0, 0]);
-  eq([vehicle.ownKey(), vehicle.ownDot(), vehicle.ownShown(1)], [null, null, null]);
-  eq(vehicle.ownDrawn(trip, 1), null);
+  eq(vehicle.ownKey(), null);
   eq(tracking.getOff, null);
 });
 

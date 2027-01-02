@@ -453,7 +453,7 @@ if (isEntry(import.meta.url)) {
       },
       dropPadding: nothing,
     },
-    'live-vehicles.ts': { vehAnswered: () => false, vehFocusNow: () => null, vehShown: () => [] },
+    'live-vehicles.ts': { vehicleOf: () => null, vehiclesOfLine: () => null },
     'location.ts': { gpsOn: () => false, userLngLat: null },
     'search.ts': { inputs, KIND: {}, list: new FEl('ul') },
     'search-pins.ts': { onTap: (n: FEl, fn: () => void) => n.addEventListener('click', fn), render: nothing },
@@ -461,7 +461,6 @@ if (isEntry(import.meta.url)) {
       SAVED_PLACES: { list: () => [], KEY: { onChange: nothing } },
       SAVED_JOURNEYS: { KEY: { onChange: nothing } },
     },
-    'tracking.ts': { vehMarkerShows: () => false },
   };
   const wanted = new Map<string, Set<string>>();
   for (const f of [...TESTED, 'app/sheet.ts', 'toast.ts']) {

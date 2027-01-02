@@ -96,7 +96,6 @@ const SCRIPTS = ['src/translate.ts'],
   SERVICE_WORKER = 'src/sw/sw.ts';
 const WORKERS = {
   tiles: 'src/map-engine/tiles-worker.ts',
-  lines: 'src/app/lines-worker.ts',
   engine: 'src/engine-worker.ts',
   platforms: 'src/app/platforms-worker.ts',
   ways: 'src/ways-worker.ts',

@@ -3,7 +3,7 @@
 import { assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync } from './test-util.mts';
 import { fakeMap, mapModule } from './fake-map.mts';
 
-const now = { here: true, heading: null as number | null, asks: false, allows: true };
+const now = { dot: null as number[] | null, here: true, heading: null as number | null, asks: false, allows: true };
 let fix = () => {},
   compass = () => {},
   page: (p: string) => void = () => {};
@@ -40,8 +40,9 @@ fakeModule('location.ts', {
   onFix: (fn: () => void) => (fix = fn),
   onForgotten() {},
   askForCompass: async () => now.allows,
-  userMarker: { at: [7.44, 46.95] },
+  userLngLat: [7.44, 46.95],
 });
+fakeModule('follow.ts', { lastView: () => now.dot && { dot: now.dot } });
 fakeModule('map-cover.ts', { mapCover: () => room(200) });
 fakeModule('../compass.ts', {
   compassNow: () => (now.heading == null ? null : { deg: now.heading, spread: 10 }),
@@ -73,6 +74,11 @@ await testAsync(
     fix();
     await rest();
     deepEq(said(), [HERE]);
+    now.dot = [46.96, 7.45];
+    fix();
+    await rest();
+    now.dot = null;
+    deepEq(said(), [{ here: { ...HERE.here, at: [46.96, 7.45] } }], 'on the way of the trip that is followed');
     follows(0);
     assert(!look.has.has('on') && !body.has.has('following-here'));
     eq(map.room.bottom, 0, 'as before');

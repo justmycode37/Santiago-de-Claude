@@ -19,7 +19,7 @@ import {
 } from '../compass.ts';
 import { flagKey } from '../store.ts';
 import { metresPerPixel, offset } from '../geo.ts';
-import { ownDot } from './own-vehicle.ts';
+import { dotOnMap } from './own-vehicle.ts';
 import { mk } from '../dom.ts';
 import {
   blockedText,
@@ -201,7 +201,7 @@ function updateAccuracy() {
 registerGeoMapHooks({
   onTaken(ll, alreadyCentered) {
     accMarker.show(map, takenFix()!.ll);
-    userMarker.show(map, ownDot() || ll);
+    userMarker.show(map, dotOnMap() ?? ll);
     updateAccuracy();
     if (!alreadyCentered && !destMarker.at && !startMarker.at) {
       map.go({ center: ll, zoom: 15, pitch: LIES });

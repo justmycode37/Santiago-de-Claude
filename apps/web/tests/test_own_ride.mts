@@ -27,7 +27,9 @@ const ZERO: LngLat = [7.44, 46.95],
 const own: { status: object | null; plans: unknown[] } = { status: null, plans: [] };
 let news = 0,
   now = T0;
-const lengthAsked: unknown[][] = [];
+/** What the map says of one: how long it is. */
+const lengthAsked: unknown[][] = [],
+  onMap = { lay: nothing, length: (...of: unknown[]) => (lengthAsked.push(of), 33) };
 const felt: object[] = [];
 const OWN = {
   get status() {
@@ -40,7 +42,6 @@ const OWN = {
 fakeModule('own-vehicle.ts', {
   OWN,
   ownOn: true,
-  ownMap: { lengthOf: (v: object, at: LngLat) => (lengthAsked.push([v, at]), 33) },
   ownKey: () => (own.status as { id?: string } | null)?.id ?? null,
 });
 /** The position counts no more: what the page's own listeners make of it (test_own_forgotten.mts has the real permission). */
@@ -82,7 +83,7 @@ const { loadRules, rulesNow } = await loadMod('rules.ts', SRC_URL);
 await loadRules();
 // (which ride it is and its plan are asked of the rules as ever)
 const { OwnVehicle } = await loadMod('own.ts', SRC_URL);
-Object.setPrototypeOf(OWN, new OwnVehicle(rulesNow, () => ({ engine: now / 1000, device: now / 1000 })));
+Object.setPrototypeOf(OWN, new OwnVehicle(rulesNow, () => ({ engine: now / 1000, device: now / 1000 }), onMap));
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
 const { journey, tracking } = await loadMod('state.ts', APP_URL);
 const { start } = await loadMod('own-ride.ts');
@@ -140,13 +141,13 @@ test('"Get off now" is on show until it does not hold any more; behind another p
   eq(notices, ['Get off now: Bern', 'no more: Get off now: Bern']);
   Object.assign((globalThis as unknown as { document: object }).document, { hidden: false });
 });
-test('it is as long as it is drawn: the operator’s own vehicle, by its trip and where it is boarded', () => {
+test('it is as long as the map draws it', () => {
   Object.assign(journey, { steps: [step, { type: 'walk' }] });
   own.status = { id: null, stands: null, gotOff: null };
   tracking.track = null;
   second();
   eq((own.plans.at(-1) as { id: string; length: number }).length, 33);
-  eq(lengthAsked.at(-1), [{ tripId: 'a', serviceDate: DAY, line: {} }, ZERO]);
+  eq(lengthAsked.at(-1), [id, null]);
 });
 test('a ride that is cancelled is not looked for, and the one that runs is', () => {
   const is = (tripId: string, cancelled: boolean) => ({ ...ride, legs: [{ ...leg, tripId, cancelled }] }),

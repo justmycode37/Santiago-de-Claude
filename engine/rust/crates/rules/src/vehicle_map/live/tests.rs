@@ -431,3 +431,99 @@ fn two_maps_take_no_roads_from_each_other() {
     one.run(16.);
     assert!(tiles(&one).is_empty() && work(&mut one) > 0);
 }
+
+/// Five minutes of trams and buses at sixty frames a second, by answers that come a little late every 15 s and are of another mind about the delays
+/// each time, on a map that is moved now and then: nobody leaps, goes back, or moves sideways off its way, and trams do not run into each other.
+#[test]
+fn they_drive_smoothly_by_answers_that_change_their_mind() {
+    const FPS: f64 = 60.;
+    let stops = [[46.944, 7.432], [46.947, 7.436], [46.949, 7.442], [46.952, 7.446], [46.953, 7.453], [46.957, 7.457]];
+    let runs: Vec<(String, Line, u32)> = (0..14)
+        .map(|k| {
+            if k % 2 == 0 {
+                (format!("tram{k}"), line(2, "T", "9"), k)
+            } else {
+                (format!("bus{k}"), line(3, "B", "12"), k)
+            }
+        })
+        .map(|(id, line, k)| (id, line, T - 420 + 55 * k - 85 * u32::from(k % 4 == 2)))
+        .collect();
+    // (every other tram is close behind the one before it; an answer knows each delay to some seconds)
+    let knows = |t: u32, answer: u32| -> Vec<Vehicle> {
+        let one = |(k, (id, line, dep)): (usize, &(String, Line, u32))| {
+            let dep = dep + (answer * 7 + k as u32 * 5) % 13;
+            let (seq, into) = (t.checked_sub(dep)? / 120, t.checked_sub(dep)? % 120);
+            let state = if into < 100 { 3 } else { 2 };
+            let seq = if state == 2 { seq + 1 } else { seq };
+            let trip = samples::trip(id, line.clone(), &stops, dep, state, seq);
+            let v = (seq as usize + 1 < stops.len()).then(|| trip.vehicle())??;
+            Some(samples::gone(v, if state == 3 { into as f32 / 100. } else { 0. }))
+        };
+        runs.iter().enumerate().filter_map(one).collect()
+    };
+    let mut m = Map::new(vec![]);
+    m.tell(json!({"dear":true}));
+    m.view = View { scale: 1., rests: false, ..view(NOW, 17.) };
+    let metre = [111_195., 111_195. * BERN[0].to_radians().cos()];
+    let xy = |p: [f64; 2]| [(p[1] - BERN[1]) * metre[1], (p[0] - BERN[0]) * metre[0]];
+    struct Was {
+        at: [f64; 2],
+        back: f64,
+        side: f64,
+    }
+    let (mut tracks, mut comes): (HashMap<String, Was>, Option<(f64, String, Vec<u8>)>) = Default::default();
+    let (mut answers, mut drove, mut met) = (0, 0., 0.);
+    for k in 0..(300. * FPS) as u32 {
+        let s = f64::from(k) / FPS;
+        // (there and back again)
+        let pan = [0., 0.004, 0., -0.004][(s / 75.) as usize % 4];
+        m.view.now = NOW + s;
+        m.view.middle = [BERN[0] + pan, BERN[1] + pan];
+        let round = |d: f64| [m.view.middle[0] - d, m.view.middle[1] - d, m.view.middle[0] + d, m.view.middle[1] + d];
+        (m.view.bounds, m.view.wide) = (round(0.008), round(0.012));
+        m.live.step(&m.view);
+        m.live.lie(&m.view, &|_, _| 2);
+        if let Some((_, address, answer)) = comes.take_if(|c| s >= c.0) {
+            m.live.called(&address, Some(&answer))
+        } else if let Some(address) = m.live.call().filter(|_| comes.is_none()).map(ToOwned::to_owned) {
+            let t = T + s as u32;
+            answers += 1;
+            comes = Some((s + 0.1 + 0.3 * f64::from(answers % 3), address, samples::answer(t, &knows(t, answers))))
+        }
+        let mut now: HashMap<String, Was> = HashMap::new();
+        let mut trams: Vec<(Vec<f64>, String)> = vec![];
+        for row in m.live.rows() {
+            let [rear, front] = row.cars[row.cars.len() / 2].map(xy);
+            let long = (front[0] - rear[0]).hypot(front[1] - rear[1]);
+            let ahead = [(front[0] - rear[0]) / long, (front[1] - rear[1]) / long];
+            let at = [(front[0] + rear[0]) / 2., (front[1] + rear[1]) / 2.];
+            if row.mode == 2 {
+                trams.push((vec![at[0], at[1]], row.id.into()))
+            }
+            let mut is = Was { at, back: 0., side: 0. };
+            if let Some(was) = tracks.get(row.id) {
+                let by = [at[0] - was.at[0], at[1] - was.at[1]];
+                let along = by[0] * ahead[0] + by[1] * ahead[1];
+                let side = (by[1] * ahead[0] - by[0] * ahead[1]).abs();
+                let why = format!("{} at {s:.2} s: {along:.3} m ahead, {side:.3} m aside", row.id);
+                assert!(along.hypot(side) < 3., "a leap. {why}");
+                is.back = if along < -0.01 { was.back - along } else { 0. };
+                is.side = if side > along.abs().mul_add(0.35, 0.).max(0.03) { was.side + side } else { 0. };
+                assert!(is.back < 0.3, "it goes back. {why}");
+                assert!(is.side < 0.3, "it leaves its way. {why}");
+                drove += along
+            }
+            now.insert(row.id.into(), is);
+        }
+        for (i, a) in trams.iter().enumerate() {
+            for b in &trams[i + 1..] {
+                let apart = (a.0[0] - b.0[0]).hypot(a.0[1] - b.0[1]);
+                assert!(apart > 30., "{} and {} are {apart:.1} m apart at {s:.2} s", a.1, b.1);
+                met += f64::from(u8::from(apart < 80.))
+            }
+        }
+        tracks = now
+    }
+    assert!(answers >= 19 && drove > 8000., "{answers} answers, {drove} m");
+    assert!(met > 0., "no two trams came near each other")
+}

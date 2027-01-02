@@ -1,23 +1,8 @@
 import * as Feed from '../src/feed-wire.ts';
-// Live transit tests: live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
+// Live transit tests: the feed's rules, GPS filter, vehicle picker, line colors & alight buzz.
 import { create } from '@bufbuild/protobuf';
-import { loadRules, type Rules } from '../src/rules.ts';
-import {
-  KANTE_LIVE,
-  VehicleFleet,
-  groupLines,
-  legNow,
-  lengthOf,
-  lineMatches,
-  lineQuery,
-  makeOf,
-  nearestVehicle,
-  oneAtATime,
-  repaintDue,
-  tripPoint,
-  type LayoutVehicle,
-} from '../src/live.ts';
-import { RoadsAhead, type RoadView } from '../src/roads.ts';
+import { loadRules } from '../src/rules.ts';
+import { groupLines, legNow, lineMatches, lineQuery, nearestVehicle } from '../src/live.ts';
 import { GpsFilter, speedOf } from '../src/gps-filter.ts';
 import { categoryMode, colorsOf, contrast, lineColorOf, routeColors } from '../src/line-colors.ts';
 import { readFileSync } from 'node:fs';
@@ -25,37 +10,19 @@ const LINE_COLOR_DATA: Record<string, Record<string, string>> = JSON.parse(
   readFileSync(new URL('../../../engine/rust/crates/line/src/line-colors.json', import.meta.url), 'utf8'),
 );
 import { BUZZ, buzzAtStop, buzzDue } from '../src/announce.ts';
-import { cumKm, distKm, mercX, mercY } from '../src/geo.ts';
+import { distKm } from '../src/geo.ts';
+import { Basis, LiveState, Mode, coord, type Line, type Vehicle } from '../src/kante-api.ts';
+import { LineSchema, OnwardSchema, VehicleSchema } from '../src/gen/kante/v1/engine_pb.js';
 import {
-  Basis,
-  HOP_PRECISION,
-  LiveState,
-  Mode,
-  PositionState,
-  coord,
-  encodePath,
-  pathOf,
-  type Line,
-  type StopCall,
-  type Vehicle,
-} from '../src/kante-api.ts';
-import { LineSchema, OnwardSchema, StopCallSchema, VehicleSchema } from '../src/gen/kante/v1/engine_pb.js';
-import {
-  C,
   assert,
   check,
   deepEq,
   eq,
   finish,
-  lineTile,
   group,
-  near,
-  nothing,
   onward,
   test,
   testAsync,
-  tick,
-  way,
   withGlobals,
   withRules,
 } from './test-util.mts';
@@ -80,321 +47,6 @@ await testAsync('views use snapshots, and hidden or offline ones stop', async ()
   const poll = (ok: boolean, empty = false) => Feed.poll(rules, { failures: 0, ok, empty });
   eq(poll(true).waitMs, 15000);
   assert(poll(false).waitMs < 15000 && poll(true, true).waitMs < 15000);
-});
-
-group('Live vehicles: glide, layout, roads & vector tiles');
-/** One vehicle alone on a map, `now` s in, and the line it would cover, its middle at the share `f` of its way. */
-function alone(v: Partial<LayoutVehicle>, now: number) {
-  const fleet = new VehicleFleet<LayoutVehicle>(),
-    one = { tripId: 'one', serviceDate: 'd', line: { mode: Mode.TRAM }, t: 0, ...v } as LayoutVehicle;
-  const { placed } = fleet.frame([one], now, 0, { zoom: 17 });
-  return { at: placed[0]?.at, line: (f: number, len: number) => fleet.line('one|d', f, len) };
-}
-test('places on a way, and the line a vehicle covers', () => {
-  const { decodePolyline } = KANTE_LIVE;
-  const A: LngLat = [7.44, 46.94],
-    CC: LngLat = [7.45465, 46.95];
-  const enc = '_~n}G_cll@?qzAo}@?',
-    pts = decodePolyline(enc),
-    v = { from: C(pts[0]), to: C(pts[2]), dep: 1000, arr: 1100, way: way(enc), frac: 0.25, t: 1000 };
-  const mid = alone({ ...v, frac: 0.5 }, 1000).at,
-    q = alone({ ...v, frac: 0.75, way: way('_~n}Gq~nl@o}@?', { span: [0.5, 1] }) }, 1000).at;
-  const polyLen = (ps: LngLat[]) => ps.slice(1).reduce((acc, p, k) => acc + distM(ps[k], p), 0);
-  const tramV = { from: C(A), to: C(CC), dep: 0, arr: 100, way: way(enc), line: { mode: Mode.TRAM } },
-    { line } = alone(tramV, 0),
-    bMid = line(0.5, 40)!,
-    b0 = line(0, 40)!;
-  assert(
-    pts.length === 3 &&
-      Math.abs(pts[1][0] - pts[0][0] - 0.01465) < 1e-6 &&
-      Math.abs(mid[0] - pts[1][0]) < 2e-4 &&
-      Math.abs(mid[1] - pts[1][1]) < 2e-4 &&
-      Math.abs(q[1] - (pts[1][1] + pts[2][1]) / 2) < 2e-4 &&
-      Math.abs(polyLen(bMid) - 40) < 0.5 &&
-      bMid.length === 3 &&
-      Math.abs(polyLen(b0) - 40) < 0.5 &&
-      b0[0][0] < 7.44,
-  );
-});
-
-test('an unlocated answer leaves other vehicles in the batch at their own positions', () => {
-  const fleet = new VehicleFleet<LayoutVehicle>(),
-    base = { serviceDate: 'd', line: { mode: Mode.TRAM }, dep: 0, arr: 100, t: 0 },
-    from = C([7.44, 46.95]),
-    to = C([7.45, 46.95]);
-  fleet.frame(
-    [
-      { ...base, tripId: 'moving', from, to },
-      { ...base, tripId: 'missing' },
-      { ...base, tripId: 'standing', point: to },
-    ],
-    50,
-    0,
-    { zoom: 17 },
-  );
-  const shown = fleet.shown();
-  eq(Object.keys(shown).length, 2);
-  near(shown['moving|d'].f, 0.5, 1e-9);
-  near(shown['standing|d'].at[1], 7.45, 1e-9);
-});
-
-test("a train's tunnels are the shared rules'", () => {
-  // The S6 comes up out of its tunnel at Stadelhofen.
-  const path = '}ra`Heffs@_@R_Av@}@fA}@|Ao@~AaB`G]vAaArFgAnHUnA]pA_@hAc@bAc@z@',
-    pts = KANTE_LIVE.decodePolyline(path),
-    cum = cumKm(pts),
-    total = cum.at(-1)!,
-    train = (frac: number, more: Partial<LayoutVehicle> = {}): LayoutVehicle => ({
-      ...{ tripId: 's6', serviceDate: 'd', t: 0, dep: 0, arr: 1000, nextSeq: 1, frac },
-      ...{ from: C(pts[0]), to: C(pts.at(-1)!), way: { path } as LayoutVehicle['way'] },
-      ...{ line: { mode: Mode.RAIL, name: 'S6', category: 'S', operator: 'SBB' }, ...more },
-    });
-  const at = (frac: number, more = {}) =>
-    // (one that was not measured on this hop goes by its times)
-    new VehicleFleet<LayoutVehicle>().frame([train(frac, more)], 1000 * frac, 0, {
-      zoom: 17,
-      box: [8.4, 47.3, 8.7, 47.5],
-    }).placed[0];
-  const cars = Array.from({ length: 19 }, (_, i) => at((i + 1) / 20).tunnel).flat();
-  assert(cars.includes(true) && cars.includes(false));
-  const street = { line: { mode: Mode.BUS, name: '31', category: 'B' } };
-  assert(at(0.8, { tripId: 'bus', ...street }).tunnel.every((x) => !x));
-});
-
-test('tram makes, stop bars, and the end of a way', () => {
-  const O: LngLat = [7.44, 46.95],
-    KX = 111320 * Math.cos((O[1] * Math.PI) / 180),
-    KY = 110540;
-  const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY],
-    we = (pts: LngLat[]) => way(encodePath(pts, HOP_PRECISION));
-  for (const [operator, name, count, length] of [
-    [BVB, '3', 7, 42.86],
-    [BVB, '15', 5, 31.63],
-    [BERN, '6', 7, 42.5],
-    [BERN, '9', 7, 41.45],
-    [ZURICH, '10', 5, 36],
-    [ZURICH, '11', 7, 42.86],
-    ['Transports Publics Genevois', '14', 6, 44],
-    [BLT, '10', 6, 44.89],
-    [BLT, '19', 7, 44.18],
-    ['Other', '15', 5, 41],
-  ] as const)
-    assert(
-      ((m) => m.parts.length === count && Math.abs(lengthOf(m) - length) < 0.001)(
-        makeOf({ mode: Mode.TRAM, operator, name }),
-      ),
-    );
-  try {
-    for (const missed of ['inbound', 'outbound']) {
-      const A = at(-200, 0),
-        B = at(0, 0),
-        D = at(200, 0),
-        off = at(3.79, 0),
-        fleet = new VehicleFleet<LayoutVehicle>();
-      const rec = {
-        tripId: 'bar',
-        t: 0,
-        serviceDate: 'd',
-        line: { mode: Mode.TRAM, operator: 'BVB', name: '3' },
-        from: C(A),
-        to: C(B),
-        dep: 0,
-        arr: 60,
-        nextSeq: 1,
-        way: we([A, missed === 'inbound' ? off : B]),
-        onward: onward({ to: C(D), nextSeq: 2, dep: 70, arr: 130, way: we([missed === 'outbound' ? off : B, D]) }),
-      };
-      KANTE_LIVE.setTramMarks((p) => (p === B ? B : null));
-      let prev = -Infinity,
-        forward = true,
-        maxStep = 0;
-      for (let ms = 58000; ms <= 75000; ms += 50) {
-        const cars = fleet.frame([rec], ms / 1000, ms / 1000, { zoom: 17 }).placed[0].cars!,
-          mid = (cars[0][0][0] + cars.at(-1)![1][0]) / 2;
-        if (Number.isFinite(prev)) maxStep = Math.max(maxStep, (mid - prev) * KX);
-        [forward, prev] = [forward && mid >= prev - 0.05 / KX, mid];
-      }
-      assert(forward && maxStep < 1, `${missed} off bar`);
-      KANTE_LIVE.setTramMarks(null);
-    }
-  } finally {
-    KANTE_LIVE.setTramMarks(null);
-  }
-  const raw = [at(0, 0), at(198, 0), at(198, 150)],
-    E = at(198, 150),
-    bus = { mode: Mode.BUS, name: '12', category: 'B' };
-  const arrBus = { from: C(at(0, 0)), to: C(E), dep: 0, arr: 60, nextSeq: 9, frac: 1, t: 60, way: we(raw), line: bus };
-  const buses = new VehicleFleet<LayoutVehicle>(),
-    busAt = (v: Partial<LayoutVehicle>, now: number) =>
-      buses.frame([{ tripId: 'bus', serviceDate: 'd', t: 60, ...v } as LayoutVehicle], now, now, { zoom: 17 }).placed[0]
-        .cars!;
-  const b1 = busAt(arrBus, 60).at(-1)!,
-    b2 = busAt({ from: C(E), to: C(E), dep: 60, arr: 60, nextSeq: 9, point: C(E), line: bus }, 61).at(-1)!;
-  assert(distM(b1[1], E) < 0.6 && distM(b2[1], b1[1]) < 0.6);
-});
-
-/** A street from west to east with a bridge in its middle, in one tile, and a bus's way 2 m south of it. */
-function street() {
-  const tile = [8530, 5766] as const,
-    n = 2 ** 14,
-    at = (x: number, y: number): LngLat => [
-      ((tile[0] + x / 4096) / n) * 360 - 180,
-      (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile[1] + y / 4096)) / n))) * 180) / Math.PI,
-    ],
-    centre = at(2048, 2048),
-    m = distM(at(2048, 2048), at(2048, 2049)),
-    pts = (from: number, to: number): [number, number][] => [
-      [from, 2048],
-      [to, 2048],
-    ],
-    file = lineTile([
-      { class: 'secondary', pts: pts(0, 2048) },
-      { class: 'secondary', brunnel: 'bridge', pts: pts(2048, 2200) },
-      { class: 'secondary', pts: pts(2200, 4096) },
-    ]);
-  assert(Math.floor(mercX(centre[0]) * n) === tile[0] && Math.floor(mercY(centre[1]) * n) === tile[1]);
-  const path = [at(1500, 2048 + 2 / m), at(2600, 2048 + 2 / m)],
-    bus = {
-      tripId: 'bus',
-      serviceDate: 'd',
-      line: { mode: Mode.BUS },
-      from: C(path[0]),
-      to: C(path[1]),
-      dep: 0,
-      arr: 100,
-      nextSeq: 2,
-      frac: 0.5,
-      t: 50,
-      way: way(encodePath(path, HOP_PRECISION)),
-    } as unknown as LayoutVehicle,
-    view: RoadView = {
-      zoom: 17,
-      tilted: false,
-      box: [centre[0] - 0.002, centre[1] - 0.002, centre[0] + 0.002, centre[1] + 0.002],
-      at: centre,
-      dear: false,
-    };
-  return { tile, file, bus, view, south: (p: LngLat) => (centre[1] - p[1]) * 111195 };
-}
-/** A page that brings the fleet its roads, and what it asks the network for. */
-function roadPage(view: RoadView, file: (address: string) => Uint8Array | null, rules: Rules) {
-  const asked: string[] = [],
-    timers: { ms: number; run: () => void }[] = [],
-    fleet = new VehicleFleet<LayoutVehicle>();
-  let clock = 1000;
-  const roads = new RoadsAhead(
-    {
-      rules: () => rules,
-      rulesUrl: () => '',
-      now: () => clock,
-      later: (ms, run) => void (ms ? timers.push({ ms, run }) : queueMicrotask(run)),
-      post: () => false,
-      view: () => view,
-      laid: nothing,
-    },
-    async (address) => {
-      asked.push(address);
-      const f = file(address);
-      return new Response(f as Uint8Array<ArrayBuffer> | null, { status: f ? 200 : 503 });
-    },
-  );
-  return {
-    asked,
-    timers,
-    fleet,
-    look: () => roads.look(),
-    drop: () => rules('roads', { forget: null }),
-    see(list: LayoutVehicle[], at: number) {
-      clock = at;
-      const got = fleet.frame(list, 50, at, { zoom: 17, roads: true });
-      if (got.lay) roads.look(), roads.lay();
-      return got.placed;
-    },
-  };
-}
-await testAsync('a bus waits for the road under it, and drives on the right of it', async () => {
-  const { tile, file, bus, view, south } = street(),
-    rules = await loadRules(),
-    page = roadPage(view, (a) => (a.endsWith(`/14/${tile.join('/')}.pbf`) ? file : new Uint8Array()), rules);
-  page.drop();
-  page.look();
-  eq(page.see([bus], 1000).length, 0, 'not before its road is known');
-  for (let i = 0; i < 20; i++) await tick();
-  page.see([bus], 1000.1);
-  for (let i = 0; i < 5; i++) await tick();
-  const [placed] = page.see([bus], 1000.2);
-  // (its way is 2 m south of the middle of the street, where its lane is not)
-  near(south(placed.at), 1, 0.15, 'on the right-hand lane');
-  assert(page.asked.every((a) => a.startsWith('https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/')));
-  page.look();
-  eq(page.asked.length, new Set(page.asked).size, 'each tile once');
-});
-await testAsync(
-  'without the tiles a bus goes along its way as it was sent, and the network is asked again later',
-  async () => {
-    const { bus, view, south } = street(),
-      other = { ...bus, tripId: 'other', way: { ...bus.way!, path: `${bus.way!.path}??` } } as LayoutVehicle,
-      page = roadPage(view, () => null, await loadRules());
-    page.drop();
-    page.look();
-    eq(page.see([other], 2000).length, 0);
-    for (let i = 0; i < 20; i++) await tick();
-    page.see([other], 2000.1);
-    for (let i = 0; i < 5; i++) await tick();
-    // (a way is sent to five decimals: half a metre)
-    near(south(page.see([other], 2000.2)[0].at), 2, 0.6);
-    eq([...new Set(page.timers.map((t) => t.ms))], [20000]);
-  },
-);
-await testAsync('offline, or when data is to be saved, only the tiles the map has itself are read', async () => {
-  const { tile, file, bus, view, south } = street(),
-    path = bus.way!.path + '????'.repeat(2),
-    third = { ...bus, tripId: 'third', way: { ...bus.way!, path } } as LayoutVehicle,
-    page = roadPage({ ...view, dear: true }, () => file, await loadRules());
-  const has = {
-    match: async (a: string) => (a.endsWith(`${tile.join('/')}.pbf`) ? new Response(file) : undefined),
-  };
-  page.drop();
-  await withGlobals({ caches: has }, async () => {
-    page.look();
-    page.see([third], 3000);
-    for (let i = 0; i < 20; i++) await tick();
-    page.see([third], 3000.1);
-    for (let i = 0; i < 5; i++) await tick();
-  });
-  near(south(page.see([third], 3000.2)[0].at), 1, 0.15);
-  eq(page.asked, [], 'nothing from the network');
-});
-
-test('how often the vehicles are drawn: every frame while it shows, less often when it does not', () => {
-  const fps = (hz: number, view: Partial<Parameters<typeof repaintDue>[1]>) => {
-    let last = 0,
-      n = 0;
-    const gaps = new Set<number>();
-    for (let i = 1; i <= hz * 10; i++) {
-      const t = (i * 1000) / hz + (i % 3) - 1; // frames come up to a millisecond early or late
-      if (repaintDue(t - last, { free: false, pxPerS: 0, tilted: false, ...view }) && ++n)
-        [last] = [t, gaps.add(i - Math.round((last * hz) / 1000))];
-    }
-    return { fps: n / 10, even: gaps.size === 1 };
-  };
-  for (const hz of [60, 120]) {
-    const all = [{ free: true }, { pxPerS: 25 }, { pxPerS: 100 }, { pxPerS: 10, tilted: true }].map((v) => fps(hz, v)),
-      slow = fps(hz, { pxPerS: 10 });
-    assert(
-      all.every((r) => r.fps === hz),
-      `${hz} Hz: every frame with the map moving, one followed, a fast one, or tilted`,
-    );
-    assert(slow.fps === 20 && slow.even, `${hz} Hz: evenly 20 a second for slow ones (${slow.fps})`);
-    for (const v of [{}, { pxPerS: 3 }, { tilted: true }])
-      near(fps(hz, v).fps, 4, 0.11, `${hz} Hz: 4 a second with none in view or barely moving`);
-  }
-  // Below the full rate, a step is never more than a pixel.
-  for (let pxPerS = 0; pxPerS <= 60; pxPerS++)
-    assert(
-      [250, 50].every((ms) => pxPerS * ms <= 1000 || repaintDue(ms - 17, { free: false, pxPerS, tilted: false })),
-      `${pxPerS} px/s`,
-    );
 });
 
 group('GPS filter');
@@ -511,7 +163,7 @@ test('speed from few fixes: two milliseconds apart are not a speed', () => {
 });
 
 group('Vehicle picker');
-test('lineQuery, lineMatches, groupLines, nearestVehicle, tripPoint & legNow', () => {
+test('lineQuery, lineMatches, groupLines, nearestVehicle & legNow', () => {
   for (const [text, w] of [
     ['9', [null, '', '9']],
     ['Tram 9', ['tram', '', '9']],
@@ -616,35 +268,6 @@ test('lineQuery, lineMatches, groupLines, nearestVehicle, tripPoint & legNow', (
     }),
     { line: tram9 },
   );
-  const call = (seq: number, lon: number): StopCall =>
-    create(StopCallSchema, { seq, quay: { pos: coord([lon, 46.95]) } });
-  const trip = {
-    calls: [call(1, 7.4), call(2, 7.41), call(3, 7.42)],
-    path: pathOf([
-      [7.4, 46.95],
-      [7.405, 46.96],
-      [7.41, 46.95],
-      [7.42, 46.95],
-    ]),
-    pathAt: [0, 2, 3],
-  };
-  const nearLL = (a: LngLat | null, b: LngLat) => !!a && Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
-  const tp = (
-    state: PositionState,
-    seq: number,
-    frac = 0,
-    nextSeq?: number,
-    t: { calls: StopCall[]; path?: string; pathAt?: number[] } = trip,
-  ) => tripPoint(t, { state, seq, frac, nextSeq });
-  tp(PositionState.AT, 2)![0] = 0;
-  const alt = {
-    ...trip,
-    path: pathOf([
-      [7.5, 46.9],
-      [7.6, 46.9],
-    ]),
-    pathAt: [0, 1, 1],
-  };
   assert(
     groups.length === 3 &&
       groups[0].line === bus9 &&
@@ -658,74 +281,11 @@ test('lineQuery, lineMatches, groupLines, nearestVehicle, tripPoint & legNow', (
       !pick2.coming &&
       nv([]) === null &&
       nv([away, standing])?.v === standing &&
-      nearLL(tp(PositionState.AT, 2), [7.41, 46.95]) &&
-      nearLL(tp(PositionState.BETWEEN, 1, 0.5, 2), [7.405, 46.96]) &&
-      nearLL(tp(PositionState.BETWEEN, 2, 0.25, 3, { calls: trip.calls }), [7.4125, 46.95]) &&
-      tp(PositionState.BEFORE_START, 1) === null &&
-      tripPoint(trip, null) === null &&
-      nearLL(tp(PositionState.AT, 2, 0, undefined, alt), [7.6, 46.9]) &&
       legNow([null, 2000, 5000], 1000) === 0 &&
       legNow([null, 2000, 5000], 3000) === 1 &&
       legNow([null, 2000, 5000], 6000) === 2 &&
       legNow([null, null], 9e9) === 0,
   );
-});
-
-group('Single-flight box fetch');
-await testAsync('pan queueing, duplicate poll skip, superseding, drop, and error recovery', async () => {
-  type Op = ['f', string, number] | ['r', number] | ['a'] | ['eq', string];
-  const runSeq = async (ops: Op[]) => {
-    let req = 1,
-      open = 0,
-      most = 0;
-    const started: string[] = [],
-      waiting: (() => void)[] = [];
-    const fetch = oneAtATime(
-      async (box: string) => {
-        [started.push(box), (most = Math.max(most, ++open))];
-        await new Promise<void>((r) => waiting.push(r));
-        open--;
-      },
-      (id) => id === req,
-    );
-    for (const op of ops) {
-      if (op[0] === 'a') await (waiting.shift()?.(), tick().then(() => tick()));
-      else op[0] === 'f' ? fetch(op[1], op[2]) : op[0] === 'r' ? (req = op[1]) : eq(started.join(), op[1]);
-    }
-    return { started: started.join(), most };
-  };
-  const [r1, r2, r3, r4] = await Promise.all([
-    runSeq([['f', 'A', 1], ['r', 2], ['f', 'B', 2], ['eq', 'A'], ['a'], ['eq', 'A,B'], ['a']]),
-    runSeq([['f', 'A', 1], ['f', 'A', 1], ['a']]),
-    runSeq([['f', 'A', 1], ['r', 2], ['f', 'B', 2], ['r', 3], ['f', 'C', 3], ['a'], ['a']]),
-    runSeq([['f', 'A', 1], ['f', 'B', 2], ['r', 5], ['a'], ['eq', 'A'], ['f', 'D', 5], ['a']]),
-  ]);
-  let n = 0,
-    fail!: (e: Error) => void;
-  const fErr = oneAtATime(
-      async (box: string) => {
-        if ((n++, box === 'A')) throw new Error('down');
-      },
-      () => true,
-    ),
-    seen: string[] = [];
-  await fErr('A', 1)
-    .catch(nothing)
-    .then(() => fErr('B', 2));
-  const fErr2 = oneAtATime(
-    async (box: string) => {
-      if ((seen.push(box), box === 'A'))
-        await new Promise((_, no) => {
-          fail = no;
-        });
-    },
-    () => true,
-  );
-  const a = fErr2('A', 1).catch(nothing);
-  fErr2('B', 2);
-  fail(new Error('down'));
-  await a.then(() => tick());
-  eq([r1.most, r2.started, r3.started, r4.started, n, seen.join()], [1, 'A', 'A,C', 'A,D', 2, 'A,B']);
 });
 
 group('Line colors, category modes & alight buzz');

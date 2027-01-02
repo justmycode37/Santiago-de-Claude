@@ -290,12 +290,12 @@ vehicle's length on its way, its tail too. `onward` is the hop after this one, s
 through the stop it stands at (or is heading for) until the next answer comes: `next_seq`, `to`, `dep`, `arr` and
 `way`, the stop after and its boarding point, when it leaves the stop and reaches that one, and its way. The app's map
 does: past `arr` the vehicle stands at `next_seq`, from `onward.dep` it drives the onward hop. A newer answer is glided to, not
-jumped to (`apps/web/src/live.ts`, `showVehicle`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
+jumped to (`vehicle_map/interpolate.rs` in `engine/rust/crates/rules`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
 only a gap of more than a minute of travel ahead is jumped. A vehicle shown never goes back along its way: an answer
 that has it further back (a delay, or an answer worked out a moment before the last) is waited for where it is.
-`tools/cli-checks.mts vehicle-replay` replays this engine's answers as the page gets them (every 15 s, a little late, for a view
-panned now and then) through the page's layout (`apps/web/src/live.ts`) at 60 frames a second and counts drawn vehicles
-going backwards, sideways off their way, or leaping more than 3 m in a frame.
+`they_drive_smoothly_by_answers_that_change_their_mind` (`engine/rust/crates/rules/src/vehicle_map/live/tests.rs`) plays such answers
+to a map (every 15 s, a little late, with other delays each time, and the map panned now and then) at 60 frames a second: no vehicle may go
+backwards, sideways off its way, or leap more than 3 m in a frame.
 
 A vehicle is found in the box when the way of its hop passes through it, not only the straight line between its
 stops (a train on a bend).
