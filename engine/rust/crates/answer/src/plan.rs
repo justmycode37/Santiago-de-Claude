@@ -2115,6 +2115,14 @@ impl App {
     fn skipped(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> bool {
         live.and_then(|l| l.trip(date, trip)).is_some_and(|l| l.is_skipped(pos))
     }
+    /// Where a trip stops that day, at a place of its pattern: a platform can be another one than planned.
+    fn stop_now(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> StopIdx {
+        let planned = self.trip_stops(trip)[pos];
+        live.and_then(|l| l.trip(date, trip)).map_or(planned, |l| l.stop_at(pos, planned))
+    }
+    fn stops_now(&self, trip: TripIdx, date: Date, live: Option<&dyn LiveView>) -> Vec<StopIdx> {
+        (0..self.trip_stops(trip).len()).map(|pos| self.stop_now(trip, date, pos, live)).collect()
+    }
     fn call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> pb::StopCall {
         self.stop_call(trip, date, pos, live.and_then(|l| l.trip(date, trip)))
     }
@@ -2145,10 +2153,12 @@ impl App {
         live: Option<&dyn LiveView>,
     ) -> Option<(i64, usize, i64)> {
         let pat = self.tt.trips[trip as usize].pattern;
-        let (ps, flags) = (self.tt.pattern_stops(pat), self.tt.pattern_flags(pat));
-        (start..ps.len())
+        let flags = self.tt.pattern_flags(pat);
+        (start..flags.len())
             .filter(|&k| flags[k] & FLAG_NO_DROPOFF == 0 && !self.skipped(trip, date, k, live))
-            .filter_map(|k| ends.get(&ps[k]).map(|&w| (self.live_arr(trip, date, k, live) + w, k, w)))
+            .filter_map(|k| {
+                ends.get(&self.stop_now(trip, date, k, live)).map(|&w| (self.live_arr(trip, date, k, live) + w, k, w))
+            })
             .min()
             .filter(|&(at, _, _)| at <= by)
     }
@@ -2190,7 +2200,8 @@ impl App {
                 Vec::new()
             };
             let changes = rides.get(k + 1).filter(|x| !x.stay).map_or_else(Vec::new, |nx| {
-                self.change_stops(lw, r, nx, self.trip_stops(r.trip), self.trip_stops(nx.trip), walks[k])
+                let stops = |x: &Ride| self.stops_now(x.trip, x.date, lw.live);
+                self.change_stops(lw, r, nx, &stops(r), &stops(nx), walks[k])
             });
             if let Some(pb::leg::Kind::Ride(leg)) = &mut out.legs[li].kind {
                 (leg.other_ways, leg.change_stops) = (ways, changes);
@@ -2210,7 +2221,7 @@ impl App {
         let starts: Vec<(StopIdx, i64, i64)> = match prev {
             Some(p) => {
                 let t = self.live_arr(p.trip, p.date, p.to, lw.live) + lw.margin as i64;
-                self.near(lw, self.trip_stops(p.trip)[p.to], NEAR_WALK_S)
+                self.near(lw, self.stop_now(p.trip, p.date, p.to, lw.live), NEAR_WALK_S)
                     .into_iter()
                     .map(|(s, w)| (s, t + w, w))
                     .collect()
@@ -2232,7 +2243,7 @@ impl App {
             (lw.egress.iter().map(|&(s, secs)| (s, secs as i64)).collect(), journey_arr + LAST_SLACK_S)
         } else {
             let nx = rides[i + 1];
-            let at = self.trip_stops(nx.trip)[nx.from];
+            let at = self.stop_now(nx.trip, nx.date, nx.from, lw.live);
             let to_it = self.near(lw, at, NEAR_WALK_S).into_iter().filter_map(|(s, _)| {
                 self.walk_s(lw, s, at).filter(|&w| w <= NEAR_WALK_S).map(|w| (s, w + margin_drop))
             });
@@ -2250,8 +2261,8 @@ impl App {
             if dep > by {
                 break;
             }
-            let Some(&(ok_from, walk_to)) = ready.get(&ev.stop) else { continue };
             let (trip, pos) = (ev.trip, ev.pos as usize);
+            let Some(&(ok_from, walk_to)) = ready.get(&self.stop_now(trip, ev.date, pos, lw.live)) else { continue };
             let pat = tt.trips[trip as usize].pattern;
             if ev.cancelled
                 || dep < ok_from
@@ -2326,7 +2337,8 @@ impl App {
                 });
             }
             let off = self.live_arr(p.trip, p.date, p.to, lw.live);
-            if let Some(&w) = ends.get(&ps[p.to]).filter(|&&w| w - margin_drop > 0 && off + w <= by) {
+            let here = self.stop_now(p.trip, p.date, p.to, lw.live);
+            if let Some(&w) = ends.get(&here).filter(|&&w| w - margin_drop > 0 && off + w <= by) {
                 found.push(walk_way(off, off + w, w - margin_drop));
             }
         }
@@ -2436,8 +2448,8 @@ impl App {
             if b.stay {
                 continue;
             }
-            let (sa, sb) = (self.trip_stops(a.trip), self.trip_stops(b.trip));
-            let shared = self.shared_stops(lw, &a, &b, sa, sb, (wa - wd) as i64);
+            let (sa, sb) = (self.stops_now(a.trip, a.date, lw.live), self.stops_now(b.trip, b.date, lw.live));
+            let shared = self.shared_stops(lw, &a, &b, &sa, &sb, (wa - wd) as i64);
             let Some(best) =
                 shared.iter().filter(|c| c.spare >= 0).min_by_key(|c| change_rank(c)).filter(|c| !c.planned).copied()
             else {
@@ -2521,6 +2533,8 @@ impl App {
     }
 }
 
+#[cfg(test)]
+mod moved_tests;
 #[cfg(test)]
 mod station_tests;
 

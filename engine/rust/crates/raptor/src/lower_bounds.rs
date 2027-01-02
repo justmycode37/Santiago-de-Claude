@@ -5,7 +5,7 @@
 //! place, so a bound counts the vias still to come and their stays.
 
 use crate::{Query, Router, Via, MAX_RIDES, MAX_VIA};
-use kante_core::time::Secs;
+use kante_core::time::{Date, Secs};
 use kante_core::{Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx};
 use rayon::prelude::*;
 use std::borrow::Cow;
@@ -205,20 +205,47 @@ impl Walks {
     }
 }
 
+/// A trip that stops at another platform than planned today, and one of the places where it can be boarded.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Moved {
+    pub stop: StopIdx,
+    pub date: Date,
+    /// Leaves then, in the seconds of that day.
+    pub dep: Secs,
+    pub trip: TripIdx,
+    pub pos: u16,
+}
+
 #[derive(Clone)]
 pub(crate) struct LiveFold {
     id: u64,
     csr: Csr<Secs>,
+    /// By stop. A platform is changed within its station: the bounds are the same.
+    pub moved: Vec<Moved>,
+    /// Which stops have any of them, a bit each.
+    pub moved_stops: Vec<u64>,
 }
 
 impl LiveFold {
     fn new(tt: &Timetable, g: &Graph, live: &dyn LiveView) -> Option<LiveFold> {
         let mut edges: Vec<(Node, Node, Secs)> = Vec::new();
-        let listed = live.for_each_trip(&mut |_, t: TripIdx, l| {
+        let mut moved = Vec::new();
+        let listed = live.for_each_trip(&mut |date, t: TripIdx, l| {
             let Some(trip) = tt.trips.get(t as usize) else { return };
             let pat = &tt.patterns[trip.pattern as usize];
-            let (n, row) = (pat.n_stops as usize, tt.trip_times(t).rel);
+            let (n, times) = (pat.n_stops as usize, tt.trip_times(t));
+            let row = times.rel;
             let stops = &tt.pattern_stops[pat.stops_off as usize..][..n];
+            if l.has_quay_changes() && tt.trip_active(t, date) {
+                let boards = (0..n).filter(|&i| crate::is_boardable(tt, trip.pattern, i as u16) && !l.is_skipped(i));
+                moved.extend(boards.map(|i| Moved {
+                    stop: l.stop_at(i, stops[i]),
+                    date,
+                    dep: times.get(2 * i + 1) + l.dep_delay_at(i),
+                    trip: t,
+                    pos: i as u16,
+                }));
+            }
             let mut prev: Option<usize> = None;
             for i in 0..n {
                 if l.is_stop_skipped(i) {
@@ -240,10 +267,15 @@ impl LiveFold {
         }
         edges.sort_unstable();
         edges.dedup_by(|b, a| a.0 == b.0 && a.1 == b.1);
-        Some(LiveFold { id: g.id, csr: Csr::build(g.nodes(), &edges) })
+        moved.sort_unstable();
+        let mut moved_stops = vec![0u64; if moved.is_empty() { 0 } else { tt.stops.len().div_ceil(64) }];
+        for m in &moved {
+            moved_stops[m.stop as usize / 64] |= 1 << (m.stop % 64);
+        }
+        Some(LiveFold { id: g.id, csr: Csr::build(g.nodes(), &edges), moved, moved_stops })
     }
 
-    fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
+    pub(crate) fn get<'l>(tt: &Timetable, g: &Graph, lv: &'l dyn LiveView) -> Option<Cow<'l, LiveFold>> {
         if let Some(slot) = lv.derived() {
             match slot.get_or_init(|| Box::new(LiveFold::new(tt, g, lv))).downcast_ref::<Option<LiveFold>>() {
                 Some(Some(f)) if f.id == g.id => return Some(Cow::Borrowed(f)),
