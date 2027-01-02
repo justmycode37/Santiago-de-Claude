@@ -725,24 +725,16 @@ internal fun buildStatusSummary(
     )
 }
 
-/** Arrival comparison summary for [RideOffer] matching `pill.ts` `wording()`. */
-internal fun formatOfferArrivalText(
-    offer: RideOffer,
-    currentArrivalMs: Long?,
-    language: String,
-    tr: (String) -> String,
-): String? {
-    if (offer.journey.arr == 0) return null
-    val offerArrMs = secs(offer.journey.shownArr)
-    val base = "${tr("Arrival")} ${FollowText.clock(offerArrMs)}"
-    val dtMin = currentArrivalMs?.let { ((offerArrMs - it) / 60_000.0).roundToInt() } ?: 0
+/** When they arrive by the offer, and how much that is later or earlier. */
+internal fun formatOfferArrivalText(offer: RideOffer, language: String, tr: (String) -> String): String {
+    val later = offer.says.later.toInt()
     val delta =
         when {
-            dtMin >= 1 -> " " + followPhrase("({1} min later)", language, tr, dtMin)
-            dtMin <= -1 -> " " + followPhrase("({1} min earlier)", language, tr, abs(dtMin))
+            later >= 1 -> " " + followPhrase("({1} min later)", language, tr, later)
+            later <= -1 -> " " + followPhrase("({1} min earlier)", language, tr, -later)
             else -> ""
         }
-    return base + delta
+    return "${tr("Arrival")} ${FollowText.clock(offer.says.arrival.toLong())}$delta"
 }
 
 /**

@@ -475,15 +475,10 @@ class FollowSheetTest {
 
         val offerJourney = TestTrips.journey().toBuilder().setArr((TestTrips.T + 1680).toInt()).build()
         val offer =
-            RideOffer(
-                key = "t9|2027-01-15",
-                tripId = "t9",
-                serviceDate = "2027-01-15",
-                line = "9",
-                headsign = "Wabern",
-                nextStop = "Zytglogge",
-                journey = offerJourney,
-                id = 1,
+            offerOf(
+                FastBus.trip(FastBus.ride("t9", TestTrips.T, name = "9").toBuilder().setHeadsign("Wabern").build()),
+                offerJourney,
+                later = 3,
             )
 
         var state by

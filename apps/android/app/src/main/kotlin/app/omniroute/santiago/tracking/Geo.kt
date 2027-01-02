@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import kante.v1.BBox
 import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -121,3 +122,10 @@ internal object Geo {
         return min(d, 360 - d)
     }
 }
+
+/** The square around [here] that reaches [halfM] metres each way. */
+internal fun boxAround(here: LL, halfM: Double): BBox =
+    BBox.newBuilder()
+        .setSouthWest(Geo.offset(here, -halfM, -halfM).coord())
+        .setNorthEast(Geo.offset(here, halfM, halfM).coord())
+        .build()

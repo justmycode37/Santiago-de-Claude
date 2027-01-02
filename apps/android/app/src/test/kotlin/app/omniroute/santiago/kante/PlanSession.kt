@@ -18,7 +18,7 @@ import okhttp3.OkHttpClient
 
 /**
  * An engine that answers a plan with [respond], or every question with what [localClient] gave it. [vehicles], [trips]
- * and [reverse] go before both.
+ * [reverse] and [around] go before both.
  */
 internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Answer) : EngineSession {
     constructor(answer: LocalEngine.Answer) : this({ answer })
@@ -50,6 +50,7 @@ internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Ans
 
     var reverse: ((ReverseRequest) -> LocalEngine.Answer)? = null
     var vehicles: ((VehiclesRequest) -> LocalEngine.Answer)? = null
+    var around: (() -> LocalEngine.Answer)? = null
     var trips: ((TripRequest) -> LocalEngine.Answer)? = null
     val queries = CopyOnWriteArrayList<PlanRequest>()
     val localMethods = ConcurrentLinkedQueue<String>()
@@ -68,6 +69,7 @@ internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Ans
             when (method) {
                 "Reverse" -> reverse?.let { { it(ReverseRequest.parseFrom(request)) } }
                 "Vehicles" -> vehicles?.let { { it(VehiclesRequest.parseFrom(request)) } }
+                "Around" -> around
                 "GetTrip" -> trips?.let { { it(TripRequest.parseFrom(request)) } }
                 else -> null
             }

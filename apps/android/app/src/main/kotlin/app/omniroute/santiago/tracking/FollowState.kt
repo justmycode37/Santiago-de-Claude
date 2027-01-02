@@ -1,7 +1,10 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.kante.FollowWire
 import kante.v1.Coord
 import kante.v1.Journey
+import kante.v1.Trip
 
 /** Something about the trip that needs you: shown in the sheet (and once as an alert). */
 enum class FollowNotice {
@@ -85,35 +88,24 @@ data class FollowState(
 )
 
 /**
- * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row, it is none of the
- * planned rides, and the engine planned a sensible way to the destination from on board it (`journey`). Accepting
+ * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row, and the engine
+ * planned a sensible way to the destination from on board it ([journey]). [says]: what the rules say of it. Accepting
  * starts following that journey; dismissing leaves that vehicle alone for the rest of the trip.
  */
-data class RideOffer(
+@ConsistentCopyVisibility
+data class RideOffer internal constructor(val trip: Trip, val journey: Journey, internal val says: FollowWire.Offer) {
     /** `tripId|serviceDate` */
-    val key: String,
-    val tripId: String,
-    val serviceDate: String,
-    /** The line as the badges read it, and where the vehicle goes. */
-    val line: String,
-    val headsign: String,
-    /** The stop it calls at next, as the fixes place you (null: not known). */
-    val nextStop: String?,
-    /** The journey from on board it to the destination. */
-    val journey: Journey,
-    /** Which offer it is: the same vehicle can be offered again. */
-    val id: Long,
-)
+    val key: String
+        get() = says.key
 
-/** What came of "Update route". */
-enum class RideTaken {
-    TAKEN,
-    /** No sensible way on: the route and the offer stay. */
-    TOO_LATE,
-    /** It could not be planned: the route and the offer stay. */
-    FAILED,
-    /** It is no longer on offer. */
-    GONE,
-    /** They declined it, or that trip is no longer followed. */
-    ENDED,
+    /** The line as the badges read it, and where the vehicle goes. */
+    val line: String
+        get() = lineLabel(trip.line).ifEmpty { trip.line.category }
+
+    val headsign: String
+        get() = trip.headsign
+
+    /** The stop it calls at next, as the fixes place you (null: not known). */
+    val nextStop: String?
+        get() = says.nextSeq?.let { seq -> trip.callsList.firstOrNull { it.seq == seq } }?.let(::stopName)
 }
