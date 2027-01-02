@@ -987,6 +987,7 @@ constructor(
         temporaryDirections(place) {
             origin = null
             onboard = null
+            windowS = 0
             time = at
             arriveBy = arrive
         }
