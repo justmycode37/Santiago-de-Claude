@@ -100,7 +100,7 @@ type FakeStep = {
   prev?: { to: FakeStop };
   next?: { from: FakeStop };
   from?: null;
-  kanteWalk?: boolean;
+  asked?: string;
   final?: boolean;
   via?: string;
   toName?: string;
@@ -213,7 +213,11 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
   ],
   ['station-walk.ts', [], { s3Plan: () => page.plan, s3Prefs: () => ({}) }],
   // (when the live times are due say the rules: crates/rules/src/follow/rounds.rs)
-  ['follow.ts', ['follow', 'lastView', 'trackingView'], { hosts: {} }],
+  [
+    'follow.ts',
+    ['lastView', 'trackingView'],
+    { hosts: {}, follow: () => S.journey.steps.length && JS.layAgain(S.journey.steps) },
+  ],
   [
     'live-vehicles.ts',
     ['vehUpdate'],
@@ -328,7 +332,6 @@ const wStep = (lines: LngLat[][], ends: [FakeEnd, FakeEnd][], p: string, more?: 
   ends,
   from: null,
   next: { from: stop(p) },
-  kanteWalk: true,
   ...more,
 });
 const step = (kind: string, from: number, to: number, text = kind): FakeWalkStep => ({
@@ -395,7 +398,7 @@ async function show(legs: Leg[], dest: LngLat, planKey?: string | false): Promis
     dest: { lngLat: dest, title: 'Kunsthaus' },
     steps: JS.buildSteps(o!.best, 'Kunsthaus'),
   });
-  R.refineWalks(1);
+  R.refineJourney(1);
   return S.journey.steps;
 }
 /** All of the open journey is asked for, and the answer is there. */
@@ -520,86 +523,7 @@ const startHill = async (climb = 0, key?: string) =>
   chg(await show(xfer(23, 120, Q9, climb ? { climbM: climb } : {}), A, key));
 
 group('Walk refinement, requay & station models (1-10)');
-test('a sector change on the same platform refreshes the walk once', () => {
-  const ride = mkRide('1', '5', B, C);
-  const stop = ride.s.stops[0];
-  stop.quay = Object.assign(qEdge(B, '1'), { sectors: 'A' });
-  const steps = [{ ...ride, depAt: J.at(ride.s, 0), arrAt: J.at(ride.s, 1) }, { type: 'arrive' }];
-  let updates = 0;
-  stop.quay = Object.assign(qEdge(B, '1'), { sectors: 'D' });
-  J.requay(steps, () => updates++);
-  J.requay(steps, () => updates++);
-  eq(updates, 1);
-});
-test('a changed platform is said only where one name took the place of another', () => {
-  const near: LngLat = [B[0] + 0.00004, B[1]],
-    said = (before: string, after: string, to = C) => {
-      const a = mkRide('1', '5', P9, A),
-        b = mkRide(before, '7', B, C);
-      const ch = Object.assign(
-        { type: 'change', lines: [[A, B]], points: [A, B], walkS: 300, prev: a.s, next: b.s },
-        {} as Pick<FakeStep, 'newWay' | 'walkEst'>,
-      );
-      b.s.stops[0].quay = qEdge(to, after);
-      J.requay([a, ch, b, { type: 'arrive' }], nothing);
-      return [!!ch.newWay, !!ch.walkEst];
-    };
-  deepEq(said('6', '8'), [true, true]);
-  deepEq(said('6', '8', B), [true, true], 'old directions at identical station coordinates expire too');
-  deepEq(said('6', '6', near), [false, true], 'moved a little');
-  deepEq(said('6A', '6 CD'), [false, true], 'another sector');
-  deepEq(said('', '6'), [false, true], 'named for the first time');
-  deepEq(said('6', ''), [false, true], 'not known any more');
-  deepEq(said('6A', '8A'), [true, true]);
-});
-await testAsync('to a changed platform a guessed way stays estimated until there is a real one', async () => {
-  const st = initStep([chStep([[A, B]])]);
-  refExpect(st, { lines: [[A, C]], newWay: true, walkEst: true }, 1);
-  await resA(0, approx(A, C, 120, 100));
-  deepEq([st.walkS, st.walkEst, st.newWay], [120, true, true]);
-  refExpect(st, { lines: [[A, P9]] }, 2);
-  await resA(1, walk([A, B, P9], { durationS: 200 }));
-  deepEq([st.walkS, st.walkEst, st.newWay], [200, false, false]);
-});
-await testAsync('1-3: cancelled walk, moved station walk & same-point platform change', async () => {
-  const st1 = initStep([chStep([[A, B]])]); // 1
-  eq(nAsk(), 0);
-  refExpect(st1, { lines: [[A, C]] }, 1);
-  refExpect(st1, { lines: [] });
-  await resA(0, walk([A, [7.435, 46.945], C]));
-  eq(st1.lines!.length, 0);
-  const st2 = initStep([chStep([[A, B]])], 'bern'); // 2
-  refExpect(st2, { lines: [[A, C]] }, 2, 'st');
-  await ansS(1, [A, [7.44, 46.955], C]);
-  await ansS(0, [A, [7.435, 46.945], B]);
-  assert(st2.lines![0][2] === C, 'drops older model');
-  refExpect(null, {}, 2, 'st');
-  const st3 = initStep([{ type: 'walk', lines: [[A, B]], next: { from: stop('1') }, from: null }], 'bern'); // 3
-  refExpect(st3.next!.from, { quay: { label: '2' } }, 2, 'st');
-  await ansS(1, [A, [7.44, 46.951], B]);
-  await ansS(0, [A, [7.44, 46.949], B]);
-  eq(st3.lines![0][1][1], 46.951);
-  refExpect(null, {}, 2, 'st');
-  refExpect(st3.next!.from, { quay: { label: '3' } }, 3, 'st');
-  const w = { type: 'walk', lines: [[A, B]] },
-    ride = mkRide('1', '5', B, C, false);
-  let ch = 0;
-  J.requay([w, ride, { type: 'arrive' }], () => ch++);
-  eq(ch, 0);
-  const line = (ride.path = ride.stops); // (straight from stop to stop)
-  ride.s.stops[0].quay = qEdge(B, '2', false);
-  J.requay([w, ride, { type: 'arrive' }], () => ch++);
-  assert(ch === 1 && ride.depAt.edge.ref === '2' && w.lines[0][1] === B, 'requay same-point ref');
-  assert(ride.path === line, 'requay same point: the same line');
-  ride.s.stops[0].quay = qEdge(A, '2', false);
-  J.requay([w, ride, { type: 'arrive' }], nothing);
-  assert(
-    ride.path === ride.stops && ride.path !== line && ride.path[0][0] === A[0] && ride.path.length === 2,
-    'requay: a new line, still straight',
-  );
-});
-
-test('4, 7 & 30: KanteJourney.routed() details, requay() cleanup & officialMinS', () => {
+test('4 & 30: KanteJourney.routed() details & officialMinS', () => {
   const geom: LngLat[] = [A, [7.432, 46.942], [7.435, 46.945], [7.438, 46.948], B];
   const leg = walk(geom, {
     kind: 'egress',
@@ -651,32 +575,7 @@ test('4, 7 & 30: KanteJourney.routed() details, requay() cleanup & officialMinS'
       sf.door === null,
     'noStepFreeDoor',
   );
-  app(); // 7: requay
-  const D: LngLat = [7.46, 46.965],
-    mkPair = () => {
-      const a = mkRide('1', '5', A, B),
-        b = mkRide('6', '7', C, [7.47, 46.97]);
-      return {
-        a,
-        b,
-        ch: { type: 'change', lines: [[B, C]], points: [B, C], walkMin: 5, walkS: 300, prev: a.s, next: b.s },
-      };
-    };
-  const p1 = mkPair(),
-    p2 = mkPair(),
-    r5 = mkRide('1', '5', A, B),
-    arrive = { type: 'arrive', from: r5.s, end: B };
-  p1.b.s.stops[0].quay = qEdge(B, '6');
-  J.requay([p1.a, p1.ch, p1.b, { type: 'arrive' }], nothing);
-  assert(!p1.ch.lines.length && p1.ch.walkMin === 0 && p1.ch.walkS === 0, 'zeroed change');
-  p2.b.s.stops[0].quay = qEdge(D, '8');
-  let nCh = 0;
-  J.requay([p2.a, p2.ch, p2.b, { type: 'arrive' }], () => nCh++);
-  assert(nCh === 1 && same(p2.ch.lines[0][1], D) && !nAsk(), 'straight redraw without request');
-  r5.s.stops[1].quay = qEdge(C, '6');
-  J.requay([r5, arrive], nothing);
-  assert(same(arrive.end, C), 'arrive follows last ride');
-  const w30 = walk([B, P9], { durationS: 120, distanceM: 600, steps: [{ ...step('walk', 0, 1), durS: 420 }] }); // 30
+  const w30 = walk([B, P9], { durationS: 120, distanceM: 600, steps: [{ ...step('walk', 0, 1), durS: 420 }] });
   assert(J.routed({ ...w30, officialMinS: 180 })!.dist === null && J.routed(w30)!.dist === 600, 'officialMinS metres');
 });
 
@@ -713,29 +612,24 @@ await testAsync('Station models of a journey are loaded ahead while it is the on
 await testAsync(
   'A platform change is walked in the station model, on the street without one, and dropped with its trip',
   async () => {
-    app();
-    const st = chStep([[A, B]], { ends: [[{ quay: 'q1' }, { quay: 'q2' }]] }),
-      plan = { key: 'bern' };
-    await withGlobals({ window: {} }, async () => {
-      const none = R.stationWalk(st, plan);
-      eq(nSt(), 1, 'its model is asked for');
-      await ansS(0, null);
-      eq(nAsk(), 1);
-      await answer(0, 90);
-      await none;
-      R.forgetStationWalks();
-      const late = R.stationWalk(st, plan);
-      S.journey.options = { request: {} };
-      await ansS(1, [A, B]);
-      eq(await late, null, 'another trip is open by now');
-      eq(nAsk(), 1);
-    });
+    const ch = chg(await show(xfer(26, 90), A, 'bern'));
+    eq(nSt(), 1, 'its model is asked for');
+    await ansS(0, null);
+    eq(nAsk(), 0, 'none: as planned');
+    await t2(26);
+    await ansS(1, null);
+    eq([nSt(), nAsk(), body().to.quay], [2, 1, 'q12'], 'to another platform by the street');
+    await answer(0, 90);
+    eq([ch.walkS, ch.newWay], [90, false]);
+    await t2(26, quayAt('q13', C, '13'));
+    S.journey.req = 2;
+    await ansS(2, [A, B]);
+    eq([ch.walkS, nAsk()], [90, 1], 'another trip is open by now');
   },
 );
 
 await testAsync('Station links use the current ride and retain the engine walk for an unreported barrier', async () => {
-  app();
-  const st = chStep([[A, C]], { ends: [[{}, { quay: 'old' }]] }),
+  const st = chg(await show(xfer(26, 90), A)),
     plan = { key: 'bern', from: { ll: A }, to: { ll: B } };
   const transfer = R.stationWalk(st, plan);
   await ansS(0, [A, P9], false);
@@ -744,27 +638,24 @@ await testAsync('Station links use the current ride and retain the engine walk f
   await answer(0, 60);
   eq((await transfer).walks.length, 2);
 
-  app();
+  page.station = [];
+  R.forgetStationWalks();
   const unavailable = R.stationWalk(st, plan),
     stairs = model([A, B]);
   stairs.route.relaxed = ['stepFree'];
   await done(page.station[0], stairs);
   eq(await unavailable, null);
-  eq(nAsk(), 0);
+  eq(nAsk(), 1);
 });
 
 await testAsync('the way over the floors: what it is fetched for, and what is still open when it comes', async () => {
   const D: LngLat = [7.44, 46.955];
-  type Asked = FakeStep & { _askFor?: object; _netFor?: object };
   const begin = async (more: object = {}, net?: object) => {
-    const st = initStep([chStep([[A, B]])], 'bern') as Asked,
+    const st = chg(await show(xfer(26, 90), A, 'bern')),
       m = Object.assign(model([A, C], false), { laid: [A, D, C].map(([x, y]): XYL => [x, y, 0]) });
-    S.journey.options = { request: {} };
-    R.forgetStationWalks();
     Object.defineProperty(navigator, 'connection', { configurable: true, value: net });
     const went = async (street: () => Promise<unknown>) => {
-      R.refineWalks(1);
-      if (page.station.length) await done(page.station.at(-1)!, m); // (the first is from initStep)
+      await done(page.station[0], m);
       for (let k = 0; k < 20 && !nAsk(); k++) await settle();
       await street();
       await settle();
@@ -795,13 +686,12 @@ await testAsync('the way over the floors: what it is fetched for, and what is st
       await settle();
     });
     eq(st.lines![0].length, 3, 'laid over the floors');
-    eq(st._netFor === st.lines, isAnswered);
-    eq(st._askFor === undefined, !isAnswered, 'the street part is asked for again');
+    eq(st.asked === undefined, !isAnswered, 'the street part is asked for again');
   }
   const { st, went, globals } = await begin();
   await withGlobals(globals, async () => {
     await went(() => answer(0, 90));
-    R.newWalkRev(st);
+    await t2(26);
     await done(page.solids[0].d, {});
     await settle();
   });
@@ -847,67 +737,33 @@ await testAsync('5, 6, 8, 9 & 10: routeWalk(), doors, double platform change & m
     'plain & approx',
   );
   assert(w4.r.approx && w4.r.coords[1] === B && w4.r.dist === null && w4.r.walkS === undefined, 'down');
-  const st8 = initStep([chStep([[A, B]], { walkMin: 1, walkS: 45 })]); // 8
-  refExpect(st8, { lines: [[A, C]], next: { from: stop('3') } });
-  refExpect(null, {}, 1);
-  refExpect(st8.next!.from, { quay: { label: '4' } }, 2);
-  await resA(1, walk([A, [7.441, 46.951], C], { distanceM: 200, durationS: 160 }));
-  await resA(0, walk([A, [7.442, 46.952], C], { distanceM: 60, durationS: 45 }));
+  const st8 = chg(await show(xfer(26, 90), A)); // 8
+  await expectAsk(() => t2(26), 1, undefined, 'q12');
+  await expectAsk(() => t2(26, quayAt('q13', C, '13')), 2, undefined, 'q13');
+  await resA(1, walk([B, [7.441, 46.951], C], { distanceM: 200, durationS: 160 }));
+  await resA(0, walk([B, [7.442, 46.952], P12], { distanceM: 60, durationS: 45 }));
   assert(st8.walkS === 160 && st8.walkMin === 3 && st8.lines![0][1][0] === 7.441, 'latest platform wins');
-  refExpect(null, {}, 2);
+  await expectAsk(() => t2(26, quayAt('q13', C, '13')), 2);
   const st9 = fin(await show(toDoor(), PLACE, 'bern')); // 9
   await ansS(0, [B, [7.441, 46.951]], false);
   assert(nAsk() === 1 && same(at(body().to), PLACE) && body().from.exact === true, 'model then place');
   await answer(0, 200);
   assert(st9.lines!.length === 2 && same(st9.lines![1][1], PLACE), '2 lines');
-  const st10 = initStep(
-    [
-      wStep(
-        [
-          [A, B],
-          [B, C],
-        ],
-        [
-          [{}, { exact: true }],
-          [{ exact: true }, { platform: true, quay: 'q7' }],
-        ],
-        '7',
-      ),
-      aRide(),
-    ],
-    'bern',
-  ); // 10
+  const q1 = qSt('q1', east(A, 100), '1'),
+    q4 = qSt('q4', east(A, 450), '4');
+  const [, ...on] = access(q1),
+    twice = [
+      walkLeg('access', point(A), point(east(A, 50)), T(7), 60),
+      walkLeg('access', point(east(A, 50)), point(east(A, 100), q1), T(8), 120),
+    ];
+  const st10 = (await show([...twice, ...on], B, 'bern'))[0]; // 10
+  eq(st10.lines!.length, 2);
   await expectAsk(() => rejS(0), 0);
-  refExpect(st10, {
-    lines: [
-      [A, B],
-      [B, east(C, 30)],
-    ],
-    kanteWalk: false,
-  });
-  await expectAsk(() => rejS(1), 2, undefined, 'q7');
-  eq(new Set(page.asked.map((x) => JSON.stringify(x.body))).size, 2);
-  page.asked.forEach((x, k) => x.d.res(walk([at(x.body.from)!, at(x.body.to)!], { durationS: 100 + k })));
-  await settle();
-  assert(nAsk() === 2 && st10.lines!.length === 2 && st10.walks!.length === 2, 'routed along streets');
-  const t10 = Date.parse('2026-11-21T12:05:00Z');
-  const one = initStep(
-    [wStep([[A, B]], [[{}, { platform: true, quay: 'q1' }]], '1', { t1: t10, t0: t10 - 120000, min: 2 }), aRide()],
-    'bern',
-  ); // 10b
-  await rejS(0);
-  refExpect(one, { next: { from: stop('2') }, ends: [[{}, { platform: true, quay: 'q2' }]] });
-  await expectAsk(() => rejS(1), 1, undefined, 'q2');
-  await resA(0, walk([A, [7.436, 46.946], B], { durationS: 290 }));
-  assert(
-    nAsk() === 1 &&
-      one.lines![0][1][0] === 7.436 &&
-      one.walkS === 290 &&
-      one.min === 5 &&
-      one.t0 === t10 - 290000 &&
-      one.kanteWalk,
-    '10b applied',
-  );
+  await live('t2', depFrom(q4));
+  await expectAsk(() => rejS(1), 1, undefined, 'q4');
+  await answer(0, 290);
+  assert(same(at(body().from), A) && st10.lines!.length === 1, 'all of it anew, along streets');
+  eq([st10.walkS, st10.min, st10.t0], [290, 5, Tms(10) - 290000], 'there by the time it was');
 });
 
 group('Live changes, doors & spare-time (11-25)');
@@ -917,14 +773,7 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
     ch11 = s11[i11]; // 11
   await t2(30);
   await resA(0, approx(B, P12, 400, 520, { kind: 'transfer' }));
-  assert(
-    ch11.walkS === 400 &&
-      ch11.walkMin === 7 &&
-      sp(ch11).text === 'About 3 min to spare' &&
-      isApprox(i11) &&
-      !ch11.kanteWalk,
-    '11',
-  );
+  assert(ch11.walkS === 400 && ch11.walkMin === 7 && sp(ch11).text === 'About 3 min to spare' && isApprox(i11), '11');
   const D12 = east(C, 60),
     ch12 = chg(await show(xfer(26, 90, quayAt('q9', C, '9')), A, 'bern')); // 12
   eq(sp(ch12).text, '4 min to spare');
@@ -1018,13 +867,13 @@ await testAsync('11-19: spare time, station models, doors, estimates, endpoints,
   eq(s17b[0].lines!.length, 2);
   await live('t2', [callAt(0, q1b, undefined, T(10)), callAt(1, quayAt('q17', east(B, 80), '17'), T(30))]);
   assert(nSt() === 1 && nAsk() === 1, '17b unrelated end ignored');
-  await live('t2', depFrom(qSt('q4', S1b, '4')));
+  await live('t2', depFrom(qSt('q4', S1b, '4', -1)));
   eq(nSt(), 2);
   await rejS(1);
   const asks17 = page.asked.slice(1).map((x) => x.body);
   assert(
-    asks17.length === 2 &&
-      asks17[1].to.quay === 'q4' &&
+    asks17.length === 1 &&
+      asks17[0].to.quay === 'q4' &&
       asks17.every((b) => b.to.quay !== 'q1' && b.from.quay !== 'q1'),
     '17b new quay',
   );
@@ -1062,8 +911,7 @@ await testAsync('20-25: a walk without a path, late answer drop, lift change, ro
   await answer(0, 420);
   assert(s21[0].walkS === 120 && JS.journeyStart() === Tms(8), '21 dropped');
   await live('t2', depFrom(p2));
-  await answer(1, 420);
-  assert(nAsk() === 2 && s21[0].walkS === 420 && JS.journeyStart() === Tms(3), '21 re-asked');
+  assert(nAsk() === 1 && s21[0].walkS === 420 && JS.journeyStart() === Tms(3), '21 there again: its answer counts');
   const lift: FakeWalkStep = {
     ...step('lift', 0, 1, 'Take the lift up to level 2'),
     durS: 150,
@@ -1131,9 +979,8 @@ await testAsync('20-25: a walk without a path, late answer drop, lift change, ro
       on.t0 === Tms(55) &&
       !on.prevRide &&
       !!on.nextRide &&
-      !to.ends![0][1].platform &&
-      !on.ends![0][0].platform &&
-      JSON.stringify(JS.viaStep(s23c)) === '{"i":1,"walk":"to"}',
+      JS.laidOf(s23c).vias[0].i === 1 &&
+      JS.laidOf(s23c).vias[0].walk === 'to',
     '23c middle via',
   );
   const tail = await show([r23, toV, walkLeg('from_via', point(V), point(PLACE), T(55), 300)], PLACE);
@@ -1212,13 +1059,15 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   await ansSpare(0, 170, ch32, -80, true);
   assert(nSt() === 3 || nAsk() === 2, '32');
   app();
-  const partial = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' });
+  const any = chg(await show(xfer(26, 90), A)),
+    partial = R.stationWalk(any, { key: 'bern' });
   const closed = model([A, B]);
   closed.route.blocked = true;
   page.station[0].res(closed);
   eq(await partial, null, 'a walk ending at a closure cannot replace the engine walk');
-  app(); // mezzanine vertex levels & connectors
-  const pend = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' }),
+  page.station = []; // mezzanine vertex levels & connectors
+  R.forgetStationWalks();
+  const pend = R.stationWalk(any, { key: 'bern' }),
     mMz = model([A, B], true, 80, [
       { kind: 'elevator', from: 0, to: 1, level: 0, toLevel: -0.5, text: 'Lift down' },
       { kind: 'escalator', from: 1, to: 2, level: -0.5, toLevel: -1, text: 'Escalator down' },
@@ -1247,8 +1096,7 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
     JS.startOf(row, conn33) === Tms(0) && c33.listDrawn > 0 && R.rowSteps(conn33, 'Kunsthaus') === row,
     '33 model updated row',
   );
-  Object.assign(S.journey, { conn: conn33, steps: JS.buildSteps(conn33, 'Kunsthaus') });
-  R.rowTimesInto(conn33, S.journey.steps);
+  Object.assign(S.journey, { conn: conn33, steps: R.openSteps(conn33, 'Kunsthaus') });
   eq(JS.journeyStart(), Tms(0));
   R.refineWalks(1);
   await settle();
@@ -1261,75 +1109,65 @@ await testAsync('26-29, 31-33: WalkRequest.limitS, stale drop, model fallback, m
   );
 });
 
-await testAsync(
-  '35: the walk to the first ride follows its live departure (early, late, cancelled, rerouted)',
-  async () => {
-    const S1 = east(A, 100),
-      q1 = qSt('q1', S1, '1');
-    const planned = (dep: number, q = q1): [StopCall, StopCall] => [
-      create(StopCallSchema, { seq: 0, quay: q, dep: T(dep), aimedDep: T(10), live: dep !== 10 }),
-      callAt(1, Q7, T(30)),
-    ];
-    /** The train leaves at `dep` now, and the engine says that one leaves at `leave`. */
-    const poll = async (dep: number, leave: number, q = q1) => {
-      page.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: planned(dep, q) });
-      page.refresh = async () =>
-        create(RefreshResponseSchema, {
-          trips: [page.trips.t2],
-          said: [{ leave: T(leave), rides: [{}] }],
-          realtime: true,
-        });
-      await heardAll();
-      await settle();
-    };
-    const leaving = (walkDep: number, rideDep: number, secs = 120) => [
-      walkLeg('access', point(A), point(S1, q1), T(walkDep), secs),
-      rideLeg('t2', ...planned(rideDep)),
-    ];
-    const is = (w: FakeStep, t0: number, t1: number, msg: string) =>
-      eq([w.t0, w.t1, JS.journeyStart()], [Tms(t0), Tms(t1), Tms(t0)], msg);
-    const first = (await show(leaving(8, 10), B))[0];
-    is(first, 8, 10, 'as planned');
-    for (const [dep, t0, msg] of [
-      [18, 16, '8 min late'],
-      [18, 16, 'the same forecast again'],
-      [13, 11, 'the delay shrinks'],
-      [9, 7, 'a minute early'],
-      [18, 8, 'cancelled, late: no time gained'],
-      [18, 16, 'late again'],
-    ] as const) {
-      await poll(dep, t0);
-      is(first, t0, t0 + 2, msg);
-    }
-    const q4 = qSt('q4', east(A, 450), '4');
-    await poll(18, 16, q4);
-    eq(nAsk(), 1, 'the walk to platform 4 asked');
-    await answer(0, 420);
-    is(first, 11, 18, 'seven minutes to the late train');
-    await poll(18, 16, q4);
-    is(first, 11, 18, 'the next poll');
+await testAsync('35: the walk to the first ride follows its live departure (early, late, cancelled)', async () => {
+  const S1 = east(A, 100),
+    q1 = qSt('q1', S1, '1');
+  const planned = (dep: number, q = q1): [StopCall, StopCall] => [
+    create(StopCallSchema, { seq: 0, quay: q, dep: T(dep), aimedDep: T(10), live: dep !== 10 }),
+    callAt(1, Q7, T(30)),
+  ];
+  /** The train leaves at `dep` now, and the engine says that one leaves at `leave`. */
+  const poll = async (dep: number, leave: number, q = q1) => {
+    page.trips.t2 = create(TripSchema, { tripId: 't2', serviceDate: '2026-11-23', calls: planned(dep, q) });
+    page.refresh = async () =>
+      create(RefreshResponseSchema, {
+        trips: [page.trips.t2],
+        said: [{ leave: T(leave), rides: [{ firstLeg: 1, lastLeg: 1 }] }],
+        realtime: true,
+      });
+    await heardAll();
+    await settle();
+  };
+  const leaving = (walkDep: number, rideDep: number, secs = 120) => [
+    walkLeg('access', point(A), point(S1, q1), T(walkDep), secs),
+    rideLeg('t2', ...planned(rideDep)),
+  ];
+  const is = (w: FakeStep, t0: number, t1: number, msg: string) =>
+    eq([w.t0, w.t1, JS.journeyStart()], [Tms(t0), Tms(t1), Tms(t0)], msg);
+  const first = (await show(leaving(8, 10), B))[0];
+  is(first, 8, 10, 'as planned');
+  for (const [dep, t0, msg] of [
+    [18, 16, '8 min late'],
+    [18, 16, 'the same forecast again'],
+    [13, 11, 'the delay shrinks'],
+    [9, 7, 'a minute early'],
+    [18, 8, 'cancelled, late: no time gained'],
+    [18, 16, 'late again'],
+  ] as const) {
+    await poll(dep, t0);
+    is(first, t0, t0 + 2, msg);
+  }
+  const q4 = qSt('q4', east(A, 450), '4');
+  await poll(18, 16, q4);
+  eq(nAsk(), 1, 'the walk to platform 4 asked');
+  await answer(0, 420);
+  is(first, 11, 18, 'seven minutes to the late train');
+  await poll(18, 16, q4);
+  is(first, 11, 18, 'the next poll');
 
-    const late = (await show(leaving(16, 18), B))[0]; // planned while late: not added twice
-    for (const [dep, t0] of [
-      [18, 16],
-      [25, 23],
-      [10, 8],
-    ]) {
-      await poll(dep, t0);
-      is(late, t0, t0 + 2, `planned 8 min late, now at ${dep}`);
-    }
-    const gps = (await show(leaving(8, 10), B))[0]; // rerouted from where GPS puts you: no longer moved
-    await poll(18, 16);
-    Object.assign(gps, { reroute: { eta: Tms(17.5), sPerM: 1 } });
-    for (const dep of [25, 12]) {
-      await poll(dep, dep - 2);
-      is(gps, 16, 17.5, `rerouted, now at ${dep}`);
-    }
-    const tight = (await show(leaving(8.5, 10, 60), B))[0];
-    await poll(9, 7.5);
-    is(tight, 7.5, 8.5, 'still there 30 s before an early train');
-  },
-);
+  const late = (await show(leaving(16, 18), B))[0]; // planned while late: not added twice
+  for (const [dep, t0] of [
+    [18, 16],
+    [25, 23],
+    [10, 8],
+  ]) {
+    await poll(dep, t0);
+    is(late, t0, t0 + 2, `planned 8 min late, now at ${dep}`);
+  }
+  const tight = (await show(leaving(8.5, 10, 60), B))[0];
+  await poll(9, 7.5);
+  is(tight, 7.5, 8.5, 'still there 30 s before an early train');
+});
 
 await testAsync('36: a journey opened from its row takes the time of its walk, not the older start', async () => {
   const S1 = east(A, 100);
@@ -1345,8 +1183,7 @@ await testAsync('36: a journey opened from its row takes the time of its walk, n
   R.rowSteps(conn, 'Kunsthaus');
   eq([row[0].t0, row[0].t1], [Tms(8), Tms(18)], 'the row: ten minutes, eight later');
   later(12); // later still by the time it is opened
-  Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, 'Kunsthaus') });
-  R.rowTimesInto(conn, S.journey.steps);
+  Object.assign(S.journey, { conn, steps: R.openSteps(conn, 'Kunsthaus') });
   eq([S.journey.steps[0].t0, S.journey.steps[0].t1], [Tms(12), Tms(22)], 'opened');
   S.journey.options = null;
 });
@@ -1436,7 +1273,7 @@ await testAsync(
     eq([SAID.saidOf(ride), SAID.saidLate(ride)], [undefined, 0], 'nothing is said of the other vehicle');
     await poll(async () => Promise.reject(new Error('down')));
     eq([SAID.saidOf(ride), page.held.at(-1)![0].said!.rides!.length], [undefined, 0], 'nor without an answer');
-    JS.applyLiveTimes(S.journey.steps);
+    JS.layAgain(S.journey.steps);
     eq((S.journey.steps[0].t0 - Tms(0)) / 60000, 8, 'and one sets out as planned');
     await poll(async () => news(5));
     eq(SAID.saidLate(ride), 5, 'until the engine has been asked');
@@ -1476,14 +1313,6 @@ await testAsync(
     eq([page.held.length - count, SAID.saidLate(ride), ride.live[0].trip.calls[0].dep], [2, 5, T(15)], 'the newest');
     await poll(async () => news(6));
     eq(SAID.saidLate(ride), 6, 'and it goes on being asked for');
-
-    // Out of the train later than its times say, as the phone has seen it: the walk begins then.
-    await poll(async () => news(0, said(8)));
-    const last = S.journey.steps.at(-2),
-      out = S.journey.steps.find((x: FakeStep) => x.type === 'ride');
-    out.seen = Tms(37);
-    JS.applyLiveTimes(S.journey.steps);
-    eq((last.t0 - Tms(0)) / 60000, 37, 'seen getting out at :37');
 
     // Opened when it is over already.
     try {

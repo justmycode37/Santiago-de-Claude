@@ -124,9 +124,7 @@ function joinNow() {
     you = hereLately(),
     here = !!you && distM(you, back.from.lngLat) > 500;
   setVia(null, false);
-  const paths = friend.parts.flatMap((p) =>
-    p.type === 'ride' ? [KanteJourney.ridePath(p)?.path || p.stops.map((c) => ll(c.quay?.pos))] : [],
-  );
+  const paths = journey.steps.flatMap((st) => (st.type === 'ride' ? [st.path] : []));
   const join = {
     friend,
     paths,

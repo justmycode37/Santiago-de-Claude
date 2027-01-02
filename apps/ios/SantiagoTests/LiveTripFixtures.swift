@@ -133,7 +133,7 @@ struct Traveller {
     }
 
     var f: TripFollower
-    var watch: WalkWatch
+    var watch = WalkWatch()
     var now: Double
     var asked: [(ask: WalkAsk, at: Double)] = []
     var answer: (WalkAsk) -> Answer = { .walk(Town.way($0.request)) }
@@ -156,9 +156,8 @@ struct Traveller {
         var options = TripFollower.Options(walkKmh: 4.68, extraMin: extraMin)
         options.plan.walkSpeed = 1.3
         f = TripFollower(t, options: options, destination: pin, startsElsewhere: elsewhere)
-        watch = WalkWatch(t)
         now = Double(t.journey.dep)
-        f.trip.applyLiveTimes(now: now)
+        f.trip.lay(now: now)
     }
 
     var says: Guidance? { f.guidance(now: now) }
@@ -185,14 +184,12 @@ struct Traveller {
     }
     mutating func give(_ ask: WalkAsk, _ a: Answer) {
         guard let told = ask.told else { return }
-        let version = f.version
         switch a {
         case .walk(let w): heed(f.answered(told, walk: w, now: now))
         case .refused: heed(f.answered(told, walk: nil, refused: true, now: now))
         case .down: heed(f.answered(told, walk: nil, now: now))
         case .none: break
         }
-        if f.version != version { watch.took(ask.step, in: f.trip) }
     }
     @discardableResult
     mutating func fix(
@@ -239,23 +236,40 @@ struct Traveller {
         t.liveInfo.state = state
         if let observed { (t.liveInfo.observedSeq, t.liveInfo.observedKind) = (observed, .dep) }
         change(&t)
-        if hear(t, ride: n), refines { refineWalks() }
+        hear(t, ride: n)
+        if refines { refineWalks() }
     }
     /// The engine has `trip` for ride `n`, and says what the journey is by it.
-    @discardableResult
-    mutating func hear(_ trip: Kante_V1_Trip, ride n: Int) -> Bool {
+    mutating func hear(_ trip: Kante_V1_Trip, ride n: Int) {
+        write(trip, ride: n)
+        f.tell(now: now)
+    }
+    mutating func write(_ trip: Kante_V1_Trip, ride n: Int) {
         let journey = f.trip.journey.asked()
-        return f.took(
+        f.took(
             SaidStandIn.refresh([journey], [trip]),
             to: .init(journey: journey, asks: [.init(ride: n, leg: 0, trip: trip.tripID, date: trip.serviceDate)]),
-            now: now
+            at: now
         )
+    }
+    /// The stations' own ways for its walks have been found.
+    @discardableResult
+    mutating func take(_ ways: [(step: Int, ask: StationAsk, way: StationWay)],
+                       prefs: (String?) -> StationRouter.Prefs) -> Set<Int>
+    {
+        let took = f.took(ways, prefs: prefs)
+        f.tell(now: now)
+        return took
     }
     /// Asks again for the walks that a moved platform or another time makes different.
     mutating func refineWalks() {
-        let due = f.walkRequests(watch.due(f.trip), now: now)
-        asked += due.map { (WalkAsk(step: $0.step, request: $0.request), now) }
-        if !due.isEmpty { f.rewalked(due.map { ($0.step, Town.way($0.request)) }, watch: &watch, now: now) }
+        let before = f.trip, due = watch.due(before)
+        for i in due {
+            guard let request = before.walkRequest(i, options: f.options.plan, now: now) else { continue }
+            asked.append((WalkAsk(step: i, request: request), now))
+            f.trip.answer(i, Town.way(request), asked: before)
+        }
+        if !due.isEmpty { f.tell(now: now) }
     }
 }
 
@@ -333,4 +347,13 @@ final class FakeNotices: NoticeCenter {
         Array(pending.keys)
     }
     var stops: [String] { pending.keys.filter { $0.hasPrefix(TripReminders.stopPrefix) } }
+}
+
+nonisolated extension JourneyTimeline {
+    /// Walk `i` is the station's own way, as long as `walk` has it.
+    mutating func goInside(_ i: Int, _ walk: Kante_V1_Walk? = nil) {
+        var way = StepWay(walk ?? steps[i].walks.last, step: i, ends: steps[i].ends!)
+        way.told.station = true
+        add(way)
+    }
 }

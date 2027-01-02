@@ -7,11 +7,16 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
-import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.journeys.going
+import app.omniroute.santiago.journeys.heard
+import app.omniroute.santiago.journeys.hearing
+import app.omniroute.santiago.journeys.laid
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.on
 import app.omniroute.santiago.journeys.rideKey
-import app.omniroute.santiago.journeys.saying
+import app.omniroute.santiago.journeys.shifted
+import app.omniroute.santiago.journeys.way
+import app.omniroute.santiago.journeys.wayOf
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Did
@@ -21,16 +26,13 @@ import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.live.askRefresh
 import app.omniroute.santiago.live.lowPower
 import app.omniroute.santiago.live.networkAvailability
-import app.omniroute.santiago.live.withFirstWalkMoved
 import app.omniroute.santiago.map.RailWays
 import app.omniroute.santiago.map.platformIndex
-import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.transfers.refineTransfers
+import app.omniroute.santiago.transfers.stationTransfers
 import java.util.UUID
 import kante.v1.AroundRequest
 import kante.v1.Journey
-import kante.v1.Leg
-import kante.v1.PlaceRef
 import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Following a journey: where you are on it, live. Started by you (start()), it runs a foreground location service while
@@ -419,7 +422,7 @@ object Follow {
             val back =
                 FollowWire.Back(
                     now = EngineClock.nowMs().toDouble(),
-                    end = s.model.end?.toDouble(),
+                    end = s.model?.end?.toDouble(),
                     since = started.takeIf { it > 0 }?.let { EngineClock.fromPhone(it).toDouble() },
                 )
             if (FollowWire.back(back) == FollowWire.Return.OVER) {
@@ -572,7 +575,7 @@ object Follow {
         if (visible && activityLocationActive) return 0
         val s = session ?: return 0
         val st = mutable.value ?: return 1000
-        val ms = FixPolicy.intervalMs(st, s.model.first, EngineClock.nowMs(), visible)
+        val ms = FixPolicy.intervalMs(st, s.model?.first, EngineClock.nowMs(), visible)
         return when {
             ms <= 1_000 -> ms
             own.status.isNearExit -> 1_000
@@ -661,15 +664,13 @@ object Follow {
 
         private fun timetableNow() = System.currentTimeMillis() + clockOffset
 
-        val trips = HashMap<String, LiveTrip>()
         /** When the engine last had news of each ride (s), by key. */
         private val seen = HashMap<String, Long>()
-        val reroutes = HashMap<Int, Reroute>()
-        private val lines = HashMap<String, List<LL>>()
-        private val decode: (String) -> List<LL> = { e -> lines.getOrPut(e) { decodeLL(e) } }
-        var version = 0
-        var model = buildModel(journey, trips, reroutes, version, decode)
         var following = Following(kept)
+            private set
+
+        /** The journey as it is laid out now. Null: it cannot be. */
+        var model: TripModel? = TripModel.of(journey, routing.options)
             private set
 
         private val view
@@ -686,14 +687,12 @@ object Follow {
         private var networkJob: Job? = null
         private var hearing: FollowWire.Hear? = null
         private var tickJob: Job? = null
-        private var transferJob: Job? = null
-        private var transfersDue = false
-        // Only in memory, for the path finder. Persist and show the safe journey while it works.
-        private val movedWalks = mutableMapOf<Int, Leg>()
-        /** The walks that some of is behind them, or that were routed again from there. */
-        private val walked: Set<Int>
-            get() = reroutes.keys + view?.marks.orEmpty().withIndex().filter { it.value.walked }.map { it.index }
-
+        /**
+         * Finds other ways for its walks. [waysDue]: they are wanted, once somebody looks (true: also of those that
+         * have one).
+         */
+        private var waysJob: Job? = null
+        private var waysDue: Boolean? = null
         private var closed = false
 
         /** The trips of the vehicles that were around last, with when they came (elapsed ms). */
@@ -709,11 +708,12 @@ object Follow {
 
         // what was last said, so each event is said once
         private var prev: FollowState? = null
+        private var step = 0
         private var buzzedTurn = -1 to -1
         private val warned = HashSet<FollowNotice>()
         private val changes = RideChanges()
         private var previousNews: RideNews? = null
-        private var newsModel: TripModel? = null
+        private var newsOf: Journey? = null
         private var watchChanges = false
         private var newsAt = 0L
         private var offerSaid = ""
@@ -721,12 +721,15 @@ object Follow {
         private var interval = -1L
 
         // the vehicle they sit in
-        /** When they are told to get off each ride (ms), and the one of which that has been said. */
+        /** When they are told to get off each ride (ms), by its step, and the one of which that has been said. */
         private val getOffAt = HashMap<Int, Long>()
-        private var getOffLeg = -1
+        private var getOffStep = -1
 
-        /** The trip as the engine answered it, and as the place of its vehicle has it. */
-        private var ownTrip: Triple<String, Trip, LiveTrip>? = null
+        private class Placed(val of: Journey, val trip: Trip, val journey: Journey)
+
+        /** The journey by the place of its vehicle, of which that one is made with that trip. */
+        private var placed: Placed? = null
+        private var placedOf: Journey? = null
         private var ownTimesAt = Long.MIN_VALUE
         private var ownPlanFor: List<Any?> = emptyList()
         private var ownJob: Job? = null
@@ -742,8 +745,8 @@ object Follow {
 
         /** Whether [next] is this trip still, by another journey. */
         fun leadsWhere(next: Session): Boolean {
-            val a = model.destination ?: return false
-            val b = next.model.destination ?: return false
+            val a = model?.destination ?: return false
+            val b = next.model?.destination ?: return false
             return to == next.to && Geo.distKm(a, b) < 0.1
         }
 
@@ -771,14 +774,14 @@ object Follow {
             val next = routing.updated(options)
             if (routing === next) return
             setRouting(next)
-            refreshTransfers()
+            findWays(again = true)
             save(app, this)
         }
 
         private fun setRouting(next: FollowRouting) {
             // Invalidate first. Cancellation can resume a coroutine immediately on the main thread.
             routing = next
-            transferJob?.cancel()
+            waysJob?.cancel()
         }
 
         /** Measurements move with the clock: no departure or vehicle jumps, and no alarm comes of it. */
@@ -789,11 +792,9 @@ object Follow {
             setRouting(FollowRouting(routing.options))
             liveAt = liveAt?.plus(shift)
             seen.replaceAll { _, at -> at + shift / 1000 }
-            trips.replaceAll { _, live -> live.copy(at = live.at + shift) }
-            reroutes.replaceAll { _, r -> r.copy(etaMs = r.etaMs?.plus(shift)) }
-            rebuild(geometry = false)
+            journey = journey.shifted(shift)
             noteKey = ""
-            newsModel = null
+            newsOf = null
             recompute(quiet = true, forceAlarms = true)
             syncJobs()
         }
@@ -809,7 +810,7 @@ object Follow {
             if (!visible && !serviceOn) {
                 tickJob?.cancel()
                 networkJob?.cancel()
-                transferJob?.cancel()
+                waysJob?.cancel()
                 ownJob?.cancel()
                 steps.stop()
                 return
@@ -830,21 +831,21 @@ object Follow {
                     }
                 }
             }
-            if (transfersDue && transferJob?.isActive != true) refreshTransfers()
+            waysDue?.takeIf { waysJob?.isActive != true }?.let(::findWays)
         }
 
         private fun request(way: FollowWire.Way): PlanRequest? {
             val st = mutable.value ?: return null
             val now = timetableNow()
             val here = st.position?.takeIf { st.gps }?.ll()
-            return routing.replan(st, view?.let { model.startOnward(it, here, now) }, now, way.vias)
+            return routing.replan(st, view?.let { model?.startOnward(it, here, now) }, now, way.vias)
         }
 
         private fun tickMs(): Long {
             val now = timetableNow()
             val f = following.fix
             return when {
-                (model.first ?: now) - now > 30 * 60_000 -> 60_000
+                (model?.first ?: now) - now > 30 * 60_000 -> 60_000
                 own.status.isNearExit || own.status.standsAt != null || onward != null -> 1000
                 f != null && now - f.t < 10_000 -> 10_000 // fixes drive it
                 else -> 5000
@@ -862,29 +863,25 @@ object Follow {
         // ------------------------------------------------------------ another vehicle than planned
 
         /**
-         * They are on [found] in place of the vehicle planned for the ride at [leg]. It goes by that one's times,
+         * They are on [found] in place of the vehicle planned for the ride of [step]. It goes by that one's times,
          * platforms and way, and that one is asked for from here on.
          */
-        private fun ride(leg: Int, found: LiveTrip): Boolean {
-            val next = journey.on(leg, found.trip) ?: return false
-            trips[next.getLegs(leg).ride.key] = found
-            seen[next.getLegs(leg).ride.key] = found.at / 1000
-            journey = next
-            rebuild(geometry = true)
+        private fun ride(step: Int, found: LiveTrip): Boolean {
+            val leg = (model?.steps?.get(step) as? RideStep)?.leg ?: return false
+            journey = journey.on(leg, found, routing.options) ?: return false
+            seen[tripKey(found.trip.tripId, found.trip.serviceDate)] = found.at / 1000
             // What was said of their stop was by the times of the other one.
-            unsayGetOff(leg)
-            getOffAt.remove(leg)
-            FollowAlarm.again(app, alarmKey, leg)
-            FollowAlarm.again(app, alarmKey, leg, TimetableAlerts.STOP_ID)
+            unsayGetOff(step)
+            getOffAt.remove(step)
+            FollowAlarm.again(app, alarmKey, step)
+            FollowAlarm.again(app, alarmKey, step, TimetableAlerts.STOP_ID)
             save(app, this)
-            refreshTransfers()
+            findWays()
             return true
         }
 
-        private fun sayRide(r: FollowWire.Replace): String {
-            val line = (model.steps[r.step] as RideStep).leg.line
-            return FollowText.onAnother(r.which, lineLabel(line).ifEmpty { line.category }, translate)
-        }
+        private fun sayRide(r: FollowWire.Replace, trip: Trip): String =
+            FollowText.onAnother(r.which, lineLabel(trip.line).ifEmpty { trip.line.category }, translate)
 
         /** null: the engine does not answer. */
         private suspend fun <T> answered(ask: suspend KanteClient.() -> T): T? =
@@ -946,22 +943,6 @@ object Follow {
             onTaken()
         }
 
-        // ------------------------------------------------------------ the model
-
-        private fun rebuild(geometry: Boolean) {
-            if (geometry) version++
-            journey = applyTrips(journey, trips)
-            // (the journey itself keeps the engine's times: it is what is asked about and kept)
-            val mine = ownTrip
-            model =
-                if (mine == null) buildModel(journey, trips, reroutes, version, decode)
-                else
-                    (trips + (mine.first to mine.third)).let {
-                        buildModel(applyTrips(journey, it), it, reroutes, version, decode)
-                    }
-            if (geometry) onWays(model)
-        }
-
         // ------------------------------------------------------------ the vehicle they sit in
 
         /** With the map out of sight nobody else tells of the vehicles around: the phone's own copy does. */
@@ -987,87 +968,82 @@ object Follow {
             if (!OwnSwitch.works) return
             own.look()
             val here = view?.track?.takeIf { !it.off }?.i ?: 0
-            val r = if (model.live(now) && !isOver) model.ownRide(own.key, here, view?.passed ?: -1, now) else null
-            val leg = r?.let { journey.getLegs(it.index).ride }
-            val trip = leg?.let { trips[it.key]?.trip }
+            val r = model?.takeIf { view?.live == true && !isOver }?.ownRide(own.key, here, view?.passed ?: -1, now)
+            // (the engine's own times, which the place of the vehicle says better)
+            val leg = r?.let { journey.legsList.find { it.hasRide() && it.ride.key == r.leg.key }?.ride }
+            val trip = leg?.let { journey.heard[it.key]?.trip }
             // (which vehicle runs is known only once the lists are read)
-            val planFor = listOf(r?.index, leg, trip, leg?.length)
+            val planFor = listOf(r?.step?.index, leg, trip, leg?.length)
             if (own.plan == null || planFor != ownPlanFor) {
                 ownPlanFor = planFor
-                own.follow(if (r == null || leg == null) null else model.ownPlan(r, leg, trip, decode))
+                own.follow(leg?.let { ownPlan(it, r.before, trip) })
             }
-            val answered = ownTrip?.let { trips[it.first]?.trip !== it.second } == true
-            if (answered || ownTrip == null || now - ownTimesAt !in 0L until 5_000L) {
-                ownTimesAt = now
-                correctTimes()
-            }
+            if (now - ownTimesAt !in 0L until 5_000L || placedOf !== journey) correctTimes()
         }
 
-        /** The followed ride goes by the place of its vehicle; once they are off it the engine's times hold again. */
+        /**
+         * The followed ride goes by the place of its vehicle; once they are off it the engine's times hold again. The
+         * journey itself keeps the engine's: it is what is asked about and kept.
+         */
         private fun correctTimes() {
+            ownTimesAt = timetableNow()
+            placedOf = journey
             val got = own.times()
-            val live = got?.let { trips[it.id] }
-            val had = ownTrip
-            if (
-                got == null ||
-                    live == null ||
-                    model.rides.none { it.leg.key == got.id } ||
-                    !isNews(live.trip, got.times)
-            ) {
-                if (had == null) return
-                ownTrip = null
-            } else {
-                val shown = had?.takeIf { it.first == got.id && it.second === live.trip }?.third?.trip
-                if (shown != null && !isNews(shown, got.times)) return
-                ownTrip = Triple(got.id, live.trip, LiveTrip(corrected(live.trip, got), live.at))
+            val live = got?.let { journey.heard[it.id] }?.takeIf { isNews(it.trip, got.times) }
+            if (live == null) {
+                placed = null
+                return
             }
-            rebuild(geometry = false)
+            if (placed?.let { it.of === journey && !isNews(it.trip, got.times) } == true) return
+            val trip = corrected(live.trip, got)
+            val heard = mapOf(got.id to LiveTrip(trip, live.at))
+            placed = Placed(journey, trip, journey.hearing(heard, null, routing.options))
         }
 
         /** "Get off now": what is said, booked and taken back. */
         private fun getOff(reply: FollowWire.Reply, view: FollowWire.Show, now: Long, isAnew: Boolean) {
             for (a in reply.alarms) {
-                val leg = a.step ?: continue
+                val step = a.step ?: continue
                 // (what the alarm has said by itself is not said again)
-                if (!isAnew) FollowAlarm.again(app, alarmKey, leg)
+                if (!isAnew) FollowAlarm.again(app, alarmKey, step)
                 when (a.kind) {
                     FollowWire.AlarmKind.NOW -> {
-                        getOffAt[leg] = now
-                        sayGetOffNow(leg)
+                        getOffAt[step] = now
+                        sayGetOffNow(step)
                     }
                     FollowWire.AlarmKind.BOOK -> {
-                        getOffAt[leg] = ceil(a.at!!).toLong()
-                        unsayGetOff(leg)
+                        getOffAt[step] = ceil(a.at!!).toLong()
+                        unsayGetOff(step)
                     }
                     FollowWire.AlarmKind.OFF -> {
-                        getOffAt.remove(leg)
-                        unsayGetOff(leg)
+                        getOffAt.remove(step)
+                        unsayGetOff(step)
                     }
                 }
             }
             // (off the route, left behind, or switched off as it is being said)
-            if (getOffLeg >= 0 && view.getOff != getOffLeg && view.passed != getOffLeg) unsayGetOff(getOffLeg)
+            if (getOffStep >= 0 && view.getOff != getOffStep && view.passed != getOffStep) unsayGetOff(getOffStep)
         }
 
-        private fun getOffAlerts(now: Long): List<TimedAlert> = getOffAt.mapNotNull { (leg, at) ->
+        private fun getOffAlerts(now: Long): List<TimedAlert> = getOffAt.mapNotNull { (step, at) ->
             val until = at + TimetableAlerts.NOW_LATE_MS
             if (now >= until) return@mapNotNull null
-            val name = stopName((model.steps[leg] as RideStep).leg.to)
-            TimedAlert(TimetableAlerts.NOW_ID + leg, at, translate("Get off now"), name, until)
+            val name = stopName((model!!.steps[step] as RideStep).to)
+            TimedAlert(TimetableAlerts.NOW_ID + step, at, translate("Get off now"), name, until)
         }
 
-        private fun unsayGetOff(leg: Int) {
-            if (getOffLeg != leg) return
-            getOffLeg = -1
+        private fun unsayGetOff(step: Int) {
+            if (getOffStep != step) return
+            getOffStep = -1
             FollowNotifications.cancelGetOff(app)
         }
 
-        private fun sayGetOffNow(leg: Int) {
+        private fun sayGetOffNow(step: Int) {
             // (the word before it has nothing to say any more)
-            FollowAlarm.claimLive(app, alarmKey, leg, show = false)
-            if (!FollowAlarm.claimLive(app, alarmKey, leg, show = !visible, base = TimetableAlerts.NOW_ID)) return
-            getOffLeg = leg
-            val name = (model.steps[leg] as RideStep).leg.to.quay.stationName
+            FollowAlarm.claimLive(app, alarmKey, step, show = false)
+            if (!FollowAlarm.claimLive(app, alarmKey, step, show = !visible, base = TimetableAlerts.NOW_ID)) return
+            getOffStep = step
+            val name = (model!!.steps[step] as RideStep).to.quay.stationName
             if (
                 visible || !FollowNotifications.alert(app, translate("Get off now"), name, TimetableAlerts.NOW_LATE_MS)
             ) {
@@ -1095,97 +1071,59 @@ object Follow {
                     null
                 }
             if (closed) return
-            val at = timetableNow()
-            if (answer != null) {
-                answer.trips.forEach { (key, t) -> trips[key] = LiveTrip(t.trip, at) }
-                if (answer.freshFor(journey, now)) liveAt = at
-            }
             val previous = journey
-            // Who has not set out yet is told to leave later for a late train, as in the trip itself.
-            val said = answer?.said?.get(previous.rideKey())
-            val source =
-                applyTrips(previous, trips)
-                    .let { if (said != null) it.saying(said) else it }
-                    .let {
-                        if ((prev?.legIndex ?: 0) == 0 && at < secs(previous.dep) && 0 !in walked)
-                            it.withFirstWalkMoved()
-                        else it
-                    }
-            if (previous !== source) {
-                val first = prev?.legIndex ?: 0
-                val safe = FollowTransfers.hideMoved(source, first, routing.options)
-                if (safe !== source)
-                    for (i in first until source.legsCount) {
-                        if (source.getLegs(i) != safe.getLegs(i)) movedWalks.putIfAbsent(i, source.getLegs(i))
-                    }
-                publishJourney(safe)
-            } else rebuild(geometry = false)
+            if (answer != null) {
+                if (answer.freshFor(previous, now)) liveAt = timetableNow()
+                journey = previous.hearing(answer.heard, answer.said[previous.rideKey()], routing.options)
+            }
+            if (previous !== journey) {
+                save(app, this)
+                findWays()
+            } else if (answer != null) waysDue?.takeIf { waysJob?.isActive != true }?.let(::findWays)
             recompute(did = Did(heard = FollowWire.Heard(id, answer != null)))
-            if (previous !== source || (answer != null && transfersDue && transferJob?.isActive != true))
-                refreshTransfers()
         }
 
         /**
-         * Live platform changes can affect a walk before or after a ride. Route from the original endpoints, including
-         * the current preferences. Never insert a leg or replace a walked path. If tracking advances while waiting for
-         * the answer, discard it and retry for later walks.
+         * Asks the stations and the engine for the walks still ahead that lead somewhere else by now, or at another
+         * time. [again]: for all of them, as with other settings. Until there is one the rules say what is known.
          */
-        private fun refreshTransfers() {
-            transferJob?.cancel()
-            val expected = journey
-            val active = prev?.legIndex ?: 0
-            val first = if (active in walked) active + 1 else active
-            movedWalks.keys.removeAll { it < first || it in walked }
-            transfersDue = !closed && prev?.arrived != true && expected.legsList.drop(first).any { it.hasWalk() }
-            if (!transfersDue || (!visible && !serviceOn)) return
-            val source =
-                if (movedWalks.isEmpty()) expected
-                else
-                    expected
-                        .toBuilder()
-                        .apply {
-                            movedWalks.forEach { (i, original) -> setLegs(i, original) }
-                        }
-                        .build()
-            val snapshot = routing
-            transferJob = scope.launch {
-                val result =
+        private fun findWays(again: Boolean = false) {
+            waysJob?.cancel()
+            waysDue = null
+            if (closed || isOver) return
+            waysDue = again
+            if (!visible && !serviceOn) return
+            val asked = journey
+            val routing = routing
+            // (one that they are on already goes on from there)
+            val first = view?.i?.let { if (view?.trip?.steps?.getOrNull(it)?.walked == true) it + 1 else it } ?: 0
+            waysJob = scope.launch {
+                val found =
                     try {
-                        refineTransfers(
-                            app,
-                            source,
-                            snapshot.options,
-                            kante(),
-                            allowInsert = false,
-                            firstLeg = first,
-                        )
+                        withContext(Dispatchers.Default) {
+                            val laid = asked.laid(routing.options) ?: return@withContext emptyList()
+                            stationTransfers(app, kante(), liveOnly = true)
+                                .ways(asked, laid, routing.options, first = first, again = again)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        return@launch // No known path. Keep the explicit warning until the next refresh.
+                        return@launch // (asked again with the next live times)
                     }
-                if (closed || !isActive || routing !== snapshot || journey !== expected || prev?.arrived == true)
-                    return@launch
-                if (!FollowTransfers.canApply(expected, result, prev?.legIndex ?: 0, walked)) return@launch
-                transfersDue = false
-                movedWalks.keys.removeAll { !result.getLegs(it).walk.directionsUnavailable }
-                if (result != expected) {
-                    publishJourney(result)
-                    recompute()
-                }
+                if (closed || !isActive || isOver) return@launch
+                waysDue = null
+                // (one they took from where they are in the meantime is the better one)
+                val still = found.filter { journey.wayOf(it.step) == asked.wayOf(it.step) }
+                if (still.isEmpty()) return@launch
+                journey = journey.going(still, routing.options)
+                save(app, this@Session)
+                recompute()
             }
-        }
-
-        private fun publishJourney(next: Journey) {
-            val changed = FollowTransfers.firstPathChange(journey, next)
-            journey = next
-            rebuild(geometry = changed != null)
-            save(app, this)
         }
 
         private fun reroute(a: FollowWire.WalkAsk) {
             val heading = following.fix?.takeIf { (it.speed ?: 0f) >= 0.5f }?.bearing
-            val request = routing.walk(a, journey.getLegs(a.step).walk, heading)
+            val request = routing.walk(a, model!!, heading)
             scope.launch {
                 var refused = false
                 val w =
@@ -1210,16 +1148,8 @@ object Follow {
         }
 
         private fun applyReroute(take: FollowWire.Take, w: kante.v1.Walk) {
-            val i = take.step
-            val old = journey.legsList[i].walk
-            val leg = Leg.newBuilder().setWalk(w.toBuilder().setKind(old.kind).setDep(old.dep)).build()
-            // Refresh must keep the scheduled walk metrics even on a journey assembled on this phone.
-            journey = journey.held().toBuilder().setLegs(i, leg).build()
-            movedWalks.remove(i)
-            reroutes[i] = Reroute(take.walked)
-            rebuild(geometry = true)
+            journey = journey.going(listOf(take.way(w)), routing.options)
             save(app, this)
-            if (transfersDue) refreshTransfers()
         }
 
         private fun host() =
@@ -1230,7 +1160,6 @@ object Follow {
                 isOnline = connected,
                 isLocated = FollowService.hasLocation(app),
                 lowPower = app.lowPower(),
-                heard = seen,
                 offers = true,
                 startsElsewhere = startsElsewhere,
                 alight = prefs.alightBuzz && OwnSwitch.works,
@@ -1251,7 +1180,8 @@ object Follow {
             if (closed) return null
             val now = timetableNow()
             ownVehicle(now)
-            val reply = following.tell(model, now, host(), sample, did) ?: return null
+            val trip = placed?.journey ?: journey
+            val reply = following.tell(trip, now, host(), sample, did) ?: return null
             if (reply.lost) onRide(NOT_UPDATED)
             // (they chose something else: the rules wait for no position any more)
             if (did.cancel && did.another == null || reply.accepted) onward = null
@@ -1266,6 +1196,10 @@ object Follow {
                 return reply
             }
             val view = reply.show ?: return reply
+            val m = following.model ?: return reply
+            val isAnew = m.isAnew(model)
+            model = m
+            if (isAnew) onWays(m)
             if (view.over) {
                 Follow.stop(app)
                 return reply
@@ -1275,11 +1209,6 @@ object Follow {
             reply.walk?.let(::reroute)
             reply.look?.let(::lookAround)
             reply.plan?.let(::plan)
-            val times = reroutes.mapValues { (i, r) -> r.copy(etaMs = view.marks[i].eta?.toLong()) }
-            if (times != reroutes) {
-                reroutes.putAll(times)
-                rebuild(geometry = false)
-            }
             if (reply.keep != null) saveKept(app, this)
             getOff(reply, view, now, did.rebook)
             val replaced =
@@ -1289,14 +1218,14 @@ object Follow {
             if (replaced != null) {
                 val (r, found) = replaced
                 if (ride(r.step, LiveTrip(found.trip, now - (EngineClock.elapsedMs() - found.at)))) {
-                    if (visible) onRide(sayRide(r))
+                    if (visible) onRide(sayRide(r, found.trip))
                     recompute(quiet, forceAlarms = true)
                     return reply
                 }
             }
             val described =
                 describe(
-                    model,
+                    m,
                     view,
                     following.fix,
                     now,
@@ -1316,15 +1245,16 @@ object Follow {
             // Booked even while the service runs: its main-thread tick can sleep with the CPU, and an RTC_WAKEUP alarm
             // wakes the session (FollowAlarm -> wakeForAlarm). The live alert and the alarm share one claim per exit.
             FollowAlarm.sync(app, alarmKey, schedule = canAlert || getOffAlerts.isNotEmpty(), force = forceAlarms) {
-                val before = if (canAlert) TimetableAlerts.notices(model, view, s.legIndex, translate) else emptyList()
+                val before = if (canAlert) TimetableAlerts.notices(m, view, translate) else emptyList()
                 (before + getOffAlerts).map { it.onPhone(clockOffset) }
             }
-            updateRideNews(s, now)
+            updateRideNews(m, view, s.arrived, now)
             if (visible || serviceOn) {
                 if (!quiet) events(s) else seed(s)
                 alertAtStop(s, now)
             } else seed(s)
             prev = s
+            step = view.i
             notify(s, now)
             val ms = intervalMs()
             if (ms != interval) {
@@ -1342,21 +1272,21 @@ object Follow {
             offerSaid = s.rideOffer?.key.orEmpty()
         }
 
-        private fun updateRideNews(s: FollowState, now: Long) {
-            val enabled = !visible && serviceOn && !s.arrived && prefs.tripNotice
+        private fun updateRideNews(m: TripModel, view: FollowWire.Show, arrived: Boolean, now: Long) {
+            val enabled = !visible && serviceOn && !arrived && prefs.tripNotice
             if (
-                newsModel === model &&
+                newsOf === m.journey &&
                     enabled == watchChanges &&
-                    prev?.legIndex == s.legIndex &&
-                    prev?.riding == s.riding &&
+                    prev != null &&
+                    step == view.i &&
                     (previousNews == null || now - newsAt < 5_000L)
             )
                 return
-            val first = newsModel == null
-            newsModel = model
+            val first = newsOf == null
+            newsOf = m.journey
             watchChanges = enabled
             newsAt = now
-            val news = changes.observe(model, s.legIndex, now, enabled, s.riding, translate)
+            val news = changes.observe(m, view.i, now, enabled, view.riding, translate)
             if (previousNews != news || (first && visible)) {
                 FollowNotifications.changes(app, news, now, silent = previousNews?.revision == news?.revision)
                 previousNews = news
@@ -1364,8 +1294,8 @@ object Follow {
         }
 
         private fun alertAtStop(s: FollowState, now: Long) {
-            if (!FollowPolicy.mayBuzzGetOff(prefs) || view?.due != true) return
-            if (!FollowAlarm.claimLive(app, alarmKey, s.legIndex, show = !visible)) return
+            val view = view?.takeIf { it.due && FollowPolicy.mayBuzzGetOff(prefs) } ?: return
+            if (!FollowAlarm.claimLive(app, alarmKey, view.i, show = !visible)) return
             val timeout = (s.legEndMs?.minus(now) ?: 5 * 60_000L).coerceAtMost(5 * 60_000L)
             // In the foreground the in-app instruction is already visible. In the background the
             // notification channel plays the vibration. Avoid playing both waveforms at once.
@@ -1391,7 +1321,7 @@ object Follow {
                 if (FollowPolicy.mayAlert(prefs)) FollowNotifications.alert(app, tr("Arrived"), shownName(s.to, tr))
                 return
             }
-            if (s.legIndex > p.legIndex) Haptics.play(app, Buzz.LEG)
+            if ((view?.i ?: 0) > step) Haptics.play(app, Buzz.LEG)
             val g = s.walk
             if (
                 s.gps &&

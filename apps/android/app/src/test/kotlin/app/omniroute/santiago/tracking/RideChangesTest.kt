@@ -24,7 +24,7 @@ class RideChangesTest {
         at: Long = now,
         hidden: Boolean = true,
         from: Int = 0,
-        riding: Set<Int> = emptySet(),
+        riding: List<Int> = emptyList(),
     ): RideNews? {
         val j = TestTrips.journey(first).toBuilder()
         if (second != null) {
@@ -95,12 +95,12 @@ class RideChangesTest {
         assertNull(see())
         val at = now + 500_000 // (long since it left)
         val board = ride.toBuilder().setFrom(ride.from.toBuilder().setSkipped(true)).build()
-        assertNull(see(board, at = at, riding = setOf(1)))
+        assertNull(see(board, at = at, riding = listOf(1)))
         val alight = board.toBuilder().setTo(ride.to.toBuilder().setSkipped(true)).build()
-        val told = see(alight, at = at, riding = setOf(1))!!
+        val told = see(alight, at = at, riding = listOf(1))!!
         assertEquals("This stop or journey is no longer available.", told.title)
         assertEquals("until they are there", now + 900_000, told.untilMs)
-        assertNull("taken back", see(board, at = at, riding = setOf(1)))
+        assertNull("taken back", see(board, at = at, riding = listOf(1)))
     }
 
     @Test

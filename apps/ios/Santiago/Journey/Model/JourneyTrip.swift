@@ -152,95 +152,32 @@ nonisolated struct JourneyTrip: Sendable {
     }
 }
 
-/// Which walks to route again as the live times move: one whose ends or platforms have, and a change with another time for it.
+/// The walks that the rules want another way of: each is asked for once, and again only when it leads elsewhere or there is another time for it.
 nonisolated struct WalkWatch: Sendable {
-    private struct Ends: Hashable, Sendable { var a: [Int]; var b: [Int]; var platforms: [WalkEndpoint?] }
-    private struct Asked: Hashable, Sendable { var ends: Ends?; var room: Int? }
-    private var asked: [Int: Asked] = [:]
-    /// The ends the walk on show was routed for.
-    private var routed: [Int: Ends] = [:]
+    private var asked: [Int: String] = [:]
+    private var guesses: Set<Int> = []
 
-    /// The walks as they are. One to a platform that has moved, and that has no way yet, is due at once.
-    init(_ t: JourneyTimeline) {
-        for i in t.steps.indices
-            where t.steps[i].isFoot && !(t.steps[i].parts == nil && !t.steps[i].routed && t.hasMovedPlatform(i))
-        {
-            asked[i] = Self.state(t, i)
-            routed[i] = asked[i]?.ends
-        }
-    }
-
-    private static func state(_ t: JourneyTimeline, _ i: Int) -> Asked {
-        let st = t.steps[i]
-        func e6(_ c: CLLocationCoordinate2D) -> [Int] {
-            [
-                Int((c.latitude * 1e6).rounded()),
-                Int((c.longitude * 1e6).rounded())
-            ]
-        }
-        let platforms = [
-            st.prevRide.map { WalkEndpoint(t.rides[$0].to.quay) },
-            st.nextRide.map { WalkEndpoint(t.rides[$0].from.quay) }
-        ]
-        // (its ends, not its line: the way is another one once it is routed)
-        let ends = st.lines.first?.first.flatMap { a in st.lines.last?.last.map { Ends(
-            a: e6(st.kind == .change ? st.off ?? a : a),
-            b: e6(st.kind == .change ? st.on ?? $0 : $0),
-            platforms: platforms
-        ) } }
-        return Asked(
-            ends: ends,
-            room: st.kind == .change && st.reroute == nil && !st.isStations ? t.changeRoomS(i)
-                .map { Int($0.rounded()) } : nil
-        )
-    }
-
-    /// The walks to ask for now; each is asked for once until something about it changes.
+    /// The walks to ask for now.
     mutating func due(_ t: JourneyTimeline) -> [Int] {
         t.steps.indices.filter { i in
-            guard t.steps[i].isFoot else { return false }
-            let now = Self.state(t, i)
-            if asked[i] == now { return false }
-            asked[i] = now
-            return now.ends != nil
+            guard let ends = t.steps[i].ends, t.steps[i].due || guesses.contains(i),
+                  asked[i] != ends else { return false }
+            asked[i] = ends
+            guesses.remove(i)
+            return true
         }
     }
-
     /// The walks whose way was not known are asked for once more: there may be one by now. Without an answer they stay as they are.
     mutating func askGuesses(_ t: JourneyTimeline) {
-        for i in t.steps.indices where t.steps[i].isGuess { asked[i] = nil }
+        guesses = Set(t.steps.indices.filter { t.steps[$0].isGuess })
+        for i in guesses { asked[i] = nil }
     }
-
-    /// Walk `i` got another way, a station's own or one from where the traveller is: nothing to ask again as it stands.
-    mutating func took(_ i: Int, in t: JourneyTimeline) {
-        asked[i] = Self.state(t, i)
-        routed[i] = asked[i]?.ends
-    }
-
-    /// The answer for walk `i` was for before: it is due again.
-    mutating func askAgain(_ i: Int) {
+    /// Nobody has answered for walk `i`: it is asked for again next time.
+    mutating func failed(_ i: Int) {
         asked[i] = nil
     }
-
-    /// The answer for walk `i`: put on the timeline, unless it failed and the way on show still fits. Asked again next time where it failed.
-    mutating func answered(_ i: Int, _ walk: Kante_V1_Walk?, in t: inout JourneyTimeline, speed: Double) {
-        if walk == nil {
-            // (one that was a guess already is asked for again only now and then, `askGuesses`; to another platform it is estimated anew)
-            if t.steps.indices.contains(i), t.steps[i].isWayUnknown, t.steps[i].walks.contains(where: \.approximate) {
-                guard routed[i] != asked[i]?.ends else { return }
-                t.rewalked(i, nil, speed: speed)
-                asked[i] = Self.state(t, i)
-                routed[i] = asked[i]?.ends
-                return
-            }
-            defer { asked[i] = nil }
-            if let ends = routed[i], ends == asked[i]?.ends { return }
-            return t.rewalked(i, nil, speed: speed)
-        }
-        t.rewalked(i, walk, speed: speed)
-        if let walk { t.takeEngineWalk(walk, for: i) }
-        // (the way's own ends may lie a little beside the platforms')
-        asked[i] = Self.state(t, i)
-        routed[i] = asked[i]?.ends
+    /// One of them leads elsewhere by now than it was asked for.
+    func isBehind(_ t: JourneyTimeline) -> Bool {
+        asked.contains { i, ends in t.steps.indices.contains(i) && t.steps[i].due && t.steps[i].ends != ends }
     }
 }

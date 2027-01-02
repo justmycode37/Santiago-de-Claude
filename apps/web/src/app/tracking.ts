@@ -28,6 +28,7 @@ import {
   cumOf,
   distKm,
   lengthKm,
+  lngLat,
   mercX,
   mercY,
   pointAtKm,
@@ -49,7 +50,7 @@ import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
 import { ownDot, ownMap } from './own-vehicle.ts';
-import { lngLat, tripKey } from '../own.ts';
+import { tripKey } from '../own.ts';
 import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 /** `ended`: by its times it is over. */
@@ -62,7 +63,6 @@ type VehicleState = { km: number; at?: string | null; from?: string | null; to?:
   | { engine?: undefined; tNow?: undefined; trip?: undefined }
 );
 const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumOf(cs), km) : null);
-export const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
 const activeTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
 export function stepLine(st: JourneyStep): LngLat[] {
   if (st._lv === tracking.geoVersion) return st._line!;
@@ -95,20 +95,16 @@ const seconds = (ms: number | null | undefined) => (ms == null ? null : ms / 100
 export function vehicleState(st: JourneyRideStep, now: number): VehicleState | null {
   const { s } = st,
     kms = stopKms(st),
-    shown = st.stopIdx || [],
-    at = (n: number, seq: number | undefined) => {
-      const m = shown.indexOf(s.seqIdx[n].get(seq ?? -1) ?? -1);
-      return m < 0 ? undefined : m;
-    };
+    at = (n: number, seq: number | undefined) => s.seqIdx[n].get(seq ?? -1);
   const tNow = engineNow() + (now - nowMs()) / 1000,
     place = LiveWire.vehicle(journeyRules(), {
       now: now / 1000,
       engineNow: tNow,
-      stops: shown.map((k, m) => ({
-        km: kms[m],
-        arr: seconds(liveMs(s.stops[k], 'arr')),
-        dep: seconds(liveMs(s.stops[k], 'dep')),
-        skipped: s.stops[k]?.skipped,
+      stops: s.stops.map((c, k) => ({
+        km: kms[k],
+        arr: seconds(liveMs(c, 'arr')),
+        dep: seconds(liveMs(c, 'dep')),
+        skipped: c.skipped,
       })),
       legs: s.legs.map((leg, n) => {
         const { trip, at: told } = s.live[n] ?? {};
@@ -122,7 +118,7 @@ export function vehicleState(st: JourneyRideStep, now: number): VehicleState | n
       }),
     });
   if (!place) return null;
-  const name = (m: number | null) => (m == null ? null : stopName(s.stops[shown[m]]));
+  const name = (m: number | null) => (m == null ? null : stopName(s.stops[m]));
   const { km, engine } = place,
     shownAt = { km, at: name(place.at), from: name(place.from), to: name(place.to) };
   return engine ? { ...shownAt, engine, tNow, trip: s.live[place.leg].trip! } : shownAt;
@@ -197,7 +193,7 @@ export function aboardNow(now = nowMs(), continuing = false): Aboard | null {
   const st = journey.steps[x.step] as JourneyRideStep;
   return {
     leg: st.s.legs.find((leg) => tripKey(leg) === x.key)!,
-    last: st.s.stops[st.stopIdx[x.stop]],
+    last: st.s.stops[x.stop],
     lastSeq: x.lastSeq,
     nextSeq: x.nextSeq,
   };
@@ -209,7 +205,7 @@ export function startAgain(now = nowMs()): JourneyOrigin | null {
   const { start, last, restart: at } = trackingView(now)?.onward ?? {};
   if (start === 'stop' && last) {
     const st = journey.steps[last.step] as JourneyRideStep;
-    return fromStop(last.call == null ? st.s.to : st.s.stops[st.stopIdx[last.call]]);
+    return fromStop(last.call == null ? st.s.to : st.s.stops[last.call]);
   }
   return start === 'restart' && at
     ? { ll: lngLat(at.ll), label: 'Your location', you: true, at: at.t - toNow(0) }

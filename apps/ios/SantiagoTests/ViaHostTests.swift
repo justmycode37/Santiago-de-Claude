@@ -72,13 +72,14 @@ final class ViaHostTests: XCTestCase {
             ride("b", b, 60, uster, 80)
         ]
     }
-    private func timeline(_ legs: [Kante_V1_Leg], _ vias: [JourneyVia], to: String = "Uster") -> JourneyTimeline {
-        JourneyTimeline(Journey(Fx.journey("j", legs)), destination: to, via: .chain(vias))
+    private func timeline(_ legs: [Kante_V1_Leg], _ vias: [JourneyVia], from: String = "Home",
+                          to: String = "Uster") -> JourneyTimeline
+    {
+        JourneyTimeline(Journey(Fx.journey("j", legs)), destination: to, origin: from, via: .chain(vias))
     }
     /// The rows of stops and places, each with what is under its name.
-    private func rows(_ t: JourneyTimeline, from: String = "Home") -> [String] {
-        var c = SheetContext(now: Double(Fx.at(-30)))
-        c.origin = from
+    private func rows(_ t: JourneyTimeline) -> [String] {
+        let c = SheetContext(now: Double(Fx.at(-30)))
         func row(_ name: String, _ note: String?) -> String {
             note.map { "\(name) | \($0)" } ?? name
         }
@@ -155,7 +156,7 @@ final class ViaHostTests: XCTestCase {
                 "Uster"
             ]
         )
-        XCTAssertEqual(t.viaSpare(at: 2, now: 0)?.seconds, 300, "the stay is where it was")
+        XCTAssertEqual(t.viaSpare(at: 2)?.seconds, 300, "the stay is where it was")
     }
 
     func testTheFirstStopAndTheLast() {
@@ -170,8 +171,8 @@ final class ViaHostTests: XCTestCase {
         XCTAssertEqual(
             rows(timeline(
                 [walk(.fromVia, garden.place.coordinate, thun.pos, 10, 4), ride("a", thun, 20, uster, 80)],
-                [garden]
-            ), from: "Garden")[0],
+                [garden], from: "Garden"
+            ))[0],
             "Garden | Via · Stay 10 min"
         )
         let there = [ride("a", thun, 20, uster, 80), walk(.toVia, uster.pos, office.place.coordinate, 80, 3)]
@@ -225,7 +226,7 @@ final class ViaHostTests: XCTestCase {
 
     func testOneRiddenThrough() throws {
         let t = timeline(change(), [via("Olten", olten.pos, olten.id)])
-        XCTAssertNil(t.viaHost(1))
+        XCTAssertNil(t.viaHost(t.visit(1)))
         XCTAssertEqual(rows(t).filter { $0.contains("Olten") }, ["Via Olten"])
         guard case .ride(let r)? = t.items(SheetContext(now: 0)).first else { return XCTFail() }
         XCTAssertEqual(r.notes.first { $0.icon == .stay }?.openedIn, 0, "its stop says it once the stops are open")

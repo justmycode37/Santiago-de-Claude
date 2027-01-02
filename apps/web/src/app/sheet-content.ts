@@ -41,7 +41,6 @@ import {
   spareOf,
   startOf,
   stopName,
-  viaMark,
   viaSpareOf,
   type JourneyChangeStep,
   type JourneyDirection,
@@ -818,7 +817,9 @@ function buildChain(steps: JourneyStep[], conn: Journey | null, limit = Infinity
       ((ws) => ws.some((w) => KanteJourney.longWalks(conn, ws).has(w.kind)))(st.engineWalks || []),
     marks = conn?.viaLeftOut
       ? []
-      : viasOf(journey.via).flatMap((v) => ((m) => (m ? [{ ...m, title: v.title }] : []))(viaMark(steps, v)));
+      : viasOf(journey.via).flatMap((v) =>
+          ((m) => (m ? [{ i: m.i, seated: m.seated, after: m.after, title: v.title }] : []))(viaVisit(steps, v)),
+        );
   const viasAt = (i: number, after: boolean) => marks.filter((m) => m.i === i && m.after === after);
   const items = steps.flatMap((st, i): (JourneyStep | (typeof marks)[number])[] => [
     ...viasAt(i, false),
@@ -887,7 +888,7 @@ export const connStart = (c: Journey) => startOf(stepsOf(c), c),
 const rowSpares = (steps: JourneyStep[]) =>
   steps.flatMap((st, i) =>
     ((s) => (s && (st.type === 'change' || s.level === 'missed') ? [s] : []))(
-      st.type === 'change' ? spareOf(st) : viaSpareOf(steps, i),
+      st.type === 'change' ? spareOf(st) : viaSpareOf(st),
     ),
   );
 export function rowSummary(
@@ -909,7 +910,7 @@ export function rowSummary(
       stayS: saidChange(ride)?.stayS,
     })),
     longWalk: KanteJourney.longWalks(conn).size > 0,
-    changedWalk: steps.some((s) => (s.type === 'walk' || s.type === 'change') && s.newWay && s.walkEst),
+    changedWalk: steps.some((s) => s.laid.newWay),
   });
   return {
     gap: info?.gapS ? (info.minimum ? '≥ ' : '') + kDurExact(info.gapS) : null,
@@ -1537,7 +1538,7 @@ const viaVisits = () =>
     ? []
     : viasOf(journey.via).map((via) => ({
         via,
-        at: viaVisit(journey.steps, via, journey.from, journey.dest?.title),
+        at: viaVisit(journey.steps, via),
       }));
 function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
   if (level == null) return null;
@@ -1634,7 +1635,7 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   const unknown =
     st.walks && !said.some((a) => a.severity > AlertSeverity.INFO) ? stairsUnknown(st.walks, SETTINGS.prefs()) : null;
   return [
-    st.newWay && st.walkEst ? qLine(true, 'alert', NEW_WAY_UNKNOWN) : null,
+    st.newWay ? qLine(true, 'alert', NEW_WAY_UNKNOWN) : null,
     official ? qLine(!spare || spare.easy, !spare || spare.easy ? 'alert' : null, official) : null,
     wait ? qLine(false, w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', sp(null, wait)) : null,
     early ? qLine(false, null, `Leave by ${fmtTime(st.t0)} ${early}`) : null,
@@ -1766,7 +1767,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     'step',
     i,
   );
-  const onward = st.type === 'walk' ? viaSpareOf(journey.steps, i) : null;
+  const onward = st.type === 'walk' ? viaSpareOf(st) : null;
   const kind =
     st.type === 'walk' &&
     (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);

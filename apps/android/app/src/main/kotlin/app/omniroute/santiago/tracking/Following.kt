@@ -1,22 +1,12 @@
 package app.omniroute.santiago.tracking
 
-import app.omniroute.santiago.journeys.fromVia
-import app.omniroute.santiago.journeys.toVia
+import app.omniroute.santiago.journeys.paceMps
+import app.omniroute.santiago.journeys.told
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Did
-import app.omniroute.santiago.kante.FollowWire.Live
-import app.omniroute.santiago.kante.lat
-import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.live.isObserved
-import app.omniroute.santiago.map.hasLiveForecast
-import app.omniroute.santiago.transfers.directionsUnavailable
 import java.util.concurrent.atomic.AtomicLong
-import kante.v1.Line
-import kante.v1.Mode
+import kante.v1.Journey
 import kante.v1.PlanOptions
-import kante.v1.StopCall
-import kante.v1.Via
-import kante.v1.WalkKind
 
 /**
  * A GPS fix as the phone gave it: where, how accurate (m), when (ms), and its course (deg) and speed (m/s) if any.
@@ -44,8 +34,6 @@ internal class Following(kept: String? = null) {
         /** The phone may still say where they are, where no fix does now. */
         val isLocated: Boolean = false,
         val lowPower: Boolean = false,
-        /** When the engine last had news of each ride (s), by key. */
-        val heard: Map<String, Long> = emptyMap(),
         val offers: Boolean = false,
         val startsElsewhere: Boolean = true,
         val alight: Boolean = false,
@@ -69,20 +57,34 @@ internal class Following(kept: String? = null) {
     /** The fixes the rules have not heard: they refused what came with them. */
     private var unheard = emptyList<Fix>()
 
+    /** The journey as the rules lay it out, by the last answer. Null: they have not been told of it. */
+    var model: TripModel? = null
+        private set
+
+    /** What they were told of the journey last, with which settings, and the count of the times that it was another. */
+    private var told: Pair<Journey, PlanOptions>? = null
+    private var version = 0L
+
     /** They go on by another plan. */
     fun replanned() {
         journey++
         show = null
+        model = null
     }
 
     fun stop() {
         FollowWire.stop(FollowWire.Stop(id))
     }
 
-    /** Says how things stand, and what came of what was asked for. [now] is the clock of [m]. */
-    fun tell(m: TripModel, now: Long, host: Host, fix: Fix? = null, did: Did = Did()): FollowWire.Reply? {
+    /** Says how things stand, and what came of what was asked for. [now] is the clock of [trip]. */
+    fun tell(trip: Journey, now: Long, host: Host, fix: Fix? = null, did: Did = Did()): FollowWire.Reply? {
         val options = host.options
         unheard = (unheard + listOfNotNull(fix?.takeIf { it.validSensorReading() })).takeLast(60)
+        if (told?.first !== trip || told?.second != options) {
+            told = trip to options
+            version++
+        }
+        val before = model ?: TripModel.of(trip, options) ?: return null
         val q =
             FollowWire.Now(
                 id = id,
@@ -96,13 +98,10 @@ internal class Following(kept: String? = null) {
                 located = host.isLocated,
                 alight = host.alight,
                 journey = journey,
-                version = m.version.toLong(),
-                steps = m.steps.map { it.live(m, now, host.heard) },
-                end = m.end?.toDouble(),
-                vias = m.journey.viaList.map { it.wire() },
-                destination = m.destination?.place(),
+                version = version,
+                destination = before.destination?.place(),
                 startsElsewhere = host.startsElsewhere,
-                pace = options.walkSpeed.takeIf { it > 0 }?.toDouble() ?: 1.3,
+                pace = options.paceMps,
                 marginS = options.transferMarginS.toDouble(),
                 options = FollowRouting(options).encode(),
                 fixes = unheard.map { it.wire() },
@@ -110,15 +109,15 @@ internal class Following(kept: String? = null) {
                 kept = kept,
                 did = did,
             )
-        val told = FollowWire.step(q)
+        val first = FollowWire.step(q)
         val reply =
-            (if (told?.needsLayout == true) FollowWire.step(q.copy(layout = m.steps.map { it.line() })) else told)
-                ?: return null
+            (if (first?.needsTrip == true) FollowWire.step(q.copy(trip = trip.told(options))) else first) ?: return null
         val sent = unheard
         unheard = emptyList()
         reply.keep?.let { kept = it }
         if (reply.take != null) return reply
         show = reply.show
+        show?.trip?.let { model = before.with(trip, it, options) }
         this.fix =
             show?.fix?.let { r ->
                 val t = r.t.toLong()
@@ -135,119 +134,3 @@ internal class Following(kept: String? = null) {
 
 private fun Fix.wire() =
     FollowWire.Fix(acc, bearing?.toDouble(), ll.place(), speed?.takeIf { it.isFinite() }?.toDouble(), t.toDouble())
-
-private fun Step.line(): FollowWire.Line {
-    val foot = this as? FootStep
-    val levels = foot?.walk?.levelsList?.map { it.level.toDouble() }.orEmpty()
-    return FollowWire.Line(
-        mode =
-            when ((this as? RideStep)?.leg?.line?.mode) {
-                null -> FollowWire.Mode.FOOT
-                Mode.MODE_RAIL,
-                Mode.MODE_RACK -> FollowWire.Mode.TRAIN
-                Mode.MODE_BUS,
-                Mode.MODE_TRAM,
-                Mode.MODE_BOAT,
-                Mode.MODE_CABLEWAY,
-                Mode.MODE_FUNICULAR -> FollowWire.Mode.LOCAL
-                else -> FollowWire.Mode.OTHER
-            },
-        points = line.map { it.place() },
-        km = cum.toList(),
-        walked = foot?.walkedPoints ?: 0,
-        guesses = foot?.guessed.orEmpty().map { FollowWire.Span(it.start, it.endInclusive) },
-        levels = foot?.behind.orEmpty().flatMap { p -> List(p.points.size) { p.levels.getOrNull(it) } } + levels,
-        stops = (this as? RideStep)?.stopKm?.toList().orEmpty(),
-    )
-}
-
-private fun Step.live(m: TripModel, now: Long, heard: Map<String, Long>): Live =
-    when (this) {
-        is RideStep ->
-            Live(
-                t0 = t0?.toDouble(),
-                t1 = t1?.toDouble(),
-                calls =
-                    stops.map {
-                        FollowWire.Call(
-                            at = (it.arrMs() ?: it.depMs())?.toDouble(),
-                            dep = it.depMs()?.toDouble(),
-                            skipped = it.skipped,
-                            station = it.quay.stationId,
-                        )
-                    },
-                // (a leg is a ride of its own here)
-                legs =
-                    listOf(
-                        FollowWire.Leg(
-                            cancelled = live?.trip?.cancelled ?: leg.cancelled,
-                            key = leg.key,
-                            to = leg.to.seq,
-                            stops = stops.mapIndexed { k, call -> FollowWire.LegStop(k, call.seq) },
-                            heard = heard[leg.key]?.times(1000.0),
-                            live = leg.isObserved() || leg.hasLiveForecast(),
-                            plannedLive = leg.hasLiveForecast(),
-                        ),
-                    ),
-                vehicleKm = vehicleKm(this, now),
-                measured = rideGoneMeasured(this),
-                forecast = hasForecast(stops.first()) && live != null,
-                live = live != null || stops.any { it.live },
-                line = lineKey(leg.line),
-                onboard = leg.onboard,
-                through = leg.stayOnBoard,
-                cancelled = cancelled,
-                skipFrom = leg.from.skipped,
-                skipTo = leg.to.skipped,
-                key = "$index|${leg.from.quay.id}",
-                departureKey = leg.from.quay.id.ifEmpty { null },
-                arrivalKey = leg.to.quay.id.ifEmpty { null },
-                from = leg.from.place(),
-                to = leg.to.place(),
-            )
-        is FootStep ->
-            Live(
-                t0 = t0?.toDouble(),
-                t1 = t1?.toDouble(),
-                walkMs = walkMs.toDouble(),
-                routed = routed,
-                change = walk.kind == WalkKind.WALK_KIND_TRANSFER,
-                side = side(m.steps.getOrNull(index + 1)),
-                stations = listOf(walk.to.quay.stationId),
-                finalWalk = final,
-                next = nextRide,
-                to = line.lastOrNull()?.place(),
-                walkRate = if (walk.distanceM > 0) walk.durationS.toDouble() / walk.distanceM else 1 / 1.3,
-                unavailable = walk.directionsUnavailable,
-                tight = index > 0 && nextRide != null && missed,
-                pieces =
-                    if (behind.isEmpty()) emptyList()
-                    else
-                        listOf(
-                            FollowWire.Piece(
-                                km = lengthKm - cum[walkedPoints],
-                                metres = walk.distanceM.toDouble(),
-                                seconds = walk.durationS.toDouble().takeIf { walk.distanceM > 0 },
-                            ),
-                        ),
-            )
-    }
-
-/** A walk to a stop on the way at a place, or on from it. */
-private fun FootStep.side(next: Step?): FollowWire.Side? =
-    when {
-        walk.fromVia -> FollowWire.Side.FROM
-        walk.toVia || (next as? FootStep)?.walk?.fromVia == true -> FollowWire.Side.TO
-        else -> null
-    }
-
-private fun Via.wire() =
-    FollowWire.Via(
-        point = if (place.hasPos()) FollowWire.Point(place.pos.lat, place.pos.lon) else null,
-        station = place.id,
-        stayS = stayS.toDouble(),
-    )
-
-private fun StopCall.place() = quay.takeIf { it.hasPos() }?.pos?.ll()?.place()
-
-internal fun lineKey(line: Line) = "${line.modeValue}|${line.category}|${line.name}"

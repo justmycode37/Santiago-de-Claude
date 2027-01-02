@@ -95,10 +95,9 @@ class OwnVehicleTest {
             .setPath(encodeLL(stops, 7))
             .addAllPathAt(listOf(0, 1, 2))
             .build()
-    private val model =
-        buildModel(Journey.newBuilder().addLegs(Leg.newBuilder().setRide(leg)).build(), emptyMap(), emptyMap(), 0)
+    private val model = TestTrips.model(Journey.newBuilder().addLegs(Leg.newBuilder().setRide(leg)).build())
     private val plan
-        get() = model.ownPlan(model.rides[0], leg, trip) { stops }
+        get() = ownPlan(leg, null, trip)
 
     private fun vehicle(id: String, k: Int, side: Double = 0.0): Vehicle {
         val (a, b) = listOf(stops[k - 1], stops[k]).map { LL(it.lat + side, it.lon) }
@@ -302,7 +301,7 @@ class OwnVehicleTest {
         assertEquals(listOf(1L, 2L), p.hops.map { it.seq })
         assertEquals(listOf(4600.0 to 4700.0, 4720.0 to 4820.0), p.hops.map { it.dep to it.arr })
         assertTrue(p.isLive)
-        val planned = model.ownPlan(model.rides[0], leg, null) { stops }!!
+        val planned = ownPlan(leg, null, null)!!
         assertEquals(p.hops, planned.hops)
         assertFalse(planned.isLive || planned.isSure)
     }
@@ -310,10 +309,10 @@ class OwnVehicleTest {
     @Test
     fun aRideThatIsCancelledByTheLastAnswerIsNotLookedFor() {
         fun planned(off: Boolean): String? {
-            val told = mapOf(key to LiveTrip(trip.toBuilder().setCancelled(off).build(), 0L))
+            val told = trip.toBuilder().setCancelled(off).build()
             // (what the plan said of it is older)
             val j = Journey.newBuilder().addLegs(Leg.newBuilder().setRide(leg.toBuilder().setCancelled(!off))).build()
-            return buildModel(j, told, emptyMap(), 0).ownRide(null, 0, -1, 4_700_000L)?.leg?.tripId
+            return TestTrips.model(j.hearing(told)).ownRide(null, 0, -1, 4_700_000L)?.leg?.tripId
         }
         assertNull(planned(off = true))
         assertEquals("it runs after all", "a", planned(off = false))

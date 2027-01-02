@@ -9,10 +9,8 @@ import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.askWithin
 import app.omniroute.santiago.kante.parseBuffer
-import app.omniroute.santiago.live.retimeWalks
 import app.omniroute.santiago.storage.metres
 import app.omniroute.santiago.tracking.LiveTrip
-import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
 import com.google.protobuf.MessageLite
@@ -196,9 +194,7 @@ internal class JoinPlanner(
                     }
                 ways.mapIndexedNotNull { j, way ->
                     val said = answer?.saidList?.getOrNull(j)?.takeIf { it.leave != 0 }
-                    val journey =
-                        if (said == null) way.journey
-                        else applyTrips(way.journey, trips).saying(said).retimeWalks(options, trips.keys)
+                    val journey = if (said == null) way.journey else way.journey.hearing(trips, said, options)
                     val meeting = way.meet.meeting(journey) ?: return@mapIndexedNotNull null
                     JoinOption(journey, meeting, checked = said != null)
                 }

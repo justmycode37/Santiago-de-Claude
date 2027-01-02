@@ -115,9 +115,9 @@ impl Day {
             Hop => w.me.hops = w.me.aboard.is_none(),
             Seen(on) => p.seen = on,
             Restart => {
-                let held = |t: &Option<phone::Trip>| t.as_ref().map(|t| t.keys());
+                let held = |t: &Option<std::sync::Arc<phone::Trip>>| t.as_ref().map(|t| t.keys());
                 let (before, known) = (held(&p.trip), on(&p.show));
-                let goes_on = p.trip.as_ref().is_some_and(|t| t.end() > w.clock() / 1000);
+                let goes_on = p.trip.as_ref().is_some_and(|t| t.end(w.clock()) > w.clock() / 1000);
                 // (no place is kept on the disk, on purpose: by the timetable alone they may be anywhere on the way)
                 w.fixes.clear();
                 *p = Phone::new(w);

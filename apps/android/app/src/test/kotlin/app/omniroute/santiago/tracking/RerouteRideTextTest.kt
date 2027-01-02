@@ -1,11 +1,12 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.going
+import app.omniroute.santiago.journeys.way
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.tracking.TestTrips.T
 import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
-import kante.v1.Leg
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,10 +20,10 @@ class WalkRerouteTest {
 
     @Test
     fun aWalkFromWhereTheyAreIsAskedForDrawnAndTimed() {
-        val m = TestTrips.model()
+        var journey = TestTrips.journey()
         val trip = Following()
         val host = Following.Host(isSeen = true, isOnline = true)
-        fun tell(f: Fix) = trip.tell(m, f.t, host, f)!!
+        fun tell(f: Fix) = trip.tell(journey, f.t, host, f)!!
         assertNull(tell(fix(LL(46.95, 7.4405), T + 10)).walk)
         assertNull(tell(fix(north(LL(46.95, 7.4408), 80.0), T + 20)).walk)
         val here = fix(north(LL(46.95, 7.4409), 80.0), T + 22)
@@ -35,21 +36,23 @@ class WalkRerouteTest {
         val way = listOf(here.ll, LL(here.ll.lat, TestTrips.stopA.lon), TestTrips.stopA)
         val walk = TestTrips.access().toBuilder().setDurationS(150).setDistanceM(190).setGeometry(TestTrips.encode(way))
         val answer = FollowWire.Walked(id = ask.id, line = way.map { it.place() })
-        val take = trip.tell(m, here.t, host, did = FollowWire.Did(walk = answer))!!.take!!
+        val take = trip.tell(journey, here.t, host, did = FollowWire.Did(walk = answer))!!.take!!
         // the part walked is kept in front of it, and it is timed by the way that is left
-        val j = m.journey.toBuilder().setLegs(0, Leg.newBuilder().setWalk(walk)).build()
-        val redrawn = TestTrips.model(j, reroutes = mapOf(0 to Reroute(take.walked)), version = 1)
-        val step = redrawn.steps[0] as FootStep
+        journey = journey.going(listOf(take.way(walk.build())), host.options)
+        trip.tell(journey, here.t, host)
+        val step = trip.model!!.steps[0] as FootStep
         assertEquals(take.walked.sumOf { it.points.size }, step.walkedPoints)
         assertTrue(step.walkedPoints > 0)
-        assertTrue(trip.tell(redrawn, here.t, host)!!.show!!.marks[0].eta!! > here.t)
+        assertEquals(190, step.walk.distanceM)
+        assertTrue(step.etaMs!! > here.t)
     }
 
     @Test
     fun aReadingWithoutAPlaceOrAnAccuracyIsLeftOut() {
-        val m = TestTrips.model()
         val trip = Following()
-        assertNotNull(trip.tell(m, T * 1000, Following.Host(), fix(LL(46.95, 7.4405), T, acc = Double.NaN)))
+        assertNotNull(
+            trip.tell(TestTrips.journey(), T * 1000, Following.Host(), fix(LL(46.95, 7.4405), T, acc = Double.NaN)),
+        )
         assertNull(trip.fix)
         PaceMeter { error("invalid reading") }.fix(fix(LL(46.95, 7.44), 100, acc = Double.NaN))
     }

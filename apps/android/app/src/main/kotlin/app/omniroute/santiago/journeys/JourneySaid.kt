@@ -6,15 +6,7 @@ import kante.v1.HeldLeg
 import kante.v1.HeldRide
 import kante.v1.HeldWalk
 import kante.v1.Journey
-import kante.v1.JourneySaid
 import kante.v1.PlanResponse
-import kante.v1.SaidChange
-
-/**
- * What the engine says of a journey by the times shown ([Journey.getSaid]; "The engine says it" in docs/journeys.md).
- * It is taken away with every new time that comes without it: then nothing is said.
- */
-internal fun Journey.saidChanges(): List<SaidChange> = if (hasSaid()) said.changesList else emptyList()
 
 /**
  * How late its first ride leaves (below 0: early), where the engine holds it worth a word in a list or at the top, else
@@ -22,10 +14,6 @@ internal fun Journey.saidChanges(): List<SaidChange> = if (hasSaid()) said.chang
  */
 internal fun Journey.startDelay(): Int? =
     if (hasSaid()) legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true)?.let { said.lateMin } else null
-
-/** [said] of it now. */
-internal fun Journey.saying(said: JourneySaid): Journey =
-    if (hasSaid() && this.said == said) this else toBuilder().setSaid(said).build()
 
 /** Every journey with what the engine is asked with while it is open, as it came. */
 internal fun PlanResponse.held(): PlanResponse =

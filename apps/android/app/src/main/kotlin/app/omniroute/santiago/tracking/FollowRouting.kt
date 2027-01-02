@@ -4,8 +4,6 @@ import app.omniroute.santiago.journeys.asked
 import app.omniroute.santiago.journeys.withoutLabels
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.lat
-import app.omniroute.santiago.kante.lon
 import java.util.Base64
 import kante.v1.Choose
 import kante.v1.Journey
@@ -15,7 +13,6 @@ import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.Trip
 import kante.v1.Via
-import kante.v1.Walk
 import kante.v1.WalkRequest
 
 /**
@@ -88,15 +85,17 @@ internal class FollowRouting(val options: PlanOptions) {
             ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
             ?.build()
 
-    /** From where they are ([heading]: the way they go) to where [walk] leads. */
-    fun walk(a: FollowWire.WalkAsk, walk: Walk, heading: Float?): WalkRequest {
-        val to = walk.to
+    /** From where they are ([heading]: the way they go) to where that step leads. */
+    fun walk(a: FollowWire.WalkAsk, trip: TripModel, heading: Float?): WalkRequest {
+        val step = trip.steps[a.step] as FootStep
+        val to = step.walk.to
+        val quay = step.nextRide?.let { (trip.steps[it] as RideStep).from.quay } ?: to.quay
         return WalkRequest.newBuilder()
             .setFrom(PlaceRef.newBuilder().setPos(a.from.ll().coord()).apply { heading?.let(::setHeading) })
             .setTo(
                 PlaceRef.newBuilder().apply {
-                    pos = if (to.hasPos()) to.pos else decodeLL(walk.geometry).last().coord()
-                    if (to.hasQuay() && to.quay.id.isNotEmpty()) quay = to.quay.id
+                    pos = if (to.hasPos()) to.pos else step.stage.goal?.ll()?.coord() ?: step.line.last().coord()
+                    if (quay.id.isNotEmpty()) this.quay = quay.id
                 },
             )
             .setTime(a.time.toInt())

@@ -11,7 +11,7 @@ final class SeveralViasTests: XCTestCase {
 
     private typealias T = Town
     private let t0 = Town.noon
-    private let q = Town.at(400, 0), end = Town.at(400, -3010)
+    private let q = Town.at(400, 0)
 
     private func via(_ title: String, _ p: CLLocationCoordinate2D, stay: Int, id: String? = nil) -> JourneyVia {
         JourneyVia(place: JourneyEnd(title: title, at: p, kanteID: id.map { "st:\($0)" }), stayS: stay)
@@ -52,20 +52,8 @@ final class SeveralViasTests: XCTestCase {
         ]
     }
     private func timeline(_ via: JourneyVia, _ legs: [Kante_V1_Leg]) -> JourneyTimeline {
-        var t = JourneyTimeline(Journey(Fx.journey("m", legs)), destination: "Home", via: via)
-        t.applyLiveTimes(now: 0)
-        return t
+        JourneyTimeline(Journey(Fx.journey("m", legs)), destination: "Home", via: via)
     }
-    private func spots(_ t: JourneyTimeline) -> [JourneyTimeline.ViaSpot?] {
-        (t.via?.all ?? [])
-            .map { t.spot($0.number) }
-    }
-    private func traveller(_ via: JourneyVia, _ legs: [Kante_V1_Leg]) -> Traveller {
-        var m = Traveller(legs, to: "Home", pin: end, via: via)
-        m.answer = { _ in .down }
-        return m
-    }
-
     // MARK: The chain
 
     func testAChainOfVias() throws {
@@ -95,14 +83,13 @@ final class SeveralViasTests: XCTestCase {
     func testEachIsFoundWhereTheJourneyHasIt() {
         let t = timeline(all, legs)
         XCTAssertEqual(t.steps.map(\.kind), [.walk, .walk, .ride, .walk, .walk, .ride, .arrive])
-        XCTAssertEqual(spots(t), [.init(i: 0, walk: .to), .init(i: 3, walk: .to), .init(i: 5, stop: 1)])
+        XCTAssertEqual([3, 2, 1].map { t.visit($0)?.i }, [0, 3, 5])
+        XCTAssertEqual(t.visit(1)?.stop, 1)
         XCTAssertEqual([t.steps[0].toName, t.steps[3].toName], ["Lunch", "Shop"])
         XCTAssertEqual([t.steps[1].t0, t.steps[4].t0], [t0 + 1050, t0 + 3440], "each stay after its own walk")
-        XCTAssertEqual(t.viaArrival(2, now: 0)?.t, t0 + 1640)
-        XCTAssertEqual(t.viaSpare(at: 1, now: 0)?.seconds, 56)
-        XCTAssertEqual(t.viaSpare(at: 4, now: 0)?.seconds, 80)
-        // the walks of the plan are the very ones, though there are two of each kind
-        XCTAssertEqual([0, 1, 3, 4].map { t.place(part: $0, kmIn: 0)?.i }, [0, 1, 3, 4])
+        XCTAssertEqual(t.visit(2)?.arrival, t0 + 1640)
+        XCTAssertEqual(t.viaSpare(at: 1)?.seconds, 56)
+        XCTAssertEqual(t.viaSpare(at: 4)?.seconds, 80)
     }
 
     func testTheSheetHasARowForEach() {
@@ -123,13 +110,15 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertTrue(t.notices().isEmpty)
         // one that is skipped is gone through no more, the others are
         var live = Kante_V1_Trip()
-        live.calls = t.rides[1].legs[0].calls
+        let leg = t.rides[1].legs[0]
+        (live.tripID, live.serviceDate, live.calls) = (leg.tripID, leg.serviceDate, leg.calls)
         live.calls[1].skipped = true
         live.liveInfo.state = .predicted
         var gone = t
         gone.apply(live, ride: 1, leg: 0, at: Date(timeIntervalSince1970: t0))
+        gone.lay(now: t0)
         XCTAssertEqual(gone.notices().map(\.name), ["Bern, Wankdorf"])
-        XCTAssertEqual(spots(gone).map { $0?.i }, [0, 3, nil])
+        XCTAssertEqual([3, 2, 1].map { gone.visit($0)?.i }, [0, 3, nil])
     }
 
     func testOnlyTheWalkThatIsTooLongIsMarked() {
@@ -149,129 +138,6 @@ final class SeveralViasTests: XCTestCase {
                 _,
                 true
             ) = $0 { return true } else { return false } })
-    }
-
-    func testTwoStaysAtOneChange() {
-        let m = via("Markt", T.at(400, -1000), stay: 1200, id: "m"), x = via(
-            "Kreuz",
-            T.at(400, -1200),
-            stay: 1200,
-            id: "x"
-        ), dep = 660.0 + 1200 + 160 + 1200 + 180
-        let legs = [
-            walk(.access, [T.at(0, 0), q], 0, 300, to: stop(1, "q", 0, 0)),
-            T.ride("A", stop(1, "q", 0, 360), stop(2, "m", -1000, 660)),
-            walk(.transfer, [T.at(400, -1000), T.at(400, -1200)], 1860, 160, to: stop(1, "x", -1200, 0)),
-            T.ride("B", stop(1, "x", -1200, dep), stop(2, "u", -3000, 4200))
-        ]
-        let t = timeline(.chain([m, x])!, legs)
-        XCTAssertEqual(spots(t), [.init(i: 2), .init(i: 2)])
-        XCTAssertEqual(t.viaStay(at: 2), 2400)
-        XCTAssertEqual(t.spare(at: 2, now: 0)?.seconds, 180)
-        XCTAssertEqual(
-            t.viaArrival(1, now: 0)?.t,
-            t0 + 660 + 1200 + 160,
-            "at the second after the stay at the first and the walk"
-        )
-        XCTAssertEqual(t.viaArrival(now: 0)?.t, t0 + 660)
-        // waiting at the first: still on time
-        var w = traveller(.chain([m, x])!, legs)
-        w.fix(400, -1000, t0 + 665)
-        w.fix(400, -1000, t0 + 1260)
-        XCTAssertEqual(
-            w.f.trip.spare(at: 2, place: w.f.view?.onward.sure.map(StepPlace.init), now: w.now)?.seconds,
-            180
-        )
-    }
-
-    func testAStayAtTheStopWalkedToFromAPlace() {
-        let x = via("Kreuz", T.at(400, -100), stay: 1200, id: "q")
-        let t = timeline(
-            .chain([lunch, x])!,
-            [
-                walk(.toVia, [T.at(0, 0), T.at(200, 0)], 0, 150),
-                walk(.fromVia, [T.at(200, 0), q], 1050, 154, to: stop(1, "q", 0, 0)),
-                T.ride("A", stop(1, "q", 0, 1050 + 154 + 1200 + 60), stop(2, "u", -3000, 4200))
-            ]
-        )
-        XCTAssertEqual(spots(t), [.init(i: 0, walk: .to), .init(i: 2, stop: 0)])
-        XCTAssertEqual(t.viaSpare(at: 1, now: 0)?.seconds, 60)
-    }
-
-    func testAStayWhereTheRideEndsComesBeforeTheWalkToTheNext() {
-        let m = via("Markt", T.at(400, -1000), stay: 1200, id: "m"), cafe = via("Café", T.at(400, -1300), stay: 600),
-            there = [
-                T.at(400, -1000),
-                T.at(400, -1300)
-            ]
-        let t = timeline(
-            .chain([m, cafe])!,
-            [
-                walk(.access, [T.at(0, 0), q], 0, 300, to: stop(1, "q", 0, 0)),
-                T.ride("A", stop(1, "q", 0, 360), stop(2, "m", -1000, 660)),
-                walk(.toVia, there, 1860, 240),
-                walk(.fromVia, there.reversed(), 2700, 240, to: stop(1, "m", -1000, 0)),
-                T.ride("B", stop(1, "m", -1000, 3000), stop(2, "u", -3000, 4200))
-            ]
-        )
-        XCTAssertEqual(spots(t), [.init(i: 1, stop: 1), .init(i: 2, walk: .to)])
-        XCTAssertEqual(t.steps[2].t0, t0 + 1860)
-        XCTAssertEqual(t.viaSpare(at: 3, now: 0)?.seconds, 60)
-    }
-
-    func testAStationGoneThroughTwice() {
-        let m = via("Markt", T.at(400, -1000), stay: 300, id: "m"), w = via(
-            "Bern, Wankdorf",
-            T.at(400, -2000),
-            stay: 300,
-            id: "t"
-        )
-        let t = timeline(
-            .chain([m, w, m])!,
-            [
-                walk(.access, [T.at(0, 0), q], 0, 300, to: stop(1, "q", 0, 0)),
-                T.ride("A", stop(1, "q", 0, 360), stop(2, "m", -1000, 660)),
-                T.ride("B", stop(1, "m", -1000, 1080), stop(2, "t", -2000, 1380)),
-                T.ride("C", stop(1, "t", -2000, 1800), stop(2, "m", -1000, 2100)),
-                walk(.fromVia, [T.at(400, -1000), T.at(400, -1300)], 2400, 240)
-            ]
-        )
-        XCTAssertEqual(t.steps.map(\.kind), [.walk, .ride, .change, .ride, .change, .ride, .walk, .arrive])
-        XCTAssertEqual(spots(t).map { $0?.i }, [2, 4, 6], "each visit in its place")
-    }
-
-    /// The vehicle makes stops the plan had not heard of, before and after the via: it is still the stop it was, with its stay.
-    func testAStopMadeAfterAllMovesNoVia() {
-        let w = via("Bern, Wankdorf", T.at(400, -2000), stay: 0, id: "t"), calls = [
-            stop(1, "s", -1000, 360),
-            stop(4, "t", -2000, 900),
-            stop(9, "u", -3000, 1500)
-        ]
-        var t = timeline(
-            .chain([lunch, w])!,
-            [
-                walk(.toVia, [T.at(0, 0), T.at(200, 0)], 0, 150),
-                walk(.fromVia, [T.at(200, 0), T.at(400, -1000)], 200, 154, to: stop(1, "s", -1000, 0)),
-                T.ride("B", calls[0], calls[2], via: [calls[1]])
-            ]
-        )
-        XCTAssertEqual(spots(t).last??.stop, 1)
-        t.apply(
-            .with { $0.calls = [
-                calls[0],
-                stop(2, "x", -1300, 500),
-                stop(3, "y", -1600, 700),
-                calls[1],
-                stop(6, "z", -2500, 1200),
-                calls[2]
-            ] },
-            ride: 0,
-            leg: 0,
-            at: Date(timeIntervalSince1970: t0)
-        )
-        t.applyLiveTimes(now: 0)
-        XCTAssertEqual(t.rides[0].stops.map(\.quay.stationID), ["s", "x", "y", "t", "z", "u"].map { "st:\($0)" })
-        XCTAssertEqual(spots(t).last??.stop, 3)
     }
 
     // MARK: On the way

@@ -8,11 +8,12 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
     var rides: String
     /// When it was kept.
     var at: Date
-    /// The engine's record, and the walks that are others than its own (through a station, say), by part.
+    /// The engine's record.
     private var record: Data
     /// It as it was planned (`Journey.held`): the record has the vehicles they have taken since.
     private var held: Data
-    private var walks: [Int: Data]
+    /// The ways of its walks that were asked for since (through a station, say).
+    private var ways: [StepWay.Kept]?
     private var via: JourneyVia?
     private var extraMin: Int
     /// What was heard last of its rides: delays, other platforms, cancellations. nil: it is kept by the plan alone.
@@ -82,15 +83,14 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
             t.via,
             t.extraMin
         )
-        // (a walk that was for another platform than now, or from where they stood, is none to go on with: it is asked for again)
-        let old = Set(!withLive ? [] : t.steps.indices.filter { i in
-            t.steps[i].isFoot && (t.steps[i].parts == nil || (t.hasMovedPlatform(i) && t.steps[i].reroute != nil))
+        // (one from where they stood is none to go on with; and without the way to the first ride the steps are counted from there)
+        let first = skip > 0 ? t.steps.firstIndex { $0.kind == .ride } ?? 0 : 0
+        ways = t.ways.compactMap { way in
+            guard way.told.walked == nil, way.told.step >= first else { return nil }
+            var way = way
+            way.told.step -= first
+            return way.kept
         }
-        .compactMap { JourneyStations.part(ofStep: $0, in: t) })
-        walks = t.journey.engineWalks.keys
-            .reduce(into: [:]) { out, p in
-                if p >= skip, !old.contains(p) { out[p - skip] = try? t.journey.parts[p].walk?.serializedData() }
-            }
         guard withLive else { return }
         heard = t.rides.enumerated().flatMap { i, r in
             r.live.enumerated().compactMap { n, l in (try? l.told?.kept(for: r.legs[n]).serializedData()).map { Heard(
@@ -121,15 +121,8 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
             leg: h.leg,
             at: h.at
         ) } }
-        // (first the platforms, then the walks to them)
-        if heard?.isEmpty == false { _ = t.requay() }
-        for i in t.steps.indices where t.steps[i].isFoot && t.steps[i].walks.count == 1 {
-            guard let p = JourneyStations.part(ofStep: i, in: t), let kept = walks[p],
-                  let walk = try? Kante_V1_Walk(serializedBytes: kept) else { continue }
-            t.rewalked(i, walk, speed: 1)
-            t.setWalk(walk, part: p)
-        }
-        t.applyLiveTimes()
+        for way in ways ?? [] { if let way = StepWay(way) { t.add(way) } }
+        t.lay()
         return t
     }
 }
@@ -222,8 +215,7 @@ nonisolated struct AwaitedJourney: Sendable {
                 }
                 new.hear(said)
             }
-            _ = new.requay()
-            new.applyLiveTimes()
+            new.lay()
         }
         // (the page may show the very plan that was kept)
         isRebuilt = isRebuilt && t.journey.held == timeline.journey.held

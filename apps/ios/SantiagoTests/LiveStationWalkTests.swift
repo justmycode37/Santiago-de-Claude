@@ -63,7 +63,7 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertEqual(m.f.track?.i, 0)
         let found = try await find(m.f), before = m.f.trip.start, version = m.f.version,
             seconds = Double(200 + found.way.inside.seconds)
-        XCTAssertEqual(m.f.took([found], prefs: prefs, watch: &m.watch, now: m.now), [0])
+        XCTAssertEqual(m.take([found], prefs: prefs), [0])
         XCTAssertTrue(m.f.trip.steps[0].isStations)
         XCTAssertEqual(m.f.trip.steps[0].walkS, seconds)
         XCTAssertGreaterThan(m.f.version, version, "it is drawn anew")
@@ -80,14 +80,14 @@ final class LiveStationWalkTests: XCTestCase {
         var m = traveller()
         m.now = Double(Fx.at(0))
         let first = try await find(m.f)
-        m.f.took([first], prefs: prefs, watch: &m.watch, now: m.now)
+        m.take([first], prefs: prefs)
         let old = try await find(m.f)
         move(&m, to: "3", south(11))
         XCTAssertFalse(m.f.trip.steps[0].isStations, "until it is known again")
-        XCTAssertEqual(m.f.took([old], prefs: prefs, watch: &m.watch, now: m.now), [], "the way to the platform it was")
+        XCTAssertEqual(m.take([old], prefs: prefs), [], "the way to the platform it was")
         let new = try await find(m.f)
         XCTAssertNotEqual(new.ask, old.ask)
-        XCTAssertEqual(m.f.took([new], prefs: prefs, watch: &m.watch, now: m.now), [0])
+        XCTAssertEqual(m.take([new], prefs: prefs), [0])
         XCTAssertTrue(m.f.trip.steps[0].isStations)
         XCTAssertEqual(m.f.trip.steps[0].walkS, Double(200 + new.way.inside.seconds))
     }
@@ -96,13 +96,22 @@ final class LiveStationWalkTests: XCTestCase {
         var m = traveller()
         m.now = Double(Fx.at(0))
         let found = try await find(m.f), before = m.f
-        m.f.trip.steps[0].reroute = .init(eta: Double(Fx.at(5)), sPerM: 0.8)
+        m.f.trip.add(StepWay(
+            Town.walk(.access, [south(200), bern], dep: m.now, seconds: 160).walk, step: 0,
+            ends: before.trip.steps[0].ends!, walked: [.init(
+                levels: [0, 0],
+                points: [south(300), south(200)].map(FollowWire.point)
+            )]
+        ))
+        m.f.tell(now: m.now)
         XCTAssertNil(m.f.stationAsk(0, prefs: prefs))
-        XCTAssertEqual(m.f.took([found], prefs: prefs, watch: &m.watch, now: m.now), [])
+        XCTAssertEqual(m.take([found], prefs: prefs), [])
         XCTAssertFalse(m.f.trip.steps[0].isStations)
         // nor is an answer of the engine for the walk before
-        XCTAssertFalse(m.f.isSameWalk(0, as: before))
-        XCTAssertTrue(before.isSameWalk(0, as: before))
+        let walk = m.f.trip.steps[0].walks
+        m.f.trip.answer(0, .init(), asked: before.trip)
+        m.f.tell(now: m.now)
+        XCTAssertEqual(m.f.trip.steps[0].walks, walk)
     }
 
     /// Where they are on the station's way moves them along it, and nothing is drawn anew; by another way they go on from where they are, with its steps, metres and time. Behind them stays
@@ -111,7 +120,7 @@ final class LiveStationWalkTests: XCTestCase {
         var m = traveller()
         m.fix(south(290), Double(Fx.at(0)))
         let found = try await find(m.f)
-        XCTAssertEqual(m.f.took([found], prefs: prefs, watch: &m.watch, now: m.now), [0])
+        XCTAssertEqual(m.take([found], prefs: prefs), [0])
         let planned = m.f.trip, from = m.f.trip.steps[0].stationFromKm, version = m.f.version, now = m.now
         XCTAssertGreaterThan(from, 0.2, "the street comes first")
         m.f.stationAlong(6, step: 0, now: now)
@@ -153,11 +162,10 @@ final class LiveStationWalkTests: XCTestCase {
             step: 0,
             now: now
         )
-        m.watch.took(0, in: m.f.trip)
         let st = m.f.trip.steps[0], t = try XCTUnwrap(m.f.track)
         XCTAssertGreaterThan(m.f.version, version)
         XCTAssertTrue(st.isStations)
-        XCTAssertEqual(try XCTUnwrap(st.reroute?.eta), now + 41, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(st.eta), now + 41, accuracy: 0.5)
         XCTAssertEqual(st.stationFromKm, 0)
         XCTAssertLessThan(
             GuidanceMath.distance(try XCTUnwrap(st.lines.first?.first), south(20)),
@@ -166,7 +174,7 @@ final class LiveStationWalkTests: XCTestCase {
         )
         XCTAssertEqual(st.walks.first?.steps.map(\.text).filter { $0.contains("stairs") }, ["Take the stairs up"])
         // behind them: the street, the old way as far as they kept to it, and then their own, with its levels
-        let behind = try XCTUnwrap(m.f.walked[0]), km = behind.reduce(0) { $0 + $1.lengthKm }
+        let behind = try XCTUnwrap(m.f.trip.steps[0].walked), km = behind.reduce(0) { $0 + $1.lengthKm }
         XCTAssertEqual(behind.last?.levels, [0, -1])
         XCTAssertEqual(km, from + (kept + own) / 1000, accuracy: 0.002)
         XCTAssertEqual(
@@ -180,7 +188,7 @@ final class LiveStationWalkTests: XCTestCase {
         // and on along that one
         m.f.stationAlong(10, step: 0, now: now + 8)
         XCTAssertEqual(try XCTUnwrap(m.f.track?.kmIn), km + 0.010, accuracy: 1e-6)
-        XCTAssertLessThan(try XCTUnwrap(m.f.trip.steps[0].reroute?.eta), now + 41, "they were quicker")
+        XCTAssertLessThan(try XCTUnwrap(m.f.trip.steps[0].eta), now + 41, "they were quicker")
         XCTAssertEqual(m.watch.due(m.f.trip), [], "there is nothing to ask the engine")
     }
 
@@ -202,7 +210,7 @@ final class LiveStationWalkTests: XCTestCase {
         var m = traveller()
         m.fix(south(290), Double(Fx.at(0)))
         let found = try await find(m.f), now = m.now
-        m.f.took([found], prefs: prefs, watch: &m.watch, now: now)
+        m.take([found], prefs: prefs)
         m.f.stationAlong(6, step: 0, now: now)
         XCTAssertNotNil(m.f.stationWay(.init(walk: inside(from: south(60)), past: nil, joined: 6), step: 0, now: now))
         let first = m.f.walkedKm(0)
@@ -216,13 +224,12 @@ final class LiveStationWalkTests: XCTestCase {
         XCTAssertEqual(km, first + 0.035, accuracy: 0.001, "20 m on the way and the 15 m nobody saw")
         XCTAssertEqual(t.kmIn, km, accuracy: 1e-6)
         XCTAssertEqual(
-            line.cum[m.f.layout.steps[0].walkedPoints],
+            line.cum[m.f.trip.steps[0].behind],
             km,
             accuracy: 0.0005,
             "where the new way begins on what is drawn"
         )
         XCTAssertLessThan(GuidanceMath.distance(LiveGeo.pointAt(line.points, line.cum, km: t.kmIn), south(25)), 0.5)
-        XCTAssertEqual(m.f.walked[0]?.last?.guess, true, "nobody knows how they went")
     }
 
     /// Two trains, and the engine has no walk between them: the way is the station's alone, and so is the next one.
@@ -318,7 +325,7 @@ final class LiveStationWalkTests: XCTestCase {
                     from: from,
                     to: to,
                     prefs: day,
-                    isShown: st.isStations && st.reroute == nil,
+                    isShown: st.isStations && st.walked == nil,
                     isStations: st.isStations,
                     leavesStreet: false,
                     now: now
@@ -361,10 +368,10 @@ final class LiveStationWalkTests: XCTestCase {
         s = StationProgress()
         go(12)
         XCTAssertLessThan(median(), 3, "after the lock screen")
-        let behind = try XCTUnwrap(t.f.walked[0]), drawn = t.f.layout.steps[0]
+        let behind = try XCTUnwrap(t.f.trip.steps[0].walked), drawn = t.f.layout.steps[0]
         XCTAssertEqual(
             behind.reduce(0) { $0 + $1.lengthKm },
-            drawn.line.cum[drawn.walkedPoints],
+            drawn.line.cum[t.f.trip.steps[0].behind],
             accuracy: 0.001,
             "it is as long as it is drawn"
         )
@@ -391,7 +398,7 @@ final class LiveStationWalkTests: XCTestCase {
             if isMatched { m.f.stationAlong(60, step: 0, now: m.now) }
             m.now += 1
             m.give(ask, .walk(T.way(ask.request)))
-            return !m.f.walked.isEmpty
+            return m.f.trip.steps[0].walked != nil
         }
         XCTAssertTrue(try taken(isMatched: false))
         XCTAssertFalse(try taken(isMatched: true))

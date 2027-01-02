@@ -32,7 +32,7 @@ impl App {
         let mut q = self.q.clone();
         q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         let mut out = send(&q);
-        if out["needsLayout"] == true {
+        if out["needsTrip"] == true {
             q["layout"] = self.layout.clone();
             out = send(&q);
         }
@@ -88,11 +88,11 @@ fn lines_are_asked_for_once_and_before_anything_counts() {
     let mut app = journey();
     app.q["now"] = json!(100_000);
     let out = send(&app.q);
-    assert_eq!((&out["needsLayout"], &out["show"]), (&json!(true), &Value::Null));
+    assert_eq!((&out["needsTrip"], &out["show"]), (&json!(true), &Value::Null));
     assert_eq!(app.at(100_000, [0., 0.001])["show"]["track"]["i"], 0);
-    assert_eq!(send(&app.q)["needsLayout"], false);
+    assert_eq!(send(&app.q)["needsTrip"], false);
     app.q["version"] = json!(2);
-    assert_eq!(send(&app.q)["needsLayout"], true);
+    assert_eq!(send(&app.q)["needsTrip"], true);
     let short = json!({"layout":[app.layout[0]]});
     app.q.as_object_mut().unwrap().extend(short.as_object().unwrap().clone());
     assert!(ask("step", &app.q)["wrong"].is_string());

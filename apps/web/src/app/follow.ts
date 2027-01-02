@@ -1,54 +1,37 @@
 // The followed journey and the shared rules (docs/shared-logic.md#following-live): `follow` tells them how things stand, and does what they ask for.
 import * as FollowWire from '../follow-wire.ts';
+import { lngLat } from '../geo.ts';
 import { KANTE, type KanteAsk } from '../engine.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
-import { cumOf, lengthKm } from '../geo.ts';
 import { coord, type Walk, type WalkRequestSchema } from '../kante-api.ts';
-import { KANTE_LIVE } from '../live.ts';
-import { isLiveTrip } from '../live-position.ts';
-import { CLOCK, nowMs } from '../now.ts';
-import { lngLat } from '../own.ts';
+import { CLOCK, engineNow, nowMs } from '../now.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { SETTINGS } from '../settings.ts';
+import { walkWords } from '../told.ts';
 import { onForgotten } from './geo-core.ts';
 import {
-  applyLiveTimes,
-  footEnd,
-  hasForecast,
-  journeyEnd,
-  legEnd,
-  liveMs,
-  modeOf,
-  routedSpan,
+  addWay,
   spareOf,
-  stopKms,
-  viaInputs,
-  wayKnown,
-  type JourneyChangeStep,
+  takeLaid,
+  toldSteps,
+  walkEnds,
   type JourneyRideStep,
   type JourneyStep,
-  type JourneyWalkStep,
 } from './journey-steps.ts';
-import { rideTrip } from './live-engine.ts';
 import { scheduleProgress } from './live-line.ts';
 import { fixComing, fixTime, gpsOn, recentFixList, walkCourse } from './location.ts';
 import { OWN, ownOn } from './own-vehicle.ts';
 import { goToStep } from './pill.ts';
-import { lineKey, tripKey } from './ride-facts.ts';
-import { ridden, rideTrouble } from './ride-trouble.ts';
-import { newWalkRev, walkGoal } from './routing.ts';
+import { ridden } from './ride-trouble.ts';
 import { destMarker } from './search.ts';
 import { queueSheet } from './sheet-content.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest } from './state.ts';
-import { rideGone, stepLine, vehicleState, walkedPoints } from './tracking.ts';
 
-type FootStep = JourneyWalkStep | JourneyChangeStep;
 export interface TrackState extends Omit<FollowWire.On, 'missed'> {
   missed: JourneyRideStep | null;
   /** The last place on the journey that a fix was good enough for. */
   sure: FollowWire.Position | null;
 }
-const isFoot = (st: JourneyStep): st is FootStep => st.type === 'walk' || st.type === 'change';
 const latLon = ([lon, lat]: LngLat) => [lat, lon];
 
 // MARK: How things stand
@@ -60,136 +43,11 @@ let plans = 0,
   since = 0;
 const planNo = new WeakMap<JourneyStep[], number>();
 
-function guesses(st: JourneyStep, km: number[]): FollowWire.Span[] {
-  if (st.type === 'ride') return [];
-  let from = 0;
-  const out: FollowWire.Span[] = [],
-    guess = (a: number, b: number) => b > a && out.push({ a: km[a], b: km[b] });
-  for (const { coords, guess: is } of st.walked ?? []) {
-    if (is) guess(from, from + coords.length - 1);
-    from += coords.length;
-  }
-  for (const [k, line] of (st.lines ?? []).entries()) {
-    const w = st.walks?.[k],
-      end = from + line.length - 1;
-    if (!w || w.approx) guess(from, end);
-    else if (w.approxTo != null || w.approxFrom != null) {
-      const [a, b] = routedSpan(w, line.length);
-      guess(from, from + a);
-      guess(from + b, end);
-    }
-    from = end + 1;
-  }
-  return out;
-}
-const MODES: Record<string, FollowWire.Mode> = {
-  train: 'train',
-  bus: 'local',
-  tram: 'local',
-  boat: 'local',
-  cable: 'local',
-};
-const layout = () =>
-  journey.steps.map((st): FollowWire.Line => {
-    const line = stepLine(st),
-      km = cumOf(line),
-      floors = (points: LngLat[], known?: (number | null)[]) => known ?? points.map(() => null);
-    return {
-      mode: st.type === 'ride' ? (MODES[modeOf(st.s.line?.category ?? '')] ?? 'other') : 'foot',
-      points: line.map(latLon),
-      km: km.slice(0, line.length),
-      walked: walkedPoints(st),
-      guesses: guesses(st, km),
-      stops: st.type === 'ride' && st.stops?.length ? stopKms(st) : [],
-      levels: st.walks
-        ? [
-            ...(st.walked ?? []).flatMap((w) => floors(w.coords, w.levels)),
-            ...st.walks.flatMap((w, k) => floors(st.lines![k], w?.levels)),
-          ]
-        : [],
-    };
-  });
-const stepNo = (st: JourneyStep | null | undefined) => {
-  const i = st ? journey.steps.indexOf(st) : -1;
-  return i < 0 ? null : i;
-};
-function rideNow(st: JourneyRideStep, i: number, now: number): FollowWire.Live {
-  const { s } = st,
-    trouble = rideTrouble(s);
-  return {
-    t0: liveMs(s.from, 'dep') ?? st.t0,
-    t1: liveMs(s.to, 'arr') ?? st.t1,
-    cancelled: trouble === 'cancelled',
-    skipFrom: trouble === 'from',
-    skipTo: trouble === 'to',
-    vehicleKm: st.stops?.length ? vehicleState(st, now)?.km : null,
-    measured: rideGone(s) === 'measured',
-    forecast: !!hasForecast(s.from, 'dep') && !!rideTrip(s, 0),
-    onboard: !!s.legs[0]?.onboard,
-    key: `${i}|${s.from?.quay?.id ?? ''}|${s.from?.quay?.label ?? ''}`,
-    departureKey: s.from?.quay?.id,
-    arrivalKey: s.to?.quay?.id,
-    from: st.depLL && latLon(st.depLL),
-    to: st.arrLL && latLon(st.arrLL),
-    line: lineKey(s.legs[0]?.line),
-    live: !!s.live?.some((k) => !!k.trip && KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(k.trip))),
-    legs: s.legs.map((leg, n) => ({
-      key: tripKey(leg),
-      to: leg.to?.seq ?? 0,
-      cancelled: s.live?.[n]?.trip?.cancelled ?? leg.cancelled ?? false,
-      end: legEnd(s, n),
-      heard: s.live?.[n]?.at || null,
-      live: !!s.live?.[n]?.trip && isLiveTrip(s.live[n].trip),
-      plannedLive: s.stops.some((c) => c.live),
-      stops: [...(s.seqIdx?.[n] ?? [])].flatMap(([seq, k]) => {
-        const call = st.stopIdx.indexOf(k);
-        return call < 0 ? [] : [{ seq, call }];
-      }),
-    })),
-    calls: (st.stopIdx ?? []).map((k) => {
-      const c = s.stops[k];
-      return {
-        at: liveMs(c, 'arr') ?? liveMs(c, 'dep'),
-        dep: liveMs(c, 'dep'),
-        skipped: !!c?.skipped,
-        station: c?.quay?.stationId,
-      };
-    }),
-  };
-}
-function footNow(st: JourneyStep): FollowWire.Live {
-  if (!isFoot(st)) return { t0: st.t0, t1: st.t1 };
-  const end = footEnd(st),
-    climbs = (w: NonNullable<FootStep['walks']>[number]) =>
-      !!w?.facts && w.facts.stairsDown + w.facts.stairsUp + w.facts.lifts + w.facts.escalators > 0;
-  return {
-    t0: st.t0,
-    t1: st.t1,
-    walkMs: st.type === 'change' ? st.walkMin * 60000 : null,
-    change: st.type === 'change',
-    finalWalk: st.type === 'walk' && !!st.final,
-    routed: !!st.walks?.some((w) => w?.net && !w.approx),
-    indoor: !!st._modelDrawn,
-    climbs: !!st.floors?.length || !!st.walks?.some(climbs),
-    locked: !!st._modelDrawn || !!(st.lines && st._askFor === st.lines && st._netFor !== st.lines),
-    next: stepNo(st.nextRide),
-    side: st.via,
-    stations: st.engineWalks?.map((w) => w.to?.quay?.stationId ?? ''),
-    to: end && latLon(end),
-    pieces: st.walked
-      ? st.lines.map((line, k) => ({
-          km: lengthKm(line),
-          metres: st.walks?.[k]?.dist,
-          seconds: st.walks?.[k]?.walkS,
-          straight: st.walks?.[k]?.walkS == null,
-        }))
-      : [],
-  };
-}
 function ask(now: number, more: Partial<FollowWire.Now>): FollowWire.Reply | null {
   const rules = rulesNow(),
-    { steps, conn, dest } = journey;
-  if (!steps.length) return null;
+    { steps, conn, dest } = journey,
+    told = toldSteps(steps);
+  if (!told) return null;
   if (!rules) {
     void loadRules().then(scheduleProgress, () => {});
     return null;
@@ -211,11 +69,8 @@ function ask(now: number, more: Partial<FollowWire.Now>): FollowWire.Reply | nul
     offers: !!conn && !!dest && !journey.list && gpsOn(),
     alight: ownOn && !!alightBuzz && following,
     journey: planNo.get(steps)!,
-    version: tracking.geoVersion,
-    steps: steps.map((st, i) => (st.type === 'ride' ? rideNow(st, i, now) : footNow(st))),
-    vias: viaInputs(),
-    planned: conn?.t0,
-    end: conn && journeyEnd(),
+    version: told.version,
+    engineNow: engineNow() * 1000 + now - nowMs(),
     destination: destMarker.at && latLon(destMarker.at),
     startsElsewhere: !!(searchState.tripStart || journey.origin?.query),
     pace: options.walkSpeed,
@@ -228,7 +83,7 @@ function ask(now: number, more: Partial<FollowWire.Now>): FollowWire.Reply | nul
   };
   try {
     const reply = FollowWire.step(rules, q);
-    return reply.needsLayout ? FollowWire.step(rules, { ...q, layout: layout() }) : reply;
+    return reply.needsTrip ? FollowWire.step(rules, { ...q, trip: told.trip }) : reply;
   } catch (e) {
     console.error('following', (e as Error).message); // (the rules never quote a place)
     return null;
@@ -294,7 +149,7 @@ function show(view: FollowWire.Show | null, rings: boolean) {
       if (st.type !== 'ride') return;
       ridden[view.riding.includes(i) ? 'add' : 'delete'](st.s);
     });
-    view.marks.forEach((m, i) => mark(steps[i], m));
+    if (view.trip) stepsNow(view.trip);
   }
   hosts.offer(view?.offer ?? null);
   hosts.question(view?.question ?? null);
@@ -304,35 +159,25 @@ function show(view: FollowWire.Show | null, rings: boolean) {
     if (nowMs() - tracking.userPickedAt > 20000 && !journey.list) goToStep(on.i, true);
   }
 }
-function mark(st: JourneyStep, m: FollowWire.Mark) {
-  st.seen = m.seen ?? undefined;
-  st.got = m.got != null && m.place ? { at: m.got, ll: lngLat(m.place) } : undefined;
-  if (!isFoot(st) || m.eta == null || m.rate == null || !m.walkS) return;
-  const says = () => `${Math.floor((st.reroute?.eta ?? 0) / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}`,
-    was = st.reroute && says();
-  if (st.reroute?.eta === m.eta && st.walkS === m.walkS) return;
-  st.reroute = { eta: m.eta, sPerM: m.rate };
-  if (st.walkS !== m.walkS)
-    Object.assign(
-      st,
-      { walkS: m.walkS, ...wayKnown(st, st.walks ?? []) },
-      st.type === 'change' ? { walkMin: m.minutes } : { min: m.minutes },
-    );
-  applyLiveTimes(journey.steps);
-  if (says() !== was) queueSheet(true);
+/** The steps are as the rules say now. The sheet says it at once of a walk from where they are. */
+function stepsNow(trip: FollowWire.Laid) {
+  const says = () =>
+      journey.steps.map((st) =>
+        st.reroute ? `${Math.floor(st.reroute.eta / 60000)}|${st.type === 'change' ? spareOf(st).level : ''}` : '',
+      ),
+    was = says();
+  if (takeLaid(journey.steps, trip)) [tracking.geoVersion, journey.routeKey] = [tracking.geoVersion + 1, ''];
+  if (says().some((now, i) => was[i] && now !== was[i])) queueSheet(true);
 }
 /** The way on from where they are, to where the walk goes. */
 function askWalk({ id, step, from, time, limitS }: FollowWire.WalkAsk) {
-  const st = journey.steps[step] as FootStep,
-    end = st.ends?.at(-1)?.[1] ?? {},
+  const { steps } = journey,
+    st = steps[step],
+    [, end] = walkEnds(st),
     deg = walkCourse(fixTime());
   const body: KanteAsk<typeof WalkRequestSchema> = {
     from: { pos: coord(lngLat(from)), ...(deg != null && { heading: Math.round(deg) }) },
-    to: {
-      pos: coord(walkGoal(st, footEnd(st)!)),
-      ...(end.quay && { quay: end.quay }),
-      ...(end.exact && { exact: true }),
-    },
+    to: { pos: coord(lngLat(st.laid.goal!)), ...end },
     options: KanteJourney.options(),
     time,
     ...(limitS != null && { limitS }),
@@ -344,17 +189,8 @@ function askWalk({ id, step, from, time, limitS }: FollowWire.WalkAsk) {
         walk: { id, line, approximate: !!w && (w.approx || !!w.noPath), start: w?.approxTo, refused },
       })?.take;
     if (!take || !w) return scheduleProgress();
-    Object.assign(st, {
-      walked: take.walked.map(({ points, ...pc }) => ({ ...pc, coords: points.map(lngLat) })),
-      lines: [w.coords],
-      walks: [w],
-      floors: w.floors.length ? w.floors : null,
-      kanteWalk: true,
-      _modelDrawn: false,
-      ends: [[{}, end]],
-    });
-    newWalkRev(st).done();
-    tracking.geoVersion++;
+    const { walked, ends } = take;
+    addWay(steps, { step: take.step, ends, walk: walkWords(walk), walked }, [w], w.floors);
     follow();
     if (sheet.focus?.step === take.step) sheet.focus = null;
     journey.routeKey = '';

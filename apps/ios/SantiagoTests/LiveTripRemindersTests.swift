@@ -245,9 +245,8 @@ final class LiveTripRemindersTests: XCTestCase {
         let old = try XCTUnwrap(t.steps[0].walks.last)
         var longer = old
         longer.durationS += 120
-        t.rewalked(0, longer, speed: 1.3)
-        t.setWalk(longer, part: 0)
-        t.applyLiveTimes(now: t0)
+        t.goInside(0, longer)
+        t.lay(now: t0)
         XCTAssertEqual(TripReminders.leaveTime(t), t0 + 3 * min)
         var r = TripReminders()
         _ = r.toggleLeave(t, now: t0 - 60 * min)
@@ -1236,7 +1235,7 @@ final class LiveTripRemindersTests: XCTestCase {
         ], to: "Seen")
         var own = try XCTUnwrap(m.f.trip.steps[1].walks.last)
         own.durationS = 191
-        m.f.trip.rewalked(1, own, speed: 1.3)
+        m.f.trip.goInside(1, own)
         m.now = t0
         live(&m, 0); live(&m, 1)
         var r = TripReminders()
@@ -1245,10 +1244,9 @@ final class LiveTripRemindersTests: XCTestCase {
             r.changed(m.f, isHidden: true, wanted: true, now: m.now)
                 .compactMap { if case .book(let n) = $0 { n.title } else { nil } }
         }
-        XCTAssertEqual(m.f.trip.spare(at: 1, now: m.now)?.seconds, -11)
+        XCTAssertEqual(m.f.trip.spare(at: 1)?.seconds, -11)
         XCTAssertEqual(said(), [])
-        m.now = t0 + 42 * min
-        m.f.trip.steps[1].reroute = .init(eta: m.now + 4 * min, sPerM: 0.75)
+        live(&m, 0, arrives: 41)
         XCTAssertEqual(said(), ["Not enough time to change at Thun"])
     }
 

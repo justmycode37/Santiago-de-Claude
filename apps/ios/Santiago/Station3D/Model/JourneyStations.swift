@@ -227,7 +227,7 @@ nonisolated struct JourneyStations: Sendable {
         ) }
     }
     private func plannedFrom(_ i: Int) -> CLLocationCoordinate2D? {
-        guard let t = timeline, let p = Self.part(ofStep: i, in: t), let w = t.journey.plannedParts[p].walk,
+        guard let t = timeline, t.steps.indices.contains(i), let w = t.planned(i).last,
               w.from.hasPos else { return nil }
         return w.from.pos.coordinate
     }

@@ -29,7 +29,19 @@ import {
 } from '../src/gen/kante/v1/engine_pb.js';
 import { loadRules } from '../src/rules.ts';
 import { announce, type Said } from '../src/announce.ts';
-import { check, chosen, fakeModule, finish, group, loadMod, namesKept, nothing, withRules } from './test-util.mts';
+import {
+  check,
+  chosen,
+  fakeModule,
+  finish,
+  group,
+  heardNow,
+  type RideNow,
+  loadMod,
+  namesKept,
+  nothing,
+  withRules,
+} from './test-util.mts';
 import { FEl, isEntry, setupTranslateDom, type FNode } from './test_translate_sweep.mts';
 
 const tripSaid: string[] = [];
@@ -314,12 +326,13 @@ if (isEntry(import.meta.url)) {
     },
   });
 
-  const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null> } = (
-    await loadMod('../engine-journey.ts')
-  ).KanteJourney;
+  const J: {
+    plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
+    take(r: RideNow, n: number, answer: object, now: number): boolean;
+  } = (await loadMod('../engine-journey.ts')).KanteJourney;
   const JS: {
     buildSteps(conn: object, destTitle: string): { type: string; via?: string }[];
-    applyLiveTimes(steps: object[]): void;
+    layAgain(steps: object[]): void;
   } = await loadMod('journey-steps.ts');
   const LOC: {
     onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void;
@@ -632,7 +645,9 @@ if (isEntry(import.meta.url)) {
       id,
       t0: base.t0 + hours * 3600_000,
       t1: base.t1 + hours * 3600_000,
-      dep: 0,
+      dep: base.t0 / 1000 + hours * 3600,
+      arr: base.t1 / 1000 + hours * 3600,
+      legs: [],
       parts: [],
     });
     const rows = () => journeyEl.querySelectorAll('.journeys > li'),
@@ -789,10 +804,8 @@ if (isEntry(import.meta.url)) {
   check(asked.includes('{1} of {2}.'), '"{1} of {2}." was asked for');
 
   group('5. on the walk on to a stop with no platform number: the live line names the stop, not sent to Google');
-  const rideStep = steps.find((s) => s.type === 'ride') as unknown as {
-    s: { from: { dep: number; quay: { stationName: string; label: string } } };
-  };
-  Object.assign(rideStep.s.from.quay, { stationName: STOP, label: '' });
+  const rideStep = steps.find((s) => s.type === 'ride') as unknown as { s: RideNow };
+  Object.assign(rideStep.s.from.quay!, { stationName: STOP, label: '' });
   S.sheet.focus = null;
   clock = (NOW + 100 + STAY + 40) * 1000;
   LOC.onPosition({ coords: { longitude: at(200, 0)[0], latitude: at(200, 0)[1], accuracy: 10 }, timestamp: clock });
@@ -818,8 +831,16 @@ if (isEntry(import.meta.url)) {
   group(
     '6. the onward ride from the via leaving before you can get there: the warning names its stop, not sent to Google',
   );
-  rideStep.s.from.dep = DEP - 100;
-  JS.applyLiveTimes(steps);
+  const leaves = (dep: number) => {
+    J.take(
+      rideStep.s,
+      0,
+      heardNow(rideStep.s, ([from]) => void (from.dep = dep)),
+      clock,
+    );
+    JS.layAgain(steps);
+  };
+  leaves(DEP - 100);
   S.tracking.track = null;
   clock = (NOW + 100 + STAY + 60) * 1000;
   SC.renderHead(true);
@@ -832,11 +853,10 @@ if (isEntry(import.meta.url)) {
     `a screen reader is told it, the name as written (${srSay.textContent})`,
   );
   noStop('warned');
-  rideStep.s.from.dep = DEP;
-  JS.applyLiveTimes(steps);
+  leaves(DEP);
   const LAST = 'Zqxaus Weg',
     wasClock = clock,
-    end = (rideStep.s as unknown as { to: { quay: { stationName: string } } }).to.quay;
+    end = rideStep.s.to.quay!;
   names.push(LAST);
   end.stationName = LAST;
   clock = (DEP + 60) * 1000; // on the bus, its last stop next: said in the header's words, followed or not

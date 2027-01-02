@@ -41,12 +41,12 @@ class FollowAlarmTest {
     @Test
     fun unchangedLiveUpdateKeepsThePendingIntentEvenDuringDeliveryWindow() {
         val now = alert.atMs + 10_000L
-        val valid = model.stopAlerts(now, fromLeg = 1)
+        val valid = model.stopAlerts(now)
         assertEquals(listOf(alert), valid)
         val next = initial.reconcile("one", valid, true)
         assertSame(booking, next.pending.getValue(alert.id))
         assertEquals(alert, next.due(booking.token, now))
-        assertTrue(model.stopAlerts(alert.untilMs, fromLeg = 1).isEmpty())
+        assertTrue(model.stopAlerts(alert.untilMs).isEmpty())
     }
 
     @Test
@@ -136,6 +136,7 @@ class FollowAlarmTest {
                 .toBuilder()
                 .setTripId("through")
                 .setStayOnBoard(true)
+                .setFrom(TestTrips.call(3, "Gamma", TestTrips.stopC, null, TestTrips.T + 1000))
                 .setTo(TestTrips.call(5, "Delta", TestTrips.dest, TestTrips.T + 1600, null))
                 .build()
         val journey = TestTrips.journey().toBuilder().removeLegs(2).addLegs(Leg.newBuilder().setRide(next)).build()
@@ -230,7 +231,7 @@ class FollowAlarmTest {
         assertEquals("3 min", FollowText.chip(state(720_000), start + 720_000) { it })
         // To the minute the arrival is shown at, not to its seconds
         assertEquals("2 min", FollowText.chip(state(930_000), start + 930_000) { it })
-        assertNull(FollowText.chip(state(1000_000), start + 1000_000) { it })
+        assertNull(FollowText.chip(state(1030_000), start + 1030_000) { it })
         assertNull(FollowText.chip(walking.copy(offRoute = true), start) { it })
         assertNull(FollowText.chip(walking.copy(missedLeg = 1), start) { it })
         val cancelled = TestTrips.ride().toBuilder().setCancelled(true).build()

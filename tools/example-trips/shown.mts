@@ -191,14 +191,13 @@ export const asHeld = (j: Api) => SAID.held(journeyOf(structuredClone(j)));
 const J = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney as {
   plans(from: LngLat, dest: object, query: object | null, want: undefined, via: object | null): Promise<Options | null>;
   take(ride: Ride, n: number, answer: object, now: number): boolean;
-  requay(steps: object[], moved: () => void): void;
 };
 const { fromSwiss, swissParts } = await import('../../apps/web/src/swiss-time.ts');
 const S: { journey: Record<string, unknown>; tracking: { track: object | null; geoVersion: number } } =
   await loadMod('state.ts');
 const JS: {
   buildSteps(c: Conn, title: string): object[];
-  applyLiveTimes(steps: object[]): void;
+  layAgain(steps: object[]): void;
   routeLegs(steps: object[]): object[];
   dayLabel(ms: number): string;
 } = await loadMod('journey-steps.ts');
@@ -540,7 +539,6 @@ export async function shown(x: Example, s: Stored, renderBeforeNews = false): Pr
   });
   if (renderBeforeNews) rowOf(c, null);
   const steps = JS.buildSteps(c, x.to.name);
-  JS.applyLiveTimes(steps);
   if (x.later) {
     clock = seconds(x.later.now) * 1000;
     const ids = s.answers.flatMap((a) => a.journeys).map((j) => j.id),
@@ -550,8 +548,7 @@ export async function shown(x: Example, s: Stored, renderBeforeNews = false): Pr
       for (const r of c.parts)
         if (r.type === 'ride') r.legs.forEach((_, n) => J.take(r, n, { trips: s.news, realtime: true }, clock)); // (as apps/web/src/app/live-engine.ts does with an answer)
     // (it is open by then: showLive() there)
-    J.requay(steps, nothing);
-    JS.applyLiveTimes(steps);
+    JS.layAgain(steps);
   }
   let last = 'Today';
   const trips = o.list.map((c) => {

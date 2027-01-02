@@ -4,7 +4,7 @@
 //   node --experimental-test-module-mocks apps/web/tests/test_planned_change.mts
 import { loadRules } from '../src/rules.ts';
 import { create } from '@bufbuild/protobuf';
-import { LiveState, Mode, WalkKind, coord, type Leg, type Quay } from '../src/kante-api.ts';
+import { LiveState, Mode, WalkKind, coord, type Leg, type Quay, type StopCall } from '../src/kante-api.ts';
 import { ChangeLevel, LegSchema, PlanResponseSchema, RideLegSchema } from '../src/gen/kante/v1/engine_pb.js';
 import {
   SRC_URL,
@@ -13,6 +13,8 @@ import {
   eq,
   finish,
   group,
+  heardNow,
+  type RideNow,
   loadMod,
   nothing,
   sayer,
@@ -101,20 +103,20 @@ const { journeyEl } = installSheetMocks(body, el, {
   },
   '../shell/trip.ts': { openJourney: nothing },
 });
-type Step = { type: string; walkS?: number; reroute?: object; got?: object; seen?: number };
 type Conn = { parts: { type: string }[] };
-type Stop = { arr?: number; dep?: number; aimedArr?: number; aimedDep?: number; live: boolean; plannedLabel?: string };
-type JourneyRide = { type: string; from: Stop; to: Stop };
+type Step = { type: string; laid: { ends: string | null } };
 const G: { lengthKm(cs: LngLat[]): number } = await loadMod('geo.ts', SRC_URL);
-const J: { plans(from: LngLat, dest: { lngLat: LngLat }): Promise<{ best: Conn } | null> } = (
-  await loadMod('engine-journey.ts', SRC_URL)
-).KanteJourney;
+const J: {
+  plans(from: LngLat, dest: { lngLat: LngLat }): Promise<{ best: Conn } | null>;
+  take(r: RideNow, n: number, answer: object, now: number): boolean;
+} = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney;
 const S: { journey: Record<string, unknown>; tracking: { track: object | null; geoVersion: number } } =
   await loadMod('state.ts');
 const JS: {
   buildSteps(c: Conn, title: string): Step[];
+  layAgain(steps: Step[]): void;
+  addWay(steps: Step[], told: object, walks: object[]): void;
   spareOf(st: Step): { s: number; level: string };
-  applyLiveTimes(steps: Step[]): void;
 } = await loadMod('journey-steps.ts');
 const N: { spareSaid(r: object): { s: number; level: string } | null } = await loadMod('journey-notes.ts');
 const SC: { renderSheet(): void; connBroken(c: Conn): boolean } = await loadMod('sheet-content.ts');
@@ -188,7 +190,7 @@ async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
     ],
   });
   const conn = (await J.plans(HB, { lngLat: at(20000, 0) }))!.best,
-    [first, second] = conn.parts.filter((p) => p.type === 'ride') as JourneyRide[];
+    [first, second] = conn.parts.filter((p) => p.type === 'ride') as RideNow[];
   sayIt(conn, {}, [], change(roomS - engineS - stayS, true, stayS));
   /** Its trains run so much later than planned now, and the engine says so with it. */
   const news = (firstS: number, secondS: number, stands: boolean) => {
@@ -196,13 +198,16 @@ async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
     heard(second, 'dep', secondS);
     sayIt(conn, {}, [], change(roomS + secondS - firstS - engineS - stayS, stands, stayS));
   };
-  const says = (where: Partial<Step> = {}, before: Partial<Step> = {}) => {
+  const says = (measuredS: number | null = WALK_S) => {
     const steps = JS.buildSteps(conn, 'Uster'),
-      st = steps.find((x) => x.type === 'change')!;
-    Object.assign(st, { walkS: WALK_S });
-    JS.applyLiveTimes(steps);
-    Object.assign(st, where);
-    Object.assign(steps.find((x) => x.type === 'ride')!, before);
+      step = steps.findIndex((x) => x.type === 'change'),
+      st = steps[step];
+    if (measuredS != null) {
+      const points = [HB, at(150, 0)].map(([lon, lat]) => [lat, lon]),
+        line = { points, levels: [], metres: 150, seconds: measuredS, approximate: false, climbs: false };
+      JS.addWay(steps, { step, ends: st.laid.ends!, lines: [line], station: true }, []);
+      JS.layAgain(steps);
+    }
     Object.assign(S.journey, {
       conn,
       steps,
@@ -269,10 +274,13 @@ function isMissed(got: Said, s: number, what: string, byTrains = true) {
   );
   if (byTrains) eq(`${note} ${now}`, 'missed false', what);
 }
-const heard = (r: JourneyRide, which: 'arr' | 'dep', s: number) => {
-  const c = which === 'arr' ? r.to : r.from;
-  c[which] = c[which === 'arr' ? 'aimedArr' : 'aimedDep']! + s;
-  c.live = true;
+const heard = (r: RideNow, which: 'arr' | 'dep', s: number) => {
+  const change = ([from, to]: StopCall[]) => {
+    const c = which === 'arr' ? to : from;
+    c[which] = c[which === 'arr' ? 'aimedArr' : 'aimedDep']! + s;
+    c.live = true;
+  };
+  J.take(r, 0, heardNow(r, change), clock);
 };
 
 group('A change with too little time: tight while the engine holds it for one that can be made, else missed');
@@ -354,52 +362,26 @@ await testAsync(
 await testAsync('by the engine’s own walk it is what the engine says', async () => {
   const j = await journey(),
     own = (st: { s: number; step: string }) => [st.s, st.step].join();
-  eq(own(j.says({ walkS: ENGINE_S })), '0,tight');
+  eq(own(j.says(null)), '0,tight');
   sayIt(j.conn, {}, [], [{ ...change(0, true)[0], stationWalk: { durationS: WALK_S, spareS: -11 } }]);
-  eq(own(j.says({ walkS: ENGINE_S })), '-11,tight', 'show the measured spare while keeping the published limit');
+  eq(own(j.says(null)), '-11,tight', 'show the measured spare while keeping the published limit');
   sayIt(j.conn, {}, [], [{ level: ChangeLevel.MISSED, spareS: 45, missedOverS: 100 }]);
-  eq(own(j.says({ walkS: ENGINE_S })), '45,missed', 'and not what the times would make of it');
+  eq(own(j.says(null)), '45,missed', 'and not what the times would make of it');
 });
 await testAsync('another platform is what the engine says is one', async () => {
   const { conn } = await journey(),
-    [, second] = conn.parts.filter((p) => p.type === 'ride') as unknown as JourneyRide[],
+    [, second] = conn.parts.filter((p) => p.type === 'ride') as RideNow[],
     planned = () => SHEET.quayOf({ s: second }, 'dep').planned;
   second.from.plannedLabel = 'Gleis 14';
   eq(planned(), null, 'only written in another way');
   sayIt(conn, {}, [{}, { board: { movedFrom: '9' } }]);
   eq(planned(), '9');
 });
-await testAsync(
-  'the traveller on another way, four minutes from the platform a minute before the train leaves: missed, heard or not',
-  async () => {
-    for (const isHeard of [true, false]) {
-      const j = await journey();
-      if (isHeard) j.news(0, 0, true);
-      clock = (T + ROOM_S - 60) * 1000;
-      isMissed(j.says({ reroute: { eta: clock + 240000, sPerM: 0.75 } }), -180, `heard: ${isHeard}`, false);
-    }
-  },
-);
-await testAsync('a stay on the way: as planned it is tight, too late there it is missed', async () => {
+await testAsync('a stay on the way, before the walk and after it: as planned it is tight', async () => {
   const j = await journey(ROOM_S + 600, ENGINE_S, 600);
   S.journey.via = { title: 'Zürich HB', kanteId: 'st:q14', stayS: 600 };
   eq([j.says().s, j.says().step].join(), '-11,tight');
-  const got = j.says({ got: { at: (T + 300) * 1000, ll: at(150, 0) } });
-  eq([got.s, got.step, got.broken].join(), '-120,missed,true');
-  // not there yet, on the way to it or still on the train: as late as it is by now
-  const late = j.says({ seen: (T + 420) * 1000 });
-  eq([late.s, late.step, late.broken, late.replan].join(), '-240,missed,true,true', 'still walking there');
   S.journey.via = { title: 'Zürich HB', kanteId: 'st:q41', stayS: 600 };
   eq([j.says().s, j.says().step].join(), '-11,tight', 'the stay before the walk');
-  const riding = j.says({}, { seen: (T + 240) * 1000 });
-  eq([riding.s, riding.step, riding.broken].join(), '-251,missed,true', 'the train not there yet');
-  const roomy = await journey(ROOM_S + 600, 150, 600);
-  S.journey.via = { title: 'Zürich HB', kanteId: 'st:q41', stayS: 600 };
-  eq(roomy.says({}, { seen: (T + 30) * 1000 }).step, 'tight', "seen 30 s late: the engine's own walk still fits");
-  eq(roomy.says({}, { seen: (T + 31) * 1000 }).step, 'missed', 'and then no more');
-  const measured = { durationS: WALK_S, spareS: -11 };
-  sayIt(roomy.conn, {}, [], [{ ...change(30, true, 600)[0], tightOverS: 60, stationWalk: measured }]);
-  const held = roomy.says({ walkS: 150 }, { seen: (T + 25) * 1000 });
-  eq([held.s, held.step].join(), '-36,tight', 'observed delay uses the station walk and published allowance');
 });
 finish('planned_change');

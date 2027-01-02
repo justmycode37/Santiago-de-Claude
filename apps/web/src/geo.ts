@@ -15,6 +15,8 @@ export const EARTH_R_M = 6371000,
   EQUATOR_M = 40075016.686,
   STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
 export const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+/** A place of the shared rules. */
+export const lngLat = (p: number[]): LngLat => [p[1], p[0]];
 /** A place as the shared rules take it. */
 export function latLon(p: LngLat): { lat: number; lon: number };
 export function latLon(p?: LngLat | null): { lat: number; lon: number } | undefined;

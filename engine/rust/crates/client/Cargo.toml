@@ -40,3 +40,6 @@ mem = []
 [[example]]
 name = "memory"
 required-features = ["mem"]
+
+[dev-dependencies]
+base64 = "0.22"

@@ -1,11 +1,9 @@
 import { journeyRules as timelineRules } from '../plan-flow.ts';
-import * as Timeline from '../timeline-wire.ts';
-import { splitPlatform } from '../station-identity.ts';
+import * as Follow from '../follow-wire.ts';
 import { AIMED, hasForecast, kDur, kDurExact, type ChangeSpare, type StopTime } from './journey-notes.ts';
-import { platformKey } from '../util.ts';
-import { cumKm, distKm, pointAtKm, splitAtKm } from '../geo.ts';
-import type { RoutedWalk, WalkEnd } from './routing.ts';
-import { journey, searchState, tracking, type JourneyDest } from './state.ts';
+import { cumKm, distKm, pointAtKm, splitAtKm, lngLat } from '../geo.ts';
+import type { RoutedWalk } from './routing.ts';
+import { journey, tracking, type JourneyDest } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { viasOf, type JourneyVia } from '../shared-journey.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
@@ -15,18 +13,17 @@ export { lineColor, lineLabel, lineVars, type LineLike, type LineMode };
 import { lookIs13 } from '../shell/look.ts';
 import {
   KanteJourney,
-  stationOf,
-  walkInput,
+  walkLeg,
   type Journey,
   type JourneyPart,
   type JourneyPlatformAt,
   type JourneyRide,
-  type JourneyWalk,
 } from '../engine-journey.ts';
-import { WalkKind, ll, type Quay, type StopCall } from '../kante-api.ts';
-import { saidChange, saidLeaveBy, saidWith } from '../said.ts';
-import { nowMs } from '../now.ts';
+import { routed, walkParts } from '../engine-walk.ts';
+import { ll, lls, type StopCall, type Walk } from '../kante-api.ts';
+import { engineNow, nowMs } from '../now.ts';
 import { delayMinutes, swissDayLabel, swissHm } from '../swiss-time.ts';
+import { toldOf } from '../told.ts';
 
 export const nounOf = (mode: LineMode) =>
   mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay';
@@ -59,28 +56,23 @@ export interface WalkedPiece {
   levels?: number[];
 }
 type Without<K extends string> = { [P in K]?: undefined };
-type FootKeys = 'lines' | 'walks' | 'floors' | 'walkS' | 'kanteWalk' | 'engineWalks' | 'walked' | 'reroute';
-type WalkKeys = 'min' | 'start' | 'toName' | 'final' | 'via' | 'board' | 'alight';
+type FootKeys = 'lines' | 'walks' | 'floors' | 'walkS' | 'engineWalks' | 'walked' | 'reroute';
+type WalkKeys = 'min' | 'toName' | 'final' | 'via' | 'board' | 'alight';
 type ChangeKeys = 'prev' | 'walkMin' | 'points';
-type RideKeys = 's' | 'path' | 'stops' | 'stopIdx' | 'depLL' | 'arrLL' | 'depAt' | 'arrAt';
+type RideKeys = 's' | 'path' | 'stops' | 'depLL' | 'arrLL' | 'depAt' | 'arrAt';
 type ArriveKeys = 'destTitle' | 'time' | 'end';
-/** `n`: which via, counted from the last one (those behind you are dropped from the front). */
-interface StepVia {
-  n: number;
-  k?: number;
-  walk?: 'to' | 'from';
-}
 interface JourneyStepBase {
-  /** The vias this step is at, in a journey planned through several of them; not set with one, which viaStep() looks for. */
-  vias?: StepVia[];
+  /** All that the rules say of it. What follows are the same things as the page shows them. */
+  laid: Follow.Stage;
   prevRide?: JourneyRideStep;
   nextRide?: JourneyRideStep;
   _line?: LngLat[];
   _lv?: number;
   _dirs?: JourneyDirection[];
   _dirsV?: number;
-  got?: { at: number; ll: LngLat };
-  seen?: number;
+  /** The line that is drawn, as it came. */
+  _lies?: string;
+  _by?: StepWay;
 }
 interface JourneyFootStep extends JourneyStepBase {
   t0: number | null;
@@ -92,33 +84,23 @@ interface JourneyFootStep extends JourneyStepBase {
   walkEst?: boolean;
   /** A platform changed: the way between the two is another one than planned. */
   newWay?: boolean;
-  kanteWalk?: boolean;
-  engineWalks?: JourneyWalk[];
-  ends?: [WalkEnd, WalkEnd][];
-  walkRev?: number;
-  _netFor?: LngLat[][];
-  _netSig?: string;
-  _netEnds?: string;
-  _modelDrawn?: boolean;
-  _askFor?: LngLat[][];
-  _askSig?: string;
-  _rowTimed?: boolean;
+  engineWalks?: Walk[];
   toLL?: LngLat;
   walked?: WalkedPiece[];
   reroute?: { eta: number; sPerM: number };
+  /** Where it led (`laid.ends`) when its way was asked for last. */
+  asked?: string;
 }
 export interface JourneyWalkStep extends JourneyFootStep, Without<ChangeKeys | RideKeys | ArriveKeys> {
   type: 'walk';
   via?: 'to' | 'from';
   min: number;
-  start: number | null;
   toName: string;
   final?: boolean;
   next?: JourneyRide;
   board?: LngLat | null;
   from?: JourneyRide | null;
   alight?: LngLat | null;
-  _liveShift?: number;
 }
 export interface JourneyChangeStep extends JourneyFootStep, Without<WalkKeys | 'from' | RideKeys | ArriveKeys> {
   type: 'change';
@@ -136,13 +118,13 @@ export interface JourneyRideStep
   s: JourneyRide;
   path: LngLat[];
   stops: LngLat[];
-  stopIdx: number[];
   depLL: LngLat | null;
   arrLL: LngLat | null;
   depAt: JourneyPlatformAt;
   arrAt: JourneyPlatformAt;
   _kms?: number[];
   _kmFor?: LngLat[];
+  /** The place of each stop in the line. */
   pathIdx?: number[];
 }
 export interface JourneyArriveStep
@@ -157,13 +139,6 @@ export interface JourneyArriveStep
 export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep | JourneyArriveStep;
 
 const ms = (t: number | null | undefined) => (t != null ? t * 1000 : null);
-const sameStation = (q: Quay | null | undefined, c: StopCall | null | undefined) =>
-  !!(q && c && q.stationId === c.quay?.stationId);
-const platformEndOf = (pa: JourneyPlatformAt | null | undefined): WalkEnd => ({
-  platform: true,
-  ...(pa?.edge ? { level: pa.edge.level || 0, ref: platformKey(pa.edge.ref) || null } : {}),
-  ...(pa?.quay ? { quay: pa.quay } : {}),
-});
 const MODE_ICON = {
   train:
     '<path d="M7 3h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM4 10h16M8 17l-2 4M16 17l2 4M8.5 13.5h.01M15.5 13.5h.01"/>',
@@ -203,350 +178,243 @@ export const legEnd = (s: JourneyRide, n: number) => {
 };
 /** Planned from on board: it starts on the vehicle you are on. */
 export const isOnboard = (conn: Journey | null | undefined) => !!conn?.parts.find(isRide)?.legs[0].onboard;
-/** The trip's vias at this step (with one via: that one, wherever it is). */
-export const viasAt = (st: JourneyStep): JourneyVia[] =>
-  !st.vias ? viasOf(journey.via).slice(0, 1) : st.vias.flatMap(({ n }) => viasOf(journey.via).at(-n) ?? []);
-export const viaStayAt = (st: JourneyChangeStep) => connection(st).stayS;
-export const footEnd = (st: JourneyStep): LngLat | undefined => st.lines?.[st.lines.length - 1]?.at(-1);
-const seconds = (t?: number | null) => (t == null ? null : t / 1000);
-export const viaInputs = (via = journey.via) =>
-  viasOf(via).map((v) => ({
-    station: v.kanteId,
-    stayS: v.stayS,
-    point: v.lngLat && { lat: v.lngLat[1], lon: v.lngLat[0] },
-  }));
-function frame(s: JourneyStep): Timeline.Frame {
-  const from = s.type === 'change' ? s.prev : s.type === 'walk' ? s.from : null,
-    next = s.next,
-    ride = s.s;
-  return {
-    kind: s.type,
-    via: s.via,
-    stops: ride?.stops?.map(stationOf),
-    off: stationOf(from?.to),
-    on: stationOf(next?.from),
-    stations: s.engineWalks?.map((w) => w.to?.quay?.stationId ?? ''),
-    anchors: s.vias?.map((a) => ({ n: a.n, stop: a.k ?? null, walk: a.walk ?? null })),
-    arrival: (ride ?? from)?.to?.arr,
-    departure: (ride ?? next)?.from?.dep,
-    t0: seconds(s.t0),
-    t1: seconds(s.time ?? s.t1),
-    minutes: s.walkMin ?? s.min,
-    walkS: s.walkS,
-    waitS: s.engineWalks?.[0]?.waitS,
-    plannedEnd: s.engineWalks?.at(-1)?.arr,
-    finalWalk: s.final,
-    freeAt: saidWith(from)?.freeAt,
-    shift: next ? (saidLeaveBy(next) || 0) / 1000 : 0,
-    previousShift: s.type === 'walk' ? (s._liveShift ?? 0) / 1000 : 0,
-    eta: seconds(s.reroute?.eta),
-    got: seconds(s.got?.at),
-    moved: !!s.got && gotAt(s) == null,
-    seen: seconds(s.seen),
-  };
-}
-interface Visit {
-  /** Which via, counted from the last one. */
-  n?: number;
-  stayS?: number;
-  p?: Place | null;
-  now?: number;
-  /** The via itself, to find whose row says it, among the trip's ends by their names. */
-  about?: JourneyDest;
-  origin?: string;
-  destination?: string;
-}
-export const endOfTrip = (d: Pick<JourneyDest, 'title' | 'lngLat' | 'kanteId'>): Timeline.End => ({
+/** The trip's vias at this step. */
+export const viasAt = (st: JourneyStep): JourneyVia[] => {
+  const vias = viasOf(journey.via);
+  return st.laid.vias.length ? st.laid.vias.flatMap(({ n }) => vias.at(-n) ?? []) : vias.slice(0, 1);
+};
+export const endOfTrip = (d: Pick<JourneyDest, 'title' | 'lngLat' | 'kanteId'>) => ({
   title: d.title,
   id: d.kanteId,
   point: d.lngLat && { lat: d.lngLat[1], lon: d.lngLat[0] },
 });
-/** Where a via is in the journey, when it is reached and whether it is behind you. */
-export function locate(
-  steps: JourneyStep[],
-  station: string | undefined,
-  { n = 1, stayS = 0, p = null, now = nowMs(), about, origin, destination }: Visit = {},
-) {
-  const frames = steps.map(frame);
-  if (about) {
-    const end = (c: StopCall | undefined) =>
-      c?.quay && endOfTrip({ title: stopName(c), lngLat: ll(c.quay.pos), kanteId: c.quay.stationId });
-    steps.forEach((s, i) => {
-      if (s.type === 'ride') Object.assign(frames[i], { board: end(s.s.from), alight: end(s.s.to) });
-    });
-  }
-  return Timeline.locate(timelineRules(), {
-    about: about && endOfTrip(about),
-    origin,
-    destination,
-    steps: frames,
-    station,
-    n,
-    stayS,
-    place: p?.i,
-    now: now / 1000,
-    vias: viaInputs(),
-  });
+
+export interface WalkEnd {
+  gps?: boolean;
+  platform?: boolean;
+  level?: number | null;
+  ref?: string | null;
+  quay?: string;
+  exact?: boolean;
 }
-export function viaStep(steps: JourneyStep[], station?: string, n = 1) {
-  const v = locate(steps, station, { n });
-  return v ? { i: v.i, ...(v.stop != null && { k: v.stop }), ...(v.walk && { walk: v.walk }) } : null;
+const quayOf = (c: StopCall | undefined): WalkEnd => (c?.quay?.id ? { quay: c.quay.id } : {});
+/** The platforms that the walk of a step leads from and to. */
+export const walkEnds = (st: JourneyStep): [WalkEnd, WalkEnd] => [
+  st.walked ? {} : quayOf(st.prevRide?.s.to),
+  quayOf(st.nextRide?.s.from),
+];
+
+// MARK: The steps as the rules lay them out
+
+/** A way of a step that was asked for after the plan was made: as the rules are told of it, and with what the page says of it. */
+export interface StepWay {
+  told: Follow.WayTold;
+  walks: RoutedWalk[];
+  floors: KanteFloorChange[] | null;
 }
-export function viaMark(steps: JourneyStep[], via = journey.via) {
-  const v = via && locate(steps, via.kanteId, { n: viasOf(via).length });
-  return v ? { i: v.i, seated: v.seated, after: v.after } : null;
+interface Plan {
+  conn: Journey;
+  title: string;
+  vias: JourneyVia[];
+  wishes: Follow.Wish[];
+  ways: StepWay[];
+  told?: Follow.Told;
+  /** Counts what `told` has been. */
+  version: number;
+  /** What the lines are of. */
+  drawn?: Follow.Told;
+  laid: Follow.Laid;
 }
-type Place = { i: number; kmIn: number };
-export const gotAt = (
-  st: JourneyStep | undefined,
-  g = st?.got,
-  end = g && st && st.type !== 'ride' ? footEnd(st) : null,
-): number | null => (!g || !st ? null : st.type === 'ride' || (end && distKm(g.ll, end) < 0.001) ? g.at : null);
-export function endAt(
-  st: JourneyStep,
-  p: Place | null = tracking.hooks?.gpsPlace?.()?.p ?? null,
-  steps: JourneyStep[] = journey.steps,
-  now = nowMs(),
-): number | null {
-  const i = steps.indexOf(st);
-  return ms(
-    Timeline.observed(timelineRules(), {
-      got: seconds(st.got?.at),
-      moved: !!st.got && gotAt(st) == null,
-      now: now / 1000,
-      place: p?.i,
-      seen: seconds(st.seen),
-      step: i < 0 ? null : i,
-      t1: seconds(st.t1),
-    }),
-  );
-}
-export function viaArrival(
-  steps: JourneyStep[],
-  station: string | undefined,
-  stayS = 0,
-  p: Place | null = tracking.hooks?.gpsPlace?.()?.p ?? null,
-  now = nowMs(),
-  n = 1,
-): { i: number; t: number; end: boolean } | null {
-  const v = locate(steps, station, { n, stayS, p, now });
-  return v?.arrival == null ? null : { i: v.step, t: v.arrival * 1000, end: v.ends };
-}
-function placeRide(s: JourneyRide) {
-  // A new row can be built *after* a live update. Its walk still came
-  // from the original legs. Replay the same endpoint comparison as a
-  // journey which was open when the platform moved.
-  const from = s.legs[0]?.from,
-    to = s.legs.at(-1)?.to;
-  const original =
-    from?.quay && to?.quay && s.live?.some((leg) => leg.trip)
-      ? { ...s, stops: [from, ...s.stops.slice(1, -1), to] }
-      : s;
-  const at = s.stops.map((_, k) => KanteJourney.at(original, k)),
-    pts = at.map((a) => a.ll),
-    way = KanteJourney.ridePath(s);
-  return {
-    path: way ? [pts[0], ...way.path, pts.at(-1)!] : pts,
-    stops: pts,
-    pathIdx: way ? way.idx.map((i) => i + 1) : undefined,
-    stopIdx: pts.map((_, k) => k),
-    depLL: pts[0],
-    arrLL: pts.at(-1)!,
-    depAt: at[0],
-    arrAt: at.at(-1)!,
+const PLANS = new WeakMap<readonly JourneyStep[], Plan>();
+export const laidOf = (steps: readonly JourneyStep[]) => PLANS.get(steps)?.laid;
+export const waysOf = (steps: readonly JourneyStep[]) => PLANS.get(steps)?.ways ?? [];
+
+type Parts = Record<string, unknown>;
+const isSame = (a: unknown, b: unknown, depth: number): boolean =>
+  a === b ||
+  (!!depth &&
+    !!a &&
+    !!b &&
+    typeof a === 'object' &&
+    typeof b === 'object' &&
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([k, v]) => isSame(v, (b as Parts)[k], depth - 1)));
+function told(plan: Plan): Follow.Told {
+  const now = {
+    ...toldOf(plan.conn),
+    ways: plan.ways.map((w) => w.told),
+    vias: plan.wishes,
+    marginS: (SETTINGS.prefs?.().extraChangeMin || 0) * 60,
+    pace: KanteJourney.options().walkSpeed,
+    origin: journey.from,
+    destination: plan.title,
   };
+  if (!isSame(plan.told, now, 3)) [plan.told, plan.version] = [now, plan.version + 1];
+  return plan.told!;
 }
-export function syncEnds(steps: JourneyStep[]) {
-  for (const st of steps) {
-    if (st.type !== 'walk' && st.type !== 'change') continue;
-    const old = st.ends || [],
-      n = Math.max(1, (st.lines || []).length);
-    const from = st.walked ? {} : st.prevRide ? platformEndOf(st.prevRide.arrAt) : old[0]?.[0] || {};
-    const to = st.nextRide ? platformEndOf(st.nextRide.depAt) : old.at(-1)?.[1] || {};
-    const joint = (k: number, side: 0 | 1): WalkEnd => (old.length === n ? old[k][side] : { exact: true });
-    st.ends = Array.from({ length: n }, (_, k): [WalkEnd, WalkEnd] => [
-      k === 0 ? from : joint(k, 0),
-      k === n - 1 ? to : joint(k, 1),
-    ]);
-  }
+/** What the rules are told of these steps, and a number that is another one once that is something else. */
+export function toldSteps(steps: readonly JourneyStep[]) {
+  const plan = PLANS.get(steps);
+  return plan ? { trip: told(plan), version: plan.version } : null;
 }
-export function buildSteps(conn: Journey, destTitle: string) {
-  const rides = conn.parts
-    .filter(isRide)
-    .map((s) => ({ type: 'ride' as const, s, ...placeRide(s), t0: planMs(s.from, 'dep'), t1: planMs(s.to, 'arr') }));
-  const planned = journey.options?.via ?? journey.via;
-  const vias = viaInputs(planned);
-  const layout = Timeline.layout(timelineRules(), {
-    vias,
-    parts: conn.parts.map((p) =>
-      p.type === 'ride' ? { stops: p.stops.map(stationOf) } : { walk: { ...walkInput(p), waitS: p.waitS } },
-    ),
-  });
-  const steps = layout.map<JourneyStep>((row) => {
-    const from = row.from == null ? null : rides[row.from],
-      next = row.next == null ? null : rides[row.next];
-    const base: JourneyStepBase = {
-      prevRide: row.prevRide == null ? undefined : rides[row.prevRide],
-      nextRide: row.nextRide == null ? undefined : rides[row.nextRide],
-    };
-    if (vias.length > 1)
-      base.vias = row.vias.map(({ n, stop, walk }) => {
-        if (stop == null || row.ride == null) return { n, ...(walk && { walk }) };
-        const ride = rides[row.ride].s,
-          call = ride.stops[stop];
-        return {
-          n,
-          // (none: the vehicle they are on now does not stop there)
-          get k() {
-            const at = ride.stops.indexOf(call);
-            return at < 0 ? undefined : at;
-          },
-        };
-      });
-    if (row.kind === 'ride') return Object.assign(rides[row.ride!], base);
-    if (row.kind === 'arrive')
-      return { ...base, type: 'arrive', destTitle, time: conn.t1, from: from?.s ?? null, end: from?.arrLL ?? null };
-    const lines: LngLat[][] = [],
-      ends: [WalkEnd, WalkEnd][] = [];
-    const legs = row.walks.map((idx) => {
-      const w = conn.parts[idx] as JourneyWalk;
-      const a = base.prevRide && sameStation(w.from?.quay, base.prevRide.s.to) ? base.prevRide : null;
-      const b = base.nextRide && sameStation(w.to?.quay, base.nextRide.s.from) ? base.nextRide : null;
-      lines.push([a ? a.arrLL! : ll(w.from?.pos), b ? b.depLL! : ll(w.to?.pos)]);
-      ends.push([
-        a
-          ? platformEndOf(a.arrAt)
-          : idx === 0
-            ? searchState.tripStart
-              ? {}
-              : { gps: true }
-            : w.kind === WalkKind.FROM_VIA
-              ? {}
-              : { platform: true },
-        b
-          ? platformEndOf(b.depAt)
-          : idx === conn.parts.length - 1 || w.kind === WalkKind.TO_VIA
-            ? {}
-            : { platform: true },
-      ]);
-      return w;
+const lay = (plan: Plan, bare: boolean) =>
+  Follow.lay(timelineRules(), { trip: told(plan), now: nowMs() / 1000, engineNow: engineNow(), bare });
+/** The steps as they are by now, where nobody follows them. */
+export function layAgain(steps: JourneyStep[]) {
+  const plan = PLANS.get(steps),
+    laid = plan && lay(plan, told(plan) === plan.drawn);
+  if (laid) takeLaid(steps, laid);
+}
+/** Shows the steps as they are laid out now. Whether one of them lies elsewhere than before. */
+export function takeLaid(steps: JourneyStep[], laid: Follow.Laid): boolean {
+  const plan = PLANS.get(steps)!,
+    lines = plan.drawn === plan.told ? null : (laid.lines ?? lay(plan, false)?.lines);
+  let moved = false;
+  plan.laid = laid;
+  steps.forEach((st, i) => (st.laid = laid.steps[i]));
+  if (lines) {
+    steps.forEach((st, i) => {
+      const line = lines[i],
+        { way, lost } = st.laid,
+        by = way == null ? undefined : plan.ways[way],
+        lies = JSON.stringify([line, lost, st.type === 'ride' && [st.s.from.quay, st.s.to.quay]]);
+      if (lies === st._lies && by === st._by) return;
+      [st._lies, st._by] = [lies, by];
+      if (st.type === 'ride') drawRide(st, line);
+      else if (st.type !== 'arrive')
+        drawWalk(st, line, by, by ?? plan.ways.findLast((w) => w.told.step === i && w.told.walked));
+      moved = true;
     });
-    const leg = legs.at(-1);
-    let st: JourneyWalkStep | JourneyChangeStep;
-    if (row.kind === 'change') {
-      const a = from!,
-        b = next!;
-      if (!lines.length) {
-        if (distKm(a.arrLL, b.depLL) > 0.015 || (a.arrAt.edge?.level || 0) !== (b.depAt.edge?.level || 0))
-          lines.push([a.arrLL, b.depLL]);
-        ends.push([platformEndOf(a.arrAt), platformEndOf(b.depAt)]);
-      }
-      st = {
-        ...base,
-        type: 'change',
-        prev: a.s,
-        next: b.s,
-        walkMin: row.minutes,
-        lines,
-        ends,
-        points: [a.arrLL, b.depLL],
-        t0: null,
-        t1: null,
-      };
-    } else {
-      const start = ms(legs[0]?.dep),
-        t0 = start ?? conn.t0;
-      const name =
-        row.via === 'to'
-          ? viasOf(journey.via).at(-(row.vias[0]?.n ?? 1))?.title ||
-            viasOf(planned).at(-(row.vias[0]?.n ?? 1))?.title ||
-            leg?.to?.name ||
-            'Via'
-          : next
-            ? stopName(next.s.from)
-            : destTitle;
-      st = {
-        ...base,
-        type: 'walk',
-        min: row.minutes,
-        lines,
-        ends,
-        start,
-        t0,
-        t1: t0 + (leg?.durationS ?? 0) * 1000,
-        toName: name,
-        ...(row.via && { via: row.via }),
-        ...(row.finalWalk && { final: true }),
-        ...(next
-          ? { next: next.s, board: next.depLL }
-          : { from: from?.s ?? null, alight: from?.arrLL ?? null, toLL: lines.at(-1)?.at(-1) }),
-      };
-    }
-    if (leg) {
-      st.engineWalks = legs;
-      KanteJourney.setWalk(st, leg);
-    }
-    return st;
+    for (const st of steps) st.type !== 'ride' && join(st, steps);
+    plan.drawn = plan.told;
+  }
+  for (const st of steps) time(st);
+  return moved;
+}
+function drawRide(st: JourneyRideStep, { path: way, stopAt, hasWay }: Follow.Shape) {
+  const { s } = st,
+    path = lls(way);
+  Object.assign(st, {
+    path,
+    pathIdx: stopAt,
+    // (its stops are beside the way of the vehicle)
+    stops: hasWay ? s.stops.map((c, k) => (c.quay?.pos ? ll(c.quay.pos) : path[stopAt[k]])) : path,
+    depLL: path[0] ?? null,
+    arrLL: path.at(-1) ?? null,
+    depAt: KanteJourney.at(s, 0),
+    arrAt: KanteJourney.at(s, s.stops.length - 1),
   });
-  if (steps.some((s) => s.type === 'ride' && s.s.live?.some((leg) => leg.trip)))
-    KanteJourney.requay(steps, () => syncEnds(steps));
-  applyLiveTimes(steps);
+}
+/** `by`: the way that it goes by, if it is another one than planned. `from`: the one that began where they were. */
+function drawWalk(st: JourneyWalkStep | JourneyChangeStep, line: Follow.Shape, by?: StepWay, from?: StepWay) {
+  const all = lls(line.path),
+    lines = line.breaks.map((a, k) => all.slice(a, line.breaks[k + 1]));
+  const planned = (w: Walk, k: number): RoutedWalk => {
+    const of = routed(w);
+    if (of && !of.approx) return walkParts(w).walks[0];
+    return of
+      ? { ...of, coords: lines[k] }
+      : { coords: lines[k], steps: null, dist: w.distanceM, approx: true, walkS: w.durationS };
+  };
+  const walks = by ? by.walks : st.laid.lost || !st.engineWalks?.length ? undefined : st.engineWalks.map(planned);
+  Object.assign(st, {
+    // (the points of what the page says of a way are those of its line)
+    lines: walks?.map((w) => w.coords) ?? lines,
+    walks,
+    floors: by ? by.floors : walks && st.laid.routed ? st.engineWalks!.flatMap((w) => walkParts(w).floors) : undefined,
+    walked: from?.told.walked?.map(({ points, ...pc }) => ({ ...pc, coords: points.map(lngLat) })),
+    toLL: st.laid.goal && lngLat(st.laid.goal),
+  });
+}
+/** Where the rides before and after it are boarded and left. */
+function join(st: Exclude<JourneyStep, JourneyRideStep>, steps: readonly JourneyStep[]) {
+  const at = (ride: JourneyRide | null | undefined) =>
+    steps.find((x): x is JourneyRideStep => x.type === 'ride' && x.s === ride);
+  if (st.type === 'change') st.points = [at(st.prev)?.arrLL ?? null, at(st.next)?.depLL ?? null];
+  else if (st.type === 'arrive') st.end = at(st.from)?.arrLL ?? null;
+  else if (st.next) st.board = at(st.next)?.depLL ?? null;
+  else st.alight = at(st.from)?.arrLL ?? null;
+}
+function time(st: JourneyStep) {
+  const { t0, t1, walkS, minutes, estimated, newWay, eta, rate } = st.laid;
+  if (st.type === 'arrive') return void (st.time = ms(t1));
+  Object.assign(st, { t0: ms(t0), t1: ms(t1) });
+  if (st.type === 'ride') return;
+  Object.assign(st, st.type === 'change' ? { walkMin: minutes } : { min: minutes }, {
+    walkS: walkS ?? undefined,
+    walkEst: estimated || newWay,
+    newWay,
+    reroute: eta != null && rate != null ? { eta: eta * 1000, sPerM: rate } : undefined,
+  });
+}
+/** `ways`: what was asked for since the plan was made, where the same journey was shown before. */
+export function buildSteps(conn: Journey, destTitle: string, ways: readonly StepWay[] = []): JourneyStep[] {
+  const vias = viasOf(journey.options?.via ?? journey.via),
+    wishes = vias.map((v) => ({ place: endOfTrip(v), stayS: v.stayS })),
+    plan = { conn, title: destTitle, vias, wishes, ways: [...ways], version: 0 } as unknown as Plan,
+    laid = lay(plan, false);
+  if (!laid) return [];
+  const all = conn.parts.filter(isRide),
+    rides = all.map((s) => ({ type: 'ride', s }) as JourneyRideStep),
+    ride = (n: number | null) => (n == null ? null : all[n]);
+  const steps = laid.steps.map((row): JourneyStep => {
+    const base = {
+      ...{ laid: row, prevRide: rides[row.prevRide ?? -1], nextRide: rides[row.nextRide ?? -1] },
+      ...(row.legs.length && row.ride == null && { engineWalks: row.legs.map((k) => walkLeg(conn.legs[k])!) }),
+    };
+    switch (row.kind) {
+      case 'ride':
+        return Object.assign(rides[row.ride!], base);
+      case 'arrive':
+        return { ...base, type: 'arrive', destTitle, from: ride(row.from) } as JourneyArriveStep;
+      case 'change':
+        return { ...base, type: 'change', prev: ride(row.from), next: ride(row.next) } as JourneyChangeStep;
+      case 'walk': {
+        const next = ride(row.next),
+          n = row.vias[0]?.n ?? 1,
+          via = row.via === 'to' && (viasOf(journey.via).at(-n) ?? vias.at(-n));
+        return {
+          ...base,
+          type: 'walk',
+          toName:
+            row.via === 'to'
+              ? (via && via.title) || base.engineWalks?.at(-1)?.to?.name || 'Via'
+              : next
+                ? stopName(next.from)
+                : destTitle,
+          ...(row.via && { via: row.via }),
+          ...(row.finalWalk && { final: true }),
+          ...(next ? { next } : { from: ride(row.from) }),
+        } as JourneyWalkStep;
+      }
+    }
+  });
+  PLANS.set(steps, plan);
+  takeLaid(steps, laid);
   return steps;
 }
-function times(steps: readonly JourneyStep[]) {
-  return Timeline.retime(timelineRules(), {
-    steps: steps.map(frame),
-    now: nowMs() / 1000,
-    place: tracking.hooks?.gpsPlace?.()?.p?.i,
-    vias: viaInputs(),
-  });
+/** What came of asking for the way of step `i` once more: a way in place of those it had, or none (`walks`). */
+export function addWay(
+  steps: readonly JourneyStep[],
+  told: Follow.WayTold,
+  walks?: RoutedWalk[],
+  floors?: KanteFloorChange[],
+) {
+  const plan = PLANS.get(steps);
+  if (!plan) return;
+  const isFailed = (w: StepWay) => !w.walks.length;
+  plan.ways = plan.ways.filter((w) => w.told.step !== told.step || (!walks && !isFailed(w)));
+  plan.ways.push({ told, walks: walks ?? [], floors: floors?.length ? floors : null });
 }
-export function applyLiveTimes(steps: JourneyStep[]) {
-  times(steps).forEach((t, i) => {
-    const st = steps[i];
-    if (st.type === 'arrive') st.time = ms(t.t1);
-    else {
-      st.t0 = ms(t.t0);
-      st.t1 = st.reroute?.eta ?? ms(t.t1);
-      if (st.type === 'walk') st._liveShift = t.shift * 1000;
-    }
-  });
-}
-export const startOf = (steps: readonly JourneyStep[], conn: Journey) => {
-  const st = steps[0];
-  if (st?.type === 'walk') return st.t0 ?? conn.t0;
-  return conn.t0 + ((st?.type === 'ride' && saidLeaveBy(st.s)) || 0);
-};
-export const endOf = (steps: readonly JourneyStep[], conn: Journey) =>
-  steps.at(-1)?.type === 'arrive' && steps.at(-1)!.time != null ? steps.at(-1)!.time! : conn.t1;
+
+export const startOf = (steps: readonly JourneyStep[], conn: Journey) => ms(laidOf(steps)?.start) ?? conn.t0;
+export const endOf = (steps: readonly JourneyStep[], conn: Journey) => ms(laidOf(steps)?.end) ?? conn.t1;
 /** How many minutes later than in the timetable it arrives: its last ride, only by a forecast. Not against `conn.t1`: that is the engine's time, and
  *  the walk to the door is measured again on our own paths; a delay known when it was planned is in it already. */
 export const arrivesLate = (steps: readonly JourneyStep[]) =>
   Math.max(0, lateMin(steps.findLast((st): st is JourneyRideStep => st.type === 'ride')?.s.to, 'arr'));
 export const journeyStart = () => startOf(journey.steps, journey.conn!),
   journeyEnd = () => endOf(journey.steps, journey.conn!);
-function connection(st: JourneyChangeStep, dep = liveMs(st.next.from, 'dep'), arr = liveMs(st.prev.to, 'arr')) {
-  const c = saidChange(st.next);
-  return Timeline.connection(timelineRules(), {
-    step: { ...frame(st), arrival: seconds(arr), departure: seconds(dep) },
-    vias: viaInputs(),
-    now: nowMs() / 1000,
-    previousEnd: seconds(st.prevRide && endAt(st.prevRide)),
-    end: seconds(endAt(st)),
-    engineS: st.engineWalks?.at(-1)?.durationS,
-    extraS: (SETTINGS.prefs?.().extraChangeMin || 0) * 60,
-    said: c && {
-      level: c.level,
-      spareS: c.spareS,
-      tightOverS: c.tightOverS,
-      missedOverS: c.missedOverS,
-      stationWalk: c.stationWalk?.durationS,
-      stationSpare: c.stationWalk?.spareS,
-    },
-  })!;
-}
-export const changeRoomS = (st: JourneyChangeStep, dep?: number | null, arr?: number | null) =>
-  connection(st, dep, arr).room;
 function spareFrom(s: number, est: boolean, asPlanned: boolean, level: ChangeSpare['level']) {
   const extra = SETTINGS.prefs?.().extraChangeMin || 0,
     short = extra > 0 && s < extra * 60;
@@ -560,18 +428,16 @@ function spareFrom(s: number, est: boolean, asPlanned: boolean, level: ChangeSpa
           : `About ${kDur(Math.floor(s / 60) * 60)} to spare`;
   return { s, level, extra, short, est, easy: level === 'ok' && !short && !est, text };
 }
+const levelOf = (m: Follow.Margin | null) => (m?.level || null) as ChangeSpare['level'];
 export function spareOf(st: JourneyChangeStep) {
-  const t = connection(st);
-  return spareFrom(t.spare ?? 0, !!st.walkEst || t.spare == null, t.stands, (t.level || null) as ChangeSpare['level']);
+  const { spare: m } = st.laid,
+    s = m?.spare ?? null;
+  return spareFrom(s ?? 0, !!st.walkEst || s == null, !!m?.stands, levelOf(m));
 }
-export function viaOnward(steps: readonly JourneyStep[], i: number): JourneyRideStep | null {
-  const j = times(steps)[i]?.onward;
-  return j == null ? null : (steps[j] as JourneyRideStep);
-}
-export function viaSpareOf(steps: readonly JourneyStep[], i: number) {
-  const t = times(steps)[i];
-  if (t?.viaSpare == null || steps[i].type !== 'walk') return null;
-  return spareFrom(t.viaSpare, !!steps[i].walkEst, false, t.viaLevel as ChangeSpare['level']);
+/** What is left at the ride that a walk to or from a via leads to. */
+export function viaSpareOf(st: JourneyStep) {
+  const { spare: m } = st.laid;
+  return st.type !== 'walk' || m?.spare == null ? null : spareFrom(m.spare, !!st.walkEst, false, levelOf(m));
 }
 export const stepCoords = (st: JourneyStep) => [
   ...(st.lines || []).flat(),
@@ -696,7 +562,7 @@ function rideLeg(st: JourneyRideStep, step: number): MapLeg {
     ride: {
       legs: [{ line: { name, category, mode, operator }, headsign: first?.headsign, stayOnBoard: first?.stayOnBoard }],
       stops: st.stops.map(([lon, lat], i) => {
-        const c = st.s.stops[st.stopIdx[i]] ?? (i ? st.s.to : st.s.from);
+        const c = st.s.stops[i] ?? (i ? st.s.to : st.s.from);
         return {
           quay: {
             stationId: c.quay?.stationId,
@@ -724,8 +590,3 @@ export const footPieces = (st: JourneyStep): WalkedPiece[] =>
       .filter(([x, y]) => y > x)
       .map(([x, y, guess]) => ({ coords: l.slice(x, y + 1), guess }));
   });
-/** What is known of the time of these ways. To a platform that changed, a guessed way has a time too, and is still not the way: said until there is a real one. */
-export function wayKnown(st: JourneyWalkStep | JourneyChangeStep, walks: readonly (RoutedWalk | null | undefined)[]) {
-  const walkEst = walks.some((w) => w?.walkS == null || (!!st.newWay && (!!w.approx || !!w.noPath)));
-  return { walkEst, ...(st.newWay && !walkEst && { newWay: false }) };
-}

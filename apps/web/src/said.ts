@@ -42,6 +42,13 @@ export const saidChange = (r: object): SaidChange | undefined =>
 /** The first ride's delay where it is worth a word in a list, in minutes (less than 0: early), else 0. */
 export const saidLate = (r: object | null | undefined): number => saidWith(r)?.lateMin ?? 0;
 
+/** What is said of it by now: what was said of a vehicle planned is not of the one they are on. */
+export function saidNow(j: Journey): JourneySaid | undefined {
+  const rides = ridesOf(j);
+  return !j.said || rides.every((r) => OF.has(r))
+    ? j.said
+    : { ...j.said, rides: j.said.rides.filter((_, n) => OF.has(rides[n])) };
+}
 /** `j` as the engine is asked for it again. No place and nothing measured here goes with it: which trips, from which stop to which, and the times it came with. */
 export function held(j: Journey): MessageInitShape<typeof HeldJourneySchema> {
   // (the legs as planned, beside those they are on: `rideOn`)
@@ -65,6 +72,5 @@ export function held(j: Journey): MessageInitShape<typeof HeldJourneySchema> {
     };
     return [{ kind: { case: 'ride', value } }];
   });
-  // (what was said of the vehicle planned is not of the one they are on)
-  return { legs, said: j.said && { ...j.said, rides: j.said.rides.filter((_, n) => OF.has(rides[n])) } };
+  return { legs, said: saidNow(j) };
 }

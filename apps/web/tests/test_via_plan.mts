@@ -4,10 +4,11 @@ import { resolveSettings } from '../src/settings-store.ts';
 import planSteps from '../../../shared/plan-flow.json' with { type: 'json' };
 import SERVER from '../../../shared/server.json' with { type: 'json' };
 import fs from 'node:fs';
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { clone, create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   LiveState,
   Mode,
+  ObservedKind,
   QuayNoun,
   QuayPrecision,
   WalkKind,
@@ -40,6 +41,8 @@ import {
   fakeModule,
   finish,
   group,
+  heardNow,
+  type RideNow,
   loadMod,
   nothing,
   sayer,
@@ -205,6 +208,9 @@ const REAL = new Set(
     'app/ride-trouble.ts',
     'app/journey-notes.ts',
     'said.ts',
+    'told.ts',
+    'lazy.ts',
+    'engine-walk.ts',
     'app/via-host.ts',
     'search-history.ts',
     'search-intent.ts',
@@ -270,8 +276,7 @@ let joined: object | null = null,
   around: { trips: object[]; known: string } | null = null,
   onboard = 'idle',
   cardsEnded = 0,
-  trip: object | null = null,
-  gone = false; // (`gone`: every ride was measured leaving)
+  trip: object | null = null;
 let refreshes = 0;
 let clockOff = 0;
 const clockSaid: (() => void)[] = [],
@@ -325,7 +330,7 @@ const given: Record<string, Record<string, unknown>> = {
   '../live.ts': {
     KANTE_LIVE: {
       glide: () => null,
-      liveInfoOf: () => (gone ? { observedSeq: 9 } : null),
+      liveInfoOf: () => null,
       advance: () => null,
       runOrWait: () => ({ text: '', level: 'ok' }),
       bboxOf: nothing,
@@ -383,6 +388,7 @@ const given: Record<string, Record<string, unknown>> = {
   },
   // (as the real one: test_walkrefine.mts holds it to that)
   'routing.ts': {
+    openSteps: (conn: object, title: string) => STEPS.buildSteps(conn, title),
     endJourney: (keep?: boolean) => {
       S.journey.dest = undefined;
       if (!keep)
@@ -390,7 +396,7 @@ const given: Record<string, Record<string, unknown>> = {
           (S.searchState.tripStart = null);
     },
   },
-  'live-engine.ts': { rideTrip: () => (gone ? {} : null), rideOn: (...a: unknown[]) => LIVE.rideOn(...a) },
+  'live-engine.ts': { rideTrip: () => null, rideOn: (...a: unknown[]) => LIVE.rideOn(...a) },
   'journey-map.ts': { friendPaths: () => [] },
   'live-vehicles.ts': {
     vehShowsTrip: () => false,
@@ -466,10 +472,9 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
     via: Via | null;
     steps: {
       type: string;
-      got?: { at: number; ll: LngLat };
+      laid: { got: number | null; routed: boolean };
       t0?: number | null;
       t1?: number | null;
-      kanteWalk?: boolean;
     }[];
     step: number;
     overview: boolean;
@@ -492,7 +497,7 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
   };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
-const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK, FOLLOW] = await Promise.all(
+const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK, FOLLOW, VIA] = await Promise.all(
   [
     'layers.ts',
     'app/pill.ts',
@@ -506,6 +511,7 @@ const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK, FOLLOW] = a
     'app/journey-steps.ts',
     'app/tracking.ts',
     'app/follow.ts',
+    'app/via-host.ts',
   ].map((m) => loadMod(m, SRC_URL)),
 );
 const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
@@ -830,11 +836,9 @@ group('1-4: GPS short of via, reload/Earlier, 3 m start refusal & new destinatio
   const ROUND = [O, at(180, 30), at(180, 120), at(300, 120), at(300, 0), V];
   await planFrom(O, [NOW0], { toG: ROUND });
   check(S.journey.steps.length > 0 && !!S.journey.conn, '1. planned through via');
-  (S.journey.steps[0] as unknown as { lines: LngLat[][] }).lines = [ROUND];
-  S.tracking.geoVersion++;
-  await fix(180, 20, (NOW0 + Math.round(lengthM(ROUND) / 1.3) + 60) * 1000);
-  await fix(181, 20);
-  check(!S.journey.steps[0].got, '1. GPS short of walk end not there');
+  await fix(160, 24, (NOW0 + Math.round(lengthM(ROUND) / 1.3) + 60) * 1000);
+  await fix(161, 24);
+  check(S.journey.steps[0].laid.got == null, '1. GPS short of walk end not there');
   clock += 120000;
   await replan();
   check(stays(bodies.at(-1)) === '[780]', '1. replan asks for what is left of the stay');
@@ -1960,13 +1964,19 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   await fixes(4, 900, 0, 250);
   deepEq(await goesOn(), [null, 'from'], '28j. and those after it');
 
+  /** The bus was measured leaving the stop. */
+  const left = () => {
+    const s = S.journey.steps.find((st) => st.type === 'ride') as unknown as { s: RideNow },
+      seen = { state: LiveState.OBSERVED, observedSeq: 1, observedKind: ObservedKind.DEP };
+    J.take(s.s, 0, heardNow(s.s, nothing, seen), clock);
+  };
   dep = await atStop();
-  gone = true;
+  clock = (dep + 100) * 1000;
+  left();
   await fix(400, -100, (dep + 100) * 1000);
   check(!!S.tracking.track?.missed, '28j. (missed)');
   await fixes(6, 900, -100, 250);
   deepEq(await goesOn(), [null, 'from'], '28j. it left without them and they wait on at the stop');
-  gone = false;
 
   await board(250);
   following(true);
@@ -1995,15 +2005,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   deepEq(await goesOn(), ['11-0', 'onboard'], '28j. a good position had them on it again');
 
   // Off the way, or left behind, and then no position at all
-  type Bus = {
-    t0: number;
-    s: {
-      legs: { cancelled?: boolean }[];
-      live: object[];
-      from: { dep: number; skipped?: boolean };
-      to: { arr: number; skipped?: boolean };
-    };
-  };
+  type Bus = { t0: number; s: RideNow };
   const buses = () => S.journey.steps.filter((s) => s.type === 'ride') as unknown as Bus[],
     bus = () => buses()[0];
   /** `s` seconds after bus 11 was to leave, without a position: the vehicle a via ("via") or "Replan" goes on from, else the stop or, in metres east and north, the place. */
@@ -2029,9 +2031,9 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   };
   const waited = async () => {
     const dep = await atStop();
-    gone = true;
+    clock = (dep + 100) * 1000;
+    left();
     await fix(400, -100, (dep + 100) * 1000);
-    gone = false;
     return dep;
   };
   const walkedOff = async () => {
@@ -2056,8 +2058,13 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   };
   const later = (by: number) => {
     const { s } = bus();
-    [s.from.dep, s.to.arr] = [s.from.dep + by, s.to.arr + by];
-    STEPS.applyLiveTimes(S.journey.steps);
+    J.take(
+      s,
+      0,
+      heardNow(s, ([from, to]) => void ([from.dep, to.arr] = [from.dep! + by, to.arr! + by])),
+      clock,
+    );
+    FOLLOW.follow();
   };
   /** Bus 12 goes on from where bus 11 ends, 155 s later. */
   const next = (t: number) => ride('12-0', qR, t + 900, FAR, t + 1200),
@@ -2129,7 +2136,13 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     [
       'it leaves out the stop where they get off: the last one before',
       then(seenOn, () => {
-        bus().s.to.skipped = true;
+        const { s } = bus();
+        J.take(
+          s,
+          0,
+          heardNow(s, (calls) => void (calls.at(-1)!.skipped = true)),
+          clock,
+        );
         tell(0, { alight: { leftOut: true } });
       }),
       700,
@@ -2382,7 +2395,7 @@ group('29: Several vias');
     walkLeg(WalkKind.FROM_VIA, [Z, at(400, -1000)], t + 3440, 80, qS),
     ((l) => (
       Object.assign(l.kind.value!, {
-        intermediate: [{ seq: 2, quay: qT, arr: t + 3900, dep: t + 3900 }],
+        intermediate: [create(StopCallSchema, { seq: 2, quay: qT, arr: t + 3900, dep: t + 3900 })],
         to: { ...(l.kind.value as { to: object }).to, seq: 3 },
       }),
       l
@@ -2417,15 +2430,15 @@ group('29: Several vias');
   const t = await planned(all),
     steps = S.journey.steps as unknown as { type: string; via?: string; toName: string; t0: number }[];
   const where = () =>
-    (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(steps, v.kanteId, SJ.viasOf(v).length));
+    (SJ.viasOf(S.journey.via) as Via[]).map((v) => VIA.viaVisit(steps, v)).map((at) => [at?.i, at?.walk ?? at?.stop]);
   deepEq(
     [stays(bodies.at(-1)), where()],
     [
       '[900,1800,0]',
       [
-        { i: 0, walk: 'to' },
-        { i: 3, walk: 'to' },
-        { i: 5, k: 1 },
+        [0, 'to'],
+        [3, 'to'],
+        [5, 1],
       ],
     ],
     '29a. each found where the journey has it',
@@ -2472,8 +2485,8 @@ group('29: Several vias');
     [
       true,
       [
-        { i: 3, walk: 'to' },
-        { i: 5, k: 1 },
+        [3, 'to'],
+        [5, 1],
       ],
     ],
     '29g. the first gone, the journey on show still has the others in their places',
@@ -2570,7 +2583,7 @@ group('29: Several vias');
   TE.goOnBy(SJ.chainVias((SJ.viasOf(S.journey.via) as Via[]).slice(1)));
   const built = STEPS.buildSteps(S.journey.conn, 'Home');
   deepEq(
-    [t35 > 0, STEPS.viaStep(built, 'st:t', 1)?.k, built[0].toName],
+    [t35 > 0, VIA.viaVisit(built, S.journey.via)?.stop, built[0].toName],
     [true, 1, 'Lunch'],
     '29t. the first gone, built again: the other keeps its own place',
   );
@@ -2606,8 +2619,7 @@ group('29: Several vias');
   );
   const ch = S.journey.steps.findIndex((st: { type: string }) => st.type === 'change'),
     spare = () => Math.round(STEPS.spareOf(S.journey.steps[ch] as unknown as AnyStep).s);
-  const second = () =>
-    Math.round((STEPS.viaArrival(S.journey.steps, 'st:x', 1200, { i: ch, kmIn: 0 }, clock, 1)!.t - t32 * 1000) / 1000);
+  const second = () => Math.round(VIA.viaVisit(S.journey.steps, SJ.viasOf(S.journey.via)[1])!.arrival! - t32);
   clock = (t32 + 300) * 1000;
   deepEq([ch, spare(), second()], [2, 180, 660 + 1200 + 160], '29o. two stays at one change: each at its own stop');
   deepEq(
@@ -2633,7 +2645,7 @@ group('29: Several vias');
   );
   clock = (t33 - 60) * 1000;
   eq(
-    Math.round(STEPS.viaSpareOf(S.journey.steps, 1)!.s),
+    Math.round(STEPS.viaSpareOf(S.journey.steps[1])!.s),
     60,
     '29p. a stay at the stop walked to from a place counts too',
   );
@@ -2654,7 +2666,7 @@ group('29: Several vias');
   clock = (t34 - 60) * 1000;
   const to = S.journey.steps[2] as unknown as { t0: number };
   deepEq(
-    [(to.t0 - t34 * 1000) / 1000, Math.round(STEPS.viaSpareOf(S.journey.steps, 3)!.s)],
+    [(to.t0 - t34 * 1000) / 1000, Math.round(STEPS.viaSpareOf(S.journey.steps[3])!.s)],
     [660 + 1200, 60],
     '29r. a stay where the ride ends comes before the walk to the next via',
   );
@@ -2676,11 +2688,7 @@ group('29: Several vias');
   );
   const kinds = S.journey.steps.map((st: { type: string }) => st.type).join();
   deepEq(
-    [
-      again > 0,
-      kinds,
-      (SJ.viasOf(S.journey.via) as Via[]).map((v) => STEPS.viaStep(S.journey.steps, v.kanteId, SJ.viasOf(v).length)?.i),
-    ],
+    [again > 0, kinds, (SJ.viasOf(S.journey.via) as Via[]).map((v) => VIA.viaVisit(S.journey.steps, v)?.i)],
     [true, 'walk,ride,change,ride,change,ride,walk,arrive', [2, 4, 6]],
     '29s. a station gone through twice: each visit in its place',
   );
@@ -2784,7 +2792,7 @@ group('33: a trip told without the map is asked for again until the full route i
   answer = trip(true);
   await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
   const was = JA.shownJourney()!,
-    isGuessed = () => S.journey.steps.some((st) => st.type === 'walk' && st.kanteWalk === false);
+    isGuessed = () => S.journey.steps.some((st) => st.type === 'walk' && !st.laid.routed);
   answer = trip(false);
   await PILL.startJourney(DEST, true, { ll: O, label: 'Start' }, was);
   await settle(3);
@@ -2939,10 +2947,12 @@ group(
       own = trip;
     let answered = (_: object) => {};
     trip = new Promise<object>((r) => (answered = r));
-    st.s.legs[0].tripId = '12-plan';
+    const plannedIs = (tripId: string) =>
+      (st.s.legs = [Object.assign(clone(RideLegSchema, st.s.legs[0] as RideLeg), { tripId })]);
+    plannedIs('12-plan');
     refreshes = 0;
     LIVE.livePoll();
-    st.s.legs[0].tripId = '12-plan-2';
+    plannedIs('12-plan-2');
     LIVE.rideOn(st.s, own, clock);
     eq(refreshes, 2, '32h. the ride they are on is asked about at once');
     answered(tripOf('12-plan', t + 3000));
@@ -2965,8 +2975,8 @@ group(
             legs: [
               ((l) => (
                 Object.assign(l.kind.value as RideLeg, {
-                  from: { seq: 5, quay: qA, dep: t },
-                  to: { seq: 7, quay: qC, arr: t + 120 },
+                  from: create(StopCallSchema, { seq: 5, quay: qA, dep: t }),
+                  to: create(StopCallSchema, { seq: 7, quay: qC, arr: t + 120 }),
                   onboard: true,
                 }),
                 l

@@ -12,6 +12,7 @@ import app.omniroute.santiago.journeys.T
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.journeys.word
 import app.omniroute.santiago.kante.EngineFile
 import app.omniroute.santiago.kante.EngineSession
 import app.omniroute.santiago.kante.EngineTask
@@ -23,7 +24,6 @@ import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.viaOf
 import java.nio.file.Files
 import kante.v1.AlertKind
-import kante.v1.JourneySaid
 import kante.v1.Place
 import kante.v1.RefreshResponse
 import kante.v1.Trip
@@ -379,7 +379,7 @@ class DepartureReminderTest {
                 RefreshResponse.newBuilder()
                     .setRealtime(true)
                     .addTrips(delayedTrip)
-                    .addSaid(JourneySaid.newBuilder().setLeave(T + start + delayS))
+                    .addSaid(word().setLeave(T + start + delayS))
                     .build()
 
             val session =

@@ -583,12 +583,12 @@ nonisolated extension TripFollower {
     @discardableResult
     mutating func stationAlong(
         _ metres: Double, step i: Int, now: Double, isThere: Bool = false,
-        isElsewhere: Bool = false, level: Double? = nil, newLine: Bool = false
+        isElsewhere: Bool = false, level: Double? = nil
     ) -> FollowWire.Reply? {
         matchedLevel = level
         return tell(.init(station: .init(
-            elsewhere: isElsewhere, fromKm: walkedKm(i) + trip.steps[i].stationFromKm, metres: metres, newLine: newLine,
-            step: i, there: isThere
+            elsewhere: isElsewhere, fromKm: walkedKm(i) + trip.steps[i].stationFromKm, metres: metres, step: i,
+            there: isThere
         )), now: now)
     }
 
@@ -597,13 +597,12 @@ nonisolated extension TripFollower {
     mutating func stationWay(_ way: StationProgress.Way, step i: Int, now: Double, isThere: Bool = false,
                              isElsewhere: Bool = false, level: Double? = nil) -> FollowWire.Reply?
     {
-        guard trip.steps[i].isFoot, let old = trip.steps[i].walks.last ?? trip.bareWalk(i),
+        guard trip.steps[i].isFoot, let old = trip.planned(i).last ?? trip.bareWalk(i),
               let first = way.walk.coordinates.first else { return nil }
-        let exit = trip.steps[i].stationExit
-        var walk = StationWay(inside: way.walk, after: exit).walk(for: old)
+        let new = StationWay(inside: way.walk, after: trip.steps[i].stationExit)
+        var walk = new.walk(for: old)
         walk.from = .with { $0.pos = Kante_V1_Coord(first) }
         let past = way.past.map { FollowWire.WalkedPiece(
-            guess: $0.guess,
             levels: $0.levels,
             points: $0.coordinates.map(FollowWire.point)
         ) }
@@ -611,24 +610,12 @@ nonisolated extension TripFollower {
             fromKm: walkedKm(i) + trip.steps[i].stationFromKm, metres: 0, step: i,
             strayed: .init(joined: way.joined, level: way.walk.levels.first, past: past, to: FollowWire.point(first))
         )), now: now)?.take else { return nil }
-        walked[i] = take.walked.map(WalkedPiece.init)
-        trip.rewalked(i, walk, speed: options.paceMps)
-        trip.steps[i].walks = [walk]
-        (trip.steps[i].isStations, trip.steps[i].notice, trip.steps[i].stationExit, trip.steps[i].stationFromKm) = (
-            true,
-            way.walk.notice,
-            exit,
-            0
-        )
-        relaid()
-        return stationAlong(
-            0,
-            step: i,
-            now: now,
-            isThere: isThere,
-            isElsewhere: isElsewhere,
-            level: level,
-            newLine: true
-        )
+        trip.add(StepWay(station: walk, new, step: i, ends: take.ends, walked: take.walked))
+        matchedLevel = level
+        // (it begins where they are)
+        return tell(.init(station: .init(
+            elsewhere: isElsewhere, fromKm: take.walked.reduce(0) { $0 + WalkedPiece($1).lengthKm }, metres: 0,
+            newLine: true, step: i, there: isThere
+        )), now: now)
     }
 }

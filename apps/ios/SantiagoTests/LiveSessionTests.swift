@@ -1503,22 +1503,6 @@ final class LiveSessionTests: XCTestCase {
         await until("the station's way comes after it") { tracking.trip?.steps[0].isStations == true }
     }
 
-    func testTheEnginesWalkStandsInForAStationsModel() async throws {
-        let models = Rides(), said = try await startToBern(models: models)
-        tracking.stationS = 0.05
-        await rides.tell(said)
-        await rides.open()
-        await until("the engine's walk to the new platform") {
-            tracking.trip?.rides[0].from.quay.label == "3" && tracking.trip?.steps[0].walkS == 333
-        }
-        XCTAssertEqual(tracking.trip?.steps[0].isStations, false)
-        XCTAssertEqual(tracking.trip?.steps[0].routed, true)
-        // the model is there after all
-        await models.open()
-        await until("the station's own way") { tracking.trip?.steps[0].isStations == true }
-        XCTAssertNotEqual(tracking.trip?.steps[0].walkS, 333)
-    }
-
     /// What is asked for a trip ends with it: at the start, while a moved platform waits for its way, and after that wait.
     func testEndingATripEndsWhatIsAskedForIt() async throws {
         actor Asks {

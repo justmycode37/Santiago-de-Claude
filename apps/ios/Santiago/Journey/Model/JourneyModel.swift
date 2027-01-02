@@ -67,13 +67,8 @@ nonisolated extension Kante_V1_StopCall {
 
 nonisolated extension Kante_V1_Walk {
     var timelineFoot: TimelineWire.Foot {
-        func point(_ p: Kante_V1_WalkPoint) -> TimelineWire.Point? {
-            guard p.hasPos else { return nil }
-            return .init(lat: p.pos.coordinate.latitude, lon: p.pos.coordinate.longitude)
-        }
-        return .init(arr: Double(arr), dep: Double(dep), directions: !steps.isEmpty,
-                     distanceM: Double(distanceM), door: hasDoor, durationS: Double(durationS),
-                     from: point(from), kind: kind.rawValue, station: to.quay.stationID, to: point(to))
+        .init(arr: Double(arr), dep: Double(dep), directions: !steps.isEmpty,
+              distanceM: Double(distanceM), durationS: Double(durationS), kind: kind.rawValue)
     }
 }
 
@@ -176,43 +171,12 @@ nonisolated struct JourneyRide: Sendable {
         .init(category: line.category, date: date, mode: line.mode.rawValue, name: line.name, trip: trip)
     }
 
-    /// The way of leg `n` with the place of its calls in it (by `seq`): the live trip's where it has one, else the plan's.
-    private func way(ofLeg n: Int) -> (path: [CLLocationCoordinate2D], at: [UInt32: Int])? {
-        let leg = legs[n]
-        func part(_ calls: [Kante_V1_StopCall], _ way: String,
-                  _ pathAt: [UInt32]) -> (path: [CLLocationCoordinate2D], at: [UInt32: Int])?
-        {
-            let path = Polyline.decode(way)
-            guard let cut = TimelineWire.cut(.init(
-                calls: calls.map(\.seq), from: leg.from.seq, pathAt: pathAt, points: path.count,
-                stops: Array(seqIndex[n].keys), to: leg.to.seq
-            )), let track = cut.track else { return nil }
-            let at = Dictionary(zip(calls[cut.first ... cut.last].map(\.seq), track.pathAt)) { a, _ in a }
-            return (Array(path[track.first ... track.last]), at)
-        }
-        return live[n].trip.flatMap { part($0.calls, $0.path, $0.pathAt) } ?? part(leg.calls, leg.path, leg.pathAt)
-    }
-
-    /// The way the vehicle takes, from boarding to getting off, with the place of each stop in it; nil where a leg has none.
-    func way() -> (path: [CLLocationCoordinate2D], stopAt: [Int])? {
-        var path: [CLLocationCoordinate2D] = [], at = [Int?](repeating: nil, count: stops.count)
-        for n in legs.indices {
-            guard let w = way(ofLeg: n) else { return nil }
-            let skip = path.last.map { $0.isSame(as: w.path[0]) } == true ? 1 : 0, base = path.count - skip
-            path += w.path.dropFirst(skip)
-            for (seq, i) in seqIndex[n] where at[i] == nil { at[i] = w.at[seq].map { base + $0 } }
-        }
-        let known = at.compactMap { $0 }
-        return known.count == stops.count ? (path, known) : nil
-    }
-
     /// Where the ride stops at its stop `k`: the point, and the platform edge where it is known.
     func platform(at k: Int) -> PlatformPoint {
         let q = stops[k].quay
         return PlatformPoint(coordinate: q.pos.coordinate, quay: q.id, edge: stops[k].hasExactEdge
             ? .init(ref: q.label, level: q.hasLevel ? Double(q.level) : nil, side: q.hasSide ? q.side.text : "") : nil,
-            travel: k == 0 && legs[0].hasBearing ? Double(legs[0].bearing) : nil,
-            endpoint: WalkEndpoint(q))
+            travel: k == 0 && legs[0].hasBearing ? Double(legs[0].bearing) : nil)
     }
 
     /// The legs where the vehicle goes on as another line or to another place while you stay on board.
@@ -239,6 +203,13 @@ nonisolated struct RideLive: Sendable {
     func fresh(now: Date) -> Kante_V1_Trip? {
         now.timeIntervalSince(at) <= Self.freshS ? trip : nil
     }
+    /// As the rules are told of it, for the leg that runs as this trip. nil: it was never asked for.
+    func told(of leg: Kante_V1_RideLeg) -> FollowWire.TripHeard? {
+        let isAsked = at > .distantPast
+        guard trip != nil || isAsked else { return nil }
+        let known = trip ?? .with { ($0.tripID, $0.serviceDate) = (leg.tripID, leg.serviceDate) }
+        return .init(at: isAsked ? at.timeIntervalSince1970 : 0, trip: known.words)
+    }
 }
 
 /// The point a ride is boarded or left at, and its platform edge where the engine knows it.
@@ -250,32 +221,6 @@ nonisolated struct PlatformPoint: Sendable {
     /// The direction the vehicle leaves in, degrees.
     var travel: Double?
     var level: Double { edge?.level ?? 0 }
-
-    var endpoint: WalkEndpoint
-}
-
-/// A copy of the facts the Rust station rules compare when a live call replaces a planned one.
-nonisolated struct WalkEndpoint: Encodable, Hashable, Sendable {
-    enum Revision: String, Decodable { case same, refresh, platform }
-    var id: String, stationId: String, sloid: String, label: String, sectors: String
-    var level: Float?, pos: [Double]?
-    init(_ q: Kante_V1_Quay) {
-        id = q.id; stationId = q.stationID; sloid = q.sloid; label = q.label; sectors = q.sectors
-        level = q.hasLevel ? q.level : nil
-        pos = q.hasPos && q.precision == .edge ? [Double(q.pos.latE7) / 1e7, Double(q.pos.lonE7) / 1e7] : nil
-    }
-
-    func revision(from was: Self) -> Revision {
-        if self == was { return .same }
-        return Rules.ask(.ways, ["revision": ["was": was, "now": self]]) ?? .refresh
-    }
-}
-
-nonisolated extension WalkEndpoint {
-    var platform: TimelineWire.Platform {
-        .init(id: id, label: label, level: level.map(Double.init), pos: pos.map { .init(lat: $0[0], lon: $0[1]) },
-              sectors: sectors, sloid: sloid, stationId: stationId)
-    }
 }
 
 nonisolated extension CLLocationCoordinate2D {
@@ -302,6 +247,8 @@ nonisolated struct Journey: Identifiable, Sendable {
     var engineSaid: Kante_V1_JourneySaid?
     /// Its legs as the trip is shown, in order.
     var parts: [JourneyPart]
+    /// The first leg of each.
+    private var firstLegs: [Int] = []
     /// When it arrives as timetabled (a later live arrival is the rides'): the last ride's arrival plus the walk after
     /// it, to the nearest minute.
     var timetabledArrival: UInt32
@@ -309,8 +256,8 @@ nonisolated struct Journey: Identifiable, Sendable {
     var waits: [Int: Int] = [:]
     /// Planned without the via: it was too close to the start or the destination.
     var viaLeftOut = false
-    /// The engine's walks where the parts have a station's own way in their place (`setWalk`), by part.
-    var engineWalks: [Int: Kante_V1_Walk] = [:]
+    /// The parts that have had another walk than the engine's since, a station's own say (`setWalk`).
+    var newWalks: Set<Int> = []
     /// How long it keeps the traveller outside ("Less outside"); nil: nobody has worked it out.
     var outside: Outside? { api.hasOutside ? Outside(api.outside) : nil }
 
@@ -337,6 +284,7 @@ nonisolated struct Journey: Identifiable, Sendable {
         parts = []
         timetabledArrival = UInt32(clamping: Int(result?.arrival ?? Double(api.arr)))
         for part in result?.parts ?? [] {
+            firstLegs.append(part.first)
             if part.ride != nil {
                 let legs = api.legs[part.first ... part.last].compactMap(\.rideLeg)
                 parts.append(.ride(JourneyRide(legs: legs, part: part)))
@@ -347,10 +295,9 @@ nonisolated struct Journey: Identifiable, Sendable {
         }
         tellRides()
     }
-
-    static func shownSeconds(_ w: Kante_V1_Walk) -> Int {
-        Int(TimelineWire
-            .walkTime(.init(distanceM: Double(w.distanceM), durationS: Double(w.durationS))) ?? Double(w.durationS))
+    /// The part that leg `n` of the engine's journey is in.
+    func part(ofLeg n: Int) -> Int? {
+        firstLegs.lastIndex { $0 <= n }
     }
 
     /// The rides it makes, by their names ("" with none).

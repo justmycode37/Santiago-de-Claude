@@ -104,9 +104,9 @@ pub struct Cut {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Piece {
-    first: usize,
+    pub(super) first: usize,
     last: usize,
-    track: Option<Track>,
+    pub(super) track: Option<Track>,
     /// Which way it leaves, in whole degrees. The one of a ride from another stop says nothing here.
     bearing: Option<f64>,
 }
@@ -114,13 +114,22 @@ pub(super) struct Piece {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Track {
-    first: usize,
-    last: usize,
-    path_at: Vec<usize>,
+pub(super) struct Track {
+    pub(super) first: usize,
+    pub(super) last: usize,
+    pub(super) path_at: Vec<usize>,
     straight_hops: Vec<usize>,
 }
 impl Cut {
+    pub(super) fn new(
+        calls: Vec<u32>,
+        (from, to): (u32, u32),
+        path_at: Vec<u32>,
+        points: usize,
+        stops: Vec<u32>,
+    ) -> Self {
+        Self { calls, from, to, path_at, points, stops, ..Default::default() }
+    }
     pub(super) fn cut(self) -> Option<Piece> {
         let find = |seq| self.calls.iter().position(|&s| s == seq);
         let (first, last) = (find(self.from)?, find(self.to)?);

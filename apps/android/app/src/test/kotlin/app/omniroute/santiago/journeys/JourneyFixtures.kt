@@ -1,5 +1,7 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.tracking.LiveTrip
+import app.omniroute.santiago.tracking.key
 import kante.v1.*
 
 internal const val T = 1_800_000_000
@@ -92,17 +94,34 @@ internal fun Journey.delaySaid(): Journey {
 }
 
 /** The engine says of its changes that they can be made as planned, or that they are missed. */
-internal fun Journey.changesSaid(stand: Boolean): Journey {
-    val said = said.toBuilder().clearChanges()
+internal fun Journey.changesSaid(stand: Boolean, spare: Int = 0): Journey {
+    val said = said.toBuilder().clearChanges().clearRides().addAllRides(word().ridesList)
     repeat(legsList.count { it.hasRide() && !it.ride.stayOnBoard } - 1) {
         said.addChanges(
-            SaidChange.newBuilder().setSpareS(0).apply {
+            SaidChange.newBuilder().setSpareS(spare).setLevel(ChangeLevel.CHANGE_LEVEL_OK).apply {
                 if (!stand) setMissedOverS(0).setLevel(ChangeLevel.CHANGE_LEVEL_MISSED)
             },
         )
     }
     return toBuilder().setSaid(said).build()
 }
+
+/** It by the live times of [rides], which stop at the platforms and at the times that these have. */
+internal fun Journey.live(vararg rides: Leg): Journey {
+    val trips =
+        rides
+            .map { it.ride }
+            .associate { r ->
+                val trip = Trip.newBuilder().setTripId(r.tripId).setServiceDate(r.serviceDate).setCancelled(r.cancelled)
+                r.key to
+                    LiveTrip(trip.addCalls(r.from).addAllCalls(r.intermediateList).addCalls(r.to).build(), T * 1000L)
+            }
+    return hearing(trips, said.takeIf { hasSaid() }, asPlanned)
+}
+
+/** What the engine says, whichever legs are rides. */
+internal fun word(): JourneySaid.Builder =
+    JourneySaid.newBuilder().apply { repeat(9) { addRides(SaidRide.newBuilder().setFirstLeg(it)) } }
 
 internal fun offer(vararg trips: Journey, direct: Journey? = null): PlanResponse =
     PlanResponse.newBuilder()

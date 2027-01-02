@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { clone, create, type MessageInitShape } from '@bufbuild/protobuf';
 import { rulesWasm } from '../scripts/rules.mts';
 import { rulesNow } from '../src/rules.ts';
 import { FakeCard, FakeMark, mapModule } from './fake-map.mts';
@@ -24,8 +24,11 @@ import {
   pathOf,
   type Coord,
   type Leg,
+  type LiveInfo,
   type Quay,
+  type RideLeg,
   type StopCall,
+  type Trip,
   type Walk,
   type WalkPointSchema,
 } from '../src/kante-api.ts';
@@ -41,6 +44,7 @@ import {
   type SaidChangeSchema,
   type SaidRideSchema,
   StopCallSchema,
+  TripSchema,
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 
@@ -163,24 +167,46 @@ type Of<S extends Parameters<typeof create>[0]> = Exclude<MessageInitShape<S>, {
 /** What the engine says of a journey, given by hand: it runs, with time enough at every change, but for `more` and what is given of its rides and its changes. */
 export async function sayer() {
   const { hear } = await loadMod('said.ts', SRC_URL);
-  return <J extends { parts: readonly { type?: string }[]; t0?: number }>(
+  type Legs = readonly { kind: { case?: string; value?: unknown } }[];
+  return <J extends { parts: readonly { type?: string; legs?: readonly unknown[] }[]; legs?: Legs; t0?: number }>(
     conn: J,
     more: Of<typeof JourneySaidSchema> = {},
     rides: readonly Of<typeof SaidRideSchema>[] = [],
     changes: readonly Of<typeof SaidChangeSchema>[] = [],
   ): J => {
-    const n = conn.parts.filter((p) => p.type === 'ride').length,
+    const parts = conn.parts.filter((p) => p.type === 'ride'),
+      n = parts.length,
+      first = (k: number) => conn.legs?.findIndex((l) => l.kind.value === parts[k].legs?.[0]) ?? k,
       list = <T, U>(m: number, f: (k: number) => T, xs: readonly U[]) =>
         Array.from({ length: Math.max(0, m) }, (_, k) => ({ ...f(k), ...xs[k] }));
     return hear(
       conn,
       create(JourneySaidSchema, {
         leave: Math.round((conn.t0 ?? 1000) / 1000),
-        rides: list(n, (k) => ({ firstLeg: k, lastLeg: k, board: {}, alight: {} }), rides),
+        rides: list(n, (k) => ({ firstLeg: first(k), lastLeg: first(k), board: {}, alight: {} }), rides),
         changes: list(n - 1, () => ({ level: ChangeLevel.OK, spareS: 600, missedOverS: 700 }), changes),
         ...more,
       }),
     );
+  };
+}
+/** A ride of a journey, as the page has it. */
+export interface RideNow {
+  type: string;
+  legs: RideLeg[];
+  from: StopCall;
+  to: StopCall;
+  stops: StopCall[];
+  live: { trip?: Trip; at: number; fails: number }[];
+}
+/** What the engine answers of the trip of a ride now: its calls as they were heard last, changed. */
+export function heardNow(s: RideNow, change: (calls: StopCall[]) => void = nothing, liveInfo?: Partial<LiveInfo>) {
+  const { tripId, serviceDate, line, from, intermediate, to } = s.legs[0],
+    calls = (s.live[0].trip?.calls ?? [from!, ...intermediate, to!]).map((c) => clone(StopCallSchema, c));
+  change(calls);
+  return {
+    trips: [create(TripSchema, { tripId, serviceDate, line, calls, liveInfo: liveInfo as LiveInfo })],
+    realtime: true,
   };
 }
 export type MockSpec = readonly [string, Record<string, unknown>, (URL | 'pkg')?];

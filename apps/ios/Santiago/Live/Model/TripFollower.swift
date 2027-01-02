@@ -55,7 +55,7 @@ nonisolated struct TripFollower: Sendable {
 
     /// The journey with its live times, and what is known of the traveller on it.
     var trip: JourneyTimeline
-    var options: Options
+    var options: Options { didSet { trip.pace = options.paceMps } }
     var host = Host()
     /// The pin of the destination.
     var destination: CLLocationCoordinate2D?
@@ -63,12 +63,8 @@ nonisolated struct TripFollower: Sendable {
     var startsElsewhere = false
 
     private(set) var layout: TripLayout
-    /// The parts of rerouted walks that are behind the traveller, by step.
-    var walked: [Int: [WalkedPiece]] = [:]
     /// Counts the changes of the trip's lines.
     private(set) var version = 0
-    /// By ride, the platforms of the stop it is boarded at.
-    var otherEdges: [Int: [PlatformEdge]] = [:]
     /// The level a station had them on when it matched them to its way last.
     var matchedLevel: Double?
 
@@ -82,6 +78,8 @@ nonisolated struct TripFollower: Sendable {
     /// How it was when they were last told, and when that was.
     private(set) var view: FollowWire.Show?
     private var viewAt: Double?
+    /// By what of the trip that was (`JourneyTimeline.version`).
+    private var viewOf = 0
     /// Every fix of the last two and a half minutes as it came, and the last that counted.
     private(set) var recent: [LiveFix] = []
     private(set) var taken: LiveFix?
@@ -106,6 +104,7 @@ nonisolated struct TripFollower: Sendable {
         self.destination = destination
         self.startsElsewhere = startsElsewhere
         self.kept = kept
+        self.trip.pace = options.paceMps
         layout = TripLayout(trip)
     }
 
@@ -113,18 +112,12 @@ nonisolated struct TripFollower: Sendable {
     /// - Parameter isAhead: from the same start, with other stops: one picked elsewhere is still elsewhere
     func on(_ trip: JourneyTimeline, isAhead: Bool = false) -> TripFollower {
         var f = self
-        (f.trip, f.layout, f.walked, f.otherEdges, f.matchedLevel) = (trip, TripLayout(trip), [:], [:], nil)
+        (f.trip, f.layout, f.matchedLevel) = (trip, TripLayout(trip), nil)
+        f.trip.pace = options.paceMps
         f.startsElsewhere = isAhead && startsElsewhere
         f.journey += 1
         (f.view, f.viewAt, f.riding) = (nil, nil, [])
         return f
-    }
-
-    /// The trip's lines have changed.
-    mutating func relaid() {
-        layout = TripLayout(trip, walked: walked)
-        version += 1
-        viewAt = nil
     }
 
     // MARK: Telling them
@@ -144,26 +137,25 @@ nonisolated struct TripFollower: Sendable {
     }
     /// How it is at this time. Nothing comes of it.
     func trackingView(now: Double, fixes: [LiveFix] = []) -> FollowWire.Show? {
-        viewAt == now && fixes.isEmpty ? view : ask(now, .init(), fixes, peek: true)?.show
+        viewAt == now && viewOf == trip.version && fixes.isEmpty ? view : ask(now, .init(), fixes, peek: true)?.show
     }
     private func ask(_ now: Double, _ did: FollowWire.Did = .init(), _ fixes: [LiveFix] = [],
                      peek: Bool = false) -> FollowWire.Reply?
     {
         var q = FollowWire.Now(
-            alight: host.alight, destination: destination.map(FollowWire.point), did: did, end: trip.end * 1000,
+            alight: host.alight, destination: destination.map(FollowWire.point), did: did,
             fixes: fixes.map(FollowWire.Fix.init), hidden: !host.isSeen, id: session.id, journey: journey, kept: kept,
             located: host.isLocated, lowPower: host.isLowPower, marginS: Double(options.extraMin * 60), now: now * 1000,
             offers: host.offers,
             offset: host.offset,
             online: host.isOnline, options: options.words, own: host.own, pace: options.paceMps, peek: peek,
-            planned: Double(trip.journey.dep) * 1000, returned: host.hasReturned, rings: host.rings,
+            returned: host.hasReturned, rings: host.rings,
             rough: host.isRough, seen: host.isSeen,
-            startsElsewhere: startsElsewhere, steps: trip.steps.indices.map { live($0, now: now) }, version: version,
-            vias: (trip.via?.all ?? []).map(FollowWire.Via.init)
+            startsElsewhere: startsElsewhere, version: trip.version
         )
         let reply = FollowWire.step(q)
-        guard reply?.needsLayout == true else { return reply }
-        q.layout = layout.lines(trip)
+        guard reply?.needsTrip == true else { return reply }
+        q.trip = trip.told
         return FollowWire.step(q)
     }
     private mutating func hear(_ fix: LiveFix) {
@@ -182,76 +174,18 @@ nonisolated struct TripFollower: Sendable {
             taken = fix
         }
         riding = Set(show.riding.compactMap { trip.steps[$0].ride })
-        var isNews = false
-        for (i, m) in show.marks.enumerated() {
-            trip.steps[i].seen = m.seen.map { $0 / 1000 }
-            trip.steps[i].got = m.got.flatMap { t in m.place.map { .init(at: t / 1000, coordinate: .init($0)) } }
-            let st = trip.steps[i]
-            guard st.isFoot, let eta = m.eta, let rate = m.rate, let walkS = m.walkS,
-                  st.reroute?.eta != eta / 1000 || st.reroute?.sPerM != rate || st.walkS != walkS else { continue }
-            isNews = true
-            trip.steps[i].reroute = .init(eta: eta / 1000, sPerM: rate)
-            (trip.steps[i].walkS, trip.steps[i].estimated) = (walkS, !st.routed)
-            trip.steps[i].minutes = m.minutes.map(Int.init) ?? st.minutes
-        }
-        if isNews { trip.applyLiveTimes(at: track?.place, now: now) }
+        viewOf = trip.version
+        guard let laid = show.trip, trip.take(laid) else { return }
+        layout = TripLayout(trip)
+        version += 1
     }
-
-    private func live(_ i: Int, now: Double) -> FollowWire.Live {
-        let st = trip.steps[i]
-        var row = FollowWire.Live()
-        (row.t0, row.t1) = (st.t0.map { $0 * 1000 }, st.t1.map { $0 * 1000 })
-        if let n = st.ride, st.kind == .ride { ride(n, i, into: &row, now: now) } else { walk(i, into: &row) }
-        return row
-    }
-    private func walk(_ i: Int, into row: inout FollowWire.Live) {
-        let st = trip.steps[i]
-        row.walkMs = st.kind == .change ? Double(st.minutes) * 60000 : nil
-        row.change = st.kind == .change
-        row.routed = st.routed
-        row.indoor = st.isStations
-        row.finalWalk = st.kind == .walk && st.isFinal
-        row.next = st.nextRide.flatMap { step(ofRide: $0) }
-        row.side = st.via.flatMap { .init(rawValue: $0.rawValue) }
-        row.stations = st.kind == .change ? st.walks.map(\.to.quay.stationID) : []
-        row.to = st.footEnd.map(FollowWire.point)
-        row.locked = !st.isFoot || st.parts?.approximate != false
-        if let p = st.parts {
-            row.climbs = !p.floors.isEmpty || p.facts.stairsUp + p.facts.stairsDown + p.facts.escalators + p.facts
-                .lifts > 0
-        }
-        guard st.isFoot, st.reroute != nil || walked[i] != nil else { return }
-        row.pieces = [.init(km: LiveGeo.lengthKm(st.lines.flatMap { $0 }), metres: st.parts?.metres.map(Double.init),
-                            seconds: st.routed ? st.parts?.walkS : nil, straight: !st.routed)]
-    }
-    private func ride(_ n: Int, _ i: Int, into row: inout FollowWire.Live, now: Double) {
-        let r = trip.rides[n], st = trip.steps[i], edges = otherEdges[n] ?? [],
-            own = PlatformPack.platformKey(r.from.quay.label), trouble = r.trouble(aboard: false)
-        row.vehicleKm = vehicle(i, now: now)?.km
-        row.measured = isGone(n, now: now)
-        row.forecast = hasForecast(n, now: now)
-        row.onboard = r.legs[0].onboard
-        (row.cancelled, row.skipFrom, row.skipTo) = (trouble == .cancelled, trouble == .from, trouble == .to)
-        row.key = "\(n)|\(r.from.stopName)|\(r.from.quay.label)"
-        row.from = st.depAt.map { FollowWire.point($0.coordinate) }
-        row.to = st.arrAt.map { FollowWire.point($0.coordinate) }
-        row.others = edges.filter { $0.key != own }.map { FollowWire.point($0.coordinate) }
-        if !own.isEmpty { row.own = edges.first { $0.key == own }.map { FollowWire.point($0.coordinate) } }
-        if !r.from.quay.label.isEmpty { row.departureKey = "\(r.from.uic)|\(r.from.quay.label)" }
-        if !r.to.quay.label.isEmpty { row.arrivalKey = "\(r.to.uic)|\(r.to.quay.label)" }
-        // (as `line_key` of crates/client has it)
-        row.line = { "\($0.mode.rawValue)|\($0.category)|\($0.name)" }(r.legs[0].line)
-        row.live = r.live.contains { LiveText.isLive($0.trip?.liveInfo) }
-        row.legs = r.legs.enumerated().map { k, leg in
-            .init(cancelled: r.live[k].trip?.cancelled ?? leg.cancelled, end: trip.legEnd(r, k) * 1000,
-                  heard: r.live[k].at.timeIntervalSince1970 * 1000, key: "\(leg.tripID)|\(leg.serviceDate)",
-                  live: r.live[k].trip?.isLive == true, plannedLive: r.stops.contains(where: \.live),
-                  stops: r.seqIndex[k].map { .init(call: $0.value, seq: Int($0.key)) }, to: Int(leg.to.seq))
-        }
-        row.calls = r.stops.map { c in
-            .init(at: c.live(arrival: true).map { $0 * 1000 }, dep: c.live(arrival: false).map { $0 * 1000 },
-                  skipped: c.skipped, station: c.quay.stationID)
-        }
+    /// It as it is at another time.
+    func at(_ now: Double) -> TripFollower {
+        guard viewAt != now || viewOf != trip.version, let show = trackingView(now: now) else { return self }
+        var f = self
+        (f.view, f.viewAt, f.viewOf) = (show, now, trip.version)
+        if let laid = show.trip, f.trip.take(laid) { f.layout = TripLayout(f.trip) }
+        return f
     }
 
     /// The journey as it is asked for when the rules want to `hear` of it.
@@ -265,7 +199,7 @@ nonisolated struct TripFollower: Sendable {
 
     /// The question to the engine that `ask` stands for.
     func walkRequest(_ ask: FollowWire.WalkAsk) -> Kante_V1_WalkRequest? {
-        guard var r = trip.walkRequest(ask.step, options: options.plan) else { return nil }
+        guard var r = trip.walkRequest(ask.step, options: options.plan, now: 0) else { return nil }
         r.from = .init()
         r.from.pos = Kante_V1_Coord(CLLocationCoordinate2D(ask.from))
         if let deg = taken.flatMap({ course.walkCourse(fixAt: $0.time) }) { r.from.heading = Float(deg.rounded()) }
@@ -280,45 +214,22 @@ nonisolated struct TripFollower: Sendable {
     mutating func answered(_ ask: FollowWire.WalkAsk, walk w: Kante_V1_Walk?, refused: Bool = false,
                            now: Double) -> FollowWire.Reply?
     {
-        let parts = w.flatMap { WalkParts($0) }, i = ask.step
+        let parts = w.flatMap { WalkParts($0) }
         let reply = tell(.init(walk: .init(
             approximate: w?.approximate == true || parts?.approximate == true, id: ask.id,
             line: w == nil ? nil : (parts?.coordinates ?? []).map(FollowWire.point), refused: refused,
             start: parts?.approxTo.map(Double.init)
         )), now: now)
-        guard let take = reply?.take, var w, let parts else { return reply }
-        walked[i] = take.walked.map(WalkedPiece.init)
-        if !w.to.hasQuay, let old = trip.steps[i].walks.last?.to, old.hasQuay { w.to = old }
-        (trip.steps[i].lines, trip.steps[i].walks, trip.steps[i].parts, trip.steps[i].routed) = (
-            [parts.coordinates],
-            [w],
-            parts,
-            true
-        )
-        (trip.steps[i].isStations, trip.steps[i].notice, trip.steps[i].stationExit, trip.steps[i].stationFromKm) = (
-            false,
-            nil,
-            nil,
-            0
-        )
-        relaid()
+        guard let take = reply?.take, let w, parts != nil else { return reply }
+        trip.add(StepWay(w, step: take.step, ends: take.ends, walked: take.walked))
         return tell(now: now)
     }
     func walkedKm(_ i: Int) -> Double {
-        (walked[i] ?? []).reduce(0) { $0 + $1.lengthKm }
+        (trip.steps[i].walked ?? []).reduce(0) { $0 + $1.lengthKm }
     }
 
     // MARK: The other walks
 
-    /// A walk routed again because a platform moved (nil: no answer, its straight line).
-    mutating func rewalked(_ answers: [(step: Int, walk: Kante_V1_Walk?)], watch: inout WalkWatch, now: Double) {
-        let answers = answers.filter { trip.steps.indices.contains($0.step) && trip.steps[$0.step].kind != .ride }
-        for a in answers { watch.answered(a.step, a.walk, in: &trip, speed: options.paceMps) }
-        relaid()
-        if answers.contains(where: { $0.walk != nil }) || hasRideAhead(now: now) {
-            trip.applyLiveTimes(at: track?.place, now: now)
-        }
-    }
     /// What the 3D station's model is asked for walk `i`, as it is now; nil: none is, or the walk is one from where they are.
     func stationAsk(_ i: Int, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
         JourneyStations(trip, startIsChosen: startsElsewhere, destination: destination).ask(
@@ -327,41 +238,14 @@ nonisolated struct TripFollower: Sendable {
             prefs: prefs
         )
     }
-    /// The stations' own ways for walks of the trip (`refineStep` of apps/web/src/app/routing.ts): found only after the start, or anew for a platform
-    /// that has moved. A walk that is another one since it was asked for keeps what it has. Returns those that took theirs.
-    @discardableResult
-    mutating func took(
-        _ ways: [(step: Int, ask: StationAsk, way: StationWay)],
-        prefs: (_ day: String?) -> StationRouter.Prefs,
-        watch: inout WalkWatch,
-        now: Double
-    ) -> Set<Int> {
+    /// The stations' own ways for walks of the trip: found only after the start, or anew for a platform that has moved. A walk that is another one since it was
+    /// asked for keeps what it has. Returns those that took theirs; `tell` follows.
+    mutating func took(_ ways: [(step: Int, ask: StationAsk, way: StationWay)],
+                       prefs: (_ day: String?) -> StationRouter.Prefs) -> Set<Int>
+    {
         let still = ways.filter { stationAsk($0.step, prefs: prefs) == $0.ask }
-        guard !still.isEmpty else { return [] }
-        for w in still { trip.takeStationWay(w.way, for: w.step, speed: options.paceMps) }
-        relaid()
-        trip.applyLiveTimes(at: track?.place, now: now)
-        for w in still { watch.took(w.step, in: trip) }
+        for w in still { trip.take(w.way, for: w.step) }
         return Set(still.map(\.step))
-    }
-    /// Walk `i` is still the one it was in `before`: an answer asked for then is for it.
-    func isSameWalk(_ i: Int, as before: TripFollower) -> Bool {
-        guard trip.steps.indices.contains(i), before.trip.steps.indices.contains(i) else { return false }
-        let a = trip.steps[i], b = before.trip.steps[i]
-        return (a.reroute == nil) == (b.reroute == nil) && a.isStations == b.isStations
-            && a.lines.elementsEqual(b.lines) { $0.count == $1.count && zip($0, $1).allSatisfy { $0.isSame(as: $1) } }
-    }
-    /// The requests for the walks that a moved platform or a change of the times makes different.
-    func walkRequests(_ due: [Int], now: Double) -> [(step: Int, request: Kante_V1_WalkRequest)] {
-        due.compactMap { i in
-            guard var r = trip.walkRequest(i, options: options.plan) else { return nil }
-            if trip.steps[i].reroute != nil {
-                r.time = UInt32(max(0, now))
-                r.clearLimitS()
-                if let limit = trackingView(now: now)?.marks[i].limitS { r.limitS = Float(limit) }
-            }
-            return (i, r)
-        }
     }
 
     // MARK: Where they are
@@ -411,14 +295,6 @@ nonisolated struct TripFollower: Sendable {
         let seq = self.trip.rides[n].legs[0].from.seq
         return trip.liveInfo.observedSeq > seq || LiveText.depMeasured(trip.liveInfo, seq: seq)
     }
-    func hasForecast(_ n: Int, now: Double) -> Bool {
-        let r = trip.rides[n]
-        return r.from.hasForecast(arrival: false) && r.liveTrip(0, now: Date(timeIntervalSince1970: now)) != nil
-    }
-    func vehicle(_ i: Int, now: Double) -> VehiclePlace? {
-        TripVehicle.place(ride(i), kms: layout.steps[i].stops, now: now)
-    }
-
     /// What is wrong with a ride for them: that it leaves out the stop where they got on is nothing to who is in it.
     func trouble(ofRide n: Int) -> RideTrouble? {
         trip.rides[n].trouble(aboard: riding.contains(n))
@@ -436,10 +312,7 @@ nonisolated struct TripFollower: Sendable {
     /// Where the camera finds them; nil: nobody knows, or a ride goes on where no fix comes, and the map stays as it is.
     func here(now: Double) -> FollowCam.Here? {
         // (all of it is said by one answer: the camera asks between the fixes too, some times a second)
-        guard let show = trackingView(now: now) else { return nil }
-        var f = self
-        (f.view, f.viewAt) = (show, now)
-        return f.seen(now: now)
+        at(now).seen(now: now)
     }
     private func seen(now: Double) -> FollowCam.Here? {
         guard let p = view?.dot.map({ CLLocationCoordinate2D($0) }), (taken?.accuracy ?? .infinity) < T.usableAcc
@@ -508,42 +381,9 @@ nonisolated struct TripFollower: Sendable {
 
     // MARK: Live times
 
-    /// Writes the engine's answer to `q` in (nil: none came); true when the trip's lines moved. The walks to route again follow from
-    /// `WalkWatch`.
-    mutating func took(
-        _ answer: Kante_V1_RefreshResponse?,
-        to q: JourneyTimeline.LiveQuestion,
-        at asked: Double? = nil,
-        now: Double
-    ) -> Bool {
-        trip.write(answer, to: q, at: Date(timeIntervalSince1970: asked ?? now))
-        viewAt = nil
-        let moved = trip.requay() != nil
-        if moved { relaid() }
-        if answer != nil || hasRideAhead(now: now) { trip.applyLiveTimes(
-            at: track?.place,
-            now: now
-        ) }
-        return moved
-    }
-    /// The ride's times follow the vehicle they are in (`JourneyTimeline.correct`).
-    mutating func correct(isSeen: Bool, now: Double, by times: (String) -> [OwnRide.Times]) {
-        // (else the trip's end would go on with the clock, see `hasRideAhead`)
-        guard trip.correct(isSeen: isSeen, by: times) else { return }
-        viewAt = nil
-        trip.applyLiveTimes(at: track?.place, now: now)
-    }
-    /// They are on `t` in place of the vehicle planned for ride `n`: the ride goes by its times from here on.
-    mutating func ride(_ n: Int, with t: Kante_V1_Trip, at: Double, now: Double) {
-        guard trip.ride(n, with: t, at: Date(timeIntervalSince1970: at)) else { return }
-        _ = trip.requay()
-        relaid()
-        trip.applyLiveTimes(at: track?.place, now: now)
-    }
-    /// A ride is ahead, or was until a moment ago. After that where they are moves the trip's end only by what is heard: else it would go on with the clock for
-    /// who stayed behind, and the trip never be over.
-    func hasRideAhead(now: Double) -> Bool {
-        trip.rides.contains { ($0.to.live(arrival: true) ?? 0) > now - 120 }
+    /// Writes the engine's answer to `q` in (nil: none came); `tell` follows.
+    mutating func took(_ answer: Kante_V1_RefreshResponse?, to q: JourneyTimeline.LiveQuestion, at asked: Double) {
+        trip.write(answer, to: q, at: Date(timeIntervalSince1970: asked))
     }
 }
 nonisolated extension FollowWire {

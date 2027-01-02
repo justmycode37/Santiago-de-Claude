@@ -56,7 +56,6 @@ pub(crate) struct Live {
     pub(crate) t1: Option<f64>,
     pub(crate) walk_ms: Option<f64>,
     pub(crate) walk_rate: Option<f64>,
-    pub(crate) unavailable: bool,
     pub(crate) vehicle_km: Option<f64>,
     pub(crate) measured: bool,
     pub(crate) forecast: bool,

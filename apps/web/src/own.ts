@@ -13,7 +13,7 @@ import {
   type StopCall,
   type Trip,
 } from './kante-api.ts';
-import { cumKm } from './geo.ts';
+import { cumKm, lngLat } from './geo.ts';
 import {
   forecastOf,
   KANTE_LIVE,
@@ -31,7 +31,6 @@ export type OwnVehicleHop = KanteVehicleHop & { tripId: string; serviceDate: str
 export type OwnShown = wire.Reply & { id: string; seq: number; at: number[] };
 export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
 const placeOf = (c: Coord) => lngLat(ll(c));
-export const lngLat = (p: number[]): LngLat => [p[1], p[0]];
 const wayOf = (w?: HopWay | null): wire.HopWay => ({
   path: w?.path ?? null,
   start: w?.span?.start ?? 0,

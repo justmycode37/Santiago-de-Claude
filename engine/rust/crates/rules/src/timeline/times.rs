@@ -4,21 +4,16 @@ pub(super) fn minute(t: f64) -> f64 {
     (t / 60.).round() * 60.
 }
 
-/// A current step. Seconds throughout. Hosts sample GPS and clocks and
-/// supply the last known ride times, including for a detached list row.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase")]
+/// A step with all that it is timed by. Seconds throughout.
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 pub(super) struct Frame {
     pub(super) kind: Kind,
     pub(super) via: Option<Side>,
-    #[serde(default)]
     pub(super) stops: Vec<Station>,
     pub(super) off: Option<Station>,
     pub(super) on: Option<Station>,
-    #[serde(default)]
     pub(super) stations: Vec<String>,
-    #[serde(default)]
     pub(super) minutes: i32,
     pub(super) anchors: Option<Vec<Anchor>>,
     pub(super) t0: Option<f64>,
@@ -26,22 +21,14 @@ pub(super) struct Frame {
     pub(super) arrival: Option<f64>,
     pub(super) departure: Option<f64>,
     pub(super) walk_s: Option<f64>,
-    #[serde(default)]
     pub(super) wait_s: f64,
-    #[serde(default)]
     pub(super) final_walk: bool,
     pub(super) planned_end: Option<f64>,
     pub(super) free_at: Option<f64>,
-    #[serde(default)]
-    pub(super) shift: f64,
-    #[serde(default)]
-    pub(super) previous_shift: f64,
     pub(super) eta: Option<f64>,
     pub(super) got: Option<f64>,
     pub(super) point: Option<Point>,
-    #[serde(default)]
     pub(super) stop_km: Vec<f64>,
-    #[serde(default)]
     pub(super) moved: bool,
     pub(super) seen: Option<f64>,
     /// The ends of a ride, where the row of a via is asked for.
@@ -121,23 +108,20 @@ pub(super) fn single(frames: &[Frame], station: &str) -> Option<(usize, Option<u
         .find_map(|(i, s)| s.stops.iter().position(|c| !c.skipped && c.id == station).map(|k| (i, Some(k))))
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Clock {
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
+pub(super) struct Clock {
     pub(super) steps: Vec<Frame>,
     pub(super) vias: Vec<Via>,
     pub(super) place: Option<usize>,
     pub(super) now: f64,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
 pub(super) struct Time {
     pub(super) t0: Option<f64>,
     pub(super) t1: Option<f64>,
-    pub(super) shift: f64,
     pub(super) end: Option<f64>,
     pub(super) onward: Option<usize>,
     pub(super) via_spare: Option<f64>,
@@ -166,7 +150,6 @@ impl Clock {
             let (previous, rest) = self.steps.split_at_mut(i);
             let s = &mut rest[0];
             let prev = previous.last().filter(|s| s.kind == Kind::Ride);
-            let mut shift = s.previous_shift;
             match s.kind {
                 Kind::Ride => {
                     s.t0 = s.departure;
@@ -211,11 +194,6 @@ impl Clock {
                         let seen = prev.is_some() && there != s.arrival;
                         s.t0 = s.free_at.filter(|_| s.final_walk && !seen).or_else(|| off.map(|t| t + wait));
                         s.t1 = s.t0.map(|t| if s.final_walk { minute(t + s.duration()) } else { t + s.duration() });
-                    } else if !s.final_walk && s.via.is_none() && s.t0.is_some() && s.t1.is_some() {
-                        let by = s.shift - shift;
-                        s.t0 = s.t0.map(|t| t + by);
-                        s.t1 = s.t1.map(|t| t + by);
-                        shift = s.shift;
                     }
                     if s.final_walk {
                         end = s.t1;
@@ -224,7 +202,7 @@ impl Clock {
                 Kind::Arrive => s.t1 = end.or(s.t1),
             }
             there = s.end(i, self.place, self.now);
-            out.push(Time { t0: s.t0, t1: s.t1, shift, end: there, ..Default::default() });
+            out.push(Time { t0: s.t0, t1: s.t1, end: there, ..Default::default() });
         }
         for (i, s) in self.steps.iter().enumerate().filter(|(_, s)| s.kind == Kind::Walk && s.via.is_some()) {
             let Some(j) = onward(&self.steps, i) else { continue };
@@ -244,10 +222,9 @@ impl Clock {
     }
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Visit {
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
+pub(super) struct Visit {
     pub(super) steps: Vec<Frame>,
     pub(super) vias: Vec<Via>,
     pub(super) station: String,
@@ -266,9 +243,8 @@ pub struct Visit {
 }
 
 /// What a new plan is for, as far as it matters to whether they are asked if they have been at a via.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone, Copy)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default, Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 pub(crate) struct Asking {
     /// It goes on from the vehicle they are on.
     pub(crate) on_board: bool,
@@ -290,12 +266,14 @@ pub(super) struct Spot {
     pub(super) after: bool,
     pub(super) arrival: Option<f64>,
     pub(super) step: usize,
-    pub(super) ends: bool,
-    pub(super) by: Option<usize>,
+    #[cfg_attr(not(test), serde(skip))]
     pub(super) behind: bool,
+    #[cfg_attr(not(test), serde(skip))]
     pub(super) since: Option<f64>,
+    #[cfg_attr(not(test), serde(skip))]
     pub(super) remaining: f64,
     /// They may have been there: only they can tell, before a new plan leaves it out.
+    #[cfg_attr(not(test), serde(skip))]
     pub(super) ask: bool,
     pub(super) row_after: Option<bool>,
     pub(super) host: Option<Host>,
@@ -397,7 +375,6 @@ impl Visit {
             .as_ref()
             .and_then(|v| host(&self.steps, (i, stop), v, self.origin.as_deref(), self.destination.as_deref()));
         Some(Spot {
-            by,
             since,
             behind,
             remaining,
@@ -411,30 +388,24 @@ impl Visit {
             after,
             arrival,
             step,
-            ends,
         })
     }
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Connection {
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
+pub(super) struct Connection {
     pub(super) step: Frame,
-    #[serde(default)]
     pub(super) vias: Vec<Via>,
     pub(super) previous_end: Option<f64>,
     pub(super) end: Option<f64>,
-    #[serde(default)]
     pub(super) now: f64,
-    #[serde(default)]
     pub(super) extra_s: f64,
     pub(super) engine_s: Option<f64>,
     pub(super) said: Option<Assessment>,
 }
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 pub(super) struct Assessment {
     pub(super) spare_s: Option<f64>,
     pub(super) tight_over_s: Option<f64>,
@@ -442,7 +413,6 @@ pub(super) struct Assessment {
     pub(super) station_spare: Option<f64>,
     pub(super) station_walk: Option<f64>,
     pub(super) level: i32,
-    pub(super) stay_s: f64,
 }
 impl Assessment {
     pub(super) fn word(&self) -> &'static str {
@@ -505,36 +475,11 @@ impl Connection {
             later_s: later,
             seen,
             said: self.said.as_ref().map(Assessment::limits),
-            ..Default::default()
         }
         .timing();
         out.spare = Some(timing.spare);
         out.level = timing.level.into();
         out.stands = timing.stands;
         Some(out)
-    }
-}
-
-/// End of a step in a row that has already been timed. A moved endpoint
-/// invalidates a previous observation, even if the step number is unchanged.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Observation {
-    got: Option<f64>,
-    moved: bool,
-    seen: Option<f64>,
-    t1: Option<f64>,
-    step: Option<usize>,
-    place: Option<usize>,
-    now: f64,
-}
-impl Observation {
-    pub(super) fn end(self) -> Option<f64> {
-        Frame { got: self.got, moved: self.moved, seen: self.seen, t1: self.t1, ..Default::default() }.end(
-            self.step.unwrap_or_default(),
-            self.place.filter(|_| self.step.is_some()),
-            self.now,
-        )
     }
 }

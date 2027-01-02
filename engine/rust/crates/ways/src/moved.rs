@@ -1,19 +1,16 @@
 //! Has a walk's endpoint changed since it was routed? Even sectors can move
 //! the endpoint, though they don't make it a different platform in said.rs.
-use serde::{Deserialize, Serialize};
 
 /// A different sector or a more accurate position can invalidate directions
 /// without being evidence that the passenger must change platforms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Revision {
     Same,
     Refresh,
     Platform,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Default)]
 pub struct Quay {
     pub label: String,
     pub station_id: String,

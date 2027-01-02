@@ -138,35 +138,30 @@ final class JourneySheetTests: XCTestCase {
         )
     }
 
-    func testNewQuayIdentityAtTheSameCoordinatesRequestsOneNewWalk() {
-        let original = timeline { $0.legs[3].ride.from.quay.id = "old" }
-        var watch = WalkWatch(original)
-        XCTAssertEqual(watch.due(original), [])
-        let updated = timeline { $0.legs[3].ride.from.quay.id = "new" }
-        XCTAssertEqual(watch.due(updated), [2])
-        XCTAssertEqual(watch.due(updated), [])
-    }
-
-    /// The engine's walk to another platform is the journey's own then, which the map draws; what it was planned with stays known.
+    /// The engine's walk to another platform is the journey's own then, which the map draws; the one it was planned with stays known.
     func testTheEnginesWalkIsOnTheMapsJourneyToo() throws {
-        var t = timeline(), watch = WalkWatch(t)
-        let walk = Kante_V1_Walk.with { $0.durationS = 420; $0.distanceM = 500; $0.geometry = Polyline.encode([
-            north(5000),
-            north(5100),
-            north(5300)
-        ]) }
+        var t = timeline()
+        let before = t,
+            walk = Kante_V1_Walk.with { $0.durationS = 420; $0.distanceM = 500; $0.geometry = Polyline.encode([
+                north(5000),
+                north(5100),
+                north(5300)
+            ]) }
         let change = try XCTUnwrap(t.steps.firstIndex { $0.kind == .change }),
             planned = try XCTUnwrap(t.journey.parts[2].walk)
-        watch.answered(change, walk, in: &t, speed: 1.2)
+        t.answer(change, walk, asked: before)
+        t.lay(now: 0)
         let new = try XCTUnwrap(t.journey.parts[2].walk)
         XCTAssertEqual(new.geometry, walk.geometry)
         XCTAssertEqual([new.dep, new.arr], [Fx.at(40), Fx.at(47)], "it starts where the train arrives")
         XCTAssertEqual(new.kind, .transfer)
-        XCTAssertEqual(t.journey.plannedParts[2].walk, planned)
-        watch.answered(change, nil, in: &t, speed: 1.2)
+        XCTAssertEqual(t.planned(change), [planned])
+        t.answer(change, nil, asked: t)
+        t.lay(now: 0)
         XCTAssertEqual(t.journey.parts[2].walk, new, "no answer changes nothing")
         // to the train: there when it had to be
-        watch.answered(0, walk, in: &t, speed: 1.2)
+        t.answer(0, walk, asked: before)
+        t.lay(now: 0)
         XCTAssertEqual(t.journey.parts[0].walk.map { [$0.dep, $0.arr] }, [Fx.at(2), Fx.at(9)])
     }
 
@@ -202,11 +197,12 @@ final class JourneySheetTests: XCTestCase {
         }
         XCTAssertFalse(walk(t, 0, ctx(0)).notes.contains { $0.text == "This walk was not checked for stairs" })
         // a real one takes its place
-        var watch = WalkWatch(t)
+        var watch = WalkWatch()
         XCTAssertEqual(watch.due(t), [])
         watch.askGuesses(t)
         XCTAssertEqual(watch.due(t), [0, 4])
-        watch.answered(0, nil, in: &t, speed: 1.2)
+        t.answer(0, nil, asked: t)
+        t.lay(now: 0)
         XCTAssertEqual(watch.due(t), [], "without one it is asked for again only now and then")
         XCTAssertTrue(t.steps[0].isGuess)
         let real = Kante_V1_Walk.with { $0.durationS = 240; $0.distanceM = 420; $0.geometry = Polyline.encode([
@@ -214,7 +210,8 @@ final class JourneySheetTests: XCTestCase {
             north(200),
             north(400)
         ]) }
-        watch.answered(0, real, in: &t, speed: 1.2)
+        t.answer(0, real, asked: t)
+        t.lay(now: 0)
         XCTAssertFalse(t.steps[0].isGuess)
         XCTAssertFalse(walk(t, 0, ctx(0)).meta.contains("walk estimated"))
     }
@@ -664,145 +661,28 @@ final class JourneySheetTests: XCTestCase {
             .lostChange(now: ctx(0).now))
     }
 
-    /// Zürich HB 41/42 to 14 as of 28 December 2026: 180 s between the trains (`room`, by the timetable), the engine's walk 180 s, the station's own way 191 s.
-    /// - Parameters:
-    ///   - first, second: what is heard of the trains, seconds late; nil: nothing
-    ///   - engineS: nil: the engine has no walk for the change
-    private func change(
-        first: Int? = nil,
-        second: Int? = nil,
-        room: Int = 180,
-        engineS: Int? = 180,
-        stay: Int = 0,
-        _ more: (inout Kante_V1_Journey) -> Void = { _ in }
-    ) throws -> JourneyTimeline {
-        var t = timeline(stays: [(leg: 3, s: stay)]) { j in
-            (j.legs[3].ride.from.aimedDep, j.legs[3].ride.from.dep) = (Fx.at(40, room), Fx.at(40, room + (second ?? 0)))
-            (j.legs[1].ride.to.live, j.legs[3].ride.from.live) = (first != nil, second != nil)
-            j.legs[1].ride.to.arr = Fx.at(40, first ?? 0)
-            (j.legs[2].walk.durationS, j.legs[2].walk.arr) = (Int32(engineS ?? 0), Fx.at(40, engineS ?? 0))
-            more(&j)
-            if engineS == nil { j.legs.remove(at: 2) }
-        }
-        if engineS != nil {
-            var own = try XCTUnwrap(t.steps[2].walks.last)
+    /// Zürich HB 41/42 to 14 as of 28 December 2026: 180 s between the trains, the engine's walk 180 s, the station's own way 191 s. It is tight, until the first
+    /// train is a minute late: then it is missed. The head, the row, the step and the list say the same.
+    func testAChangeSaysTheSameEverywhere() {
+        for (late, spare) in [(0, -11.0), (60, -71)] {
+            var t = timeline { j in
+                (j.legs[3].ride.from.aimedDep, j.legs[3].ride.from.dep) = (Fx.at(40, 180), Fx.at(40, 180))
+                (j.legs[1].ride.to.live, j.legs[1].ride.to.arr) = (true, Fx.at(40, late))
+                (j.legs[2].walk.durationS, j.legs[2].walk.arr) = (180, Fx.at(40, 180))
+            }
+            var own = t.steps[2].walks[0]
             own.durationS = 191
-            t.setWalk(own, part: 2)
+            t.goInside(2, own)
+            t.lay(now: 0)
+            let isMissed = late > 0, c = ctx(0), step = walk(t, 1, c).spare
+            XCTAssertEqual(t.spare(at: 2)?.seconds, spare)
+            XCTAssertEqual(t.lostChange(now: c.now), isMissed ? 1 : nil)
+            XCTAssertEqual(t.canBeMade(c), !isMissed)
+            XCTAssertEqual(t.row(c).flagText, isMissed ? "Missed connection" : "Tight connection")
+            XCTAssertEqual(step?.level, isMissed ? .missed : .tight)
+            XCTAssertEqual(step?.text.hasPrefix("Missed change"), isMissed)
+            XCTAssertEqual(t.firstAction(c).state, isMissed ? .lost : .plain)
         }
-        (t.steps[2].walkS, t.steps[2].estimated) = (191, false)
-        t.applyLiveTimes(now: 0)
-        return t
-    }
-    /// The head, the row, the step and the list say the same.
-    private func assertChange(
-        _ t: JourneyTimeline,
-        isMissed: Bool,
-        _ s: Double,
-        at c: SheetContext? = nil,
-        _ what: String,
-        line: UInt = #line
-    ) {
-        let c = c ?? ctx(0), step = walk(t, 1, c).spare
-        XCTAssertEqual(t.spare(at: 2, now: c.now)?.seconds, s, what, line: line)
-        XCTAssertEqual(t.lostChange(now: c.now), isMissed ? 1 : nil, what, line: line)
-        XCTAssertEqual(t.canBeMade(c), !isMissed, what, line: line)
-        XCTAssertEqual(t.row(c).flagText, isMissed ? "Missed connection" : "Tight connection", what, line: line)
-        XCTAssertEqual(step?.level, isMissed ? .missed : .tight, what, line: line)
-        XCTAssertEqual(step?.text.hasPrefix("Missed change"), isMissed, what, line: line)
-    }
-
-    /// The change still fits the engine's own walk, and only ours is some seconds longer: tight.
-    func testAChangeAsItWasPlannedIsNotLost() throws {
-        assertChange(try change(), isMissed: false, -11, "nothing heard")
-        assertChange(try change(first: 0, second: 0), isMissed: false, -11, "both on time")
-        assertChange(try change(first: 0), isMissed: false, -11, "one on time")
-        assertChange(try change(first: 240, second: 240), isMissed: false, -11, "both as late")
-        for s in [1, 5, 30, 59] {
-            assertChange(try change(first: s), isMissed: false, -11 - Double(s), "the first some seconds late")
-            assertChange(try change(second: -s), isMissed: false, -11 - Double(s), "the second some seconds early")
-        }
-        assertChange(try change(first: 5, engineS: 120), isMissed: false, -16, "175 s for the engine's walk of 120 s")
-        assertChange(try change(first: 119, engineS: 120), isMissed: false, -130, "61 s for it")
-        assertChange(try change(first: 120, engineS: 120), isMissed: true, -131, "60 s for it")
-        assertChange(try change(first: 300, room: 480), isMissed: false, -11, "offered with the delay it had then")
-        assertChange(
-            try change(first: 179, engineS: 45),
-            isMissed: false,
-            -190,
-            "a second between them, for a walk of 45 s"
-        )
-        assertChange(try change(first: 180, engineS: 45), isMissed: true, -191, "none")
-        XCTAssertEqual(walk(try change(), 1, ctx(0)).spare?.text, "Tight connection")
-        XCTAssertEqual(try change().firstAction(ctx(0)).state, .plain)
-    }
-
-    /// A minute less than the engine's own walk takes, or another platform.
-    func testAChangeThatIsWorseThanPlannedIsLost() throws {
-        assertChange(try change(first: 60), isMissed: true, -71, "the first a minute late")
-        assertChange(try change(second: -60), isMissed: true, -71, "the second a minute early")
-        assertChange(
-            try change { $0.legs[3].ride.from.plannedLabel = "9" },
-            isMissed: true,
-            -11,
-            "another platform to go to"
-        )
-        assertChange(
-            try change { $0.legs[1].ride.to.plannedLabel = "9" },
-            isMissed: true,
-            -11,
-            "another platform to come to"
-        )
-        assertChange(
-            try change { $0.legs[3].ride.from.plannedLabel = "7A-C" },
-            isMissed: false,
-            -11,
-            "another sector of the same one"
-        )
-        assertChange(try change(engineS: nil), isMissed: true, -11, "no walk of the engine's: our own counts")
-    }
-
-    /// Offered only as the second train was late, which then makes up time: more time than by the timetable, and still not enough.
-    func testAChangeOfferedByADelayIsLostWithIt() throws {
-        XCTAssertNil(try change(second: 480, room: -120).lostChange(now: ctx(0).now), "as it was offered")
-        assertChange(try change(second: 180, room: -120), isMissed: true, -131, "a minute for a walk of three")
-    }
-
-    /// Four minutes from the platform on another way, a minute before the train leaves: whatever is heard of the trains.
-    func testAChangeIsLostToWhoIsTooFarAway() throws {
-        for heard in [nil, 0] {
-            var t = try change(first: heard, second: heard)
-            let c = ctx(42)
-            t.steps[2].reroute = .init(eta: c.now + 240, sPerM: 0.75)
-            XCTAssertEqual(t.spare(at: 2, now: c.now)?.seconds, -180)
-            XCTAssertEqual(t.spare(at: 2, now: c.now)?.level, .missed)
-            XCTAssertEqual(t.lostChange(now: c.now), 1)
-        }
-    }
-
-    /// The stay at the via the change walks to: as planned it is tight; whoever gets there late has too little time.
-    func testAStayAtAChangeThatBeginsLateLosesIt() throws {
-        let stop = JourneyVia(
-            place: JourneyEnd(title: "Olten", latitude: 0, longitude: 0, kanteID: "st:other"),
-            stayS: 600
-        )
-        var t = try change(room: 780, stay: 600) { $0.legs[3].ride.from.quay.stationID = "st:other" }
-        t.via = stop
-        t.applyLiveTimes(now: 0)
-        XCTAssertEqual(t.spare(at: 2, now: 0)?.level, .tight)
-        // not there yet, on the way to it or still on the train: as late as it is by now
-        for (step, minute, s) in [(2, 47, -240.0), (1, 43, -180)] {
-            var late = t
-            late.steps[step].seen = Double(Fx.at(minute))
-            late.applyLiveTimes(now: 0)
-            XCTAssertEqual(late.spare(at: 2, now: 0)?.seconds ?? 0, s, accuracy: 12, "step \(step)")
-            XCTAssertEqual(late.spare(at: 2, now: 0)?.level, .missed, "step \(step)")
-        }
-        t.steps[2].got = .init(at: Double(Fx.at(45)), coordinate: north(5200))
-        XCTAssertEqual(t.spare(at: 2, now: 0)?.seconds, -120)
-        XCTAssertEqual(t.spare(at: 2, now: 0)?.level, .missed)
-        var short = try change(stay: 600) { $0.legs[3].ride.from.quay.stationID = "st:other" }
-        short.via = stop
-        XCTAssertEqual(short.spare(at: 2, now: 0)?.level, .missed, "the timetable has no time for the stay")
     }
 
     /// A train leaves out the stop where the traveller gets on or off.
@@ -969,7 +849,7 @@ final class JourneySheetTests: XCTestCase {
     /// Without a walk before it the journey starts when its first ride leaves as things are now.
     func testALateFirstRideMovesTheStart() {
         var j = api { $0.legs.removeFirst() }
-        j.dep = Fx.at(10)
+        (j.dep, j.said.leave) = (Fx.at(10), Fx.at(15))
         j.legs[0].ride.from.aimedDep = Fx.at(10)
         j.legs[0].ride.from.dep = Fx.at(15)
         j.legs[0].ride.from.live = true

@@ -1,6 +1,6 @@
 package app.omniroute.santiago.tracking
 
-import app.omniroute.santiago.journeys.endsWithSteps
+import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -28,7 +28,8 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
     val t = view.track
     val gps = view.gps
     val arrived = view.arrived || view.ended
-    val i = view.i
+    // (the arrival is none of its steps)
+    val i = view.i.coerceIn(m.steps.indices)
     val step = m.steps[i]
     val kmIn = view.kmIn
     // (nobody knows how far along a guessed stretch they are)
@@ -52,7 +53,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
     var guidance: WalkGuidance? = null
     when (step) {
         is RideStep -> {
-            vehicleKm(step, now)?.let { vehicle = Geo.pointAtKm(step.line, step.cum, it) }
+            step.vehicleKm?.let { vehicle = Geo.pointAtKm(step.line, step.cum, it) }
             if (onBoard) {
                 val next = view.ahead.firstOrNull()?.let { (m.steps[it.step] as RideStep).stops[it.call] }
                 nextStop = next?.let(::stopName)
@@ -67,7 +68,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
         is FootStep -> {
             val next = step.nextRide?.let { m.steps[it] as? RideStep }
             nextDep = next?.t0
-            next?.let { r -> vehicleKm(r, now)?.let { vehicle = Geo.pointAtKm(r.line, r.cum, it) } }
+            next?.let { r -> r.vehicleKm?.let { vehicle = Geo.pointAtKm(r.line, r.cum, it) } }
             if (!arrived && (!isGuess)) {
                 // The engine can name the nearest entrance instead of the pin the user chose.
                 guidance = walkGuidance(step, kmIn, x.to.takeIf { step.index == m.steps.lastIndex })
@@ -83,7 +84,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
 
     return FollowState(
         journey = m.journey,
-        legIndex = i,
+        legIndex = step.legAt(kmIn),
         position = position?.coord(),
         bearing = bearing,
         from = x.from,
@@ -96,7 +97,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
         arrived = arrived,
         offRoute = view.off,
         rerouting = x.rerouting,
-        missedLeg = view.missed,
+        missedLeg = view.missed?.let { m.steps[it].leg },
         onBoard = onBoard,
         vehicle = vehicle?.coord(),
         nextStop = nextStop,
@@ -107,9 +108,9 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
         legEndMs = legEnd,
         nextDepMs = nextDep,
         arrivalMs =
-            m.end
-                ?.takeUnless { (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true }
-                ?.let { shownArrivalMs(m, it) },
+            secs(m.journey.shownArr).takeUnless {
+                (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true
+            },
         walk = guidance,
         liveAtMs = x.liveAt,
         liveStale = view.notice != FollowWire.Notice.NONE,
@@ -118,16 +119,8 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
         startedAtMs = x.startedAt,
         rideOffer = if (arrived) null else x.rideOffer,
         viaQuestion = view.question?.let { ViaQuestion(it.id, m.journey.getVia(it.via)) },
-        riding = view.riding.toSet(),
+        riding = view.riding.flatMapTo(HashSet()) { (m.steps[it] as RideStep).legIndices },
     )
-}
-
-/** To the nearest minute where one walks at the end, as the trip itself says it ([shownArr]). */
-private fun shownArrivalMs(m: TripModel, end: Long): Long {
-    val last = m.steps.lastOrNull() as? FootStep
-    if (m.steps.size < 2 || last == null) return end
-    if (last.etaMs == null && m.journey.endsWithSteps) return last.t0 ?: end
-    return (end + 30_000) / 60_000 * 60_000
 }
 
 internal fun stopName(c: kante.v1.StopCall): String = c.quay.stationName

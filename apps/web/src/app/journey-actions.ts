@@ -1,3 +1,4 @@
+import { viaVisit } from './via-host.ts';
 import { ticketNumber as sbbStopId } from '../station-identity.ts';
 import SERVER from '../../../../shared/server.json' with { type: 'json' };
 import { LIES, map } from './map.ts';
@@ -16,7 +17,6 @@ import {
   stopUic,
   isOnboard,
   isRide,
-  viaStep,
   type JourneyRideStep,
 } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
@@ -234,7 +234,7 @@ export function journeyForAll(s: SharedJourney): SharedJourney {
     first = rides[0],
     last = rides.at(-1),
     vias = viasOf(s.via),
-    at = (v?: JourneyVia) => (v ? viaStep(journey.steps, v.kanteId, viasOf(v).length)?.i : undefined);
+    at = (v?: JourneyVia) => viaVisit(journey.steps, v)?.i;
   const isHost = (v: JourneyVia | undefined, c: StopCall | undefined) =>
     !!v?.kanteId && v.kanteId === c?.quay?.stationId;
   const v0 = at(vias[0]),

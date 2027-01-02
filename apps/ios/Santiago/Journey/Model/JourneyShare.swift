@@ -43,6 +43,8 @@ nonisolated extension JourneyTimeline {
 
     private var firstRide: Int? { steps.firstIndex { $0.kind == .ride } }
     private var lastRide: Int? { steps.lastIndex { $0.kind == .ride } }
+    /// The first via is before the first ride.
+    private var isViaFirst: Bool { viaVisits.first?.spot.map { $0.i < firstRide ?? 0 } == true }
     private func stop(_ c: Kante_V1_StopCall?, viaThere: Bool) -> JourneyEnd? {
         guard let c, c.quay.hasPos, !c.stopName.isEmpty, !viaThere,
               via?.all.contains(where: { $0.place.kanteID == c.quay.stationID }) != true else { return nil }
@@ -59,13 +61,13 @@ nonisolated extension JourneyTimeline {
         }
         var board = placed(first), alight = placed(last)
         if s.from.isSenders, let first, let v = vias.first,
-           v.place.kanteID == first.quay.stationID || viaSpot.map({ $0.i < firstRide ?? 0 }) == true
+           v.place.kanteID == first.quay.stationID || isViaFirst
         {
             board = v.place
             vias.removeFirst()
         }
         if s.to.isSenders, let last, let v = vias.last,
-           v.place.kanteID == last.quay.stationID || spot(1).map({ $0.i > lastRide ?? 0 }) == true
+           v.place.kanteID == last.quay.stationID || visit(1).map({ $0.i > lastRide ?? 0 }) == true
         {
             alight = v.place
             vias.removeLast()
@@ -88,7 +90,7 @@ nonisolated extension JourneyTimeline {
     func toKeep(_ s: SharedJourney) -> SavedJourneyDraft {
         let board = stop(
             rides.first?.from,
-            viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false
+            viaThere: isViaFirst
         )
         let call = rides.first?.from
         let draft = BookmarkRequest(

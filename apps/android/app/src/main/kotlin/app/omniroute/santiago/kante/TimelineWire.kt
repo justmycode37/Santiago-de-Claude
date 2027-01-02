@@ -19,49 +19,6 @@ internal object TimelineWire {
             .put("times", JSONArray(times.map { it.write() }))
             .put("trip", trip.write())
     }
-    data class Anchor(
-        val n: Int,
-        val stop: Int? = null,
-        val walk: Side? = null
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("n", n)
-            .put("stop", stop?.let { it })
-            .put("walk", walk?.let { it.wire })
-        companion object { fun read(data: JSONObject) = Anchor(
-            n = (data.get("n") as Number).toInt(),
-            stop = data.get("stop").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            walk = data.get("walk").takeUnless { it === JSONObject.NULL }?.let { Side.read(it as String) }
-        ) }
-    }
-    data class Asking(
-        val among: Boolean = false,
-        val fromHere: Boolean = false,
-        val onBoard: Boolean = false
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("among", among)
-            .put("fromHere", fromHere)
-            .put("onBoard", onBoard)
-    }
-    data class Assessment(
-        val level: Int = 0,
-        val missedOverS: Double? = null,
-        val spareS: Double? = null,
-        val stationSpare: Double? = null,
-        val stationWalk: Double? = null,
-        val stayS: Double = 0.0,
-        val tightOverS: Double? = null
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("level", level)
-            .put("missedOverS", missedOverS?.let { it })
-            .put("spareS", spareS?.let { it })
-            .put("stationSpare", stationSpare?.let { it })
-            .put("stationWalk", stationWalk?.let { it })
-            .put("stayS", stayS)
-            .put("tightOverS", tightOverS?.let { it })
-    }
     data class Call(
         val aimedArr: Long? = null,
         val aimedDep: Long? = null,
@@ -77,38 +34,6 @@ internal object TimelineWire {
             .put("dep", dep?.let { it })
             .put("seq", seq)
             .put("skipped", skipped)
-    }
-    data class Clock(
-        val now: Double = 0.0,
-        val place: Int? = null,
-        val steps: List<Frame> = emptyList(),
-        val vias: List<Via> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("now", now)
-            .put("place", place?.let { it })
-            .put("steps", JSONArray(steps.map { it.write() }))
-            .put("vias", JSONArray(vias.map { it.write() }))
-    }
-    data class Connection(
-        val end: Double? = null,
-        val engineS: Double? = null,
-        val extraS: Double = 0.0,
-        val now: Double = 0.0,
-        val previousEnd: Double? = null,
-        val said: Assessment? = null,
-        val step: Frame,
-        val vias: List<Via> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("end", end?.let { it })
-            .put("engineS", engineS?.let { it })
-            .put("extraS", extraS)
-            .put("now", now)
-            .put("previousEnd", previousEnd?.let { it })
-            .put("said", said?.let { it.write() })
-            .put("step", step.write())
-            .put("vias", JSONArray(vias.map { it.write() }))
     }
     data class Cut(
         val calls: List<Long> = emptyList(),
@@ -151,100 +76,16 @@ internal object TimelineWire {
         val dep: Double = 0.0,
         val directions: Boolean = false,
         val distanceM: Double = 0.0,
-        val door: Boolean = false,
         val durationS: Double = 0.0,
-        val from: Point? = null,
-        val kind: Int = 0,
-        val station: String = "",
-        val to: Point? = null,
-        val unavailable: Boolean = false,
-        val waitS: Double = 0.0
+        val kind: Int = 0
     ) {
         fun write(): JSONObject = JSONObject()
             .put("arr", arr)
             .put("dep", dep)
             .put("directions", directions)
             .put("distanceM", distanceM)
-            .put("door", door)
             .put("durationS", durationS)
-            .put("from", from?.let { it.write() })
             .put("kind", kind)
-            .put("station", station)
-            .put("to", to?.let { it.write() })
-            .put("unavailable", unavailable)
-            .put("waitS", waitS)
-    }
-    data class Frame(
-        val alight: End? = null,
-        val anchors: List<Anchor>? = null,
-        val arrival: Double? = null,
-        val board: End? = null,
-        val departure: Double? = null,
-        val eta: Double? = null,
-        val finalWalk: Boolean = false,
-        val freeAt: Double? = null,
-        val got: Double? = null,
-        val kind: Kind,
-        val minutes: Int = 0,
-        val moved: Boolean = false,
-        val off: Station? = null,
-        val on: Station? = null,
-        val plannedEnd: Double? = null,
-        val point: Point? = null,
-        val previousShift: Double = 0.0,
-        val seen: Double? = null,
-        val shift: Double = 0.0,
-        val stations: List<String> = emptyList(),
-        val stopKm: List<Double> = emptyList(),
-        val stops: List<Station> = emptyList(),
-        val t0: Double? = null,
-        val t1: Double? = null,
-        val via: Side? = null,
-        val waitS: Double = 0.0,
-        val walkS: Double? = null
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("alight", alight?.let { it.write() })
-            .put("anchors", anchors?.let { JSONArray(it.map { it.write() }) })
-            .put("arrival", arrival?.let { it })
-            .put("board", board?.let { it.write() })
-            .put("departure", departure?.let { it })
-            .put("eta", eta?.let { it })
-            .put("finalWalk", finalWalk)
-            .put("freeAt", freeAt?.let { it })
-            .put("got", got?.let { it })
-            .put("kind", kind.wire)
-            .put("minutes", minutes)
-            .put("moved", moved)
-            .put("off", off?.let { it.write() })
-            .put("on", on?.let { it.write() })
-            .put("plannedEnd", plannedEnd?.let { it })
-            .put("point", point?.let { it.write() })
-            .put("previousShift", previousShift)
-            .put("seen", seen?.let { it })
-            .put("shift", shift)
-            .put("stations", JSONArray(stations))
-            .put("stopKm", JSONArray(stopKm.map { it }))
-            .put("stops", JSONArray(stops.map { it.write() }))
-            .put("t0", t0?.let { it })
-            .put("t1", t1?.let { it })
-            .put("via", via?.let { it.wire })
-            .put("waitS", waitS)
-            .put("walkS", walkS?.let { it })
-    }
-    data class Halt(
-        val floor: Double = 0.0,
-        val now: Platform = Platform(),
-        val nowAt: Point? = null,
-        val was: Platform = Platform(),
-        val wasAt: Point? = null
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("floor", floor)
-            .put("now", now.write())
-            .put("nowAt", nowAt?.let { it.write() })
-            .put("was", was.write())
-            .put("wasAt", wasAt?.let { it.write() })
     }
     data class Index(
         val leg: Int,
@@ -261,67 +102,6 @@ internal object TimelineWire {
             stop = (data.get("stop") as Number).toInt()
         ) }
     }
-    data class Itinerary(
-        val asking: Asking = Asking(),
-        val beThere: Double? = null,
-        val changes: List<Assessment> = emptyList(),
-        val destination: String? = null,
-        val freeAt: Double? = null,
-        val leave: Double? = null,
-        val legs: List<Stretch> = emptyList(),
-        val margin: Double = 0.0,
-        val now: Double? = null,
-        val origin: String? = null,
-        val place: Whereabouts? = null,
-        val setOut: Boolean = false,
-        val vias: List<Wish> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("asking", asking.write())
-            .put("beThere", beThere?.let { it })
-            .put("changes", JSONArray(changes.map { it.write() }))
-            .put("destination", destination?.let { it })
-            .put("freeAt", freeAt?.let { it })
-            .put("leave", leave?.let { it })
-            .put("legs", JSONArray(legs.map { it.write() }))
-            .put("margin", margin)
-            .put("now", now?.let { it })
-            .put("origin", origin?.let { it })
-            .put("place", place?.let { it.write() })
-            .put("setOut", setOut)
-            .put("vias", JSONArray(vias.map { it.write() }))
-    }
-    enum class Kind(val wire: String) {
-        RIDE("ride"),
-        WALK("walk"),
-        CHANGE("change"),
-        ARRIVE("arrive");
-        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
-    }
-    data class Late(
-        val from: Halt? = null,
-        val gone: Boolean = false,
-        val roomNow: Double? = null,
-        val roomWas: Double? = null,
-        val to: Halt? = null,
-        val walked: Boolean = false
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("from", from?.let { it.write() })
-            .put("gone", gone)
-            .put("roomNow", roomNow?.let { it })
-            .put("roomWas", roomWas?.let { it })
-            .put("to", to?.let { it.write() })
-            .put("walked", walked)
-    }
-    data class Layout(
-        val parts: List<Section> = emptyList(),
-        val vias: List<Via> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("parts", JSONArray(parts.map { it.write() }))
-            .put("vias", JSONArray(vias.map { it.write() }))
-    }
     data class Leg(
         val calls: List<Call> = emptyList(),
         val cancelled: Boolean = false,
@@ -333,56 +113,6 @@ internal object TimelineWire {
             .put("cancelled", cancelled)
             .put("through", through)
             .put("walk", walk?.let { it.write() })
-    }
-    data class Link(
-        val alight: Halt? = null,
-        val board: Halt? = null,
-        val from: Point? = null,
-        val kind: Kind,
-        val to: Point? = null,
-        val unknown: Boolean = false,
-        val walked: Boolean = false
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("alight", alight?.let { it.write() })
-            .put("board", board?.let { it.write() })
-            .put("from", from?.let { it.write() })
-            .put("kind", kind.wire)
-            .put("to", to?.let { it.write() })
-            .put("unknown", unknown)
-            .put("walked", walked)
-    }
-    data class Moved(
-        val steps: List<Link>
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("steps", JSONArray(steps.map { it.write() }))
-    }
-    data class Observation(
-        val got: Double? = null,
-        val moved: Boolean,
-        val now: Double,
-        val place: Int? = null,
-        val seen: Double? = null,
-        val step: Int? = null,
-        val t1: Double? = null
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("got", got?.let { it })
-            .put("moved", moved)
-            .put("now", now)
-            .put("place", place?.let { it })
-            .put("seen", seen?.let { it })
-            .put("step", step?.let { it })
-            .put("t1", t1?.let { it })
-    }
-    data class Offered(
-        val arr: Double = 0.0,
-        val dep: Double = 0.0
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("arr", arr)
-            .put("dep", dep)
     }
     data class Passing(
         val arr: Double? = null,
@@ -400,24 +130,6 @@ internal object TimelineWire {
             .put("arr", arr)
             .put("legs", JSONArray(legs.map { it.write() }))
     }
-    data class Platform(
-        val id: String = "",
-        val label: String = "",
-        val level: Double? = null,
-        val pos: Point? = null,
-        val sectors: String = "",
-        val sloid: String = "",
-        val stationId: String = ""
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("id", id)
-            .put("label", label)
-            .put("level", level?.let { it })
-            .put("pos", pos?.let { it.write() })
-            .put("sectors", sectors)
-            .put("sloid", sloid)
-            .put("stationId", stationId)
-    }
     data class Point(
         val lat: Double = 0.0,
         val lon: Double = 0.0
@@ -425,18 +137,6 @@ internal object TimelineWire {
         fun write(): JSONObject = JSONObject()
             .put("lat", lat)
             .put("lon", lon)
-        companion object { fun read(data: JSONObject) = Point(
-            lat = (data.get("lat") as Number).toDouble(),
-            lon = (data.get("lon") as Number).toDouble()
-        ) }
-    }
-    data class Section(
-        val stops: List<Station> = emptyList(),
-        val walk: Foot? = null
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("stops", JSONArray(stops.map { it.write() }))
-            .put("walk", walk?.let { it.write() })
     }
     data class Shown(
         val headsign: String = "",
@@ -446,11 +146,6 @@ internal object TimelineWire {
             .put("headsign", headsign)
             .put("label", label)
     }
-    enum class Side(val wire: String) {
-        TO("to"),
-        FROM("from");
-        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
-    }
     data class Station(
         val id: String = "",
         val skipped: Boolean = false
@@ -458,22 +153,6 @@ internal object TimelineWire {
         fun write(): JSONObject = JSONObject()
             .put("id", id)
             .put("skipped", skipped)
-    }
-    data class Stretch(
-        val alight: End? = null,
-        val board: End? = null,
-        val eta: Double? = null,
-        val leg: Leg = Leg(),
-        val offered: Offered? = null,
-        val stations: List<String> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("alight", alight?.let { it.write() })
-            .put("board", board?.let { it.write() })
-            .put("eta", eta?.let { it })
-            .put("leg", leg.write())
-            .put("offered", offered?.let { it.write() })
-            .put("stations", JSONArray(stations))
     }
     data class Swap(
         val calls: List<Station> = emptyList(),
@@ -528,78 +207,6 @@ internal object TimelineWire {
             .put("mode", mode)
             .put("name", name)
             .put("trip", trip)
-    }
-    data class Via(
-        val point: Point? = null,
-        val station: String = "",
-        val stayS: Double = 0.0
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("point", point?.let { it.write() })
-            .put("station", station)
-            .put("stayS", stayS)
-    }
-    data class Visit(
-        val about: End? = null,
-        val asking: Asking = Asking(),
-        val destination: String? = null,
-        val here: Point? = null,
-        val kmIn: Double = 0.0,
-        val movedOff: Boolean = false,
-        val n: Int = 0,
-        val now: Double = 0.0,
-        val origin: String? = null,
-        val place: Int? = null,
-        val station: String = "",
-        val stayS: Double = 0.0,
-        val steps: List<Frame> = emptyList(),
-        val vias: List<Via> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("about", about?.let { it.write() })
-            .put("asking", asking.write())
-            .put("destination", destination?.let { it })
-            .put("here", here?.let { it.write() })
-            .put("kmIn", kmIn)
-            .put("movedOff", movedOff)
-            .put("n", n)
-            .put("now", now)
-            .put("origin", origin?.let { it })
-            .put("place", place?.let { it })
-            .put("station", station)
-            .put("stayS", stayS)
-            .put("steps", JSONArray(steps.map { it.write() }))
-            .put("vias", JSONArray(vias.map { it.write() }))
-    }
-    data class WalkTime(
-        val distanceM: Double = 0.0,
-        val durationS: Double = 0.0
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("distanceM", distanceM)
-            .put("durationS", durationS)
-    }
-    data class Whereabouts(
-        val here: Point? = null,
-        val kmIn: Double = 0.0,
-        val leg: Int = 0,
-        val movedOff: Boolean = false,
-        val stopKm: List<Double> = emptyList()
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("here", here?.let { it.write() })
-            .put("kmIn", kmIn)
-            .put("leg", leg)
-            .put("movedOff", movedOff)
-            .put("stopKm", JSONArray(stopKm.map { it }))
-    }
-    data class Wish(
-        val place: End = End(),
-        val stayS: Double = 0.0
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("place", place.write())
-            .put("stayS", stayS)
     }
     data class Piece(
         val bearing: Double? = null,
@@ -685,231 +292,6 @@ internal object TimelineWire {
             parts = (data.get("parts") as JSONArray).let { a -> List(a.length()) { i -> Part.read(a.get(i) as JSONObject) } }
         ) }
     }
-    data class Margin(
-        val level: String,
-        val room: Double? = null,
-        val spare: Double? = null,
-        val stands: Boolean,
-        val stayS: Double
-    ) {
-        companion object { fun read(data: JSONObject) = Margin(
-            level = data.get("level") as String,
-            room = data.get("room").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            spare = data.get("spare").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            stands = data.get("stands") as Boolean,
-            stayS = (data.get("stayS") as Number).toDouble()
-        ) }
-    }
-    enum class Row(val wire: String) {
-        START("start"),
-        END("end"),
-        BOARD("board"),
-        ALIGHT("alight");
-        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
-    }
-    data class Switch(
-        val after: Int,
-        val before: Int,
-        val gap: Double,
-        val level: String,
-        val spare: Double,
-        val stayS: Double
-    ) {
-        companion object { fun read(data: JSONObject) = Switch(
-            after = (data.get("after") as Number).toInt(),
-            before = (data.get("before") as Number).toInt(),
-            gap = (data.get("gap") as Number).toDouble(),
-            level = data.get("level") as String,
-            spare = (data.get("spare") as Number).toDouble(),
-            stayS = (data.get("stayS") as Number).toDouble()
-        ) }
-    }
-    data class Visited(
-        val ask: Boolean,
-        val before: Boolean,
-        val behind: Boolean,
-        val remaining: Double,
-        val ride: Int? = null,
-        val row: Row? = null,
-        val stop: Int? = null
-    ) {
-        companion object { fun read(data: JSONObject) = Visited(
-            ask = data.get("ask") as Boolean,
-            before = data.get("before") as Boolean,
-            behind = data.get("behind") as Boolean,
-            remaining = (data.get("remaining") as Number).toDouble(),
-            ride = data.get("ride").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            row = data.get("row").takeUnless { it === JSONObject.NULL }?.let { Row.read(it as String) },
-            stop = data.get("stop").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() }
-        ) }
-    }
-    data class Window(
-        val eta: Double? = null,
-        val finalWalk: Boolean,
-        val finish: Double,
-        val missed: Boolean,
-        val moveFirst: Boolean,
-        val next: Int? = null,
-        val retime: Boolean,
-        val slack: Double? = null,
-        val start: Double,
-        val until: Double
-    ) {
-        companion object { fun read(data: JSONObject) = Window(
-            eta = data.get("eta").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            finalWalk = data.get("finalWalk") as Boolean,
-            finish = (data.get("finish") as Number).toDouble(),
-            missed = data.get("missed") as Boolean,
-            moveFirst = data.get("moveFirst") as Boolean,
-            next = data.get("next").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            retime = data.get("retime") as Boolean,
-            slack = data.get("slack").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            start = (data.get("start") as Number).toDouble(),
-            until = (data.get("until") as Number).toDouble()
-        ) }
-    }
-    data class Course(
-        val changes: List<Switch>,
-        val legs: List<Window>,
-        val vias: List<Visited?>
-    ) {
-        companion object { fun read(data: JSONObject) = Course(
-            changes = (data.get("changes") as JSONArray).let { a -> List(a.length()) { i -> Switch.read(a.get(i) as JSONObject) } },
-            legs = (data.get("legs") as JSONArray).let { a -> List(a.length()) { i -> Window.read(a.get(i) as JSONObject) } },
-            vias = (data.get("vias") as JSONArray).let { a -> List(a.length()) { i -> a.get(i).takeUnless { it === JSONObject.NULL }?.let { Visited.read(it as JSONObject) } } }
-        ) }
-    }
-    enum class Fit(val wire: String) {
-        KEEP("keep"),
-        AGAIN("again"),
-        DROP("drop");
-        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
-    }
-    data class Step(
-        val finalWalk: Boolean,
-        val from: Int? = null,
-        val kind: Kind,
-        val minutes: Int,
-        val next: Int? = null,
-        val nextRide: Int? = null,
-        val prevRide: Int? = null,
-        val ride: Int? = null,
-        val via: Side? = null,
-        val vias: List<Anchor>,
-        val walks: List<Int>
-    ) {
-        companion object { fun read(data: JSONObject) = Step(
-            finalWalk = data.get("finalWalk") as Boolean,
-            from = data.get("from").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            kind = Kind.read(data.get("kind") as String),
-            minutes = (data.get("minutes") as Number).toInt(),
-            next = data.get("next").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            nextRide = data.get("nextRide").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            prevRide = data.get("prevRide").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            ride = data.get("ride").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            via = data.get("via").takeUnless { it === JSONObject.NULL }?.let { Side.read(it as String) },
-            vias = (data.get("vias") as JSONArray).let { a -> List(a.length()) { i -> Anchor.read(a.get(i) as JSONObject) } },
-            walks = (data.get("walks") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } }
-        ) }
-    }
-    data class Host(
-        val row: Row,
-        val step: Int
-    ) {
-        companion object { fun read(data: JSONObject) = Host(
-            row = Row.read(data.get("row") as String),
-            step = (data.get("step") as Number).toInt()
-        ) }
-    }
-    data class Spot(
-        val after: Boolean,
-        val arrival: Double? = null,
-        val ask: Boolean,
-        val behind: Boolean,
-        val by: Int? = null,
-        val ends: Boolean,
-        val host: Host? = null,
-        val i: Int,
-        val remaining: Double,
-        val rowAfter: Boolean? = null,
-        val seated: Boolean,
-        val since: Double? = null,
-        val step: Int,
-        val stop: Int? = null,
-        val walk: Side? = null
-    ) {
-        companion object { fun read(data: JSONObject) = Spot(
-            after = data.get("after") as Boolean,
-            arrival = data.get("arrival").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            ask = data.get("ask") as Boolean,
-            behind = data.get("behind") as Boolean,
-            by = data.get("by").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            ends = data.get("ends") as Boolean,
-            host = data.get("host").takeUnless { it === JSONObject.NULL }?.let { Host.read(it as JSONObject) },
-            i = (data.get("i") as Number).toInt(),
-            remaining = (data.get("remaining") as Number).toDouble(),
-            rowAfter = data.get("rowAfter").takeUnless { it === JSONObject.NULL }?.let { it as Boolean },
-            seated = data.get("seated") as Boolean,
-            since = data.get("since").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            step = (data.get("step") as Number).toInt(),
-            stop = data.get("stop").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            walk = data.get("walk").takeUnless { it === JSONObject.NULL }?.let { Side.read(it as String) }
-        ) }
-    }
-    data class Rewalk(
-        val from: Point? = null,
-        val none: Boolean,
-        val platform: Boolean,
-        val step: Int,
-        val to: Point? = null
-    ) {
-        companion object { fun read(data: JSONObject) = Rewalk(
-            from = data.get("from").takeUnless { it === JSONObject.NULL }?.let { Point.read(it as JSONObject) },
-            none = data.get("none") as Boolean,
-            platform = data.get("platform") as Boolean,
-            step = (data.get("step") as Number).toInt(),
-            to = data.get("to").takeUnless { it === JSONObject.NULL }?.let { Point.read(it as JSONObject) }
-        ) }
-    }
-    data class Shifted(
-        val alight: Boolean,
-        val board: Boolean,
-        val step: Int
-    ) {
-        companion object { fun read(data: JSONObject) = Shifted(
-            alight = data.get("alight") as Boolean,
-            board = data.get("board") as Boolean,
-            step = (data.get("step") as Number).toInt()
-        ) }
-    }
-    data class Moves(
-        val rides: List<Shifted>,
-        val walks: List<Rewalk>
-    ) {
-        companion object { fun read(data: JSONObject) = Moves(
-            rides = (data.get("rides") as JSONArray).let { a -> List(a.length()) { i -> Shifted.read(a.get(i) as JSONObject) } },
-            walks = (data.get("walks") as JSONArray).let { a -> List(a.length()) { i -> Rewalk.read(a.get(i) as JSONObject) } }
-        ) }
-    }
-    data class Time(
-        val end: Double? = null,
-        val onward: Int? = null,
-        val shift: Double,
-        val t0: Double? = null,
-        val t1: Double? = null,
-        val viaLevel: String? = null,
-        val viaSpare: Double? = null
-    ) {
-        companion object { fun read(data: JSONObject) = Time(
-            end = data.get("end").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            onward = data.get("onward").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            shift = (data.get("shift") as Number).toDouble(),
-            t0 = data.get("t0").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            t1 = data.get("t1").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
-            viaLevel = data.get("viaLevel").takeUnless { it === JSONObject.NULL }?.let { it as String },
-            viaSpare = data.get("viaSpare").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() }
-        ) }
-    }
     data class Span(
         val first: Int,
         val last: Int
@@ -932,18 +314,9 @@ internal object TimelineWire {
     }
     fun aboard(input: Aboard): Underway? = Rules.ask(RuleName.TIMELINE, JSONObject().put("aboard", input.write()))?.let { Underway.read(it as JSONObject) }
     fun assemble(input: Plan): Assembly? = Rules.ask(RuleName.TIMELINE, JSONObject().put("assemble", input.write()))?.let { Assembly.read(it as JSONObject) }
-    fun connection(input: Connection): Margin? = Rules.ask(RuleName.TIMELINE, JSONObject().put("connection", input.write()))?.let { Margin.read(it as JSONObject) }
     fun cut(input: Cut): Piece? = Rules.ask(RuleName.TIMELINE, JSONObject().put("cut", input.write()))?.let { Piece.read(it as JSONObject) }
     fun distinct(input: Distinct): List<Int>? = Rules.ask(RuleName.TIMELINE, JSONObject().put("distinct", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }
-    fun itinerary(input: Itinerary): Course? = Rules.ask(RuleName.TIMELINE, JSONObject().put("itinerary", input.write()))?.let { Course.read(it as JSONObject) }
-    fun late(input: Late): Fit? = Rules.ask(RuleName.TIMELINE, JSONObject().put("late", input.write()))?.let { Fit.read(it as String) }
-    fun layout(input: Layout): List<Step>? = Rules.ask(RuleName.TIMELINE, JSONObject().put("layout", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Step.read(a.get(i) as JSONObject) } } }
-    fun locate(input: Visit): Spot? = Rules.ask(RuleName.TIMELINE, JSONObject().put("locate", input.write()))?.let { Spot.read(it as JSONObject) }
-    fun moved(input: Moved): Moves? = Rules.ask(RuleName.TIMELINE, JSONObject().put("moved", input.write()))?.let { Moves.read(it as JSONObject) }
-    fun observed(input: Observation): Double? = Rules.ask(RuleName.TIMELINE, JSONObject().put("observed", input.write()))?.let { (it as Number).toDouble() }
-    fun retime(input: Clock): List<Time>? = Rules.ask(RuleName.TIMELINE, JSONObject().put("retime", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Time.read(a.get(i) as JSONObject) } } }
     fun swap(input: Swap): Span? = Rules.ask(RuleName.TIMELINE, JSONObject().put("swap", input.write()))?.let { Span.read(it as JSONObject) }
     fun turns(input: Turns): List<Int>? = Rules.ask(RuleName.TIMELINE, JSONObject().put("turns", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }
     fun update(input: Update): Merge? = Rules.ask(RuleName.TIMELINE, JSONObject().put("update", input.write()))?.let { Merge.read(it as JSONObject) }
-    fun walkTime(input: WalkTime): Double? = Rules.ask(RuleName.TIMELINE, JSONObject().put("walkTime", input.write()))?.let { (it as Number).toDouble() }
 }

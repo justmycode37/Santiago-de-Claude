@@ -98,11 +98,10 @@ What these tests of the app check is going to be decided in Rust, and becomes ar
 
 | | Tests in the app today | Where it goes |
 |---|---:|---|
-| Trips: following, another way, restarts, late answers | `LiveSession` 74 | Days of the traveller. About 13 stay. When it is asked for, over, and goes on after a start is done, and so is another way with its offers and the stops on the way. Some 30 of those left are about the map's camera and the vehicles on it, and go with them |
-| Journeys, search, departures, Now | `JourneyStore` 94, `NowStore` 41, `SearchStore` 35, `NearbyDepartures` 25, `LastWayStore` 13 | Each with the branch that moves it to Rust. About 6 stay |
+| Trips: following, another way, restarts, late answers | `LiveSession` 73 | Days of the traveller. About 13 stay. When it is asked for, over, and goes on after a start is done, and so is another way with its offers and the stops on the way. Some 30 of those left are about the map's camera and the vehicles on it, and go with them |
+| Journeys, search, departures, Now | `JourneyStore` 93, `NowStore` 41, `SearchStore` 35, `NearbyDepartures` 25, `LastWayStore` 13 | Each with the branch that moves it to Rust. About 6 stay |
 
 `traveller/phone.rs` does by itself what all three apps still do. What of it decides something, and could be a rule:
 
-- When each leg begins and ends by what is known now (`times`), and the steps and lines of a journey as the rules want them (`steps`, `lines`).
 - What a vehicle's live times change in the followed journey (`hear`), and whether another vehicle can take a ride's place (`swap`).
 - What is asked of the engine for the start the rules name of another way (`goes_another_way`).

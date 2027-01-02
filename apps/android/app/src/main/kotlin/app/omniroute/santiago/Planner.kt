@@ -2120,7 +2120,9 @@ constructor(
     }
 
     private fun planReader() =
-        PlanLive(client::refresh) { trip, options -> refineTransfers(getApplication(), trip, options, client) }
+        PlanLive(client::refresh) { trip, options, opened ->
+            refineTransfers(getApplication(), trip, options, client, opened)
+        }
 
     /**
      * Only while a result or its details are visible. A request can finish after paging, a back gesture or a different

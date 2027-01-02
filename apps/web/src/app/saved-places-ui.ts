@@ -26,7 +26,6 @@ import {
   kDur,
   planMs,
   stopName,
-  viaStep,
   type JourneyRideStep,
 } from './journey-steps.ts';
 import { armMapPick } from './pins.ts';
@@ -47,7 +46,7 @@ import {
   type SavedRole,
 } from '../saved-places.ts';
 import { viasOf, type SharedJourney } from '../shared-journey.ts';
-import { placeNames } from './via-host.ts';
+import { placeNames, viaVisit } from './via-host.ts';
 import type { HistoryPlace } from '../search-history.ts';
 import { ll } from '../kante-api.ts';
 import { mk } from '../dom.ts';
@@ -384,7 +383,7 @@ function toKeep(s: SharedJourney) {
   const first = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride');
   const ll0 = first && (first.depLL || ll(first.s.from.quay?.pos)),
     id = first?.s.from.quay?.stationId;
-  const v = s.via && viaStep(journey.steps, s.via.kanteId, viasOf(s.via).length),
+  const v = s.via && viaVisit(journey.steps, s.via),
     before = !!v?.walk && v.i < journey.steps.indexOf(first!);
   const viaFirst = !!s.via && (viasOf(s.via).some((x) => !!x.kanteId && x.kanteId === id) || before);
   const board =

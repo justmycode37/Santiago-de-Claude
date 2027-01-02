@@ -3,15 +3,18 @@ use crate::geo::Place;
 use crate::live::Notice;
 use crate::motion::Fix;
 use crate::ride::watch::Which;
-use crate::timeline::Via;
+use crate::timeline::{Laid, Lay, Told, Via};
 use crate::tracking::follow::{onward::Start, BoardingAt, Live, Reading, View};
+#[cfg(test)]
 use crate::tracking::projection::Mode;
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Action {
+pub(crate) enum Action {
+    /// A journey laid out as it is now, where nobody follows it: its steps, their times and their lines.
+    Lay(Box<Lay>),
     /// How everything stands now, and at most one thing that came of what was asked for or tapped.
     Step(Box<Now>),
     /// Nothing is followed any more. The answer: the alarms to take back.
@@ -22,7 +25,7 @@ pub enum Action {
 #[cfg(feature = "bindings")]
 pub fn schema() -> serde_json::Value {
     use schemars::schema_for;
-    serde_json::json!({"intent":schema_for!(Action),"actions":{"step":schema_for!(Reply),"stop":schema_for!(Vec<Alarm>),"back":schema_for!(Return)}})
+    serde_json::json!({"intent":schema_for!(Action),"actions":{"lay":schema_for!(Option<Laid>),"step":schema_for!(Reply),"stop":schema_for!(Vec<Alarm>),"back":schema_for!(Return)}})
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -79,16 +82,25 @@ pub struct Now {
     pub alight: Option<bool>,
     #[serde(default)]
     pub rings: bool,
-    /// Counts the plans that were installed, and the changes of the lines.
+    /// Counts the plans that were installed, and the changes of what is told in `trip`.
     pub journey: i64,
     pub version: i64,
-    /// One for each step. Only sent after `needsLayout`.
+    /// The journey. Only sent after `needsTrip`.
+    pub trip: Option<Told>,
+    /// That of the engine's clock (ms), where it is another. The places of the vehicles go by it.
+    pub engine_now: Option<f64>,
+    /// What the rules work out of it. (Their own tests may say it themselves.)
+    #[cfg(test)]
     pub layout: Option<Vec<Line>>,
+    #[cfg_attr(not(test), serde(skip))]
+    #[cfg_attr(test, serde(default))]
     pub steps: Vec<Live>,
-    /// The stops they want to make on the way, in their order.
+    #[cfg(test)]
     #[serde(default)]
     pub vias: Vec<Via>,
+    #[cfg_attr(not(test), serde(skip))]
     pub planned: Option<f64>,
+    #[cfg_attr(not(test), serde(skip))]
     pub end: Option<f64>,
     pub destination: Option<Place>,
     #[serde(default)]
@@ -113,7 +125,8 @@ pub struct Now {
     pub did: Did,
 }
 
-/// The line of a step as it is drawn.
+/// The line of a step.
+#[cfg(test)]
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Line {
@@ -134,6 +147,7 @@ pub struct Line {
     #[serde(default)]
     pub stops: Vec<f64>,
 }
+#[cfg(test)]
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Span {
@@ -264,9 +278,9 @@ pub struct Strayed {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reply {
-    /// Nothing was done: the same once more, with `layout`.
-    pub needs_layout: bool,
-    /// The way they went for is theirs: put it in the place of the step's line, after what is walked of it, and ask again with that.
+    /// Nothing was done: the same once more, with `trip`.
+    pub needs_trip: bool,
+    /// The way they went for is theirs: tell it from now on (`trip.ways`), with what is walked of it.
     pub take: Option<Take>,
     pub show: Option<Show>,
     /// Ask the engine on this device, and tell what it says in `did`. `hear`: the live times of the journey, and it is told that none came too.
@@ -306,6 +320,8 @@ pub struct LegAt {
 #[derive(Serialize)]
 pub struct Take {
     pub step: usize,
+    /// Goes into the way that is told from now on (`trip.ways`).
+    pub ends: String,
     /// All that is behind them then.
     pub walked: Vec<WalkedPiece>,
 }
@@ -425,6 +441,10 @@ pub struct Show {
     pub question: Option<ViaAsked>,
     /// The ride of which "Get off now" was said.
     pub get_off: Option<usize>,
+    /// The journey as it is by all this.
+    pub trip: Option<Laid>,
+    #[cfg(test)]
+    #[cfg_attr(feature = "bindings", schemars(skip))]
     pub marks: Vec<Mark>,
     #[serde(flatten)]
     pub care: Care,
@@ -544,7 +564,6 @@ pub enum OfferKind {
 /// What is known of a step: when it was seen ahead of them last, and when they came to its end and where that was.
 /// `walked`: some of a walk is behind them.
 /// Of a walk from where they were (`pieces`): when they come there, seconds for each metre, how long all of it takes, and how long one asked for in its place may take (s).
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mark {

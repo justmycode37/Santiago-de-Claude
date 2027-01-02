@@ -24,14 +24,15 @@ internal fun TripModel.startOnward(view: FollowWire.Show, here: LL?, now: Long):
     return when (onward.start) {
         FollowWire.Start.VEHICLE -> {
             val on = onward.aboard!!
-            val ride = steps[on.step] as RideStep
-            PlanStart.Aboard(onboardRef(ride.leg.tripId, ride.leg.serviceDate, ride.stops, on.nextSeq, now))
+            val leg = (steps[on.step] as RideStep).legs.first { it.key == on.key }
+            val calls = listOf(leg.from) + leg.intermediateList + leg.to
+            PlanStart.Aboard(onboardRef(leg.tripId, leg.serviceDate, calls, on.nextSeq, now))
         }
         FollowWire.Start.POSITION -> here?.let(::at)
         FollowWire.Start.STOP -> {
             val last = onward.last!!
             val ride = steps[last.step] as RideStep
-            (last.call?.let { ride.stops[it] } ?: ride.leg.to).quay.start()
+            (last.call?.let { ride.stops[it] } ?: ride.to).quay.start()
         }
         FollowWire.Start.RESTART -> at(onward.restart!!.ll.ll())
         null -> null

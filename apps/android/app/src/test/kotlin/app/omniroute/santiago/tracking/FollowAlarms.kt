@@ -20,8 +20,8 @@ internal val Follow.stopAlert: TimedAlert
         return TimedAlert(TimetableAlerts.STOP_ID, until - TimetableAlerts.STOP_LEAD_MS, "", "", until)
     }
 
-internal fun TripModel.stopAlerts(now: Long, fromLeg: Int = 0, tr: (String) -> String = { it }) =
-    TimetableAlerts.notices(this, Followed(this).show(now), fromLeg, tr)
+internal fun TripModel.stopAlerts(now: Long, tr: (String) -> String = { it }) =
+    TimetableAlerts.notices(this, Followed(this).show(now), tr)
 
 /** What "Replan" asks the engine for. */
 internal fun replanned(): PlanRequest? {

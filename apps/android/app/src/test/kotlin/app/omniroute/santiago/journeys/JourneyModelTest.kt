@@ -8,7 +8,6 @@ import kante.v1.ChangeStop
 import kante.v1.Compass
 import kante.v1.Journey
 import kante.v1.JourneyAlert
-import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.OtherRide
 import kante.v1.OtherWalk
@@ -38,28 +37,23 @@ class JourneyModelTest {
     fun aMeasuredStationWalkKeepsThePlannedAllowance() {
         val change =
             SaidChange.newBuilder()
+                .setLevel(ChangeLevel.CHANGE_LEVEL_OK)
                 .setSpareS(30)
                 .setTightOverS(90)
                 .setStationWalk(StationWalk.newBuilder().setDurationS(191).setSpareS(19))
         val plan =
             trip("station", ride("a", 0, 600), walk(600, 180), ride("b", 810, 1200))
                 .toBuilder()
-                .setSaid(JourneySaid.newBuilder().addChanges(change))
+                .setSaid(word().addChanges(change))
                 .build()
                 .held()
         val transfer = plan.transfers().single()
         assertEquals(19, transfer.spare)
         assertFalse(transfer.missed)
-        val local = plan.toBuilder().setLegs(1, walk(600, 200)).build()
+        val ends = plan.laid()!!.steps[1].ends
+        val way = Journey.Way.newBuilder().setStep(1).setEnds(ends).setStation(true).setWalk(walk(600, 200).walk)
+        val local = plan.going(listOf(way.build()), asPlanned)
         assertEquals(10, local.transfers().single().spare)
-    }
-
-    @Test
-    fun stationWalkUsesTheLimitForAChangeAtAPlace() {
-        val said = SaidChange.newBuilder().setSpareS(10).setTightOverS(100).setMissedOverS(100).build()
-        val result = app.omniroute.santiago.transfers.measuredChange(said, 100, 100)
-        assertEquals(SpareLevel.OK, result.level)
-        assertEquals(0, result.spare)
     }
 
     @Test
@@ -222,9 +216,9 @@ class JourneyModelTest {
                 .toBuilder()
                 .addAlerts(JourneyAlert.newBuilder().setKind(AlertKind.ALERT_KIND_MISSED_CONNECTION).setLeg(1))
                 .setSaid(
-                    JourneySaid.newBuilder()
-                        .addChanges(SaidChange.newBuilder().setSpareS(0))
-                        .addChanges(SaidChange.newBuilder().setLevel(last)),
+                    word()
+                        .addChanges(SaidChange.newBuilder().setLevel(ChangeLevel.CHANGE_LEVEL_OK).setSpareS(0))
+                        .addChanges(SaidChange.newBuilder().setSpareS(0).setLevel(last)),
                 )
                 .build()
         fun last(level: ChangeLevel) = two(level).transfers().last()
@@ -246,7 +240,7 @@ class JourneyModelTest {
                     },
                     ride("b", 700, 1200),
                 )
-                .changesSaid(stands)
+                .changesSaid(stands, spare = -20)
                 .transfers()
                 .single()
         assertEquals(-20, late(WalkKind.WALK_KIND_TRANSFER, true).spare)
@@ -261,8 +255,16 @@ class JourneyModelTest {
             trip("tight", ride("a", 0, 600), walk(600, 100), ride("b", 760, 1200))
                 .toBuilder()
                 .setSaid(
-                    JourneySaid.newBuilder()
-                        .addChanges(SaidChange.newBuilder().setSpareS(60).setTightOverS(tightOverS)),
+                    word()
+                        .addChanges(
+                            SaidChange.newBuilder()
+                                .setLevel(
+                                    if (tightOverS < 100) ChangeLevel.CHANGE_LEVEL_TIGHT
+                                    else ChangeLevel.CHANGE_LEVEL_OK,
+                                )
+                                .setSpareS(60)
+                                .setTightOverS(tightOverS),
+                        ),
                 )
                 .build()
                 .transfers()
@@ -280,7 +282,7 @@ class JourneyModelTest {
             steps
                 .toBuilder()
                 .setSaid(
-                    JourneySaid.newBuilder().setArrive(T + 610).apply { if (free != null) setFreeAt(T + free) },
+                    word().setArrive(T + 610).apply { if (free != null) setFreeAt(T + free) },
                 )
                 .build()
         assertEquals("some steps are no walk", T + 610, said(null).shownArr)

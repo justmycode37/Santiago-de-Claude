@@ -18,14 +18,15 @@ import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.journeys.asPlanned
 import app.omniroute.santiago.journeys.cancelled
 import app.omniroute.santiago.journeys.departure
+import app.omniroute.santiago.journeys.hearing
 import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.rideKey
-import app.omniroute.santiago.journeys.saying
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
@@ -33,18 +34,15 @@ import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.live.askRefresh
-import app.omniroute.santiago.live.retimeWalks
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.json
 import app.omniroute.santiago.sharing.readTrip
 import app.omniroute.santiago.storage.sameVias
-import app.omniroute.santiago.tracking.applyTrips
 import java.io.IOException
 import java.util.UUID
 import kante.v1.AlertKind
 import kante.v1.Journey
 import kante.v1.Leg
-import kante.v1.PlanOptions
 import kante.v1.RideLeg
 import kante.v1.Walk
 import kotlin.math.roundToLong
@@ -503,18 +501,8 @@ internal suspend fun Context.refreshKeptDeparture(
             return DepartureRefreshOutcome.UNCHANGED
         }
     if (!refreshed.realtime) return DepartureRefreshOutcome.UNCHANGED
-    val applied = applyTrips(journey, refreshed.trips)
-    val words = refreshed.said[journey.rideKey()]
-    val updated =
-        when {
-            words != null -> {
-                val said = applied.saying(words)
-                if (said === journey) journey
-                else said.retimeWalks(PlanOptions.getDefaultInstance(), refreshed.trips.keys)
-            }
-            applied !== journey -> applied.retimeWalks(PlanOptions.getDefaultInstance(), refreshed.trips.keys)
-            else -> return DepartureRefreshOutcome.UNCHANGED
-        }
+    val updated = journey.hearing(refreshed.heard, refreshed.said[journey.rideKey()], asPlanned)
+    if (updated === journey) return DepartureRefreshOutcome.UNCHANGED
     return synchronized(bellLock) {
         // (somebody may have set another one, or none, while this was asked)
         val still = keptDeparture()

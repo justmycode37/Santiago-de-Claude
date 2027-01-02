@@ -177,9 +177,7 @@ struct TripReplay {
             guard let ask = m!.f.stationAsk(i, prefs: prefs),
                   let way = await StationWay.find(ask, stations: walks, street: { TripReplay.straight($0) })
             else { continue }
-            var watch = m!.watch
-            m!.f.took([(i, ask, way)], prefs: prefs, watch: &watch, now: t)
-            m!.watch = watch
+            m!.take([(i, ask, way)], prefs: prefs)
         }
         // (`TrackingStore.start`: where they are is known already)
         update(t, fixes: fixes.filter { t - $0.time / 1000 < 60 })
@@ -193,10 +191,11 @@ struct TripReplay {
         if let ask = m!.takeHearing() {
             for (n, r) in m!.f.trip.rides.enumerated() {
                 guard let l = r.legs.first, let trip = known["\(l.tripID)|\(l.serviceDate)"] else { continue }
-                if m!.hear(trip, ride: n) { m!.refineWalks() }
+                m!.write(trip, ride: n)
             }
             correctTimes(t, all: true)
             m!.heed(m!.f.tell(.init(heard: .init(id: ask.id, ok: true)), now: t))
+            m!.refineWalks()
         }
         update(t)
     }
@@ -212,7 +211,7 @@ struct TripReplay {
             correctedAt = t
             guard m!.f.trip.isNews(times, of: id) else { return }
         }
-        m!.f.correct(isSeen: isSeen, now: t) { $0 == id ? times : [] }
+        m!.f.trip.correct(isSeen: isSeen) { $0 == id ? times : [] }
     }
 
     private mutating func update(_ t: Double, fixes: [LiveFix] = []) {
@@ -355,7 +354,7 @@ struct TripReplay {
         let news = progress.look(
             .init(fix: fix, reading: reading, level: floor, from: ends.from, to: to,
                   prefs: .init(walkKmh: 4.7, day: st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
-                  isShown: st.isStations && st.reroute == nil, isStations: st.isStations,
+                  isShown: st.isStations && st.walked == nil, isStations: st.isStations,
                   leavesStreet: !st.isStations || st.stationExit != nil, now: t),
             in: model
         )
@@ -370,7 +369,6 @@ struct TripReplay {
             update(t)
         case .way(let way):
             guard ReplayApp.way(&m!, way, step: i, now: t, progress, in: model) else { return }
-            m!.watch.took(i, in: m!.f.trip)
             update(t)
         case nil: break
         }

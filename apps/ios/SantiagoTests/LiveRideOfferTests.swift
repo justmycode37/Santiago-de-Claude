@@ -99,7 +99,7 @@ final class LiveRideOfferTests: XCTestCase {
         let planned = try XCTUnwrap(before.to.live(arrival: true)), end = m.f.trip.end
         XCTAssertEqual(planned, dep + 960)
         ride(&m, to: 50)
-        m.f.ride(0, with: other(id: "trip-12b"), at: m.now, now: m.now)
+        XCTAssertTrue(m.f.trip.ride(0, with: other(id: "trip-12b"), at: Date(timeIntervalSince1970: m.now)))
         m.f.tell(now: m.now)
         let r = m.f.trip.rides[0]
         XCTAssertEqual(r.to.live(arrival: true), dep + 360)
@@ -124,11 +124,12 @@ final class LiveRideOfferTests: XCTestCase {
         var late = other(id: "trip-12")
         for k in late.calls.indices { late.calls[k].arr += 3000 }
         late.cancelled = true
-        _ = m.f.took(
+        m.f.took(
             SaidStandIn.refresh([asked], [late]),
             to: .init(journey: asked, asks: [.init(ride: 0, leg: 0, trip: "trip-12", date: "2026-12-08")]),
-            now: dep + 98
+            at: dep + 98
         )
+        m.f.tell(now: dep + 98)
         XCTAssertEqual(m.f.trip.rides[0].to.live(arrival: true), dep + 360)
         XCTAssertNil(m.f.trip.rides[0].trouble())
     }

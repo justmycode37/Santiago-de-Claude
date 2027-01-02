@@ -7,6 +7,7 @@ import app.omniroute.santiago.i18n.instructionTranslation
 import app.omniroute.santiago.journeys.formatArriveStepText
 import app.omniroute.santiago.journeys.formatQuaySide
 import app.omniroute.santiago.journeys.minutesFromSchedule
+import app.omniroute.santiago.journeys.plan
 import app.omniroute.santiago.journeys.shownArr
 import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
@@ -482,8 +483,10 @@ internal sealed interface GuidanceHeadline {
     }
 }
 
+/** So much later than by the plan they set out with. */
 internal val FollowState.arrivalDelayMin: Int
-    get() = if (arrivalMs != null && journey.arr > 0) shownMinutes(journey.shownArr, (arrivalMs / 1000).toInt()) else 0
+    get() =
+        if (arrivalMs != null && journey.arr > 0) shownMinutes(journey.plan.shownArr, (arrivalMs / 1000).toInt()) else 0
 
 internal fun buildGuidanceHeadline(
     state: FollowState,

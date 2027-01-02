@@ -1115,6 +1115,7 @@ name = "kante-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bincode",
  "flate2",
  "kante-answer",
@@ -1322,6 +1323,7 @@ dependencies = [
  "kante-tile",
  "kante-tunnel",
  "kante-ways",
+ "prost",
  "regex",
  "schemars",
  "serde",

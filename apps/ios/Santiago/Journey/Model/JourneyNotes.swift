@@ -6,22 +6,6 @@ import Foundation
 // Each fact is said once, where it matters, and nothing is said when there is nothing to say. Plain English in, no
 // UI: the tests check it with made-up engine answers.
 
-nonisolated extension Journey {
-    /// The engine's own time for the walk before its ride `n`, also where a station's own way has its place; nil: it has none for it.
-    func engineWalkS(before n: Int) -> Double? {
-        var ride = 0, walks: [Kante_V1_Walk] = []
-        for part in plannedParts {
-            switch part {
-            case .walk(let w): walks.append(w)
-            case .ride:
-                if ride == n { return walks.isEmpty ? nil : walks.reduce(0) { $0 + Double($1.durationS) } }
-                (ride, walks) = (ride + 1, [])
-            }
-        }
-        return nil
-    }
-}
-
 nonisolated enum JourneyNotes {
     // MARK: Changes
 

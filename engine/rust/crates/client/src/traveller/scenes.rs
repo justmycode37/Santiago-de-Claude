@@ -126,7 +126,7 @@ fn an_offer_they_took_is_never_forgotten() {
 fn a_walk_goes_on_from_where_they_went() {
     let mut day = off_they_go();
     day.go(&[Go(60), Stray(0), Go(90), Return, Go(60)]);
-    let marks = &day.show()["marks"][0];
+    let marks = &day.show()["trip"]["steps"][0];
     assert!(marks["eta"].is_number(), "{marks}");
     assert_eq!((&day.show()["track"]["off"], &day.show()["asking"]), (&json!(false), &json!(false)));
     day.go(&[Go(60 * 60)]);
