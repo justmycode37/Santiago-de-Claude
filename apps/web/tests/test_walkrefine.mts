@@ -30,6 +30,7 @@ import {
   StopCallSchema,
   TripSchema,
   type HeldJourneySchema,
+  type HeldRide,
   type RefreshResponse,
 } from '../src/gen/kante/v1/engine_pb.js';
 import {
@@ -1318,5 +1319,86 @@ await testAsync('40: two trains: what is said of one stands while the other chan
   await poll(answer({ trips: both, said: [said(false, { leave: T(15) })] }));
   eq([RT.skippedStop(two), start()], [null, 15], 'until it says otherwise; without a walk one sets out with the train');
 });
+
+await testAsync(
+  '41: the connections in the list get their live times too, by one question, while it is seen',
+  async () => {
+    const { journeyOf } = await loadMod('../engine-journey.ts'),
+      { isOff } = await loadMod('journey-notes.ts'),
+      call = (seq: number, min: number) =>
+        create(StopCallSchema, {
+          seq,
+          quay: Q7,
+          live: true,
+          dep: T(min),
+          arr: T(min),
+          aimedDep: T(min),
+          aimedArr: T(min),
+        }),
+      conn = (tripId: string, from: number) =>
+        journeyOf(mkPlan([rideLeg(tripId, call(0, from), call(1, from + 20))]).journeys[0]),
+      late = { tripId: 't4', serviceDate: '2026-11-23', calls: [call(0, 25), call(1, 45)] },
+      gone = { tripId: 't5', serviceDate: '2026-11-23', calls: [call(0, 15), call(1, 35)], cancelled: true },
+      said = (from: number, cancelled = false) => ({
+        ...{ leave: T(from), arrive: T(from + 20) },
+        rides: [{ firstLeg: 0, lastLeg: 0, cancelled }],
+      }),
+      news = create(RefreshResponseSchema, { realtime: true, trips: [late, gone], said: [said(25), said(15, true)] }),
+      real = Date.now,
+      tabSeen = document as unknown as { hidden: boolean },
+      ask = async (afterS = 0) => {
+        const at = Date.now() + afterS * 1000;
+        Date.now = () => at;
+        LE.livePoll();
+        await settle();
+      };
+    app();
+    const open = conn('t2', 5),
+      second = conn('t4', 10),
+      third = conn('t5', 15),
+      tomorrow = conn('t6', 24 * 60),
+      options = { request: {}, list: [open, second, third, tomorrow] };
+    Object.assign(S.journey, { conn: open, options, list: true, tab: 'pt' });
+    page.refresh = async () => news;
+    const dep = () => JS.liveMs(second.parts[0].from, 'dep');
+    try {
+      Date.now = () => Tms(0);
+      await ask();
+      // (the open one is asked for by itself; tomorrow's has no news yet)
+      eq(
+        page.held.map((q) =>
+          (q as ReturnType<typeof refreshAsked>['journeys']).map((j) =>
+            j.legs.map((l) => (l.kind.value as HeldRide).tripId),
+          ),
+        ),
+        [[['t4'], ['t5']]],
+      );
+      eq([dep(), isOff(third.parts[0]), page.listDrawn], [Tms(25), true, 1]);
+      assert(S.journey.conn === open && options.list[1] === second && options.list[2] === third, 'nothing moved');
+      await ask(10);
+      eq(page.held.length, 1, 'not again before it is time');
+      tabSeen.hidden = true;
+      await ask(30);
+      tabSeen.hidden = false;
+      S.journey.list = false;
+      await ask();
+      S.journey.list = true;
+      eq(page.held.length, 1, 'nor while nobody sees the list');
+
+      const answer = defer<RefreshResponse>();
+      page.refresh = () => answer.p;
+      await ask();
+      eq(page.held.length, 2, 'seen again');
+      S.journey.options = { request: {}, list: [] };
+      answer.res(
+        create(RefreshResponseSchema, { realtime: true, trips: [{ ...late, calls: [call(0, 40), call(1, 60)] }] }),
+      );
+      await settle();
+      eq([dep(), page.listDrawn], [Tms(25), 1], 'the answer for an older search is dropped');
+    } finally {
+      Date.now = real;
+    }
+  },
+);
 
 finish('walkrefine');
