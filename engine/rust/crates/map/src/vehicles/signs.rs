@@ -45,7 +45,7 @@ impl<'a> Sign<'a> {
         previous: Option<Room>,
     ) -> Self {
         let zoom = zoom as f32;
-        let close = !row.marker && zoom >= 15.;
+        let close = zoom >= 15.;
         let scale = if marked {
             1.
         } else if close {

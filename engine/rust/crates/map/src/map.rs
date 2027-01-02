@@ -376,11 +376,14 @@ impl Map {
         true
     }
 
+    /// Where the traveller is seen: where the camera has them that goes along with them, else in the vehicle that carries them.
+    fn traveller(&self) -> Option<[f64; 2]> {
+        let glides = self.touch.along.traveller().map(|at| lon_lat(at)).map(|[lon, lat]| [lat, lon]);
+        glides.or_else(|| self.live.seat())
+    }
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
         if channel == "along" {
-            // (where the camera has them: one of the two ahead of the other would be seen as a tremble. Else in the vehicle that carries them)
-            let glides = self.touch.along.traveller().map(|at| lon_lat(at)).map(|[lon, lat]| [lat, lon]);
-            let [lat, lon] = glides.or_else(|| self.live.seat())?;
+            let [lat, lon] = self.traveller()?;
             return Some(format!("[{lat},{lon}]"));
         }
         if channel == "shapes" {
@@ -939,6 +942,7 @@ impl Map {
             makes.extend(ways.into_iter().map(|(id, files)| (What::Ways, id, files, None)));
         }
         self.gpu.stage.begin();
+        let traveller = self.traveller();
         let [replaced, replaces] = &mut self.replaced;
         replaces.clear();
         let mut world = World {
@@ -959,6 +963,7 @@ impl Map {
             files: &mut files,
             makes: &mut makes,
             live: &self.live,
+            traveller,
         };
         let mut moves = false;
         for (_, layer) in &mut self.layers {

@@ -1,7 +1,7 @@
 //! The moving map layer. Input is geographic, rear first, in the same [latitude,
 //! longitude] convention as vehicle_map::Body. Camera changes never require a
 //! new timetable sample. Only the last completed picture can answer a tap.
-mod follow;
+pub(crate) mod follow;
 pub(crate) mod model;
 mod signs;
 pub mod solid;
@@ -35,8 +35,6 @@ type Ink = [u8; 4];
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Scene {
-    gps: Option<follow::Fix>,
-    estimated: Option<follow::Fix>,
     rows: Vec<Row>,
     focus: Option<String>,
     open: Option<String>,
@@ -52,8 +50,6 @@ struct Scene {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Row {
-    #[serde(default)]
-    marker: bool,
     id: String,
     mode: i32,
     at: Place,
@@ -89,7 +85,6 @@ impl Scene {
             (live.is_looked_at(id) && !sectors.is_empty()).then(|| Platform { to, sectors: sectors.to_vec() })
         };
         let rows = live.rows().map(|r| Row {
-            marker: false,
             id: r.id.into(),
             mode: r.mode,
             at: r.at,
@@ -147,6 +142,7 @@ struct Laid {
 #[derive(Serialize, Default)]
 struct Target {
     id: String,
+    mode: i32,
     #[serde(skip)]
     look: Option<Arc<Look>>,
     z: usize,
@@ -222,6 +218,7 @@ struct Said<'a> {
     target: &'a Target,
     label: &'a str,
     headsign: &'a str,
+    live: bool,
 }
 
 #[derive(Serialize)]
@@ -244,7 +241,7 @@ impl Layer for Vehicles {
         if point.x < 0. && point.y < 0. {
             let said = |target| {
                 let (label, headsign) = Target::words(target);
-                Said { target, label, headsign }
+                Said { target, label, headsign, live: target.look.as_ref().is_none_or(|l| l.live) }
             };
             return serde_json::to_string(&self.targets.iter().map(said).collect::<Vec<_>>()).ok();
         }
@@ -524,7 +521,7 @@ impl Scene {
 impl Row {
     /// It is drawn true to size, not as a mark.
     fn is_close(&self, camera: &Camera) -> bool {
-        !self.marker && camera.zoom >= 15.
+        camera.zoom >= 15.
     }
     /// Where its middle goes, metres east and north; zero: that is not told.
     fn toward(&self, view: &View) -> DVec2 {
@@ -646,7 +643,7 @@ impl Vehicles {
             let row = &d.rows[laid.row];
             let (marked, z) = (d.is_marked(row), laid.z);
             let aside = d.aside && !marked;
-            let mut target = Target { id: row.id.clone(), look: Some(row.look.clone()), ..Default::default() };
+            let mut target = Target { id: row.id.clone(), mode: row.mode, look: Some(row.look.clone()), ..Default::default() };
             let (mut spots, mut lift) = (vec![], 0f32);
             let close = row.is_close(&view.camera);
             for (_, c) in laid.coaches.iter().enumerate().filter(|(i, _)| laid.there[*i] > 0.) {
@@ -705,11 +702,6 @@ impl Vehicles {
             &mut pending,
         );
         self.targets.retain(|t| t.badge.is_some() || !t.hulls.is_empty());
-        for (fix, gps) in [(&d.estimated, false), (&d.gps, true)] {
-            if let Some(fix) = fix {
-                fix.draw(sight, canvas, &view, gps)
-            }
-        }
         pending
     }
 }

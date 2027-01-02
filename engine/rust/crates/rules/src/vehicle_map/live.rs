@@ -10,7 +10,7 @@ use super::lines::{Found, Lines, Plan};
 use super::{roads, visibility::Bounds};
 use crate::formation::fleet as makes;
 use crate::geo::{dist_km, Place};
-use crate::own::hop::{Hop, Near};
+use crate::own::hop::Hop;
 use crate::own::motion;
 use crate::railway::{Drawn, Going};
 use crate::vehicle_feed::next;
@@ -35,6 +35,8 @@ const PATIENCE: f64 = 2.5;
 const PAD: f64 = 60.;
 /// Points one may go without being laid anew, while the camera rests.
 const SLACK: f64 = 0.25;
+/// Seconds between two steps at least, while the battery is to last.
+const SPARING: f64 = 0.1;
 /// Degrees round who looks for the vehicle they are in.
 const ROUND: f64 = 0.04;
 /// Degrees round one that is followed while the map shows more than the engine answers for.
@@ -184,6 +186,7 @@ pub struct Live {
     goes: bool,
     aside: bool,
     strong: bool,
+    spares: bool,
     halts: Halts,
 
     // What is asked for.
@@ -283,6 +286,7 @@ impl Live {
             "goes" => set(&mut self.goes, value),
             "aside" => set(&mut self.aside, value),
             "strong" => set(&mut self.strong, value),
+            "spares" => set(&mut self.spares, value),
             "dear" => set(&mut self.lines.dear, value),
             "told" => {
                 let mut files = Vec::<String>::new();
@@ -574,9 +578,7 @@ impl Live {
         self.members.insert(id, Member { bytes, of, t, look, is_ours });
     }
     fn make(&self, line: &Line, at: Option<Place>, trip: &str) -> kante_coach::Make {
-        let line = makes::Line::new(line.mode, &line.category, &line.name, &line.operator);
-        let make = makes::Query::Make { line, roster: self.makes, at, trip: Some(trip.into()) }.answer();
-        serde_json::from_value(make).unwrap_or_default()
+        line.named().runs(self.makes, at, trip)
     }
     fn going(&self, id: &str) -> Option<Going> {
         let m = self.members.get(id)?;
@@ -892,7 +894,9 @@ impl Live {
     }
     /// When the next frame is worth it: the time now for the very next one. None: when something else happens.
     pub fn due(&self) -> Option<f64> {
-        let moves = self.laying.as_ref().and_then(|l| l.wait).filter(|w| *w >= 0).map(|w| self.at + w as f64 / 1000.);
+        let least = if self.spares { SPARING } else { 0. };
+        let moves = self.laying.as_ref().and_then(|l| l.wait).filter(|w| *w >= 0);
+        let moves = moves.map(|w| self.at + (w as f64 / 1000.).max(least));
         let asks = self.due.filter(|_| self.mode != Mode::Nothing);
         let waits = self.waits.values().map(|s| s + PATIENCE).filter(|at| *at > self.at);
         let now = (!self.came.is_empty() || self.told.iter().any(|t| t.1.is_nan())).then_some(self.at);
@@ -1013,7 +1017,7 @@ impl Live {
                 Some(m) => m.look.make.length(),
                 None => self.make(&v.line(), v.at(), &id).length(),
             };
-            Some(Near { id, hop, length: make, is_live: v.is_live(), likely: v.forecast() })
+            Some(v.near(id, hop, make))
         });
         serde_json::to_string(&near.collect::<Vec<_>>()).ok()
     }

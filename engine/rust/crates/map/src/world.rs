@@ -112,6 +112,8 @@ pub struct World<'a> {
     pub(crate) files: &'a mut Vec<String>,
     pub(crate) makes: &'a mut Vec<Make>,
     pub(crate) live: &'a kante_rules::vehicles::Live,
+    /// Where the traveller is seen: with the camera that goes along with them, or in the vehicle that carries them.
+    pub(crate) traveller: Option<[f64; 2]>,
 }
 /// In whose place something else stands.
 #[derive(Clone, Default)]

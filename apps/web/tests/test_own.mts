@@ -88,7 +88,6 @@ function aMap() {
       told.carried.push(text);
       return this.takes;
     },
-    length: () => 40,
   };
 }
 let device = 900;

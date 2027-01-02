@@ -215,6 +215,28 @@ mod tests {
         at(t, json!({"dot": place, "fix": {"at": place, "accuracy": 6, "t": t, "speed": speed, "course": 90}}))
     }
 
+    /// While no map asks, an app passes the answer on as it came.
+    #[test]
+    fn of_an_answer_those_near_them_are_left_as_they_were_sent() {
+        use crate::vehicle_map::answer::samples::{self, line, vehicle};
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let tram = |id: &str, lat: f64| vehicle(id, line(2, "T", "9"), [[lat, 7.44], [lat, 7.45]], [1000, 1100], 0.5);
+        let all = STANDARD.encode(samples::answer(1000, &[tram("near", 46.95), tram("far", 47.95)]));
+        let tell = |q: Value| answer(&q.to_string());
+        let own = 7_301;
+        let fix = json!({"at":[46.95,7.445],"accuracy":8,"t":1000,"speed":9});
+        tell(json!({"track":{"tracker":own,"op":"fix","engine":1000,"fix":fix}})).unwrap();
+        let ids = |record: bool| {
+            let near = tell(json!({"around":{"tracker":own,"answer":all,"record":record}})).unwrap();
+            let near = near.as_array().unwrap().clone();
+            assert!(near.iter().all(|v| v["hop"]["name"] == "9" && v["length"].as_f64().unwrap() > 10.));
+            near.iter().map(|v| v["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(false), ["near|20270102"]);
+        assert!(tell(json!({"around":{"tracker":own,"answer":"AAAA"}})).is_err());
+        tell(json!({"track":{"tracker":own,"op":"forget","engine":1000}})).unwrap();
+    }
+
     #[test]
     fn a_ride_through_the_door() {
         let id = 9001;

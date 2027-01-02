@@ -3,7 +3,7 @@
 use super::likely::Forecast;
 use super::rails;
 use crate::geo::{decode_at, Place, FINE};
-use crate::own::hop::{Hop, HopWay, Marks, Onward, Path};
+use crate::own::hop::{Hop, HopWay, Marks, Near, Onward, Path};
 use crate::own::motion::{HopMotion, Mode};
 use kante_line::{Paint, Palette};
 use prost::Message;
@@ -50,6 +50,9 @@ impl Line {
     }
     pub fn key(&self) -> String {
         self.plain().key()
+    }
+    pub fn named(&self) -> crate::formation::fleet::Line {
+        crate::formation::fleet::Line::new(self.mode, &self.category, &self.name, &self.operator)
     }
     /// What its badge says, and its colours.
     pub fn show(&self, headsign: &str) -> (String, [u32; 4]) {
@@ -201,7 +204,7 @@ pub fn request([south, west, north, east]: [f64; 4]) -> Vec<u8> {
     Request { bbox: Some(bbox) }.encode_to_vec()
 }
 
-fn mode(n: i32) -> Mode {
+pub fn mode(n: i32) -> Mode {
     use Mode::*;
     [Rail, Tram, Bus, Metro, Boat, Funicular, Cableway, Rack, Lift, OnDemand]
         .into_iter()
@@ -281,6 +284,10 @@ impl Vehicle {
             on_request: false,
             name: None,
         })
+    }
+    /// As the rules of the one that somebody sits in take it. `length`: metres.
+    pub fn near(&self, id: String, hop: Hop, length: f64) -> Near {
+        Near { id, hop, length, is_live: self.is_live(), likely: self.forecast() }
     }
     /// Its ways are tracks, which the survey may have.
     pub fn is_railed(&self) -> bool {

@@ -5,15 +5,11 @@ import { onFix, onForgotten, syncWatch, takenFix, wantFixes } from './geo-core.t
 import { CLOCK, engineNow } from '../now.ts';
 import { OwnVehicle } from '../own.ts';
 import { loadRules, rulesNow } from '../rules.ts';
-import type { Line } from '../kante-api.ts';
 import { map } from './map.ts';
 
 /** For everybody who lets the page know where they are. `?own=0` leaves it out for a visit, to look for a fault: then nobody is asked, nothing is drawn and nothing said (docs/own-vehicle.md). */
 export const ownOn = new URLSearchParams(globalThis.location?.search).get('own') !== '0';
 
-/** Metres from end to end of what runs on a line, where the map does not know which vehicle it is. */
-const lineLength = (line: Partial<Line> | null | undefined): number =>
-  rulesNow()?.<{ length: number }>('formation', { fleet: { make: { line: line ?? {} } } })?.length ?? 12;
 const placeOf = (told: string | undefined): LngLat | null => (told ? lngLat(JSON.parse(told) as number[]) : null);
 /** Where the map has the traveller's dot, in its vehicle or as the camera goes along with them; else it is where the fixes are. */
 export const dotOnMap = (): LngLat | null => placeOf(map.hit('along', 0, 0));
@@ -24,10 +20,6 @@ export const OWN = new OwnVehicle(rulesNow, () => ({ engine: engineNow(), device
   plan: () => map.hit('vehicles.plan', 0, 0),
   dot: () => dotOnMap() ?? takenFix()?.ll ?? null,
   carry: (told) => map.carry(told),
-  length(key, line) {
-    const known = map.hit(`vehicles.${key}`, 0, 0);
-    return known ? (JSON.parse(known) as { length: number }).length : lineLength(line);
-  },
 });
 
 /** As fast as this (m/s) nobody walks: from here on it is worth knowing which vehicle it is. */

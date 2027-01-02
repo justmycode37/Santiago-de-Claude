@@ -45,7 +45,7 @@ let raf = 0,
   shownText: Said = [],
   touchedAt = 0;
 let cardEl: HTMLDivElement | null = null;
-const keyOf = (f: { tripId: string; serviceDate: string }) => `${f.tripId}|${f.serviceDate}`,
+const keyOf = (f: { tripId: string; serviceDate: string }) => `${f.tripId}|${f.serviceDate}`;
 const trackLayer = LAYERS.kind('track', { close: () => stopFollowing() }),
   lineLayer = LAYERS.kind('line', { close: () => closeLine() });
 export const vehicleFollowing = () => !!cur,

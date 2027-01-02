@@ -6,6 +6,10 @@ use super::ride::{Entry, Out, Ride};
 use super::times::Time;
 use super::way::{Way, ANYWHERE};
 use super::*;
+use crate::formation::fleet as makes;
+use crate::vehicle_map::answer::{Vehicle, Vehicles};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use prost::Message;
 use serde::Serialize;
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -17,6 +21,7 @@ pub enum Action {
     Track(Box<Track>),
     Geometry(Geometry),
     Nearby(Nearby),
+    Around(Around),
     /// The hops of `rides` on the surveyed tracks the map draws them on: for `track`, which then measures along those.
     Lay(Lay),
     /// A piece that `geometry` gave back, as the shared fleet is told of it. Null where it was laid on nothing.
@@ -27,7 +32,7 @@ pub fn schema() -> Value {
     use schemars::schema_for;
     json!({"intent":schema_for!(Action),"actions":{
         "prepare":schema_for!(Prepared),"select":schema_for!(Option<usize>),
-        "track":schema_for!(Reply),"geometry":schema_for!(Sample),"nearby":schema_for!(Vec<usize>),
+        "track":schema_for!(Reply),"geometry":schema_for!(Sample),"nearby":schema_for!(Vec<usize>),"around":schema_for!(Vec<Near>),
         "lay":schema_for!(Option<Vec<Hop>>),"ridden":schema_for!(Value)
     }})
 }
@@ -63,6 +68,11 @@ impl Action {
                     .map(|(i, _)| i)
                     .collect::<Vec<_>>())
             }
+            Self::Around(q) => {
+                let session = SESSIONS.get(q.tracker);
+                let s = lock(&session);
+                json!(q.near(&s.tracker).ok_or("unreadable vehicles")?)
+            }
         })
     }
 }
@@ -74,6 +84,31 @@ pub struct Nearby {
     vehicles: Vec<Bounds>,
     #[serde(default)]
     record: bool,
+}
+/// An answer with the vehicles of a place, while no map asks for them: those that may be the one they are in, on the ways they were sent with.
+/// Each has the name of its line, by which trams halt.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Around {
+    tracker: u32,
+    /// A `VehiclesResponse`, in base64.
+    answer: String,
+    /// All of them, for a recording.
+    #[serde(default)]
+    record: bool,
+}
+impl Around {
+    fn near(&self, tracker: &Tracker) -> Option<Vec<Near>> {
+        let all = Vehicles::decode(&*BASE64.decode(&self.answer).ok()?).ok()?.vehicles;
+        let near = all.iter().filter_map(|v| {
+            let v = Vehicle::decode(&**v).ok()?;
+            let (id, hop, line) = (v.id()?, v.hop(|_| None)?, v.line().named());
+            let length = line.runs(makes::here(), v.at(), &id).length();
+            let is_near = tracker.looks_at(&id, hop.from, hop.to, self.record);
+            is_near.then(|| v.near(id, Hop { name: Some(line.name), ..hop }, length))
+        });
+        Some(near.collect())
+    }
 }
 /// The numbers are those of the survey, as `load` of `railway` gave them. `linked`: the hops follow each other, as those
 /// of a planned ride do. `berths`: the session of `assign`, where that is another one.
@@ -169,6 +204,8 @@ pub struct Track {
     device: Option<f64>,
     plan: Option<Plan>,
     near: Option<Vec<Near>>,
+    /// The same as a map says it (`vehicles.near`).
+    known: Option<String>,
     fix: Option<Seen>,
     dot: Option<Place>,
     shown: Option<Vec<Shown>>,
@@ -296,7 +333,8 @@ impl Session {
             Op::Know => {
                 // (the one they are in and the one of their journey keep the times that everything else says of them)
                 let own = [tracker.ride.as_ref().map(|r| r.id.clone()), tracker.plan.as_ref().map(|p| p.id.clone())];
-                let near = q.near.ok_or("missing vehicles")?;
+                let known = q.known.and_then(|all| serde_json::from_str(&all).ok());
+                let near: Vec<Near> = q.near.or(known).ok_or("missing vehicles")?;
                 let is_own = |v: &Near| own.iter().flatten().any(|id| *id == v.id);
                 let near = near.into_iter().map(|v| if is_own(&v) { v } else { v.most_likely() });
                 tracker.know(near.collect(), now)

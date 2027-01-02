@@ -1,6 +1,6 @@
 //! Build tracker input from the last engine answer.
 use super::hop::{Hop, HopWay, Path, Plan};
-use super::motion::Mode;
+use crate::formation::fleet::{self as makes, Line};
 use crate::geo::Place;
 use serde::{Deserialize, Serialize};
 
@@ -44,8 +44,8 @@ impl Service {
             && self.age.is_some_and(|age| age <= 300)
             && (self.state == 1 || self.state == 2 && self.observed.is_some())
     }
-    fn hops(&self, mode: Mode, span: std::ops::Range<usize>) -> Vec<Hop> {
-        let at = &self.path_at;
+    fn hops(&self, line: &Line, span: std::ops::Range<usize>) -> Vec<Hop> {
+        let (at, mode) = (&self.path_at, line.mode());
         let has_way = self.path.len() > 1
             && at.len() == self.calls.len()
             && at[span.clone()].iter().all(|k| *k < self.path.len())
@@ -72,7 +72,7 @@ impl Service {
                     way: HopWay { path, ..Default::default() },
                     behind: None,
                     onward: None,
-                    name: None,
+                    name: Some(line.name.clone()),
                     marks: Default::default(),
                 })
             })
@@ -85,8 +85,8 @@ impl Service {
 pub struct Prepare {
     leg: Service,
     trip: Option<Service>,
-    mode: Mode,
-    length: f64,
+    /// What runs there. How long that is the lists of the operators say, as far as this process has read them.
+    line: Line,
     follows: Option<String>,
     from: i64,
     to: i64,
@@ -99,6 +99,8 @@ pub struct Prepared {
 }
 impl Prepare {
     pub fn build(mut self) -> Prepared {
+        let at = self.leg.calls.iter().find_map(|c| c.pos);
+        let length = self.line.runs(makes::here(), at, &self.leg.id).length();
         let trip = self.trip.filter(|t| t.id == self.leg.id);
         let sure = trip.as_ref().is_some_and(Service::sure);
         let mut hops = vec![];
@@ -108,7 +110,7 @@ impl Prepare {
             if let (Some(a), Some(b)) = (a, b) {
                 if a < b && t.path_at.len() == t.calls.len() {
                     let span = a.saturating_sub(STOPS_BEFORE)..(b + 1 + STOPS_AFTER).min(t.calls.len());
-                    hops = t.hops(self.mode, span);
+                    hops = t.hops(&self.line, span);
                 }
             }
         }
@@ -122,7 +124,7 @@ impl Prepare {
                     *c = Call { pos: c.pos.or(now.pos), ..now.clone() };
                 }
             }
-            hops = self.leg.hops(self.mode, 0..self.leg.calls.len());
+            hops = self.leg.hops(&self.line, 0..self.leg.calls.len());
         }
         let is_live = if from_trip {
             trip.is_some_and(|t| matches!(t.state, 1 | 2))
@@ -132,7 +134,7 @@ impl Prepare {
         let plan = (!hops.is_empty()).then_some(Plan {
             id: self.leg.id,
             hops,
-            length: self.length,
+            length,
             is_live,
             follows: self.follows,
             is_sure: from_trip && sure,
@@ -202,7 +204,7 @@ mod tests {
     fn prepare(trip: Value) -> Value {
         let leg = json!({"id": "a", "calls": [call(4, 1400), call(5, 1500), call(6, 1600)], "path": [], "pathAt": [],
             "state": 0, "inaccurate": false, "congestion": false});
-        let q = json!({"leg": leg, "trip": trip, "mode": "tram", "length": 40, "from": 4, "to": 6});
+        let q = json!({"leg": leg, "trip": trip, "line": {"mode": 2, "name": "9"}, "from": 4, "to": 6});
         answer(&json!({ "prepare": q }).to_string()).unwrap()
     }
     fn seqs(p: &Value) -> Vec<i64> {

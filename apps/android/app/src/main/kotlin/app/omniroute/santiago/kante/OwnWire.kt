@@ -5,6 +5,16 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 internal object OwnWire {
+    data class Around(
+        val answer: String,
+        val record: Boolean = false,
+        val tracker: Long
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("answer", answer)
+            .put("record", record)
+            .put("tracker", tracker)
+    }
     data class Begin(
         val body: Double? = null,
         val dot: Double? = null,
@@ -80,6 +90,14 @@ internal object OwnWire {
             .put("observedKind", observedKind)
             .put("observedSeq", observedSeq?.let { it })
             .put("onward", onward?.let { it })
+        companion object { fun read(data: JSONObject) = Forecast(
+            basis = (data.get("basis") as Number).toInt(),
+            category = data.get("category") as String,
+            dep = data.get("dep").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            observedKind = (data.get("observedKind") as Number).toInt(),
+            observedSeq = data.get("observedSeq").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
+            onward = data.get("onward").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() }
+        ) }
     }
     data class Geometry(
         val high: Double? = null,
@@ -221,6 +239,18 @@ internal object OwnWire {
             .put("id", id)
             .put("step", step)
     }
+    data class Line(
+        val category: String = "",
+        val mode: Int = 0,
+        val name: String = "",
+        val operator: String = ""
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("category", category)
+            .put("mode", mode)
+            .put("name", name)
+            .put("operator", operator)
+    }
     data class Marks(
         val from: List<Double>? = null,
         val onward: List<Double>? = null,
@@ -263,6 +293,13 @@ internal object OwnWire {
             .put("isLive", isLive)
             .put("length", length)
             .put("likely", likely?.let { it.write() })
+        companion object { fun read(data: JSONObject) = Near(
+            hop = Hop.read(data.get("hop") as JSONObject),
+            id = data.get("id") as String,
+            isLive = data.get("isLive") as Boolean,
+            length = (data.get("length") as Number).toDouble(),
+            likely = data.get("likely").takeUnless { it === JSONObject.NULL }?.let { Forecast.read(it as JSONObject) }
+        ) }
     }
     data class Nearby(
         val record: Boolean = false,
@@ -361,8 +398,7 @@ internal object OwnWire {
         val follows: String? = null,
         val from: Long,
         val leg: Service,
-        val length: Double,
-        val mode: Mode,
+        val line: Line,
         val to: Long,
         val trip: Service? = null
     ) {
@@ -370,8 +406,7 @@ internal object OwnWire {
             .put("follows", follows?.let { it })
             .put("from", from)
             .put("leg", leg.write())
-            .put("length", length)
-            .put("mode", mode.wire)
+            .put("line", line.write())
             .put("to", to)
             .put("trip", trip?.let { it.write() })
     }
@@ -515,6 +550,7 @@ internal object OwnWire {
         val fix: Seen? = null,
         val id: String? = null,
         val isProven: Boolean? = null,
+        val known: String? = null,
         val near: List<Near>? = null,
         val op: Op,
         val plan: Plan? = null,
@@ -538,6 +574,7 @@ internal object OwnWire {
             .put("fix", fix?.let { it.write() })
             .put("id", id?.let { it })
             .put("isProven", isProven?.let { it })
+            .put("known", known?.let { it })
             .put("near", near?.let { JSONArray(it.map { it.write() }) })
             .put("op", op.wire)
             .put("plan", plan?.let { it.write() })
@@ -721,6 +758,7 @@ internal object OwnWire {
             wantsGps = data.get("wantsGps") as Boolean
         ) }
     }
+    fun around(input: Around): List<Near>? = Rules.ask(RuleName.OWN, JSONObject().put("around", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Near.read(a.get(i) as JSONObject) } } }
     fun geometry(input: Geometry): Sample? = Rules.ask(RuleName.OWN, JSONObject().put("geometry", input.write()))?.let { Sample.read(it as JSONObject) }
     fun lay(input: Lay): List<Hop>? = Rules.ask(RuleName.OWN, JSONObject().put("lay", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Hop.read(a.get(i) as JSONObject) } } }
     fun nearby(input: Nearby): List<Int>? = Rules.ask(RuleName.OWN, JSONObject().put("nearby", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }

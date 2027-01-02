@@ -22,12 +22,34 @@ pub enum Query {
 static ROSTERS: Mutex<Vec<Option<Roster>>> = Mutex::new(Vec::new());
 pub const LONG: &[&str] = &["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "NJ", "TGV", "RJ", "RJX", "PE", "EXT"];
 
-/// The number of a roster by its two files.
+/// The number of a roster by its two files. Every map of the process that opens the same ones has the same.
 pub fn open(vehicles: &str, table: &str) -> Option<usize> {
-    let opened = Query::Open([vehicles.into(), table.into()]).answer();
-    Some(opened.get("id")?.as_u64()? as usize)
+    let of = mark(vehicles, table);
+    let is_open = ROSTERS.lock().ok()?.iter().position(|r| r.as_ref().is_some_and(|r| r.of == of));
+    is_open.or_else(|| {
+        let opened = Query::Open([vehicles.into(), table.into()]).answer();
+        Some(opened.get("id")?.as_u64()? as usize)
+    })
+}
+fn mark(vehicles: &str, table: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut of = DefaultHasher::new();
+    (vehicles, table).hash(&mut of);
+    of.finish()
+}
+/// The one that is open here.
+pub fn here() -> Option<usize> {
+    ROSTERS.lock().ok()?.iter().position(Option::is_some)
 }
 impl Line {
+    /// What runs there as this trip, by a roster.
+    pub fn runs(&self, roster: Option<usize>, at: Option<Place>, trip: &str) -> kante_coach::Make {
+        let make = Query::Make { line: self.clone(), roster, at, trip: Some(trip.into()) }.answer();
+        serde_json::from_value(make).unwrap_or_default()
+    }
+    pub fn mode(&self) -> crate::own::motion::Mode {
+        crate::vehicle_map::answer::mode(self.mode)
+    }
     pub fn new(mode: i32, category: &str, name: &str, operator: &str) -> Self {
         Self { mode, category: category.into(), name: name.into(), operator: operator.into() }
     }
@@ -95,12 +117,13 @@ impl Query {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Line {
     mode: i32,
     category: String,
-    name: String,
+    pub name: String,
     operator: String,
 }
 
@@ -338,6 +361,8 @@ struct Table {
     rules: Vec<Rule>,
 }
 struct Roster {
+    /// Its files.
+    of: u64,
     makes: BTreeMap<String, Make>,
     operators: BTreeMap<String, String>,
     regions: BTreeMap<String, Vec<[f64; 3]>>,
@@ -402,7 +427,7 @@ impl Roster {
             .into_iter()
             .flat_map(|(key, names)| names.into_iter().map(move |n| (n.trim().to_lowercase(), key.clone())))
             .collect();
-        Some(Self { makes, operators, regions, rules })
+        Some(Self { of: mark(vehicles, table), makes, operators, regions, rules })
     }
     fn regions(&self, at: Place) -> Vec<String> {
         self.regions

@@ -129,11 +129,11 @@ fn a_finger_means_the_vehicle_that_is_seen_under_it() {
 
 #[test]
 fn a_position_has_its_doubt_and_its_heading_round_it() {
-    let mut layer = Vehicles::default();
+    let mut layer = follow::Traveller::default();
     let mut paint = |fix: Value| {
         let mut pic = Picture::new(17.);
         assert!(layer.update(&fix.to_string()));
-        layer.frame(&mut pic);
+        layer.paint(&Here(pic.camera, pic.land, pic.hill), &mut pic);
         pic
     };
     let at = json!([46.95, 7.45]);

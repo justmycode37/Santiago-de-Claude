@@ -86,7 +86,7 @@ pub fn standard() -> Layers {
         ("levels", Box::<crate::levels::Levels>::default()),
         ("transit", Box::<crate::transit::Transit>::default()),
         ("vehicles", Box::new(crate::vehicles::Vehicles::live())),
-        ("follow", Box::<crate::vehicles::Vehicles>::default()),
+        ("follow", Box::<crate::vehicles::follow::Traveller>::default()),
         ("hill", Box::<crate::hill::Hill>::default()),
     ]
 }

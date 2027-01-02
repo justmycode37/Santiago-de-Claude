@@ -1,7 +1,7 @@
 // The vehicle the traveller sits in, as the shared rules look for it. The phone's fixes, map and trip answers stay in this browser.
 import type { Fix } from './gps-filter.ts';
 import type { JourneyRide } from './engine-journey.ts';
-import { ll, lls, modeWord, type Coord, type Line, type StopCall, type Trip } from './kante-api.ts';
+import { ll, lls, type Coord, type StopCall, type Trip } from './kante-api.ts';
 import { lngLat } from './geo.ts';
 import type { Rules } from './rules.ts';
 import * as wire from './own-wire.ts';
@@ -53,8 +53,6 @@ export interface OwnMap {
   dot(): LngLat | null;
   /** Takes what it draws of the one they are in. - Returns: false: it has to be told all of it */
   carry(told: string): boolean;
-  /** How long one is. */
-  length(key: string, line: Partial<Line> | null | undefined): number;
 }
 const read = <T>(text: string | undefined): T | null => (text ? (JSON.parse(text) as T) : null);
 let trackers = 0;
@@ -95,9 +93,8 @@ export class OwnVehicle {
   know() {
     const { at, plan, status } = this;
     if (!at) return;
-    const near =
-      status?.isLooking || status?.id ? read<wire.Near[]>(this.map.near(status.isLooking ? at : null)) : null;
-    if (near) this.ask('know', { near });
+    const known = status?.isLooking || status?.id ? this.map.near(status.isLooking ? at : null) : null;
+    if (known) this.ask('know', { known });
     const laid = this.map.plan();
     if (!plan || !laid || laid === this.laid) return;
     const { id, hops } = read<wire.Plan>(laid)!;
@@ -136,14 +133,12 @@ export class OwnVehicle {
     const q: wire.Prepare = {
       leg: service(leg, [leg.from, ...leg.intermediate, leg.to]),
       trip: trip && service(trip, trip.calls, trip.liveInfo),
-      length: this.map.length(tripKey(leg), line),
       from: leg.from.seq,
       to: leg.to.seq,
       follows: before && tripKey(before),
-      mode: modeWord(line?.mode),
+      line: { mode: line?.mode, category: line?.category, name: line?.name, operator: line?.operator },
     };
-    const plan = quietly(() => wire.prepare(ask, q).plan);
-    return plan && { ...plan, hops: plan.hops.map((hop) => ({ ...hop, name: line?.name ?? null })) };
+    return quietly(() => wire.prepare(ask, q).plan);
   }
   /** Which of the rides they are in, or get into next. */
   select(legs: wire.Leg[], now: Omit<wire.Select, 'legs' | 'id'>): number | null {
