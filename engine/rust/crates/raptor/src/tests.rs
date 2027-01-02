@@ -2128,16 +2128,81 @@ fn all_vehicles(tt: &Timetable, bbox: &BBox, date: Date, now: Secs, live: Option
             }
             let arr = |i: usize| tt.arr(trip, i) + shift + l.map_or(0, |l| l.arr_delay_at(i));
             let dep = |i: usize| tt.dep(trip, i) + shift + l.map_or(0, |l| l.dep_delay_at(i));
-            let pos = |i: usize| &tt.stops[tt.pattern_stops(tt.trips[trip as usize].pattern)[i] as usize].pos;
-            let Some(i) = (0..n).find(|&i| now < dep(i)).or((now < arr(n - 1) + END_SLACK).then_some(n - 1)) else {
+            let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
+            let pos = |i: usize| {
+                let q = l.map_or(NONE, |l| l.quay_at(i));
+                &tt.stops[if q != NONE { q } else { stops[i] } as usize].pos
+            };
+            if !l.is_some_and(|l| l.has_skipped()) {
+                let Some(i) = (0..n).find(|&i| now < dep(i)).or((now < arr(n - 1) + END_SLACK).then_some(n - 1)) else {
+                    continue;
+                };
+                if i + 1 < n && now >= arr(i) {
+                    if bbox.contains(pos(i)) {
+                        out.push(VehicleSeg {
+                            trip,
+                            date: day,
+                            pos: i as u16,
+                            dwell: true,
+                            dep: dep(i),
+                            arr: arr(i + 1),
+                        });
+                    }
+                } else if i > 0 && segment_hits(pos(i - 1), pos(i), bbox) {
+                    out.push(VehicleSeg {
+                        trip,
+                        date: day,
+                        pos: i as u16 - 1,
+                        dwell: false,
+                        dep: dep(i - 1),
+                        arr: arr(i),
+                    });
+                }
+                continue;
+            }
+            let l = l.unwrap();
+            let served: Vec<_> = (0..n)
+                .filter(|&i| !l.is_stop_skipped(i))
+                .map(|i| {
+                    let a = if i > 0 { arr(i) } else { dep(i) };
+                    let d = if i + 1 < n { dep(i).max(a) } else { a };
+                    (i, a, d)
+                })
+                .collect();
+            if served.len() < 2 {
+                continue;
+            }
+            let Some(k) = served
+                .iter()
+                .position(|&(_, _, d)| now < d)
+                .or_else(|| (now < served.last().unwrap().1 + END_SLACK).then_some(served.len() - 1))
+            else {
                 continue;
             };
-            if i + 1 < n && now >= arr(i) {
+            let (i, a_i, d_i) = served[k];
+            if k + 1 < served.len() && now >= a_i {
                 if bbox.contains(pos(i)) {
-                    out.push(VehicleSeg { trip, date: day, pos: i as u16, dwell: true, dep: dep(i), arr: arr(i + 1) });
+                    out.push(VehicleSeg {
+                        trip,
+                        date: day,
+                        pos: i as u16,
+                        dwell: true,
+                        dep: d_i,
+                        arr: served[k + 1].1,
+                    });
                 }
-            } else if i > 0 && segment_hits(pos(i - 1), pos(i), bbox) {
-                out.push(VehicleSeg { trip, date: day, pos: i as u16 - 1, dwell: false, dep: dep(i - 1), arr: arr(i) });
+            } else if k > 0
+                && (k + 1 < served.len() || now < a_i + END_SLACK)
+                && segment_hits(pos(served[k - 1].0), pos(i), bbox)
+            {
+                out.push(VehicleSeg {
+                    trip,
+                    date: day,
+                    pos: served[k - 1].0 as u16,
+                    dwell: false,
+                    dep: served[k - 1].2,
+                    arr: a_i,
+                });
             }
         }
     }
@@ -2185,6 +2250,89 @@ fn vehicles_match_a_scan_of_every_trip() {
         }
     }
     assert!(found > 10_000 && late > 60, "{found} vehicles, {late} of them over an hour late");
+}
+
+#[test]
+fn vehicles_follow_skipped_stops_and_moved_platforms() {
+    let mut b = Builder::new();
+    let a = b.stop_at("A", 0.0, 0.0);
+    let mid = b.stop_at("B", 5000.0, 0.0);
+    let c = b.stop_at("C", 10_000.0, 0.0);
+    // Second platform at station A, 350 m west of planned quay (outside planned A->C pattern bbox).
+    let a_alt = b.tt.stops.len() as StopIdx;
+    b.tt.stations[a as usize].stops.push(a_alt);
+    b.tt.stops.push(Stop {
+        gtfs_id: "A_alt".into(),
+        sloid: String::new(),
+        station: a,
+        pos: LatLon::from_xy(-350.0, 0.0),
+        label: "44".into(),
+        sectors: String::new(),
+        precision: Precision::Edge,
+        compass: -1,
+        access: QuayAccess::Unknown,
+        modes: 0,
+    });
+    // Second platform at station B, 350 m north of planned quay.
+    let b_alt = b.tt.stops.len() as StopIdx;
+    b.tt.stations[mid as usize].stops.push(b_alt);
+    b.tt.stops.push(Stop {
+        gtfs_id: "B_alt".into(),
+        sloid: String::new(),
+        station: mid,
+        pos: LatLon::from_xy(5000.0, 350.0),
+        label: "44".into(),
+        sectors: String::new(),
+        precision: Precision::Edge,
+        compass: -1,
+        access: QuayAccess::Unknown,
+        modes: 0,
+    });
+    let line = b.line("IC", Mode::Rail);
+    let pat = b.pattern(line, &[a, mid, c]);
+    let t = b.trip_on(pat, 0, &[(hm(10, 0), hm(10, 0)), (hm(10, 5), hm(10, 7)), (hm(10, 15), hm(10, 15))]);
+    let w = World::new(b);
+    let trip = w.t(t);
+    let seg = |pos, dwell, dep, arr| VehicleSeg { trip, date: QD, pos, dwell, dep, arr };
+
+    // 1. Intermediate stop B is skipped: at 10:06 the train runs directly A->C, so a viewport on A->C excluding B must find it.
+    let skip_b = TestLive::skipped(QD, trip, 3, 1);
+    let corridor = BBox::around(LatLon::from_xy(3500.0, 0.0), 800.0);
+    assert_eq!(
+        w.rt.vehicles(&corridor, QD, hm(10, 6), Some(&skip_b)),
+        vec![seg(0, false, hm(10, 0), hm(10, 15))],
+        "train skipping B must appear as A->C inside corridor excluding B"
+    );
+
+    // 2. Last stop C is skipped: train ends at B (10:05), so after END_SLACK at 10:06:30 it must not linger on the map.
+    let skip_c = TestLive::skipped(QD, trip, 3, 2);
+    let all = BBox::around(LatLon::from_xy(5000.0, 0.0), 20_000.0);
+    assert!(
+        w.rt.vehicles(&all, QD, hm(10, 6) + 30, Some(&skip_c)).is_empty(),
+        "train whose final stop C is skipped must not appear past B arrival + END_SLACK"
+    );
+
+    // 3. Standing stop B moved to B_alt (350 m away): zoomed viewport around B_alt (excluding planned B) must find it.
+    let mut moved_b = TripLive::with_stops(3);
+    moved_b.set_quay(1, b_alt);
+    let live_b = TestLive::one(QD, trip, moved_b);
+    let around_b_alt = BBox::around(LatLon::from_xy(5000.0, 350.0), 100.0);
+    assert_eq!(
+        w.rt.vehicles(&around_b_alt, QD, hm(10, 6), Some(&live_b)),
+        vec![seg(1, true, hm(10, 7), hm(10, 15))],
+        "standing train moved to B_alt must appear in tight viewport around B_alt"
+    );
+
+    // 4. First stop A moved to A_alt (350 m west, outside planned A->C pattern bbox): tight viewport at A_alt must find it leaving.
+    let mut moved_a = TripLive::with_stops(3);
+    moved_a.set_quay(0, a_alt);
+    let live_a = TestLive::one(QD, trip, moved_a);
+    let around_a_alt = BBox::around(LatLon::from_xy(-350.0, 0.0), 100.0);
+    assert_eq!(
+        w.rt.vehicles(&around_a_alt, QD, hm(10, 1), Some(&live_a)),
+        vec![seg(0, false, hm(10, 0), hm(10, 5))],
+        "train leaving moved platform A_alt outside planned pattern bbox must appear"
+    );
 }
 
 #[test]
