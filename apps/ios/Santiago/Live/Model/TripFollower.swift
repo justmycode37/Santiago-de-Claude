@@ -159,7 +159,8 @@ nonisolated struct TripFollower: Sendable {
             online: host.isOnline, options: options.words, own: host.own, pace: options.paceMps, peek: peek,
             planned: Double(trip.journey.dep) * 1000, returned: host.hasReturned, rings: host.rings,
             rough: host.isRough, seen: host.isSeen,
-            startsElsewhere: startsElsewhere, steps: trip.steps.indices.map { live($0, now: now) }, version: version
+            startsElsewhere: startsElsewhere, steps: trip.steps.indices.map { live($0, now: now) }, version: version,
+            vias: (trip.via?.all ?? []).map(FollowWire.Via.init)
         )
         let reply = FollowWire.step(q)
         guard reply?.needsLayout == true else { return reply }
@@ -213,7 +214,8 @@ nonisolated struct TripFollower: Sendable {
         row.indoor = st.isStations
         row.finalWalk = st.kind == .walk && st.isFinal
         row.next = st.nextRide.flatMap { step(ofRide: $0) }
-        row.via = trip.viaOnward(i).flatMap { step(ofRide: $0) }
+        row.side = st.via.flatMap { .init(rawValue: $0.rawValue) }
+        row.stations = st.kind == .change ? st.walks.map(\.to.quay.stationID) : []
         row.to = st.footEnd.map(FollowWire.point)
         row.locked = !st.isFoot || st.parts?.approximate != false
         if let p = st.parts {
@@ -506,21 +508,6 @@ nonisolated struct TripFollower: Sendable {
     }
     private static let atWayM = 60.0
 
-    // MARK: The vias
-
-    /// Where GPS last had them surely on the way.
-    func surePlace(now: Double) -> (place: StepPlace?, here: CLLocationCoordinate2D?) {
-        guard let place = trackingView(now: now)?.onward.sure else { return (nil, nil) }
-        return (StepPlace(place), position)
-    }
-    /// A via may be behind them (the first, or the one after the first `been`): they are asked before a new plan leaves it out.
-    func isViaDone(_ been: Int = 0, asking: TimelineWire.Asking = .init(), now: Double) -> Bool {
-        guard let all = trip.via?.all, all.indices.contains(been), hasPosition(now: now), track != nil
-        else { return false }
-        let g = surePlace(now: now)
-        return trip.visit(all[been].number, place: g.place, here: position, asking: asking, now: now)?.ask ?? false
-    }
-
     // MARK: Live times
 
     /// Writes the engine's answer to `q` in (nil: none came); true when the trip's lines moved. The walks to route again follow from
@@ -569,6 +556,16 @@ nonisolated extension FollowWire {
 nonisolated extension CLLocationCoordinate2D {
     init(_ p: [Double]) {
         self.init(latitude: p[0], longitude: p[1])
+    }
+}
+nonisolated extension FollowWire.Via {
+    init(_ v: JourneyVia) {
+        let at = v.place.coordinate
+        self.init(
+            point: .init(lat: at.latitude, lon: at.longitude),
+            station: v.place.kanteID ?? "",
+            stayS: Double(v.stayS)
+        )
     }
 }
 nonisolated extension StepPlace {

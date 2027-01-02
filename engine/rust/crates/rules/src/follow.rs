@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use vias::{Spoken, Talk, Wanted};
+use vias::{For, Talk, Wanted};
 use walked::{behind, go_on, without_loops};
 use wire::*;
 
@@ -313,15 +313,17 @@ impl Session {
             self.watched(o, &mut out);
         }
         let accepted = did.accept.map(|t| t.id).filter(|_| out.accepted);
-        let spoken = Spoken { another: did.another, been: did.been, cancel: did.cancel, accepted };
-        self.converse(&rows, &view, q.now, spoken, &mut out);
+        if did.cancel || did.another.is_some() || accepted.is_some() {
+            (self.talk, self.another) = (None, did.another.map(|want| Wanted { want, since: q.now }));
+        }
+        let goes = self.goes_another_way(&q, &view).map(|w| For::Way(w.want)).or(accepted.map(For::Offer));
+        let begins = input.steps[0].t0.or(q.planned);
+        let way = self.converse(&rows, &view, q.now, goes, did.been, &mut out);
+        out.another = way.map(|(want, been)| Self::way(&rows, &want, been, &q, &view, begins));
         self.observe(active, &q, &input.steps, &mut out);
         if let Some(p) = &mut out.plan {
             p.vias = self.from_on_board(&rows, &view, p.taking);
         }
-        let begins = input.steps[0].t0.or(q.planned);
-        out.another = self.goes_another_way(&q, &view).map(|w| Self::way(&rows, &w, &q, &view, begins));
-
         let said = self.alarms(&view, did.rebook, &q, &mut out);
         let care;
         (care, out.hear) = self.round.goes_on(&q, &input.steps, &self.layout, &view, &self.m);
@@ -794,7 +796,7 @@ impl Session {
             later,
         })
     }
-    /// Whether the other way they want is planned now. The phone asks for no position while it is locked: as the app comes to the front the last one is old, and a
+    /// Whether the other way they want begins where they are known to be now. The phone asks for no position while it is locked: as the app comes to the front the last one is old, and a
     /// new one may be a moment away. Of who has not been seen anywhere yet, as at the start of the app, it is waited for longer.
     fn goes_another_way(&mut self, q: &Now, view: &View) -> Option<Wanted> {
         let since = if q.seen { self.seen_from } else { self.another.as_ref()?.since };

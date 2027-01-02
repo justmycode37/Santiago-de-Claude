@@ -257,7 +257,7 @@ nonisolated extension TripFollower {
             } ??
             false
         // (standing at a via with its stay not over: the change after it is still to be made)
-        let staying = walking && trip.via != nil && viaStayLeft(t!, now: now) > 0
+        let staying = walking && trackingView(now: now)?.staying ?? 0 > 0
         if let n = brokenChange(from: t.map { $0.i + (walking && !staying ? 1 : 0) } ?? 0, now: now) {
             let r = trip.rides[n], dep = r.from.live(arrival: false) ?? 0
             var g = off(.noTime, "time|\(n)", step: step(ofRide: n), line: r.line)
@@ -269,16 +269,6 @@ nonisolated extension TripFollower {
     }
     private func steps(_ i: Int) -> JourneyStep {
         trip.steps[i]
-    }
-
-    private func viaStayLeft(_ t: FollowWire.On, now: Double) -> Double {
-        let g = surePlace(now: now)
-        guard let ahead = trip.viaAhead(place: g.place, here: g.here, now: now), let a = trip.viaArrival(
-            ahead.number,
-            place: t.place,
-            now: now
-        ), a.i <= t.i else { return 0 }
-        return Double(ahead.stayS)
     }
 
     /// The first ride ahead that cannot be reached in time by the live times.
@@ -425,7 +415,7 @@ nonisolated extension TripFollower {
         if !waiting {
             (g.cue, g.metres) = (cue, metres)
             if isGuess { return g }
-            let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now),
+            let stay = trackingView(now: now)?.staying ?? 0,
                 s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
             // (without a fix since they got off they are thought to be walking)
             let isUnseen = i > 0 && !hasPosition(now: now), gone = isUnseen ? trip.steps[i - 1].got.map { max(

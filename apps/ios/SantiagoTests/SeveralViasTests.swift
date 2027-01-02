@@ -184,7 +184,7 @@ final class SeveralViasTests: XCTestCase {
         var w = traveller(.chain([m, x])!, legs)
         w.fix(400, -1000, t0 + 665)
         w.fix(400, -1000, t0 + 1260)
-        XCTAssertEqual(w.f.trip.spare(at: 2, place: w.f.surePlace(now: w.now).place, now: w.now)?.seconds, 180)
+        XCTAssertEqual(w.f.trip.spare(at: 2, place: w.f.view?.onward.sure.map(StepPlace.init), now: w.now)?.seconds, 180)
     }
 
     func testAStayAtTheStopWalkedToFromAPlace() {
@@ -279,90 +279,6 @@ final class SeveralViasTests: XCTestCase {
 
     // MARK: On the way
 
-    func testWhichOfThemAreBehind() {
-        var m = atLunch(all)
-        m.fix(200, 0, t0 + 400)
-        XCTAssertFalse(m.f.isViaDone(now: m.now))
-        XCTAssertTrue(
-            m.f.isViaDone(asking: .init(fromHere: true), now: m.now),
-            "the engine plans nothing through one so near"
-        )
-        XCTAssertFalse(m.f.isViaDone(1, asking: .init(fromHere: true), now: m.now) || m.f.isViaDone(
-            3,
-            asking: .init(fromHere: true),
-            now: m.now
-        ))
-        XCTAssertEqual(
-            m.f.trip.viaAhead(place: m.f.surePlace(now: m.now).place, here: m.f.position, now: m.now)?.all.map(\.stayS),
-            [630, 1800, 0],
-            "what is left of the first stay"
-        )
-        m.fix(200, 0, t0 + 1100)
-        m.fix(320, 0, t0 + 1140)
-        XCTAssertTrue(m.f.isViaDone(now: m.now))
-        XCTAssertFalse(m.f.isViaDone(1, now: m.now))
-        XCTAssertEqual(
-            m.f.trip.viaAhead(place: m.f.surePlace(now: m.now).place, here: m.f.position, now: m.now),
-            .chain([shop, wankdorf])
-        )
-        // a single one is planned through also from where it is
-        var one = atLunch(lunch)
-        one.fix(200, 0, t0 + 400)
-        XCTAssertFalse(one.f.isViaDone(asking: .init(fromHere: true), now: one.now))
-    }
-
-    func testAtTheSecondWithTheFirstBehind() {
-        let near = via("Shop", T.at(320, 0), stay: 1800)
-        var m = atLunch(.chain([lunch, near, wankdorf])!)
-        m.fix(200, 0, t0 + 1100)
-        m.fix(320, 0, t0 + 1140)
-        XCTAssertTrue(m.f.isViaDone(now: m.now))
-        XCTAssertFalse(m.f.isViaDone(1, now: m.now))
-        XCTAssertTrue(m.f.isViaDone(1, asking: .init(fromHere: true), now: m.now))
-    }
-
-    func testTheWayAheadKeepsThoseToCome() {
-        var m = atLunch(all)
-        let trip = FollowedTrip(from: nil, startsHere: true, to: JourneyEnd(title: "Home", at: end), via: all)
-        func ahead(_ been: Int) -> [Int]? {
-            let at = m.f.surePlace(now: m.now)
-            return trip.ahead(on: m.f.trip, place: at.place, here: at.here, been: been, now: m.now).via?.all
-                .map(\.stayS)
-        }
-        m.fix(200, 0, t0 + 400)
-        XCTAssertEqual(ahead(0), [630, 1800, 0])
-        XCTAssertEqual(ahead(1), [1800, 0])
-        m.fix(200, 0, t0 + 1100)
-        m.fix(320, 0, t0 + 1140)
-        XCTAssertEqual(ahead(0), [900, 1800, 0], "it looks done with, and they say they have not been there")
-        XCTAssertEqual(ahead(1), [1800, 0])
-        XCTAssertNil(ahead(3))
-    }
-
-    // MARK: Changed on the way
-
-    func testAChangedListKeepsTheStayBegun() {
-        var m = atLunch(lunch)
-        let trip = FollowedTrip(from: nil, startsHere: true, to: JourneyEnd(title: "Home", at: end), via: lunch)
-        m.fix(200, 0, t0 + 400)
-        func stays(_ vias: [JourneyVia]) -> [Int]? {
-            let at = m.f.surePlace(now: m.now)
-            return trip.by(vias).ahead(on: m.f.trip, place: at.place, here: at.here, now: m.now).via?.all.map(\.stayS)
-        }
-        XCTAssertEqual(stays([lunch, shop]), [630, 1800], "one more after it: it has another number now")
-        XCTAssertEqual(stays([shop, lunch]), [1800, 900])
-        XCTAssertNil(stays([]))
-        XCTAssertFalse(m.f.isViaDone(asking: .init(fromHere: true), now: m.now))
-        XCTAssertTrue(
-            m.f.isViaDone(asking: .init(among: true, fromHere: true), now: m.now),
-            "beside another one it cannot be planned through from here"
-        )
-        XCTAssertEqual(m.f.viasBehind(now: m.now), 0)
-        m.fix(200, 0, t0 + 1100)
-        m.fix(320, 0, t0 + 1140)
-        XCTAssertEqual(m.f.viasBehind(now: m.now), 1)
-    }
-
     func testWhatIsBehindIsSaid() {
         XCTAssertEqual(
             JourneyTrip.Message.behind(["Rosengarten"]),
@@ -374,10 +290,7 @@ final class SeveralViasTests: XCTestCase {
         )
     }
 
-    func testThoseBehindAreTakenOffOnceEach() {
-        XCTAssertEqual([lunch, shop, lunch].without([lunch]), [shop, lunch])
-        XCTAssertEqual([shop].without([lunch, wankdorf]), [shop])
-        XCTAssertEqual([lunch, shop].without([]), [lunch, shop])
+    func testTheRoomForAStay() {
         XCTAssertEqual([lunch, shop].room(at: 0), JourneyVia.longestStay - 1800)
     }
 }

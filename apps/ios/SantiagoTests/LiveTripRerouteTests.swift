@@ -243,7 +243,7 @@ final class LiveTripRerouteTests: XCTestCase {
         let stayed = try spare()
         XCTAssertEqual(stayed, dep + 120 - there - 900, accuracy: 1)
         t += 5; m.fix(270, 60, t)
-        XCTAssertFalse(m.f.isViaDone(now: m.now) || m.f.isViaDone(asking: .init(onBoard: true), now: m.now))
+        XCTAssertEqual(m.f.view?.been, 0)
         for p in [(280.0, 75.0), (300, 200), (300, 41)] { t += 5; m.fix(p.0, p.1, t) }
         XCTAssertEqual(m.f.trip.steps[1].got?.at, there)
         XCTAssertEqual(try spare(), stayed, accuracy: 1)
@@ -252,7 +252,7 @@ final class LiveTripRerouteTests: XCTestCase {
         for p in [(340.0, 40.0), (300, 41)] { t += 30; m.fix(p.0, p.1, t) }
         XCTAssertEqual(try spare(), stayed, accuracy: 1)
         m.wait(until: m.now + 120)
-        XCTAssertFalse(m.f.isViaDone(now: m.now), "GPS is gone")
+        XCTAssertEqual(m.f.view?.been, 0, "GPS is gone")
         m.f.trip.via = nil
 
         // boarded: when they got to the end of the walk stays as it was
@@ -354,13 +354,13 @@ final class LiveTripRerouteTests: XCTestCase {
         for k in 1 ... 4 { m.fix(300, 100, t1 + 300 + 10 * Double(k)) }
         m.fix(300, 2, t1 + 350)
         XCTAssertEqual(m.f.trip.steps[0].got?.at, t1)
-        XCTAssertFalse(m.f.isViaDone(now: m.now))
+        XCTAssertEqual(m.f.view?.been, 0)
         m.fix(300, 300, t1 + 420)
         m.fix(305, 300, t1 + 425)
-        XCTAssertFalse(m.f.isViaDone(now: m.now))
+        XCTAssertEqual(m.f.view?.been, 0)
         m.fix(310, 300, t1 + 610)
         XCTAssertEqual(m.f.track?.off, true)
-        XCTAssertTrue(m.f.isViaDone(now: m.now), "off the way, and the stay is over")
+        XCTAssertEqual(m.f.view?.been, 1, "off the way, and the stay is over")
 
         for train in [true, false] {
             let r = JourneyVia(
@@ -373,7 +373,7 @@ final class LiveTripRerouteTests: XCTestCase {
             m.fix(300, -420, DEP + 300)
             m.fix(301, -420, DEP + 360)
             XCTAssertEqual(m.f.trip.steps[1].got?.at, train ? m.f.trip.steps[1].t1 : nil, "train: \(train)")
-            XCTAssertFalse(m.f.isViaDone(now: m.now))
+            XCTAssertEqual(m.f.view?.been, 0)
         }
     }
 
@@ -400,11 +400,11 @@ final class LiveTripRerouteTests: XCTestCase {
         for k in 1 ... 20 { t += 7.7; m.fix(200, 10 * Double(k), t) }
         let got = try XCTUnwrap(m.f.trip.steps[0].got)
         XCTAssertTrue(got.at >= seen && got.at <= seen + 25)
-        XCTAssertTrue(m.f.isViaDone(now: m.now))
+        XCTAssertEqual(m.f.view?.been, 1)
 
         m = Traveller(legs(), to: "Kornhausplatz", pin: pin, via: via)
         m.fix(0, 0, NOW)
         m.wait(until: NOW + 274)
-        XCTAssertFalse(m.f.isViaDone(now: m.now), "GPS lost: not known")
+        XCTAssertEqual(m.f.view?.been, 0, "GPS lost: not known")
     }
 }

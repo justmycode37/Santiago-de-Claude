@@ -141,6 +141,25 @@ fn a_trip_goes_on_by_other_vias() {
     assert!(by(&app.did(1_100_000, by_these(json!([]), 0))).is_empty());
 }
 
+/// The phone was locked: what they are asked goes by where they are now, and that may come in a moment.
+#[test]
+fn nobody_is_asked_before_a_position_that_is_about_to_come() {
+    let locked = || {
+        let mut app = there(60);
+        (app.q["located"], app.q["seen"]) = (json!(true), json!(false));
+        app.tick(1_400_000);
+        app.q["seen"] = json!(true);
+        app
+    };
+    let mut app = locked();
+    let out = app.did(1_401_000, replan());
+    assert_eq!((asked(&out), &out["another"]), (None, &Value::Null));
+    assert_eq!(by(&app.at(1_403_000, [0., 0.001])), [(0, 900.), (1, 0.)], "they have not been there yet");
+    let mut app = locked();
+    app.did(1_401_000, replan());
+    assert_eq!(asked(&app.tick(1_407_000)), Some(0), "none has come");
+}
+
 /// From the last stop of the train on the second one is behind them, and on the train the first.
 #[test]
 fn a_via_is_behind_who_went_on_by_train() {

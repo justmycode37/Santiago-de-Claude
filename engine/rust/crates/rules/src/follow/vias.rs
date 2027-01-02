@@ -5,7 +5,7 @@ use crate::tracking::follow::onward::Start;
 
 /// What they are asked something for.
 #[derive(Clone)]
-enum For {
+pub(super) enum For {
     Offer(u64),
     Way(Want),
 }
@@ -16,18 +16,10 @@ pub(super) struct Talk {
     /// They have been at so many of them, from the first.
     been: usize,
 }
-/// What they have just said or tapped. `accepted`: the offer they took with it.
-pub(super) struct Spoken {
-    pub(super) another: Option<Want>,
-    pub(super) been: Option<Been>,
-    pub(super) cancel: bool,
-    pub(super) accepted: Option<u64>,
-}
-/// Another way, once it is known where it begins.
+/// Another way, until it is known where it begins.
 #[derive(Clone)]
 pub(super) struct Wanted {
-    want: Want,
-    been: usize,
+    pub(super) want: Want,
     pub(super) since: f64,
 }
 
@@ -37,7 +29,7 @@ impl Session {
         let at = At {
             step: sure.map(|p| p.i),
             km_in: sure.map_or(0., |p| p.km_in),
-            here: view.position.filter(|_| sure.is_some()),
+            here: self.fix.map(|f| f.1).filter(|_| sure.is_some()),
             moved_off: view.onward.moved_off,
         };
         let passed = self.found.iter().map(|f| Passed {
@@ -49,31 +41,35 @@ impl Session {
         rows.at(now, at, passed);
     }
 
-    /// Asks about each that only they can tell of, from the first up to one they have not been to. Then what they wanted goes on.
-    pub(super) fn converse(&mut self, rows: &Followed, view: &View, now: f64, did: Spoken, out: &mut Reply) {
+    /// Asks about each that only they can tell of, from the first up to one they have not been to. Then what they wanted goes on: the way they want is returned,
+    /// with how many are behind them.
+    pub(super) fn converse(
+        &mut self,
+        rows: &Followed,
+        view: &View,
+        now: f64,
+        new: Option<For>,
+        said: Option<Been>,
+        out: &mut Reply,
+    ) -> Option<(Want, usize)> {
         let aboard = view.onward.start == Some(Start::Vehicle);
-        let new = match (did.another, did.accepted) {
-            (Some(want), _) => {
-                let been = if want.vias.is_some() { want.behind.max(been(rows, view)) } else { 0 };
-                Some((For::Way(want), been))
-            }
-            (None, Some(id)) => Some((For::Offer(id), 0)),
-            _ => None,
-        };
-        if did.cancel || new.is_some() {
-            (self.talk, self.another) = (None, None);
-        }
-        let mut talk = match (new, self.talk.take()) {
-            (Some((what, been)), _) => Talk { id: 0, what, been },
-            (None, Some(mut t)) => match did.been.filter(|b| b.id == t.id) {
-                Some(b) if b.yes => {
-                    t.been += 1;
-                    t
-                }
+        let mut talk = if let Some(what) = new {
+            let been = match &what {
+                For::Way(w) if w.vias.is_some() => w.behind.max(been(rows, view)),
+                _ => 0,
+            };
+            Talk { id: 0, what, been }
+        } else {
+            let mut t = self.talk.take().filter(|t| matches!(t.what, For::Way(_)) || self.watch.is_taken())?;
+            match said.filter(|b| b.id == t.id) {
+                Some(b) if b.yes => t.been += 1,
                 Some(_) => return self.goes_on(t, now, out),
-                None => return self.talk = Some(t).filter(|t| matches!(t.what, For::Way(_)) || self.watch.is_taken()),
-            },
-            (None, None) => return,
+                None => {
+                    self.talk = Some(t);
+                    return None;
+                }
+            }
+            t
         };
         let is_in = |all: &[Via]| rows.vias.get(talk.been).is_some_and(|v| all.iter().any(|x| x.is_at(v)));
         let asking = match &talk.what {
@@ -88,17 +84,18 @@ impl Session {
             self.questions += 1;
             talk.id = self.questions;
             self.talk = Some(talk);
-        } else {
-            self.goes_on(talk, now, out);
+            return None;
         }
+        self.goes_on(talk, now, out)
     }
-    fn goes_on(&mut self, t: Talk, now: f64, out: &mut Reply) {
+    fn goes_on(&mut self, t: Talk, now: f64, out: &mut Reply) -> Option<(Want, usize)> {
         match t.what {
-            For::Way(want) => self.another = Some(Wanted { want, been: t.been, since: now }),
+            For::Way(want) => Some((want, t.been)),
             For::Offer(id) => {
                 self.been = t.been;
                 let o = self.watch.apply(now, watch::Action::Refresh { id }, Default::default());
                 self.watched(o, out);
+                None
             }
         }
     }
@@ -111,14 +108,14 @@ impl Session {
         ahead(rows, &Want::default(), if taking { self.been } else { been(rows, view) })
     }
     /// Another way from where they are. One that has not begun, and only goes by other vias, leaves from its start and when it did.
-    pub(super) fn way(rows: &Followed, w: &Wanted, q: &Now, view: &View, begins: Option<f64>) -> Way {
+    pub(super) fn way(rows: &Followed, want: &Want, been: usize, q: &Now, view: &View, begins: Option<f64>) -> Way {
         let onward = &view.onward;
         // (who only looks at a journey is not taken to be on it by the clock)
         let start = onward.start.filter(|_| !q.browsing || view.gps || onward.strayed.is_some());
-        let waits = w.want.vias.is_some() && start != Some(Start::Vehicle);
+        let waits = want.vias.is_some() && start != Some(Start::Vehicle);
         let leave = begins.filter(|&t| waits && q.now < t);
-        let vias = ahead(rows, &w.want, w.been);
-        Way { start: start.filter(|_| leave.is_none()), leave, vias, been: w.been }
+        let vias = ahead(rows, want, been);
+        Way { start: start.filter(|_| leave.is_none()), leave, vias, been }
     }
 }
 

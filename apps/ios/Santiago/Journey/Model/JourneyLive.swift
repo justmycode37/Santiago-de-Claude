@@ -274,13 +274,6 @@ nonisolated extension JourneyTimeline {
 
     // MARK: The vias' stays
 
-    func viaNow(_ n: Int? = nil, place p: StepPlace?, here: CLLocationCoordinate2D? = nil,
-                now: Double) -> (behind: Bool, since: Double?)?
-    {
-        guard let n = n ?? via?.number, let spot = visit(n, place: p, here: here, now: now) else { return nil }
-        return (spot.behind, spot.since)
-    }
-
     /// Where the traveller is, from the part of the journey (`Journey.parts`) they are on.
     func place(part: Int, kmIn: Double) -> StepPlace? {
         guard journey.parts.indices.contains(part) else { return nil }
@@ -302,18 +295,6 @@ nonisolated extension JourneyTimeline {
             kmIn: .infinity
         ) : nil }
         return StepPlace(i: i, kmIn: kmIn)
-    }
-
-    /// The first via that is not behind the traveller, with those after it, as a new plan from here should ask for it: with what is left of a stay
-    /// begun; nil once all are behind. (One the journey does not go through any more is still to come.)
-    func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
-        for var v in via?.all ?? [] {
-            let s = visit(v.number, place: p, here: here, now: now)
-            if s?.behind == true { continue }
-            if let s { v.stayS = Int(s.remaining) }
-            return v
-        }
-        return nil
     }
 }
 

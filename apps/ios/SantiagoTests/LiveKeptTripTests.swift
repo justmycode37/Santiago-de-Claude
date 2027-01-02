@@ -198,21 +198,6 @@ final class LiveKeptTripTests: XCTestCase {
         )
     }
 
-    func testTheWayAheadStartsWhereTheyAre() {
-        let m = traveller("10"), home = JourneyEnd(title: "Home", latitude: 47, longitude: 7.5), pin = JourneyVia(
-            place: home,
-            stayS: 600
-        )
-        let trip = FollowedTrip(from: home, to: home, via: pin)
-        // without a position it starts where it did
-        XCTAssertEqual(trip.ahead(on: m.f.trip, place: nil, here: nil, now: m.now), trip)
-        let on = trip.ahead(on: m.f.trip, place: StepPlace(i: 0, kmIn: 0), here: T.at(100, 0), been: 1, now: m.now)
-        XCTAssertTrue(on.startsHere)
-        XCTAssertEqual(on.from?.latitude, T.at(100, 0).latitude)
-        XCTAssertEqual(on.to, home)
-        XCTAssertNil(on.via, "they have been there")
-    }
-
     func testLiveTimesOfAnotherJourneyAreNotTaken() {
         var m = traveller("10")
         let other = traveller("99").f.trip.rides[0].legs[0]
