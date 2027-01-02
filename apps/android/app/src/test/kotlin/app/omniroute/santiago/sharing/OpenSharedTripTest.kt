@@ -404,6 +404,35 @@ class OpenSharedTripTest {
     }
 
     @Test
+    fun aSavedJourneyFinishingInTheBackgroundDoesNotCoverANewerSearch() {
+        val model = planner()
+        answer = offer(train("a")).wanted("a")
+        model.openShared(buildShare(olten, bern, train("a")))
+        assertTrue(model.loading)
+        assertEquals(Panel.Results, model.panel)
+        model.search(start = true)
+        model.settle()
+        assertEquals("a", model.active?.id)
+        assertEquals(Panel.Search(true), model.panel)
+        model.back()
+        assertEquals(Panel.Results, model.panel)
+    }
+
+    @Test
+    fun anAlternativeToASavedJourneyDoesNotRecenterANewerBoard() {
+        val model = planner()
+        answer = offer(train("other", dep + 600)).wanted(null)
+        model.openShared(buildShare(olten, bern, train("gone")))
+        assertTrue(model.loading)
+        model.show(olten)
+        val boardCamera = requireNotNull(model.camera)
+        model.settle()
+        assertEquals("other", model.active?.id)
+        assertEquals(Panel.Board(olten), model.panel)
+        assertEquals(boardCamera, model.camera)
+    }
+
+    @Test
     fun withoutAConnectionTheLinkIsTriedAgain() {
         answer = offer(train("a")).wanted("a")
         val model = planner()
