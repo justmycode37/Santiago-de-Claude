@@ -1,5 +1,6 @@
 //! Range RAPTOR journey search with per-round labels and query-anchored paged scratch.
 
+use crate::lower_bounds::{LiveFold, Moved};
 use crate::{
     Boardable, DaySet, Journey, Leg, Onboard, PatDays, Query, Router, Via, ENT_BITS, MAX_DAY, MAX_RIDES, MAX_VIA,
 };
@@ -454,6 +455,9 @@ struct Engine<'a> {
     live: Option<&'a dyn LiveView>,
     max_delay: Secs,
     bounds: [DelayBounds<'a>; 3],
+    /// Trips with a changed platform. They are boarded from here, by where they stop now, and never as part of their pattern.
+    moved: &'a [Moved],
+    moved_stops: &'a [u64],
     fp: Option<&'a Footpaths>,
     s: &'a mut Scratch,
     rounds: usize,
@@ -482,6 +486,10 @@ fn pick(v: [Secs; 2], own: bool) -> (Secs, usize) {
     } else {
         (v[1], 1)
     }
+}
+
+pub(crate) fn any_moved(rt: &Router, live: &dyn LiveView) -> bool {
+    LiveFold::get(&rt.tt, &rt.lb_graph, live).is_some_and(|f| !f.moved.is_empty())
 }
 
 pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
@@ -528,6 +536,7 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
         if q.walk_speed.is_finite() && q.walk_speed > 0.05 { q.walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
     let live =
         q.live.filter(|l| (-(MAX_DAY as i32)..=MAX_DAY as i32).any(|d| l.delay_bounds(q.date.saturating_add(d)).any()));
+    let fold = live.and_then(|l| LiveFold::get(tt, &rt.lb_graph, l));
     let bounds = live.map_or([DelayBounds::NONE; 3], |l| {
         [0, 1, 2].map(|d| l.delay_bounds(q.date + d - 1).fit(tt.patterns.len(), tt.stops.len()))
     });
@@ -545,6 +554,8 @@ fn run<const N: usize>(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -
         live,
         max_delay: live.map_or(0, |l| l.max_delay().max(0)),
         bounds,
+        moved: fold.as_deref().map_or(&[], |f| &f.moved),
+        moved_stops: fold.as_deref().map_or(&[], |f| &f.moved_stops),
         fp,
         s,
         rounds: (q.max_transfers as usize + q.onboard.is_none() as usize).min(MAX_RIDES),
@@ -736,6 +747,33 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Whether one boards it by `moved`.
+    #[inline(always)]
+    fn is_moved(&self, l: Option<&TripLive>) -> bool {
+        !self.moved.is_empty() && l.is_some_and(|l| l.has_quay_changes())
+    }
+
+    #[inline(always)]
+    fn stop_of(&self, l: Option<&TripLive>, pos: usize, planned: StopIdx) -> StopIdx {
+        l.filter(|_| !self.moved.is_empty()).map_or(planned, |l| l.stop_at(pos, planned))
+    }
+
+    /// The trips with a changed platform that can be boarded at `s`.
+    fn moved_at(&self, s: StopIdx) -> &'a [Moved] {
+        if self.moved_stops.get(s as usize / 64).is_none_or(|w| w >> (s % 64) & 1 == 0) {
+            return &[];
+        }
+        let from = &self.moved[self.moved.partition_point(|m| m.stop < s)..];
+        &from[..from.partition_point(|m| m.stop == s)]
+    }
+
+    /// The day of the search one of them runs on, and when it leaves. None: not on these days, or not by this mode.
+    fn leaves(&self, m: &Moved) -> Option<(i8, Secs)> {
+        let day = m.date.checked_sub(self.q.date).filter(|d| (-1..=1).contains(d))?;
+        let mode = self.days.pat(self.trips[m.trip as usize].pattern).mode;
+        (mode & self.q.modes != 0).then(|| (day as i8, m.dep + self.days.shift(day)))
+    }
+
     #[inline]
     fn rec(&mut self, cur: &mut Cur<'a>) -> u32 {
         if cur.rec == NONE {
@@ -783,7 +821,7 @@ impl<'a> Engine<'a> {
                         break;
                     }
                     let l = lv.trip(date, col.trips[j]);
-                    let Some(ld) = live_dep(l, i, sd) else { continue };
+                    let Some(ld) = live_dep(l, i, sd).filter(|_| !self.is_moved(l)) else { continue };
                     if ld >= t {
                         let slot = *first_slot.get_or_insert(j);
                         if ld < best_dep {
@@ -875,7 +913,8 @@ impl<'a> Engine<'a> {
                 if sd > shi {
                     break;
                 }
-                let Some(ld) = live_dep(live.and_then(|l| l.trip(date, col.trips[j])), i, sd) else { continue };
+                let l = live.and_then(|l| l.trip(date, col.trips[j]));
+                let Some(ld) = live_dep(l, i, sd).filter(|_| !self.is_moved(l)) else { continue };
                 if ld >= lo && ld <= hi {
                     f(col.trips[j], d as i8 - 1, ld);
                 }
@@ -1123,8 +1162,10 @@ impl<'a> Engine<'a> {
         let (stops, flags, times) = (&self.pattern_stops[off..off + n], &self.pattern_flags[off..off + n], self.times);
         let mut lo = if N == 1 { 0 } else { cur.lay as u32 * self.s.n_stops as u32 };
         count!(7, n - from - 1);
+        let moved = self.is_moved(cur.live);
         for i in from + 1..n {
-            let (s, sf) = (stops[i], self.s.sflags.get(lo + stops[i]));
+            let s = if moved { self.stop_of(cur.live, i, stops[i]) } else { stops[i] };
+            let sf = self.s.sflags.get(lo + s);
             let (slot, loaded) = if flags[i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
                 self.try_arrive::<N>(k, lo, s, sf, cur.arr(times, i), cur, i)
             } else {
@@ -1188,7 +1229,8 @@ impl<'a> Engine<'a> {
             {
                 continue;
             }
-            let lay = if N == 1 { 0 } else { self.passed(cur.lay, tt.pattern_stops[pb.stops_off as usize]) };
+            let first = self.stop_of(live_b, 0, tt.pattern_stops[pb.stops_off as usize]);
+            let lay = if N == 1 { 0 } else { self.passed(cur.lay, first) };
             let key = (b, day + 8 * lay as i8);
             if self.s.cont_done.get(&key).is_some_and(|&done| done as usize <= k) {
                 continue;
@@ -1321,7 +1363,7 @@ impl<'a> Engine<'a> {
                 if dominated && !continues {
                     continue;
                 }
-                if c.skipped(i) || !(ready.start..cutoff).contains(&c.dep(self.times, i)) {
+                if c.skipped(i) || self.is_moved(c.live) || !(ready.start..cutoff).contains(&c.dep(self.times, i)) {
                     continue;
                 }
                 let improves = !dominated
@@ -1603,6 +1645,11 @@ impl<'a> Engine<'a> {
                 }
             }
         );
+        if !self.moved.is_empty() {
+            for &(vs, slot) in &marked {
+                self.scan_moved::<N>(k, vs, slot);
+            }
+        }
         for &(st, slot) in &marked {
             *self.s.sflags.get_existing_mut(st) &= !F_MARKED;
             self.s.hot[slot as usize].sflags &= !F_MARKED;
@@ -1612,6 +1659,19 @@ impl<'a> Engine<'a> {
         debug_assert!(self.s.marked.is_empty());
         marked.clear();
         self.s.marked = marked;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scan_moved<const N: usize>(&mut self, k: usize, vs: u32, slot: u32) {
+        let n = self.s.n_stops as u32;
+        let (ready, bound) = (self.s.lab[slot as usize][k - 1].ready, self.s.hot[slot as usize].bound);
+        for m in self.moved_at(vs % n) {
+            let Some((day, _)) = self.leaves(m).filter(|l| (ready..bound).contains(&l.1)) else { continue };
+            let mut cur = self.inst(m.trip, day, m.pos);
+            (cur.lay, cur.blay) = ((vs / n) as u8, (vs / n) as u8);
+            self.ride::<N>(k, &mut cur, m.pos as usize);
+        }
     }
 
     fn transfers<const N: usize>(&mut self, k: usize) {
@@ -1723,7 +1783,7 @@ impl<'a> Engine<'a> {
         }
         let first = cur;
         self.ride::<N>(1, &mut cur, sd.pos as usize);
-        if self.q.window <= 0 {
+        if self.q.window <= 0 && !self.is_moved(first.live) {
             let p = self.trips[sd.trip as usize].pattern;
             let h = self.days.pat(p);
             if self.needs_alternatives(h, p) {
@@ -1749,6 +1809,13 @@ impl<'a> Engine<'a> {
                 self.trips_in(h, p, i, r0, r0.saturating_add(window), |trip, day, dep| {
                     seeds.push(Seed { tau: dep - a, trip, pos, day, lv: lv(layer, vstart) });
                 });
+            }
+        }
+        for m in self.moved_at(s) {
+            let until = if window == 0 { INF } else { r0.saturating_add(window) };
+            if let Some((day, dep)) = self.leaves(m).filter(|l| (r0..=until).contains(&l.1)) {
+                let tau = if window == 0 { r0 } else { dep - a };
+                seeds.push(Seed { tau, trip: m.trip, pos: m.pos, day, lv: lv(layer, vstart) });
             }
         }
     }
@@ -1869,7 +1936,7 @@ impl<'a> Engine<'a> {
         cur.onboard = true;
         self.ride_stamp = self.next_stamp();
         for i in ob.next_pos as usize..n {
-            let st = self.pattern_stops[off + i];
+            let st = self.stop_of(cur.live, i, self.pattern_stops[off + i]);
             if self.pattern_flags[off + i] & FLAG_NO_DROPOFF == 0 && !cur.skipped(i) {
                 let a = cur.arr(self.times, i).max(self.q.from);
                 if a.saturating_add(self.min_egress) < self.target_best[0] {
@@ -1946,7 +2013,8 @@ impl<'a> Engine<'a> {
                     onboard: rec.onboard(),
                 });
                 if rec.prev == NONE {
-                    (first_dep, board_stop) = (r_dep, self.pattern_stops[pat.stops_off as usize + rec.pos as usize]);
+                    let planned = self.pattern_stops[pat.stops_off as usize + rec.pos as usize];
+                    (first_dep, board_stop) = (r_dep, self.stop_of(c.live, rec.pos as usize, planned));
                     break;
                 }
                 rec = *s.boards.get(rec.prev as usize)?;

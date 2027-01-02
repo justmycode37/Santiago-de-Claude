@@ -252,6 +252,15 @@ impl TripLive {
         e.quay.binary_search_by_key(&p, |&(k, _)| k).map_or(NONE, |i| e.quay[i].1)
     }
 
+    /// Where it stops: at the boarding point planned, or at the one it was moved to.
+    #[inline]
+    pub fn stop_at(&self, pos: usize, planned: StopIdx) -> StopIdx {
+        match self.quay_at(pos) {
+            NONE => planned,
+            moved => moved,
+        }
+    }
+
     pub fn set_quay(&mut self, pos: usize, stop: StopIdx) {
         let Ok(p) = u16::try_from(pos) else { return };
         if stop == NONE {

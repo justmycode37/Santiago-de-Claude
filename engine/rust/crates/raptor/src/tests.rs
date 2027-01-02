@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 mod egress;
+mod moved;
 mod overtaking;
 
 const D0: Date = 20_000;
@@ -450,6 +451,12 @@ fn live_times(tt: &Timetable, q: &Query, trip: TripIdx, date: Date, shift: Secs,
         l.is_some_and(|l| l.is_skipped(pos)),
     )
 }
+/// Where a trip stops that day, at each place of its pattern.
+fn stops_now(tt: &Timetable, q: &Query, trip: TripIdx, date: Date) -> Vec<StopIdx> {
+    let l = q.live.and_then(|l| l.trip(date, trip));
+    let planned = tt.pattern_stops(tt.trips[trip as usize].pattern).iter().enumerate();
+    planned.map(|(i, &s)| l.map_or(s, |l| l.stop_at(i, s))).collect()
+}
 
 fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
     let ok = |c: bool, msg: &str| if c { Ok(()) } else { Err(msg.to_string()) };
@@ -496,7 +503,7 @@ fn check_journey(tt: &Timetable, q: &Query, j: &Journey) -> Result<(), String> {
             }
             Leg::Ride { trip, date, from_pos, to_pos, dep, arr, stay_seated, onboard } => {
                 let p = tt.trips[trip as usize].pattern;
-                let (stops, flags) = (tt.pattern_stops(p), tt.pattern_flags(p));
+                let (stops, flags) = (stops_now(tt, q, trip, date), tt.pattern_flags(p));
                 ok(
                     tt.trip_active(trip, date)
                         && (q.modes & tt.trip_line(trip).mode.bit() != 0 || onboard)
@@ -1835,7 +1842,7 @@ fn oracle(tt: &Timetable, q: &Query, tau: Secs, seed_until: Secs) -> Vec<(usize,
                     continue;
                 }
                 let p = tt.trips[t as usize].pattern;
-                let (stops, flags) = (tt.pattern_stops(p), tt.pattern_flags(p));
+                let (stops, flags) = (stops_now(tt, q, t, date), tt.pattern_flags(p));
                 for i in 0..stops.len() - 1 {
                     let (s, (_, dep, skip)) = (stops[i] as usize, live_times(tt, q, t, date, shift, i));
                     if flags[i] & FLAG_NO_PICKUP != 0 || skip {
@@ -1944,16 +1951,14 @@ fn oracle_range(tt: &Timetable, q: &Query) -> Vec<(Secs, usize, Secs)> {
         for v in q.via.iter().take(MAX_VIA).skip((i >= q.access.len()) as usize).take_while(|v| v.stops.contains(&s)) {
             ways.push(ways[ways.len() - 1] + v.stay);
         }
-        for &(p, pos) in tt.stop_patterns(s) {
-            let pat = &tt.patterns[p as usize];
-            for t in pat.trips_off..pat.trips_off + pat.n_trips {
-                for (date, shift) in days {
-                    if tt.trip_active(t, date) {
-                        let dep = live_times(tt, q, t, date, shift, pos as usize).1;
-                        for &a in &ways {
-                            if dep - a >= q.from && dep - a <= q.from + q.window {
-                                taus.push(dep - a);
-                            }
+        for (date, shift) in days {
+            for t in (0..tt.trips.len() as TripIdx).filter(|&t| tt.trip_active(t, date)) {
+                let stops = stops_now(tt, q, t, date);
+                for (pos, _) in stops.iter().enumerate().filter(|x| *x.1 == s) {
+                    let dep = live_times(tt, q, t, date, shift, pos).1;
+                    for &a in &ways {
+                        if dep - a >= q.from && dep - a <= q.from + q.window {
+                            taus.push(dep - a);
                         }
                     }
                 }

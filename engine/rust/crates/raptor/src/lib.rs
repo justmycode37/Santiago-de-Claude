@@ -113,6 +113,7 @@ impl Router {
             && q.onboard.is_none()
             && q.via[..q.via.len().min(MAX_VIA)].last().and_then(|v| v.to_dest).is_none()
             && !self.lb_graph.can_arrive(&self.tt, q.egress, q.modes)
+            && !q.live.is_some_and(|l| plan::any_moved(self, l))
         {
             return Vec::new();
         }

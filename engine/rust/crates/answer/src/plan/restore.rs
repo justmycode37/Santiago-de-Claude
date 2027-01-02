@@ -151,8 +151,8 @@ impl App {
         let base = time::to_unix(lw.date, 0);
         let dep = |k: &Known| (self.live_dep(k.trip, k.date, k.from as usize, lw.live) - base) as Secs;
         let arr = |k: &Known| (self.live_arr(k.trip, k.date, k.to as usize, lw.live) - base) as Secs;
-        let board = |k: &Known| self.trip_stops(k.trip)[k.from as usize];
-        let alight = |k: &Known| self.trip_stops(k.trip)[k.to as usize];
+        let board = |k: &Known| self.stop_now(k.trip, k.date, k.from as usize, lw.live);
+        let alight = |k: &Known| self.stop_now(k.trip, k.date, k.to as usize, lw.live);
         let (first, last, n) = (rides.first()?, rides.last()?, rides.len());
         let seated = |gap: usize| gap > 0 && gap < n && self.goes_on(&rides[gap - 1], &rides[gap]);
 
