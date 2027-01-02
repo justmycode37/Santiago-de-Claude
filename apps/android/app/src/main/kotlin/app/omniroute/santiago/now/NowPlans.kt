@@ -3,7 +3,6 @@ package app.omniroute.santiago.now
 import app.omniroute.santiago.journeys.cancelled
 import app.omniroute.santiago.journeys.choosing
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.journeys.held
 import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.reconcile
@@ -195,7 +194,7 @@ internal suspend fun NowQuery.loadOutcome(
         if (result !is LocalEngine.Answer.Done) return NowLoad.Unavailable()
         val response =
             try {
-                result.use { PlanResponse.parser().parseBuffer(it.buffer).held() }
+                result.use { PlanResponse.parser().parseBuffer(it.buffer) }
             } catch (_: IOException) {
                 return NowLoad.Unavailable()
             }

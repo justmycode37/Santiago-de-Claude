@@ -61,7 +61,7 @@ struct TripReplay {
     }
 
     static let nearEnd = 12.0
-    private static let looksS = 5.0, frame = 0.25
+    private static let frame = 0.25
 
     /// The stations' models, by their key.
     var models: [String: Station3D.Model] = [:]
@@ -75,8 +75,7 @@ struct TripReplay {
     private var m: Traveller?, plan: Plan?, tracker = OwnTracker(), reminders = TripReminders(),
                 feel = TripFeel(), map = RideLog.Stands(), wasShown: [String: (seq: Int, share: Double)] = [:]
     private var known: [String: Kante_V1_Trip] = [:], booked: [String: (n: TripNotice, at: Double)] = [:]
-    private var correctedAt = -Double.infinity, plannedBy: String?,
-                hops: [VehicleHop] = []
+    private var plannedBy: String?, hops: [VehicleHop] = []
     private var isOver = false, isHidden = false
     private var fix: LiveFix?, fixes: [LiveFix] = [], glide: FollowGlide?, noted: (
         fixAt: Double?,
@@ -189,12 +188,9 @@ struct TripReplay {
         guard m != nil, !isOver else { return ring(t) }
         m!.now = t
         if let ask = m!.takeHearing() {
-            for (n, r) in m!.f.trip.rides.enumerated() {
-                guard let l = r.legs.first, let trip = known["\(l.tripID)|\(l.serviceDate)"] else { continue }
-                m!.write(trip, ride: n)
-            }
-            correctTimes(t, all: true)
-            m!.heed(m!.f.tell(.init(heard: .init(id: ask.id, ok: true)), now: t))
+            let asked = SaidStandIn.asked(ask.question), trips = asked.flatMap(\.trips).compactMap { known[$0] }
+            let answer = SaidStandIn.refresh(asked, trips)
+            m!.heed(m!.f.tell(.init(heard: .init(answer: answer.words, id: ask.id)), now: t))
             m!.refineWalks()
         }
         update(t)
@@ -202,23 +198,10 @@ struct TripReplay {
 
     // MARK: TrackingStore.update
 
-    private mutating func correctTimes(_ t: Double, all: Bool = false) {
-        let id = tracker.ride?.id
-        guard id != nil || m!.f.trip.hasOwnTimes, all || t - correctedAt >= Self.looksS else { return }
-        if id != nil { _ = tracker.show(at: t) }
-        let times = id == nil ? [] : tracker.times(at: t, steady: true), isSeen = tracker.ride?.isSeen(t) == true
-        if !all {
-            correctedAt = t
-            guard m!.f.trip.isNews(times, of: id) else { return }
-        }
-        m!.f.trip.correct(isSeen: isSeen) { $0 == id ? times : [] }
-    }
-
     private mutating func update(_ t: Double, fixes: [LiveFix] = []) {
         guard m != nil, !isOver else { return }
         m!.now = t
         m!.answer = answer
-        correctTimes(t)
         let version = m!.f.version
         ReplayApp.tell(&m!, tracker, fixes, isSeen: !isHidden)
         if m!.f.version != version { feel.rerouted() }
@@ -243,7 +226,7 @@ struct TripReplay {
             if plannedBy != nil { (plannedBy, hops) = (nil, []); tracker.plan(nil) }
             return
         }
-        let r = f.trip.rides[n], trip = r.live[k].told
+        let r = f.trip.rides[n], trip = r.live[k].trip
         guard let p = OwnPlan(r, leg: k, trip: trip) else { return }
         let isSame = plannedBy == p.id && zip(hops, p.hops).allSatisfy { $0.dep == $1.dep && $0.arr == $1.arr } && hops
             .count == p

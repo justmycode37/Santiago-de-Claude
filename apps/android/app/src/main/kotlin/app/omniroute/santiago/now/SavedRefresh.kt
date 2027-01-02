@@ -1,14 +1,12 @@
 package app.omniroute.santiago.now
 
+import app.omniroute.santiago.journeys.refreshed
 import app.omniroute.santiago.kante.KanteException
-import app.omniroute.santiago.live.askRefresh
+import app.omniroute.santiago.kante.TimelineWire.News
 import app.omniroute.santiago.storage.Library
 import app.omniroute.santiago.storage.SavedCard
 import app.omniroute.santiago.storage.SavedTrip
-import app.omniroute.santiago.tracking.key
 import java.io.IOException
-import kante.v1.HeldJourney
-import kante.v1.RefreshResponse
 
 /** Null card means the written bookmark. A failed refresh leaves the last confirmed calls on screen. */
 internal data class SavedResult(val card: SavedCard?, val stale: Boolean = false, val noMatch: Boolean = false) {
@@ -23,7 +21,7 @@ internal data class SavedResult(val card: SavedCard?, val stale: Boolean = false
 internal suspend fun NowQuery.refreshSaved(
     previous: SavedCard?,
     now: Int,
-    refresh: suspend (List<HeldJourney>) -> RefreshResponse,
+    refresh: suspend (String) -> String,
     restored: Boolean = false,
     restore: suspend () -> NowAnswer?,
 ): SavedResult {
@@ -32,7 +30,7 @@ internal suspend fun NowQuery.refreshSaved(
     val failed = SavedResult(previous, stale = true)
     val answer =
         try {
-            askRefresh(listOf(journey), mutableMapOf(), now * 1000L, refresh)
+            journey.refreshed(now * 1000L, options, refresh)
         } catch (e: IOException) {
             if (e !is KanteException || e.code != 5) return failed
             // Timetable changed. Only the engine's exact wanted match can replace these obsolete ride IDs.
@@ -43,12 +41,9 @@ internal suspend fun NowQuery.refreshSaved(
             // New IDs from the timetable have not had a live check yet. Try once, even for a later trip.
             return refreshSaved(previous.copy(journey = exact, live = false), now, refresh, true, restore)
         }
-    if (!answer.realtime) return failed
     // Refresh leaves out trips with no news. Their old calls still contribute to what the engine says.
-    val rides = journey.legsList.filter { it.hasRide() }
-    val heard = rides.count { it.ride.key in answer.trips }
-    if (heard == 0) return failed
-    val updated = answer.updated(journey, options) ?: return failed
-    val partial = heard < rides.size
-    return SavedResult(previous.copy(journey = updated, at = if (partial) previous.at else now, live = true), partial)
+    if (answer == null || !answer.checked || answer.news == News.NONE) return failed
+    val partial = answer.news == News.SOME
+    val at = if (partial) previous.at else now
+    return SavedResult(previous.copy(journey = answer.journey, at = at, live = true), partial)
 }

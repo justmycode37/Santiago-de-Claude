@@ -34,6 +34,7 @@ the app adds:
 | everything of the API's `Journey` (`engine/proto`) | `id`, `dep`, `arr`, `transfers`, `walkM`, `legs`, `alerts` as the engine sent them |
 | `parts` | the legs as the trip is shown: `JourneyRide`s and the engine's own walk legs (`Walk`); a change at the very same boarding point has no walk |
 | `t0`, `t1` | when it starts and arrives as timetabled, ms |
+| `words` | the journey as the rules wrote it, which is what is kept, told and read again ([its live times](shared-logic.md#a-journey-and-its-live-times)) |
 
 A `JourneyRide` is one of the engine's ride legs, or several when you stay seated while the vehicle goes on as
 another trip:
@@ -42,9 +43,9 @@ another trip:
 | --- | --- |
 | `legs` | the engine's ride legs (`tripId`, `serviceDate`, `line`, `bearing`, …) |
 | `stops`, `from`, `to` | the engine's stop calls (`StopCall`: boarding point `quay`, `arr`/`dep` expected and `aimedArr`/`aimedDep` timetabled, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
-| `seqIdx` | for each leg, its call's `seq` → the stop's place in `stops` |
+| `first`, `turns` | its place in the journey's `legs`, and where in its own the vehicle goes on as another line or to another place |
 | `line`, `headsign` | the first leg's line as the badges read it (`ShownLine`: category and number), and where it goes |
-| `live` | for each leg, its trip as it came last (as `GetTrip` answers it) and when that was |
+| `live` | for each leg, its trip as it was heard last (as `GetTrip` answers it) and when that was. The times by now are in `stops` |
 
 The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and the fare all read these directly:
 `stopName()`, `stopUic()`, `liveMs()`, `lateMin()`, `hasForecast()` and `platformOf()` (`apps/web/src/app/journey-steps.ts`,
@@ -313,7 +314,7 @@ change" and "Replan" all ask there (`apps/web/tests/test_planned_change.mts`). T
 
 **The engine says it.** With each journey it sends `said` (`JourneySaid` in the schema, worked out by `engine/rust/crates/answer/src/said.rs`; feature "said"): when to
 leave and arrive as shown, and for each ride whether it is cancelled, leaves out your stop, is late or leaves from another platform, and for each change how
-tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`), the iPhone app (`Journey/Model/JourneySaid.swift`) and Android (`journeys/JourneySaid.kt`) read it ([what they still work out](shared-logic.md)). Two things stay with whoever reads it:
+tight it is. By the rules here; `engine/rust/crates/answer/tests/example_trips.rs` compares it with what the [example trips](../shared/example-trips/README.md) must show. Facts and times only: the words are the apps'. The website (`apps/web/src/said.ts`), the iPhone app (`Journey/Model/JourneySaid.swift`) and Android (`journeys/Laid.kt`) read it ([what they still work out](shared-logic.md)). Two things stay with whoever reads it:
 
 - Its times are by the engine's own walks. An app that measures a walk anew has `beThere` and `freeAt` to add it to, and for each change how long a walk may be before
   it is tight (`tightOverS`) and too long (`missedOverS`; not set where the change stands as planned).
@@ -371,9 +372,9 @@ keeps its plan, and there is nothing to be early for) nor for a walk rerouted fr
 While a journey is on (from 30 minutes before to 30 minutes after) and a ride is still to come, the engine is asked
 for all of it with one question (`Refresh`, see "The engine says it") every 30 s, when the tab comes back and when one has taken another train. A ride whose arrival has passed is still
 to come until an answer from two minutes after it says so: with the phone locked or offline meanwhile, it may have
-become late (`livePoll()` in `apps/web/src/app/live-engine.ts`). `KanteJourney.applyTrip()`
-writes the answer into the ride's stop calls (times, delays, boarding point); `KanteJourney.requay()` then moves the
-boarding points and the walks to them when the platform has changed. The trip's `position` places the vehicle on the
+become late. The rules say when to ask and what, and write the answer into the journey: times, delays and platforms, and the
+walks to another platform ([how](shared-logic.md#a-journey-and-its-live-times)). The page only asks (`askLive()` in
+`apps/web/src/app/live-engine.ts`) and shows the journey it gets back. The trip's `position` places the vehicle on the
 map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". So does a ride that
 leaves out your stop (`skipped`), the one to get on or the one to get off: "S1 no longer stops at Thun"
 (`rideTrouble()` in `apps/web/src/app/ride-trouble.ts`, for the header, the ride's card, the stop alarms, the notification and the
@@ -391,7 +392,7 @@ the ride's departure has moved since the engine planned it (its departure then, 
 late then was planned for), so the header, the list's row, the leave reminder and where the trip without GPS puts
 you count from the late departure, as for a trip that starts with the ride. Later only for a ride that runs (a
 cancelled one gains you no time); earlier for one that leaves early, so that the walk never gets there after it
-(`applyLiveTimes()` in `apps/web/src/app/journey-steps.ts`). A ride known to be late keeps its delay when only
+([in the rules](../engine/rust/crates/rules/src/timeline/record.rs)). A ride known to be late keeps its delay when only
 the timetable is left. A walk rerouted from where you are keeps its own time. The trip stays on (live times asked, GPS followed) from 30 minutes
 before the earlier of its start as planned and as it now stands, so a big delay does not switch the live times off
 until then (`tripLive()` in `apps/web/src/app/tracking.ts`).
@@ -499,7 +500,7 @@ queries it asks for and show what it offers ([how](shared-logic.md#following-liv
 
 **Another vehicle of the planned line** that stops at the same stops from where you board to where you get off is still
 the planned ride, only at other times: nothing is asked, and the ride goes by that vehicle's own times and platforms
-from there on (`rideOn` on the web, `JourneyRide.on` on iOS and `Journey.on` on Android, by one shared rule), so the arrival is right wherever it is shown, "Get off" comes in
+from there on ([by the rules](shared-logic.md#a-journey-and-its-live-times)), so the arrival is right wherever it is shown, "Get off" comes in
 time, a change is judged by it and "Replan" goes on from it. Its trip was asked for to tell the vehicle, and is asked
 for with the live times in place of the planned one's. It is said once ("Looks like you're on an earlier 12"). With a
 change to come the way on from it is planned once, and offered where it arrives at least a minute earlier than the

@@ -369,7 +369,7 @@ struct LocalEngineTests {
         #expect(w.now.prepared == [false])
         _ = try await c.plan(.with { $0.from.pos.latE7 = 469_500_000; $0.page = "later" })
         _ = try await c.planWalk(.with { $0.from.pos.lonE7 = 74_000_000 })
-        await #expect(throws: KanteError.self) { try await c.refresh([.init()]) }
+        await #expect(throws: KanteError.self) { try await c.refresh("") }
         await #expect(throws: KanteError.self) { try await c.vehicles(.init()) }
         await #expect(throws: KanteError.self) { try await c.due(.with { $0.near = .init() }) }
         await #expect(throws: KanteError.self) { try await c.match(.init()) }
@@ -416,13 +416,14 @@ struct LocalEngineTests {
 
     @Test func aHeldRideKeepsItsNotFoundAndIsNeverTheTimetablesAlone() async throws {
         let w = World(), e = await w.opened(), c = KanteClient(baseURL: nil, local: e)
-        let held = Journey(Fx.direct("saved", dep: 10)).asked()
+        let held = JourneyTimeline(Journey(Fx.direct("saved", dep: 10)), destination: "")
         w.change { $0.replies["Refresh"] = .refused(KanteError.notFound, "reissued") }
-        let refusal = await #expect(throws: KanteError.self) { try await c.refresh([held]) }
+        let refusal = await #expect(throws: KanteError.self) { try await c.refresh(held.question) }
         #expect(refusal?.code == KanteError.notFound)
-        let data = try Kante_V1_RefreshResponse.with { $0.realtime = true; $0.said = [held.said] }.serializedData()
+        let data = try Kante_V1_RefreshResponse.with { $0.realtime = true; $0.said = [held.asked.said] }
+            .serializedData()
         w.change { $0.replies["Refresh"] = .done(data, isLive: false) }
-        await #expect(throws: KanteError.self) { try await c.refresh([held]) }
+        await #expect(throws: KanteError.self) { try await c.refresh(held.question) }
         #expect(w.now.asked == ["Refresh", "Refresh"])
         #expect(w.now.loaded.isEmpty)
     }

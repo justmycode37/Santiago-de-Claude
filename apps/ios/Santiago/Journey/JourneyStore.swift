@@ -1311,20 +1311,21 @@ final class JourneyStore {
         askWithMap()
         guard !asking, let id = liveID, id != followedNow, let t = timelines[id] else { return JourneyTimeline.pollS }
         askGuesses(t)
-        let time = now().timeIntervalSince1970
-        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        guard let q = t.question(now: time) else {
-            return t.pollDelay(now: time, failed: false, lowPower: lowPower)
-        }
+        let time = now().timeIntervalSince1970, asks = t.ask(now: time, lowPower: isLowPower)
+        guard let ask = asks?.requests.first else { return asks?.delayS ?? JourneyTimeline.pollS }
         asking = true
-        let round = liveRound, answer = try? await engine.refresh([q.journey])
+        let round = liveRound, answer = try? await engine.refresh(ask.question)
         // (another journey is on show by now, and has its own round)
-        guard round == liveRound, timelines[id] != nil else { return JourneyTimeline.pollS }
+        guard round == liveRound else { return JourneyTimeline.pollS }
         asking = false
-        let at = now()
-        take(answer, to: q, for: id, at: at)
-        return t.pollDelay(now: at.timeIntervalSince1970, failed: answer == nil, lowPower: lowPower)
+        let was = t.journey.planned
+        guard let t = timelines[id], t.journey.planned == was
+        else { return JourneyTimeline.pollS }
+        if let heard = JourneyTimeline.heard(answer, of: [t], now: time)[0] { take(heard.shown, for: id) }
+        return timelines[id]?.ask(now: now().timeIntervalSince1970, failed: answer == nil, lowPower: isLowPower)?
+            .delayS ?? JourneyTimeline.pollS
     }
+    private var isLowPower: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled }
     private var followedNow: String? { followedID.map { aliases[$0] ?? $0 } }
     func isFollowed(_ j: Journey) -> Bool {
         followedNow == j.id
@@ -1340,10 +1341,9 @@ final class JourneyStore {
         while !Task.isCancelled, isAwaited(), awaited != nil {
             let succeeded = await pollAwaited()
             guard let a = awaited, !Task.isCancelled else { return }
-            let wait = a.timeline.awaitedS(
-                now: now().timeIntervalSince1970, failed: !succeeded,
-                lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled
-            )
+            let wait = a.timeline.ask(
+                now: now().timeIntervalSince1970, early: true, failed: !succeeded, lowPower: isLowPower
+            )?.delayS ?? JourneyTimeline.pollS
             try? await Task.sleep(for: .seconds(wait * awaitedPace))
         }
     }
@@ -1390,37 +1390,35 @@ final class JourneyStore {
         guard let a = awaited else { return true }
         let t = now().timeIntervalSince1970
         if let id = liveID, isOnShow, let own = timelines[id], a.isSame(as: own),
-           own.isLiveTime(now: t) { return true }
-        guard let q = a.timeline.question(now: t, isEarly: true) else { return true }
+           own.ask(now: t)?.active == true { return true }
         // (the list has it too)
-        let others = timelines.filter {
-            $0.key != followedNow && a.hasRides(of: $0.value)
-        }.map { (id: $0.key, q: JourneyTimeline.LiveQuestion(journey: $0.value.journey.asked(), asks: q.asks)) }
-        let batch = [q.journey] + others.map(\.q.journey)
-        let answer = try? await engine.refresh(batch)
-        let at = now()
-        guard !Task.isCancelled, awaited?.trip == a.trip,
-              awaited?.timeline.journey.held == a.timeline.journey.held,
-              awaited?.hasRides(of: a.timeline) == true else { return true }
-        awaited?.take(answer, to: q, at: at)
-        for (n, o) in others.enumerated() where o.id != followedNow {
-            guard timelines[o.id]?.journey.asked() == o.q.journey else { continue }
-            take(answer, to: o.q, n + 1, for: o.id, at: at)
+        let others = timelines.filter { $0.key != followedNow && a.hasRides(of: $0.value) }.map { $0 }
+        let all = [a.timeline] + others.map(\.value)
+        var hasAnswers = true
+        for ask in a.timeline.ask(others.map(\.value), now: t, early: true)?.requests ?? [] {
+            let answer = try? await engine.refresh(ask.question)
+            guard !Task.isCancelled, awaited?.trip == a.trip,
+                  awaited?.timeline.journey.planned == a.timeline.journey.planned else { return true }
+            hasAnswers = hasAnswers && answer != nil
+            let heard = JourneyTimeline.heard(answer, of: ask.of.map { all[$0] }, now: t)
+            for (n, heard) in zip(ask.of, heard) {
+                guard let heard else { continue }
+                if n == 0 { awaited?.take(heard.shown, now: now().timeIntervalSince1970); continue }
+                // (it may have been asked for by itself meanwhile)
+                let id = others[n - 1].key
+                guard id != followedNow, timelines[id]?.journey.words == all[n].journey.words else { continue }
+                take(heard.shown, for: id)
+            }
         }
-        return answer != nil
+        return hasAnswers
     }
 
-    /// Puts the answer on a journey of the page, the `n`th of the question: the news of the chosen one are said while it is looked at, and its walks routed
-    /// again.
-    private func take(
-        _ answer: Kante_V1_RefreshResponse?,
-        to q: JourneyTimeline.LiveQuestion,
-        _ n: Int = 0,
-        for id: String,
-        at: Date
-    ) {
+    /// A journey of the page is as it was heard now: the news of the chosen one are said while it is looked at, and its walks routed again.
+    private func take(_ heard: TimelineWire.Shown, for id: String) {
         guard var t = timelines[id] else { return }
-        t.take(answer, to: q, n, at: at)
+        let at = now()
+        t.take(heard)
+        t.lay(now: at.timeIntervalSince1970)
         timelines[id] = t
         if id == liveID {
             let riding = journey(id: id).map(isFollowed) == true ? followedRiding : []

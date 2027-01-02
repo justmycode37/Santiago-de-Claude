@@ -1,7 +1,7 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.T
-import app.omniroute.santiago.journeys.asHeld
+import app.omniroute.santiago.journeys.asked
 import app.omniroute.santiago.journeys.changesSaid
 import app.omniroute.santiago.journeys.confirmedStepFree
 import app.omniroute.santiago.journeys.hasStairs
@@ -11,9 +11,11 @@ import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.ride
+import app.omniroute.santiago.journeys.told
 import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.stations.Station3D
@@ -288,8 +290,15 @@ class StationTransfersTest {
         assertEquals(0, w.closedM)
         assertSame(result, stations.refine(result, plain))
         // Asked of the engine again, it is asked with its own walk: the measured one never leaves the phone.
-        assertFalse(input.hasHeld())
-        val asked = result.asHeld(emptyMap()).getLegs(1).walk
+        val asked =
+            asked(
+                    TimelineWire.ask(TimelineWire.Ask(journeys = listOf(result.told()), whole = true))!!
+                        .requests[0]
+                        .question,
+                )
+                .single()
+                .getLegs(1)
+                .walk
         assertNotEquals(asked.durationS, result.getLegs(1).walk.durationS)
         assertEquals(input.getLegs(1).walk.let { it.durationS to it.distanceM }, asked.durationS to asked.distanceM)
     }

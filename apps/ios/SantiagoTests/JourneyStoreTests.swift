@@ -63,10 +63,10 @@ final class JourneyStoreTests: XCTestCase {
                                            return .with { ($0.name, $0.pos, $0.distM) = (name, r.pos, 4) }
                                        })
             let onPhone = engine.refresh
-            engine.refresh = { journeys in
-                self.lock.withLock { self._refreshBatches.append(journeys.count) }
+            engine.refresh = { question in
+                self.lock.withLock { self._refreshBatches.append(SaidStandIn.asked(question).count) }
                 if let failure = self.phoneFailure { throw failure }
-                return try await onPhone(journeys)
+                return try await onPhone(question)
             }
             return engine
         }
@@ -145,31 +145,6 @@ final class JourneyStoreTests: XCTestCase {
     }
     private func plan() async {
         store.plan(); await store.settled()
-    }
-
-    private func station(_ p: AppPlace) -> AppPlace {
-        var s = p
-        s.kind = .stop
-        s.kanteID = "st:" + s.id
-        return s
-    }
-
-    func testARideOnBoardIsRefreshedLikeAnyOther() async throws {
-        let j = Fx.direct("same", dep: 10)
-        answer(j)
-        app.from = station(bern)
-        app.to = station(zurich)
-        await plan()
-        await store.poll()
-        XCTAssertEqual(engine.refreshCount, 1)
-        store.showOnboard(.init(journey: Journey(j), via: nil))
-        await store.poll()
-        app.from = bern
-        app.to = zurich
-        await plan()
-        await store.poll()
-        XCTAssertEqual(engine.trips, ["trip-same", "trip-same", "trip-same"])
-        XCTAssertEqual(engine.refreshCount, 3)
     }
 
     func testAPlanFollowsTheSharedSteps() throws {
@@ -478,41 +453,6 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.trips.count, before + 1)
         store.forgetAwaited()
         XCTAssertNil(store.awaited)
-    }
-
-    /// Nothing is heard live, and the list is planned again: the train is late by the new plan, and the way to it starts later.
-    func testANewPlanMovesTheReminder() async throws {
-        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
-        await plan()
-        let t = try XCTUnwrap(store.timelines["b"])
-        await ask(for: reminder(t))
-        var late = Fx.direct("b", dep: 40, late: 6)
-        late.legs[0].walk.dep = Fx.at(43)
-        late.legs[0].walk.arr = Fx.at(45)
-        answer(Fx.direct("a", dep: 10), late)
-        await store.refresh()
-        let new = try XCTUnwrap(store.timelines["b"])
-        XCTAssertEqual(TripReminders.leaveTime(new), TripReminders.leaveTime(t).map { $0 + 360 })
-        XCTAssertEqual(store.awaited.flatMap { TripReminders.leaveTime($0.timeline) }, TripReminders.leaveTime(new))
-    }
-
-    /// A list planned again knows less of the train than was heard of it since.
-    func testANewListDoesNotUndoWhatTheReminderHasHeard() async throws {
-        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
-        await plan()
-        let l = reminder(try XCTUnwrap(store.timelines["b"]))
-        engine.trip = cancelled
-        await ask(for: l)
-        answer(Fx.direct("a", dep: 10))
-        await store.refresh()
-        XCTAssertNil(store.timelines["b"], "the planner has it no more")
-        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
-        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
-        await store.refresh()
-        XCTAssertEqual(store.awaited?.timeline.rides.first?.trouble(), .cancelled)
-        engine.trip = { r in .with { ($0.tripID, $0.serviceDate) = (r.id, r.date) } }
-        await ask(for: l)
-        XCTAssertNil(store.awaited?.timeline.rides.first?.trouble(), "it runs after all")
     }
 
     /// From the notification after the app was ended: the planner has a cancelled train no more.
@@ -1078,7 +1018,7 @@ final class JourneyStoreTests: XCTestCase {
             t,
             at: engine.now
         )))) as? [String: Any])
-        record["record"] = Data([0xff]).base64EncodedString()
+        record["words"] = Data([0xff]).base64EncodedString()
         let unreadable = try JSONDecoder().decode(
             KeptJourney.self,
             from: JSONSerialization.data(withJSONObject: record)
@@ -2231,35 +2171,6 @@ final class JourneyStoreTests: XCTestCase {
 
     // MARK: Live times
 
-    func testLiveTimesComeOntoTheJourneyOnShow() async {
-        let a = Fx.direct("a", dep: 10)
-        answer(a)
-        await plan()
-        let ride = a.legs[1].ride
-        engine.trip = { r in
-            .with {
-                $0.tripID = r.id; $0.serviceDate = r.date
-                $0.liveInfo.state = .observed
-                var (from, to) = (ride.from, ride.to)
-                (from.dep, from.live, from.quay.label, from.quay.id) = (Fx.at(15), true, "9", "ch:1:sloid:7000:0:9")
-                from.quay.pos.latE7 += 5000
-                (to.arr, to.live) = (Fx.at(71), true)
-                $0.calls = [from, to]
-            }
-        }
-        await store.poll()
-        await store.walked()
-        XCTAssertEqual(store.timeline?.rides.first?.from.expectedDep, Fx.at(15))
-        XCTAssertEqual(store.timeline.map { UInt32($0.end) }, Fx.at(71))
-        XCTAssertEqual(engine.walks, 1, "the walk to the platform that moved")
-        await store.poll()
-        await store.walked()
-        XCTAssertEqual(engine.walks, 1, "once")
-        XCTAssertNil(store.stale(offline: false))
-        engine.now += 80
-        XCTAssertEqual(store.stale(offline: false), "Live times unavailable")
-    }
-
     func testAListWhoseDeparturesHaveLeftIsPlannedAgain() async {
         answer(Fx.direct("a", dep: 10))
         await plan()
@@ -2502,9 +2413,13 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     func testComingBackAsksForTheLiveTimesAtOnce() async {
-        answer(Fx.direct("a", dep: 10))
+        let its = Fx.direct("a", dep: 10), ride = its.legs.compactMap(\.rideLeg)[0]
+        answer(its)
         await plan()
-        engine.trip = { r in .with { $0.tripID = r.id; $0.serviceDate = r.date; $0.liveInfo.state = .observed } }
+        engine.trip = { r in .with {
+            ($0.tripID, $0.serviceDate, $0.calls) = (r.id, r.date, [ride.from, ride.to])
+            $0.liveInfo.state = .observed
+        } }
         app.path = [.journeys]
         engine.isOnline = false
         await store.returned()

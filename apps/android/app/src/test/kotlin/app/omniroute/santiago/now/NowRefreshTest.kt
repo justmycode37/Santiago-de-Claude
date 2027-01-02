@@ -2,11 +2,13 @@ package app.omniroute.santiago.now
 
 import app.omniroute.santiago.board.RefreshFlow
 import app.omniroute.santiago.journeys.T
-import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.journeys.asked
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.startDelay
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
+import app.omniroute.santiago.journeys.word
+import app.omniroute.santiago.journeys.words
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.sharing.SharedTrip
@@ -24,27 +26,27 @@ class NowRefreshTest {
     private val query = NowQuery(from, to, PlanOptions.getDefaultInstance(), lessOutside = false)
     private val saved = query.copy(saved = SharedTrip(from, to, T, "st:A|${T + 60}|st:B|IC1"))
     private val train = ride("old", 60, 600)
-    private val original = SavedCard(trip("one", train, walk(600, 120), ride("bus", 900, 1200)).held(), T)
+    private val original = SavedCard(trip("one", train, walk(600, 120), ride("bus", 900, 1200)), T)
 
     @Test
     fun askingByRideLosesTheWalkAndANewslessReplyMustNotEraseTheDelay() = runBlocking {
         val late = train.ride.from.toBuilder().setLive(true).setDep(T + 300)
         val news = Trip.newBuilder().setTripId("old").setServiceDate(train.ride.serviceDate).addCalls(late)
         val words =
-            JourneySaid.newBuilder()
+            word(0, 2)
                 .setLeave(T + 300)
                 .setLateMin(4)
                 .addChanges(SaidChange.newBuilder().setLevel(ChangeLevel.CHANGE_LEVEL_TIGHT))
                 .build()
         val response = RefreshResponse.newBuilder().setRealtime(true).addSaid(words)
-        val asked = mutableListOf<HeldJourney>()
+        val asks = mutableListOf<HeldJourney>()
         suspend fun read(card: SavedCard, at: Int, reply: RefreshResponse) =
             saved.refreshSaved(
                 card,
                 at,
-                { journeys ->
-                    asked += journeys.single()
-                    reply
+                { question ->
+                    asks += asked(question).single()
+                    reply.words()
                 },
             ) {
                 error("must not replan")
@@ -57,12 +59,12 @@ class NowRefreshTest {
         val next = read(partial, T + 180, response.clearTrips().setSaid(0, words.toBuilder().clearLateMin()).build())
         assertTrue(next.stale)
         assertSame(partial, next.card)
-        assertEquals(2, asked.size)
-        assertEquals(listOf("old", "", "bus"), asked.first().legsList.map { it.ride.tripId })
-        assertEquals(120, asked.last().getLegs(1).walk.durationS)
-        assertEquals(T + 60, asked.last().getLegs(0).ride.dep)
-        assertEquals(T + 300, asked.last().getLegs(0).ride.lastDep)
-        assertEquals(words, asked.last().said)
+        assertEquals(2, asks.size)
+        assertEquals(listOf("old", "", "bus"), asks.first().legsList.map { it.ride.tripId })
+        assertEquals(120, asks.last().getLegs(1).walk.durationS)
+        assertEquals(T + 60, asks.last().getLegs(0).ride.dep)
+        assertEquals(T + 300, asks.last().getLegs(0).ride.lastDep)
+        assertEquals(words, asks.last().said)
         val confirmed = requireNotNull(next.card)
         assertEquals(words, confirmed.journey.said)
         assertEquals(4, confirmed.journey.startDelay())
@@ -110,8 +112,8 @@ class NowRefreshTest {
             saved.refreshSaved(
                 original,
                 T + 10,
-                { journeys ->
-                    requests += journeys.single().legsList.first().ride.tripId
+                { question ->
+                    requests += asked(question).single().legsList.first().ride.tripId
                     if (requests.size == 1) throw KanteException(5, "unknown")
                     throw KanteException(14, "offline")
                 },

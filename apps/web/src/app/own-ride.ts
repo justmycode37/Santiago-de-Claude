@@ -5,17 +5,15 @@ import { OWN, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import { onForgotten, takenFix } from './geo-core.ts';
 import { tripKey } from '../own.ts';
 import { onMotion } from '../motion.ts';
-import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
-import { ll, type Trip } from '../kante-api.ts';
-import { engineNow, nowMs } from '../now.ts';
+import type { JourneyRide } from '../engine-journey.ts';
+import { ll } from '../kante-api.ts';
+import { engineNow } from '../now.ts';
 import { stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { follow, hosts, lastView } from './follow.ts';
 import { tripLive } from './tracking.ts';
-import { ownTimesCame } from './live-engine.ts';
 import { showToast } from '../toast.ts';
 import { flagKey } from '../store.ts';
 import { SETTINGS } from '../settings.ts';
-import { answered, workedOut } from '../said.ts';
 
 const isRideStep = (st: JourneyStep): st is JourneyRideStep => st.type === 'ride';
 const following = () => document.body.classList.contains('following');
@@ -35,8 +33,8 @@ function rideNow(): { s: JourneyRide; n: number } | null {
             id: tripKey(leg),
             step,
             group: step,
-            end: st.s.live[n].trip?.calls.find((c) => c.seq === leg.to?.seq)?.arr ?? leg.to?.arr,
-            cancelled: st.s.live[n].trip?.cancelled ?? leg.cancelled ?? false,
+            end: leg.to?.arr,
+            cancelled: leg.cancelled,
           },
         }))
       : [],
@@ -54,30 +52,7 @@ function plan() {
     { tripId, serviceDate, line = s.line, from } = s.legs[n];
   // (as long as it is drawn: the rules take the length of this one from its plan alone)
   const length = ownMap.lengthOf({ tripId, serviceDate, line }, ll(from!.quay?.pos));
-  OWN.follow(OWN.planOf(s, n, answered(s.live[n].trip), length));
-}
-
-// MARK: Its times
-
-/** The followed ride goes by the place of its vehicle: at each answer, and as that place makes other times. Where it makes none any more the engine's own hold again. Whether anything is other than before. */
-export function correctTimes(rides: JourneyRide[]): boolean {
-  if (!ownOn) return false;
-  const got = OWN.times();
-  let is = false;
-  for (const s of rides)
-    s.legs.forEach((leg, n) => {
-      const k = s.live[n],
-        has = k.trip,
-        trip = answered(has);
-      if (!has || !trip) return;
-      const is1 = tripKey(leg) === got?.id && OWN.isNews(trip, got.times);
-      if (is1 ? !OWN.isNews(has, got.times) : has === trip) return;
-      const next = is1 ? workedOut(OWN.corrected(trip, got.times, got.isSeen), trip) : trip,
-        { fails } = k;
-      // (when the engine was last heard of stays as it is)
-      if (KanteJourney.take(s, n, { trips: [next], realtime: false }, nowMs())) [is, k.fails] = [true, fails];
-    });
-  return is;
+  OWN.follow(OWN.planOf(s, n, s.live[n].trip, length));
 }
 
 // MARK: They are off it
@@ -100,7 +75,7 @@ function getOffSaid(ride: JourneyRide | null, rings: boolean) {
   if (ride === was && !rings) return;
   tracking.getOff = said = ride;
   if (rings) tracking.getOffNo++;
-  ownTimesCame(false);
+  hosts.times(''); // (the header says it)
   if (was) hush();
   if (!ride || !rings || !document.hidden || globalThis.Notification?.permission !== 'granted') return;
   const title = `${translated('Get off now')}: ${stopName(ride.to)}`,
@@ -144,9 +119,7 @@ function tellOnce() {
   wasFollowing = is;
 }
 
-const LOOKS_MS = 1000,
-  TIMES_MS = 5000;
-let timesAt = 0;
+const LOOKS_MS = 1000;
 function tick() {
   try {
     if (!journey.conn) OWN.follow(null);
@@ -156,7 +129,6 @@ function tick() {
     tellOnce();
     OWN.look();
     plan();
-    if (journey.conn && Date.now() - timesAt >= TIMES_MS) (timesAt = Date.now()), ownTimesCame(true);
     if (journey.conn) follow();
   } catch (e) {
     console.error('own ride', (e as Error).name); // (what went wrong may say where they are)
@@ -166,6 +138,5 @@ export function start() {
   if (!ownOn) return;
   hosts.getOff = getOffSaid;
   setInterval(tick, LOOKS_MS);
-  // (the vehicle is forgotten already: the ride goes by the engine's times)
-  onForgotten(() => (listen(false), ownTimesCame(true)));
+  onForgotten(() => listen(false));
 }

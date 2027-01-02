@@ -61,6 +61,8 @@ pub(super) struct StopCall {
 pub(super) struct RideLeg {
     #[prost(message, optional, tag = "1")]
     pub line: Option<Line>,
+    #[prost(string, tag = "2")]
+    pub headsign: String,
     #[prost(string, tag = "4")]
     pub trip_id: String,
     #[prost(string, tag = "5")]
@@ -75,6 +77,8 @@ pub(super) struct RideLeg {
     pub path: String,
     #[prost(uint32, repeated, tag = "11")]
     pub path_at: Vec<u32>,
+    #[prost(uint32, repeated, tag = "12")]
+    pub straight_hops: Vec<u32>,
     #[prost(bool, tag = "13")]
     pub stay_on_board: bool,
     #[prost(bool, tag = "14")]
@@ -168,6 +172,14 @@ pub(super) struct Leg {
     #[prost(oneof = "Kind", tags = "1, 2")]
     pub kind: Option<Kind>,
 }
+impl Leg {
+    pub fn ride(&self) -> Option<&RideLeg> {
+        match &self.kind {
+            Some(Kind::Ride(r)) => Some(r),
+            _ => None,
+        }
+    }
+}
 #[derive(Clone, PartialEq, Message)]
 pub(super) struct Journey {
     #[prost(uint32, tag = "2")]
@@ -176,8 +188,6 @@ pub(super) struct Journey {
     pub arr: u32,
     #[prost(message, repeated, tag = "8")]
     pub legs: Vec<Leg>,
-    #[prost(message, optional, tag = "11")]
-    pub said: Option<Said>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -283,16 +293,112 @@ pub(super) struct Trip {
     pub trip_id: String,
     #[prost(string, tag = "2")]
     pub service_date: String,
+    #[prost(message, optional, tag = "3")]
+    pub line: Option<Line>,
     #[prost(message, repeated, tag = "6")]
     pub calls: Vec<StopCall>,
     #[prost(string, tag = "8")]
     pub path: String,
     #[prost(uint32, repeated, tag = "9")]
     pub path_at: Vec<u32>,
+    #[prost(uint32, repeated, tag = "10")]
+    pub straight_hops: Vec<u32>,
+    #[prost(int32, tag = "11")]
+    pub live: i32,
     #[prost(bool, tag = "12")]
     pub cancelled: bool,
     #[prost(message, optional, tag = "14")]
     pub live_info: Option<LiveInfo>,
     #[prost(message, optional, tag = "15")]
     pub position: Option<Position>,
+}
+impl Trip {
+    pub fn key(&self) -> String {
+        format!("{}|{}", self.trip_id, self.service_date)
+    }
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct HeldRide {
+    #[prost(string, tag = "1")]
+    pub trip_id: String,
+    #[prost(string, tag = "2")]
+    pub service_date: String,
+    #[prost(uint32, tag = "3")]
+    pub from_seq: u32,
+    #[prost(uint32, tag = "4")]
+    pub to_seq: u32,
+    #[prost(uint32, optional, tag = "5")]
+    pub dep: Option<u32>,
+    #[prost(uint32, optional, tag = "6")]
+    pub arr: Option<u32>,
+    #[prost(bool, tag = "7")]
+    pub stay_on_board: bool,
+    #[prost(bool, tag = "8")]
+    pub onboard: bool,
+    #[prost(uint32, optional, tag = "9")]
+    pub last_dep: Option<u32>,
+    #[prost(uint32, optional, tag = "10")]
+    pub last_arr: Option<u32>,
+    #[prost(uint32, optional, tag = "11")]
+    pub last_at: Option<u32>,
+    #[prost(bool, tag = "12")]
+    pub cancelled: bool,
+}
+#[derive(Clone, Copy, PartialEq, Message)]
+pub(super) struct HeldWalk {
+    #[prost(int32, tag = "1")]
+    pub kind: i32,
+    #[prost(uint32, tag = "2")]
+    pub dep: u32,
+    #[prost(int32, tag = "3")]
+    pub duration_s: i32,
+    #[prost(uint32, tag = "4")]
+    pub distance_m: u32,
+    #[prost(bool, tag = "5")]
+    pub door: bool,
+}
+#[derive(Clone, PartialEq, prost::Oneof)]
+pub(super) enum Held {
+    #[prost(message, tag = "1")]
+    Ride(HeldRide),
+    #[prost(message, tag = "2")]
+    Walk(HeldWalk),
+}
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct HeldLeg {
+    #[prost(oneof = "Held", tags = "1, 2")]
+    pub kind: Option<Held>,
+}
+/// Bytes stand for a message that is only handed on.
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct HeldJourney {
+    #[prost(message, repeated, tag = "1")]
+    pub legs: Vec<HeldLeg>,
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub said: Option<Vec<u8>>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct RefreshRequest {
+    #[prost(message, repeated, tag = "1")]
+    pub journeys: Vec<HeldJourney>,
+    #[prost(uint32, optional, tag = "2")]
+    pub t: Option<u32>,
+}
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct RefreshResponse {
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    pub trips: Vec<Vec<u8>>,
+    #[prost(bytes = "vec", repeated, tag = "2")]
+    pub said: Vec<Vec<u8>>,
+    #[prost(bool, tag = "3")]
+    pub realtime: bool,
+}
+/// `known` is for the rules alone.
+#[derive(Clone, PartialEq, Message)]
+pub(super) struct AroundResponse {
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    pub trips: Vec<Vec<u8>>,
+    #[prost(string, tag = "2")]
+    pub known: String,
 }

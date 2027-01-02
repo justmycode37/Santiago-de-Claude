@@ -39,6 +39,17 @@ const SHAPES_AT_REST: usize = 4;
 /// Without the map a walk is guessed from its length as the crow flies, which was up to 17 % too short: so much is added.
 const GUESSED: f32 = 1.25;
 
+/// What the small rules answer (crates/rules), with what the engine alone can say: what a journey says by the place of the vehicle they are in.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub fn rules(question: &[u8]) -> Vec<u8> {
+    fn by_own(journey: &[u8], trips: &[u8]) -> Option<Vec<u8>> {
+        let trips = pb::RefreshResponse::decode(trips).ok()?.trips;
+        Some(kante_answer::said::by_own(pb::HeldJourney::decode(journey).ok()?, trips)?.encode_to_vec())
+    }
+    let _ = kante_rules::BY_OWN.set(by_own);
+    kante_rules::answer_bytes(question)
+}
+
 pub enum Answer {
     /// The response message.
     Done(Vec<u8>),

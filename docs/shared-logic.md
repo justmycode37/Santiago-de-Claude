@@ -41,8 +41,8 @@ A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/f
 
 | Something happened | `did` |
 | --- | --- |
-| The engine has answered `hear`, and that is written on the journey, or it failed to | `heard` with the `id`, and whether it is `ok` |
-| The engine has answered `walk`, `look` or `plan`, or failed to | `walk`, `trips` or `way`, with the `id` of the request. Of the vehicles around hand on `known` of the engine's answer, and of a way on `onward`, both unread; leave them out where there is none, and say of a way whether the engine was `down` |
+| The engine has answered `hear`, or failed to | `heard` with the `id` and its `answer` (`RefreshResponse`), unread; without one where it failed |
+| The engine has answered `walk`, `look` or `plan`, or failed to | `walk`, `trips` or `way`, with the `id` of the request. Of the vehicles around hand on the engine's `answer` (`AroundResponse`), and of a way on `onward`, both unread; leave them out where there is none, and say of a way whether the engine was `down` |
 | They take the offer, or decline it | `accept`, `dismiss` |
 | They want another way; or other stops on the way: all of those they want now (`vias`), and how many of the old ones the list they changed left out as behind them (`behind`) | `another` |
 | They have said whether they have been to the stop of `question`. No answer is the host's to count: the iPhone and the web take "no" after 10 s | `been` with its `id`, and `yes` |
@@ -56,17 +56,17 @@ A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/f
 | Reply | |
 | --- | --- |
 | `needsTrip` | Nothing was done. Send the same again with `trip` ([the journey as it is told](#the-steps-of-a-journey)). Raise `version` whenever something of that changes |
-| `show` | Draw it. `trip` has the steps of the journey as they are now |
+| `show` | Draw it. `trip` has the steps of the journey as they are now, and the journey itself (`shown`) whenever that is another one ([its live times](#a-journey-and-its-live-times)): keep that one from then on |
 | `over`, `elsewhere` in `show` | It is over: stop following. They are clearly somewhere else than on a journey that went on by itself (`returned`): stop, and ask them whether to go on |
 | `question` in `show` | Ask them whether they have been to the stop `via`: only they know. The offer they took, or the way they want, waits for it |
 | `been`, `staying` in `show` | So many of the `vias` are behind them by where they are. So long they still want to stay at the one they are at (s) |
 | `notice`, `precision`, `awake` in `show` | Say that the live times are old, or that there is no network. Ask for positions so closely (`off`, `coarse`, `ride`, `precise`). Keep the screen on |
-| `hear` | Ask the engine **on this device** what it knows of these vehicles now, and always say that it has answered or not. When to ask again is decided here, also after a failure, for a saving phone, and as soon as the app is seen or the network is back |
+| `hear` | Ask the engine **on this device** this `question` (`RefreshRequest`) as it is, and always say that it has answered or not. When to ask again is decided here, also after a failure, for a saving phone, and as soon as the app is seen or the network is back |
 | `walk`, `look`, `plan` | Ask the engine **on this device**: a walk from `from`, the trips of the vehicles around `center` (`Around`), the way on from the vehicle `key` (`Plan` from on board it, by its `vias`, with its live times where they have said that they are in it: `taking`). Return whatever came of it. When to ask again is decided here |
 | `take` | The way asked for is theirs. Tell it from now on in `trip.ways`, with these `ends` and what is `walked`, raise `version` and call again |
 | `another` | Plan that other way now, from its `start` (below), or from the journey's own start at `leave` where it has not begun. `vias` are the ones still to come, each the `n`th of those they wanted, with what is left of a stay begun (`stayS`); `been` of the journey's own are behind them, and are taken off it once there is a way. It comes some seconds after they asked where a position is about to come: the phone was locked, or the app has only just been started |
 | `offer` in `show` | Offer them the way on that was planned with this `id`. `kind` says what it is: another `vehicle`, `still` the one they should have left, the same journey at other `times`, or the way on after a ride that goes by another vehicle already (`taken`). `arrival`, and how many minutes `later` that is |
-| `replace` | The ride goes by the times of the vehicle `key`, one of those around, from now on. `which`, as in an offer, says whether that is a `later` or an `earlier` one than planned, or just `another` |
+| `onto` | The ride of this `step` goes by another vehicle from now on, and the journey in `show` has it. Say so, once. `which`, as in an offer, says whether that is a `later` or an `earlier` one than planned, or just `another` |
 | `accepted`, `install`, `rejected`, `lost` | What became of the offer they took: after `accepted`, exactly one of the others, in that reply or a later one, unless they `cancel`. Install its plan on `install` alone, and tell them of the other two |
 | `alarms` | "Get off now" for a ride: say it `now`, `book` it, or take it `off` |
 | `keep` | Store this text beside the journey, by itself: it changes often. After the app was ended, send it as `kept` |
@@ -80,15 +80,40 @@ Another way to the destination begins where `show.onward.start` says: `vehicle` 
 **A new platform** builds `Now` from its own journey (most of [`follow.ts`](../apps/web/src/app/follow.ts)), carries out the table above, and has no rule of its own. What it needs beside this:
 
 - [`own`](own-vehicle.md), the vehicle they are in. Give the number of its tracker as `own`; nothing else is passed on.
-- `live.news` for what of the live times to announce. (`live.poll` says when to ask for those of a journey that is only looked at.) Call the latter with the `state` it returned last, `unseen` while nobody sees the journey, and for each ride whether they are in it (`aboard`) or past it (`behind`). Show `alerts` anew when `alerted` or `withdrawn` is set, with a sound only for `alerted`, take the notice away when none is left, and drop each at its `until`.
+- `live.news` for what of the live times to announce. Call it with the `state` it returned last, `unseen` while nobody sees the journey, and for each ride whether they are in it (`aboard`) or past it (`behind`). Show `alerts` anew when `alerted` or `withdrawn` is set, with a sound only for `alerted`, take the notice away when none is left, and drop each at its `until`.
 
 #### The steps of a journey
 
 A host never works out the steps of a journey. It tells the journey (`Told` in [`trip.rs`](../engine/rust/crates/rules/src/timeline/trip.rs)) and gets them (`Laid` in [`rows.rs`](../engine/rust/crates/rules/src/timeline/rows.rs)): with every `show` of a followed one, and with `lay` for any other, as in a list or on its page.
 
-It tells the engine's own messages, as base64 and unread: the `Journey` as it was planned, what was `said` of it since, and the `Trip` of each of its vehicles with when it was `heard`. Beside that only what the phone alone knows: the stops they want to make on the way (`vias`), how fast they walk, the margin they want at a change, the edges of a platform on its own map, and what came of asking for a walk once more (`ways`). Nothing is written into the planned journey. Of a ride by another vehicle than planned, that one's leg stands in it.
+It tells the `journey` as it has it, which is the engine's own message with what was heard since ([below](#a-journey-and-its-live-times)). Beside that only what the phone alone knows: the stops they want to make on the way (`vias`), how fast they walk, the margin they want at a change, the edges of a platform on its own map, and what came of asking for a walk once more (`ways`).
 
 Each step has its `kind`, the `legs` and rides it is made of, its times, and for a walk which of the `ways` it goes by (none: by the planned one). Its line is in `lines`, an encoded polyline; in a `show` they come only right after the journey was told. A walk that is `due` has to be asked for again, because its platform or the time for the change is another one now, or nobody had a way. Ask the station's own model or the engine on this device, and add what comes of it to `ways` with the `ends` the step had when it was asked for: an answer that leads somewhere else by then does not count. A walk that is `lost` has no way to where it leads now.
+
+#### A journey and its live times
+
+A journey is one text in every app: the engine's `Journey` ([api.proto](../engine/proto)), as base64. An app keeps it, tells it and shows what stands in it, and never writes into it. Whoever needs the stops of a ride reads them there: its legs have the times, platforms and cancellations of now, of the vehicle that is taken now. What it takes to go on from there is in the same message (`known`): the plan as the engine made it, and each `Trip` as it was heard last, with when that was. What is shown is made of these anew each time, so nothing is written over that is needed later. Of `known` the apps only read: how it was planned, and the last position and occupancy of a vehicle.
+
+The [`timeline`](../engine/rust/crates/rules/src/timeline.rs) questions are for the journeys that nobody follows, those of a list, a page, a saved card or a reminder:
+
+| Question | |
+| --- | --- |
+| `open` | The journey to be shown, and which of its legs are one ride or one walk. Also of one that an older version kept |
+| `ask` | What to ask the engine now, for which of the journeys, when to look again, and whether the times of the first one are old. `whole` asks for all of them, `early` long before they begin |
+| `hear` | The journeys by its answer. `live`: all of it is of now. `checked`: the engine has live data and says something of every ride |
+| `keep` | The journey as it is stored: with what was heard or without it, from the first stop on (`board`), or with its times and numbers alone (`brief`) |
+| `aboard`, `board` | A plan from on board a vehicle with the stop it has passed last as its first; and one leg like that |
+| `distinct` | Which of several journeys to show where two are the same |
+
+A followed journey needs none of them: `step` does all of it with the answer it is given, and then lays the steps once.
+
+These hold for all of them:
+
+- A cancelled ride stays cancelled, and a delay known once stays, until an answer says something else. An answer without live data makes nothing newer.
+- A ride that an answer leaves out is over if it should have got there by now. Else its last times stand, and it is asked for again.
+- **Another vehicle** takes the place of a ride if it runs, is of the same line, and makes the same stops from where they get on to where they get off. What the engine had said of the planned one is forgotten, and the next question is about the new one. It is known that the other one was planned.
+- **The vehicle they are in** ([`own`](own-vehicle.md)) makes the times of its ride by its place. They are looked at every 5 s and with each answer, and count from 15 s on. They are only shown: `known` has the engine's own, the engine is asked with those, and they hold again once the place counts no more. What the journey says by them is worked out on the device ([`by_own`](../engine/rust/crates/answer/src/said.rs)).
+- **A change is lost** where the next ride goes before they can be there. `lost` names the first such ride still ahead of them.
 
 #### After the app was ended
 
@@ -241,7 +266,7 @@ A new platform needs a file reader, the generated `StationWire` client and drawi
 
 Each window supplies its own state to the [application reducer](../engine/rust/crates/rules/src/application.rs). It returns the new state and ordered actions to execute. Rust decides whether to close a screen or restore a viewport. The host maps an ID to a real screen or camera and performs the action. Only the host knows which native views still exist. The same user can have several windows.
 
-The [application generator](../tools/application-bindings.mts) reads Rust schemas for navigation, location and history. The [workflow generator](../tools/workflow-bindings.mts) produces typed Swift, Kotlin and TypeScript clients for planning, joining a trip, journey timelines, live journeys, station identity and vehicle feeds. A new client [tells the rules a journey and shows the steps it gets](#the-steps-of-a-journey). Where it needs the stops of a ride as records of its own, `assemble` puts the legs together and `update` writes a refreshed trip in. For a plan from on board, `aboard` returns the part of the trip its first ride covers and when the journey sets out. Rust chooses the exact journey version when older and incoming rows have the same ID. The clients apply those indexes to their original payloads.
+The [application generator](../tools/application-bindings.mts) reads Rust schemas for navigation, location and history. The [workflow generator](../tools/workflow-bindings.mts) produces typed Swift, Kotlin and TypeScript clients for planning, joining a trip, journey timelines, live journeys, station identity and vehicle feeds. A new client [tells the rules a journey and shows the steps it gets](#the-steps-of-a-journey). Live times come [into the journey itself](#a-journey-and-its-live-times). Rust chooses the exact journey version when older and incoming rows have the same ID. The clients apply those indexes to their original payloads.
 
 The engine uses protobuf. A clean `npm ci` generates the web protobuf client and the Apple build generates its own Swift client. Mesh batches use a packed binary interface. Many other rules still use handwritten JSON adapters. Hosts decode the transport and act on Rust decisions. External records, unavailable libraries, cancelled requests and storage failures need explicit handling.
 

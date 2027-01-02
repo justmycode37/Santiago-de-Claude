@@ -1,17 +1,14 @@
 package app.omniroute.santiago.tracking
 
-import app.omniroute.santiago.journeys.hearing
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
 import kante.v1.Mode
-import kante.v1.PlanOptions
 import kante.v1.Quay
 import kante.v1.QuayNoun
 import kante.v1.RideLeg
 import kante.v1.StopCall
-import kante.v1.Trip
 import kante.v1.Walk
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
@@ -166,17 +163,13 @@ internal class Followed(
     private val following = Following(kept)
 
     fun show(now: Long, fix: Fix? = null, host: Following.Host = this.host) =
-        following.tell(model.told, now, host, fix)!!.show!!
+        following.tell(model.journey, now, host, fix)!!.show!!
 
     fun state(now: Long, x: Extras = Extras(), fix: Fix? = null): FollowState =
         show(now, fix).let { describe(following.model!!, it, following.fix, now, x) }
 }
 
 internal fun TripModel.state(now: Long, x: Extras = Extras(), fix: Fix? = null) = Followed(this).state(now, x, fix)
-
-/** It by what was heard of that trip. */
-internal fun Journey.hearing(trip: Trip, at: Long = 0, options: PlanOptions = PlanOptions.getDefaultInstance()) =
-    hearing(mapOf(tripKey(trip.tripId, trip.serviceDate) to LiveTrip(trip, at)), null, options)
 
 internal val FootStep.missed
     get() = stage.spare?.level == "missed"

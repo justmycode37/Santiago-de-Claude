@@ -229,7 +229,7 @@ struct Traveller {
         refines: Bool = true,
         _ change: (inout Kante_V1_Trip) -> Void = { _ in }
     ) {
-        let leg = f.trip.rides[n].legs[0]
+        let leg = f.trip.journey.planned[f.trip.rides[n].leg].ride
         var t = Kante_V1_Trip()
         (t.tripID, t.serviceDate, t.line) = (leg.tripID, leg.serviceDate, leg.line)
         t.calls = [leg.from] + leg.intermediate + [leg.to]
@@ -241,16 +241,8 @@ struct Traveller {
     }
     /// The engine has `trip` for ride `n`, and says what the journey is by it.
     mutating func hear(_ trip: Kante_V1_Trip, ride n: Int) {
-        write(trip, ride: n)
+        f.trip.hear(trip, ride: n, leg: 0, at: Date(timeIntervalSince1970: now))
         f.tell(now: now)
-    }
-    mutating func write(_ trip: Kante_V1_Trip, ride n: Int) {
-        let journey = f.trip.journey.asked()
-        f.took(
-            SaidStandIn.refresh([journey], [trip]),
-            to: .init(journey: journey, asks: [.init(ride: n, leg: 0, trip: trip.tripID, date: trip.serviceDate)]),
-            at: now
-        )
     }
     /// The stations' own ways for its walks have been found.
     @discardableResult

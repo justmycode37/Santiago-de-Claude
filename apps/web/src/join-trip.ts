@@ -5,9 +5,10 @@ import {
   journeyOf,
   KanteJourney,
   request,
-  rideFrom,
   rideLeg,
   rideLegs,
+  show,
+  stopAt,
   walkLeg,
   type Journey,
   type JourneyOptions,
@@ -23,13 +24,15 @@ import {
   type Leg,
   type RideLeg,
   type StopCall,
+  type Trip,
   type Walk,
 } from './kante-api.ts';
 import { distM } from './geo.ts';
 import * as JoinWire from './join-wire.ts';
 import { nowMs } from './now.ts';
 import { loadRules, type Rules } from './rules.ts';
-import { hear, held } from './said.ts';
+import * as Timeline from './timeline-wire.ts';
+import { readRide, rideWords, tripWords } from './told.ts';
 
 export interface Meeting {
   /** Where and when both are on the same vehicle (ms), and until when. */
@@ -129,6 +132,13 @@ function saidOfBoth(way: Way, friend: Journey, i: number, ride: RideLeg, leave: 
       ...theirs.changes.slice(n),
     ],
   };
+}
+
+/** The ride `leg` of `trip`, boarded at its call `from` instead. */
+function rideFrom(rules: Rules, leg: RideLeg, trip: Trip, from: number): RideLeg {
+  const ride =
+    from === leg.from?.seq ? null : Timeline.board(rules, { ride: rideWords(leg), trip: tripWords(trip), from });
+  return ride ? readRide(ride) : leg;
 }
 
 /** Legs up to the chosen boarding point, arriving by the deadline from the join rules. */
@@ -243,7 +253,7 @@ async function ways(
         mine = rideLegs(way).map((l) => l.tripId);
       if (!JoinWire.keep(rules, { now, dep, at: secs(meet), until: end.arr ?? end.dep ?? friend.arr, theirs, mine }))
         return null;
-      const boarded = rideFrom(r, trip, c.seq),
+      const boarded = rideFrom(rules, r, trip, c.seq),
         ride = { ...boarded, cancelled: boarded.cancelled || trip.cancelled },
         rest = friend.legs.slice(i + 1),
         legs = [
@@ -297,17 +307,17 @@ export async function joinPlans(
   if (!found.length && !alone && lost()) throw lost();
   const now = nowMs() / 1000,
     solos = alone?.journeys ?? [],
-    batches = JoinWire.batches(rules, { legs: found.map(({ j }) => j.legs.length) });
+    journeys = found.map(({ j }) => j.words),
+    { requests } = Timeline.ask(rules, { journeys, now, whole: true });
   await Promise.all(
-    batches.map(async (indices) => {
-      const some = indices.map((i) => found[i]);
-      const answer = await get(() => KANTE.refresh(some.map(({ j }) => held(j))));
-      some.forEach((way, n) => {
-        const { j } = way;
-        for (const s of j.parts)
-          if (s.type === 'ride') s.live.forEach((_, k) => KanteJourney.take(s, k, answer, nowMs()));
-        hear(j, answer?.said[n]);
-        way.checked = !!(answer?.realtime && answer.said[n]?.leave);
+    requests.map(async ({ question, of }) => {
+      const answer = await get(() => KANTE.refresh(question)),
+        heard = Timeline.hear(rules, { journeys: of.map((i) => journeys[i]), answer, now });
+      heard.forEach((news, n) => {
+        if (!news) return;
+        const way = found[of[n]];
+        show(way.j, news.shown);
+        way.checked = news.checked;
       });
     }),
   );
@@ -316,7 +326,11 @@ export async function joinPlans(
     const { j, meet, tripId, checked } = way,
       together = j.parts.filter((s) => s.type === 'ride'),
       ride = together.find((s) => s.legs.some((l) => l.tripId === tripId))!,
-      k = ride.seqIdx[ride.legs.findIndex((l) => l.tripId === tripId)].get(meet.seq),
+      k = stopAt(
+        ride,
+        ride.legs.findIndex((l) => l.tripId === tripId),
+        meet.seq,
+      ),
       end = together.at(-1)!.to;
     if (k != null) way.meet = ride.stops[k];
     return {

@@ -150,7 +150,7 @@ final class JourneyStepsTests: XCTestCase {
         let j = twoRides()
         var l = JourneyTimeline(j, destination: "Home")
         func ride(_ i: Int) throws -> Kante_V1_HeldRide {
-            guard case .ride(let r)? = l.journey.asked().legs[i].kind else { throw XCTSkip("no ride") }
+            guard case .ride(let r)? = l.asked.legs[i].kind else { throw XCTSkip("no ride") }
             return r
         }
         let new = try ride(1)
@@ -162,22 +162,13 @@ final class JourneyStepsTests: XCTestCase {
         let heard = try ride(1)
         XCTAssertEqual([heard.dep, heard.arr], [Fx.at(10), Fx.at(40)], "as it was planned")
         XCTAssertEqual([heard.lastDep, heard.lastArr, heard.lastAt], [Fx.at(13), Fx.at(44), Fx.at(5)])
-        XCTAssertEqual(l.journey.asked().said.leave, Fx.at(7), "what it said last goes with it")
-        // on another vehicle: that one, by the times of the plan, and nothing of what was said of the other
-        var other = trip(j, 0) { $0[0].dep += 600; $0[1].arr += 600 }
-        (other.tripID, other.serviceDate, other.line) = ("ic-later", "2026-12-08", Fx.ic)
-        XCTAssertTrue(l.ride(0, with: other, at: Date(kante: Fx.at(6))))
-        let on = try ride(1)
-        XCTAssertEqual([on.tripID, l.journey.asked().trips[0]], ["ic-later", "ic-later|2026-12-08"])
-        XCTAssertEqual([on.dep, on.lastDep], [Fx.at(10), Fx.at(20)])
-        XCTAssertEqual(l.journey.asked().said.rides.map(\.firstLeg), [3])
-        XCTAssertNil(l.rides[0].said)
+        XCTAssertEqual(l.asked.said.leave, Fx.at(7), "what it said last goes with it")
         // the walks as the engine planned them, whatever the station's own way is
         var own = try XCTUnwrap(j.parts[2].walk)
         own.durationS = 999
         l.goInside(2, own)
         l.lay(now: 0)
-        guard case .walk(let w)? = l.journey.asked().legs[2].kind else { return XCTFail() }
+        guard case .walk(let w)? = l.asked.legs[2].kind else { return XCTFail() }
         XCTAssertEqual([w.dep, UInt32(w.durationS)], [Fx.at(40), 300])
     }
 
@@ -188,34 +179,7 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(Spare(200, level: .ok, estimated: true, extraMin: 0).text, "About 3 min to spare")
     }
 
-    // MARK: By the place of the vehicle they sit in
-
-    /// Once its place makes no times any more (they are off it, or it is not known where they are) the engine's own hold again.
-    func testTimesByThePlaceGiveWayToTheEnginesOwn() throws {
-        let j = twoRides(), id = "ic|\(j.rides[0].legs[0].serviceDate)"
-        var l = JourneyTimeline(j, destination: "Home")
-        l.apply(trip(j, 0) { $0[$0.count - 1].arr += 120 }, ride: 0, leg: 0, at: Date())
-        l.lay(now: 0)
-        let engine = try XCTUnwrap(l.rides[0].live[0].trip), said = l.steps[1].t1
-        XCTAssertEqual(said, t(42))
-        let times = [OwnRide.Times(seq: 5, arr: t(46), dep: nil)]
-        XCTAssertFalse(l.hasOwnTimes)
-        XCTAssertTrue(l.isNews(times, of: id))
-        XCTAssertTrue(l.correct(isSeen: true) { $0 == id ? times : [] })
-        l.lay(now: 0)
-        XCTAssertTrue(l.hasOwnTimes)
-        XCTAssertEqual(l.steps[1].t1, t(46))
-        XCTAssertFalse(l.isNews(times, of: id))
-        XCTAssertTrue(l.isNews([], of: id), "it makes none now")
-        XCTAssertTrue(l.isNews([], of: nil), "they are in none now")
-        XCTAssertTrue(l.isNews(times, of: "another"), "they are in another one now")
-        XCTAssertTrue(l.correct(isSeen: false) { _ in [] })
-        l.lay(now: 0)
-        XCTAssertEqual(l.rides[0].live[0].trip, engine)
-        XCTAssertEqual(l.steps[1].t1, said)
-        XCTAssertFalse(l.hasOwnTimes || l.isNews([], of: nil))
-        XCTAssertFalse(l.correct(isSeen: false) { _ in [] }, "nothing is left to change")
-    }
+    // MARK: The vehicle they sit in
 
     /// Nobody waits for a ride that does not run: the vehicle that comes in its place has to show itself.
     func testACancelledRideIsNotTheOneToLookFor() {
@@ -332,7 +296,7 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.visit(1)?.i, 0)
         XCTAssertEqual(l.visit(1)?.arrival, t(6))
         XCTAssertEqual(l.viaSpare(at: 1)?.seconds, 120)
-        XCTAssertEqual(l.viaOnward(1), 0)
+        XCTAssertEqual(l.steps[1].onward.flatMap { l.steps[$0].ride }, 0)
         // what stands at the pin is known: the walk to it says so too, and nothing else is another
         var named = l
         named.nameVias { JourneyEnd(title: "Kramgasse 1", at: $0.coordinate) }
@@ -399,70 +363,21 @@ final class JourneyStepsTests: XCTestCase {
     func testOldLiveTimesAreSaid() {
         let j = twoRides(), now = Date(timeIntervalSince1970: t(5))
         var l = JourneyTimeline(j, destination: "Home")
-        XCTAssertEqual(l.toAsk(now: t(5)).map(\.trip), ["ic", "s3"])
-        XCTAssertEqual(l.toAsk(now: t(-40)), [])
+        XCTAssertEqual([5, -40, 43].map { l.isDue(t($0)) }, [true, false, true])
+        XCTAssertFalse(l.isDue(l.end + 1900), "only while its live times matter")
         // with a reminder: early too, every five minutes until the live times matter
-        XCTAssertEqual(l.toAsk(now: t(-400), isEarly: true).map(\.trip), ["ic", "s3"])
-        XCTAssertEqual(l.toAsk(now: l.end + 1900, isEarly: true), [])
-        // one that should be there by now too, until it is heard after that: it may be later (the phone was locked)
-        XCTAssertEqual(l.toAsk(now: t(43)).map(\.trip), ["ic", "s3"])
-        XCTAssertEqual(l.toAsk(now: l.end + 1900), [], "only while its live times matter")
-        // (not what the engine knows nothing of; a ride to come is asked for all the same)
-        var on = l, none = l
-        none.hear([], at: t(43))
-        XCTAssertEqual(none.toAsk(now: t(43)).map(\.trip), ["s3"])
-        on.hear(trip(j, 0) { _ in }, ride: 0, leg: 0, at: Date(timeIntervalSince1970: t(43)))
-        XCTAssertEqual(on.toAsk(now: t(43)).map(\.trip), ["s3"])
-        XCTAssertEqual([-10_000, -2000, -1801, -1700, 60].map { l.awaitedS(now: l.start + $0) }, [300, 200, 30, 30, 30])
+        XCTAssertTrue(l.isDue(t(-400), early: true))
+        XCTAssertFalse(l.isDue(l.end + 1900, early: true))
+        XCTAssertEqual(
+            [-10_000, -2000, -1801, -1700, 60].map { l.ask(now: l.start + $0, early: true)?.delayS },
+            [300, 200, 30, 30, 30]
+        )
         XCTAssertNil(l.stale(now: now, offline: true), "no live times: none are old")
         l.hear(trip(j, 0) { _ in }, ride: 0, leg: 0, at: now)
         XCTAssertNil(l.stale(now: now.addingTimeInterval(74), offline: false))
         XCTAssertEqual(l.stale(now: now.addingTimeInterval(75), offline: false), "Live times unavailable")
         XCTAssertNil(l.stale(now: now.addingTimeInterval(75), offline: false, asking: true))
         XCTAssertEqual(l.stale(now: now, offline: true), "Offline · check times at the stop")
-    }
-
-    /// The train they are in is four minutes late by where it is, and the engine knows nothing of it: the journey goes by that on the screen, and what the engine is
-    /// asked, and what is kept, by what the engine said.
-    func testTheTimesOfTheTrainTheyAreInStayOnThePhone() throws {
-        SaidStandIn.open()
-        let j = twoRides(), now = Date(timeIntervalSince1970: t(20))
-        var l = JourneyTimeline(j, destination: "Home")
-        l.hear([trip(j, 0) { _ in }, trip(j, 1) { _ in }].enumerated().map { n, x in
-            var x = x
-            (x.tripID, x.serviceDate) = (j.rides[n].legs[0].tripID, j.rides[n].legs[0].serviceDate)
-            return x
-        }, at: now.timeIntervalSince1970)
-        let asked = l.journey.asked(), arr = try XCTUnwrap(l.rides[0].to.live(arrival: true)),
-            spare = try XCTUnwrap(l.journey.saidChange(to: 1)).spareS, leg = l.rides[0].legs[0]
-        func correct(by s: Double) {
-            l.correct(isSeen: true) {
-                $0 == "\(leg.tripID)|\(leg.serviceDate)" ? [.init(seq: Int(leg.to.seq), arr: arr + s, dep: nil)] : []
-            }
-        }
-        for s in [240.0, 300, 240] { correct(by: s) }
-        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 240)
-        XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare - 240, "each time from what the engine said")
-        XCTAssertEqual(l.rides[0].said?.alight.lateMin, 4)
-        XCTAssertEqual(l.journey.asked(), asked, "nothing of it is asked")
-        let kept = try XCTUnwrap(KeptJourney(l, withLive: true)?.timeline(to: "Home"))
-        XCTAssertEqual(kept.journey.asked(), asked, "nor kept")
-        XCTAssertEqual(kept.rides[0].to.live(arrival: true), arr)
-        // (no answer: it stays so; the next one counts again)
-        let q = try XCTUnwrap(l.question(now: now.timeIntervalSince1970))
-        l.take(nil, to: q, at: now)
-        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 240)
-        l.take(SaidStandIn.refresh([q.journey], [try XCTUnwrap(l.rides[0].live[0].told)]), to: q, at: now)
-        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr)
-        XCTAssertEqual(l.journey.saidChange(to: 1)?.spareS, spare)
-        // by the engine it is there, and it says nothing more of it; they are still on it: that is no failure, and the times are not old
-        correct(by: 600)
-        let later = Date(timeIntervalSince1970: arr + 200), ask = try XCTUnwrap(l.question(now: arr + 200))
-        XCTAssertEqual(ask.asks.map(\.ride), [0, 1])
-        l.take(SaidStandIn.refresh([ask.journey], []), to: ask, at: later)
-        XCTAssertEqual(l.rides[0].live[0].at, later)
-        XCTAssertEqual(l.rides[0].live[0].fails, 0)
-        XCTAssertEqual(l.rides[0].to.live(arrival: true), arr + 600)
     }
 
     /// Heard last on the way, it should have arrived by now: it may be late, for all that is known.
@@ -477,11 +392,10 @@ final class JourneyStepsTests: XCTestCase {
         l.lay(now: later.timeIntervalSince1970)
         XCTAssertEqual(l.end, t(83))
         XCTAssertNil(l.stale(now: later, offline: false))
-        // heard after its arrival it is there, and nothing gets old; it is asked for until two minutes after that (case 37 of apps/web/tests/test_walkrefine.mts)
-        for (heard, asked) in [(t(81), ["s3"]), (t(82) + 30, [])] {
+        // heard after its arrival it is there, and nothing gets old
+        for heard in [t(81), t(82) + 30] {
             l.hear(trip(j, 1) { $0[$0.count - 1].arr += 600 }, ride: 1, leg: 0, at: Date(timeIntervalSince1970: heard))
             XCTAssertNil(l.stale(now: Date(timeIntervalSince1970: t(84)), offline: true))
-            XCTAssertEqual(l.toAsk(now: t(84)).map(\.trip).filter { $0 == "s3" }, asked)
         }
     }
 

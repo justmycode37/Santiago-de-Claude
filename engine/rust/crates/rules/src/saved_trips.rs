@@ -337,23 +337,17 @@ mod persistence {
     }
 
     #[test]
-    fn only_matching_card_layouts_resume_and_private_plans_drop_access_geometry() {
+    fn only_matching_card_layouts_resume() {
         let mut q = json!({"legs":[null,["IC","20261230"],null,["S","20261230"]],
-            "held":[false,true,false,true],"ranges":[[1,1],[3,3]],"savedDep":200,"dep":100,"boarding":200});
-        let compact = ask(json!({"layout":q}));
-        assert_eq!(compact["skip"], 0);
-        assert_eq!(compact["flags"], 2);
+            "ranges":[[1,1],[3,3]],"savedDep":200,"dep":100,"boarding":200});
+        assert_eq!(ask(json!({"layout":q})), json!({"board":true,"live":false,"flags":2}));
         q["flags"] = json!(3);
-        q["full"] = json!(true);
-        let full = ask(json!({"layout":q}));
-        assert_eq!(full["skip"], 1);
-        assert_eq!(full["ranges"], json!([[0, 0], [2, 2]]));
-        assert_eq!(full["live"], true);
+        assert_eq!(ask(json!({"layout":q}))["live"], true);
         for (k, bad) in [
             ("identity", json!(["old", "new"])),
             ("ranges", json!([[0, 1]])),
             ("ranges", json!([[1, 5]])),
-            ("held", json!([true, false, false, true])),
+            ("legs", json!([null, ["IC", " "], null, ["S", "20261230"]])),
             ("flags", json!(4)),
         ] {
             let mut wrong = q.clone();

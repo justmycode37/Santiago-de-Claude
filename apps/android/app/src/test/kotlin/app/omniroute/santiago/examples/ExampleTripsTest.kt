@@ -15,9 +15,11 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.JourneyDetails
 import app.omniroute.santiago.journeys.JourneyResults
+import app.omniroute.santiago.journeys.asked
 import app.omniroute.santiago.journeys.planJourneys
 import app.omniroute.santiago.journeys.preferredJourney
 import app.omniroute.santiago.journeys.sameAs
+import app.omniroute.santiago.journeys.words
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
@@ -151,7 +153,7 @@ class ExampleTripsTest {
             now = ExampleTrip.seconds(later.getString("now"))
             // (as its half-minute refresh does, before a new way is asked for)
             val news = runBlocking {
-                PlanLive({ x.answered(it) }) { j, _, _ -> j }
+                PlanLive({ x.answered(asked(it)).words() }) { j, _, _ -> j }
                     .update(plan, best, asked.options, now * 1000L, alternatives = true, force = true)
             }
             plan = news.plan!!

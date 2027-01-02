@@ -161,13 +161,14 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         try await query("GetTrip", r, liveOnly: true)
     }
-    /// These journeys as they run now: their trains, and what each of them says by those (`Journey.asked`).
-    func refresh(_ journeys: [Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse {
-        let r = Kante_V1_RefreshRequest.with { $0.journeys = journeys }
+    /// Journeys as they run now: their trains, and what each of them says by those. The question is the shared rules' (`TimelineWire.ask`), and so is the
+    /// answer.
+    func refresh(_ question: String) async throws -> String {
+        guard let r = Kante_V1_RefreshRequest(words: question) else { throw KanteError(reason: .refused) }
         // The session can wake a kept timetable for held rides while the phone is locked.
         let answer: Kante_V1_RefreshResponse = try await query("Refresh", r, liveOnly: true)
         guard answer.realtime else { throw KanteError(reason: .down) }
-        return answer
+        return answer.words
     }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation {
         try await remote(.formation, r)

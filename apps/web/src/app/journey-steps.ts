@@ -13,6 +13,7 @@ export { lineColor, lineLabel, lineVars, type LineLike, type LineMode };
 import { lookIs13 } from '../shell/look.ts';
 import {
   KanteJourney,
+  show,
   walkLeg,
   type Journey,
   type JourneyPart,
@@ -23,7 +24,6 @@ import { routed, walkParts } from '../engine-walk.ts';
 import { ll, lls, type StopCall, type Walk } from '../kante-api.ts';
 import { engineNow, nowMs } from '../now.ts';
 import { delayMinutes, swissDayLabel, swissHm } from '../swiss-time.ts';
-import { toldOf } from '../told.ts';
 
 export const nounOf = (mode: LineMode) =>
   mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay';
@@ -170,12 +170,6 @@ export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
   c && hasForecast(c, which) ? delayMinutes(c[which]!, c[AIMED[which]]!) : 0;
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => p?.type === 'ride';
-/** When one of its trains gets there: with a train change one sits through, each ends where the next begins. */
-export const legEnd = (s: JourneyRide, n: number) => {
-  const to = s.legs[n].to!,
-    known = s.live?.[n]?.trip?.calls?.find((c) => c.seq === to.seq);
-  return n === s.legs.length - 1 ? liveMs(s.to, 'arr') || 0 : (known?.arr ?? to.arr ?? 0) * 1000;
-};
 /** Planned from on board: it starts on the vehicle you are on. */
 export const isOnboard = (conn: Journey | null | undefined) => !!conn?.parts.find(isRide)?.legs[0].onboard;
 /** The trip's vias at this step. */
@@ -241,7 +235,7 @@ const isSame = (a: unknown, b: unknown, depth: number): boolean =>
     Object.entries(a).every(([k, v]) => isSame(v, (b as Parts)[k], depth - 1)));
 function told(plan: Plan): Follow.Told {
   const now = {
-    ...toldOf(plan.conn),
+    journey: plan.conn.words,
     ways: plan.ways.map((w) => w.told),
     vias: plan.wishes,
     marginS: (SETTINGS.prefs?.().extraChangeMin || 0) * 60,
@@ -268,7 +262,12 @@ export function layAgain(steps: JourneyStep[]) {
 /** Shows the steps as they are laid out now. Whether one of them lies elsewhere than before. */
 export function takeLaid(steps: JourneyStep[], laid: Follow.Laid): boolean {
   const plan = PLANS.get(steps)!,
-    lines = plan.drawn === plan.told ? null : (laid.lines ?? lay(plan, false)?.lines);
+    other = laid.shown?.journey;
+  if (other != null) {
+    show(plan.conn, laid.shown!);
+    plan.told = { ...plan.told!, journey: other };
+  }
+  const lines = plan.drawn === plan.told ? null : (laid.lines ?? lay(plan, false)?.lines);
   let moved = false;
   plan.laid = laid;
   steps.forEach((st, i) => (st.laid = laid.steps[i]));

@@ -1,0 +1,161 @@
+{
+  "arr": 1798380600,
+  "dep": 1798376400,
+  "legs": [
+    {
+      "kind": {
+        "case": "walk",
+        "value": {
+          "dep": 1798376400,
+          "distanceM": 450,
+          "door": false,
+          "durationS": 300,
+          "kind": 1
+        }
+      }
+    },
+    {
+      "kind": {
+        "case": "ride",
+        "value": {
+          "cancelled": false,
+          "from": {
+            "dep": 1798376700,
+            "quay": {
+              "label": "4",
+              "stationName": "Bern"
+            },
+            "seq": 1
+          },
+          "intermediate": [],
+          "known": {
+            "at": 1798375800000,
+            "trip": {
+              "calls": [
+                {
+                  "dep": 1798376940,
+                  "quay": {
+                    "label": "7",
+                    "stationName": "Bern"
+                  },
+                  "seq": 1
+                },
+                {
+                  "arr": 1798378260,
+                  "quay": {
+                    "label": "",
+                    "stationName": "Olten"
+                  },
+                  "seq": 2
+                }
+              ],
+              "cancelled": false,
+              "serviceDate": "2026-12-27",
+              "tripId": "original"
+            }
+          },
+          "line": {
+            "category": "IC",
+            "mode": 0,
+            "name": "IC 8",
+            "operator": ""
+          },
+          "onboard": false,
+          "serviceDate": "2026-12-27",
+          "stayOnBoard": false,
+          "to": {
+            "arr": 1798378200,
+            "quay": {
+              "label": "",
+              "stationName": "Olten"
+            },
+            "seq": 2
+          },
+          "tripId": "original"
+        }
+      }
+    },
+    {
+      "kind": {
+        "case": "walk",
+        "value": {
+          "dep": 1798378200,
+          "distanceM": 510,
+          "door": true,
+          "durationS": 420,
+          "kind": 2
+        }
+      }
+    },
+    {
+      "kind": {
+        "case": "ride",
+        "value": {
+          "cancelled": false,
+          "from": {
+            "dep": 1798378500,
+            "quay": {
+              "label": "",
+              "stationName": "Olten"
+            },
+            "seq": 3
+          },
+          "intermediate": [],
+          "line": {
+            "category": "S",
+            "mode": 0,
+            "name": "S 2",
+            "operator": ""
+          },
+          "onboard": false,
+          "serviceDate": "2026-12-27",
+          "stayOnBoard": false,
+          "to": {
+            "arr": 1798380600,
+            "quay": {
+              "label": "",
+              "stationName": "Zürich HB"
+            },
+            "seq": 4
+          },
+          "tripId": "second"
+        }
+      }
+    }
+  ],
+  "said": {
+    "$typeName": "kante.v1.JourneySaid",
+    "arrive": 1798380650,
+    "beThere": 1798376940,
+    "changes": [
+      {
+        "$typeName": "kante.v1.SaidChange",
+        "level": 3,
+        "stayS": 0
+      }
+    ],
+    "lateMin": 4,
+    "leave": 1798376640,
+    "rides": [
+      {
+        "$typeName": "kante.v1.SaidRide",
+        "board": {
+          "$typeName": "kante.v1.SaidStop",
+          "leftOut": false,
+          "movedFrom": "4"
+        },
+        "cancelled": false,
+        "firstLeg": 1,
+        "lastLeg": 1
+      },
+      {
+        "$typeName": "kante.v1.SaidRide",
+        "cancelled": false,
+        "firstLeg": 3,
+        "lastLeg": 3
+      }
+    ],
+    "stayS": 0
+  },
+  "station": false
+}

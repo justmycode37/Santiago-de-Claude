@@ -16,8 +16,6 @@ nonisolated enum OwnWire {
         var to: [Double]
     }
     struct Call: Codable, Sendable {
-        var aimedArr: UInt32? = nil
-        var aimedDep: UInt32? = nil
         var arr: Double? = nil
         var dep: Double? = nil
         var live: Bool
@@ -25,12 +23,6 @@ nonisolated enum OwnWire {
         var pos: [Double]? = nil
         var seq: Int
         var skipped: Bool
-    }
-    struct Correct: Codable, Sendable {
-        var calls: [Call]
-        var isSeen: Bool
-        var state: Int
-        var times: [Time]
     }
     struct Felt: Codable, Sendable {
         var t: Double
@@ -127,7 +119,7 @@ nonisolated enum OwnWire {
         var to: [Double]
         var way: HopWay = .init()
     }
-    enum Op: String, Codable, Sendable { case plan, know, fix, step, motion, walks, status, show, times, place, reset, forget, clock, said, attach, rawTimes, steady, sense, begin, advance, leave }
+    enum Op: String, Codable, Sendable { case plan, know, fix, step, motion, walks, status, show, times, place, reset, forget, clock, said, attach, steady, sense, begin, advance, leave }
     enum Out: String, Codable, Sendable { case beside, onFoot, platform, overdue, unlikely, forgotten }
     struct Plan: Codable, Sendable {
         var follows: String? = nil
@@ -230,18 +222,6 @@ nonisolated enum OwnWire {
         var hop: Hop
         var id: String
     }
-    struct Patch: Codable, Sendable {
-        var aimedArr: UInt32? = nil
-        var aimedDep: UInt32? = nil
-        var arr: UInt32? = nil
-        var dep: UInt32? = nil
-        var index: Int
-    }
-    struct Correction: Codable, Sendable {
-        var news: Bool
-        var patches: [Patch]
-        var state: Int
-    }
     struct Sample: Codable, Sendable {
         var before: Hop? = nil
         var end: Double
@@ -319,7 +299,6 @@ nonisolated enum OwnWire {
         var waits: At? = nil
         var wantsGps: Bool
     }
-    static func correct(_ input: Correct) -> Correction? { Rules.ask(.own, ["correct": input]) }
     static func geometry(_ input: Geometry) -> Sample? { Rules.ask(.own, ["geometry": input]) }
     static func lay(_ input: Lay) -> [Hop]? { Rules.ask(.own, ["lay": input]) }
     static func nearby(_ input: Nearby) -> [Int]? { Rules.ask(.own, ["nearby": input]) }

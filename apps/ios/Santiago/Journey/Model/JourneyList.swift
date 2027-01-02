@@ -145,23 +145,8 @@ nonisolated extension JourneyTimeline {
             return s.flatMap { steps[i].kind == .change || $0.level == .missed ? $0 : nil }
         }
     }
-    /// The first ride ahead that cannot be reached in time, by its change or after the via, as while the trip is followed (`TripFollower.brokenChange`):
-    /// a change that the engine holds for one that can be made is never lost.
-    func lostChange(now: Double) -> Int? {
-        for i in steps.indices {
-            let isChange = steps[i].kind == .change
-            guard let n = isChange ? steps[i].next : viaOnward(i), let s = isChange ? spare(at: i) : viaSpare(at: i),
-                  s.level == .missed else { continue }
-            // (behind the traveller, however they went on)
-            let before = n > 0 ? rides[n - 1].to.live(arrival: true) : nil
-            if now < max(rides[n].from.live(arrival: false) ?? 0, before ?? 0) { return n }
-        }
-        return nil
-    }
     /// A change of it cannot be made any more.
-    func isBroken(now: Double) -> Bool {
-        lostChange(now: now) != nil
-    }
+    var isBroken: Bool { lost != nil }
 
     /// The first ride that does not run any more or leaves out the traveller's stop, and what of it (on board, the rest of the trip still counts).
     private func trouble(_ c: SheetContext) -> (ride: JourneyRide, what: RideTrouble)? {
@@ -181,7 +166,7 @@ nonisolated extension JourneyTimeline {
     /// Every ride of it runs and stops where it is to, and every change can be made. (On board the rest of the trip still counts: it is followed, and
     /// planned again from there.)
     func canBeMade(_ c: SheetContext) -> Bool {
-        c.onboard || (trouble(c) == nil && !isBroken(now: c.now))
+        c.onboard || (trouble(c) == nil && !isBroken)
     }
 
     /// Its first ride has left, with the traveller on it as far as anyone knows. (One that is cancelled or left their stop out has not.)
@@ -213,7 +198,7 @@ nonisolated extension JourneyTimeline {
                     localized: "\(LiveNews.name(t.ride.line)) no longer stops at \((t.what == .from ? t.ride.from : t.ride.to).stopName)"
                 )
         }
-        guard let n = lostChange(now: c.now), case let r = rides[n] else { return nil }
+        guard let n = lost, case let r = rides[n] else { return nil }
         let text = String(localized: "Not enough time to change at \(r.from.stopName)")
         guard let dep = r.from.live(arrival: false), dep > c.now else { return text }
         return "\(text) · \(String(localized: "\(LiveNews.name(r.line)) leaves \(SwissTime.clock(UInt32(dep)))"))"

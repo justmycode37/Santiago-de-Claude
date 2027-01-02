@@ -210,8 +210,8 @@ nonisolated struct OwnTracker: Sendable {
         if ahead == 0, let dot = state?.dot { return VehicleBodies.coordinate(dot) }
         return session.ask(.place, state?.now ?? 0) { $0.ahead = ahead }?.dot.map(VehicleBodies.coordinate)
     }
-    mutating func times(at t: Double, steady: Bool = false) -> [OwnRide.Times] {
-        let reply = session.ask(steady ? .times : .rawTimes, t)
+    mutating func times(at t: Double) -> [OwnRide.Times] {
+        let reply = session.ask(.times, t)
         heard(reply)
         return reply?.times.map(\.local) ?? []
     }

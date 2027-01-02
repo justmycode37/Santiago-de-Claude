@@ -11,7 +11,6 @@ import {
   coord,
   ll,
   lls,
-  pathOf,
   type Choice,
   type Journey as ApiJourney,
   type Leg,
@@ -21,7 +20,6 @@ import {
   type PlanResponse,
   type RideLeg,
   type StopCall,
-  type RefreshResponse,
   type Trip,
   type Walk,
   type WantedChange,
@@ -29,8 +27,8 @@ import {
 import { loadRules, rulesNow } from './rules.ts';
 import { planDecision, PlanFlow, journeyRules as timelineRules } from './plan-flow.ts';
 import { rideName } from './ride-name.ts';
-import { hear, unsay } from './said.ts';
-import { hasWords, loadWords } from './told.ts';
+import { hear } from './said.ts';
+import { hasWords, journeyWords, loadWords, readWords, tripWords } from './told.ts';
 import { SETTINGS } from './settings.ts';
 import type { RoutingOptions } from './settings-store.ts';
 import { viasOf, type JourneyVia } from './shared-journey.ts';
@@ -42,6 +40,8 @@ import type { ShownLine } from './engine-departures.ts';
 export type { ShownLine };
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
 export interface Journey extends ApiJourney {
+  /** All of it in the engine's words, as the rules keep it (docs/shared-logic.md#a-journey-and-its-live-times). Everything else is read of it. */
+  words: string;
   parts: JourneyPart[];
   t0: number;
   t1: number;
@@ -71,10 +71,13 @@ export interface JourneyRide {
   legs: RideLeg[];
   line: ShownLine;
   headsign: string;
+  /** Its place in the journey's legs, and where in its own the vehicle goes on as another line or to another place. */
+  first: number;
+  turns: number[];
   stops: StopCall[];
   from: StopCall;
   to: StopCall;
-  seqIdx: Map<number, number>[];
+  /** What was heard of each leg, as the engine said it. The times by now are in the stops. */
   live: RideTripLive[];
 }
 export interface JourneyOptions {
@@ -100,7 +103,6 @@ export interface JourneyEdge {
   ll: LngLat;
   side: string;
 }
-const timelinePoint = (p: LngLat | null | undefined) => (p ? { lat: p[1], lon: p[0] } : null);
 export interface JourneyPlatformAt {
   ll: LngLat;
   quay?: string;
@@ -127,158 +129,47 @@ export function lineOf(line: Partial<Line> | null | undefined, to: string): Show
   const { name, category, number } = showLine(line);
   return { name, category, number, operator: line?.operator ?? '', to };
 }
-const evidence = ({ seq, arr, dep, aimedArr, aimedDep, skipped }: StopCall): Timeline.Call => ({
-  seq,
-  arr,
-  dep,
-  aimedArr,
-  aimedDep,
-  skipped,
-});
-const legInput = (leg: RideLeg): Timeline.Leg => ({
-  through: leg.stayOnBoard,
-  cancelled: leg.cancelled,
-  calls: callsOf(leg).map(evidence),
-});
-const stationOf = (s?: StopCall): Timeline.Station => ({ id: s?.quay?.stationId, skipped: s?.skipped });
-const walkInput = (w: Walk): Timeline.Foot => ({
-  kind: w.kind,
-  distanceM: w.distanceM,
-  durationS: w.durationS,
-  dep: w.dep,
-  arr: w.arr,
-  directions: !!w.steps?.length,
-});
-function timed(call: StopCall, row: Timeline.Stop) {
-  for (const key of ['arr', 'dep', 'aimedArr', 'aimedDep'] as const) {
-    const value = row[key];
-    if (value == null) delete call[key];
-    else call[key] = value;
-  }
-  return call;
-}
-function seqIndex(legs: RideLeg[], indices: Timeline.Index[]) {
-  const maps = legs.map(() => new Map<number, number>());
-  for (const { leg, seq, stop } of indices) maps[leg].set(seq, stop);
-  return maps;
-}
-function rideOf(
-  legs: RideLeg[],
-  part = Timeline.assemble(timelineRules(), { legs: legs.map(legInput) }).parts[0],
-): JourneyRide {
-  const calls = legs.map(callsOf),
-    first = legs[0],
-    stops = part.stops.map((row) => timed({ ...calls[row.leg][row.call] }, row));
+/** The ride of these legs as it runs now, each with its own stops. Between two of them is one stop: as it is left. */
+function rideOf(j: Journey, { first, last, turns }: Timeline.ShownPart): JourneyRide {
+  const legs = j.legs.slice(first, last + 1).map((l) => rideLeg(l)!),
+    stops = legs.flatMap((leg, n) => (n === legs.length - 1 ? callsOf(leg) : callsOf(leg).slice(0, -1))),
+    { line, headsign } = legs[0];
+  const live = legs.map(({ tripId, serviceDate }): RideTripLive => {
+    const h = j.known?.heard.find(({ trip: t }) => t?.tripId === tripId && t.serviceDate === serviceDate);
+    return { trip: h?.trip?.calls.length ? h.trip : undefined, at: (h?.at ?? 0) * 1000, fails: h?.fails ?? 0 };
+  });
   return {
-    type: 'ride',
-    legs,
-    line: lineOf(first.line, first.headsign),
-    headsign: first.headsign,
-    stops,
-    from: stops[0],
-    to: stops.at(-1)!,
-    seqIdx: seqIndex(legs, part.indices),
-    live: legs.map(() => ({ at: 0, fails: 0 })),
+    ...{ type: 'ride', first, legs, line: lineOf(line, headsign), headsign, turns, stops, live },
+    ...{ from: stops[0], to: stops.at(-1)! },
   };
 }
-/** `stop` is `call` from now on, for whoever holds it too. */
-function become(stop: StopCall, call: StopCall) {
-  const fields = stop as unknown as Record<string, unknown>;
-  for (const key of Object.keys(fields)) delete fields[key];
-  return Object.assign(stop, call);
+/** Which of the stops of `ride` is the call `seq` of its leg `n`. */
+export function stopAt({ legs }: JourneyRide, n: number, seq: number | undefined): number | undefined {
+  const k = callsOf(legs[n]).findIndex((c) => c.seq === seq);
+  return k < 0 ? undefined : legs.slice(0, n).reduce((sum, leg) => sum + callsOf(leg).length - 1, k);
 }
-function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
-  const leg = ride.legs[n];
-  if (!leg || !ride.seqIdx[n]) return;
-  const result = Timeline.update(timelineRules(), {
-    indices: ride.seqIdx.flatMap((map, leg) => Array.from(map, ([seq, stop]) => ({ leg, seq, stop }))),
-    stops: ride.stops.map(evidence),
-    calls: trip.calls.map(evidence),
-    leg: n,
-    count: ride.legs.length,
-    first: leg.from!.seq,
-    last: leg.to!.seq,
+/** `j` is as the rules show it now. Whoever holds it or one of its rides has the new times too. */
+export function show(j: Journey, { journey, parts, arrival }: Timeline.Shown): Journey {
+  if (journey != null) Object.assign(j, readWords(journey), { words: journey });
+  const was = j.parts;
+  j.parts = parts.map((part, k) => {
+    const walk = walkLeg(j.legs[part.first]);
+    return walk
+      ? { ...walk, type: 'walk', ...(part.waitS && { waitS: part.waitS }) }
+      : Object.assign(was?.[k] ?? {}, rideOf(j, part));
   });
-  // Keep object identity for views and via markers holding a reference to a stop.
-  for (const k of result.inserted) ride.stops.splice(k, 0, {} as StopCall);
-  result.stops.forEach((row, k) => {
-    if (row.old == null) become(ride.stops[k], trip.calls[row.call]);
-    timed(ride.stops[k], row);
-  });
-  ride.seqIdx = seqIndex(ride.legs, result.indices);
+  return hear(Object.assign(j, { t1: arrival * 1000 }));
 }
-/** What the engine answered of the trip of leg `n`, if there is news of it (`Refresh`). */
-function take(
-  ride: JourneyRide,
-  n: number,
-  answer: Pick<RefreshResponse, 'trips' | 'realtime'> | null | undefined,
-  now: number,
-): boolean {
-  const { tripId, serviceDate } = ride.legs[n],
-    trip = answer?.trips.find((t) => t.tripId === tripId && t.serviceDate === serviceDate),
-    k = ride.live[n];
-  if (!trip) return false;
-  // (without live data an arrival by the timetable says nothing of when it is over)
-  Object.assign(k, { trip, at: answer!.realtime ? now : k.at, fails: 0 });
-  applyTrip(ride, n, trip);
-  return true;
+/** A journey in the engine's words, which are to be kept as they are. null: nobody can read it. */
+export function journeyIn(words: string, more: Partial<Journey> = {}): Journey | null {
+  const shown = Timeline.open(timelineRules(), { journey: words });
+  if (!shown) return null;
+  // (the rides of another one that it was made of stay as they are)
+  const j = { ...more, ...(more.legs ? {} : readWords(words)), words, parts: [] as JourneyPart[] } as Journey;
+  j.t0 = j.dep * 1000;
+  return show(j, shown);
 }
-/** The leg of `ride` as `trip` makes it, another vehicle of its line that stops at the same stops from where you board to where you get off: with
- *  that one's calls, times and way. null: it is none (or the same one, or you stay seated while it goes on as another trip). */
-function legOn(ride: JourneyRide, trip: Trip): RideLeg | null {
-  const was = ride.legs[0],
-    vehicle = ({ tripId, serviceDate, line }: Pick<Trip, 'tripId' | 'serviceDate' | 'line'>) => ({
-      trip: tripId,
-      date: serviceDate,
-      mode: line?.mode,
-      category: line?.category,
-      name: line?.name,
-    });
-  const span = Timeline.swap(timelineRules(), {
-    legs: ride.legs.length,
-    was: vehicle(was),
-    trip: vehicle(trip),
-    cancelled: trip.cancelled,
-    stops: ride.stops.map(stationOf),
-    calls: trip.calls.map(stationOf),
-  });
-  // (`from`: none, all of the leg is cut out of the trip; the other ways and changes are of the vehicle you are not on)
-  return !span
-    ? null
-    : rideFrom(
-        {
-          ...was,
-          tripId: trip.tripId,
-          serviceDate: trip.serviceDate,
-          line: trip.line,
-          headsign: trip.headsign,
-          number: trip.number,
-          towards: undefined,
-          cancelled: false,
-          live: trip.live,
-          otherWays: [],
-          changeStops: [],
-          from: undefined,
-          to: trip.calls[span.last],
-        },
-        trip,
-        trip.calls[span.first].seq,
-      );
-}
-/** You are on `trip` in place of the vehicle planned for `ride`, asked for at `tripAt`: the ride is that one's from here on, with its times and
- *  platforms, and it is asked for in place of the other. */
-function rideOn(ride: JourneyRide, trip: Trip, tripAt: number) {
-  const leg = legOn(ride, trip);
-  if (!leg) return;
-  const served = ride.stops.filter((c) => !c.skipped),
-    next = rideOf([leg]);
-  // (it stops at the same ones: a via at one of them stays there, as with `applyTrip`)
-  const stops = next.stops.map((c, k) => (served[k] ? become(served[k], c) : c));
-  Object.assign(ride, next, { stops, from: stops[0], to: stops.at(-1)! });
-  unsay(ride);
-  ride.live[0] = { trip, at: toNow(tripAt), fails: 0 };
-  applyTrip(ride, 0, trip);
-}
+export const journeyOf = (j: ApiJourney): Journey => journeyIn(journeyWords(j), j)!;
 function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   const q = ride.stops[k].quay!,
     pos = ll(q.pos);
@@ -290,25 +181,6 @@ function at(ride: JourneyRide, k: number): JourneyPlatformAt {
     travel: (k === 0 ? ride.legs[0].bearing : null) ?? null,
     edge: exact ? { ref: q.label || '', level: q.level ?? null, ll: pos, side: q.side ? q.side.text : '' } : null,
   };
-}
-export function journeyOf(j: ApiJourney): Journey {
-  const assembled = Timeline.assemble(timelineRules(), {
-    arr: j.arr,
-    legs: j.legs.map((l) => {
-      const r = rideLeg(l),
-        w = walkLeg(l);
-      return r ? legInput(r) : { walk: w && walkInput(w) };
-    }),
-  });
-  const parts = assembled.parts.map<JourneyPart>((part) =>
-    part.ride == null
-      ? { ...walkLeg(j.legs[part.first])!, type: 'walk', ...(part.waitS && { waitS: part.waitS }) }
-      : rideOf(
-          j.legs.slice(part.first, part.last + 1).map((l) => rideLeg(l)!),
-          part,
-        ),
-  );
-  return hear({ ...j, parts, t0: j.dep * 1000, t1: assembled.arrival * 1000 }, j.said);
 }
 const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
@@ -610,58 +482,6 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   const result = await execute(flow, ticket, r, o.via, { old: o, cursor, selection });
   return result ? { selected: result.selected, boundary: result.boundary } : false;
 }
-/** The part of `trip` to ask the shared rules for. */
-const partOf = (trip: Trip, from: number, to: number) => ({
-  calls: trip.calls.map((c) => c.seq),
-  from,
-  to,
-  pathAt: trip.pathAt,
-  straightHops: trip.straightHops,
-  points: lls(trip.path).length,
-  places: trip.calls.map((c) => timelinePoint(c.quay?.pos && ll(c.quay.pos))),
-});
-/** The ride `leg` along that part of `trip`. */
-function rideAlong(leg: RideLeg, trip: Trip, { first, last, track, bearing }: Timeline.Piece): RideLeg {
-  const own = trip.calls.slice(first, last + 1);
-  return {
-    ...leg,
-    from: own[0],
-    intermediate: own.slice(1, -1),
-    to: own.at(-1)!,
-    geometry: pathOf(own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos))),
-    path: track ? pathOf(lls(trip.path).slice(track.first, track.last + 1)) : '',
-    pathAt: track?.pathAt ?? [],
-    straightHops: track?.straightHops ?? [],
-    bearing: bearing ?? undefined,
-  };
-}
-/** The ride `leg` of `trip`, boarded at its call `fromSeq` instead. */
-export function rideFrom(leg: RideLeg, trip: Trip, fromSeq: number): RideLeg {
-  if (fromSeq === leg.from?.seq) return leg;
-  const cut = Timeline.cut(timelineRules(), partOf(trip, fromSeq, leg.to!.seq));
-  return cut ? rideAlong(leg, trip, cut) : leg;
-}
-/** The plan from on board `trip`, drawn from the call passed last. */
-function fromStop(j: ApiJourney, trip: Trip, lastSeq: number): ApiJourney {
-  const leg = rideLeg(j.legs[0]);
-  if (!leg?.from || !leg.to) return j;
-  const under = Timeline.aboard(timelineRules(), {
-    trip: partOf(trip, lastSeq, leg.to.seq),
-    times: trip.calls.map(({ arr, dep }) => ({ arr, dep })),
-    board: leg.from.seq,
-    dep: j.dep,
-    arr: j.arr,
-  });
-  if (!under) return j;
-  const { ride, dep, durationS } = under;
-  return {
-    ...j,
-    dep,
-    durationS,
-    said: j.said && { ...j.said, leave: dep },
-    legs: [{ ...j.legs[0], kind: { case: 'ride', value: rideAlong(leg, trip, ride) } }, ...j.legs.slice(1)],
-  };
-}
 async function onboard(
   trip: Trip,
   tripAt: number,
@@ -695,9 +515,11 @@ async function onboard(
   const res = await ask({ ...body, choose: { afterSeq: fromSeq } }),
     first = res?.journeys[0];
   if (!first) return null;
-  const best = journeyOf(fromStop(first, trip, fromSeq)),
-    ride = best.parts[0];
-  if (ride?.type === 'ride') (ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }), applyTrip(ride, 0, trip);
+  // (the engine lets its first ride begin at a stop still to come: it is drawn from the one passed last)
+  const best = journeyOf(first),
+    along = { journey: best.words, trip: tripWords(trip), at: toNow(tripAt) / 1000, from: fromSeq },
+    shown = Timeline.aboard(timelineRules(), along);
+  if (shown) show(best, shown).t0 = best.dep * 1000;
   return { list: [best], walk: null, best, earlier: false, later: false, onward: res.onward, request: { body } };
 }
 /** `at`: of the walks to and from a via only these (there may be several vias). */
@@ -732,9 +554,6 @@ export const KanteJourney = {
   onboard,
   at,
   routed,
-  take,
-  legOn,
-  rideOn,
   options,
   longWalks,
 };

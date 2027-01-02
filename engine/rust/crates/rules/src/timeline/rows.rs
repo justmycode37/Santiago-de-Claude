@@ -1,4 +1,6 @@
 //! When each step of a journey begins and ends by what is known now, what is left at each change, and where its vias are.
+use super::open::Shown;
+use super::record::Record;
 use super::trip::{arrival, departure, stands, station, Ride, Shape, Trip, Walking};
 use super::*;
 use crate::live::vehicle;
@@ -102,8 +104,11 @@ pub(crate) struct Laid {
     /// When they set out, or without a walk when the first ride leaves, and when they are there.
     pub(crate) start: f64,
     pub(crate) end: f64,
-    /// Where each step lies. While it is followed only right after `trip` was told.
+    /// The first ride ahead that cannot be reached in time.
+    pub(crate) lost: Option<usize>,
+    /// Where each step lies, and the journey itself by now. While it is followed only after either has changed.
     pub(crate) lines: Option<Vec<Shape>>,
+    pub(crate) shown: Option<Shown>,
     #[serde(skip)]
     pub(super) frames: Vec<Frame>,
 }
@@ -118,17 +123,24 @@ pub(crate) struct Lay {
     now: f64,
     /// That of the engine's clock, where it is another.
     engine_now: Option<f64>,
-    /// Only the times: its lines are known already.
+    /// Without its lines, and without the journey where that is the one that was told.
     #[serde(default)]
     bare: bool,
 }
 impl Lay {
     /// None: that is no journey of the engine's.
     pub(crate) fn laid(self) -> Option<Laid> {
-        let trip = self.trip.read().ok()?;
+        let record = Record::read(&self.trip.journey).ok()?;
+        let told = self.trip.journey.clone();
+        let trip = self.trip.read(&record, None).ok()?;
         let mut laid =
             trip.lay(When { now: self.now, engine: self.engine_now.unwrap_or(self.now) }, &[], &At::default());
-        laid.lines = (!self.bare).then(|| trip.shapes());
+        laid.lost = trip.lost(&laid, 0, self.now);
+        if self.bare {
+            laid.shown = Some(Shown::brief(&record, &trip, &told));
+        } else {
+            (laid.lines, laid.shown) = (Some(trip.shapes()), Some(Shown::of(&record, &trip)));
+        }
         Some(laid)
     }
 }
@@ -317,7 +329,36 @@ impl Trip {
         let said = ride.filter(|r| self.said.leave > 0 && self.is_told(r)).map(|_| self.said.leave.into());
         let start = first.or(said).or(ride.and_then(|r| departure(r.from()))).unwrap_or(self.dep);
         let end = times.last().and_then(|t| t.t1).unwrap_or(self.arr);
-        Laid { steps, vias, start, end, lines: None, frames }
+        Laid { steps, vias, start, end, lost: None, lines: None, shown: None, frames }
+    }
+    /// The first ride that cannot be reached in time, by a change or a walk from a via from step `from` on.
+    pub(crate) fn lost(&self, laid: &Laid, from: usize, now: f64) -> Option<usize> {
+        let is_lost = |&(i, s): &(usize, &Stage)| {
+            let Some(left) = s.spare.as_ref().filter(|m| m.spare.is_some() && m.level == "missed") else {
+                return false;
+            };
+            let first = s.vias.first().map(|v| self.vias.len() - v.n);
+            if s.kind == Kind::Change {
+                let (Some(arr), Some(dep)) = (
+                    s.from.and_then(|n| arrival(self.rides[n].to())),
+                    s.next.and_then(|n| departure(self.rides[n].from())),
+                ) else {
+                    return false;
+                };
+                let last = s.vias.last().map(|v| self.vias.len() - v.n).filter(|_| left.stay_s > 0.);
+                let there = last.and_then(|k| laid.vias[k].as_ref()).filter(|v| v.step == i).and_then(|v| v.arrival);
+                return now < dep.max(arr).max(there.unwrap_or(arr) + left.stay_s);
+            }
+            let dep = s.onward.and_then(|to| laid.steps[to].t0);
+            let there = if s.via == Some(Side::To) { s.end } else { i.checked_sub(1).and_then(|k| laid.steps[k].end) };
+            now < dep.unwrap_or(0.).max(there.unwrap_or(0.) + first.map_or(0., |k| self.vias[k].stay_s))
+        };
+        let (_, step) = laid.steps.iter().enumerate().skip(from).find(is_lost)?;
+        if step.kind == Kind::Change {
+            step.next
+        } else {
+            step.onward.and_then(|to| laid.steps[to].ride)
+        }
     }
     /// When it is over by its times alone. By where they were seen it would be later and later for who is nowhere on it any more.
     pub(crate) fn over(&self, now: f64, found: &[Found]) -> f64 {

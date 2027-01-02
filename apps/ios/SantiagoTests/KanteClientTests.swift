@@ -131,7 +131,7 @@ final class KanteClientTests: XCTestCase {
         _ = try? await c.plan(request)
         _ = try? await c.plan(fromHere)
         _ = try? await c.planWalk(.with { $0.from = here })
-        _ = try? await c.refresh([Journey(Fx.direct("held", dep: 10)).asked()])
+        _ = try? await c.refresh(JourneyTimeline(Journey(Fx.direct("held", dep: 10)), destination: "").question)
         _ = try? await c.trip(trip)
         _ = try? await c.liveTrip(trip)
         _ = try? await c.vehicles(.init())

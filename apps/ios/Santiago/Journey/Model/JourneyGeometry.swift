@@ -74,7 +74,7 @@ nonisolated enum JourneyGeometry {
                 (last.map { $0.latitude == way[0].latitude && $0.longitude == way[0].longitude } ?? false ? 1 : 0)
             for (i, c) in zip(at, calls) {
                 // (the ride's own stops know a platform that was changed since)
-                let c = r.seqIndex[n][c.seq].map { r.stops[$0] } ?? c
+                let c = r.stop(n, c.seq).map { r.stops[$0] } ?? c
                 if !c.skipped, c.quay.hasPos, base + i > (out.last?.index ?? -1) { out.append((
                     base + i,
                     c.quay.pos.coordinate

@@ -171,15 +171,6 @@ final class OwnVehicle {
         return tracker.place(at: 0, ahead: last.v * s)
     }
 
-    /// When it is at its next stops, by where it is.
-    func times(of id: String) -> [OwnRide.Times] {
-        // (what is not sure stays as the engine has it; much later than anybody has said, it may be the next one of the line)
-        let now = now()
-        guard tracker.ride?.id == id else { return [] }
-        if let on = tracker.show(at: now) { last = on }
-        return tracker.times(at: now, steady: true)
-    }
-
     // MARK: On the map
 
     private func show(_ tNow: Double) -> VehicleLayout.Ridden? {

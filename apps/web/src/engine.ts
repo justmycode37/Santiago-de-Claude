@@ -12,7 +12,6 @@ import type {
   DueRequestSchema,
   Meta,
   PlanRequestSchema,
-  RefreshRequestSchema,
   SearchRequestSchema,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
@@ -337,11 +336,12 @@ export const KANTE = {
   trip: (id: string, date = '') => call((rpc, o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
   /** Of a ride whose delay is known: not by the timetable alone. */
   liveTrip: (id: string, date: string) => call((_, o, rpc) => rpc.liveTrip({ id, date, t: CLOCK.simS() }, o)),
-  refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys'], signal?: AbortSignal) =>
-    call((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, { ...o, signal })),
+  /** The live times of journeys. The rules make the question, and read the answer. */
+  refresh: (question: string, signal?: AbortSignal) => call((_, o, rpc) => rpc.refresh(question, { ...o, signal })),
   vehicles: (bbox: BBox, t?: number) => call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
-  /** The trips whose vehicles are close, for the rules of following. */
-  around: (req: KanteAsk<typeof AroundRequestSchema>) => call((rpc, o) => rpc.around({ ...req, t: CLOCK.simS() }, o)),
+  /** The trips whose vehicles are close, for the rules of following, which alone read them. */
+  around: (req: KanteAsk<typeof AroundRequestSchema>) =>
+    call((_, o, rpc) => rpc.around({ ...req, t: CLOCK.simS() }, o)),
   /** The vehicles they may be on, the likeliest first; or how one of them goes now. */
   aboard: (req: KanteAsk<typeof AboardRequestSchema>) => call((rpc, o) => rpc.aboard({ ...req, t: CLOCK.simS() }, o)),
   due: (req: KanteAsk<typeof DueRequestSchema>, timeout?: number) =>

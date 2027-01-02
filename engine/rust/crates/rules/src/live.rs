@@ -1,5 +1,4 @@
-//! Live journey refresh. All timestamps are seconds. The host retains the trip
-//! objects, while Rust selects legs and decides when earlier answers are stale.
+//! When a journey's live times are asked for, and when those it has are old. All timestamps are seconds.
 mod news;
 pub(crate) mod vehicle;
 use serde::{Deserialize, Serialize};
@@ -15,51 +14,35 @@ pub fn active(now: f64, start: f64, end: f64) -> bool {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    Poll(Poll),
     News(news::News),
     Advance(vehicle::Advance),
     Riding(vehicle::Riding),
-    Vehicle(vehicle::Vehicle),
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Poll {
+/// How it is with the live times of a journey.
+#[derive(Default)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
+pub(crate) struct Poll {
     pub(crate) now: f64,
     pub(crate) start: f64,
     pub(crate) end: f64,
-    #[serde(default)]
     pub(crate) legs: Vec<Leg>,
-    #[serde(default)]
     pub(crate) early: bool,
-    // (the followed one is asked for by `follow`, which knows this of it)
-    #[serde(skip)]
     pub(crate) followed: bool,
-    #[serde(default)]
     pub(crate) offline: bool,
-    #[serde(default)]
     pub(crate) asking: bool,
-    #[serde(skip)]
     pub(crate) arrived: bool,
-    #[serde(skip)]
     pub(crate) timetable_only: bool,
-    #[serde(default)]
     pub(crate) failed: bool,
-    #[serde(default)]
     pub(crate) low_power: bool,
 }
-
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 pub(crate) struct Leg {
     pub(crate) end: f64,
     pub(crate) at: Option<f64>,
     pub(crate) ride_end: Option<f64>,
-    #[serde(default)]
     pub(crate) live: bool,
-    #[serde(default)]
     pub(crate) planned_live: bool,
 }
 
@@ -73,9 +56,6 @@ pub(crate) enum Notice {
     Stale,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct Schedule {
     pub(crate) active: bool,
     pub(crate) due: Vec<usize>,
@@ -125,11 +105,9 @@ impl Poll {
 }
 pub fn answer(question: Question) -> serde_json::Value {
     match question {
-        Question::Poll(q) => crate::json(q.schedule()),
         Question::News(q) => crate::json(q.answer()),
         Question::Advance(q) => crate::json(q.answer()),
         Question::Riding(q) => crate::json(q.leg()),
-        Question::Vehicle(q) => crate::json(q.place()),
     }
 }
 
@@ -137,9 +115,8 @@ pub fn answer(question: Question) -> serde_json::Value {
 pub fn schema() -> serde_json::Value {
     use schemars::schema_for;
     serde_json::json!({"intent":schema_for!(Question),"actions":{
-        "poll":schema_for!(Schedule), "news":schema_for!(news::Changes),
-        "advance":schema_for!(Option<vehicle::Moved>), "riding":schema_for!(usize),
-        "vehicle":schema_for!(Option<vehicle::Whereabouts>)
+        "news":schema_for!(news::Changes),
+        "advance":schema_for!(Option<vehicle::Moved>), "riding":schema_for!(usize)
     }})
 }
 

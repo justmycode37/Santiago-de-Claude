@@ -24,11 +24,6 @@ nonisolated extension JourneyRide {
         trouble == .cancelled ? String(localized: "Cancelled") :
             String(localized: "No longer stops at \((trouble == .from ? from : to).stopName)")
     }
-
-    /// Whether leg `n`'s vehicle is seen or predicted live.
-    func liveTrip(_ n: Int, now: Date) -> Kante_V1_Trip? {
-        live[n].fresh(now: now).flatMap { $0.isLive ? $0 : nil }
-    }
 }
 
 nonisolated extension Kante_V1_Trip {
@@ -40,107 +35,20 @@ nonisolated extension JourneyTimeline {
 
     static let pollS = Double(StartupPolicy.journeyPollS)
 
-    /// All times use Unix seconds. The schedule uses the end of each individual leg for
-    /// refreshing it, and the end of its through ride for the notice on the sheet.
-    private func liveSchedule(
-        now: Double, early: Bool = false, offline: Bool = false, asking: Bool = false,
-        failed: Bool = false, lowPower: Bool = false, includeLegs: Bool = false
-    ) -> LiveWire.Schedule? {
-        var legs: [LiveWire.Leg] = []
-        if includeLegs {
-            for r in rides {
-                let planned = r.stops.contains(where: \.live), rideEnd = r.to.live(arrival: true) ?? 0
-                for n in r.legs.indices {
-                    let live = r.live[n]
-                    legs.append(LiveWire.Leg(
-                        at: live.at.timeIntervalSince1970,
-                        end: legEnd(r, n),
-                        live: live.trip?.isLive == true,
-                        plannedLive: planned,
-                        rideEnd: rideEnd
-                    ))
-                }
-            }
-        }
-        return LiveWire.poll(.init(
-            asking: asking, early: early, end: end, failed: failed, legs: legs, lowPower: lowPower, now: now,
-            offline: offline, start: start
+    /// What there is to ask the engine of this one now, and of `others`; how long until the next time; and whether the times shown are old. For how things
+    /// stand, see `TimelineWire.Ask`.
+    func ask(
+        _ others: [Self] = [], now: Double, early: Bool = false, whole: Bool = false, offline: Bool = false,
+        asking: Bool = false, failed: Bool = false, lowPower: Bool = false
+    ) -> TimelineWire.Questions? {
+        TimelineWire.ask(.init(
+            asking: asking, early: early, failed: failed, journeys: [journey.words] + others.map(\.journey.words),
+            lowPower: lowPower, now: now, offline: offline, whole: whole
         ))
     }
-
-    func isLiveTime(now: Double) -> Bool {
-        liveSchedule(now: now)?.active == true
-    }
-
-    func pollDelay(now: Double, failed: Bool, lowPower: Bool) -> Double {
-        liveSchedule(now: now, failed: failed, lowPower: lowPower)?.delayS ?? Self.pollS
-    }
-
-    func awaitedS(now: Double, failed: Bool = false, lowPower: Bool = false) -> Double {
-        liveSchedule(now: now, early: true, failed: failed, lowPower: lowPower)?.delayS ?? Self.pollS
-    }
-
-    struct LiveAsk: Hashable, Sendable { var ride: Int; var leg: Int; var trip: String; var date: String }
-    /// The journey as it is asked for again, and of which rides news is waited for.
-    struct LiveQuestion: Sendable { var journey: Kante_V1_HeldJourney; var asks: [LiveAsk] }
-    /// What to ask the engine now; nil: nothing.
-    func question(now: Double, isEarly: Bool = false) -> LiveQuestion? {
-        let asks = toAsk(now: now, isEarly: isEarly)
-        return asks.isEmpty ? nil : LiveQuestion(journey: journey.asked(), asks: asks)
-    }
-    /// All of it, whenever it runs.
-    var wholeQuestion: LiveQuestion {
-        LiveQuestion(journey: journey.asked(), asks: allAsks)
-    }
-
-    private var allAsks: [LiveAsk] {
-        rides.indices.flatMap { n in rides[n].legs.indices.map { ask(n, $0) } }
-    }
-    func ask(_ ride: Int, _ leg: Int) -> LiveAsk {
-        let l = rides[ride].legs[leg]
-        return LiveAsk(ride: ride, leg: leg, trip: l.tripID, date: l.serviceDate)
-    }
-    /// When leg `n` of a ride gets there: with a train change one sits through, each ends where the next begins.
-    func legEnd(_ r: JourneyRide, _ n: Int) -> Double {
-        let to = r.legs[n].to
-        return (n == r.legs.count - 1 ? r.to : r.live[n].trip?.calls.first { $0.seq == to.seq } ?? to)
-            .live(arrival: true) ?? 0
-    }
-    /// When it gets there as the engine told it last: by that the engine holds it for over, also while the phone still has them on it.
-    private func toldEnd(_ r: JourneyRide, _ n: Int) -> Double {
-        guard r.live[n].engine != nil else { return legEnd(r, n) }
-        let to = r.legs[n].to
-        return (r.live[n].told?.calls.first { $0.seq == to.seq } ?? to).live(arrival: true) ?? 0
-    }
-    /// The schedule returns indices in the same ride and leg order as the held journey.
-    func toAsk(now: Double, isEarly: Bool = false) -> [LiveAsk] {
-        guard let poll = liveSchedule(now: now, early: isEarly, includeLegs: true)
-        else { return [] }
-        let asks = allAsks
-        return poll.due.map { asks[$0] }
-    }
-
-    /// Writes the engine's answer to `q` on it (nil: none came); `lay` follows. With several journeys in one question `n` is this one's
-    /// place there. What was asked for a ride they are not on any more is not for the one in its place.
-    mutating func write(_ answer: Kante_V1_RefreshResponse?, to q: LiveQuestion, _ n: Int = 0, at: Date) {
-        let isSame = journey.asked().trips == q.journey.trips
-        for a in q.asks where rides.indices.contains(a.ride) && rides[a.ride].legs.indices.contains(a.leg) {
-            let r = rides[a.ride], leg = r.legs[a.leg], was = r.live[a.leg].at
-            guard (leg.tripID, leg.serviceDate) == (a.trip, a.date) else { continue }
-            if let trip = answer?.trips.first(where: { $0.tripID == a.trip && $0.serviceDate == a.date }) {
-                // (without live data an arrival by the timetable says nothing of when it is over)
-                apply(trip, ride: a.ride, leg: a.leg, at: answer?.realtime == true ? at : was)
-            } else if answer?.realtime == true, toldEnd(r, a.leg) < at.timeIntervalSince1970 {
-                // (there already, and the engine has nothing more of it)
-                noteOver(ride: a.ride, leg: a.leg, at: at)
-            } else { noteFailure(ride: a.ride, leg: a.leg) }
-        }
-        if isSame, let said = answer?.said, said.indices.contains(n) { hear(said[n]) }
-    }
-    /// Puts what the engine has answered to `q` on it (nil: nothing came).
-    mutating func take(_ answer: Kante_V1_RefreshResponse?, to q: LiveQuestion, _ n: Int = 0, at: Date) {
-        write(answer, to: q, n, at: at)
-        lay(now: at.timeIntervalSince1970)
+    /// What the engine has answered to one of those requests (nil: nothing came), which was asked at `now` and is about these.
+    static func heard(_ answer: String?, of all: [Self], now: Double) -> [TimelineWire.Updated?] {
+        TimelineWire.hear(.init(answer: answer, journeys: all.map(\.journey.words), now: now)) ?? all.map { _ in nil }
     }
     /// Its trips have been answered for, at some time.
     func hasHeard(ride n: Int) -> Bool {
@@ -148,12 +56,9 @@ nonisolated extension JourneyTimeline {
     }
 
     func stale(now: Date, offline: Bool, asking: Bool = false) -> String? {
-        guard let poll = liveSchedule(
-            now: now.timeIntervalSince1970, offline: offline, asking: asking, includeLegs: true
-        ) else { return nil }
-        return Self.words(poll.notice)
+        ask(now: now.timeIntervalSince1970, offline: offline, asking: asking).flatMap { Self.words($0.notice) }
     }
-    static func words(_ notice: LiveWire.Notice) -> String? {
+    static func words(_ notice: TimelineWire.Notice) -> String? {
         switch notice {
         case .none: return nil
         case .offline: return String(localized: "Offline · check times at the stop")

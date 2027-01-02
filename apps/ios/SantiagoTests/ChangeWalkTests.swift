@@ -130,6 +130,7 @@ final class ChangeWalkTests: XCTestCase {
             let (t, i) = try timeline(Self.changes[0]),
                 next = try XCTUnwrap(t.steps[i].next.flatMap { t.rides[$0].legs.first })
             var j = t.journey.api
+            j.clearKnown()
             let leg = try XCTUnwrap(j.legs
                 .firstIndex { $0.ride.tripID == next.tripID && $0.ride.from.quay == next.from.quay })
             j.legs[leg].ride.from.quay.precision = precision

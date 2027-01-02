@@ -780,7 +780,7 @@ final class LiveSessionTests: XCTestCase {
 
     /// What the engine says of the followed ride: so many minutes late, and what `change` does to it.
     private func said(late: Double = 0, _ change: (inout Kante_V1_Trip) -> Void = { _ in }) throws -> Kante_V1_Trip {
-        let leg = try XCTUnwrap(tracking.trip?.rides[0].legs[0]), s = UInt32(late * 60)
+        let leg = try XCTUnwrap(tracking.trip?.journey.planned.compactMap(\.rideLeg).first), s = UInt32(late * 60)
         return .with { r in
             (r.tripID, r.serviceDate, r.line, r.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
             r.calls[0].dep += s
@@ -813,36 +813,6 @@ final class LiveSessionTests: XCTestCase {
     }
     /// The alarm that is booked, as it is said.
     private var alarm: String? { notices.stops.first.flatMap { notices.pending[$0]?.content.body } }
-
-    /// Five minutes late as the app was ended, and 20 by now: by what was heard it is over, but the engine is asked before it is given up. Where it
-    /// is not reached, what was heard counts.
-    func testADelayThatHasGrownMeanwhileIsAskedFor() async throws {
-        defer { EngineClock.ahead = 0 }
-        for isDown in [true, false] {
-            EngineClock.ahead = 0
-            rides = Rides()
-            restart()
-            let there = try await followed(late: 5), later = try said(late: 20)
-            rides = Rides()
-            EngineClock.ahead = 43 * 60
-            openAgain { self.restart(isDown: isDown) }
-            if isDown {
-                await until("it is over") { KeptTrip(defaults) == nil }
-                XCTAssertNil(tracking.leftOff)
-                await until("so is its alarm") { notices.stops.isEmpty }
-                continue
-            }
-            await until("it is asked for") { await rides.asked == ["trip-old"] }
-            XCTAssertNotNil(KeptTrip(defaults), "until it is answered")
-            XCTAssertEqual(notices.stops.count, 1)
-            await rides.tell(later)
-            await rides.open()
-            await until("it is offered") { tracking.leftOff != nil }
-            await goOn()
-            XCTAssertEqual(try XCTUnwrap(tracking.trip?.end), there + 20 * 60, accuracy: 60)
-            XCTAssertEqual(notices.stops.count, 1)
-        }
-    }
 
     /// "Go on", while it is still being asked whether it is over at all: what comes of that is too late.
     func testWhatComesOfLookingBackIsTooLateOnceItGoesOn() async throws {

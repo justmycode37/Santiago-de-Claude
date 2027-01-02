@@ -44,7 +44,14 @@ export function savedOf(host: HTMLElement, swipes: Swipes, moving: () => Iterabl
         asks.forget(id);
       }
     return saved.map((s) => {
-      const t = times.get(s.id) ?? times.set(s.id, savedTimes(s)).get(s.id)!;
+      let t = times.get(s.id);
+      if (!t) {
+        times.set(s.id, (t = savedTimes(s)));
+        t.opened?.then(
+          () => (draw(), refresh()),
+          () => {},
+        );
+      }
       return { s, says: t.says(now), pinned: isPinned(s.id) };
     });
   }

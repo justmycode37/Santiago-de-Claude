@@ -88,6 +88,7 @@ struct SourcesTests {
         try #require(Self.app.count > 100)
         // looked up where they are shown (`LocalizedStringKey(x.name)`), or read by developers only
         let known: [String: Set<String>] = [
+            "KanteClient.swift": ["refresh"], // (the name of a method)
             "SettingsStore.swift": ["label"], "MapGroup.swift": ["label", "note"], "Addon.swift": ["name", "engineUse"],
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],

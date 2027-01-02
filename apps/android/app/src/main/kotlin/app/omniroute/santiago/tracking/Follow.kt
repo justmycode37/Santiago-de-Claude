@@ -7,23 +7,21 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import app.omniroute.santiago.i18n.AppLocalization
+import app.omniroute.santiago.journeys.aboard
 import app.omniroute.santiago.journeys.going
 import app.omniroute.santiago.journeys.heard
-import app.omniroute.santiago.journeys.hearing
 import app.omniroute.santiago.journeys.laid
 import app.omniroute.santiago.journeys.lineLabel
-import app.omniroute.santiago.journeys.on
-import app.omniroute.santiago.journeys.rideKey
-import app.omniroute.santiago.journeys.shifted
+import app.omniroute.santiago.journeys.plan
 import app.omniroute.santiago.journeys.way
 import app.omniroute.santiago.journeys.wayOf
+import app.omniroute.santiago.journeys.words
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Did
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.OwnEngine
-import app.omniroute.santiago.live.askRefresh
 import app.omniroute.santiago.live.lowPower
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.map.RailWays
@@ -664,8 +662,6 @@ object Follow {
 
         private fun timetableNow() = System.currentTimeMillis() + clockOffset
 
-        /** When the engine last had news of each ride (s), by key. */
-        private val seen = HashMap<String, Long>()
         var following = Following(kept)
             private set
 
@@ -682,7 +678,6 @@ object Follow {
 
         /** The last fix as the phone gave it. */
         private var heard: Fix? = null
-        private var liveAt: Long? = null
         private var connected = true
         private var networkJob: Job? = null
         private var hearing: FollowWire.Hear? = null
@@ -694,9 +689,6 @@ object Follow {
         private var waysJob: Job? = null
         private var waysDue: Boolean? = null
         private var closed = false
-
-        /** The trips of the vehicles that were around last, with when they came (elapsed ms). */
-        private var around = emptyList<LiveTrip>()
 
         /** The ways on from other vehicles, by the numbers of the offers. */
         private val ways = HashMap<Long, Pair<Trip, Journey>>()
@@ -725,12 +717,6 @@ object Follow {
         private val getOffAt = HashMap<Int, Long>()
         private var getOffStep = -1
 
-        private class Placed(val of: Journey, val trip: Trip, val journey: Journey)
-
-        /** The journey by the place of its vehicle, of which that one is made with that trip. */
-        private var placed: Placed? = null
-        private var placedOf: Journey? = null
-        private var ownTimesAt = Long.MIN_VALUE
         private var ownPlanFor: List<Any?> = emptyList()
         private var ownJob: Job? = null
         private var ownAskedAt = Long.MIN_VALUE / 2
@@ -787,12 +773,8 @@ object Follow {
         /** Measurements move with the clock: no departure or vehicle jumps, and no alarm comes of it. */
         private fun clockChanged(offset: Long) {
             if (closed) return
-            val shift = offset - clockOffset
             clockOffset = offset
             setRouting(FollowRouting(routing.options))
-            liveAt = liveAt?.plus(shift)
-            seen.replaceAll { _, at -> at + shift / 1000 }
-            journey = journey.shifted(shift)
             noteKey = ""
             newsOf = null
             recompute(quiet = true, forceAlarms = true)
@@ -863,25 +845,18 @@ object Follow {
         // ------------------------------------------------------------ another vehicle than planned
 
         /**
-         * They are on [found] in place of the vehicle planned for the ride of [step]. It goes by that one's times,
-         * platforms and way, and that one is asked for from here on.
+         * They are on another vehicle than planned for the ride of step [on]. What was said of their stop was by that
+         * one.
          */
-        private fun ride(step: Int, found: LiveTrip): Boolean {
-            val leg = (model?.steps?.get(step) as? RideStep)?.leg ?: return false
-            journey = journey.on(leg, found, routing.options) ?: return false
-            seen[tripKey(found.trip.tripId, found.trip.serviceDate)] = found.at / 1000
-            // What was said of their stop was by the times of the other one.
+        private fun changed(on: FollowWire.Onto) {
+            val step = on.step
             unsayGetOff(step)
             getOffAt.remove(step)
             FollowAlarm.again(app, alarmKey, step)
             FollowAlarm.again(app, alarmKey, step, TimetableAlerts.STOP_ID)
-            save(app, this)
-            findWays()
-            return true
+            val line = (model?.steps?.get(step) as? RideStep)?.first?.line ?: return
+            if (visible) onRide(FollowText.onAnother(on.which, lineLabel(line).ifEmpty { line.category }, translate))
         }
-
-        private fun sayRide(r: FollowWire.Replace, trip: Trip): String =
-            FollowText.onAnother(r.which, lineLabel(trip.line).ifEmpty { trip.line.category }, translate)
 
         /** null: the engine does not answer. */
         private suspend fun <T> answered(ask: suspend KanteClient.() -> T): T? =
@@ -898,9 +873,7 @@ object Follow {
             look.heading?.let { ask.setHeading(it.toFloat()) }
             scope.launch {
                 val found = answered { around(ask.build()) }
-                val at = EngineClock.elapsedMs()
-                if (found != null) around = found.tripsList.map { LiveTrip(it, at) }
-                recompute(did = Did(trips = FollowWire.Trips(look.id, found?.known)))
+                recompute(did = Did(trips = FollowWire.Trips(found?.words(), look.id)))
             }
         }
 
@@ -909,6 +882,7 @@ object Follow {
             scope.launch {
                 val (id, date) = p.key.split('|')
                 val ask = TripRequest.newBuilder().setId(id).setDate(date).build()
+                val at = timetableNow()
                 val trip = (if (p.taking) answered { liveTrip(ask) } else null) ?: answered { getTrip(ask) }
                 val r = routing
                 var found: PlanResponse? = null
@@ -922,7 +896,8 @@ object Follow {
                         down = e !is KanteException || !e.refused
                     }
                 found
-                    ?.let { OnboardJourney.pick(refineTransfers(app, it, r.options), trip!!, p.lastSeq) }
+                    ?.let { refineTransfers(app, it, r.options).journeysList.firstOrNull() }
+                    ?.aboard(trip!!, at, p.lastSeq, r.options)
                     ?.let { ways[p.id] = trip!! to it }
                 val reply = recompute(did = Did(way = FollowWire.Planned(down, p.id, found?.onward)))
                 if (p.taking && reply?.install == true) return@launch install(ways[p.id]!!.second)
@@ -970,34 +945,14 @@ object Follow {
             val here = view?.track?.takeIf { !it.off }?.i ?: 0
             val r = model?.takeIf { view?.live == true && !isOver }?.ownRide(own.key, here, view?.passed ?: -1, now)
             // (the engine's own times, which the place of the vehicle says better)
-            val leg = r?.let { journey.legsList.find { it.hasRide() && it.ride.key == r.leg.key }?.ride }
-            val trip = leg?.let { journey.heard[it.key]?.trip }
+            val leg = r?.let { journey.plan.legsList.find { it.hasRide() && it.ride.key == r.leg.key }?.ride }
+            val trip = leg?.let { journey.heard[it.key] }
             // (which vehicle runs is known only once the lists are read)
             val planFor = listOf(r?.step?.index, leg, trip, leg?.length)
             if (own.plan == null || planFor != ownPlanFor) {
                 ownPlanFor = planFor
                 own.follow(leg?.let { ownPlan(it, r.before, trip) })
             }
-            if (now - ownTimesAt !in 0L until 5_000L || placedOf !== journey) correctTimes()
-        }
-
-        /**
-         * The followed ride goes by the place of its vehicle; once they are off it the engine's times hold again. The
-         * journey itself keeps the engine's: it is what is asked about and kept.
-         */
-        private fun correctTimes() {
-            ownTimesAt = timetableNow()
-            placedOf = journey
-            val got = own.times()
-            val live = got?.let { journey.heard[it.id] }?.takeIf { isNews(it.trip, got.times) }
-            if (live == null) {
-                placed = null
-                return
-            }
-            if (placed?.let { it.of === journey && !isNews(it.trip, got.times) } == true) return
-            val trip = corrected(live.trip, got)
-            val heard = mapOf(got.id to LiveTrip(trip, live.at))
-            placed = Placed(journey, trip, journey.hearing(heard, null, routing.options))
         }
 
         /** "Get off now": what is said, booked and taken back. */
@@ -1056,31 +1011,12 @@ object Follow {
             val ask = hearing ?: return
             if (!visible && !serviceOn) return
             hearing = null
-            scope.launch { refresh(ask.id) }
+            scope.launch { refresh(ask) }
         }
 
-        /** Refresh returns an assessment for the full journey, including changes between its rides. */
-        private suspend fun refresh(id: Long) {
-            val now = timetableNow()
-            val answer =
-                try {
-                    askRefresh(listOf(journey), seen, now, kante()::refresh)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-            if (closed) return
-            val previous = journey
-            if (answer != null) {
-                if (answer.freshFor(previous, now)) liveAt = timetableNow()
-                journey = previous.hearing(answer.heard, answer.said[previous.rideKey()], routing.options)
-            }
-            if (previous !== journey) {
-                save(app, this)
-                findWays()
-            } else if (answer != null) waysDue?.takeIf { waysJob?.isActive != true }?.let(::findWays)
-            recompute(did = Did(heard = FollowWire.Heard(id, answer != null)))
+        private suspend fun refresh(ask: FollowWire.Hear) {
+            val answer = answered { refresh(ask.question) }
+            if (!closed) recompute(did = Did(heard = FollowWire.Heard(answer, ask.id)))
         }
 
         /**
@@ -1115,8 +1051,7 @@ object Follow {
                 // (one they took from where they are in the meantime is the better one)
                 val still = found.filter { journey.wayOf(it.step) == asked.wayOf(it.step) }
                 if (still.isEmpty()) return@launch
-                journey = journey.going(still, routing.options)
-                save(app, this@Session)
+                journey = journey.going(still)
                 recompute()
             }
         }
@@ -1148,8 +1083,7 @@ object Follow {
         }
 
         private fun applyReroute(take: FollowWire.Take, w: kante.v1.Walk) {
-            journey = journey.going(listOf(take.way(w)), routing.options)
-            save(app, this)
+            journey = journey.going(listOf(take.way(w)))
         }
 
         private fun host() =
@@ -1180,8 +1114,7 @@ object Follow {
             if (closed) return null
             val now = timetableNow()
             ownVehicle(now)
-            val trip = placed?.journey ?: journey
-            val reply = following.tell(trip, now, host(), sample, did) ?: return null
+            val reply = following.tell(journey, now, host(), sample, did) ?: return null
             if (reply.lost) onRide(NOT_UPDATED)
             // (they chose something else: the rules wait for no position any more)
             if (did.cancel && did.another == null || reply.accepted) onward = null
@@ -1198,11 +1131,18 @@ object Follow {
             val view = reply.show ?: return reply
             val m = following.model ?: return reply
             val isAnew = m.isAnew(model)
+            val before = journey
             model = m
+            journey = m.journey
             if (isAnew) onWays(m)
             if (view.over) {
                 Follow.stop(app)
                 return reply
+            }
+            if (view.trip?.shown != null) save(app, this)
+            if (did.heard != null || reply.onto != null) {
+                if (before.legsList != journey.legsList) findWays()
+                else waysDue?.takeIf { waysJob?.isActive != true }?.let(::findWays)
             }
             reply.hear?.let { hearing = it }
             hear()
@@ -1210,20 +1150,9 @@ object Follow {
             reply.look?.let(::lookAround)
             reply.plan?.let(::plan)
             if (reply.keep != null) saveKept(app, this)
+            reply.onto?.let(::changed)
             getOff(reply, view, now, did.rebook)
-            val replaced =
-                reply.replace?.let { r ->
-                    around.find { tripKey(it.trip.tripId, it.trip.serviceDate) == r.key }?.let { r to it }
-                }
-            if (replaced != null) {
-                val (r, found) = replaced
-                if (ride(r.step, LiveTrip(found.trip, now - (EngineClock.elapsedMs() - found.at)))) {
-                    if (visible) onRide(sayRide(r, found.trip))
-                    recompute(quiet, forceAlarms = true)
-                    return reply
-                }
-            }
-            val described =
+            val s =
                 describe(
                     m,
                     view,
@@ -1234,17 +1163,16 @@ object Follow {
                         to = to,
                         startedAt = startedAt,
                         rerouting = view.asking,
-                        liveAt = liveAt,
                         rideOffer = onOffer,
                     ),
                 )
             val getOffAlerts = getOffAlerts(now)
-            val s = described.copy(engineJourney = journey)
             mutable.value = s
             val canAlert = prefs.alightBuzz && view.canAlert
             // Booked even while the service runs: its main-thread tick can sleep with the CPU, and an RTC_WAKEUP alarm
             // wakes the session (FollowAlarm -> wakeForAlarm). The live alert and the alarm share one claim per exit.
-            FollowAlarm.sync(app, alarmKey, schedule = canAlert || getOffAlerts.isNotEmpty(), force = forceAlarms) {
+            val isForced = forceAlarms || reply.onto != null
+            FollowAlarm.sync(app, alarmKey, schedule = canAlert || getOffAlerts.isNotEmpty(), force = isForced) {
                 val before = if (canAlert) TimetableAlerts.notices(m, view, translate) else emptyList()
                 (before + getOffAlerts).map { it.onPhone(clockOffset) }
             }

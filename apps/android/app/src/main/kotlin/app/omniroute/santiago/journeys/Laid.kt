@@ -4,10 +4,9 @@ import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Kind
 import app.omniroute.santiago.kante.FollowWire.Row
 import app.omniroute.santiago.kante.FollowWire.Stage
+import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
-import app.omniroute.santiago.tracking.LiveTrip
-import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
 import app.omniroute.santiago.transfers.changed
 import app.omniroute.santiago.transfers.isObsolete
@@ -17,14 +16,14 @@ import java.util.Base64
 import java.util.WeakHashMap
 import kante.v1.Journey
 import kante.v1.JourneyAlert
-import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.PlanOptions
 import kante.v1.Quay
-import kante.v1.RideLeg
 import kante.v1.StopCall
+import kante.v1.Trip
 import kante.v1.Via
 import kante.v1.Walk
+import kante.v1.WalkDoor
 import kante.v1.WalkKind
 import kante.v1.WalkPoint
 import org.json.JSONArray
@@ -44,22 +43,22 @@ internal val Journey.plan: Journey
 private val Journey.ways: List<Journey.Way>
     get() = known.waysList.filter { it.hasWalk() || !it.station }
 
-/** The live times it goes by, by trip. */
-internal val Journey.heard: Map<String, LiveTrip>
-    get() = known.heardList.associate { tripKey(it.trip.tripId, it.trip.serviceDate) to LiveTrip(it.trip, it.ms) }
-
-private val Journey.Heard.ms
-    get() = (at * 1000).toLong()
+/** The vehicles that the engine had live times of, by trip. */
+internal val Journey.heard: Map<String, Trip>
+    get() = known.heardList.associate { tripKey(it.trip.tripId, it.trip.serviceDate) to it.trip }
 
 internal val PlanOptions.paceMps: Double
     get() = walkSpeed.takeIf { it > 0 }?.toDouble() ?: 1.3
 
-/** It as the rules are told of it. */
+/** It in the words that the rules read it by. They do not look at its legs where it says how it was planned. */
+internal fun Journey.told(): String = (if (hasKnown()) toBuilder().clearLegs().build() else this).words()
+
+internal fun journeyIn(words: String): Journey = Journey.parseFrom(Base64.getDecoder().decode(words))
+
+/** It, and what only this phone knows of it. */
 internal fun Journey.told(options: PlanOptions): FollowWire.Told =
     FollowWire.Told(
-        journey = plan.words(),
-        said = if (hasSaid()) said.words() else null,
-        heard = known.heardList.map { FollowWire.TripHeard(it.at, it.trip.words()) },
+        journey = told(),
         ways =
             ways.map {
                 FollowWire.WayTold(
@@ -103,104 +102,62 @@ internal fun FollowWire.Take.way(walk: Walk): Journey.Way =
 internal fun Journey.laid(options: PlanOptions = asPlanned, lines: Boolean = false): FollowWire.Laid? =
     FollowWire.lay(FollowWire.Lay(bare = !lines, now = 0.0, trip = told(options)))
 
-// ---------------------------------------------------------------- what was heard
-
-/** [change] of what is known of it. Its legs are as before: [relaid] follows. */
-private fun Journey.knowing(change: Journey.Known.Builder.() -> Unit): Journey {
-    // (what the engine is asked with is kept first: our own walks are not to be in it)
+/** It by these [found] ways of its walks, each in place of the one its step was given before. [relaid] follows. */
+internal fun Journey.going(found: List<Journey.Way>): Journey {
+    if (found.isEmpty()) return this
     val known = if (hasKnown()) known.toBuilder() else Journey.Known.newBuilder().setPlan(plan)
-    return held().toBuilder().setKnown(known.apply(change)).build()
+    val before = known.waysList.filter { old -> found.none { it.step == old.step } }
+    return toBuilder().setKnown(known.clearWays().addAllWays(before).addAllWays(found)).build()
 }
-
-/**
- * It by the live times of its [trips], and what the engine says of it by them. Times that come without that ([said]:
- * null) end what it said before.
- */
-internal fun Journey.hearing(trips: Map<String, LiveTrip>, said: JourneySaid?, options: PlanOptions): Journey {
-    val news = legsList.filter { it.hasRide() }.mapNotNull { trips[it.ride.key] }.distinct()
-    if (news.isEmpty() && (said == null || hasSaid() && said == this.said)) return this
-    val told = knowing {
-        val before = heardList.associateBy { tripKey(it.trip.tripId, it.trip.serviceDate) }
-        val now = LinkedHashMap(before)
-        for (live in news) {
-            val key = tripKey(live.trip.tripId, live.trip.serviceDate)
-            val old = before[key]
-            now[key] =
-                Journey.Heard.newBuilder()
-                    // (the engine has nothing more of one that is over)
-                    .setTrip(if (live.trip.callsCount == 0 && old != null) old.trip else live.trip)
-                    .setAt(if (live.at > 0) live.at / 1000.0 else old?.at ?: 0.0)
-                    .build()
-        }
-        clearHeard().addAllHeard(now.values)
-    }
-    val now = told.toBuilder().apply { if (said != null) setSaid(said) else clearSaid() }.build()
-    return now.relaid(options)
-}
-
-/** Its clock is another one by [ms]. */
-internal fun Journey.shifted(ms: Long): Journey =
-    if (!hasKnown()) this
-    else
-        knowing {
-            for (i in 0 until heardCount) if (getHeard(i).at > 0)
-                setHeard(i, getHeard(i).toBuilder().setAt(getHeard(i).at + ms / 1000.0))
-        }
-
-/**
- * They are on [trip] in place of the vehicle planned for the ride at [leg] (as in [Journey.getLegsList]): another one
- * of its line, with the same stops from where they board to where they get off. It has that one's calls, times and way,
- * and every leg keeps its number. Nothing is said of that ride until the engine is asked again. Null: it is none (or
- * the same one, or they stay seated while it goes on as another trip).
- */
-internal fun Journey.on(leg: Int, trip: LiveTrip, options: PlanOptions): Journey? {
-    val new = rideOn(leg, trip.trip) ?: return null
-    val was = getLegs(leg).ride
-    val on = held()
-    val k = on.plan.legsList.indexOfFirst { it.hasRide() && it.ride.key == was.key && it.ride.from.seq == was.from.seq }
-    if (k < 0) return null
-    val said = on.said.toBuilder()
-    said.ridesList.indexOfFirst { it.firstLeg == k }.takeIf { it >= 0 }?.let(said::removeRides)
-    val plan = on.plan.toBuilder().setLegs(k, Leg.newBuilder().setRide(new)).build()
-    val swapped = on.knowing { setPlan(plan) }.toBuilder().apply { if (hasSaid()) setSaid(said) }
-    // (until it is laid out again, which a build without the rules never does)
-    swapped.setLegs(leg, Leg.newBuilder().setRide(new))
-    return swapped.build().hearing(mapOf(new.key to trip), if (on.hasSaid()) said.build() else null, options)
-}
-
-/** It by these [found] ways of its walks, each in place of the one its step was given before. */
-internal fun Journey.going(found: List<Journey.Way>, options: PlanOptions): Journey =
-    if (found.isEmpty()) this
-    else
-        knowing {
-                val before = waysList.filter { old -> found.none { it.step == old.step } }
-                clearWays().addAllWays(before).addAllWays(found)
-            }
-            .relaid(options)
 
 /** The way that step was given last. */
 internal fun Journey.wayOf(step: Int): Journey.Way? = known.waysList.lastOrNull { it.step == step }
 
 // ---------------------------------------------------------------- its legs
 
-/** It by now: the rides by their live times, the walks by the ways known for them, and when each of them is. */
-internal fun Journey.relaid(options: PlanOptions): Journey = laid(options)?.let { by(it, options).journey } ?: this
+/** It by now: the walks by the ways known for them, and when each of them is. */
+internal fun Journey.relaid(options: PlanOptions): Journey =
+    laid(options, lines = true)?.let { written(it)!!.by(it, options).journey } ?: this
+
+/**
+ * What of it is kept while nobody looks at it, without a place or a way in it. [relaid] shows it again. Null: nothing.
+ */
+internal fun Journey.compact(): Journey? =
+    TimelineWire.keep(TimelineWire.Keep(brief = true, heard = true, journey = told()))?.let(::journeyIn)
+
+/** A journey as the rules wrote it: with the legs as they were planned, and the rides as they run. */
+internal class Written(val journey: Journey, val parts: List<FollowWire.ShownPart>)
+
+/** Null: it is as it was told. */
+internal fun Journey.written(laid: FollowWire.Laid): Written? =
+    laid.shown?.let { shown ->
+        Written(shown.journey?.let(::journeyIn) ?: this, shown.parts)
+    }
 
 /**
  * A journey by what the rules said of it. [legs]: the first of each step in it. A step without one is where the next
  * is.
  */
-internal class Arranged(val journey: Journey, val laid: FollowWire.Laid, val legs: List<Int>)
+internal class Arranged(
+    val journey: Journey,
+    val laid: FollowWire.Laid,
+    val legs: List<Int>,
+    val parts: List<Part>,
+)
 
 /** [last]: how it was before. */
-internal fun Journey.by(laid: FollowWire.Laid, options: PlanOptions, last: Journey = this): Arranged {
-    val (plan, heard, ways) = Triple(plan, heard, ways)
+internal fun Written.by(laid: FollowWire.Laid, options: PlanOptions, last: Journey? = null): Arranged {
+    val plan = journey.plan
+    val heard = journey.heard
+    val ways = journey.ways
     val legs = ArrayList<Leg>()
+    val parts = ArrayList<Part>()
     val at = IntArray(laid.steps.size)
     /** Where the legs of the plan are in it. */
     val index = IntArray(plan.legsCount)
     val alerts = ArrayList<JourneyAlert>()
-    val rides = laid.steps.filter { it.ride != null }.map { st -> st.legs.map { plan.getLegs(it).ride.by(heard) } }
+    val rides = laid.steps.filter { it.ride != null }.map { st -> st.legs.map { journey.getLegs(it).ride } }
+    val turns = this.parts.filter { journey.getLegs(it.first).hasRide() }.map { it.turns }
     var next = 0
     /** Some steps along the platform are no step of the journey: they begin as the ride before them ends. */
     fun besides(until: Int) {
@@ -218,6 +175,7 @@ internal fun Journey.by(laid: FollowWire.Laid, options: PlanOptions, last: Journ
         st.legs.forEach { index[it] = legs.size + (if (st.ride != null) it - st.legs.first() else 0) }
         next += st.legs.size
         if (st.ride != null) {
+            parts += Part.Ride(at[i], rides[st.ride], turns = turns[st.ride])
             rides[st.ride].forEach { legs += Leg.newBuilder().setRide(it).build() }
             return@forEachIndexed
         }
@@ -226,14 +184,18 @@ internal fun Journey.by(laid: FollowWire.Laid, options: PlanOptions, last: Journ
             st.walks(plan, way, st.prevRide?.let { rides[it].last().to }, st.nextRide?.let { rides[it].first().from })
         walks.forEachIndexed { k, w ->
             st.legs.getOrNull(k)?.let { index[it] = legs.size }
+            parts += Part.Foot(legs.size, w)
             legs += Leg.newBuilder().setWalk(w).build()
         }
         val said =
-            way ?: known.waysList.lastOrNull { it.step == i && it.station && !it.hasWalk() && it.ends == st.ends }
+            way
+                ?: journey.known.waysList.lastOrNull {
+                    it.step == i && it.station && !it.hasWalk() && it.ends == st.ends
+                }
         if (walks.isNotEmpty()) alerts += walks.first().notices(st, said, at[i], options)
     }
     besides(plan.legsCount)
-    val out = toBuilder().clearLegs().addAllLegs(legs).clearAlerts()
+    val out = journey.toBuilder().clearLegs().addAllLegs(legs).clearAlerts()
     for (alert in plan.alertsList) {
         val step = if (alert.hasLeg()) laid.steps.find { alert.leg in it.legs } else null
         if (alert.isObsolete(plan, heard, step)) continue
@@ -243,25 +205,20 @@ internal fun Journey.by(laid: FollowWire.Laid, options: PlanOptions, last: Journ
         )
     }
     out.addAllAlerts(alerts)
-    val begin = legs.firstOrNull()?.begins ?: dep
-    val end = legs.lastOrNull()?.ends ?: arr
+    val begin = legs.firstOrNull()?.begins ?: journey.dep
+    val end = legs.lastOrNull()?.ends ?: journey.arr
     // (a bad observation may put the arrival before the departure: the times stay as they were then)
     if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
     out.setWalkM(legs.sumOf { it.walk.distanceM }).setWalkS(legs.sumOf { it.walk.durationS })
-    val journey = out.build().let { if (it == last) last else it }
-    synchronized(projected) { projected[journey] = Shown(laid) }
-    return Arranged(journey, laid, at.toList())
+    val result = out.build().let { if (it == last) last else it }
+    synchronized(projected) { projected[result] = Shown(laid, parts) }
+    return Arranged(result, laid, at.toList(), parts)
 }
 
-/** The ride as it goes by what was [heard] of its trip. */
-private fun RideLeg.by(heard: Map<String, LiveTrip>): RideLeg =
-    heard[key]?.trip?.takeIf { it.callsCount > 0 }?.let(::updated) ?: this
-
-/** The calls that step [st] on foot leads from and to now. */
-internal fun Journey.ends(laid: FollowWire.Laid, st: Stage): Pair<StopCall?, StopCall?> {
-    val (plan, heard) = plan to heard
-    fun legs(ride: Int?) = laid.steps.find { ride != null && it.ride == ride }?.legs?.map { plan.getLegs(it).ride }
-    return legs(st.prevRide)?.last()?.by(heard)?.to to legs(st.nextRide)?.first()?.by(heard)?.from
+/** The calls that step [st] on foot leads from and to now, of these [legs] as the rules wrote them. */
+internal fun ends(legs: List<Leg>, laid: FollowWire.Laid, st: Stage): Pair<StopCall?, StopCall?> {
+    fun ride(n: Int?) = laid.steps.find { n != null && it.ride == n }?.legs?.map { legs[it].ride }
+    return ride(st.prevRide)?.last()?.to to ride(st.nextRide)?.first()?.from
 }
 
 /** The engine's walk of step [st]. A change it has none for is one of no length. */
@@ -344,7 +301,7 @@ private fun Walk.inPlaceOf(original: Walk, before: StopCall?, after: StopCall?):
 // ---------------------------------------------------------------- what a list and its details show
 
 /** What a journey says as long as neither it nor the clock moves. */
-private class Shown(val laid: FollowWire.Laid?) {
+private class Shown(val laid: FollowWire.Laid?, val legs: List<Part>) {
     var parts: List<Part>? = null
     var transfers: List<Transfer>? = null
 }
@@ -358,14 +315,25 @@ private fun Journey.shown(): Shown {
             return it
         }
     }
-    val result = Shown(laid())
+    val laid = laid(lines = hasKnown())
+    val written = laid?.let(::written)
+    val legs = if (hasKnown()) written?.by(laid, asPlanned, this)?.parts else written?.all()
+    val result = Shown(laid, legs.orEmpty())
     synchronized(projected) { projected[this] = result }
     return result
 }
 
+/** The legs of a ride one sits through together, and no steps along the platform. */
+private fun Written.all(): List<Part> = parts.map { part ->
+    val legs = journey.legsList.subList(part.first, part.last + 1)
+    if (legs[0].hasWalk()) Part.Foot(part.first, legs[0].walk)
+    else Part.Ride(part.first, legs.map { it.ride }, turns = part.turns)
+}
+
+/** Its legs as they are shown. */
 internal fun Journey.parts(): List<Part> {
     val shown = shown()
-    return shown.parts ?: assembled().through(viaList, shown.laid).also { shown.parts = it }
+    return shown.parts ?: shown.legs.through(viaList, shown.laid).also { shown.parts = it }
 }
 
 /** From each ride to the next, as they can be made by the times it has. */

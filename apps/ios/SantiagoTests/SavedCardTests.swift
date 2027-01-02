@@ -91,14 +91,14 @@ final class SavedCardTests: XCTestCase {
         XCTAssertTrue(log.add(draft.journey, dep: draft.dep, arr: draft.arr, now: now, plan: draft.plan))
         d.set(log.data, forKey: SavedJourneyLog.key)
         let e = try XCTUnwrap(SavedJourneyLog.read(d).list(now: now).first)
-        XCTAssertEqual(e.timeline?.wholeQuestion.journey, line.wholeQuestion.journey)
+        XCTAssertEqual(e.timeline?.asked, line.asked)
         XCTAssertEqual(e.j.rides, draft.journey.rides)
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(e.j), as: UTF8.self).contains("\"plan\""))
         var here = saved.j.from
         here.title = JourneyEnd.yourLocation
         let board = line.toKeep(line.shown(from: here, to: saved.j.to, arriveBy: false))
         let copy = try XCTUnwrap(board.plan?.timeline(to: "Zürich HB"))
-        XCTAssertEqual(copy.wholeQuestion.journey.legs, Array(line.wholeQuestion.journey.legs.dropFirst()))
+        XCTAssertEqual(copy.asked.legs, Array(line.asked.legs.dropFirst()))
         XCTAssertEqual(copy.rides.first?.said?.firstLeg, 0)
         XCTAssertEqual(copy.start, t + 600)
     }
@@ -186,7 +186,7 @@ final class SavedCardTests: XCTestCase {
         var s = kept()
         let e = Engine(), now = Date(timeIntervalSince1970: t - 600)
         let store = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine, now: { now })
-        var answer = Engine.live(plan(s).wholeQuestion.journey)
+        var answer = Engine.live(plan(s).asked)
         answer.said[0].changes[0].level = .missed
         e.response = answer
         await store.refresh()
@@ -321,7 +321,7 @@ final class SavedCardTests: XCTestCase {
             }, walk: { _ in throw KanteError(reason: .down) }, trip: { _ in
                 XCTFail("A saved card asked for an individual trip")
                 throw KanteError(reason: .down)
-            }, reverse: { _ in throw KanteError(reason: .down) }, refresh: { q in
+            }, reverse: { _ in throw KanteError(reason: .down) }, refresh: SaidStandIn.refresh { q in
                 let gate = self.gate
                 self.lock.withLock { self._asked.append(q) }
                 await gate?.wait()
@@ -350,16 +350,16 @@ final class SavedCardTests: XCTestCase {
             $0.calls = [Fx.call(1, "Bern", label: "7", dep: UInt32(t + 180), aimedDep: UInt32(t),
                                 live: true, planned: "4"), timeline.rides[0].to]
         }
-        let question = timeline.wholeQuestion.journey
+        let question = timeline.asked
         var second = Engine.live(question).trips[1]
         e.response = SaidStandIn.refresh([question], [trip, second])
         await reopen().refresh()
         let next = reopen()
         await next.refresh()
         XCTAssertEqual(e.asked.count, 1, "reloading a fresh card asked again")
-        now = Date(timeIntervalSince1970: t + 1800)
+        now = Date(timeIntervalSince1970: t + 120)
         second.calls[1].arr += 300
-        let held = try XCTUnwrap(SavedJourneyLog.read(d).items.first?.timeline?.wholeQuestion.journey)
+        let held = try XCTUnwrap(SavedJourneyLog.read(d).items.first?.timeline?.asked)
         e.response = SaidStandIn.refresh([held], [second])
         await next.refresh(all: true)
         XCTAssertEqual(e.asked.last?.first?.legs.first?.ride.lastDep, UInt32(t + 180))
@@ -373,6 +373,13 @@ final class SavedCardTests: XCTestCase {
         XCTAssertEqual(card.rides.first?.late, 3)
         XCTAssertEqual(card.rides.first?.quay, .init(kind: .platform, label: "7", planned: "4"))
         XCTAssertEqual(card.leave, t + 180)
+
+        now = Date(timeIntervalSince1970: t + 1800)
+        await reopen().refresh(all: true)
+        XCTAssertEqual(
+            SavedJourneyLog.read(d).items.first?.heard, now.timeIntervalSince1970,
+            "nothing more is waited for of a ride that is over"
+        )
     }
 
     func testTimetableOrEmptyAnswerWasShownAsFresh() async throws {
@@ -390,7 +397,7 @@ final class SavedCardTests: XCTestCase {
         e.response = .with { $0.realtime = true; $0.said = [said] }
         await store.refresh(all: true)
         XCTAssertEqual(store.waiting.count, 1, "A feed without this train still needs a retry")
-        var unrelated = Engine.live(plan(s).wholeQuestion.journey)
+        var unrelated = Engine.live(plan(s).asked)
         for i in unrelated.trips.indices { unrelated.trips[i].serviceDate = "2026-12-09" }
         e.response = unrelated
         await store.refresh(all: true)
@@ -404,7 +411,7 @@ final class SavedCardTests: XCTestCase {
         var s = kept()
         let e = Engine(), now = Date(timeIntervalSince1970: t - 60), scheduled = s.arr
         let store = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine, now: { now })
-        let q = plan(s).wholeQuestion.journey
+        let q = plan(s).asked
         var trips = Engine.live(q).trips
         trips[1].calls[1].arr += 10800
         e.response = SaidStandIn.refresh([q], trips)
@@ -422,7 +429,7 @@ final class SavedCardTests: XCTestCase {
         let e = Engine(), now = Date(timeIntervalSince1970: t - 60)
         let store = SavedCardStore(list: { _ in [s] }, keep: { _, new in s = new }, engine: e.engine,
                                    now: { now }, secs: { secs })
-        var partial = Engine.live(plan(s).wholeQuestion.journey)
+        var partial = Engine.live(plan(s).asked)
         partial.trips.removeLast()
         e.response = partial
         await store.refresh()
@@ -494,7 +501,7 @@ final class SavedCardTests: XCTestCase {
         var s = kept()
         let start = Gate(), finish = Gate(), now = Date(timeIntervalSince1970: t - 60)
         var engine = Engine().engine
-        engine.refresh = { q in
+        engine.refresh = SaidStandIn.refresh { q in
             await start.open()
             await finish.wait()
             return Engine.live(q[0])

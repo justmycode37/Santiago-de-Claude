@@ -2,24 +2,24 @@
 use super::pb::{
     Coord, Journey, Kind, Leg, Quay, RideLeg, Said, SaidChange, SaidRide, StopCall, Trip, Walk, WalkPoint,
 };
-use super::rows::Found;
+use super::{raw, rows::Found};
 use crate::geo::{decode_at, encode_at, Place, FINE};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use prost::Message;
 use serde_json::{json, Value};
 
 /// So many metres along a street.
-fn at(m: f64) -> Place {
+pub(super) fn at(m: f64) -> Place {
     Place { lat: 47., lon: 8.5 + m / 75_800. }
 }
 fn coord(m: f64) -> Option<Coord> {
     Some(Coord { lat_e7: (at(m).lat * 1e7).round() as i32, lon_e7: (at(m).lon * 1e7).round() as i32 })
 }
-fn words(m: &impl Message) -> String {
+pub(super) fn words(m: &impl Message) -> String {
     STANDARD.encode(m.encode_to_vec())
 }
 /// Platform `label` of a station there.
-fn quay(station: &str, label: &str, m: f64) -> Option<Quay> {
+pub(super) fn quay(station: &str, label: &str, m: f64) -> Option<Quay> {
     let (id, station_id) = (format!("{station}:{label}"), format!("st:{station}"));
     Some(Quay {
         id,
@@ -31,17 +31,17 @@ fn quay(station: &str, label: &str, m: f64) -> Option<Quay> {
         ..Default::default()
     })
 }
-fn stop(seq: u32, quay: Option<Quay>, arr: u32, dep: u32) -> StopCall {
+pub(super) fn stop(seq: u32, quay: Option<Quay>, arr: u32, dep: u32) -> StopCall {
     let t = |t: u32| (t > 0).then_some(t);
     StopCall { seq, quay, arr: t(arr), aimed_arr: t(arr), dep: t(dep), aimed_dep: t(dep), ..Default::default() }
 }
-fn ride(trip: &str, calls: &[StopCall]) -> RideLeg {
+pub(super) fn ride(trip: &str, calls: &[StopCall]) -> RideLeg {
     let [from, intermediate @ .., to] = calls else { panic!("where to?") };
     let (from, intermediate, to) = (Some(from.clone()), intermediate.to_vec(), Some(to.clone()));
     RideLeg { trip_id: trip.into(), service_date: "d".into(), from, to, intermediate, ..Default::default() }
 }
 /// A way that the engine knows, at 1 m/s.
-fn walk(kind: i32, dep: u32, from: f64, to: f64) -> Walk {
+pub(super) fn walk(kind: i32, dep: u32, from: f64, to: f64) -> Walk {
     let took = (to - from).abs() as u32;
     let point = |m: f64| Some(WalkPoint { pos: coord(m), quay: None });
     Walk {
@@ -56,11 +56,11 @@ fn walk(kind: i32, dep: u32, from: f64, to: f64) -> Walk {
         ..Default::default()
     }
 }
-fn journey(dep: u32, arr: u32, legs: Vec<Kind>) -> Journey {
-    Journey { dep, arr, legs: legs.into_iter().map(|k| Leg { kind: Some(k) }).collect(), said: None }
+pub(super) fn journey(dep: u32, arr: u32, legs: Vec<Kind>) -> Journey {
+    Journey { dep, arr, legs: legs.into_iter().map(|k| Leg { kind: Some(k) }).collect() }
 }
 /// On foot to a, by train to platform 3 of b, over to platform 6, on to c, and 200 m on foot.
-fn trip() -> Journey {
+pub(super) fn trip() -> Journey {
     journey(
         900,
         3200,
@@ -73,31 +73,56 @@ fn trip() -> Journey {
         ],
     )
 }
-fn told(j: &Journey) -> Value {
+pub(super) fn told(j: &Journey) -> Value {
     json!({"journey":words(j),"pace":1})
 }
-fn ask(q: Value) -> Value {
+/// What a test says beside the journey (`heard`, `said`) is in it, as the rules keep it.
+pub(super) fn kept(mut q: Value) -> Value {
+    let words = |v: &Value| v.as_str().and_then(|w| STANDARD.decode(w).ok());
+    if q["heard"].is_null() && q["said"].is_null() {
+        return q;
+    }
+    let (Some(plan), heard, said) = (words(&q["journey"]), q["heard"].take(), words(&q["said"])) else { return q };
+    let mut known = raw::message(1, &plan);
+    for h in heard.as_array().into_iter().flatten() {
+        let mut one = raw::message(1, &words(&h["trip"]).unwrap());
+        raw::put_double(&mut one, 2, h["at"].as_f64().unwrap());
+        raw::put(&mut known, 2, one);
+    }
+    let mut all = plan;
+    said.iter().for_each(|s| raw::put(&mut all, 11, s));
+    raw::put(&mut all, 1003, known);
+    q["journey"] = json!(STANDARD.encode(all));
+    let more = q.as_object_mut().unwrap();
+    more.retain(|k, _| k != "heard" && k != "said");
+    q
+}
+fn open(q: Value) -> super::Trip {
+    serde_json::from_value::<super::Told>(kept(q)).unwrap().opened().unwrap().2
+}
+fn ask(mut q: Value) -> Value {
+    q["trip"] = kept(q["trip"].take());
     json!(serde_json::from_value::<super::rows::Lay>(q).unwrap().laid())
 }
-fn lay(trip: &Value, now: u32) -> Value {
+pub(super) fn lay(trip: &Value, now: u32) -> Value {
     ask(json!({"trip":trip,"now":now}))
 }
-fn heard(r: &RideLeg, change: impl FnOnce(&mut Trip)) -> Value {
+pub(super) fn heard(r: &RideLeg, change: impl FnOnce(&mut Trip)) -> Value {
     let calls = r.calls().cloned().collect();
     let mut t = Trip { trip_id: r.trip_id.clone(), service_date: "d".into(), calls, ..Default::default() };
     change(&mut t);
     json!({"trip":words(&t),"at":1000})
 }
 /// The ride to c, as it was heard later.
-fn second(change: impl FnOnce(&mut Trip)) -> Value {
+pub(super) fn second(change: impl FnOnce(&mut Trip)) -> Value {
     let Some(Kind::Ride(r)) = trip().legs.swap_remove(3).kind else { unreachable!() };
     heard(&r, change)
 }
-fn all<'a>(laid: &'a Value, of: &str) -> Vec<&'a Value> {
+pub(super) fn all<'a>(laid: &'a Value, of: &str) -> Vec<&'a Value> {
     laid["steps"].as_array().unwrap().iter().map(|s| &s[of]).collect()
 }
 /// How many metres along the street each point of a step is.
-fn line(laid: &Value, step: usize) -> Vec<f64> {
+pub(super) fn line(laid: &Value, step: usize) -> Vec<f64> {
     let path = decode_at(laid["lines"][step]["path"].as_str().unwrap(), FINE);
     path.iter().map(|p| ((p.lon - 8.5) * 75_800.).round()).collect()
 }
@@ -345,7 +370,7 @@ fn each_walk_is_asked_for_again_where_its_platform_has_gone() {
 
 /// `trip` while it is followed: a step has been reached at a time and a place, or was still ahead of them then.
 fn followed(q: &Value, now: f64, at: usize, change: impl FnOnce(&mut [Found])) -> Value {
-    let trip = serde_json::from_value::<super::Told>(q.clone()).unwrap().read().unwrap();
+    let trip = open(q.clone());
     let mut found = vec![Found::default(); 8];
     change(&mut found);
     let at = super::At { step: Some(at), ..Default::default() };
@@ -447,7 +472,7 @@ fn the_last_walk_waits_for_a_stay_nobody_told_of() {
 /// Only they can know whether they have been at a place, and only where they may have been there they are asked.
 #[test]
 fn they_are_asked_of_a_via_only_they_can_know_they_have_been_at() {
-    use super::{Asking, At, Followed, Told, When};
+    use super::{Asking, At, Followed, When};
     // A stay of ten minutes at a place, begun at 160 s, and another place after it.
     let asked = |id: &str, m: f64, now: f64, vias: usize, asking: Asking| {
         let mut legs = vec![walk(5, 100, -60., 0.), walk(4, 760, 0., 60.)];
@@ -458,7 +483,7 @@ fn they_are_asked_of_a_via_only_they_can_know_they_have_been_at() {
         wishes.resize(vias, json!({"place":{"id":"","point":at(900.)},"stayS":600}));
         let mut q = told(&journey(100, 2320, legs.into_iter().map(Kind::Walk).collect()));
         q["vias"] = json!(wishes);
-        let trip = serde_json::from_value::<Told>(q).unwrap().read().unwrap();
+        let trip = open(q);
         let at = At { step: Some(usize::from(now > 160.)), here: Some(at(m)), ..Default::default() };
         let laid = trip.lay(When { now, engine: now }, &[], &at);
         let seen = Followed::of(&trip, &laid, now, at).see(0, asking).unwrap();
@@ -484,7 +509,7 @@ fn they_are_asked_of_a_via_only_they_can_know_they_have_been_at() {
         let mut q = told(&journey(100, 160, vec![Kind::Walk(walk(4, 100, -60., 0.))]));
         let wish = |m: f64| json!({"place":{"id":"","point":at(m)},"stayS":600});
         q["vias"] = json!([wish(0.), wish(900.)]);
-        let trip = serde_json::from_value::<Told>(q).unwrap().read().unwrap();
+        let trip = open(q);
         let at = At { step: Some(0), here: Some(at(m)), ..Default::default() };
         let laid = trip.lay(When { now: 130., engine: 130. }, &[], &at);
         Followed::of(&trip, &laid, 130., at).see(0, here).map(|s| s.ask)
@@ -607,7 +632,7 @@ fn a_change_is_worth_what_the_engine_says_of_it() {
     let is_said = |dep: u32| {
         let mut q = told(&trip());
         q["heard"] = json!([second(|t| t.calls[0].dep = Some(dep))]);
-        let trip = serde_json::from_value::<super::Told>(q).unwrap().read().unwrap();
+        let trip = open(q);
         let laid = trip.lay(super::When { now: 0., engine: 0. }, &[], &super::At::default());
         trip.live(&laid, 0.).iter().map(|s| s.tight).collect::<Vec<_>>()
     };

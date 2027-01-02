@@ -5,8 +5,10 @@ import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.ends
 import app.omniroute.santiago.journeys.going
 import app.omniroute.santiago.journeys.laid
+import app.omniroute.santiago.journeys.relaid
 import app.omniroute.santiago.journeys.walkOf
 import app.omniroute.santiago.journeys.wayOf
+import app.omniroute.santiago.journeys.written
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.stations.Station3D
@@ -89,7 +91,9 @@ internal class StationTransfers(
 
     suspend fun refine(journey: Journey, options: PlanOptions, opened: Boolean = false): Journey {
         val laid = journey.laid(options) ?: return journey
-        return journey.going(ways(journey, laid, options, opened), options)
+        return ways(journey, laid, options, opened).let {
+            if (it.isEmpty()) journey else journey.going(it).relaid(options)
+        }
     }
 
     /**
@@ -103,15 +107,16 @@ internal class StationTransfers(
         opened: Boolean = true,
         first: Int = 0,
         again: Boolean = false,
-    ): List<Journey.Way> =
-        laid.steps.withIndex().drop(first).mapNotNull { (i, step) ->
+    ): List<Journey.Way> {
+        val legs = (journey.written(laid)?.journey ?: journey).legsList
+        return laid.steps.withIndex().drop(first).mapNotNull { (i, step) ->
             currentCoroutineContext().ensureActive()
             // (one of several legs is the engine's alone)
             val ends = step.ends?.takeIf { step.legs.size < 2 } ?: return@mapNotNull null
             val old = journey.wayOf(i)
             val known = old?.takeIf { it.station && it.ends == ends }
             if (!again && !step.due && (step.way != null || known != null)) return@mapNotNull null
-            val (before, after) = journey.ends(laid, step)
+            val (before, after) = ends(legs, laid, step)
             val found = way(journey.walkOf(step), step, before, after, options, opened)
             // (nothing is known or to be said any more)
             (found ?: known?.let { Journey.Way.newBuilder().setStation(true) })
@@ -120,6 +125,7 @@ internal class StationTransfers(
                 ?.build()
                 ?.takeIf { it != old }
         }
+    }
 
     /** Null: it stays as it is. */
     private suspend fun way(

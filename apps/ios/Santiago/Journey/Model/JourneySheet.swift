@@ -532,10 +532,10 @@ nonisolated extension JourneyTimeline {
         } else {
             for (n, s) in stops.enumerated() {
                 let prior = n > 0 ? Int(stops[n - 1].board.seq) : -1
-                for (seq, k) in b.seqIndex[0].sorted(by: { $0.key < $1.key })
-                    where Int(seq) > prior && seq < s.board.seq && !stops.contains(where: { $0.board.seq == seq })
+                for c in b.legs[0].calls.sorted(by: { $0.seq < $1.seq })
+                    where Int(c.seq) > prior && c.seq < s.board.seq && !stops.contains(where: { $0.board.seq == c.seq })
                 {
-                    rows.append(.passed(name: b.stops[k].stopName, note: String(localized: "\(lb.label) only")))
+                    rows.append(.passed(name: c.stopName, note: String(localized: "\(lb.label) only")))
                 }
                 rows.append(row(s, last: n == stops.count - 1))
             }
@@ -636,12 +636,12 @@ nonisolated extension JourneyTimeline {
 
     private func rideItem(_ i: Int, _ c: SheetContext) -> RideItem {
         let st = steps[i], n = st.ride!, r = rides[n], stops = r.stops, before = ladder(i - 1), after = ladder(i + 1)
-        let lo = max(1, before.last.map { (r.seqIndex[0][$0.board.seq] ?? 0) + 1 } ?? 1)
+        let lo = max(1, before.last.map { (r.stop(0, $0.board.seq) ?? 0) + 1 } ?? 1)
         let hi = max(
             lo,
             min(
                 stops.count - 1,
-                after.first.map { r.seqIndex[r.seqIndex.count - 1][$0.alight.seq] ?? stops.count - 1 } ?? stops
+                after.first.map { r.stop(r.legs.count - 1, $0.alight.seq) ?? stops.count - 1 } ?? stops
                     .count - 1
             )
         )
@@ -652,7 +652,7 @@ nonisolated extension JourneyTimeline {
         struct Turn { var k: Int; var line: ShownLine; var to: String; var splits: Bool }
         let turns = r.turns.map { k in
             Turn(
-                k: r.seqIndex[k][r.legs[k].from.seq] ?? -1,
+                k: r.stop(k, r.legs[k].from.seq) ?? -1,
                 line: ShownLine(r.legs[k].line, to: r.legs[k].headsign),
                 to: r.legs[k].headsign,
                 splits: split?.next == k

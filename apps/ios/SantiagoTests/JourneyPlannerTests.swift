@@ -433,26 +433,26 @@ final class JourneyPlannerTests: XCTestCase {
             to: Fx.call(2, "C", arr: Fx.at(40)),
             stay: true
         )
-        var ride = JourneyRide(legs: [a.ride, b.ride])
-        ride.apply(
+        var l = JourneyTimeline(Journey(Fx.journey("j", [a, b])), destination: "Z")
+        var ride: JourneyRide { l.rides[0] }
+        l.apply(
             .with { $0.calls = [
                 Fx.call(1, "A", dep: Fx.at(3)),
                 Fx.call(2, "M", arr: Fx.at(1), dep: Fx.at(14)),
                 Fx.call(3, "B", arr: Fx.at(27), dep: Fx.at(99))
             ] },
-            leg: 0
+            ride: 0, leg: 0, at: Date(kante: Fx.at(1))
         )
         XCTAssertEqual(ride.stops[1].arr, Fx.at(3), "never before the stop it left")
         XCTAssertEqual(ride.stops[2].arr, Fx.at(27))
         XCTAssertEqual(ride.stops[2].dep, Fx.at(27), "the next trip's departure, not before it is there")
-        ride.apply(
+        l.apply(
             .with { $0.calls = [Fx.call(1, "B", arr: Fx.at(1), dep: Fx.at(29)), Fx.call(2, "C", arr: Fx.at(45))] },
-            leg: 1
+            ride: 0, leg: 1, at: Date(kante: Fx.at(2))
         )
         XCTAssertEqual(ride.stops[2].arr, Fx.at(27), "the arrival stays the first trip's")
         XCTAssertEqual(ride.stops[2].dep, Fx.at(29))
         XCTAssertEqual(ride.to.arr, Fx.at(45))
-        ride.apply(Kante_V1_Trip(), leg: 7)
     }
 
     /// Planned without the stop M, which the vehicle makes after all: it is a stop like the others, with its place on the way.

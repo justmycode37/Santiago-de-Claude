@@ -30,9 +30,9 @@ import app.omniroute.santiago.journeys.planRequest
 import app.omniroute.santiago.journeys.recordSelection
 import app.omniroute.santiago.journeys.sameGuidedRoute
 import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.journeys.told
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
-import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.runLocalVehicleLoop
 import app.omniroute.santiago.map.*
@@ -58,7 +58,6 @@ import java.io.IOException
 import kante.v1.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -2110,13 +2109,28 @@ constructor(
         liveStaleAt = null
     }
 
-    internal fun livePoll(now: Long = System.currentTimeMillis()): LiveWire.Poll? =
-        active?.livePoll(EngineClock.fromPhone(now), liveAtMs = EngineClock.fromPhone(lastRefreshMs))
+    /** How it is with the live times of the journey they look at. */
+    internal fun liveState(
+        now: Long = System.currentTimeMillis(),
+        offline: Boolean = false,
+        failed: Boolean = false,
+        lowPower: Boolean = false,
+    ): TimelineWire.Questions? = active?.let {
+        TimelineWire.ask(
+            TimelineWire.Ask(
+                journeys = listOf(it.told()),
+                now = EngineClock.fromPhone(now) / 1000.0,
+                came = EngineClock.fromPhone(lastRefreshMs) / 1000.0,
+                offline = offline,
+                failed = failed,
+                lowPower = lowPower,
+            ),
+        )
+    }
 
     internal fun updateLiveNotice(now: Long = System.currentTimeMillis(), offline: Boolean = false) {
-        val poll = livePoll(now) ?: return
-        val notice = LiveWire.poll(poll.copy(offline = offline))?.notice
-        liveStaleAt = lastRefreshMs.takeIf { notice == LiveWire.Notice.STALE || notice == LiveWire.Notice.OFFLINE }
+        val state = liveState(now, offline) ?: return
+        liveStaleAt = lastRefreshMs.takeIf { state.notice != TimelineWire.Notice.NONE }
     }
 
     private fun planReader() =

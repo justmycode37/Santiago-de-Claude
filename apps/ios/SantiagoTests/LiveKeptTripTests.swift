@@ -42,7 +42,7 @@ final class LiveKeptTripTests: XCTestCase {
             accuracy: 1
         )
         // (no walk comes for the way back)
-        let leg = m.f.trip.rides[0].legs[0]
+        let leg = m.f.trip.journey.planned[1].ride
         m.hear(.with {
             ($0.tripID, $0.serviceDate, $0.line, $0.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
         }, ride: 0)
@@ -80,17 +80,63 @@ final class LiveKeptTripTests: XCTestCase {
             var plain = JourneyTimeline(Journey(Fx.journey("a", [leg])), destination: "S4")
             plain.hear([said], at: start)
             XCTAssertEqual(plain.rides[0].stops.map(\.seq), hasMoreStops ? [2, 3, 4] : [2, 4])
-            let small = try XCTUnwrap(plain.rides[0].live[0].trip).kept(for: leg.ride)
+            let kept = try XCTUnwrap(try XCTUnwrap(KeptJourney(plain, withLive: true)).timeline(to: "S4"))
+            let small = try XCTUnwrap(kept.rides[0].live[0].trip)
             XCTAssertEqual(small.calls.map(\.seq), [2, 3, 4, 5], "with the one after they get off")
             XCTAssertEqual(small.geometry, "")
             XCTAssertEqual(small.path.isEmpty, !hasMoreStops)
-            let kept = try XCTUnwrap(try XCTUnwrap(KeptJourney(plain, withLive: true)).timeline(to: "S4"))
             XCTAssertEqual(kept.rides[0].stops, plain.rides[0].stops)
             XCTAssertEqual(kept.end, plain.end)
             XCTAssertEqual(kept.steps[0].stopAt, plain.steps[0].stopAt)
             XCTAssertEqual(kept.steps[0].line.count, plain.steps[0].line.count)
             XCTAssertTrue(kept.steps[0].line.count > 2, "along its own way")
         }
+    }
+
+    /// Written by the version of December 2026: the 10 two minutes late, and another 10, five minutes later, in its place.
+    private static let earlier = (late: #"""
+    {"at":818420400,"extraMin":0,"heard":[{"at":818420460,"leg":0,"ride":0,"trip":"Cgd0cmlwLTEwEgoyMDI2LTEyL\#
+    TA4Gg4KAjEwEgFCGAMiA1NCQjIvCAESHQoBcRoEc3Q6cSIEQmVybkIKDcjF+xsV6u5vBEgDIJDK39gGMJjJ39gGUAEyMggDEiAKAXIaB\#
+    HN0OnIiB09zdHJpbmdCCg3IxfsbFVX5dwRIAxigzd/YBiiozN/YBlABcgIIAg=="}],"held":"ChASDggBEOzG39gGGOYBIKsCCicKJ\#
+    QoHdHJpcC0xMBIKMjAyNi0xMi0wOBgBIAMomMnf2AYwqMzf2AYKEBIOCAMQqMzf2AYYmgEgxwE=","record":"CgFqEOzG39gGGMLN3\#
+    9gGINYGQmUSYwgBEgwSCg3IxfsbFYhUbwQaKxIKDcjF+xsV6u5vBBodCgFxGgRzdDpxIgRCZXJuQgoNyMX7GxXq7m8ESAMg7Mbf2AYo0\#
+    sjf2AYw5gE4qwKqARFve2FuflpvZ2l8bEM/Y2VsQUKSAQqPAQoOCgIxMBIBQhgDIgNTQkISB09zdHJpbmciB3RyaXAtMTAqCjIwMjYtM\#
+    TItMDgyLQgBEh0KAXEaBHN0OnEiBEJlcm5CCg3IxfsbFerubwRIAyCYyd/YBjCYyd/YBjowCAMSIAoBchoEc3Q6ciIHT3N0cmluZ0IKD\#
+    cjF+xsVVfl3BEgDGKjM39gGKKjM39gGQmgSZggDEi4SCg3IxfsbFVX5dwQaIAoBchoEc3Q6ciIHT3N0cmluZ0IKDcjF+xsVVfl3BEgDG\#
+    gwSCg0KDPwbFVX5dwQgqMzf2AYows3f2AYwmgE4xwGqARFve2FuflppdHt+bUNjY2JAP1ooCOTH39gGEMrJ39gGGKzO39gGIKDN39gGK\#
+    AIyDAgBEAEiAhACKgIQAg==","rides":"st:q|1796727960|st:r|10","ways":[]}
+    """#, other: #"""
+    {"at":818420400,"extraMin":0,"heard":[{"at":818420400,"leg":0,"ride":0,"trip":"CgVidXMtMhIKMjAyNi0xMi0wO\#
+    BoOCgIxMBIBQhgDIgNTQkIyLwgLEh0KAXEaBHN0OnEiBEJlcm5CCg3IxfsbFerubwRIAyDEy9/YBjCYyd/YBlABMjIIDRIgCgFyGgRzd\#
+    DpyIgdPc3RyaW5nQgoNyMX7GxVV+XcESAMY1M7f2AYoqMzf2AZQAXICCAI="}],"held":"ChASDggBEOzG39gGGOYBIKsCCicKJQoHd\#
+    HJpcC0xMBIKMjAyNi0xMi0wOBgBIAMomMnf2AYwqMzf2AYKEBIOCAMQqMzf2AYYmgEgxwE=","record":"CgFqEOzG39gGGMLN39gGI\#
+    NYGQmUSYwgBEgwSCg3IxfsbFYhUbwQaKxIKDcjF+xsV6u5vBBodCgFxGgRzdDpxIgRCZXJuQgoNyMX7GxXq7m8ESAMg7Mbf2AYo0sjf2\#
+    AYw5gE4qwKqARFve2FuflpvZ2l8bEM/Y2VsQUKlAQqiAQoOCgIxMBIBQhgDIgNTQkIiBWJ1cy0yKgoyMDI2LTEyLTA4Mi8ICxIdCgFxG\#
+    gRzdDpxIgRCZXJuQgoNyMX7GxXq7m8ESAMgxMvf2AYwmMnf2AZQAToyCA0SIAoBchoEc3Q6ciIHT3N0cmluZ0IKDcjF+xsVVfl3BEgDG\#
+    NTO39gGKKjM39gGUAFKEm97YW5+WnNtdn5sQz91ZWRfQJ0BAAC0QkJoEmYIAxIuEgoNyMX7GxVV+XcEGiAKAXIaBHN0OnIiB09zdHJpb\#
+    mdCCg3IxfsbFVX5dwRIAxoMEgoNCgz8GxVV+XcEIKjM39gGKMLN39gGMJoBOMcBqgERb3thbn5aaXR7fm1DY2NiQD9aGAjsxt/YBhDSy\#
+    N/YBhi0zd/YBiCozN/YBg==","rides":"st:q|1796727960|st:r|10","ways":[]}
+    """#)
+    func testAJourneyKeptByTheVersionBeforeStillOpens() throws {
+        func open(_ kept: String, trip: String, by late: Double, end: Double) throws {
+            let k = try JSONDecoder().decode(KeptJourney.self, from: Data(kept.utf8))
+            XCTAssertTrue(k.isWithLive)
+            // (and as it is written from now on)
+            for k in [k, try JSONDecoder().decode(KeptJourney.self, from: JSONEncoder().encode(k))] {
+                let t = try XCTUnwrap(k.timeline(to: "Home", expected: traveller("10").f.trip.journey.ridesKey)),
+                    ride = t.rides[0]
+                XCTAssertEqual(ride.legs[0].tripID, trip)
+                XCTAssertEqual(ride.from.expectedDep, UInt32(start + 360 + late))
+                XCTAssertEqual(ride.to.expectedArr, UInt32(start + 760 + late))
+                XCTAssertEqual(t.end, start + end)
+                let asked = try XCTUnwrap(t.asked.legs.compactMap { if case .ride(let r)? = $0.kind { r } else { nil } }
+                    .first)
+                XCTAssertEqual([asked.tripID, "\(asked.lastDep)"], [trip, "\(Int(start + 360 + late))"])
+                XCTAssertEqual(asked.dep, UInt32(start + 360), "as it was planned")
+            }
+        }
+        try open(Self.earlier.late, trip: "trip-10", by: 120, end: 1020)
+        try open(Self.earlier.other, trip: "bus-2", by: 300, end: 1200)
     }
 
     /// SwiftUI hears of each change of the defaults on the thread that makes it, and waits there for a lock the main thread holds while the app goes to the background:
@@ -208,14 +254,8 @@ final class LiveKeptTripTests: XCTestCase {
             [other.from, other.to],
             true
         )
-        let before = m.f.trip, asked = traveller("99").f.trip.journey.asked()
-        m.f.took(
-            SaidStandIn.refresh([asked], [t]),
-            to: .init(journey: asked, asks: [(0, 0), (7, 0), (0, 3)].map {
-                .init(ride: $0.0, leg: $0.1, trip: other.tripID, date: other.serviceDate)
-            }),
-            at: m.now
-        )
+        let before = m.f.trip
+        m.f.trip.take(answer: SaidStandIn.refresh([m.f.trip.asked], [t]), at: m.now)
         m.f.tell(now: m.now)
         XCTAssertNil(m.f.trip.rides[0].trouble())
         XCTAssertEqual(m.f.trip.steps.count, before.steps.count)

@@ -2,10 +2,12 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.Arranged
 import app.omniroute.santiago.journeys.Part
+import app.omniroute.santiago.journeys.Written
 import app.omniroute.santiago.journeys.asPlanned
 import app.omniroute.santiago.journeys.by
 import app.omniroute.santiago.journeys.laid
 import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.written
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
@@ -15,7 +17,6 @@ import kante.v1.Journey
 import kante.v1.PlanOptions
 import kante.v1.RideLeg
 import kante.v1.StopCall
-import kante.v1.Trip
 import kante.v1.Walk
 
 internal fun Coord.ll() = LL(lat, lon)
@@ -60,9 +61,6 @@ internal fun Journey.availableRide(start: Int): Boolean {
     val end = exitIndex(start)
     return !getLegs(end).ride.to.skipped && (start..end).none { getLegs(it).ride.cancelled }
 }
-
-/** A trip's answer from GetTrip and when it came (ms, timetable clock). 0: not with live times. */
-internal data class LiveTrip(val trip: Trip, val at: Long)
 
 /** Where a step lies, in travel order, with its cumulative km. */
 internal class Drawn(private val shape: FollowWire.Shape) {
@@ -175,10 +173,10 @@ private fun Double.ms() = (this * 1000).toLong()
 private fun List<FollowWire.Stage>.still() = map { it.copy(vehicle = null) }
 
 /**
- * The journey as it is now ([journey]), of which the rules were [told], and its [steps]: those of the rules without the
+ * The journey as it is now ([journey]), which the rules have [written], and its [steps]: those of the rules without the
  * arrival.
  */
-internal class TripModel(val told: Journey, private val arranged: Arranged, private val lines: List<Drawn>) {
+internal class TripModel(private val written: Written, private val arranged: Arranged, private val lines: List<Drawn>) {
     val journey: Journey
         get() = arranged.journey
 
@@ -231,13 +229,16 @@ internal class TripModel(val told: Journey, private val arranged: Arranged, priv
                 null -> null
             }
 
-    /** It by what the rules say of it now. They say again where it lies only once they have been told of it. */
-    fun with(told: Journey, laid: FollowWire.Laid, options: PlanOptions): TripModel {
+    /** It by what the rules say of it now. They say again how it runs and where it lies only once either is another. */
+    fun with(laid: FollowWire.Laid, options: PlanOptions): TripModel {
         val next = laid.lines?.mapIndexed { i, s -> lines.getOrNull(i)?.takeIf { it.isOf(s) } ?: Drawn(s) } ?: lines
+        val now = journey.written(laid)
         // (most often only the vehicles have moved)
-        val isSame = told === this.told && laid.steps.still() == this.laid.steps.still()
-        val now = if (isSame) Arranged(journey, laid, arranged.legs) else told.by(laid, options, journey)
-        return TripModel(told, now, if (next == lines) lines else next)
+        val isSame = now == null && laid.steps.still() == this.laid.steps.still()
+        val by = now ?: written
+        val arranged =
+            if (isSame) Arranged(journey, laid, arranged.legs, arranged.parts) else by.by(laid, options, journey)
+        return TripModel(by, arranged, if (next == lines) lines else next)
     }
 
     /** Its ways lie elsewhere than those of [other]. */
@@ -247,7 +248,8 @@ internal class TripModel(val told: Journey, private val arranged: Arranged, priv
         /** [journey] before the rules are told of it. Null: it has none, or there are no rules here. */
         fun of(journey: Journey, options: PlanOptions = asPlanned): TripModel? {
             val laid = journey.laid(options, lines = true)?.takeIf { it.steps.size > 1 } ?: return null
-            return TripModel(journey, journey.by(laid, options), laid.lines.orEmpty().map(::Drawn))
+            val written = journey.written(laid) ?: return null
+            return TripModel(written, written.by(laid, options, journey), laid.lines.orEmpty().map(::Drawn))
         }
     }
 }

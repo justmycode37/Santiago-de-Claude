@@ -32,6 +32,9 @@ import {
   memStorage,
   loadMod,
   defer,
+  hearer,
+  refreshAsked,
+  refreshed,
   test,
   testAsync,
   withMocks,
@@ -73,9 +76,9 @@ let refresh = async () => create(PB.RefreshResponseSchema, { realtime: true }),
   unavailable = false;
 const engine = {
   failure: () => 'offline',
-  refresh(held: PB.HeldJourney[]) {
-    asked.push(held);
-    return refresh();
+  async refresh(question: string) {
+    asked.push(refreshAsked(question).journeys);
+    return refreshed(await refresh());
   },
   async plan(body: PB.PlanRequest) {
     if (unavailable) throw new Error('offline');
@@ -86,6 +89,7 @@ const engine = {
 let savedTimes: (s: SavedJourney) => {
     saved: SavedJourney;
     available: boolean;
+    opened: Promise<void> | null;
     heard: number | null;
     asked: number | null;
     tried: number | null;
@@ -104,15 +108,12 @@ await withMocks(
   ],
   async () => {
     ({ savedTimes } = await loadMod('shell/saved-times.ts', SRC_URL));
-    const { journeyOf, KanteJourney } = await loadMod('engine-journey.ts', SRC_URL),
-      { hear } = await loadMod('said.ts', SRC_URL),
+    const { journeyOf } = await loadMod('engine-journey.ts', SRC_URL),
+      hears = await hearer(),
       { snapshotOf } = await loadMod('saved-snapshot.ts', SRC_URL);
     snapshot = (j, station = false, live) => {
       const conn = journeyOf(j);
-      if (live) {
-        KanteJourney.take(conn.parts[1], 0, live, (T - 900) * 1000);
-        hear(conn, live.said[0]);
-      }
+      if (live) hears(conn, { ...live, said: live.said[0] }, (T - 900) * 1000);
       return snapshotOf(conn, station);
     };
   },
@@ -192,6 +193,29 @@ const live = (lateMin: number) =>
   });
 const current = () => true;
 group('Saved journey and its live answer');
+await testAsync('what the version before kept opens, once the page has what it reads a journey with', async () => {
+  // (written at 67d4b4b97 by the test that has `live(4)` of the first train)
+  const old = JSON.parse(fs.readFileSync(new URL('saved-by-earlier.json', import.meta.url), 'utf8')),
+    card = savedTimes({ ...saved(), snapshot: JSON.stringify(old) }),
+    by = old.dep + 300 - T,
+    at = T + by - 600;
+  assert(!!card.opened && !card.available, 'it is not read yet');
+  deepEq([card.says(at).rides, card.says(at).leave], [[], saved().dep], 'as it was written down');
+  await card.opened;
+  const says = card.says(at);
+  deepEq([card.available, card.heard, card.asked], [true, null, old.legs[1].kind.value.known.at / 1000]);
+  deepEq(
+    [says.leave, says.arrive, says.off?.why, says.rides[0].late, says.rides[0].quay, says.rides[0].planned],
+    [T + by - 60, T + by + 3950, 'missed', 4, '7', '4'],
+  );
+  refresh = async () => create(PB.RefreshResponseSchema, { realtime: true });
+  await rejects(card.refresh(at, current));
+  const leg = asked.at(-1)![0].legs[1].kind;
+  assert(leg.case === 'ride' && leg.value.dep === T + by && leg.value.lastDep === T + by + 240);
+  const doors = asked.at(-1)![0].legs.flatMap(({ kind }) => (kind.case === 'walk' ? [kind.value.door] : []));
+  deepEq(doors, [false, true]);
+  asked.length = 0;
+});
 await testAsync(
   'a positive gap can still miss the connection. One local refresh sends the walk and displays what Rust said',
   async () => {
@@ -258,8 +282,8 @@ await testAsync(
         tripId: 'second',
         serviceDate: date,
         calls: [
-          { seq: 3, dep: T + 1800 },
-          { seq: 4, arr: T + 3950 },
+          { seq: 3, dep: T + 1800, quay: { stationName: 'Olten' } },
+          { seq: 4, arr: T + 3950, quay: { stationName: 'Zürich HB' } },
         ],
       }),
     );

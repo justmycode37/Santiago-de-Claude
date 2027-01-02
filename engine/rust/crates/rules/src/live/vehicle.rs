@@ -10,9 +10,8 @@ const AT: i32 = 2;
 const BETWEEN: i32 = 3;
 
 /// A stop of the ride as it is drawn, `km` along its line.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 pub(crate) struct Halt {
     pub(crate) km: f64,
     pub(crate) arr: Option<f64>,
@@ -129,9 +128,8 @@ impl Riding {
 }
 
 /// What is known of a leg's trip, answered `age` seconds ago.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 pub(crate) struct Run {
     /// The ride's stop where this leg starts.
     pub(crate) first: Option<usize>,
@@ -142,15 +140,13 @@ pub(crate) struct Run {
     pub(crate) calls: Vec<Passing>,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Vehicle {
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase"))]
+pub(crate) struct Vehicle {
     pub(crate) now: f64,
     /// The clock of positions, where it is not that of the stop times.
     pub(crate) engine_now: Option<f64>,
     pub(crate) stops: Vec<Halt>,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub(crate) legs: Vec<Run>,
 }
 
@@ -237,13 +233,16 @@ mod tests {
     fn ask(q: Value) -> Value {
         answer(serde_json::from_value::<Question>(q).unwrap())
     }
+    fn place(q: Value) -> Value {
+        crate::json(serde_json::from_value::<super::Vehicle>(q).unwrap().place())
+    }
     /// Three stops a kilometre apart, five minutes each, a minute at the middle one.
     fn ride(now: f64, more: Value) -> Value {
         let mut run = json!({"live":true,"calls":[{"seq":1,"dep":1000,"stop":0},{"seq":2,"arr":1300,"dep":1360,"stop":1},
             {"seq":3,"arr":1660,"stop":2},{"seq":4,"arr":1900}]});
         run.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         let stops = json!([{"km":0,"dep":1000},{"km":1,"arr":1300,"dep":1360},{"km":2,"arr":1660}]);
-        ask(json!({"vehicle":{"now":now,"stops":stops,"legs":[run]}}))
+        place(json!({"now":now,"stops":stops,"legs":[run]}))
     }
 
     #[test]
@@ -258,7 +257,7 @@ mod tests {
         assert!(ride(999., json!({})).is_null());
         assert!(ride(1661., json!({})).is_null());
         let stops = json!([{"km":0,"dep":1000},{"km":1,"arr":1300,"skipped":true},{"km":2,"arr":1400}]);
-        let out = ask(json!({"vehicle":{"now":1200,"stops":stops}}));
+        let out = place(json!({"now":1200,"stops":stops}));
         assert_eq!((&out["km"], &out["from"], &out["to"]), (&json!(1.), &json!(0), &json!(2)));
     }
 
@@ -304,7 +303,7 @@ mod tests {
         assert_eq!(leg(30, json!([])), 0);
         let stops = json!([{"km":0,"dep":0},{"km":1,"arr":90,"dep":100},{"km":2,"arr":200}]);
         let at = |first, seq| json!({"first":first,"live":true,"calls":[{"seq":seq,"stop":first}],"position":{"state":2,"seq":seq}});
-        let out = ask(json!({"vehicle":{"now":150,"stops":stops,"legs":[at(0, 1), at(1, 8)]}}));
+        let out = place(json!({"now":150,"stops":stops,"legs":[at(0, 1), at(1, 8)]}));
         assert_eq!((&out["leg"], &out["at"]), (&json!(1), &json!(1)));
     }
 }

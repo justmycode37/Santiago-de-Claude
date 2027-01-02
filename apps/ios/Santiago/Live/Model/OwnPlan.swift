@@ -16,7 +16,7 @@ nonisolated struct OwnPlan: Sendable {
     var from: Int, to: Int
 
     private static func call(_ c: Kante_V1_StopCall) -> OwnWire.Call {
-        .init(aimedArr: c.timetabledArr, aimedDep: c.timetabledDep, arr: c.expectedArr.map(Double.init),
+        .init(arr: c.expectedArr.map(Double.init),
               dep: c.expectedDep.map(Double.init), live: c.live, onRequest: c.onRequest,
               pos: c.quay.hasPos ? VehicleBodies.point(c.quay.pos.coordinate) : nil, seq: Int(c.seq),
               skipped: c.skipped)
@@ -130,48 +130,6 @@ nonisolated struct OwnPlan: Sendable {
         }
         return v
     }
-
-    private static func correction(_ trip: Kante_V1_Trip, _ times: [OwnRide.Times],
-                                   isSeen: Bool) -> OwnWire.Correction?
-    {
-        guard !times.isEmpty else { return nil }
-        return OwnWire.correct(.init(calls: trip.calls.map { call($0) }, isSeen: isSeen,
-                                     state: trip.liveInfo.state.rawValue, times: times.map(\.wire)))
-    }
-    /// Whether these times are worth another look at the journey that shows `trip`.
-    static func isNews(_ times: [OwnRide.Times], for trip: Kante_V1_Trip) -> Bool {
-        correction(trip, times, isSeen: false)?.news == true
-    }
-    /// The trip with the times that the place of the vehicle makes: what the engine expected stays where it says nothing of a stop.
-    /// - Parameter isSeen: the phone has it now; else it is as late as it was when it was seen last, and nobody observes that.
-    static func corrected(_ trip: Kante_V1_Trip, by times: [OwnRide.Times], isSeen: Bool = true) -> Kante_V1_Trip {
-        guard let correction = correction(trip, times, isSeen: isSeen) else { return trip }
-        var out = trip
-        for p in correction.patches {
-            if let a = p.aimedArr { out.calls[p.index].aimedArr = a }
-            if let d = p.aimedDep { out.calls[p.index].aimedDep = d }
-            if let a = p.arr { out.calls[p.index].arr = a }
-            if let d = p.dep { out.calls[p.index].dep = d }
-            out.calls[p.index].live = true
-        }
-        if out.hasLiveInfo, let state = Kante_V1_LiveState(rawValue: correction.state) { out.liveInfo.state = state }
-        return out
-    }
-}
-
-nonisolated extension JourneyTimeline {
-    /// Some of its times are by the place of a vehicle.
-    var hasOwnTimes: Bool { rides.contains { $0.live.contains { $0.engine != nil } } }
-    /// Whether the times by the place of the vehicle `id` are worth another look, by what is shown of its ride now. Times by a place that makes none any more
-    /// are: the engine's hold again (`correct`).
-    func isNews(_ times: [OwnRide.Times], of id: String?) -> Bool {
-        rides.contains { r in
-            zip(r.legs, r.live).contains { leg, live in
-                guard !times.isEmpty, "\(leg.tripID)|\(leg.serviceDate)" == id else { return live.engine != nil }
-                return live.trip.map { OwnPlan.isNews(times, for: $0) } == true
-            }
-        }
-    }
 }
 
 nonisolated extension TripFollower {
@@ -183,8 +141,8 @@ nonisolated extension TripFollower {
             guard s.kind == .ride, let n = s.ride else { continue }
             let r = trip.rides[n]
             for (k, leg) in r.legs.enumerated() {
-                let end = r.seqIndex[k][leg.to.seq].map { r.stops[$0] } ?? leg.to
-                legs.append(.init(cancelled: r.live[k].trip?.cancelled ?? leg.cancelled, end: end.live(arrival: true),
+                let end = r.stop(k, leg.to.seq).map { r.stops[$0] } ?? leg.to
+                legs.append(.init(cancelled: leg.cancelled, end: end.live(arrival: true),
                                   group: step, id: "\(leg.tripID)|\(leg.serviceDate)", step: step))
                 all.append((n, k))
             }

@@ -211,13 +211,11 @@ struct JourneyMapPartsTests {
             of: first
         )
         #expect(isNew, "a way that is laid anew")
-        // (as the store has it: the ride's own stops change, the plan's legs stay)
-        guard case .ride(var live) = journey.parts[step] else { Issue.record("no ride"); return }
-        var calls = live.legs[0].calls
+        var live = JourneyTimeline(journey, destination: ""), calls = journey.rides[0].legs[0].calls
         let quay = LiveGeo.offset(calls[2].quay.pos.coordinate, east: 0, north: 12)
         (calls[2].quay.pos, calls[2].quay.label) = (Kante_V1_Coord(quay), "9")
-        live.apply(.with { $0.calls = calls }, leg: 0)
-        journey.parts[step] = .ride(live)
+        live.apply(.with { $0.calls = calls }, ride: 0, leg: 0, at: Date())
+        journey = live.journey
         d.show(journey)
         let asked = d.takeNew()
         #expect(asked[step].flatMap(JourneyGeometry.rideStops)?

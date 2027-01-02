@@ -110,7 +110,7 @@ What is not the same, and why:
 - For whom the tracks are loaded, and for whom not, is tested on the page's own parts (`test_own_rails.mts`).
 - Vehicles are known where the map asks for them: from zoom 14 on, and at any zoom those of an open journey. While one is followed the others stay on the map.
 - Somebody who goes in a vehicle looks at where they are: what the map asks for then is answered on the device, where the timetable is open in the browser.
-- The followed ride goes by the place of its vehicle. What the engine answered is kept beside it (`answered` in `said.ts`): the engine is asked with that, and it holds again once the place makes no times any more.
+- The followed ride goes by the place of its vehicle. What the engine answered stays in the journey beside it ([how](shared-logic.md#a-journey-and-its-live-times)): the engine is asked with that, and it holds again once the place makes no times any more.
 - **Where they were counts no more** once the permission is denied or has to be asked for again, abroad, and as a simulated ride begins or ends (`onForgotten` in `app/geo-core.ts`, `test_own_forgotten.mts`). No other fix is waited for.
   The last place and the map kept round it go too. What has come of a ride (been on, missed, got off) has no place in it and stays with the open journey, so that nobody is told to get off a ride they have left. That of a simulated one goes.
 - "Get off now" is in the header, said aloud, and buzzes where the browser can (not on an iPhone). With another app in front it is a notification, if those were allowed for the site. Said too early, it goes from both, and comes again with a new word.

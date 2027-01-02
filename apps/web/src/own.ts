@@ -78,8 +78,6 @@ const call = (c: StopCall): wire.Call => ({
   seq: c.seq,
   arr: c.arr,
   dep: c.dep,
-  aimedArr: c.aimedArr,
-  aimedDep: c.aimedDep,
   pos: c.quay?.pos && placeOf(c.quay.pos),
   skipped: !!c.skipped,
   live: !!c.live,
@@ -253,10 +251,6 @@ export class OwnVehicle {
     const s = this.status?.id && this.ask('show');
     return s && s.id && s.seq != null && s.at ? (s as OwnShown) : null;
   }
-  times() {
-    const s = this.status?.id && this.ask('times');
-    return s && s.id ? { ...s, id: s.id } : null;
-  }
   /** Nothing is known of where they are. (Also where the rules cannot be asked: `status` says so then.) */
   reset() {
     this.fixed = false;
@@ -295,34 +289,6 @@ export class OwnVehicle {
     const ask = this.rules();
     return ask ? quietly(() => wire.select(ask, { ...now, legs, id: this.status?.id })) : null;
   }
-  private correction(trip: Trip, times: wire.Time[], isSeen: boolean) {
-    const ask = this.rules();
-    return ask && times.length
-      ? quietly(() =>
-          wire.correct(ask, { calls: trip.calls.map(call), times, isSeen, state: trip.liveInfo?.state ?? 0 }),
-        )
-      : null;
-  }
-  /** The trip with the times that the place of its vehicle makes. */
-  corrected(trip: Trip, times: wire.Time[], isSeen: boolean): Trip {
-    const result = this.correction(trip, times, isSeen);
-    if (!result) return trip;
-    const calls = trip.calls.slice(),
-      info = trip.liveInfo;
-    for (const p of result.patches)
-      calls[p.index] = {
-        ...calls[p.index],
-        live: true,
-        ...(p.arr != null && { arr: p.arr, aimedArr: p.aimedArr! }),
-        ...(p.dep != null && { dep: p.dep, aimedDep: p.aimedDep! }),
-      };
-    return { ...trip, calls, position: undefined, ...(info && { liveInfo: { ...info, state: result.state } }) };
-  }
-  /** Whether these times are worth another look at the journey. */
-  isNews(trip: Trip, times: wire.Time[]): boolean {
-    return this.correction(trip, times, false)?.news ?? false;
-  }
-
   /** Only the piece that is drawn now is kept, as long as Rust has it so (`revision`). */
   drawn<V extends OwnVehicleHop>(v: V, on: OwnShown): OwnDrawn<V> | null {
     const ask = this.rules();

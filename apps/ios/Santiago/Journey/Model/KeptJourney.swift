@@ -1,5 +1,4 @@
 import Foundation
-import SwiftProtobuf
 
 /// A journey as it was planned, as it is kept on the device with a reminder to leave: its live times can be asked for whatever is on the page,
 /// also after the app was ended, and it can be shown again once the planner offers it no more, for a ride of it is cancelled.
@@ -8,100 +7,31 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
     var rides: String
     /// When it was kept.
     var at: Date
-    /// The engine's record.
-    private var record: Data
-    /// It as it was planned (`Journey.held`): the record has the vehicles they have taken since.
-    private var held: Data
+    /// The engine's words, as the rules keep them (docs/shared-logic.md#a-journey-and-its-live-times).
+    private var words: String
+    /// With what was heard last of its rides: delays, other platforms, cancellations. Else it is kept by the plan alone.
+    private(set) var isWithLive: Bool
     /// The ways of its walks that were asked for since (through a station, say).
     private var ways: [StepWay.Kept]?
     private var via: JourneyVia?
     private var extraMin: Int
-    /// What was heard last of its rides: delays, other platforms, cancellations. nil: it is kept by the plan alone.
-    private var heard: [Heard]?
-    private struct Heard: Codable, Sendable, Hashable { var ride: Int, leg: Int, at: Date, trip: Data }
-
-    private struct Layout: Decodable { var skip: Int, ranges: [[UInt32]] }
-    private struct Shape: Encodable {
-        var legs: [[String]?], held: [Bool], ranges: [[UInt32]]
-        var board: Bool, identity: [String]?
-        let full = true
-    }
-
-    private static func layout(
-        _ api: Kante_V1_Journey, _ held: Kante_V1_HeldJourney, board: Bool = false, identity: [String]? = nil
-    ) -> Layout? {
-        var shape = Shape(
-            legs: [], held: [], ranges: api.said.rides.map { [$0.firstLeg, $0.lastLeg] },
-            board: board, identity: identity
-        )
-        for leg in api.legs {
-            switch leg.kind {
-            case .ride(let ride)?: shape.legs.append([ride.tripID, ride.serviceDate])
-            case .walk?: shape.legs.append(nil)
-            case nil: return nil
-            }
-        }
-        for leg in held.legs {
-            switch leg.kind {
-            case .ride?: shape.held.append(true)
-            case .walk?: shape.held.append(false)
-            case nil: return nil
-            }
-        }
-        return Rules.ask(.savedTrips, ["layout": shape])
-    }
 
     /// - Parameter withLive: with what was heard live, for the journey that is followed. (A reminder to leave knows that itself.)
     init?(_ t: JourneyTimeline, at: Date = AppClock.now, withLive: Bool = false, fromBoard: Bool = false) {
-        var api = t.journey.api, asked = t.journey.held
-        if let said = t.journey.engineSaid { api.said = said }
-        // A bookmark from the traveller's position starts at the boarding stop. Drop the way there.
-        guard let layout = Self.layout(api, asked, board: fromBoard) else { return nil }
-        let skip = layout.skip
-        if skip > 0 {
-            api.legs.removeFirst(skip)
-            asked.legs.removeFirst(skip)
-            api.dep = api.legs[0].ride.from.dep
-            if api.hasSaid {
-                api.said.leave = t.rides[0].from.dep
-                api.said.clearBeThere()
-                api.said.clearFirst()
-                for i in api.said.rides.indices {
-                    api.said.rides[i].firstLeg = layout.ranges[i][0]
-                    api.said.rides[i].lastLeg = layout.ranges[i][1]
-                }
-                if asked.hasSaid { asked.said = api.said }
-            }
-        }
-        guard let record = try? api.serializedData(),
-              let held = try? asked.serializedData() else { return nil }
-        (rides, self.at, self.record, self.held, via, extraMin) = (
-            t.journey.ridesKey,
-            at,
-            record,
-            held,
-            t.via,
-            t.extraMin
-        )
+        // (a bookmark from the traveller's position starts at the boarding stop, without the way there)
+        guard let words = TimelineWire.keep(.init(board: fromBoard, heard: withLive, journey: t.journey.words))
+        else { return nil }
+        (rides, self.at, self.words, isWithLive) = (t.journey.ridesKey, at, words, withLive)
+        (via, extraMin) = (t.via, t.extraMin)
         // (one from where they stood is none to go on with; and without the way to the first ride the steps are counted from there)
-        let first = skip > 0 ? t.steps.firstIndex { $0.kind == .ride } ?? 0 : 0
+        let first = fromBoard ? t.steps.firstIndex { $0.kind == .ride } ?? 0 : 0
         ways = t.ways.compactMap { way in
             guard way.told.walked == nil, way.told.step >= first else { return nil }
             var way = way
             way.told.step -= first
             return way.kept
         }
-        guard withLive else { return }
-        heard = t.rides.enumerated().flatMap { i, r in
-            r.live.enumerated().compactMap { n, l in (try? l.told?.kept(for: r.legs[n]).serializedData()).map { Heard(
-                ride: i,
-                leg: n,
-                at: l.at,
-                trip: $0
-            ) } }
-        }
     }
-    var isWithLive: Bool { heard != nil }
     /// What stands where a stop on the way was set is known by now.
     mutating func nameVias(_ named: (JourneyEnd) -> JourneyEnd) {
         via = via?.renamed(named)
@@ -109,42 +39,47 @@ nonisolated struct KeptJourney: Codable, Sendable, Hashable {
 
     /// It as steps, by the plan and what was heard live, where that is kept.
     func timeline(to destination: String, expected: String? = nil) -> JourneyTimeline? {
-        guard let api = try? Kante_V1_Journey(serializedBytes: record),
-              let held = try? Kante_V1_HeldJourney(serializedBytes: held),
-              Self.layout(api, held, identity: expected.map { [$0, rides] }) != nil else { return nil }
-        var j = Journey(api)
-        j.held = held
+        guard expected.map({ !$0.isEmpty && $0 == rides }) != false, let j = Journey(words: words) else { return nil }
         var t = JourneyTimeline(j, destination: destination, via: via, extraMin: extraMin)
-        for h in heard ?? [] { if let trip = try? Kante_V1_Trip(serializedBytes: h.trip) { t.apply(
-            trip,
-            ride: h.ride,
-            leg: h.leg,
-            at: h.at
-        ) } }
         for way in ways ?? [] { if let way = StepWay(way) { t.add(way) } }
         t.lay()
         return t
     }
 }
 
-nonisolated extension Kante_V1_Trip {
-    /// What of it says something of the ride `leg`: the calls from where they board to the one after they get off, and not its line, which is most of it
-    /// and is the plan's too. Only where it makes a stop that the plan has not, that stop's place on the line is known from here alone.
-    func kept(for leg: Kante_V1_RideLeg) -> Kante_V1_Trip {
-        guard let a = calls.firstIndex(where: { $0.seq == leg.from.seq }),
-              let b = calls.firstIndex(where: { $0.seq == leg.to.seq }), a <= b else { return self }
-        let planned = Set(leg.calls.map(\.seq)), part = a ... min(b + 1, calls.count - 1)
-        var t = self
-        t.calls = Array(calls[part])
-        (t.geometry, t.straightHops) = ("", [])
-        t.clearPosition()
-        if pathAt.count == calls.count,
-           leg.pathAt.count != leg.calls.count || calls[a ... b]
-               .contains(where: { !$0.skipped && !planned.contains($0.seq) })
-        {
-            t.pathAt = Array(pathAt[part])
-        } else { (t.path, t.pathAt) = ("", []) }
-        return t
+nonisolated extension KeptJourney {
+    private enum CodingKeys: CodingKey { case rides, at, words, isWithLive, ways, via, extraMin }
+    /// As it was kept until early 2027: the journey, how it was planned, and what was heard of it, each by itself.
+    private struct Apart: Decodable {
+        struct Heard: Decodable { var at: Date, trip: Data }
+        var record: Data, held: Data, heard: [Heard]?
+
+        var words: String? {
+            guard let plan = try? Kante_V1_Journey(serializedBytes: record),
+                  let held = try? Kante_V1_HeldJourney(serializedBytes: held) else { return nil }
+            var out = plan
+            out.held = held
+            out.known.plan = plan
+            out.known.heard = (heard ?? []).compactMap { h in
+                guard let trip = try? Kante_V1_Trip(serializedBytes: h.trip) else { return nil }
+                return .with { ($0.trip, $0.at) = (trip, h.at.timeIntervalSince1970) }
+            }
+            return out.words
+        }
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rides = try c.decode(String.self, forKey: .rides)
+        at = try c.decode(Date.self, forKey: .at)
+        ways = try c.decodeIfPresent([StepWay.Kept].self, forKey: .ways)
+        via = try c.decodeIfPresent(JourneyVia.self, forKey: .via)
+        extraMin = try c.decode(Int.self, forKey: .extraMin)
+        if let words = try c.decodeIfPresent(String.self, forKey: .words) {
+            (self.words, isWithLive) = (words, try c.decode(Bool.self, forKey: .isWithLive))
+        } else {
+            let old = try Apart(from: decoder)
+            (words, isWithLive) = (old.words ?? "", old.heard != nil)
+        }
     }
 }
 
@@ -180,45 +115,22 @@ nonisolated struct AwaitedJourney: Sendable {
     mutating func name(_ destination: String) {
         timeline.destination = destination
     }
-    mutating func take(_ answer: Kante_V1_RefreshResponse?, to q: JourneyTimeline.LiveQuestion, at: Date) {
-        timeline.take(answer, to: q, at: at)
+    mutating func take(_ heard: TimelineWire.Shown, now: Double) {
+        timeline.take(heard)
+        timeline.lay(now: now)
     }
-    /// The page has it by a new plan, or with newer walks or live times: its walks and planned times count, and what was heard live since is put on
-    /// them again. (A journey with other rides is not the reminder's.)
+    /// The page has it by a new plan, or with newer walks or live times: that counts. Where it is the same plan, what was heard last of it stays. (A journey
+    /// with other rides is not the reminder's.)
     mutating func take(from t: JourneyTimeline) {
         guard isSame(as: t) else { return }
-        var new = t, isMissing = false
-        for (i, r) in timeline.rides.enumerated() where new.rides.indices.contains(i) {
-            for (n, own) in r.live.enumerated()
-                where new.rides[i].live.indices.contains(n) && own.at > new.rides[i].live[n].at
-            {
-                guard let trip = own.told else { continue }
-                new.apply(trip, ride: i, leg: n, at: own.at)
-                isMissing = true
-            }
-        }
-        if isMissing {
-            // (and what the engine said by it, as much later than planned: the walks may be others)
-            if timeline.journey.api.hasSaid {
-                var said = timeline.journey.engineSaid ?? timeline.journey.api.said
-                let by = Int(said.leave) - Int(timeline.journey.api.dep)
-                said.leave = UInt32(clamping: Int(new.journey.api.dep) + by)
-                said.clearFreeAt()
-                // (its rides are counted with the walks between them, of which the new plan may have more or fewer)
-                said.rides = said.rides.compactMap { r in
-                    var r = r
-                    guard let n = timeline.rides.firstIndex(where: { r.firstLeg == $0.leg }) else { return nil }
-                    let last = r.lastLeg - r.firstLeg
-                    r.firstLeg = UInt32(new.rides[n].leg)
-                    r.lastLeg = r.firstLeg + last
-                    return r
-                }
-                new.hear(said)
-            }
+        // (the page may show the very plan that was kept)
+        let isSamePlan = t.journey.planned == timeline.journey.planned
+        isRebuilt = isRebuilt && isSamePlan
+        var new = t
+        if isSamePlan, timeline.journey.heardAt > t.journey.heardAt {
+            new.takeNews(of: timeline)
             new.lay()
         }
-        // (the page may show the very plan that was kept)
-        isRebuilt = isRebuilt && t.journey.held == timeline.journey.held
         timeline = new
     }
 }

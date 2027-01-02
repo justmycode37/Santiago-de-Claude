@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 pub struct Layout {
     // A null entry is a walk. A ride must identify a service and its day.
     legs: Vec<Option<[String; 2]>>,
-    held: Vec<bool>,
     #[serde(default)]
     ranges: Vec<[usize; 2]>,
     #[serde(default)]
@@ -16,8 +15,6 @@ pub struct Layout {
     #[serde(default)]
     live: bool,
     flags: Option<u8>,
-    #[serde(default)]
-    full: bool,
     saved_dep: Option<u32>,
     dep: Option<u32>,
     boarding: Option<u32>,
@@ -25,25 +22,13 @@ pub struct Layout {
 }
 impl Layout {
     pub(super) fn answer(self) -> Option<Value> {
-        if self.legs.is_empty()
-            || self.legs.len() != self.held.len()
-            || self.identity.is_some_and(|[a, b]| a.is_empty() || a != b)
-        {
+        if self.identity.is_some_and(|[a, b]| a.is_empty() || a != b) {
             return None;
         }
-        let mut first = None;
-        for (i, (l, held)) in self.legs.iter().zip(&self.held).enumerate() {
-            if l.is_some() != *held {
-                return None;
-            }
-            if let Some([id, day]) = l {
-                if id.trim().is_empty() || day.trim().is_empty() {
-                    return None;
-                }
-                first.get_or_insert(i);
-            }
+        let rides: Vec<_> = self.legs.iter().flatten().collect();
+        if rides.is_empty() || rides.iter().any(|[id, day]| id.trim().is_empty() || day.trim().is_empty()) {
+            return None;
         }
-        let first = if self.full && !self.board { first.unwrap_or_default() } else { first? };
         let mut board = self.board || self.saved_dep.is_some_and(|s| Some(s) != self.dep && Some(s) == self.boarding);
         let mut live = self.live;
         if let Some(flags) = self.flags {
@@ -53,26 +38,15 @@ impl Layout {
             board = flags & 2 != 0;
             live = flags & 1 != 0;
         }
-        // A full plan contains geometry. Drop the private access leg and rebase
-        // the service assessment. Compact cards keep only anonymous walk durations.
-        let skip = if board && self.full { first } else { 0 };
-        let mut ranges = vec![];
+        let is_ride = |k: usize| self.legs.get(k).is_some_and(Option::is_some);
         let mut previous = None;
         for [a, b] in self.ranges {
-            if a > b
-                || b >= self.legs.len()
-                || self.legs[a].is_none()
-                || self.legs[b].is_none()
-                || previous.is_some_and(|v| v >= a)
-            {
+            if a > b || !is_ride(a) || !is_ride(b) || previous.is_some_and(|v| v >= a) {
                 return None;
             }
-            ranges.push([a - skip, b - skip]);
             previous = Some(b);
         }
-        Some(
-            json!({"skip":skip,"ranges":ranges,"board":board,"live":live,"flags": u8::from(live) | u8::from(board)<<1}),
-        )
+        Some(json!({"board":board,"live":live,"flags": u8::from(live) | u8::from(board)<<1}))
     }
 }
 
@@ -101,21 +75,18 @@ fn compact(plan: Value) -> Option<Value> {
     }
     let mut legs = vec![];
     let mut services = vec![];
-    let mut held = vec![];
     for leg in plan["legs"].as_array()? {
         let v = &leg["kind"]["value"];
         let kind = leg["kind"]["case"].as_str()?;
         let value = match kind {
             "walk" => {
                 services.push(None);
-                held.push(false);
                 pick(v, &["kind", "dep", "durationS", "distanceM", "door"])
             }
             "ride" => {
                 let id = v["tripId"].as_str()?;
                 let day = v["serviceDate"].as_str()?;
                 services.push(Some([id.to_owned(), day.to_owned()]));
-                held.push(true);
                 let mut ride = pick(v, &["tripId", "serviceDate", "stayOnBoard", "onboard", "cancelled"]);
                 ride["line"] = pick(&v["line"], &["mode", "name", "category", "operator"]);
                 ride["from"] = stop(&v["from"])?;
@@ -149,12 +120,10 @@ fn compact(plan: Value) -> Option<Value> {
         .collect::<Option<Vec<_>>>()?;
     Layout {
         legs: services,
-        held,
         ranges,
         board: out["station"].as_bool()?,
         live: false,
         flags: None,
-        full: false,
         saved_dep: None,
         dep: Some(dep),
         boarding: None,

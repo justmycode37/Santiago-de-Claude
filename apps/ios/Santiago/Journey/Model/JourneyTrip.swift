@@ -42,7 +42,8 @@ nonisolated struct JourneyEngine: Sendable {
     var reverse: @Sendable (Kante_V1_ReverseRequest) async throws -> Kante_V1_Place
     /// For a trip whose times are known already. The timetable alone is no news.
     var newsOfTrip: (@Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip)?
-    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
+    /// What its vehicles do now, by a question of the shared rules (`TimelineWire.ask`), whose answer is for them too.
+    var refresh: @Sendable (String) async throws -> String
 
     func liveTrip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip {
         try await (newsOfTrip ?? trip)(r)

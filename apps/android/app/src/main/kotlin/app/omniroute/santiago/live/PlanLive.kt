@@ -1,147 +1,73 @@
 package app.omniroute.santiago.live
 
-import app.omniroute.santiago.journeys.arrival
-import app.omniroute.santiago.journeys.asHeld
-import app.omniroute.santiago.journeys.heard
-import app.omniroute.santiago.journeys.hearing
+import app.omniroute.santiago.journeys.Heard
+import app.omniroute.santiago.journeys.hear
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.sameAs
-import app.omniroute.santiago.kante.JoinWire
-import app.omniroute.santiago.kante.LiveWire
+import app.omniroute.santiago.journeys.told
 import app.omniroute.santiago.kante.StartupPolicy
-import app.omniroute.santiago.map.hasLiveForecast
-import app.omniroute.santiago.tracking.LiveTrip
-import app.omniroute.santiago.tracking.key
-import app.omniroute.santiago.tracking.tripKey
+import app.omniroute.santiago.kante.TimelineWire
 import java.io.IOException
-import kante.v1.HeldJourney
 import kante.v1.Journey
-import kante.v1.JourneySaid
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
-import kante.v1.RefreshResponse
-import kante.v1.Trip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Refresh requires the entire held journey when any of its rides is due. */
-internal fun Journey.isOpen(now: Long, seen: Map<String, Long>): Boolean =
-    !LiveWire.poll(livePoll(now * 1000L, seen))?.due.isNullOrEmpty()
-
 /** [answered]: with live data. Null: nothing was to be asked. */
 internal data class LiveResult(val plan: PlanResponse?, val selected: Journey, val answered: Boolean?)
-
-/**
- * What the engine answered of open journeys: their trips, what each says now ([Journey.rideKey]) and whether with live
- * data. [over]: the rides that there is no more to say of.
- */
-internal class Refreshed(
-    val trips: Map<String, LiveTrip>,
-    private val over: Map<String, LiveTrip>,
-    val said: Map<String, JourneySaid>,
-    val realtime: Boolean,
-) {
-    /** What is known by it, also of the rides that are over: those stay as they were heard of last. */
-    val heard
-        get() = over + trips
-
-    /** A live feed can omit an unfinished ride whose last forecast still stands. */
-    fun freshFor(journey: Journey, nowMs: Long): Boolean =
-        realtime &&
-            journey.legsList.none { leg ->
-                leg.hasRide() &&
-                    leg.ride.key !in trips &&
-                    (leg.ride.to.arrival?.toLong() ?: Long.MAX_VALUE) >= nowMs / 1000 &&
-                    (leg.ride.cancelled || leg.ride.hasLiveForecast())
-            }
-
-    /** [journey] by what is new of it. Null: nothing was said of it. */
-    fun updated(journey: Journey, options: PlanOptions): Journey? {
-        val words = said[journey.rideKey()] ?: return null
-        val before = journey.heard
-        val isNews =
-            journey.legsList.any { leg ->
-                leg.hasRide() && trips[leg.ride.key]?.let { it.trip != before[leg.ride.key]?.trip } == true
-            }
-        if (!isNews && journey.hasSaid() && journey.said == words) return journey
-        return journey.hearing(heard, words, options)
-    }
-}
-
-/**
- * Asks the engine for [journeys] as they are now, with as few questions as may be. [seen] is brought up to date: a ride
- * one is there with already, and the engine has nothing more of, is over (if it has live data at all).
- */
-internal suspend fun askRefresh(
-    journeys: List<Journey>,
-    seen: MutableMap<String, Long>,
-    nowMs: Long,
-    ask: suspend (List<HeldJourney>) -> RefreshResponse,
-): Refreshed {
-    val batches =
-        JoinWire.batches(JoinWire.Batches(journeys.map { it.legsCount }))
-            ?: throw IOException("Cannot schedule journey refresh")
-    val questions = batches.map { batch -> batch.map(journeys::get) }
-    val answers = buildList {
-        for (some in questions) try {
-            add(ask(some.map { it.asHeld(seen) }))
-        } catch (e: IOException) {
-            // (what was answered already counts: the first question has the trip that is chosen)
-            if (isEmpty()) throw e else break
-        }
-    }
-    val realtime = answers.all { it.realtime }
-    // (without live data they say nothing of where a vehicle is)
-    val at = if (realtime) nowMs else 0
-    val trips = answers.flatMap { it.tripsList }.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, at) }
-    val over = mutableMapOf<String, LiveTrip>()
-    val now = nowMs / 1000
-    // (what got no answer is asked for as before the next time)
-    for (leg in questions.take(answers.size).flatten().flatMap { it.legsList }) {
-        if (!leg.hasRide()) continue
-        val arrival = leg.ride.to.arrival ?: continue
-        // (without live data an arrival by the timetable says nothing of when it is over)
-        if (!realtime || leg.ride.key !in trips && arrival >= now) continue
-        seen[leg.ride.key] = now
-        if (leg.ride.key !in trips) {
-            val trip = Trip.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate).build()
-            over[leg.ride.key] = LiveTrip(trip, at)
-        }
-    }
-    val said =
-        questions.zip(answers).flatMap { (some, answer) ->
-            some.zip(answer.saidList).filter { it.second.leave != 0 }.map { (journey, it) -> journey.rideKey() to it }
-        }
-    return Refreshed(trips, over, said.toMap(), realtime)
-}
 
 /**
  * One reader per open plan. A brief return from a trip sheet reuses a recent answer, but never masks errors with stale
  * forecast data. [refine]: gives a journey the ways of its walks, one that they look at with all there are.
  */
 internal class PlanLive(
-    private val ask: suspend (List<HeldJourney>) -> RefreshResponse,
+    private val ask: suspend (String) -> String,
     private val refine: suspend (Journey, PlanOptions, Boolean) -> Journey,
 ) {
-    private val seen = mutableMapOf<String, Long>()
-    private var last: Pair<Refreshed, Long>? = null
+    /** What was answered of which journeys ([rideKey]), and when that was. All of it with live times of then. */
+    private var last: Pair<List<Pair<List<String>, String>>, Long>? = null
 
-    /** Null: no answer. */
-    private suspend fun refreshed(journeys: List<Journey>, nowMs: Long, force: Boolean): Refreshed? {
-        last?.let { (answer, at) ->
-            if (
-                !force &&
-                    nowMs - at in 0L until StartupPolicy.journeyPollS * 1000L &&
-                    journeys.all { it.rideKey() in answer.said && answer.freshFor(it, nowMs) }
-            )
-                return answer
+    /** What was answered a moment ago of all of [journeys], for them as they are now. */
+    private fun recent(journeys: List<Journey>, nowMs: Long, options: PlanOptions): Map<String, Heard>? {
+        val (answers, at) = last ?: return null
+        if (nowMs - at !in 0L until StartupPolicy.journeyPollS * 1000L) return null
+        val now = journeys.associateBy { it.rideKey() }
+        if (answers.sumOf { (of, _) -> of.count(now::containsKey) } < now.size) return null
+        return buildMap {
+            for ((of, answer) in answers) {
+                val some = of.map { now[it] ?: Journey.getDefaultInstance() }
+                of.zip(some.hear(answer, at, options)).forEach { (key, it) ->
+                    if (key in now) put(key, it ?: return null)
+                }
+            }
         }
+            .takeIf { all -> all.values.all { it.live } }
+    }
+
+    private suspend fun fresh(
+        requests: List<TimelineWire.Request>,
+        journeys: List<Journey>,
+        nowMs: Long,
+        options: PlanOptions,
+    ): Map<String, Heard> {
         last = null
-        return try {
-            askRefresh(journeys, seen, nowMs, ask).also { if (it.realtime) last = it to nowMs }
-        } catch (_: IOException) {
-            null
+        val answers = ArrayList<Pair<List<String>, String>>()
+        val heard = HashMap<String, Heard>()
+        for (request in requests) {
+            val some = request.of.map(journeys::get)
+            // (what was answered already counts: the first question has the trip that is chosen)
+            val answer =
+                try {
+                    ask(request.question)
+                } catch (_: IOException) {
+                    break
+                }
+            answers += some.map { it.rideKey() } to answer
+            some.zip(some.hear(answer, nowMs, options)).forEach { (j, it) -> if (it != null) heard[j.rideKey()] = it }
         }
+        if (answers.size == requests.size && heard.values.all { it.live }) last = answers to nowMs
+        return heard
     }
 
     suspend fun update(
@@ -154,24 +80,29 @@ internal class PlanLive(
     ): LiveResult =
         withContext(Dispatchers.Default) {
             val others = if (alternatives) plan?.journeysList.orEmpty().filterNot { it.sameAs(active) } else emptyList()
-            val open = (listOf(active) + others).filter { it.isOpen(nowMs / 1000, seen) }
-            if (open.isEmpty()) return@withContext LiveResult(plan, active, null)
-            val answer = refreshed(open, nowMs, force) ?: return@withContext LiveResult(plan, active, false)
-            suspend fun fresh(journey: Journey, opened: Boolean = false): Journey {
-                val updated = answer.updated(journey, options) ?: return journey
-                return if (updated === journey) journey else refine(updated, options, opened)
+            val all = listOf(active) + others
+            val asks = TimelineWire.ask(TimelineWire.Ask(journeys = all.map { it.told() }, now = nowMs / 1000.0))
+            val requests = asks?.requests.orEmpty()
+            if (requests.isEmpty()) return@withContext LiveResult(plan, active, null)
+            val due = requests.flatMap { it.of }.map(all::get)
+            val heard = (if (force) null else recent(due, nowMs, options)) ?: fresh(requests, all, nowMs, options)
+            if (heard.isEmpty()) return@withContext LiveResult(plan, active, false)
+            suspend fun now(journey: Journey, opened: Boolean = false): Journey {
+                val new = heard[journey.rideKey()]?.journey ?: return journey
+                val isSame = new.legsList == journey.legsList && new.said == journey.said
+                return if (isSame) new else refine(new, options, opened)
             }
-            val selected = fresh(active, opened = true)
+            val selected = now(active, opened = true)
             var changed: PlanResponse.Builder? = null
             if (plan != null) {
                 for ((i, j) in plan.journeysList.withIndex()) {
-                    val result = if (active.sameAs(j)) selected else fresh(j)
+                    val result = if (active.sameAs(j)) selected else now(j)
                     if (result !== j && result != j) {
                         if (changed == null) changed = plan.toBuilder()
                         changed.setJourneys(i, result)
                     }
                 }
             }
-            LiveResult(changed?.build() ?: plan, selected, open.all { answer.freshFor(it, nowMs) })
+            LiveResult(changed?.build() ?: plan, selected, heard.values.all { it.live })
         }
 }

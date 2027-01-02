@@ -1,4 +1,3 @@
-import { viaVisit } from './via-host.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { rulesNow } from '../rules.ts';
 import { trainSplit } from '../train-split.ts';
@@ -9,13 +8,11 @@ import { gpsOn, onceHere, recentFixList, takenFix, userLngLat } from './location
 import { setRoute } from './journey-map.ts';
 import {
   fmtTime,
+  isRide,
   lateMin,
   liveMs,
-  spareOf,
   stopName,
   stopUic,
-  viaSpareOf,
-  viasAt,
   type JourneyRideStep,
   type JourneyStep,
 } from './journey-steps.ts';
@@ -97,25 +94,6 @@ const hurry = (
   leftS > -30 && leftS <= 1200
     ? KANTE_LIVE.runOrWait(leftS, sPerM != null ? left * sPerM : left / ((SETTINGS.prefs?.().walkKmh || 4.7) / 3.6))
     : null;
-function brokenChange(now: number, from: number): { next: JourneyRide } | undefined {
-  for (const [i, st] of journey.steps.entries()) {
-    if (i < from) continue;
-    if (st.type === 'change') {
-      const arr = liveMs(st.prev.to, 'arr'),
-        dep = liveMs(st.next.from, 'dep'),
-        stayS = st.laid.spare?.stayS ?? 0;
-      const v = stayS ? viasAt(st).at(-1)! : null,
-        a = viaVisit(journey.steps, v),
-        stayEnd = (a?.step === i && a.arrival != null ? a.arrival * 1000 : (arr ?? 0)) + stayS * 1000;
-      if (arr != null && dep != null && (now < dep || now < arr || now < stayEnd) && spareOf(st).level === 'missed')
-        return st;
-    } else if (st.type === 'walk' && viaSpareOf(st)?.level === 'missed') {
-      const r = journey.steps[st.laid.onward!] as JourneyRideStep,
-        there = (st.via === 'to' ? st : journey.steps[i - 1])?.laid.end;
-      if (now < (r.t0 ?? 0) || now < ((there ?? 0) + (viasAt(st)[0]?.stayS || 0)) * 1000) return { next: r.s };
-    }
-  }
-}
 function busCue(ride: JourneyRideStep, walk: JourneyStep | undefined, aboard: boolean) {
   if (!walk || (walk.type !== 'walk' && walk.type !== 'change') || walk.reroute || !walk.walks?.[0]) return null;
   const s = ride.s,
@@ -282,17 +260,16 @@ export function liveParts(now: number, following = false): LiveLine | null {
       ? off(kBadge(st.s.line), ' is cancelled')
       : off(kBadge(st.s.line), ' no longer stops at ', place(stopName(st.s[what])));
   }
-  const walking = !!t && !t.arrived && steps[t.i].type !== 'ride' && !steps[t.i].final && !!steps[t.i].nextRide;
-  const stayS = (walking && trackingView(now)?.staying) || 0;
-  const broken = brokenChange(now, t ? t.i + (walking && !stayS ? 1 : 0) : 0);
+  const lost = trackingView(now)?.trip?.lost,
+    broken = lost == null ? null : journey.conn!.parts.filter(isRide)[lost];
   if (broken) {
-    const dep = liveMs(broken.next.from, 'dep')!,
-      gone = dep <= now && rideGone(broken.next) === 'measured';
+    const dep = liveMs(broken.from, 'dep')!,
+      gone = dep <= now && rideGone(broken) === 'measured';
     return off(
       'Not enough time to change at ',
-      h('b', 'stop-name', stopName(broken.next.from)),
+      h('b', 'stop-name', stopName(broken.from)),
       ' · ',
-      kBadge(broken.next.line),
+      kBadge(broken.line),
       ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`,
     );
   }
@@ -350,7 +327,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
                 : guide(['Walk to ', dest], fmtDist(left), cue))(st.toName ? place(st.toName) : 'your destination'),
       );
     const where = h('span', null, boardIn(r, left < 30 ? 'At ' : `${fmtDist(left)} to `, ' ·')),
-      hr = left >= 30 ? hurry(left, r, now, st.reroute?.sPerM, stayS) : null;
+      hr = left >= 30 ? hurry(left, r, now, st.reroute?.sPerM, trackingView(now)?.staying) : null;
     return gps(
       following
         ? boarding(r, now, left, cue, grade)

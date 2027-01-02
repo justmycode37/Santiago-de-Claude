@@ -1,7 +1,7 @@
 // The vehicle they sit in is looked for in any page (src/app/own-vehicle.ts). With `?own=0` it is nobody's concern: nothing is started, asked, booked or drawn.
 //   node --experimental-test-module-mocks apps/web/tests/test_own_off.mts
 import { mock } from 'node:test';
-import { APP_URL, SRC_URL, eq, fakeModule, finish, group, loadMod, nothing, test } from './test-util.mts';
+import { APP_URL, eq, fakeModule, finish, group, loadMod, nothing, test } from './test-util.mts';
 
 type Listener = (fix: object) => void;
 let listeners = 0,
@@ -30,7 +30,6 @@ fakeModule('../now.ts', {
 fakeModule('tracking.ts', { tripLive: () => true });
 fakeModule('follow.ts', { follow: () => asked++, hosts: {}, lastView: nothing });
 fakeModule('live-line.ts', { isClose: nothing, lastSpeed: nothing, waitingToBoard: nothing });
-fakeModule('live-engine.ts', { ownTimesCame: () => asked++ });
 fakeModule('ride-trouble.ts', { rideTrouble: nothing });
 fakeModule('journey-steps.ts', { stopName: nothing });
 fakeModule('../toast.ts', { showToast: () => asked++ });
@@ -43,8 +42,7 @@ mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
 
 const vehicle = await loadMod('own-vehicle.ts', APP_URL),
   ride = await loadMod('own-ride.ts', APP_URL),
-  { journey, tracking } = await loadMod('state.ts', APP_URL),
-  { answered } = await loadMod('said.ts', SRC_URL);
+  { journey, tracking } = await loadMod('state.ts', APP_URL);
 
 group('Left out for a visit');
 test('nothing is started, asked, booked or drawn', () => {
@@ -52,10 +50,7 @@ test('nothing is started, asked, booked or drawn', () => {
   vehicle.start();
   ride.start();
   mock.timers.tick(60_000);
-  const trip = { tripId: 'a', serviceDate: '2026-12-29', calls: [] },
-    live = [{ trip, at: 1, fails: 0 }];
-  eq(ride.correctTimes([{ legs: [trip], live }]), false);
-  eq([live[0].trip === trip, answered(trip) === trip], [true, true]);
+  const trip = { tripId: 'a', serviceDate: '2026-12-29', calls: [] };
   eq([vehicle.ownOn, listeners, kept, asked], [false, 0, 0, 0]);
   eq([vehicle.ownKey(), vehicle.ownDot(), vehicle.ownShown(1)], [null, null, null]);
   eq(vehicle.ownDrawn(trip, 1), null);

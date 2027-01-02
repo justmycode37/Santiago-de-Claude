@@ -140,7 +140,7 @@ impl World {
         };
         // (when its last vehicle is there, or it begins, and then what is left to walk)
         let ride = trip.legs.iter().rposition(|l| phone::ride(l).is_some());
-        let end = ride.map_or(trip.dep(), |n| last(&trip.legs[n]));
+        let end = ride.map_or(trip.dep, |n| last(&trip.legs[n]));
         let end = end + trip.legs[ride.map_or(0, |n| n + 1)..].iter().map(last).sum::<u32>();
         let steps = show["trip"]["steps"].as_array().into_iter().flatten();
         let there = steps.filter_map(|s| s["eta"].as_f64()).fold(f64::from(end), f64::max);

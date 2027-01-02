@@ -94,7 +94,7 @@ class MapAndroidTest {
                 .build()
         state.followRide(next, journey)
         val ride = checkNotNull(state.selection)
-        assertEquals(listOf(first, next), ride.legs)
+        assertEquals(listOf(first, next).map { it.key to it.from }, ride.legs.map { it.key to it.from })
         assertEquals("A", ride.activeAt(150).key.tripId)
         assertEquals("B", ride.activeAt(250).key.tripId)
         state.followRide(first, journey)

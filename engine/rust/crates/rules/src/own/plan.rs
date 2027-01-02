@@ -1,7 +1,6 @@
-//! Build tracker input from the last engine answer, and patch only the displayed copy.
+//! Build tracker input from the last engine answer.
 use super::hop::{Hop, HopWay, Path, Plan};
 use super::motion::Mode;
-use super::times::Time;
 use crate::geo::Place;
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +10,7 @@ const STOPS_AFTER: usize = 1;
 
 /// A stop of a trip. Times are Unix seconds on the engine's clock.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Call {
     seq: i64,
@@ -21,8 +20,6 @@ pub struct Call {
     skipped: bool,
     live: bool,
     on_request: bool,
-    aimed_arr: Option<u32>,
-    aimed_dep: Option<u32>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -101,7 +98,7 @@ pub struct Prepared {
     sure: bool,
 }
 impl Prepare {
-    pub fn build(self) -> Prepared {
+    pub fn build(mut self) -> Prepared {
         let trip = self.trip.filter(|t| t.id == self.leg.id);
         let sure = trip.as_ref().is_some_and(Service::sure);
         let mut hops = vec![];
@@ -117,6 +114,14 @@ impl Prepare {
         }
         let from_trip = !hops.is_empty();
         if !from_trip {
+            // (the times of the leg may be those that the place of the vehicle made)
+            let known = trip.iter().flat_map(|t| &t.calls);
+            let known: std::collections::HashMap<_, _> = known.map(|c| (c.seq, c)).collect();
+            for c in &mut self.leg.calls {
+                if let Some(&now) = known.get(&c.seq) {
+                    *c = Call { pos: c.pos.or(now.pos), ..now.clone() };
+                }
+            }
             hops = self.leg.hops(self.mode, 0..self.leg.calls.len());
         }
         let is_live = if from_trip {
@@ -135,62 +140,6 @@ impl Prepare {
             to: Some(self.to),
         });
         Prepared { plan, sure }
-    }
-}
-
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Correct {
-    calls: Vec<Call>,
-    times: Vec<Time>,
-    is_seen: bool,
-    state: i32,
-}
-/// A time is another one by more than what is worth drawing all anew for (s).
-const NEWS_S: f64 = 15.0;
-
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Patch {
-    index: usize,
-    arr: Option<u32>,
-    dep: Option<u32>,
-    aimed_arr: Option<u32>,
-    aimed_dep: Option<u32>,
-}
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize)]
-pub struct Correction {
-    pub news: bool,
-    pub patches: Vec<Patch>,
-    pub state: i32,
-}
-impl Correct {
-    pub fn apply(self) -> Correction {
-        let mut news = false;
-        let patches = self
-            .calls
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| !c.skipped)
-            .filter_map(|(index, c)| {
-                let t = self.times.iter().find(|t| t.seq == c.seq)?;
-                news |= c.arr.is_some_and(|a| (a - t.arr).abs() >= NEWS_S);
-                let arr = c.arr.map(|_| t.arr as u32);
-                let dep = c.dep.and(t.dep).map(|d| d as u32);
-                Some(Patch {
-                    index,
-                    arr,
-                    dep,
-                    aimed_arr: c.aimed_arr.or(c.arr.map(|a| a as u32)),
-                    aimed_dep: c.aimed_dep.or(dep.and(c.dep).map(|d| d as u32)),
-                })
-            })
-            .collect();
-        let state = if self.is_seen || self.state == 1 { 1 } else { 2 };
-        Correction { news, patches, state }
     }
 }
 
@@ -273,6 +222,16 @@ mod tests {
         }
     }
 
+    /// The leg may be shown by the times that the place of the vehicle itself made.
+    #[test]
+    fn without_the_way_of_the_trip_its_times_still_count() {
+        let mut t = trip("a", json!({"path": [], "pathAt": []}));
+        t["calls"][4]["dep"] = 1430.into();
+        let p = prepare(t);
+        assert_eq!(seqs(&p), [5, 6]);
+        assert_eq!((&p["plan"]["hops"][0]["dep"], &p["plan"]["isSure"]), (&json!(1430.0), &json!(false)));
+    }
+
     #[test]
     fn only_who_was_seen_just_now_is_sure() {
         for more in [
@@ -296,19 +255,6 @@ mod tests {
         let p = prepare(t);
         assert_eq!(seqs(&p), [2, 3, 4, 6, 7]);
         assert_eq!((&p["plan"]["hops"][3]["dep"], &p["plan"]["hops"][3]["arr"]), (&json!(1700.0), &json!(1700.0)));
-    }
-
-    #[test]
-    fn its_place_makes_other_times_and_keeps_those_aimed_at() {
-        let correct = |times: Value, seen: bool| {
-            let q = json!({"calls": [call(4, 1400), call(5, 1500)], "times": times, "isSeen": seen, "state": 2});
-            answer(&json!({ "correct": q }).to_string()).unwrap()
-        };
-        let c = correct(json!([{"seq": 5, "arr": 1520.7, "dep": 1540.0}]), true);
-        let patch = json!({"index": 1, "arr": 1520, "dep": 1540, "aimedArr": 1480, "aimedDep": 1500});
-        assert_eq!(c, json!({"news": true, "patches": [patch], "state": 1}));
-        let c = correct(json!([{"seq": 5, "arr": 1490.0, "dep": null}]), false);
-        assert!(c["news"] == false && c["state"] == 2 && c["patches"][0]["dep"].is_null(), "{c}");
     }
 
     #[test]

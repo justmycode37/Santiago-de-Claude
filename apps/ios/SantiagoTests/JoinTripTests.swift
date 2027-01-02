@@ -95,7 +95,7 @@ final class JoinTripTests: XCTestCase {
         }, walk: { _ in throw KanteError(reason: .refused) }, trip: { _ in
             if !trips { throw KanteError(reason: .down) }
             return .with { $0.calls = calls }
-        }, refresh: refresh ?? { SaidStandIn.refresh($0, []) })
+        }, refresh: SaidStandIn.refresh(refresh ?? { SaidStandIn.refresh($0, []) }))
     }
     private func join(_ p: JoinPlanner, _ their: Journey? = nil) async throws -> JoinPlanner.Answer? {
         try await p.ways(

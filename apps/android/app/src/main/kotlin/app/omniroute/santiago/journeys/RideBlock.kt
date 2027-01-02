@@ -1059,7 +1059,7 @@ internal fun quaySideText(side: QuaySide): String {
  */
 internal fun Part.Ride.sections(): List<Part.Ride> = buildList {
     var start = 0
-    for (n in turns() + legs.size) {
+    for (n in turns + legs.size) {
         val section = Part.Ride(index + start, legs.subList(start, n))
         add(
             section.copy(

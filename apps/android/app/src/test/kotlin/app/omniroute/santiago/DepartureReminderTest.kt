@@ -379,7 +379,7 @@ class DepartureReminderTest {
                 RefreshResponse.newBuilder()
                     .setRealtime(true)
                     .addTrips(delayedTrip)
-                    .addSaid(word().setLeave(T + start + delayS))
+                    .addSaid(word(1, 2).setLeave(T + start + delayS))
                     .build()
 
             val session =
@@ -436,6 +436,7 @@ class DepartureReminderTest {
                 RefreshResponse.newBuilder()
                     .setRealtime(true)
                     .addTrips(delayedTrip.toBuilder().setCancelled(true))
+                    .addSaid(word(1, 2).setLeave(T + start + delayS))
                     .build()
             val cancelledOutcome = app.refreshKeptDeparture(client, notifyIfCancelled = true)
             assertEquals(DepartureRefreshOutcome.CANCELLED, cancelledOutcome)

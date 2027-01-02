@@ -1,11 +1,13 @@
 package app.omniroute.santiago.journeys
 
+import app.omniroute.santiago.kante.TimelineWire
 import java.time.Instant
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.ChangeLevel
 import kante.v1.ChangeStop
 import kante.v1.Compass
+import kante.v1.HeldJourney
 import kante.v1.Journey
 import kante.v1.JourneyAlert
 import kante.v1.Leg
@@ -21,6 +23,7 @@ import kante.v1.SaidChange
 import kante.v1.SideOf
 import kante.v1.StationWalk
 import kante.v1.StopCall
+import kante.v1.Trip
 import kante.v1.Via
 import kante.v1.WalkDoor
 import kante.v1.WalkKind
@@ -46,13 +49,12 @@ class JourneyModelTest {
                 .toBuilder()
                 .setSaid(word().addChanges(change))
                 .build()
-                .held()
         val transfer = plan.transfers().single()
         assertEquals(19, transfer.spare)
         assertFalse(transfer.missed)
         val ends = plan.laid()!!.steps[1].ends
         val way = Journey.Way.newBuilder().setStep(1).setEnds(ends).setStation(true).setWalk(walk(600, 200).walk)
-        val local = plan.going(listOf(way.build()), asPlanned)
+        val local = plan.going(listOf(way.build())).relaid(asPlanned)
         assertEquals(10, local.transfers().single().spare)
     }
 
@@ -287,7 +289,9 @@ class JourneyModelTest {
                 .build()
         assertEquals("some steps are no walk", T + 610, said(null).shownArr)
         assertEquals(Math.floorDiv(T + 660, 60) * 60, said(610).shownArr)
-        val longer = said(null).held().toBuilder().setLegs(1, walk(610, 170)).setArr(T + 780).build()
+        val planned = said(null)
+        val way = Journey.Way.newBuilder().setStep(1).setEnds(planned.laid()!!.steps[1].ends).setStation(true)
+        val longer = planned.going(listOf(way.setWalk(walk(610, 170).walk).build())).relaid(asPlanned)
         assertEquals("but a longer way as we measured it", Math.floorDiv(T + 810, 60) * 60, longer.shownArr)
         val live = ride("a", 60, 600) { setFrom(from.toBuilder().setAimedDep(T + 60).setLive(true)) }
         val known = trip("late", live)
@@ -588,4 +592,45 @@ class JourneyModelTest {
             formatArriveStepText("Arrive at the entrance, Neuengasse 1", "de"),
         )
     }
+
+    /** The released version keeps a card with its rides as they ran, and what the engine is to be asked with. */
+    @Test
+    fun whatTheReleasedVersionKeptStillOpens() {
+        val planned = trip("one", walk(-180, 120, WalkKind.WALK_KIND_ACCESS), ride("train", 0, 600))
+        val late =
+            planned.getLegs(1).ride.let { r ->
+                val from = r.from.toBuilder().setDep(T + 300).setLive(true)
+                r.toBuilder().setFrom(from).setTo(r.to.toBuilder().setArr(T + 900).setLive(true)).build()
+            }
+        val kept =
+            Journey.newBuilder()
+                .setDep(T + 120)
+                .setArr(T + 900)
+                .setSaid(word(1).setLeave(T + 120))
+                .setHeld(askedOf(planned))
+                .addLegs(walk(120, 120, WalkKind.WALK_KIND_ACCESS))
+                .addLegs(Leg.newBuilder().setRide(late))
+                .build()
+        val card = kept.relaid(asPlanned)
+        assertEquals(T + 300 to T + 900, card.getLegs(1).ride.let { it.from.dep to it.to.arr })
+        assertEquals(kept.said, card.said)
+        val asked = askedOf(card)
+        assertEquals(kept.said, asked.said)
+        assertEquals(listOf(T, T + 300), asked.getLegs(1).ride.let { listOf(it.dep, it.lastDep) })
+        // A followed one has its plan in it too, and what was heard.
+        val news = Trip.newBuilder().setTripId("train").setServiceDate(late.serviceDate).addCalls(late.from)
+        val known =
+            Journey.Known.newBuilder().setPlan(planned).addHeard(Journey.Heard.newBuilder().setTrip(news).setAt(1.0))
+        val followed = kept.toBuilder().setKnown(known).build().relaid(asPlanned)
+        assertEquals(listOf(T + 300, T + 600), followed.getLegs(1).ride.let { listOf(it.from.dep, it.to.arr) })
+        assertEquals(planned.legsList, followed.plan.legsList)
+    }
+
+    private fun askedOf(journey: Journey): HeldJourney =
+        asked(
+                TimelineWire.ask(TimelineWire.Ask(journeys = listOf(journey.told()), whole = true))!!
+                    .requests[0]
+                    .question,
+            )
+            .single()
 }

@@ -14,7 +14,6 @@ pub enum Question {
     Best(Best),
     Change(Change),
     Keep(Keep),
-    Batches(Batches),
     Rank(Rank),
 }
 
@@ -60,12 +59,6 @@ pub struct Keep {
     until: u32,
     theirs: Vec<String>,
     mine: Vec<String>,
-}
-
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-pub struct Batches {
-    legs: Vec<usize>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -155,7 +148,6 @@ pub fn answer(question: Question) -> Value {
         Question::Best(q) => crate::json(q.selection()),
         Question::Change(q) => crate::json(q.transfer()),
         Question::Keep(q) => crate::json(q.keep()),
-        Question::Batches(q) => crate::json(q.batches()),
         Question::Rank(q) => crate::json(rank(q.now, &q.ways, &q.alone)),
     }
 }
@@ -220,20 +212,19 @@ impl Keep {
     }
 }
 
-impl Batches {
-    fn batches(self) -> Vec<Vec<usize>> {
-        let mut batches: Vec<Vec<usize>> = Vec::new();
-        let mut room: usize = 0;
-        for (i, n) in self.legs.into_iter().enumerate() {
-            if i == 0 || n > room {
-                batches.push(vec![]);
-                room = 100;
-            }
-            batches.last_mut().unwrap().push(i);
-            room = room.saturating_sub(n);
+/// Journeys with so many legs, as few questions as may be for all of them: one has room for so many.
+pub(crate) fn batches(legs: impl IntoIterator<Item = usize>) -> Vec<Vec<usize>> {
+    let mut batches: Vec<Vec<usize>> = Vec::new();
+    let mut room: usize = 0;
+    for (i, n) in legs.into_iter().enumerate() {
+        if i == 0 || n > room {
+            batches.push(vec![]);
+            room = 100;
         }
-        batches
+        batches.last_mut().unwrap().push(i);
+        room = room.saturating_sub(n);
     }
+    batches
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -316,7 +307,6 @@ pub(super) fn schema() -> Value {
             "best":schema_for!(Selection),
             "change":schema_for!(Transfer),
             "keep":schema_for!(bool),
-            "batches":schema_for!(Vec<Vec<usize>>),
             "rank":schema_for!(Vec<Row>),
         }
     })
@@ -410,8 +400,8 @@ mod tests {
         assert_eq!(keep(100.1, 800, "S1"), false);
         assert_eq!(keep(100., 799, "S1"), false);
         assert_eq!(keep(100., 800, "S3"), false);
-        assert_eq!(ask(json!({"batches":{"legs":[30,70,2,99,1]}})), json!([[0, 1], [2], [3, 4]]));
-        assert_eq!(ask(json!({"batches":{"legs":[]}})), json!([]));
+        assert_eq!(super::batches([30, 70, 2, 99, 1]), [vec![0, 1], vec![2], vec![3, 4]]);
+        assert!(super::batches([]).is_empty());
     }
 
     fn way(dep: i64, together: u32) -> Value {

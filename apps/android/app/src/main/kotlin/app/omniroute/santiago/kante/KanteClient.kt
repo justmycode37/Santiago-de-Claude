@@ -1,13 +1,14 @@
 package app.omniroute.santiago.kante
 
 import app.omniroute.santiago.BuildConfig
-import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.journeys.words
 import app.omniroute.santiago.network.SharedHttp
 import com.google.protobuf.CodedInputStream
 import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kante.v1.*
 import kotlin.coroutines.resume
@@ -98,7 +99,7 @@ internal constructor(
     suspend fun reverse(request: ReverseRequest): Place = query("Reverse", request, Place.parser())
 
     /** With what the engine is asked with again kept as it came: what is measured here never goes to it. */
-    internal suspend fun plan(request: PlanRequest): PlanResponse = query("Plan", request, PlanResponse.parser()).held()
+    internal suspend fun plan(request: PlanRequest): PlanResponse = query("Plan", request, PlanResponse.parser())
 
     /** Ask immediately so the engine can wake or decline. Opening has its own limit. */
     private suspend fun LocalEngine.planLocally(method: String, request: ByteArray): LocalEngine.Answer {
@@ -195,13 +196,15 @@ internal constructor(
      */
     suspend fun liveTrip(request: TripRequest): Trip = query("GetTrip", request, Trip.parser(), liveOnly = true)
 
-    suspend fun refresh(journeys: List<HeldJourney>): RefreshResponse =
+    /** As the rules ask it and read it. */
+    suspend fun refresh(question: String): String =
         query(
-            "Refresh",
-            RefreshRequest.newBuilder().addAllJourneys(journeys).build(),
-            RefreshResponse.parser(),
-            liveOnly = true,
-        )
+                "Refresh",
+                RefreshRequest.parseFrom(Base64.getDecoder().decode(question)),
+                RefreshResponse.parser(),
+                liveOnly = true,
+            )
+            .words()
 
     suspend fun getFormation(request: FormationRequest): Formation =
         remote(request, Formation.parser(), EnginePolicy.RPC_MS)

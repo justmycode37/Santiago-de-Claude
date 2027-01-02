@@ -62,7 +62,7 @@ nonisolated struct JoinPlanner: Sendable {
     var plan: @Sendable (Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse
     var walk: @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk
     var trip: @Sendable (Kante_V1_TripRequest) async throws -> Kante_V1_Trip
-    var refresh: @Sendable ([Kante_V1_HeldJourney]) async throws -> Kante_V1_RefreshResponse
+    var refresh: @Sendable (String) async throws -> String
 
     private struct Found: Sendable {
         var api: Kante_V1_Journey
@@ -81,39 +81,40 @@ nonisolated struct JoinPlanner: Sendable {
 
     /// Refresh every way before asking which ones to offer. Without a live answer the parts still have their own times.
     private func running(_ asker: JoinAsker, _ found: [Found], at now: Date) async -> [Running] {
-        let batches = JoinWire.batches(.init(legs: found.map { $0.api.legs.count })) ?? []
-        return await withTaskGroup(of: (Int, [Running]).self) { group in
-            for (n, indices) in batches.enumerated() {
+        let all = found.map { Journey($0.api) }, at = now.timeIntervalSince1970
+        let asks = TimelineWire.ask(.init(journeys: all.map(\.words), now: at, whole: true))
+        return await withTaskGroup(of: [(Int, Running)].self) { group in
+            for request in asks?.requests ?? [] {
                 group.addTask {
-                    let some = indices.map { JourneyTimeline(Journey(found[$0].api), destination: "") }
-                    let all = some.map(\.wholeQuestion)
-                    let answer = await asker.get { try await refresh(all.map(\.journey)) }
-                    return (n, some.indices.compactMap { i in
-                        var way = found[indices[i]], t = some[i]
-                        t.write(answer, to: all[i], i, at: now)
-                        guard let end = t.rides.last?.to else { return nil }
-                        for r in t.rides {
+                    let answer = await asker.get { try await refresh(request.question) }
+                    let heard = TimelineWire.hear(
+                        .init(answer: answer, journeys: request.of.map { all[$0].words }, now: at)
+                    ) ?? []
+                    return zip(request.of, heard).compactMap { i, heard in
+                        var way = found[i], journey = all[i]
+                        if let heard { journey.show(.init(heard.shown)) }
+                        guard let end = journey.rides.last?.to else { return nil }
+                        for r in journey.rides {
                             if let n = r.legs.firstIndex(where: { $0.tripID == way.tripID }),
-                               let k = r.seqIndex[n][way.meet.seq] { way.meet = r.stops[k] }
+                               let k = r.stop(n, way.meet.seq) { way.meet = r.stops[k] }
                         }
-                        let api = t.journey.api
+                        let api = journey.api
                         let times = JoinWire.Way(
                             at: Self.secs(way.meet),
-                            checked: answer
-                                .map { $0.realtime && $0.said.indices.contains(i) && $0.said[i].leave > 0 } ?? false,
+                            checked: heard?.checked == true,
                             dep: Int(api.hasSaid ? api.said.leave : api.dep),
-                            runs: t.journey.canBeMade,
+                            runs: journey.canBeMade,
                             transfers: api.transfers,
                             until: end.expectedArr ?? end.expectedDep ?? 0,
                             walkM: api.walkM
                         )
-                        return (way, t.journey, times)
-                    })
+                        return (i, (way, journey, times))
+                    }
                 }
             }
-            var out: [(Int, [Running])] = []
-            for await x in group { out.append(x) }
-            return out.sorted { $0.0 < $1.0 }.flatMap(\.1)
+            var out: [(Int, Running)] = []
+            for await x in group { out += x }
+            return out.sorted { $0.0 < $1.0 }.map(\.1)
         }
     }
 

@@ -2,13 +2,14 @@ use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// An app that does as it is told, on a device whose clock is that of the journey unless `offset` says otherwise.
-pub(super) struct App {
-    pub(super) q: Value,
+pub(crate) struct App {
+    pub(crate) q: Value,
+    /// The lines by themselves, or the whole trip.
     layout: Value,
-    pub(super) offset: i64,
-    pub(super) kept: Value,
+    pub(crate) offset: i64,
+    pub(crate) kept: Value,
 }
-pub(super) fn ask(what: &str, q: &Value) -> Value {
+pub(crate) fn ask(what: &str, q: &Value) -> Value {
     serde_json::from_str(&crate::answer(&json!({"follow":{what:q}}).to_string())).unwrap()
 }
 fn send(q: &Value) -> Value {
@@ -21,19 +22,19 @@ fn new_id() -> u32 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 impl App {
-    pub(super) fn on(steps: Value, layout: Value) -> Self {
+    pub(crate) fn on(steps: Value, layout: Value) -> Self {
         let q = json!({"id":new_id(),"now":0,"seen":true,"online":true,"journey":1,"version":1,"steps":steps,"pace":1.3,
             "offers":true,"alight":true});
         Self { q, layout, offset: 0, kept: Value::Null }
     }
-    pub(super) fn with(&mut self, now: i64, more: Value) -> Value {
+    pub(crate) fn with(&mut self, now: i64, more: Value) -> Value {
         self.q["now"] = json!(now);
         self.q["offset"] = json!(self.offset);
         let mut q = self.q.clone();
         q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         let mut out = send(&q);
         if out["needsTrip"] == true {
-            q["layout"] = self.layout.clone();
+            q[if self.layout.is_array() { "layout" } else { "trip" }] = self.layout.clone();
             out = send(&q);
         }
         if out["keep"].is_string() {
@@ -41,14 +42,14 @@ impl App {
         }
         out
     }
-    pub(super) fn did(&mut self, now: i64, did: Value) -> Value {
+    pub(crate) fn did(&mut self, now: i64, did: Value) -> Value {
         self.with(now, json!({ "did": did }))
     }
-    pub(super) fn tick(&mut self, now: i64) -> Value {
+    pub(crate) fn tick(&mut self, now: i64) -> Value {
         self.with(now, json!({}))
     }
     /// A fix of this moment.
-    pub(super) fn at(&mut self, now: i64, p: [f64; 2]) -> Value {
+    pub(crate) fn at(&mut self, now: i64, p: [f64; 2]) -> Value {
         let fix = json!({"ll":p,"t":now - self.offset,"acc":6});
         self.with(now, json!({ "fixes": [fix] }))
     }
@@ -359,7 +360,7 @@ fn trip(key: &str) -> Value {
 }
 /// What the engine says to `look`.
 fn around(look: &Value, trip: &Value) -> Value {
-    json!({"trips":{"id":look["id"],"known":json!({"trips":[trip]}).to_string()}})
+    json!({"trips":{"id":look["id"],"answer":crate::timeline::known(&json!({"trips":[trip]}).to_string(), vec![])}})
 }
 struct Other(App);
 impl Other {
@@ -685,7 +686,10 @@ fn an_offer_says_what_it_is() {
 #[test]
 fn only_the_words_of_the_engine_are_read() {
     let mut it = Other::new();
-    for did in [json!({"trips":{"id":1,"known":"at 47.1234"}}), json!({"way":{"id":1,"way":"at 47.1234"}})] {
+    for did in [
+        json!({"trips":{"id":1,"answer":crate::timeline::known("at 47.1234", vec![])}}),
+        json!({"way":{"id":1,"way":"at 47.1234"}}),
+    ] {
         let mut q = it.0.q.clone();
         (q["now"], q["did"], q["layout"]) = (json!(1000), did, it.0.layout.clone());
         let wrong = ask("step", &q)["wrong"].clone();

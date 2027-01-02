@@ -25,13 +25,14 @@ fn read<Q: serde::de::DeserializeOwned>(q: Value) -> Q {
 
 #[test]
 fn original_indices_survive_a_through_service_and_empty_transfer() {
-    let a = ask(json!({"assemble":{"legs":[
+    let a = json!(read::<super::Plan>(json!({"legs":[
         {"calls":[{"seq":2,"dep":10},{"seq":5,"skipped":true},{"seq":6,"arr":75,"aimedArr":70}]},
         {"through":true,"calls":[{"seq":1,"arr":78,"dep":80},{"seq":4,"arr":130,"aimedArr":120}]},
         {"walk":{"kind":2}},
         {"through":true,"calls":[{"seq":2,"dep":140},{"seq":6,"arr":210,"aimedArr":180}]},
         {"walk":{"dep":240,"arr":245,"durationS":5,"distanceM":12}}
-    ]}}));
+    ]}))
+    .parts());
     let parts = a["parts"].as_array().unwrap();
     assert_eq!(parts.len(), 3);
     let ride = &parts[0];
@@ -56,13 +57,14 @@ fn a_short_walk_counts_as_half_a_minute_where_it_leads_somewhere() {
 
 #[test]
 fn restoration_keeps_other_service_times_and_reindexes_both_halves() {
-    let update = ask(json!({"update":{"leg":0,"count":2,"first":1,"last":4,
+    let update = json!(read::<super::Update>(json!({"leg":0,"count":2,"first":1,"last":4,
         "stops":[{"dep":60},{"arr":120,"dep":125,"aimedDep":115},{"arr":130}],
         "indices":[{"leg":0,"seq":1,"stop":0},{"leg":0,"seq":4,"stop":1},
             {"leg":1,"seq":1,"stop":1},{"leg":1,"seq":3,"stop":2}],
         "calls":[{"seq":0},{"seq":2,"skipped":true},{"seq":3,"arr":50,"dep":75},
-            {"seq":4,"arr":127,"dep":150},{"seq":5}]}}));
-    assert_eq!(update["inserted"], json!([1]));
+            {"seq":4,"arr":127,"dep":150},{"seq":5}]}))
+    .update());
+    assert_eq!(update["stops"][1]["old"], json!(null));
     assert_eq!(update["indices"][2]["stop"], 2);
     assert_eq!(update["stops"][1]["arr"], 60);
     assert_eq!(update["stops"][2]["dep"], 127);
@@ -250,75 +252,28 @@ fn the_row_of_a_stop_says_the_via_reached_on_foot_from_it() {
 }
 
 #[test]
-fn another_vehicle_of_the_line_with_the_same_stops() {
-    let stops = |ids: &[&str]| json!(ids.iter().map(|id| json!({"id":id})).collect::<Vec<_>>());
-    let line = |trip: &str, name: &str| json!({"trip":trip,"date":"d","mode":1,"category":"S","name":name});
-    let mut q = json!({"legs":1,"was":line("a", "3"),"trip":line("b", "3"),
-        "stops":stops(&["st:b", "st:c"]),"calls":stops(&["st:a", "st:x", "st:b", "st:c", "st:d"])});
-    q["calls"][1]["skipped"] = json!(true);
-    assert_eq!(ask(json!({"swap":q})), json!({"first":2,"last":3}));
-    for (key, value) in [
-        ("legs", json!(2)),
-        ("cancelled", json!(true)),
-        ("trip", line("a", "3")),
-        ("trip", line("b", "4")),
-        ("stops", stops(&["st:b", ""])),
-        ("stops", stops(&["st:b", "st:d"])),
-        ("stops", stops(&["st:b"])),
-        ("stops", stops(&[])),
-        ("calls", stops(&["st:b"])),
-    ] {
-        let mut other = q.clone();
-        other[key] = value;
-        assert!(ask(json!({"swap":other})).is_null(), "{key}");
-    }
-    let turns = json!({"legs":[{"label":"S3","headsign":"x"},{"label":"S3","headsign":"x"},
-        {"label":"S3","headsign":"y"},{"label":"S5","headsign":"y"}]});
-    assert_eq!(ask(json!({"turns":turns})), json!([2, 3]));
-}
-
-#[test]
 fn a_part_of_a_trip_keeps_its_path_only_where_every_stop_is_on_it() {
-    let mut q = json!({"calls":[1,2,3,4],"from":2,"to":4,"pathAt":[0,3,5,9],"straightHops":[0,2],"points":10,
-        "stops":[2,4]});
-    assert_eq!(
-        ask(json!({"cut":q})),
-        json!({"first":1,"last":3,"track":{"first":3,"last":9,"pathAt":[0,2,6],"straightHops":[1]},"bearing":null})
-    );
-    q["stops"] = json!([2, 7]);
-    assert!(ask(json!({"cut":q}))["track"].is_null());
-    q["points"] = json!(9);
-    q["stops"] = json!([]);
-    assert!(ask(json!({"cut":q}))["track"].is_null());
-    // A broken index only costs the path.
-    q["points"] = json!(20);
-    q["pathAt"][2] = json!(u32::MAX);
-    assert!(ask(json!({"cut":q}))["track"].is_null());
-    q["to"] = json!(1);
-    assert!(ask(json!({"cut":q})).is_null());
-}
-
-#[test]
-fn a_plan_from_on_board_begins_at_the_stop_passed_last() {
-    let q = json!({"trip":{"calls":[1,2,3,4],"from":2,"to":4,"pathAt":[0,3,5,9],"straightHops":[0,1],"points":10,
-            "places":[{"lat":47.,"lon":8.},{"lat":47.1,"lon":8.},null,{"lat":47.1,"lon":8.2}]},
-        "times":[{"dep":0.},{"arr":90.,"dep":100.},{"arr":200.},{"arr":300.}],"board":3,"dep":210.,"arr":400.});
-    let ask_with = |change: &dyn Fn(&mut Value)| {
-        let mut q = q.clone();
-        change(&mut q);
-        ask(json!({"aboard":q}))
+    use super::vehicles::{Cut, Piece, Track};
+    let all = Cut {
+        calls: vec![1, 2, 3, 4],
+        from: 2,
+        to: 4,
+        path_at: vec![0, 3, 5, 9],
+        straight_hops: vec![0, 2],
+        points: 10,
+        stops: vec![2, 4],
     };
-    assert_eq!(
-        ask_with(&|_| ()),
-        json!({"ride":{"first":1,"last":3,"track":{"first":3,"last":9,"pathAt":[0,2,6],"straightHops":[0]},
-            "bearing":90.0},"dep":100.0,"durationS":300.0})
-    );
-    assert_eq!(ask_with(&|q| q["times"][1] = json!({"arr":90.}))["dep"], json!(90.0), "it ends there");
-    assert_eq!(ask_with(&|q| q["times"] = json!([]))["dep"], json!(210.0), "nobody knows when");
-    assert_eq!(ask_with(&|q| q["dep"] = json!(50.))["dep"], json!(50.0), "never later than planned");
-    assert_eq!(ask_with(&|q| q["trip"]["places"] = json!([]))["ride"]["bearing"], Value::Null);
-    assert!(ask_with(&|q| q["trip"]["points"] = json!(5))["ride"]["track"].is_null(), "from stop to stop");
-    assert!(ask_with(&|q| q["board"] = json!(2)).is_null(), "it begins there already");
-    assert!(ask_with(&|q| q["trip"]["from"] = json!(0)).is_null(), "the trip has no such call");
-    assert!(ask_with(&|q| q["trip"]["to"] = json!(9)).is_null());
+    let track = Track { first: 3, last: 9, path_at: vec![0, 2, 6], straight_hops: vec![1] };
+    assert_eq!(all.clone().cut(), Some(Piece { first: 1, last: 3, track: Some(track) }));
+    for change in [
+        |q: &mut Cut| q.stops = vec![2, 7],
+        |q: &mut Cut| q.points = 9,
+        // A broken index only costs the path.
+        |q: &mut Cut| (q.points, q.path_at[2]) = (20, u32::MAX),
+    ] {
+        let mut q = all.clone();
+        change(&mut q);
+        assert!(q.cut().unwrap().track.is_none());
+    }
+    assert!(Cut { to: 1, ..all }.cut().is_none());
 }

@@ -159,7 +159,7 @@ pub struct Span {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Did {
-    /// The answer to `hear` has come, and is written on the journey.
+    /// What came of asking for `hear`.
     pub heard: Option<Heard>,
     /// The answers to `walk`, `look` and `plan`.
     pub walk: Option<Walked>,
@@ -180,12 +180,12 @@ pub struct Did {
     pub rebook: bool,
     pub station: Option<Matched>,
 }
-/// Not `ok`: none came.
+/// The engine's `RefreshResponse`. None: nothing came.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Heard {
     pub id: u32,
-    pub ok: bool,
+    pub answer: Option<String>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -219,12 +219,12 @@ pub struct Walked {
     #[serde(default)]
     pub refused: bool,
 }
-/// The vehicles around, in the engine's words (`AroundResponse.known`). None: nobody answered.
+/// The vehicles around: the engine's `AroundResponse`. None: nobody answered.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Trips {
     pub id: u64,
-    pub known: Option<String>,
+    pub answer: Option<String>,
 }
 /// The way on from a vehicle, in the engine's words (`PlanResponse.onward`). None: there is none, or nobody answered (`down`).
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -283,15 +283,19 @@ pub struct Reply {
     /// The way they went for is theirs: tell it from now on (`trip.ways`), with what is walked of it.
     pub take: Option<Take>,
     pub show: Option<Show>,
-    /// Ask the engine on this device, and tell what it says in `did`. `hear`: the live times of the journey, and it is told that none came too.
+    /// Ask the engine on this device, and tell what it says in `did`. `hear`: the live times of the journey, and it is told that nothing came too.
     pub hear: Option<Hear>,
     pub walk: Option<WalkAsk>,
     pub look: Option<Look>,
     pub plan: Option<Plan>,
     /// Plan this other way now. It is waited a moment for a position that may be about to come.
     pub another: Option<Way>,
-    /// The ride of this step goes by the times of this vehicle from now on.
-    pub replace: Option<Replace>,
+    /// The offer was taken, and the journey is that of the other vehicle now: this step is the ride with it.
+    pub onto: Option<Onto>,
+    /// That of `onto`, before it is.
+    #[cfg_attr(not(test), serde(skip))]
+    #[cfg_attr(feature = "bindings", schemars(skip))]
+    pub(super) replace: Option<Replace>,
     /// The offer was taken by this `accept`. `install`: its plan is installed now. `rejected`: it is of no use any more.
     pub accepted: bool,
     pub install: bool,
@@ -303,18 +307,43 @@ pub struct Reply {
     /// To store with the journey, where it is other than before.
     pub keep: Option<String>,
 }
-/// Of these vehicles news is waited for.
+impl Reply {
+    /// This one, and the next one right after it.
+    pub(super) fn then(self, next: Self) -> Self {
+        let mut alarms = self.alarms;
+        alarms.extend(next.alarms);
+        Self {
+            walk: next.walk.or(self.walk),
+            look: next.look.or(self.look),
+            plan: next.plan.or(self.plan),
+            another: next.another.or(self.another),
+            accepted: self.accepted || next.accepted,
+            install: self.install || next.install,
+            rejected: self.rejected || next.rejected,
+            keep: next.keep.or(self.keep),
+            alarms,
+            ..next
+        }
+    }
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Onto {
+    pub step: usize,
+    pub which: Which,
+}
+#[derive(Serialize)]
+pub(super) struct Replace {
+    pub step: usize,
+    pub key: String,
+    pub which: Which,
+}
+/// The engine's `RefreshRequest`.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 pub struct Hear {
     pub id: u32,
-    pub due: Vec<LegAt>,
-}
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Clone, Copy, Serialize)]
-pub struct LegAt {
-    pub step: usize,
-    pub leg: usize,
+    pub question: String,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
@@ -384,13 +413,6 @@ pub struct Way {
 pub struct Stay {
     pub n: usize,
     pub stay_s: f64,
-}
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize)]
-pub struct Replace {
-    pub step: usize,
-    pub key: String,
-    pub which: Which,
 }
 /// "Get off now" of a ride: said now, or booked for a time, or taken back.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -469,6 +491,8 @@ pub struct Care {
     pub awake: bool,
     /// The live times shown are old: without a network, or because none have come for a while.
     pub notice: Notice,
+    /// When the engine last had live times of all of it.
+    pub checked: Option<f64>,
 }
 /// As little as the step under way allows, for the battery. `ride`: they are in a vehicle, with a while to go.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]

@@ -1,7 +1,5 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.tracking.LiveTrip
-import app.omniroute.santiago.tracking.key
 import kante.v1.*
 
 internal const val T = 1_800_000_000
@@ -107,21 +105,43 @@ internal fun Journey.changesSaid(stand: Boolean, spare: Int = 0): Journey {
 }
 
 /** It by the live times of [rides], which stop at the platforms and at the times that these have. */
-internal fun Journey.live(vararg rides: Leg): Journey {
-    val trips =
-        rides
+internal fun Journey.live(vararg rides: Leg): Journey =
+    hearing(
+        *rides
             .map { it.ride }
-            .associate { r ->
-                val trip = Trip.newBuilder().setTripId(r.tripId).setServiceDate(r.serviceDate).setCancelled(r.cancelled)
-                r.key to
-                    LiveTrip(trip.addCalls(r.from).addAllCalls(r.intermediateList).addCalls(r.to).build(), T * 1000L)
+            .map { r ->
+                Trip.newBuilder()
+                    .setTripId(r.tripId)
+                    .setServiceDate(r.serviceDate)
+                    .setCancelled(r.cancelled)
+                    .addCalls(r.from)
+                    .addAllCalls(r.intermediateList)
+                    .addCalls(r.to)
+                    .build()
             }
-    return hearing(trips, said.takeIf { hasSaid() }, asPlanned)
+            .toTypedArray(),
+        at = T * 1000L,
+    )
+
+/** It by what the engine answers of these [trips], asked for [at] then (ms), and says of it. Null: nothing new. */
+internal fun Journey.hearing(
+    vararg trips: Trip,
+    said: JourneySaid? = null,
+    at: Long = 0,
+    options: PlanOptions = asPlanned,
+): Journey {
+    val answer = RefreshResponse.newBuilder().addAllTrips(trips.asList()).setRealtime(true)
+    if (said != null) answer.addSaid(said)
+    return listOf(this).hear(answer.build().words(), at, options).single()!!.journey
 }
 
-/** What the engine says, whichever legs are rides. */
-internal fun word(): JourneySaid.Builder =
-    JourneySaid.newBuilder().apply { repeat(9) { addRides(SaidRide.newBuilder().setFirstLeg(it)) } }
+/** What the rules ask the engine. */
+internal fun asked(question: String): List<HeldJourney> =
+    RefreshRequest.parseFrom(java.util.Base64.getDecoder().decode(question)).journeysList
+
+/** What the engine says of a journey whose rides begin with these legs. */
+internal fun word(vararg rides: Int = IntArray(9) { it }): JourneySaid.Builder =
+    JourneySaid.newBuilder().addAllRides(rides.map { SaidRide.newBuilder().setFirstLeg(it).build() })
 
 internal fun offer(vararg trips: Journey, direct: Journey? = null): PlanResponse =
     PlanResponse.newBuilder()

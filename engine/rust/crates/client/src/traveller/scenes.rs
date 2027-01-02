@@ -1,5 +1,8 @@
 //! Days that went wrong once.
 use super::*;
+use crate::pb;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use prost::Message;
 
 const TRAM: &str = "T1-510|2026-12-29";
 const TRAIN: &str = "IR-522|2026-12-29";
@@ -151,4 +154,48 @@ fn only_the_last_question_counts() {
         day.is_well();
         assert_eq!(day.phone.trip.as_ref().unwrap().asked, 3);
     }
+}
+
+/// The train leaves late, and nobody hears of it but the phone in it, by its place. What is shown and said goes by that, and what is kept and asked with by the engine.
+#[test]
+fn a_journey_goes_by_the_place_of_the_train_they_are_in() {
+    let mut day = off_they_go();
+    let now = |day: &Day| {
+        let words = STANDARD.decode(&day.phone.trip.as_ref().unwrap().journey).unwrap();
+        let j = pb::Journey::decode(&*words).unwrap();
+        let heard =
+            j.known.as_ref().unwrap().heard.iter().filter_map(|h| h.trip.as_ref()).find(|t| t.trip_id == "IR-522");
+        let arr = |legs: &[pb::Leg]| legs.iter().filter_map(phone::ride).next_back().unwrap().to.as_ref().unwrap().arr;
+        let heard = heard.and_then(|t| t.calls.last()).unwrap().arr;
+        [arr(&j.legs), j.said.as_ref().map(|s| s.arrive), heard].map(|t| i64::from(t.unwrap()))
+    };
+    day.go(&[Delay(1, 1), Go(30 * 60), Net(false), Delay(1, 4)]);
+    let was = now(&day);
+    let id = 77;
+    let own = |day: &Day, op: &str, more: Value| {
+        let mut q = json!({"tracker":id,"op":op,"engine":day.w.clock_s(),"device":day.w.clock_s()});
+        q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        phone::rule(json!({"own":{"track":q}}))
+    };
+    let calls = day.w.town.calls("IR-522");
+    let hops = (1..calls.len()).map(|k| {
+        let (a, b) = (calls[k - 1], calls[k]);
+        json!({"from":town::place(a.0),"to":town::place(b.0),"dep":a.1 - 180,"arr":b.1 - 180,"seq":k,"mode":"rail"})
+    });
+    let plan = json!({"id":TRAIN,"hops":hops.collect::<Vec<_>>(),"length":150,"isSure":true,"from":0,"to":2});
+    own(&day, "plan", json!({ "plan": plan }));
+    day.phone.own = Some(id);
+    for _ in 0..25 * 60 {
+        day.go(&[Go(1)]);
+        let (t, at) = *day.w.fixes.last().unwrap();
+        let at = town::place(at);
+        let speed = if day.w.me.aboard.is_some() { 20. } else { 0. };
+        own(&day, "fix", json!({"dot":at,"fix":{"at":at,"accuracy":8,"t":t / 1000,"speed":speed,"course":90}}));
+    }
+    let is = now(&day);
+    let [ride, said, heard] = [0, 1, 2].map(|i| is[i] - was[i]);
+    assert!((160..=200).contains(&ride) && (160..=200).contains(&said), "three minutes later: {ride} s, said {said} s");
+    assert_eq!(heard, 0, "by the engine it is where it was");
+    day.go(&[Net(true)]);
+    day.is_well();
 }

@@ -25,6 +25,7 @@ import app.omniroute.santiago.Planner
 import app.omniroute.santiago.board.RefreshFlow
 import app.omniroute.santiago.inSwitzerland
 import app.omniroute.santiago.journeys.*
+import app.omniroute.santiago.journeys.plan
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.readable
@@ -522,8 +523,8 @@ private fun savedText(card: SavedCard, now: Int): String {
             said.ridesList.any { it.cancelled } -> tr("Cancelled")
             skipped != null -> {
                 val stop =
-                    if (skipped.board.leftOut) j.legsList.getOrNull(skipped.firstLeg)?.ride?.from
-                    else j.legsList.getOrNull(skipped.lastLeg)?.ride?.to
+                    if (skipped.board.leftOut) j.plan.legsList.getOrNull(skipped.firstLeg)?.ride?.from
+                    else j.plan.legsList.getOrNull(skipped.lastLeg)?.ride?.to
                 tr("No longer stops at") + " " + stop?.quay?.stationName.orEmpty()
             }
             (!card.fromBoarding && said.first.level == ChangeLevel.CHANGE_LEVEL_MISSED) ||

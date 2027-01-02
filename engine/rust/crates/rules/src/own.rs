@@ -12,7 +12,7 @@ mod plan;
 mod ride;
 mod sense;
 mod start;
-mod times;
+pub(super) mod times;
 mod tracker;
 mod way;
 pub(super) mod wire;
@@ -152,6 +152,17 @@ pub(super) fn aboard(id: u32, engine: f64, device: f64) -> Option<Aboard> {
         got_off: t.got_off.clone(),
         got_off_early: t.got_off_early.clone(),
     })
+}
+
+/// The vehicle they are in, whether the phone has it now, and when it is at its stops by its place.
+pub(super) fn times(id: u32, engine: f64, device: f64) -> Option<(String, bool, Vec<times::Time>)> {
+    let session = SESSIONS.peek(id)?;
+    let mut s = lock(&session);
+    let now = s.heard.map_or(engine, |(now, at)| now + device - at);
+    let times = s.tracker.times(now);
+    let (id, is_seen) = s.tracker.ride.as_ref().map(|r| (r.id.clone(), r.is_seen(now)))?;
+    let times = s.said.take(&times, &id);
+    Some((id, is_seen, times))
 }
 
 /// Read by itself, as serde's own words may quote what they could not read (`answer`).

@@ -11,7 +11,7 @@ fn asked(app: &mut App, now: i64) -> Option<Value> {
     Some(app.tick(now)["hear"].clone()).filter(|h| !h.is_null())
 }
 fn answer(app: &mut App, now: i64, hear: &Value, ok: bool) -> Value {
-    app.did(now, json!({"heard":{"id":hear["id"],"ok":ok}}))
+    app.did(now, json!({"heard":{"id":hear["id"],"answer":ok.then_some("")}}))
 }
 /// Every second until `to`, with an answer to each question at once. When it was asked, and how it was at last.
 fn on(app: &mut App, from: i64, to: i64) -> (Vec<i64>, Value) {
@@ -38,7 +38,6 @@ fn live(app: &mut App, at: i64) {
 fn it_is_asked_for_every_half_minute() {
     let mut app = journey();
     let first = asked(&mut app, 0).unwrap();
-    assert_eq!(first["due"], json!([{"step":1,"leg":0}]));
     // Not again before the answer, and then from when it was asked.
     assert!(asked(&mut app, 40_000).is_none());
     assert!(answer(&mut app, 41_000, &first, true)["hear"]["id"].is_number(), "the phone slept until then");
