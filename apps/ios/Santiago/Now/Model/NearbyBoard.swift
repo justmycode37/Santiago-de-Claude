@@ -9,6 +9,8 @@ nonisolated struct NearbyBoard: Sendable {
     var isKept = false
     /// By the timetable alone: there was no live data.
     var isTimetable = false
+    /// Prior live times are shown while the upstream feed has paused.
+    var isPaused = false
 
     /// A departure stays this long after it has left: for who is running, and no longer.
     static let graceS = Double(StartupPolicy.boardGraceS)

@@ -136,6 +136,7 @@ import { wayBack } from './last-way-home.ts';
 import {
   AlertSeverity,
   Bound,
+  LiveState,
   Mode,
   WalkKind,
   coord,
@@ -1997,8 +1998,11 @@ function rideBlock(st: JourneyRideStep, i: number) {
     return { sum, rows };
   };
   const first = part(0),
-    liveTag =
-      hasForecast(s.from, 'dep') || hasForecast(s.to, 'arr') ? null : sp('live-tag', kIcon('clock', 12), 'Timetable');
+    liveTag = s.legs.some((l) => l.live === LiveState.STALE)
+      ? sp('live-tag', kIcon('clock', 12), 'Live updates paused')
+      : hasForecast(s.from, 'dep') || hasForecast(s.to, 'arr')
+        ? null
+        : sp('live-tag', kIcon('clock', 12), 'Timetable');
   const boarding = !aboard && i >= firstUnboarded,
     stand = boarding && standCard(st, i),
     train = boarding && mode === 'train';

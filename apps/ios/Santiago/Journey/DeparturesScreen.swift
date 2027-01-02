@@ -14,6 +14,8 @@ final class DeparturesModel {
     private(set) var staleSince: Date?
     /// The last answer had no live data.
     private(set) var isTimetable = false
+    /// The last answer kept prior live times while the upstream feed paused.
+    private(set) var isPaused = false
     /// Why there is no board: the engine on this device is not ready.
     private(set) var stand: EngineStand?
     /// It in words, under the board.
@@ -102,7 +104,8 @@ final class DeparturesModel {
             let isLive = await boards.info(stationID)?.realtime ?? true
             guard !Task.isCancelled, request.finish(ticket, at: NowRetry.clock())?.replace == true else { return }
             (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
-            (isTimetable, stand) = (!isLive && !fresh.isEmpty, nil)
+            let paused = !isLive && fresh.contains(where: \.api.live)
+            (isPaused, isTimetable, stand) = (paused, !isLive && !fresh.isEmpty && !paused, nil)
         } catch {
             guard !Task.isCancelled, !(error is CancellationError),
                   let answer = request.finish(ticket, at: NowRetry.clock(), error: error, kept: phase == .loaded),
@@ -181,7 +184,9 @@ struct DeparturesScreen: View {
                 if let note = model.staleNote { QuietLine(
                     text: Text(line: note),
                     symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash"
-                ).padding(.vertical, 10) } else if model.isTimetable, model.phase == .loaded {
+                ).padding(.vertical, 10) } else if model.isPaused, model.phase == .loaded {
+                    QuietLine(text: Text("Live updates paused"), symbol: "clock").padding(.vertical, 10)
+                } else if model.isTimetable, model.phase == .loaded {
                     QuietLine(text: Text("By the timetable, no live data"), symbol: "clock").padding(.vertical, 10)
                 }
                 if model.edge == nil { alsoNear }

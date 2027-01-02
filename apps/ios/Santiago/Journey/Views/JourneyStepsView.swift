@@ -721,7 +721,8 @@ private struct RideStep: View {
         if let first = item.parts.first {
             WrapLayout(spacing: 10, lineSpacing: 2) {
                 summary(first, 0)
-                if item.timetableOnly { Tag(text: String(localized: "Timetable"), symbol: "clock") }
+                if item.livePaused { Tag(text: String(localized: "Live updates paused"), symbol: "clock") }
+                else if item.timetableOnly { Tag(text: String(localized: "Timetable"), symbol: "clock") }
             }
         }
         if let title = item.boardingTitle {

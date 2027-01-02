@@ -125,7 +125,7 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
   }
   function rowOf(s: Stop, d: BoardDeparture, now: number, stale: boolean) {
     const min = minutesTo(d.time / 1000, now),
-      live = d.live && !d.cancelled && !stale,
+      live = d.live && !d.isPaused && !d.cancelled && !stale,
       planned = platformChanged(d.plannedLabel, d.label) ? d.plannedLabel : null,
       word = platformWord(d.shown);
     return kBtn(
@@ -223,9 +223,11 @@ export function departuresOf(host: HTMLElement, wake: () => void) {
       ...rows,
       ...(shown.asOf != null
         ? [note(`${online() ? 'Departures' : 'No connection · departures'} as of ${clock(shown.asOf)}`)]
-        : shown.list.some((d) => d.isPlanOnly)
-          ? [note('Timetable only, no live data')]
-          : []),
+        : shown.list.some((d) => d.isPaused)
+          ? [note('Live updates paused')]
+          : shown.list.some((d) => d.isPlanOnly)
+            ? [note('Timetable only, no live data')]
+            : []),
     ];
   }
   const openStop = (id: string) => runApp((a) => void a.openBoardById(id));

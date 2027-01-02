@@ -106,7 +106,12 @@ struct StopCardBoard: View {
                 { Text(line: note).font(.subheadline).foregroundStyle(.secondary).padding(
                     .vertical,
                     8
-                ) }
+                ) } else if model?.isPaused == true {
+                    Text("Live updates paused").font(.subheadline).foregroundStyle(.secondary).padding(
+                        .vertical,
+                        8
+                    )
+                }
                 if list.hasMore {
                     Button("Later departures") { withAnimation(.smooth) { limit += DepartureBoard.few } }
                         .font(.body.weight(.medium)).foregroundStyle(Palette.accentInk)

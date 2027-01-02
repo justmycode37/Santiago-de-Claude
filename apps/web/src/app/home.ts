@@ -44,7 +44,7 @@ function stopRow(stop: Stop, now: number) {
   );
   for (const [key, d] of services) {
     const min = Math.round((d.time - now) / 60000),
-      live = d.live && !d.cancelled && !stop.asOf,
+      live = d.live && !d.isPaused && !d.cancelled && !stop.asOf,
       changed = platformChanged(d.plannedLabel, d.label),
       time = d.cancelled ? 'Cancelled' : min >= 60 ? fmtTime(d.time) : min < 1 ? 'Now' : `${min} min`;
     const board = h(
@@ -85,6 +85,7 @@ function stopRow(stop: Stop, now: number) {
         `${navigator.onLine === false ? 'No connection · departures' : 'Departures'} as of ${fmtTime(stop.asOf)}`,
       ),
     );
+  else if ([...services.values()].some((d) => d.isPaused)) section.append(h('p', null, 'Live updates paused'));
   else if ([...services.values()].some((d) => d.isPlanOnly))
     section.append(h('p', null, 'Timetable only, no live data'));
   return section;

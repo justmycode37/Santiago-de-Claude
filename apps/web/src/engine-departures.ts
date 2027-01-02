@@ -26,6 +26,8 @@ export interface BoardDeparture extends Departure {
   label: string;
   /** By the timetable alone: there was no live data. */
   isPlanOnly?: true;
+  /** Last known live times are shown, while the upstream feed has paused. */
+  isPaused?: true;
 }
 const boardKey = (id: string, edge?: number | null) => `${id}|${edge ?? ''}`;
 interface Turn {
@@ -99,6 +101,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse, edge?: number | n
         deps.push(d);
       }
   }
+  const paused = !data.realtime && deps.some((d) => d.live);
   const order = rulesNow()?.<number[]>('board', { order: { rows, selected, now: nowMs() / 1000 } });
   return (order ?? []).map((i) => {
     const d = deps[i];
@@ -112,7 +115,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse, edge?: number | n
       late,
       edges: where.get(d.quayId) || [],
       label: labels.get(d.quayId) || '',
-      ...(data.realtime ? {} : { isPlanOnly: true as const }),
+      ...(data.realtime ? {} : paused ? { isPaused: true as const } : { isPlanOnly: true as const }),
     };
   });
 }
