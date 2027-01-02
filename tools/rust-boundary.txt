@@ -60,7 +60,6 @@
 3 0 0 apps/ios/Santiago/Journey/Model/JourneyList.swift
 1 0 0 apps/ios/Santiago/Journey/Model/JourneyNotes.swift
 1 0 0 apps/ios/Santiago/Journey/Model/JourneyShare.swift
-1 0 0 apps/ios/Santiago/Journey/Model/KeptJourney.swift
 3 0 0 apps/ios/Santiago/Journey/Model/LastConnection.swift
 1 0 0 apps/ios/Santiago/Journey/Model/LineColors+Kante.swift
 6 0 0 apps/ios/Santiago/Journey/Model/LineColors.swift

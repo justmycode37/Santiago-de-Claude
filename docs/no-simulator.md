@@ -17,7 +17,7 @@ Somebody has to be logged in at the screen of the Mac that runs the app's tests.
 nowhere, so the job turns it off where UIKit reads it (`com.apple.Accessibility`), and `test-app.sh` asks UIKit before it builds anything. What the app does with
 Reduce Motion is therefore checked by no test in the app; where the map goes with it is, in `crates/map`.
 
-**How many need the app.** 493 tests, held in [app-tests.max](../apps/ios/scripts/app-tests.max): a check lets that number only fall. About 100 is the aim, once what they
+**How many need the app.** 486 tests, held in [app-tests.max](../apps/ios/scripts/app-tests.max): a check lets that number only fall. About 100 is the aim, once what they
 check is in Rust ([below](#what-goes-next)).
 
 **What still uses a simulator or an emulator, and tests nothing.** `scripts/dev.sh shot` and the jobs for pictures of both apps, by hand; `apps/android/tools/perf` and the making
@@ -98,10 +98,8 @@ What these tests of the app check is going to be decided in Rust, and becomes ar
 
 | | Tests in the app today | Where it goes |
 |---|---:|---|
-| Trips: following, another way, restarts, late answers | `LiveSession` 73 | Days of the traveller. About 13 stay. When it is asked for, over, and goes on after a start is done, and so is another way with its offers and the stops on the way. Some 30 of those left are about the map's camera and the vehicles on it, and go with them |
-| Journeys, search, departures, Now | `JourneyStore` 93, `NowStore` 41, `SearchStore` 35, `NearbyDepartures` 25, `LastWayStore` 13 | Each with the branch that moves it to Rust. About 6 stay |
+| Trips: following, another way, restarts, late answers | `LiveSession` 72 | Days of the traveller. About 13 stay. When it is asked for, over, and goes on after a start is done, and so are another way with its offers, the stops on the way, live times and other vehicles. Some 30 of those left are about the map's camera and the vehicles on it, and go with them |
+| Journeys, search, departures, Now | `JourneyStore` 89, `NowStore` 41, `SearchStore` 35, `NearbyDepartures` 25, `LastWayStore` 13 | Each with the branch that moves it to Rust. About 6 stay |
 
-`traveller/phone.rs` does by itself what all three apps still do. What of it decides something, and could be a rule:
-
-- What a vehicle's live times change in the followed journey (`hear`), and whether another vehicle can take a ride's place (`swap`).
-- What is asked of the engine for the start the rules name of another way (`goes_another_way`).
+`traveller/phone.rs` does by itself what all three apps still do. What of it decides something, and could be a rule: what is asked of the engine for the start the rules name of another way
+(`goes_another_way`).
