@@ -19,8 +19,8 @@ import {
   isRide,
   type JourneyRideStep,
 } from './journey-steps.ts';
-import { journeyProgress, type TimedPlace } from './tracking.ts';
-import { followCam, pauseFollowCam } from './follow-cam.ts';
+import { journeyProgress, trackJourney, type TimedPlace } from './tracking.ts';
+import { letGo } from './follows.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { cap, platformOf, platformWord } from './live-vehicles.ts';
 import { categoryMode } from '../line-colors.ts';
@@ -83,7 +83,7 @@ function openView(
   focus: { step: number; dir: number } | null,
   move: () => void,
 ) {
-  pauseFollowCam();
+  letGo();
   stopFollowing();
   sheet.focus = focus;
   (over ? stepLayer.closed : stepLayer.open)();
@@ -132,7 +132,8 @@ export function startFollowing() {
   followOpened();
   if (!gpsOn() && window.isSecureContext) requestPosition(onPosition, onPositionError);
   setDetent('low');
-  followCam();
+  trackJourney();
+  map.goAlong('press');
   const p = journeyProgress();
   goToStep(p && !(p as TimedPlace).ended ? p.i : 0, true);
 }

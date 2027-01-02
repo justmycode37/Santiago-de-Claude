@@ -153,9 +153,9 @@ struct VehicleLayerTests {
         layer.themeChanged(host.theme)
         #expect(await until { host.carried == nil })
         // …also where no vehicle is drawn any more, and so nobody says that it is gone: with the next fix.
-        (model.carried, model.carriedPlace) = (.init(vehicle: "gone", metres: 0), { _ in Self.at(30, 0) })
+        (model.carried, model.carriedPlace) = (.init(vehicle: "gone", metres: 0), { Self.at(30, 0) })
         host.carry(Self.at(30, 0))
-        model.carriedPlace = { _ in nil }
+        model.carriedPlace = { nil }
         model.located(Self.at(4, 0))
         #expect(await until { isAt(Self.at(4, 0)) })
     }
@@ -227,6 +227,9 @@ struct VehicleLayerTests {
         #expect(was[0].accessibilityActivate() && source.openVehicle == "near")
         // moved to the other one, the map has that first once it rests
         model.setCamera(center: Self.at(60, 100), duration: 0)
+        // (it may count as resting before it has drawn that: what is on the screen then is the picture from before)
+        layer.cameraSettled(try #require(model.viewport))
+        #expect(spoken() == ["far", "near"])
         #expect(await until { spoken() == ["far", "near"] })
         // Without live data it says so.
         #expect(elements().first?.accessibilityValue == nil)

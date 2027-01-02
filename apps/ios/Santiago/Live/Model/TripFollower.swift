@@ -5,7 +5,6 @@ import Foundation
 // here is what they are told, and what of their answer the timeline shows.
 
 nonisolated enum TrackTuning {
-    static let usableAcc = Double(StartupPolicy.trackingAccuracyM)
     /// So good (m) and so new (ms) a fix has to be for metres to be said.
     static let metresAcc = 40.0, metresMs = 20000.0
     /// The trip is followed from this long before its start until this long after its end (s).
@@ -85,7 +84,6 @@ nonisolated struct TripFollower: Sendable {
     private(set) var taken: LiveFix?
     /// Those the rules have not heard: they refused what came with them.
     private var unheard: [LiveFix] = []
-    private(set) var course = CourseTracker()
     /// The rides a position has shown them on.
     private(set) var riding: Set<Int> = []
 
@@ -161,7 +159,7 @@ nonisolated struct TripFollower: Sendable {
     private mutating func hear(_ fix: LiveFix) {
         if let last = recent.last, fix.time < last.time {
             guard fix.time < last.time - 5000 else { return }
-            (recent, course) = ([], CourseTracker()) // (the phone's clock was put back)
+            recent = [] // (the phone's clock was put back)
         }
         recent = recent.filter { $0.time < fix.time && $0.time > fix.time - 150_000 } + [fix]
     }
@@ -169,10 +167,7 @@ nonisolated struct TripFollower: Sendable {
         (view, viewAt) = (show, now)
         let at = show.fix.map { $0.t - host.offset }
         if at == nil { taken = nil }
-        if let at, let fix = recent.last(where: { abs($0.time - at) < 1 }), fix != taken {
-            course.note(fix)
-            taken = fix
-        }
+        if let at, let fix = recent.last(where: { abs($0.time - at) < 1 }) { taken = fix }
         riding = Set(show.riding.compactMap { trip.steps[$0].ride })
         viewOf = trip.version
         guard let laid = show.trip, trip.take(laid) else { return }
@@ -195,7 +190,7 @@ nonisolated struct TripFollower: Sendable {
         guard var r = trip.walkRequest(ask.step, options: options.plan, now: 0) else { return nil }
         r.from = .init()
         r.from.pos = Kante_V1_Coord(CLLocationCoordinate2D(ask.from))
-        if let deg = taken.flatMap({ course.walkCourse(fixAt: $0.time) }) { r.from.heading = Float(deg.rounded()) }
+        if let deg = ask.heading { r.from.heading = Float(deg.rounded()) }
         r.time = ask.time
         r.clearLimitS()
         if let limit = ask.limitS { r.limitS = Float(limit) }
@@ -263,9 +258,6 @@ nonisolated struct TripFollower: Sendable {
     func isBoarded(_ t: FollowWire.On, now: Double) -> Bool {
         trackingView(now: now)?.boarded == true && track?.i == t.i
     }
-    func timeProgress(now: Double) -> FollowWire.Timed? {
-        trackingView(now: now)?.clock
-    }
     func progress(now: Double) -> StepPlace? {
         trackingView(now: now)?.progress.map(StepPlace.init)
     }
@@ -293,84 +285,6 @@ nonisolated struct TripFollower: Sendable {
         trip.rides[n].trouble(aboard: riding.contains(n))
     }
 
-    // MARK: For the camera
-
-    /// Which way the trip goes where they are, and whether they ride; nil off the way and after arriving.
-    func heading(now: Double) -> (onRide: Bool, bearing: Double?)? {
-        guard let t = activeTrack(now: now), !t.arrived else { return nil }
-        let bearing = t.isGuess ? nil : FollowCam.lineBearing(layout.steps[t.i].line, atKm: t.kmIn)
-        return (trip.steps[t.i].kind == .ride && t.missed == nil && t.kmIn > 0, bearing)
-    }
-
-    /// Where the camera finds them; nil: nobody knows, or a ride goes on where no fix comes, and the map stays as it is.
-    func here(now: Double) -> FollowCam.Here? {
-        // (all of it is said by one answer: the camera asks between the fixes too, some times a second)
-        at(now).seen(now: now)
-    }
-    private func seen(now: Double) -> FollowCam.Here? {
-        guard let p = view?.dot.map({ CLLocationCoordinate2D($0) }), (taken?.accuracy ?? .infinity) < T.usableAcc
-        else { return nil }
-        var here = FollowCam.Here(position: p)
-        (here.fixAt, here.speed, here.accuracy) = (view?.fix?.t, taken?.speed, taken?.accuracy)
-        let clock = timeProgress(now: now)
-        guard hasPosition(now: now) else {
-            // (a phone that lies still tells no new place, nor one underground; whether they ride says the clock: `track` is forgotten by now)
-            if let clock, trip.steps[clock.i].kind == .ride { return nil }
-            here.isOld = true
-            if clock == nil { here.bearing = wayFrom(p)?.bearing }
-            return here
-        }
-        // (before it begins they are at most on its first walk: who lives beside its line does not ride yet, nor go where its last walk goes)
-        let hasJoined = track.map { $0.onRoute && (clock != nil || ($0.i == 0 && trip.steps[0].isFoot)) } ?? false
-        guard hasJoined, let t = track, let h = heading(now: now) else {
-            // (long before the trip too: Start goes to where they are)
-            if clock == nil, !hasJoined, let way = wayFrom(p) { (here.bearing, here.bend) = way }
-            return here
-        }
-        (here.onRide, here.bearing) = (h.onRide, h.bearing)
-        if h.onRide {
-            (here.span, here.mode) = (span(t.i), trip.rides[trip.steps[t.i].ride!].mode)
-            if h.bearing != nil { here.bearing = FollowCam.lineBearing(
-                layout.steps[t.i].line,
-                atKm: t.kmIn,
-                ahead: FollowCam.ahead(speed: here.speed)
-            ) ?? h.bearing }
-        } else if trip.steps[t.i].isFoot { here.bend = FollowCam.bend(layout.steps[t.i].line, fromKm: t.kmIn) }
-        return here
-    }
-
-    /// Where the trip begins, or by the clock has come to, and which way it goes there: for the camera while nobody knows where they are.
-    func hereByClock(now: Double) -> FollowCam.Here? {
-        let at = timeProgress(now: now) ?? .init(ended: false, i: 0, kmIn: 0)
-        guard layout.steps.indices.contains(at.i), case let line = layout.steps[at.i].line,
-              let p = line.point(atKm: at.kmIn) else { return nil }
-        var here = FollowCam.Here(position: p, bearing: FollowCam.lineBearing(line, atKm: at.kmIn))
-        if trip.steps[at.i].kind == .ride { if at.kmIn > 0 { (here.onRide, here.span) = (true, span(at.i)) } }
-        else if trip.steps[at.i].isFoot { here.bend = FollowCam.bend(
-            line,
-            fromKm: at.kmIn
-        ) }
-        return here
-    }
-
-    private func span(_ i: Int) -> (metres: Double, stops: Int)? {
-        let st = trip.steps[i]
-        guard let a = st.depAt?.coordinate, let b = st.arrAt?.coordinate else { return nil }
-        return (LiveGeo.distM(a, b), st.stopAt.count)
-    }
-
-    /// Which way the trip goes for somebody at `p` who is not on it yet: along it where they stand at its first walk, or where its first ride begins, else towards it.
-    private func wayFrom(_ p: CLLocationCoordinate2D) -> (bearing: Double?, bend: Double?)? {
-        guard let first = trip.steps.indices.first else { return nil }
-        let line = layout.steps[first].line
-        guard let on = line.project(p) else { return nil }
-        let walks = trip.steps[first].isFoot
-        guard on.d > Self.atWayM || (!walks && on.km * 1000 > Self.atWayM) else {
-            return (FollowCam.lineBearing(line, atKm: on.km), walks ? FollowCam.bend(line, fromKm: on.km) : nil)
-        }
-        return line.point(atKm: 0).map { (LiveGeo.bearing(p, $0), nil) }
-    }
-    private static let atWayM = 60.0
 }
 nonisolated extension FollowWire {
     static func point(_ p: CLLocationCoordinate2D) -> [Double] {

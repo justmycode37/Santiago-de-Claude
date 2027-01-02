@@ -36,6 +36,10 @@ import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.runLocalVehicleLoop
 import app.omniroute.santiago.map.*
+import app.omniroute.santiago.map.FLAT
+import app.omniroute.santiago.map.MapAlong
+import app.omniroute.santiago.map.MapFollows
+import app.omniroute.santiago.map.UNSURE
 import app.omniroute.santiago.places.withinBoardRange
 import app.omniroute.santiago.search.*
 import app.omniroute.santiago.sharing.*
@@ -436,8 +440,9 @@ constructor(
         get() = outsideAt?.let { android.os.SystemClock.elapsedRealtime() - it < 120_000L } == true
 
     var heading by mutableStateOf<Float?>(null)
-    var lockPosition by mutableStateOf(false)
-    var faceForward by mutableStateOf(false)
+    var headingSpread by mutableStateOf(UNSURE)
+    /** Whom the map goes along with, as it said last. */
+    var follows by mutableStateOf(MapFollows.NOBODY)
     var waitingFor by mutableStateOf<Locate?>(null)
     private var mapChosen by mutableStateOf(false)
 
@@ -810,10 +815,7 @@ constructor(
         moveAlong()
     }
 
-    private fun moveAlong() {
-        lockPosition = true
-        faceForward = true
-    }
+    private fun moveAlong() = goAlong(MapAlong.TRIP)
 
     fun back(): Boolean = pop()
 
@@ -1005,7 +1007,7 @@ constructor(
         val previous = OutingReturn(trip.to, snapshot(), stack.toList())
         clearWorkspace(keepRouteSession = true)
         outingReturn = previous
-        gesture()
+        letGo()
         origin = trip.from
         destination = trip.to
         onboard = null
@@ -1037,7 +1039,6 @@ constructor(
         if (sport != null && settings.addons[sport.id] != true) return false
         clearWorkspace(keepRouteSession = false)
         restoreTask(previous.state, previous.panels)
-        gesture()
         move(center, zoom, bearing, tilt, animate = false)
         return true
     }
@@ -1138,7 +1139,7 @@ constructor(
 
     private fun canRestoreRouteViewport(): Boolean =
         !inProtectedSession() &&
-            !lockPosition &&
+            !follows.isTraveller &&
             !explorer.active &&
             routeReturnViewport != null &&
             routeAutoFitCameraId != null &&
@@ -1236,6 +1237,20 @@ constructor(
         }
     }
 
+    /** The map goes along with them, until a hand or something else takes it. */
+    fun goAlong(with: MapAlong) {
+        routeAutoFitCameraId = null
+        routeAutoFitExplorerSession = null
+        clearPendingExplicitMove()
+        mapChosen = false
+        camera = MapCamera(++moveId, along = with)
+    }
+
+    /** They turn to something else on the map. */
+    private fun letGo() {
+        if (follows.isTraveller) goAlong(MapAlong.NOBODY)
+    }
+
     fun mapGesture() {
         cancelNearestBoard()
         frameNextSearch = false
@@ -1244,12 +1259,6 @@ constructor(
         routeAutoFitCameraId = null
         routeAutoFitExplorerSession = null
         if (center.usable()) viewportKnown = true
-        gesture()
-    }
-
-    fun gesture() {
-        lockPosition = false
-        faceForward = false
     }
 
     fun position(next: Fix) {
@@ -1258,7 +1267,6 @@ constructor(
             val newlyOutside = outsideAt == null
             outsideAt = next.elapsed
             fix = null
-            if (panel != Panel.FollowRide) gesture()
             if (waitingFor != null) {
                 locateTimeout?.cancel()
                 locationDenied(outsideMap = true)
@@ -1278,8 +1286,6 @@ constructor(
             waitingFor = null
             locateTimeout?.cancel()
             locate(reason)
-        } else if (lockPosition && panel != Panel.FollowRide) {
-            move(next.point, direction = if (faceForward) (next.course ?: heading)?.toDouble() else null)
         }
     }
 
@@ -1299,9 +1305,8 @@ constructor(
         waitingFor = null
         when (reason) {
             Locate.Center -> {
-                faceForward = lockPosition && !faceForward
-                lockPosition = true
-                move(last.point, maxOf(zoom, 16.0), if (faceForward) (last.course ?: heading ?: 0f).toDouble() else 0.0)
+                viewportKnown = true
+                goAlong(MapAlong.PRESS)
             }
             Locate.Start,
             is Locate.PlanStart -> {
@@ -1420,7 +1425,6 @@ constructor(
         if (searchArea != null) return
         val points = searchFrame(places)
         if (points.isNotEmpty()) {
-            gesture()
             clearPendingExplicitMove()
             routeAutoFitCameraId = null
             routeAutoFitExplorerSession = null
@@ -1520,7 +1524,7 @@ constructor(
             return
         }
         if (settings.prefs.searchHistory) library.remember(place)
-        gesture()
+        letGo()
         val keepHike = hikePins?.takeIf { it.includes(if (start) destination else place) }
         val trail = if (hikePins == null || keepHike != null) trails else emptyList()
         clearForPlan(if (start) destination else null)
@@ -1686,7 +1690,7 @@ constructor(
     }
 
     fun show(place: Place, platform: String? = null) {
-        gesture()
+        letGo()
         if (place.hasPos())
             move(
                 place.pos,
@@ -1734,7 +1738,7 @@ constructor(
             return null
         }
         pinJob?.cancel()
-        gesture()
+        letGo()
         pinTarget = null
         return coordinatePlace(
             point,
@@ -1803,7 +1807,7 @@ constructor(
 
     fun inspectVehicle(vehicle: Vehicle) {
         if (vehicle.tripId.isBlank()) return
-        gesture()
+        letGo()
         explorer.inspect(vehicle, live?.t)
     }
 
@@ -1821,8 +1825,7 @@ constructor(
     /** The offer they took is followed now. */
     fun offerTaken() {
         joinPreview = null
-        lockPosition = true
-        faceForward = true
+        moveAlong()
     }
 
     private fun resume(state: FollowState, request: PlanRequest?) {
@@ -1909,8 +1912,7 @@ constructor(
     /** Lays the map on the land, or flat again. */
     fun tiltMap() {
         if (panel == Panel.Settings) back()
-        gesture()
-        move(center, zoom, bearing, if (tilt > 5.0) 0.0 else 60.0)
+        move(pitch = if (tilt > FLAT) 0.0 else 60.0)
     }
 
     fun selectMap(satellite: Boolean) {
@@ -1979,7 +1981,7 @@ constructor(
             hikePins = hike
             trails = routeLines
         }
-        gesture()
+        letGo()
         plannedFrom = from
         plannedTo = to
         if (getApplication<Application>().forgetDeparture(to.name, otherDestinations = true)) reminderRevision++

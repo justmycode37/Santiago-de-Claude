@@ -48,7 +48,6 @@ struct TripJudge {
     enum Kind: String, CaseIterable, Comparable {
         case dotBack = "dot thrown back"
         case dotAway = "dot away from a good fix"
-        case cameraJump = "camera jumps"
         case hurryThere = "told to hurry though there already"
         case walkThere = "told to walk though there already"
         case walkAboard = "told to walk though in the vehicle"
@@ -177,16 +176,11 @@ struct TripJudge {
         if let f = from, last - f + 1 >= s { add(k, f, lasts: last - f + 1, says) }
     }
 
-    /// The dot goes back against the way they go, and not because the fix did; the camera leaps.
+    /// The dot goes back against the way they go, and not because the fix did.
     private mutating func moves(_ all: [TripReplay.Moment]) {
-        var free = -Double.infinity, freeCamera = -Double.infinity
+        var free = -Double.infinity
         for k in all.indices.dropFirst() {
             let a = all[k - 1], b = all[k]
-            if b.camera > 40, b.t > freeCamera { add(
-                .cameraJump,
-                b.t,
-                "\(Int(b.camera)) m in a quarter of a second"
-            ); freeCamera = b.t + 5 }
             guard let p = a.dot, let q = b.dot, let f = a.fix, let g = b.fix, b.t > free else { continue }
             // (which way they go: from ten seconds before to ten after)
             let some = all[max(0, k - 10) ... min(all.count - 1, k + 10)].compactMap(\.fix)

@@ -106,7 +106,7 @@ struct TrackingScreen: View {
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         // (the map is theirs again)
-        .onChange(of: tracking.camera.state) { _, s in if s == .on { tracking.showWhole(); recenters += 1 } }
+        .onChange(of: app.map.follows.isTrip) { _, on in if on { tracking.showWhole(); recenters += 1 } }
         .onDisappear {
             tracking.showWhole()
             if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
@@ -387,7 +387,7 @@ private struct TripButtons: View {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
                 if title == nil, tracking.canGoBack {
-                    glass(Text("Recenter")) { Haptics.play(.select); tracking.camera.start() }
+                    glass(Text("Recenter")) { Haptics.play(.select); app.map.goAlong(.trip) }
                         .accessibilityLabel("Back to where you are")
                 }
             }
@@ -395,7 +395,7 @@ private struct TripButtons: View {
             more
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .animation(.snappy(duration: 0.3), value: tracking.camera.state)
+        .animation(.snappy(duration: 0.3), value: app.map.follows.isTrip)
         .animation(.snappy(duration: 0.3), value: tracking.wantsReplan)
         .sharesJourney($share)
         #if DEBUG

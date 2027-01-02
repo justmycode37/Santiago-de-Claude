@@ -35,7 +35,6 @@ class Program {
   }
   update = (channel: string, json: string) => (this.told.push(['update', channel, json]), true);
   style = (s: string) => void this.told.push(['style', s]);
-  follow = (...a: unknown[]) => void this.told.push(['follow', a[0]]);
   cover = (c: Float64Array) => void (this.told.push(['cover', [...c]]), (this.covered = [...c]));
   show(
     places: Float64Array,
@@ -127,8 +126,7 @@ const script = page(
   /** What is heard of it, in short. */
   listen = (map: Host) => {
     const said: string[] = [];
-    for (const e of ['starts', 'rests'] as const)
-      map.hear(e, ({ hand, who }) => said.push(e + (hand ? '*' : '') + (who ? ` ${who}` : '')));
+    for (const e of ['starts', 'rests'] as const) map.hear(e, ({ hand }) => said.push(e + (hand ? '*' : '')));
     map.hear('hand', ({ does }) => said.push(does));
     return () => said.splice(0).join(', ');
   };
@@ -138,8 +136,8 @@ await testAsync('while the program is on its way the map moves flat, and the eng
   const map = make(),
     news = listen(map);
   map.update('scenery', '{}');
-  map.go({ center: [8, 46], zoom: 14, room: { bottom: 200 } }, 500, 'mine');
-  eq(news(), 'starts mine, rests mine');
+  map.go({ center: [8, 46], zoom: 14, room: { bottom: 200 } }, 500);
+  eq(news(), 'starts, rests');
   deepEq([map.center, map.zoom, map.room.bottom, map.isThere], [[8, 46], 14, 200, false]);
   // (what is under the middle of what is left free)
   const { x, y } = map.spot([8, 46]);
@@ -154,54 +152,70 @@ const map = make(),
 await settle();
 const engine = Program.all.at(-1)!,
   frame = (view: View, moves: boolean) => (([engine.view, engine.flags] = [view, moves ? 1 : 0]), map.wake(), next());
-test('a movement is heard of once at its start and once at its end, with its word', () => {
+test('a movement is heard of once at its start and once at its end', () => {
   frame([7, 47, 15, 0, 0], false);
   news();
   engine.takes = 0.6;
-  map.go({ center: [8.1, 46.1] }, 600, 'mine');
+  map.go({ center: [8.1, 46.1] }, 600);
   for (const x of [7.5, 7.8]) frame([x, 46.5, 15, 0, 0], true);
-  eq(news(), 'starts mine');
+  eq(news(), 'starts');
   frame([8.1, 46.1, 15, 0, 0], false);
-  eq(news(), 'rests mine');
+  eq(news(), 'rests');
   engine.takes = 0;
-  map.go({ zoom: 12, pitch: LIES }, 0, 'jump');
-  eq(news(), 'starts jump, rests jump');
+  map.go({ zoom: 12, pitch: LIES }, 0);
+  eq(news(), 'starts, rests');
   eq(map.zoom, 12, 'at once is at once');
   frame([8.1, 46.1, 12.1, 0, 0], false);
   eq(news(), 'starts, rests', 'what it does by itself is nobody’s');
 });
 test("a hand ends the app's movement, and a movement of the app that of a hand", () => {
   engine.takes = 2;
-  map.fly({ center: [9, 47] }, undefined, 'far');
+  map.fly({ center: [9, 47] });
   frame([8.5, 46.6, 12, 0, 0], true);
   engine.events_ = [['taken', 'drags']];
   frame([8.51, 46.6, 12, 0, 0], true);
   frame([8.52, 46.6, 12, 0, 0], true);
-  eq(news(), 'starts far, rests far, starts*, drags');
-  map.go({ zoom: 13 }, 300, 'mine');
-  eq(news(), 'rests*, starts mine');
+  eq(news(), 'starts, rests, starts*, drags');
+  map.go({ zoom: 13 }, 300);
+  eq(news(), 'rests*, starts');
   frame([8.52, 46.6, 13, 0, 0], false);
-  eq(news(), 'rests mine');
+  eq(news(), 'rests');
 });
-test('it goes along with something, and what covered the map before does so again', () => {
+test('it says who it may go along with, each thing once, and hears at once with whom it does', () => {
+  const heard: number[] = [];
+  map.hear('follows', (who) => heard.push(who));
   engine.told = [];
-  map.cover({ left: 0, top: 0, right: 0, bottom: 300 });
-  map.follow({ center: [8.6, 46.6], room: { top: 90 }, seconds: 0.9 }, 'ride');
-  frame([8.55, 46.6, 13, 0, 0], true);
-  map.follow({ center: [8.7, 46.6], room: { top: 90 }, seconds: 0.5 }, 'ride');
+  map.goAlong({ here: { at: [46.6, 8.6], acc: 5 } });
+  map.goAlong({ here: { at: [46.6, 8.6], acc: 5 } });
+  engine.events_ = [['follows', 1]];
+  map.goAlong('press');
+  map.goAlong('press');
+  deepEq([heard, map.follows], [[1], 1]);
+  map.goAlong({ trip: '{"trip":{"here":null}}' });
+  deepEq(
+    engine.told.map(([, channel, json]) => [channel, json]),
+    [
+      ['along', '{"here":{"at":[46.6,8.6],"acc":5}}'],
+      ['along', '"press"'],
+      ['along', '"press"'],
+      ['along', '{"trip":{"here":null}}'],
+    ],
+  );
+  // The engine forgets with each vehicle where the last one was: the next may stand at the same stop.
+  engine.told = [];
+  for (const id of ['a', 'b']) {
+    map.goAlong({ follow: { who: 'vehicle', id } });
+    map.goAlong({ at: [46.6, 8.6] });
+    map.goAlong({ at: [46.6, 8.6] });
+  }
+  deepEq(
+    engine.told.map(([, , json]) => Object.keys(JSON.parse(json as string))[0]),
+    ['follow', 'at', 'follow', 'at'],
+  );
+  map.goAlong({ follow: { who: 'here' } });
   frame([8.6, 46.6, 13, 0, 0], true);
-  eq(news(), 'starts ride', 'one movement as long as it goes along');
-  map.letGo();
-  map.letGo();
-  deepEq(engine.told, [
-    ['cover', [0, 0, 0, 300]],
-    ['follow', 8.6],
-    ['follow', 8.7],
-    ['follow', NaN],
-    ['cover', [0, 0, 0, 300]],
-  ]);
   frame([8.6, 46.6, 13, 0, 0], false);
-  eq(news(), 'rests ride');
+  eq(news(), 'starts, rests');
 });
 test('a pin under the pointer goes along with it, and is put down or goes back', () => {
   const heard: unknown[] = [],
@@ -282,6 +296,12 @@ await testAsync('a chip that is taken away gets all it was told again, but not f
   assert(Program.all.at(-1)!.told.some(([what, , json]) => what === 'update' && json === '{"houses":true}'));
   eq(failed.length, 1);
   assert(map.failed);
+  // (and whom it went along with)
+  const along = Program.all.at(-1)!.told.filter(([, channel]) => channel === 'along');
+  deepEq(
+    along.map(([, , json]) => json),
+    ['{"here":{"at":[46.6,8.6],"acc":5}}', '{"trip":{"here":null}}', '{"follow":{"who":"here"}}'],
+  );
   let later = 0;
   map.whenWhole(() => later++);
   eq(later, 1, 'who asks later hears at once');

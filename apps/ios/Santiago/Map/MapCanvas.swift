@@ -2,7 +2,13 @@ import CoreLocation
 import KanteEngine
 import UIKit
 
-// (here and not beside `MapShot`: Model/ is also built without the engine, by scripts/test-logic.sh)
+/// What the camera looks at, and how: the middle of the free part.
+struct MapShot {
+    var center: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double
+    /// A camera there is. (A place that is no number would end the map.)
+    var isValid: Bool { CLLocationCoordinate2DIsValid(center) && zoom.isFinite && heading.isFinite && pitch.isFinite }
+}
+
 extension MapShot {
     init(_ v: KanteMapView) {
         self.init(

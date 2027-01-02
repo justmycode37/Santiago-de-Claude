@@ -176,7 +176,7 @@ final class LocationTests: XCTestCase {
         XCTAssertEqual(app.locationNeeds, [.compass], "the map with its dot, and nothing else")
         app.map.isCovered = true
         XCTAssertEqual(app.locationNeeds, [])
-        app.map.follow = .location
+        app.map.followed(.here)
         app.path = [.journeys]
         app.showAR = true
         app.settings.settings.autoSpeed = true
@@ -231,11 +231,9 @@ final class LocationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: name) }
         let map = MapModel(defaults: defaults)
         map.located(bern, accuracy: 6)
-        map.follow = .location
         XCTAssertEqual(MapModel(defaults: defaults).start.zoom, 15, "the next start opens there")
         map.forgetPlace()
         XCTAssertNil(map.here)
-        XCTAssertEqual(map.follow, .none)
         XCTAssertEqual(MapModel(defaults: defaults).start.zoom, 13)
     }
 }

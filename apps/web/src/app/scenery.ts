@@ -1,8 +1,8 @@
 // The land, and the houses, trees and landmarks on it, are the engine's (docs/map-engine.md, "What stands on the land"). It is told here what this page
 // wants of them.
 import { map } from './map.ts';
-import { followCamOn } from './follow-cam.ts';
-import { tripHere } from './tracking.ts';
+import { followsTrip } from './follows.ts';
+import { lastView } from './follow.ts';
 import { SETTINGS } from '../settings.ts';
 import { HOUSES, is3dWanted, level, onLevel, when3dWanted } from './map13-pace.ts';
 
@@ -16,7 +16,7 @@ function tell() {
 /** Whether data or the battery have to last: a slow or paid connection, or one looks at the map for a whole ride. */
 function lean(): boolean {
   const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  return !!c?.saveData || /^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '') || (followCamOn() && !!tripHere()?.onRide);
+  return !!c?.saveData || /^(slow-2g|2g|3g)$/.test(c?.effectiveType ?? '') || (followsTrip() && !!lastView()?.boarded);
 }
 
 export function start() {

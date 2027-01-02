@@ -17,7 +17,7 @@ fn there(now: &Now) -> [f64; 5] {
 struct Host {
     map: *mut Handle,
     now: f64,
-    /// Moves begun and ended, and whether it was let go of.
+    /// Moves begun and ended, and how often what it follows was another.
     seen: [u32; 3],
 }
 impl Host {
@@ -52,6 +52,9 @@ impl Host {
             }
             self.now = now.due;
         }
+    }
+    fn along(&self, told: &CStr) {
+        assert!(unsafe { kante_map_update(self.map, c"along".as_ptr(), told.as_ptr()) });
     }
     fn at(&self) -> Now {
         unsafe { kante_map_now(self.map) }
@@ -103,7 +106,9 @@ fn it_fits_flies_and_asks_where_things_are() {
 fn it_goes_along_until_a_hand_takes_the_map() {
     let mut h = Host::new();
     let covered = [0., 60., 0., 200.];
-    unsafe { kante_map_follow(h.map, 7.45, 46.95, 16., f64::NAN, &covered, 0.5) };
+    unsafe { kante_map_cover(h.map, &covered) };
+    h.along(cr#"{"here": {"at": [46.95, 7.45]}}"#);
+    h.along(cr#""press""#);
     let now = h.rest();
     assert!((now.lon - 7.45).abs() < 1e-6 && now.flags == 4. && now.bottom == 200.);
     // A notch of the wheel is nearer, and it goes on.
@@ -117,7 +122,7 @@ fn it_goes_along_until_a_hand_takes_the_map() {
         h.now += 0.1;
     }
     let now = h.rest();
-    assert!(now.flags == 0. && now.lon < 7.45 && h.seen[2] == 1);
+    assert!(now.flags == 0. && now.lon < 7.45 && h.seen[2] == 2, "it follows them, and no more");
     // Turned to the north, whatever else it does.
     let nan = f64::NAN;
     unsafe { kante_map_travel(h.map, view([nan, nan, nan, 90., nan]), null(), 1, 0.2) };

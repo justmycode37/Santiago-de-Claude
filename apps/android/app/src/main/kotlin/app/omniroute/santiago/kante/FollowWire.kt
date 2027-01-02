@@ -890,6 +890,7 @@ internal object FollowWire {
         val gps: Boolean,
         val i: Int,
         val kmIn: Double,
+        val lead: String? = null,
         val legEnd: Double? = null,
         val live: Boolean,
         val missed: Int? = null,
@@ -946,6 +947,7 @@ internal object FollowWire {
             gps = data.get("gps") as Boolean,
             i = (data.get("i") as Number).toInt(),
             kmIn = (data.get("kmIn") as Number).toDouble(),
+            lead = data.get("lead").takeUnless { it === JSONObject.NULL }?.let { it as String },
             legEnd = data.get("legEnd").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             live = data.get("live") as Boolean,
             missed = data.get("missed").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
@@ -1043,6 +1045,7 @@ internal object FollowWire {
     }
     data class WalkAsk(
         val from: List<Double>,
+        val heading: Double? = null,
         val id: Long,
         val limitS: Long? = null,
         val step: Int,
@@ -1050,6 +1053,7 @@ internal object FollowWire {
     ) {
         companion object { fun read(data: JSONObject) = WalkAsk(
             from = (data.get("from") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } },
+            heading = data.get("heading").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             id = (data.get("id") as Number).toLong(),
             limitS = data.get("limitS").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
             step = (data.get("step") as Number).toInt(),

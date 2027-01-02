@@ -259,7 +259,7 @@ class TransitLayerTest {
         assertEquals(mapOf("end" to true), movable(frame()))
         // Those of the journey count once there is one, and under way they stay where they are.
         val journey = Journey.newBuilder().addVia(via).addVia(via).build()
-        val follow = FollowState(journey, 0, null, null)
+        val follow = FollowState(journey, 0, null)
         assertEquals(setOf("end", "via0", "via1"), movable(frame(journey = journey, vias = listOf(via))).keys)
         val under = movable(frame(journey = journey, follow = follow))
         assertEquals(mapOf("end" to true, "via0" to false, "via1" to false), under)

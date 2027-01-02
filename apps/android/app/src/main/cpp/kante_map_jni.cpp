@@ -158,10 +158,6 @@ MAP(jdouble, travel)(JNIEnv *env, jobject, jlong handle, jdoubleArray to, jint h
     return kante_map_travel(shown(handle)->map, view(env, to), nullptr, how, seconds);
 }
 
-MAP(void, follow)(JNIEnv *env, jobject, jlong handle, jdouble lon, jdouble lat, jdouble zoom, jdouble takes) {
-    kante_map_follow(shown(handle)->map, lon, lat, zoom, NAN, nullptr, takes);
-}
-
 MAP(jdouble, fit)(JNIEnv *env, jobject, jlong handle, jdoubleArray places, jdoubleArray apart, jdouble nearest, jdouble bearing, jint how, jdouble seconds) {
     const std::vector<double> all = numbers(env, places), room = numbers(env, apart);
     return kante_map_fit(shown(handle)->map, all.data(), all.size() / 2, four(room), nearest, bearing, nullptr, how, seconds);

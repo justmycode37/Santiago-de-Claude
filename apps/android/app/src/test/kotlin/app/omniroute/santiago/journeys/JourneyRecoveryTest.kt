@@ -460,7 +460,7 @@ class JourneyRecoveryTest {
                 startedAtMs = 42
             },
         )
-        val follow = FollowState(mine, 0, null, null, startedAtMs = 42)
+        val follow = FollowState(mine, 0, null, startedAtMs = 42)
         val pages = model.snapshot().pagesList
         model.editJourneyTime(mine.arr, true, follow)
         assertEquals(bern, model.tappedTime?.guidance?.from)
@@ -494,7 +494,7 @@ class JourneyRecoveryTest {
         model.route()
         awaitPlanFrom(model, 0, bern)
         val ride = requireNotNull(model.active)
-        val follow = FollowState(ride, 0, null, null, startedAtMs = 42)
+        val follow = FollowState(ride, 0, null, startedAtMs = 42)
         assertEquals(bern, requireNotNull(model.guidanceQuery(follow)).from)
         val oldSpot = coordinatePlace(basel.pos, "Your location")
         model.showJoinPreview(
@@ -524,7 +524,7 @@ class JourneyRecoveryTest {
                 setTo(to.toBuilder().setQuay(to.quay.toBuilder().setStationId(zurich.id).setPos(zurich.pos)))
             }
         val replacement = trip("replacement", other)
-        model.editJourneyTime(replacement.dep, false, FollowState(replacement, 0, null, null))
+        model.editJourneyTime(replacement.dep, false, FollowState(replacement, 0, null))
         model.updateTime(null, false)
         val request = requireNotNull(model.request)
         val sent = awaitPlan(model, 0)

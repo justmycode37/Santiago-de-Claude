@@ -2,6 +2,7 @@ package app.omniroute.santiago.map
 
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.kante.lon
 import java.io.File
 import kante.v1.Line
 import kante.v1.LiveInfo
@@ -180,15 +181,14 @@ class FleetTest {
     }
 
     @Test
-    fun theCameraFollowsAVehicleWhereItIsDrawn() {
+    fun whoIsLookedAtIsAskedForAroundWhereItIsDrawn() {
         val (fleet, tram) = movedOn(reducedMotion = false)
-        assertTrue("it glides there", fleet.at(1_033L, 20.033).east("tram") < -110.0)
+        val drawn = fleet.at(1_033L, 20.033).east("tram")
+        assertTrue("it glides there", drawn < -110.0)
         assertTrue("$wait", wait in 1L..200L)
-        val now = checkNotNull(fleet.followPoint(tram.key, 0.0, 1_033L, false))
-        assertTrue("and so does the camera", (now.lonE7 / 1e7 - originLon) * kx < -110.0)
-        val later = checkNotNull(fleet.followPoint(tram.key, 0.5, 1_033L, false))
-        assertTrue("which looks ahead", later.lonE7 > now.lonE7)
-        assertNull(fleet.followPoint(tram.key.copy(tripId = "other"), 0.0, 1_033L, false))
+        assertEquals(drawn, (checkNotNull(fleet.focusAt).lon - originLon) * kx, 0.1)
+        fleet.told(listOf(tram), 20, 1_033L, selected = "other")
+        assertNull(fleet.focusAt)
     }
 
     @Test
@@ -198,7 +198,7 @@ class FleetTest {
         assertEquals("no animation ticks", 1_000L, wait)
         fun followed(nowMs: Long, engineNowS: Double): Double {
             fleet.at(nowMs, engineNowS, reducedMotion = true)
-            return (checkNotNull(fleet.followPoint(tram.key, 0.52, nowMs, true)).lonE7 / 1e7 - originLon) * kx
+            return (checkNotNull(fleet.focusAt).lon - originLon) * kx
         }
         assertEquals(60.0, followed(1_433L, 20.4), 0.5)
         assertEquals(64.0, followed(2_033L, 21.0), 0.5)

@@ -7,6 +7,10 @@ use crate::sessions::ticket;
 use crate::timeline::same_stops;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// A fix so little later is the same one: a phone reads the two clocks it goes by one after the other, so it comes with a time a
+/// trifle different with each message.
+const SAME_FIX: f64 = 100.;
+
 /// The rides of the journey and what is near, as `observe` looks at them.
 #[derive(Default)]
 pub(crate) struct Around {
@@ -213,7 +217,7 @@ impl State {
             return;
         };
         let z = win.last().unwrap();
-        if self.last.is_some_and(|at| z.t <= at) {
+        if self.last.is_some_and(|at| z.t < at + SAME_FIX) {
             return;
         }
         self.last = Some(z.t);

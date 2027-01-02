@@ -442,7 +442,7 @@ internal class MapMarkers(
         val old = data
         val wasHidden = data?.covered == true || behindSheet()
         data = frame
-        currentHeading = frame.heading
+        currentHeading = frame.course ?: frame.heading
         val nowMs = clockMs()
         val nextScope = scopeOf(frame)
         val scopeChanged = old == null || scopeOf(old) != nextScope
@@ -611,11 +611,6 @@ internal class MapMarkers(
         return box
     }
 
-    fun followPoint(key: VehicleKey, ahead: Double): Coord? {
-        val reduced = data?.let(::effectiveReducedMotion) == true
-        return fleet.followPoint(key, ahead, clockMs(), reduced)
-    }
-
     private fun stepAndPushNow(
         forceVehicles: Boolean = true,
         forceFollow: Boolean = true,
@@ -722,6 +717,7 @@ internal class MapMarkers(
                     tilted = lastTilt > 0.0,
                 ),
             )
+        if (frame.explorer?.following == true) fleet.focusAt?.let(frame.explorer::recenter)
         if (published != fleet.picture) {
             published = fleet.picture
             update("vehicles", fleet.picture)

@@ -85,13 +85,15 @@ internal class FollowRouting(val options: PlanOptions) {
             ?.setChoose(Choose.newBuilder().setAfterSeq(lastSeq))
             ?.build()
 
-    /** From where they are ([heading]: the way they go) to where that step leads. */
-    fun walk(a: FollowWire.WalkAsk, trip: TripModel, heading: Float?): WalkRequest {
+    /** From where they are to where that step leads. */
+    fun walk(a: FollowWire.WalkAsk, trip: TripModel): WalkRequest {
         val step = trip.steps[a.step] as FootStep
         val to = step.walk.to
         val quay = step.nextRide?.let { (trip.steps[it] as RideStep).from.quay } ?: to.quay
         return WalkRequest.newBuilder()
-            .setFrom(PlaceRef.newBuilder().setPos(a.from.ll().coord()).apply { heading?.let(::setHeading) })
+            .setFrom(
+                PlaceRef.newBuilder().setPos(a.from.ll().coord()).apply { a.heading?.let { heading = it.toFloat() } },
+            )
             .setTo(
                 PlaceRef.newBuilder().apply {
                     pos = if (to.hasPos()) to.pos else step.stage.goal?.ll()?.coord() ?: step.line.last().coord()

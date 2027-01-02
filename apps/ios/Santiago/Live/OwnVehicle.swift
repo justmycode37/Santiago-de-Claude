@@ -24,7 +24,7 @@ final class OwnVehicle {
 
     init(map: MapModel, clock: EngineClock, layout: VehicleLayout) {
         (self.map, self.clock, self.layout) = (map, clock, layout)
-        map.carriedPlace = { [weak self] in self?.place(ahead: $0) }
+        map.carriedPlace = { [weak self] in self?.place() }
         map.forgotten = { [weak self] in self?.reset() }
         // (what is recorded begins with a tracker that knows nothing: gone through again, it comes to the same)
         rides.begins = { [weak self] in
@@ -164,11 +164,11 @@ final class OwnVehicle {
         return r.isEntering || layout.mark(r.id)?.change != nil
     }
 
-    /// Where the traveller is in it, some seconds from now.
-    func place(ahead s: Double = 0) -> CLLocationCoordinate2D? {
+    /// Where the traveller is in it.
+    func place() -> CLLocationCoordinate2D? {
         // (only while the map has it: else the dot is where the fixes are)
-        guard let r = tracker.ride, let last, layout.mark(r.id) != nil else { return nil }
-        return tracker.place(at: 0, ahead: last.v * s)
+        guard let r = tracker.ride, last != nil, layout.mark(r.id) != nil else { return nil }
+        return tracker.place
     }
 
     // MARK: On the map

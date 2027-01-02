@@ -38,7 +38,7 @@ class MapChromePillTest {
             .build()
 
     private fun layout(width: Float = 220f) =
-        layoutProgressBar(FollowState(journey, 0, null, null), widthPx = width, density = 1f)
+        layoutProgressBar(FollowState(journey, 0, null), widthPx = width, density = 1f)
 
     @Test
     fun nowFollowsGpsProgressOrTheClock() {
@@ -50,7 +50,7 @@ class MapChromePillTest {
                 .build()
         fun now(leg: Int, along: Float, gps: Boolean = true, nowMs: Long = 9_999_000L) =
             pillNowSeconds(
-                FollowState(trip, leg, null, null, gps = gps, legProgress = along, tripProgress = 0.01f),
+                FollowState(trip, leg, null, gps = gps, legProgress = along, tripProgress = 0.01f),
                 nowMs,
                 1_000L,
                 2_200L,

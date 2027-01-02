@@ -818,8 +818,8 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
         ['location.ts', stub(['askForCompass', 'gpsOn', 'onPosition', 'onPositionError', 'requestPosition'])],
         ['trip-ends.ts', stub(['setFollowing'])],
         ['journey-map.ts', stub(['jBody', 'jFoot', 'jHandle', 'jHead', 'journeyEl', 'refreshRouteHighlight'])],
-        ['tracking.ts', stub(['journeyProgress'])],
-        ['follow-cam.ts', stub(['followCam', 'pauseFollowCam'])],
+        ['tracking.ts', stub(['journeyProgress', 'trackJourney'])],
+        ['follows.ts', stub(['letGo'])],
         ['vehicle-follow.ts', stub(['stopFollowing'])],
         ['sheet.ts', { ...stub(['kIcon', 'setDetent', 'sheetDetent']), h: () => ({ setAttribute: nothing }) }],
         ['sheet-content.ts', stub(['renderSheet', 'walkDirections'])],
@@ -1305,7 +1305,6 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
         ['pill.ts', stub(['replanVia', 'startJourney'])],
         ['routing.ts', stub(['endJourney'])],
         ['via-host.ts', { viaVisit: () => null }],
-        ['follow-cam.ts', stub(['stopFollowCam'])],
         ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
         ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })],
         ['state.ts', stub(['keptOrigin', 'placeView', 'planOrigin'], { journey: {}, searchState })],
@@ -1929,59 +1928,6 @@ await testAsync('unavailable sensors and failed watch initialization release loc
     }
   }),
 );
-
-await testAsync('a fix the GPS filter leaves out does not turn the course', async () => {
-  await withGlobals(
-    {
-      window: {},
-      requestAnimationFrame: () => 1,
-      document: { createElement: () => fakeEl(), getElementById: () => fakeEl() },
-    },
-    async () => {
-      await withMocks(
-        [
-          [
-            'map.ts',
-            {
-              CH_BOUNDS: [
-                [5.9, 45.8],
-                [10.5, 47.9],
-              ],
-              LAST_LOCATION_KEY: { set: nothing },
-              map: { on: nothing, getZoom: () => 15, isZooming: () => false, jumpTo: nothing },
-            },
-          ],
-          ['toast.ts', { showToast: nothing }, SRC_URL],
-          ['search.ts', { destMarker: {}, startMarker: {}, inputs: { from: {} } }],
-          ['live-line.ts', { scheduleProgress: nothing }],
-          ['state.ts', { journey: {}, YOU_MS: 900000 }],
-          ['walk-pace.ts', { WALK_PACE: { attach: nothing } }, SRC_URL],
-          ['extensions/slots.ts', { SLOTS: { emit: nothing } }, SRC_URL],
-        ],
-        async () => {
-          const loc = await import(new URL('location.ts?course', APP_URL).href),
-            t0 = Date.now() - 24000,
-            heard: boolean[] = [];
-          loc.startHeading(fakeEl(), () => null);
-          loc.onFix((_f: unknown, _r: unknown, taken: boolean) => heard.push(taken));
-          const fix = (s: number, east: number, accuracy: number) => {
-            loc.onPosition({
-              coords: { longitude: 7.4405 + east / 75900, latitude: 46.9485 + (1.4 * s) / 111195, accuracy },
-              timestamp: t0 + s * 1000,
-            });
-            return loc.walkCourse(t0 + s * 1000) as number | null;
-          };
-          const north = (deg: number | null) => deg != null && Math.min(deg, 360 - deg) < 1;
-          for (let s = 0; s <= 20; s++) fix(s, 0, 12);
-          assert(north(fix(21, 250, 25)), 'the outlier itself');
-          assert(north(fix(22, 0, 12)), 'the good fix after it');
-          eq(heard.filter((x) => !x).length, 1); // listeners still get every fix
-          eq(heard.length, 23);
-        },
-      );
-    },
-  );
-});
 
 group('Recovery after a failed load');
 /** Every module an app file imports, stubbed, but for the ones in `real`; `given` holds what a stub exports for real. */

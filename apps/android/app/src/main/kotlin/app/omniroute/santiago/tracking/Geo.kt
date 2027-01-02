@@ -110,13 +110,6 @@ internal object Geo {
         return best
     }
 
-    /** The direction of a line at km, looking `aheadKm` on (a bend does not swing it); null on a stretch too short. */
-    fun bearingAlong(cs: List<LL>, cum: DoubleArray, km: Double, aheadKm: Double = 0.025): Double? {
-        val a = pointAtKm(cs, cum, km) ?: return null
-        val b = pointAtKm(cs, cum, km + aheadKm) ?: return null
-        return if (distKm(a, b) > 0.008) bearingDeg(a, b) else null
-    }
-
     fun turnDeg(x: Double, y: Double): Double {
         val d = kotlin.math.abs(((x - y) % 360 + 360) % 360)
         return min(d, 360 - d)

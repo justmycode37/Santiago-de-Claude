@@ -59,6 +59,8 @@ private const val MOST_TILT = 60.0
 internal fun MapEngineView.go(command: MapCamera, area: Bounds, room: DoubleArray, tilted: Boolean) {
     val way = command.way
     command.tilted?.let { if (it != tilted) tilt(it) }
+    // (only laid otherwise, it goes along with whom it did)
+    if (command == MapCamera(command.id, tilt = command.tilt)) return
     if (!command.fit) return travel(command.look, way)
     val isWide = area.east - area.west + area.north - area.south > 0.00005
     val nearest = if (command.searchPoints.isNotEmpty()) 16.0 else if (isWide) 18.0 else 16.2

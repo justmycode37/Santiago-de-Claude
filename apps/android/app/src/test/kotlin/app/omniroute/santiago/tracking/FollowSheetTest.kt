@@ -235,7 +235,6 @@ class FollowSheetTest {
                 journey = TestTrips.journey(),
                 legIndex = 0,
                 position = null,
-                bearing = null,
                 gps = true,
                 walk = walkGuidance,
                 nextDepMs = (TestTrips.T + 330) * 1000, // 300s left
@@ -340,7 +339,7 @@ class FollowSheetTest {
         val w1 = WalkGuidance("Keep straight on Platz", 90, WalkStepKind.WALK_STEP_KIND_WALK, null, 150, stepIndex = 1)
         val w1Closer = w1.copy(distanceM = 40, leftM = 100)
         val w2 = w1.copy(text = "Turn right onto Bahnhofplatz", stepIndex = 2)
-        val s1 = FollowState(TestTrips.journey(), 0, null, null, walk = w1)
+        val s1 = FollowState(TestTrips.journey(), 0, null, walk = w1)
         assertEquals(discreteAnnouncementKey(s1), discreteAnnouncementKey(s1.copy(walk = w1Closer)))
         assertNotEquals(discreteAnnouncementKey(s1), discreteAnnouncementKey(s1.copy(walk = w2)))
     }
@@ -361,7 +360,6 @@ class FollowSheetTest {
                 journey = TestTrips.journey(),
                 legIndex = 0,
                 position = null,
-                bearing = null,
                 from = "Start",
                 to = "Home",
                 gps = true,
@@ -487,7 +485,6 @@ class FollowSheetTest {
                     journey = throughJourney,
                     legIndex = 0,
                     position = null,
-                    bearing = null,
                     to = "Thun",
                     gps = true,
                     onBoard = true,
@@ -584,7 +581,6 @@ class FollowSheetTest {
                 journey = journey,
                 legIndex = 0,
                 position = null,
-                bearing = null,
                 to = "Gamma",
                 onBoard = false,
                 nextDepMs = (TestTrips.T + 420) * 1000,
@@ -723,7 +719,6 @@ class FollowSheetTest {
                 journey = journey,
                 legIndex = 0,
                 position = null,
-                bearing = null,
                 from = "Gare",
                 to = "Zürich HB",
                 gps = false,
@@ -828,7 +823,6 @@ class FollowSheetTest {
                 journey = TestTrips.journey(),
                 legIndex = 0,
                 position = null,
-                bearing = null,
                 from = "Gare",
                 to = "Home",
                 gps = true,

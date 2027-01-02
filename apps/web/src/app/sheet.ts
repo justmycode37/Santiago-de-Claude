@@ -21,7 +21,7 @@ import { splitQuay } from '../station-identity.ts';
 import { platformWord, splitPlatform } from './live-vehicles.ts';
 import { coverMap } from './map-cover.ts';
 import { fitJourney, fitStep } from './pill.ts';
-import { followCamOn } from './follow-cam.ts';
+import { followsTrip } from './follows.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
 import { saidOf } from '../said.ts';
 import { journey, sheet } from './state.ts';
@@ -427,7 +427,7 @@ export function setDetent(d: SheetDetent, refit?: boolean) {
       journey.conn === conn &&
       sheetDetent === d &&
       !sheet.focus &&
-      !followCamOn() &&
+      !followsTrip() &&
       !vehicleFollowing() &&
       (journey.overview ? fitJourney() : fitStep(journey.step)),
     320,

@@ -1,15 +1,15 @@
 # While you travel: following a journey, vehicles, reminders, the Live Activity
 
 For tracking and guidance, the Swift tuning enums follow the web app's names and thresholds
-(`apps/web/src/app/tracking.ts`, `live-line.ts`, `ride-trouble.ts`, `follow-cam.ts`).
+(`apps/web/src/app/tracking.ts`, `live-line.ts`, `ride-trouble.ts`).
 See [journeys](../../../docs/journeys.md) and [walking routes](../../../docs/walking-routes.md).
 The iPhone schedules its own [reminders](#reminders-what-is-promised).
 
 | Where | What |
 | --- | --- |
-| `Live/Model/` | Pure and tested. `TripFollower` (tells the [shared rules](../../../docs/shared-logic.md#following-live) how things stand and keeps what they said last), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `RideOffer` (what the offer of another vehicle says), `FollowCam`, `NearVehicles` (of a line), `VehicleStatus`, `TripNowMaker` (the Live Activity's words) |
+| `Live/Model/` | Pure and tested. `TripFollower` (tells the [shared rules](../../../docs/shared-logic.md#following-live) how things stand and keeps what they said last), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `RideOffer` (what the offer of another vehicle says), `NearVehicles` (of a line), `VehicleStatus`, `TripNowMaker` (the Live Activity's words) |
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, what the rules ask for is asked of the engine on the phone, and the `Guidance` goes to the screens, the reminders and the Live Activity |
-| `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
+| `ReminderCenter`, `LiveActivityTeller` | iOS's notifications, ActivityKit |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |
 | `Model/TripFeel` | What is felt and what VoiceOver says by itself on the way, each event once ([design.md](design.md), "Haptics") |
 | `TripStrip`, `Model/TripStripWords` | What the strip over the tabs says on every page while a journey is followed ([layout.md](layout.md)) |
@@ -91,8 +91,8 @@ its foot; where the journey no longer works "Find another way" takes Recenter's 
 glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
 
 **Start** goes to where they are at once, however long before the trip: as close as one walks (up to one zoom level further out for the next bend to be seen; chosen once the sheet is at rest, and once more only if it comes to rest clearly lower), tilted, turned to where the
-phone points. While the compass is disturbed (`FollowCam.trusts`) the map is turned the way the trip goes. Until a position comes it goes by the timetable: at the trip's first place before it begins, then along the trip; the location button does not say
-that the map follows (`FollowCamera.isHere`). A move by hand ends it, the location button brings it back.
+phone points. While the compass is disturbed the map is turned the way the trip goes. Until a position comes it goes by the timetable: at the trip's first place before it begins, then along the trip; the location button does not say
+that the map follows. A move by hand ends it, the location button brings it back. All of that is decided [in the map's engine](../../../docs/map-engine.md#along-with-somebody); `TrackingStore` hands on what the rules say of the trip (`lead`).
 
 **A vehicle's card** has a way out at every height, whether it is followed or only open: the round ‹ at its top left (the same as in the bar of a trip under way), the ✕ of the small card, a swipe down (`AppModel.leave(vehicle:)`). The map stays
 where it is.
@@ -261,7 +261,7 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 
 Its card opens, and the map goes along with it: from a list nearer, from a tap on the map as near as it is. It keeps to the middle of what the sheet leaves
 free. A pan or a turn of the map ends that, a pinch does not; "Follow" at the head of the card, which stays in sight, brings it back. Where the live map
-does not have it, the camera glides after where its times put it. From far away it flies there first (`VehicleApproach`). Nothing is felt by itself.
+does not have it, the map goes where its times put it (`LiveVehiclesStore.tellPlace`). From far away it flies there first. Nothing is felt by itself.
 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
 it and the ground are in each frame; `node apps/ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
@@ -290,7 +290,7 @@ The rules are [in Rust](../../../docs/own-vehicle.md), the same for all apps, an
   2 min before its time and 10 min after, any other only where they came on foot and had waited, 1 min before to 3 min after. Another one has to be 2 clearer than that of their journey to be taken for it, and 2 clearer than any other without one. **It is on trial** until the rule above says so too (for the ride of their journey that needs 20 m and 4 s) and they have gone faster than anybody runs (7 m/s) or
   farther than the platform: no times are written, any clearer one takes its place at once, and where they stand or walk again before, it goes without them, and may be theirs again. For a minute and a half the others around are still looked at each second.
   A tram or a bus is not what they set off in harder than 1.45 m/s² for 4 to 7 s after they stood (`OwnStart.isTooHard`): that is a car beside it. Such a start ends the trial, and speaks against it afterwards too.
-- **The vehicle comes to the phone, never the dot to the vehicle**: as they are taken into it, it is drawn from where it was to where they are within 1.2 s (`OwnRide.Entry`), and the dot goes on from where it was, only forwards. The camera goes over as slowly (`FollowGlide`).
+- **The vehicle comes to the phone, never the dot to the vehicle**: as they are taken into it, it is drawn from where it was to where they are within 1.2 s (`OwnRide.Entry`), and the dot goes on from where it was, only forwards. The camera goes over as slowly.
 - **Out of it** they are (`OwnRide.Out`) when they are clearly beside its way (farther than four times what the fix may be wrong, so rough fixes count too), when they go on foot beyond the ends of the standing vehicle, when it should have left the stop where they still are 75 s ago (3 min where the train turns round, and on a ship, 10 min before the stop where their journey gets off, 60 s at that one), or when for
   40 s it is likelier that they are in none. A train that waits on the open line keeps them. The one they got out of is not theirs again for 15 min while they are within 300 m of there (800 m where their journey gets off): it goes on past them. Nor are they in it further off while it would have to be over 2 minutes later than it was as they got out. Another one has to be clearly better for 16 s. What they were in before a stop where they could change says nothing against the one they got into there.
 - **By their steps** (`OwnTracker.step`, `StepWatch`): from two minutes before the stop where they get off the phone's step counter and height are read, only where motion is allowed already. Ten steps, later than 5 s after the vehicle came to stand there (18 where only its times say that it does: no fix below ground), or 5 with 2.5 m up or down, and they are out of it. Steps in the moving vehicle, or at a stop before theirs, say nothing. The trip is told of it in the same moment (`OwnVehicle.walkedOff`): at its next look the dot would have been back at the last fix for up to a second.
@@ -310,8 +310,8 @@ The rules are [in Rust](../../../docs/own-vehicle.md), the same for all apps, an
 - **Without a signal** (4 s) it goes on at the speed it had, which goes over into its usual one within some minutes, and as late as it was: a train five minutes late is not in time at the end of a tunnel. Its times are called predicted then, not observed. It halts at its stops. The first good fix after a tunnel says where it is, and where fixes that go along its way say for 4 s that it is far from where it was thought to be, it is there.
 - **The seat**: in the middle at first. At each stop the train stands at its place at the platform, so the phone tells where in it they are, each time a little surer. It is put right only as the train goes, slower than anybody sees.
 - **It is right, and the others make way** (`VehicleLayout.own`): it is never moved aside, cut short or held back; one that would be in it is.
-- **On the map**, flat and in 3D, the dot and the camera are carried by it (`MapModel.Carried`: which vehicle, at which metre of it), at the height it runs at, so on a bridge and in a tunnel too. On a trip `FollowCamera.vehicle` is that very place,
-  frame by frame (`LiveVehiclesStore.carried`), and the camera rests while the vehicle stands. Its badge is above the dot, which hid it, wherever in the train they sit; the ring under the dot goes with it.
+- **On the map**, flat and in 3D, the dot and the camera are carried by it (`MapModel.Carried`: which vehicle, at which metre of it), at the height it runs at, so on a bridge and in a tunnel too. On a trip the camera goes
+  by that very place, frame by frame, and rests while the vehicle stands. Its badge is above the dot, which hid it, wherever in the train they sit; the ring under the dot goes with it.
 - **Of a long way** between two stops the engine tells only the part around the vehicle, another one each time: `OwnWay` puts them together.
 - **The times of the ride** follow it: every 5 s its stops to come are reckoned from where it is (what it is behind in the middle of a long way counts the less the further the next stop is, but for what it was held for; it leaves none too early, and makes up at stops where it would stand longer; while it stands at a stop it is as late as that stop's times say), and where one is 15 s other than said the journey has it: sheet, strip, alarms and Live Activity. A time that was said changes its minute only when it is 20 s beyond the edge, and "+1" comes from the same rounding as the clock. They are written only while it is sure that they are in it, and never beyond the stop where they get off: else the engine's stay ([in the rules](../../../docs/shared-logic.md#a-journey-and-its-live-times); the app hands over `OwnTracker.times`). A train of their journey that is held at a stop before that keeps them, and goes no earlier than now, as long as good fixes say that the phone stands still; else they are given up 15 s after it should have gone. The times of the stops it has left stay as they
   were seen (`OwnTimes`): "Get off" goes by how long it takes from the last one.

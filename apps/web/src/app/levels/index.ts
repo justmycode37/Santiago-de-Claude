@@ -4,7 +4,7 @@ import { announce } from '../../announce.ts';
 import { lengthKm } from '../../geo.ts';
 import { rideLegs } from '../../engine-journey.ts';
 import { showToast } from '../../toast.ts';
-import { pauseFollowCam } from '../follow-cam.ts';
+import { letGo } from '../follows.ts';
 import { modeOf } from '../journey-steps.ts';
 import { map } from '../map.ts';
 import { journey, tracking } from '../state.ts';
@@ -78,7 +78,7 @@ export async function goTo(key: string) {
   const p = (await stations()).find((x) => x.key === key);
   if (!p) return;
   // (the map stays where it is sent, and does not go back to the traveller or a vehicle)
-  pauseFollowCam();
+  letGo();
   stopFollowing();
   map.fly({ center: p.at, zoom: p.zoom });
   map.face.focus({ preventScroll: true });

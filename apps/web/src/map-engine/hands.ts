@@ -25,7 +25,7 @@ export function keys(map: MapEngine, turns = true): void {
     e.preventDefault();
     if (nearer) {
       const zoom = Math.min(MOST_ZOOM, Math.max(LEAST_ZOOM, Math.round(map.zoom) + nearer * (e.shiftKey ? 2 : 1)));
-      return map.byHand(e, 'zooms', (who) => map.go({ zoom }, KEY_MS, who));
+      return map.byHand(e, 'zooms', (who) => map.near(zoom, KEY_MS, who));
     }
     const [x, y] = arrow!;
     if (!e.shiftKey || !turns) map.byHand(e, 'drags', (who) => map.pan([x * STEP, y * STEP], KEY_MS, who));

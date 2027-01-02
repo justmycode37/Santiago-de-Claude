@@ -131,7 +131,7 @@ export function installSheetMocks(
       toggleRide: nothing,
       vehicleFollowing: () => false,
     },
-    'follow-cam.ts': { followCamOn: () => false },
+    'follows.ts': { followsTrip: () => false },
     'saved-places-ui.ts': { refreshSave: nothing, saveButton: () => null },
     '../pricing-history.ts': { PRICING_HISTORY: { onChange: nothing } },
     '../walk-pace.ts': { WALK_PACE: { fix: nothing, attach: nothing } },

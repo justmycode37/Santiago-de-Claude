@@ -371,6 +371,8 @@ pub struct WalkAsk {
     pub id: u32,
     pub step: usize,
     pub from: Place,
+    /// Which way they go there.
+    pub heading: Option<f64>,
     pub time: u32,
     pub limit_s: Option<u32>,
 }
@@ -465,6 +467,8 @@ pub struct Show {
     pub get_off: Option<usize>,
     /// The journey as it is by all this.
     pub trip: Option<Laid>,
+    /// Where they are on it, for the map that goes along with them: handed on to its channel `along` as it is. None: nobody follows it.
+    pub lead: Option<String>,
     #[cfg(test)]
     #[cfg_attr(feature = "bindings", schemars(skip))]
     pub marks: Vec<Mark>,

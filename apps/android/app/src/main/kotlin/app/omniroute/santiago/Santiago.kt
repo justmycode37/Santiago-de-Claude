@@ -1155,16 +1155,6 @@ private fun MapWorkspace(
                 model.community = communityPins(context, model.center, box, events, places, eventWords)
             }
     }
-    LaunchedEffect(guidance?.position, guidance?.bearing, model.lockPosition, model.faceForward) {
-        if (guidance != null && model.lockPosition && guidance.position != null) {
-            model.move(
-                guidance.position,
-                if (guidance.onBoard) 15.5 else 17.5,
-                if (model.faceForward) guidance.bearing?.toDouble() else 0.0,
-            )
-        }
-    }
-
     fun tapped(point: Coord) {
         model.cancelNearestBoard()
         when {
@@ -1278,11 +1268,7 @@ private fun MapWorkspace(
         // Android Studio previews have no library of the engine.
         if (!LocalInspectionMode.current)
             key(model.retryMap) {
-                val gpsCourse = if (guidance?.gps == true) fix?.course else null
-                val headingProvider =
-                    remember(model, gpsCourse) {
-                        { gpsCourse ?: model.heading }
-                    }
+                val headingProvider = remember(model) { { model.heading } }
                 SantiagoMap(
                     state = mapState,
                     explorer = model.explorer,
@@ -1316,6 +1302,11 @@ private fun MapWorkspace(
                     trip = model.trip.takeIf { panel is Panel.TripInfo },
                     userLocation = fix?.point,
                     headingProvider = headingProvider,
+                    headingSpread = model.headingSpread,
+                    course = if (guidance?.gps == true) fix?.course else null,
+                    speed = fix?.speed,
+                    follows = model.follows,
+                    onFollows = { model.follows = it },
                     follow = guidance,
                     onFollowVehicle = { model.tell(it) },
                     accuracy = guidance?.accuracyM ?: fix?.accuracy,

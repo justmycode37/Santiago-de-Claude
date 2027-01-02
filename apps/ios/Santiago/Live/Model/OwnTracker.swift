@@ -206,10 +206,8 @@ nonisolated struct OwnTracker: Sendable {
         heard(session.ask(.show, t))
         return ride.map { OwnRide.Now($0.state) }
     }
-    func place(at _: Double, ahead: Double = 0) -> CLLocationCoordinate2D? {
-        if ahead == 0, let dot = state?.dot { return VehicleBodies.coordinate(dot) }
-        return session.ask(.place, state?.now ?? 0) { $0.ahead = ahead }?.dot.map(VehicleBodies.coordinate)
-    }
+    /// As `show` had them last.
+    var place: CLLocationCoordinate2D? { state?.dot.map(VehicleBodies.coordinate) }
     mutating func times(at t: Double) -> [OwnRide.Times] {
         let reply = session.ask(.times, t)
         heard(reply)

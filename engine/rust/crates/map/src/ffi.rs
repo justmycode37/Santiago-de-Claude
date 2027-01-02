@@ -6,7 +6,7 @@ use crate::flight::How;
 use crate::host::Host;
 use crate::map::{Answer, Ask};
 use crate::now::Now;
-use crate::touch::{Event, Grip, Hand, Lead, Tilt};
+use crate::touch::{Event, Grip, Hand, Tilt};
 use glam::DVec2;
 use std::ffi::{c_char, c_void, CStr, CString};
 
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn kante_map_wheel(map: *mut Handle, x: f64, y: f64, dx: f
 #[no_mangle]
 pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut f64) -> i32 {
     let Some(h) = (unsafe { map.as_mut() }) else { return 0 };
-    let event = h.host.events.pop_front();
+    let event = h.host.event();
     let place = |h: &Handle, at| h.host.place(at).map(|p| DVec2::from(crate::camera::lon_lat(p)));
     let (what, at) = match event {
         None => return 0,
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn kante_map_event(map: *mut Handle, x: *mut f64, y: *mut 
         Some(Event::Tilted(true)) => (4, DVec2::ZERO),
         Some(Event::Starts) => (5, DVec2::ZERO),
         Some(Event::Rests) => (6, DVec2::ZERO),
-        Some(Event::Released) => (7, DVec2::ZERO),
+        Some(Event::Follows(who)) => (7, DVec2::new(f64::from(who), 0.)),
         Some(Event::Carried(foot)) => (8, place(h, foot).unwrap_or(DVec2::NAN)),
         Some(Event::Dropped(foot)) => (9, place(h, foot).unwrap_or(DVec2::NAN)),
         Some(Event::PutBack(is_tap)) => (10, DVec2::new(f64::from(u8::from(is_tap)), 0.)),
@@ -254,28 +254,6 @@ pub unsafe extern "C" fn kante_map_travel(
             let mut to = touch.to(camera, view.numbers(), how);
             to.covered = edges(covered).unwrap_or(to.covered);
             touch.travel(camera, to, how).seconds()
-        })
-    }
-}
-/// # Safety
-/// `map` came from `kante_map_new`; `covered` is null or has four numbers.
-#[no_mangle]
-pub unsafe extern "C" fn kante_map_follow(
-    map: *mut Handle,
-    lon: f64,
-    lat: f64,
-    zoom: f64,
-    bearing: f64,
-    covered: *const [f64; 4],
-    takes: f64,
-) {
-    unsafe {
-        with(map, (), |h| {
-            let (camera, touch) = h.lead();
-            let is = |v: f64| v.is_finite().then_some(v);
-            let covered = edges(covered).unwrap_or(camera.covered);
-            let lead = Lead { place: mercator(lon, lat), zoom: is(zoom), bearing: is(bearing), covered };
-            touch.follow(camera, lead.place.is_finite().then_some(lead), takes);
         })
     }
 }

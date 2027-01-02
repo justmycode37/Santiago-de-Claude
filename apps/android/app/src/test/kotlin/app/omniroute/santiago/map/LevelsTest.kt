@@ -107,16 +107,16 @@ class LevelsTest {
             levels.follow(follow)
             return JSONObject(last("levels.play")).optJSONObject("play")
         }
-        val walking = play(FollowState(journey, 0, null, null, legProgress = 0.5f))!!
+        val walking = play(FollowState(journey, 0, null, legProgress = 0.5f))!!
         assertEquals("0", walking.getString("step"))
         assertEquals(55.6, walking.getDouble("metres"), 0.5)
         val part = """[{"line":[[7.9,47.35],[7.9,47.351]],"levels":[-1,null]}]"""
         assertEquals(part, walking.getJSONArray("walk").toString())
-        val waiting = play(FollowState(journey, 1, null, null))!!
+        val waiting = play(FollowState(journey, 1, null))!!
         assertEquals(part, waiting.getJSONArray("walk").toString())
         val boards = waiting.getJSONObject("ride")
         assertEquals(listOf("train", "7", "[7.9,47.351]"), listOf("mode", "platform", "at").map { "${boards[it]}" })
-        assertNull(play(FollowState(journey, 1, null, null, onBoard = true)))
+        assertNull(play(FollowState(journey, 1, null, onBoard = true)))
         assertEquals(3, said.count { it.first == "levels.play" })
         levels.follow(null)
         assertEquals("nothing is nothing", 3, said.count { it.first == "levels.play" })

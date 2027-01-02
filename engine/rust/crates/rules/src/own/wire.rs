@@ -117,7 +117,6 @@ pub enum Op {
     Status,
     Show,
     Times,
-    Place,
     Reset,
     Forget,
     Clock,
@@ -179,7 +178,6 @@ pub struct Track {
     up: Option<f64>,
     t: Option<f64>,
     is_proven: Option<bool>,
-    ahead: Option<f64>,
     id: Option<String>,
     times: Option<Vec<Time>>,
     begin: Option<Begin>,
@@ -327,10 +325,6 @@ impl Session {
                 reply.describe(&copy, now, on);
                 return Ok(reply);
             }
-            Op::Place => {
-                reply.dot = tracker.place(q.ahead.unwrap_or_default());
-                return Ok(reply);
-            }
             Op::Status => tracker.forget_old(now),
             Op::Begin => {
                 let b = q.begin.ok_or("missing ride")?;
@@ -401,7 +395,7 @@ impl Reply {
             self.seat_drawn = on.seat;
             self.speed = on.v;
             self.jumped = on.jumped;
-            self.dot = t.place(0.);
+            self.dot = t.place();
             self.elsewhere = self.dot.is_some_and(|dot| t.elsewhere(dot, now));
             self.at = r.way.point(on.s);
             self.course = r.way.point(on.s - 5.).zip(r.way.point(on.s + 5.)).map(|(a, b)| bearing(a, b));

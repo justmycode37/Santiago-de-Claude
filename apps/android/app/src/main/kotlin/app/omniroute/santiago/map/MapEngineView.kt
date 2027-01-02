@@ -26,6 +26,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONObject
 
 /** What a hand does to the map. */
 enum class MapHand {
@@ -33,6 +34,37 @@ enum class MapHand {
     ZOOMS,
     TURNS,
     TILTS,
+}
+
+/** Whom the camera goes along with (docs/map-engine.md, "Along with somebody"), as the engine numbers them. */
+enum class MapFollows {
+    NOBODY,
+    /** Where the traveller is; and turned as they are. */
+    HERE,
+    FACING,
+    VEHICLE,
+    /** The trip that is followed; and that before anybody knows where they are on it. */
+    TRIP,
+    START,
+    /** A trip goes on, and a hand or something else has the map. */
+    AWAY;
+
+    val isTraveller
+        get() = this == HERE || this == FACING || isTrip
+
+    val isTrip
+        get() = this == TRIP || this == START
+}
+
+/** What the camera is told to go along with. */
+enum class MapAlong(internal val wireJson: String) {
+    /** The button that leads to the traveller: again, and the map turns with them. During a trip it leads to that. */
+    PRESS("\"press\""),
+    HERE("""{"follow":{"who":"here"}}"""),
+    FACING("""{"follow":{"who":"facing"}}"""),
+    /** One that is not known yet takes the camera by itself as soon as it is. */
+    TRIP("""{"follow":{"who":"trip"}}"""),
+    NOBODY("""{"follow":{"who":"nobody"}}"""),
 }
 
 /** How the camera gets somewhere (`kante_map_travel`). */
@@ -69,8 +101,8 @@ interface MapEngineEvents {
     /** A hand begins to move the map. */
     fun onHand(hand: MapHand) = Unit
 
-    /** The camera went along with something ([MapEngineView.follow]), and a hand took it away. */
-    fun onReleased() = Unit
+    /** The camera goes along with somebody else from now on, or with nobody. */
+    fun onFollows(who: MapFollows) = Unit
 
     fun onHeld(now: MapHeld) = Unit
 
@@ -103,6 +135,7 @@ class MapEngineView(
     private val files by lazy { MapFiles.of(context) }
     private var closed = false
     private val shown = HashMap<String, String?>()
+    private val toldAlong = HashMap<String, String>()
 
     /** The map after its last frame; none before the first. Main thread. */
     var now: MapNow? = null
@@ -261,7 +294,7 @@ class MapEngineView(
                 HAND -> events.onHand(MapHand.entries[e.x.toInt()])
                 STARTS -> events.onMotion(true)
                 RESTS -> rests = true
-                RELEASED -> events.onReleased()
+                FOLLOWS -> MapFollows.entries.getOrNull(e.x.toInt())?.let(events::onFollows)
                 CARRIED -> if (e.x.isFinite()) events.onHeld(MapHeld.Carried(coord(e.y, e.x)))
                 DROPPED -> events.onHeld(MapHeld.Dropped(coord(e.y, e.x)))
                 PUT_BACK -> events.onHeld(MapHeld.PutBack(tapped = e.x > 0))
@@ -477,12 +510,27 @@ class MapEngineView(
         seconds: Double,
     ) = tell { MapEngineLibrary.fit(map, places.numbers(), apart, nearest, bearing, how.ordinal, seconds) }
 
-    /** Goes along with a place, to be told again as that moves on. [seconds] until it is there, about. */
-    fun follow(at: Coord, zoom: Double, seconds: Double) = tell {
-        MapEngineLibrary.follow(map, at.lon, at.lat, zoom, seconds)
+    /** From now on it goes along with them. */
+    fun goAlong(with: MapAlong) = update(ALONG, with.wireJson)
+
+    /** …with a vehicle. [near]: it was not chosen where the map is, which goes near it. */
+    fun goAlong(vehicle: String, near: Boolean) {
+        // (it forgets where the last one was)
+        toldAlong.remove("at")
+        val who = JSONObject().put("who", "vehicle").put("id", vehicle).put("near", near)
+        update(ALONG, JSONObject().put("follow", who).toString())
     }
 
-    fun letGo() = tell { MapEngineLibrary.follow(map, Double.NaN, Double.NaN, Double.NaN, 0.0) }
+    /**
+     * What the camera has to know of those it goes along with: `here`, `compass`, `trip` (in the words of the rules)
+     * and `at`, the vehicle's place while the map has none such. null: nobody knows.
+     */
+    fun tellAlong(what: String, known: JSONObject?) =
+        tellAlong(what, JSONObject().put(what, known ?: JSONObject.NULL).toString())
+
+    fun tellAlong(what: String, message: String) {
+        if (toldAlong.put(what, message) != message) update(ALONG, message)
+    }
 
     /** What lies over the edges now, dp from left, top, right and bottom. */
     fun cover(edges: DoubleArray) = tell { MapEngineLibrary.cover(map, edges) }
@@ -506,11 +554,12 @@ class MapEngineView(
     fun tilt(on: Boolean) = tell { MapEngineLibrary.tilt(map, on) }
 
     private companion object {
+        const val ALONG = "along"
         const val TAP = 1
         const val HAND = 2
         const val STARTS = 5
         const val RESTS = 6
-        const val RELEASED = 7
+        const val FOLLOWS = 7
         const val CARRIED = 8
         const val DROPPED = 9
         const val PUT_BACK = 10

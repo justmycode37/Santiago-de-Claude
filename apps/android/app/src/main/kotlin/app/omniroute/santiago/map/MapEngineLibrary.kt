@@ -48,8 +48,6 @@ internal object MapEngineLibrary {
 
     external fun travel(map: Long, view: DoubleArray, how: Int, seconds: Double): Double
 
-    external fun follow(map: Long, lon: Double, lat: Double, zoom: Double, takes: Double)
-
     external fun fit(
         map: Long,
         places: DoubleArray,

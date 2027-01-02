@@ -4,7 +4,7 @@ import CoreLocation
 /// the map themselves meanwhile (the web's `keepUnder()` in apps/web/src/app/platforms.ts and `S.previous` in apps/web/src/app/home.ts).
 final class MapReturn {
     private let map: MapModel
-    private var kept: (vehicle: String, view: MapViewport, follow: MapFollow)?
+    private var kept: (vehicle: String, view: MapViewport, follows: MapFollows)?
 
     init(map: MapModel) {
         self.map = map
@@ -15,7 +15,7 @@ final class MapReturn {
     var view: MapViewport? { kept?.view }
 
     func keep(for vehicle: String) {
-        kept = map.viewport.map { (vehicle, $0, map.follow) }
+        kept = map.viewport.map { (vehicle, $0, map.follows) }
     }
 
     /// The sheet went from one screen to another. Back from the vehicle's card, `willReturn` is called and the map goes back; when
@@ -25,11 +25,11 @@ final class MapReturn {
         kept = nil
         guard old.last == .vehicle(k.vehicle), path == Array(old.dropLast()) else { return }
         willReturn()
-        if k.follow == .none { map.setCamera(
+        if !k.follows.isHere { map.setCamera(
             center: k.view.center,
             zoom: k.view.zoom,
             heading: k.view.heading,
             pitch: k.view.pitch
-        ) } else { map.follow = k.follow }
+        ) } else { map.goAlong(k.follows == .here ? .here : .facing) }
     }
 }

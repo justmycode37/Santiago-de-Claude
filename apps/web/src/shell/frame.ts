@@ -127,8 +127,14 @@ export function start(boot?: BootHandle | null) {
   function pad() {
     Object.assign(mapSpace, spaceOf(side, currentPage()));
     const m = getMap();
-    // (along with your own dot, what lies over the map is counted by who goes along: src/app/here-follow.ts)
-    if (!m || busy || m.moves || body.classList.contains('following-here')) return;
+    // (along with somebody, what lies over the map is counted by who goes along: src/app/follows.ts)
+    if (
+      !m ||
+      busy ||
+      m.moves ||
+      document.querySelector('body:is(.following-here, .following-position, .vehicle-following)')
+    )
+      return;
     const left = currentSize() === 'desktop' ? mapSpace.side - 48 : 0,
       was = m.room;
     if (was.left !== left || was.bottom || was.top)

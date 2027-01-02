@@ -62,10 +62,13 @@ final class MapReturnTests: XCTestCase {
     }
 
     func testFollowingYouGoesOn() {
-        map.follow = .location
+        let host = map.hostView()
+        host.view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        host.view.layoutIfNeeded()
+        map.goAlong(.here)
         back.keep(for: "a|1")
-        map.follow = .none // (the vehicle's camera)
+        map.goAlong(.vehicle("a|1", near: true))
         go([card], [])
-        XCTAssertEqual(map.follow, .location)
+        XCTAssertEqual(map.follows, .here)
     }
 }

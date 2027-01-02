@@ -98,6 +98,16 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
     var rows: List<JSONObject> = emptyList()
         private set
 
+    /** Where the one that is looked at is drawn. */
+    val focusAt: Coord?
+        get() =
+            rows
+                .firstOrNull { it.getString("id") == selected }
+                ?.getJSONArray("at")
+                ?.let {
+                    coord(it.getDouble(0), it.getDouble(1))
+                }
+
     private var scene = JSONObject()
         set(value) {
             field = value
@@ -118,7 +128,6 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
         get() = members.values.mapNotNullTo(HashSet()) { m -> m.vehicle.takeIf { it.tripId.isNotBlank() }?.key }
 
     private var number: Int? = null
-    private var steppedAt = 0L
 
     @Synchronized
     private fun ask(what: Any): Any? {
@@ -232,7 +241,6 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
 
     /** Moves them on: the next [rows] and [picture]. How long it is good for (ms); -1: until something else changes. */
     fun step(view: FleetView): Long {
-        steppedAt = view.nowMs
         hasOwn = false
         if (members.isEmpty()) {
             nothing()
@@ -308,15 +316,6 @@ internal class Fleet(private val roads: MapRoads? = null, private val rails: Rai
             sectors.put(JSONArray().put(sign.name).put(at))
         }
         row.put("platform", JSONObject().put("to", to).put("sectors", sectors))
-    }
-
-    /** Where a camera that goes along with [key] looks, [ahead] seconds from [nowMs]. */
-    fun followPoint(key: VehicleKey, ahead: Double, nowMs: Long, reducedMotion: Boolean): Coord? {
-        if (key.id != selected || key.id !in members) return null
-        val seconds = if (reducedMotion) 0.0 else ahead + (nowMs - steppedAt).coerceAtLeast(0L) / 1000.0
-        val seat = ask(JSONObject().put("seat", JSONObject().put("id", key.id).put("ahead", seconds)))
-        val at = (seat as? JSONObject)?.getJSONArray("at") ?: return null
-        return coord(at.getDouble(0), at.getDouble(1))
     }
 
     /** How far along the way to which stop each vehicle is drawn. */

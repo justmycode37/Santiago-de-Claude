@@ -45,7 +45,7 @@ import { engineNow as vehNow, nowMs } from '../now.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { is3dWanted, isCovered, when3dWanted } from './map13-pace.ts';
 import { load } from '../lazy.ts';
-import { OWN, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
+import { OWN, ownDot, ownDrawn, ownKey, ownMap, ownOn } from './own-vehicle.ts';
 import { OwnRails } from './own-rails.ts';
 import { isDear } from './map-keep.ts';
 import { fleetNow } from './fleet.ts';
@@ -449,6 +449,7 @@ function paint() {
   const placed = moved(now);
   isChanging = placed.some((P) => P.row.change != null);
   drawnAny = true;
+  const ownSeat = ownDot();
   const rows = placed.map((P) => {
     const { k, row, make, cars, tunnel } = P;
     drawnTrips.add(k);
@@ -468,6 +469,7 @@ function paint() {
       focus: focusKey,
       open: openKey,
       carried: ownKey(),
+      seat: ownSeat && geographic(ownSeat),
       aside: !!focusKey,
       anyZoom,
       strong: matchMedia('(prefers-contrast: more)').matches,

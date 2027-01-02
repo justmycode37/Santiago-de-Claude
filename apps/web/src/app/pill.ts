@@ -120,7 +120,7 @@ import { goAnotherWay, redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { TRIP } from '../shell/trip-seam.ts';
-import { followCamOn, pauseFollowCam } from './follow-cam.ts';
+import { followsTrip, letGo } from './follows.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
 import {
@@ -563,7 +563,7 @@ function drawJourney(still = false) {
     refreshRouteHighlight,
   ])
     fn();
-  if (!still && !followCamOn() && !vehicleFollowing()) fitJourney();
+  if (!still && !followsTrip() && !vehicleFollowing()) fitJourney();
   journeyShown();
 }
 let mapAskedFor: JourneyOptions | null = null;
@@ -640,14 +640,14 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   if (!journey.steps.length) return;
   if (!auto) {
     tracking.userPickedAt = nowMs();
-    pauseFollowCam();
+    letGo();
     if (!keepCamera) stopFollowing();
     stepLayer.open();
   }
   Object.assign(journey, { step: Math.min(journey.steps.length - 1, Math.max(0, i)), overview: false });
   sheet.focus = null;
   refreshRouteHighlight();
-  if (!followCamOn() && !keepCamera && !vehicleFollowing()) fitStep(journey.step);
+  if (!followsTrip() && !keepCamera && !vehicleFollowing()) fitStep(journey.step);
   if (!auto && sheetDetent === 'full') setDetent('mid');
   renderSheet();
   if (!auto && !keepCamera) {

@@ -60,7 +60,6 @@ final class TrackingStore {
     var gpsOff: Bool { !app.location.isAuthorized }
     /// The app may know only roughly where they are: a fix says nothing of the way.
     var gpsRough: Bool { app.location.isAuthorized && !app.location.isPrecise }
-    let camera: FollowCamera
 
     // MARK: Internals
 
@@ -156,30 +155,14 @@ final class TrackingStore {
         self.reopen = reopen ?? { await app.journeys.goOn($0) }
         self.stationWays = stationWays ?? { await app.journeys.ways($0) }
         self.online = online ?? { app.journeys.isOnline }
-        camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
         reminders.allowed = { [weak self] in self?.bookAnew() }
         reminders.getsOff = { [weak self] in if self?.settings.alightBuzz == true { Haptics.play(.getOff) } }
         app.journeys.pinNamed = { [weak self] in self?.namePins() }
-        // (in the vehicle they are in they are where that is drawn)
-        camera.here = { [weak self] in
-            guard let self, let f = follower else { return nil }
-            let here = f.here(now: now)
-            guard let place = live.own.place() else { return here }
-            var own = here ?? .init(position: place)
-            (own.position, own.onRide, own.isOld) = (place, true, false)
-            return own
-        }
         live.own.walkedOff = { [weak self] in
             guard let self else { return }
             update()
         }
-        camera.vehicle = { [weak self] in self?.live.carried() }
-        camera.place = { [weak self] in self.flatMap { s in s.follower?.hereByClock(now: s.now) } }
-        camera
-            .course = { [weak self] in self.flatMap { s in
-                s.follower?.course.fresh(now: AppClock.now.timeIntervalSince1970 * 1000)
-            } }
     }
 
     /// The trip's clock.
@@ -248,7 +231,7 @@ final class TrackingStore {
         asksSince = wantsNotices ? round : nil
         tick(app.location.recentFixes.compactMap(LiveFix.init)) // (where they are is known already)
         if goesAnotherWay { replan() }
-        camera.start()
+        app.map.goAlong(.trip)
         Task { [weak self, reminders, wantsNotices, motion, round] in
             if wantsNotices { await reminders.allow() }
             if let self, asksSince == round { asksSince = nil; update() }
@@ -483,14 +466,13 @@ final class TrackingStore {
         live.plan(nil)
         live.mineKey = nil
         plannedBy = nil
-        camera.stop()
+        app.map.tell(.trip, [Double]?.none)
     }
 
     // MARK: Fixes and time
 
     private func fix(_ l: CLLocation) {
         update(fixes: LiveFix(l).map { [$0] } ?? [])
-        camera.noted()
     }
     /// It went on by itself, and they are clearly somewhere else: it ends, and is offered instead. Its alarms stay until they have answered, as in `resume`.
     private func leaveOff() {
@@ -544,6 +526,7 @@ final class TrackingStore {
             alight: asksSince == nil ? wantsNotices : nil, rings: !reminders.isDenied, own: live.own.tracker.number
         )
         let reply = if let say { say(&follower!, now) } else { follower!.tell(fixes: fixes, now: now) }
+        if let lead = reply?.show?.lead { app.map.tell(.trip, message: lead) }
         if let i = follower!.track?.i, follower!.trip.steps[i].walked != nil,
            !follower!.trip.hasSameWay(i, as: before)
         {
@@ -1301,7 +1284,7 @@ final class TrackingStore {
     // MARK: The map
 
     /// "Back to where you are" has something to go to.
-    var canGoBack: Bool { isTracking && camera.state != .on && !gpsOff && !gpsRough }
+    var canGoBack: Bool { isTracking && !app.map.follows.isTrip && !gpsOff && !gpsRough }
 
     /// The step the map looks at in place of them.
     private(set) var focus: StepFocus?
@@ -1311,11 +1294,10 @@ final class TrackingStore {
         focus = f
         guard let f else {
             app.journeys.focusedPart = nil
-            if camera.state != .on { camera.start() }
+            if !app.map.follows.isTrip { app.map.goAlong(.trip) }
             return
         }
         app.journeys.focusedPart = trip.part(ofStep: f.step)
-        camera.pause()
         if app.detent == .large { app.detent = .half }
         if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n),
            !all[n].coordinates.isEmpty

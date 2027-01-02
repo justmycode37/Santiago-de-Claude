@@ -3,7 +3,7 @@ import { focusOn } from '../announce.ts';
 import { jBody, jFoot, jHead, journeyEl } from '../app/journey-map.ts';
 import { followLayer, openSaved, planLayer, tripLayer } from '../app/journey-nav.ts';
 import { fmtTime, kDur, startOf } from '../app/journey-steps.ts';
-import { stopFollowCam } from '../app/follow-cam.ts';
+import { northUp } from '../app/follows.ts';
 import { endJourney } from '../app/routing.ts';
 import { h, kBtn, nameSpan, placeSheet, setDetent, sheetDetent } from '../app/sheet.ts';
 import { openJourney as openListed, optionCount, renderSheet } from '../app/sheet-content.ts';
@@ -315,7 +315,7 @@ export function start() {
     if (!body.contains('journey-mode')) from = 'timetable';
     mark();
     drawStrip();
-    if (isAway() && body.contains('following-position')) stopFollowCam();
+    if (isAway() && body.contains('following-position')) northUp();
     if (open() && !isAway() && root.dataset.trip !== was) placeSheet(sheetDetent, false), renderSheet();
   };
   LAYERS.onChange(() => sync());

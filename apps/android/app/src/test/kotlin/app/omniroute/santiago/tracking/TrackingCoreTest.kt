@@ -8,6 +8,7 @@ import app.omniroute.santiago.tracking.TestTrips.T
 import app.omniroute.santiago.tracking.TestTrips.fix
 import app.omniroute.santiago.tracking.TestTrips.north
 import kante.v1.Trip
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -108,7 +109,8 @@ class DescribeTest {
         assertEquals(46.95, s.position!!.latE7 / 1e7, 1e-5)
         assertNotNull(s.walk)
         assertEquals("Keep straight on Platz", s.walk!!.text)
-        assertEquals(90f, s.bearing!!, 1f)
+        val here = JSONObject(s.lead!!).getJSONObject("trip").getJSONObject("here")
+        assertEquals("what the map's camera turns to", 90.0, here.getDouble("bearing"), 1.0)
     }
 
     @Test

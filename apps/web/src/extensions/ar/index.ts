@@ -16,7 +16,6 @@ import {
 import { badge, platformOf } from '../../app/live-vehicles.ts';
 import { bearingDeg, distKm } from '../../geo.ts';
 import { journey } from '../../app/state.ts';
-import { pauseFollowCam } from '../../app/follow-cam.ts';
 import { KANTE } from '../../engine.ts';
 import { KANTE_BOARD } from '../../engine-departures.ts';
 import type { STOPVISION, StopVisionHooks, StopVisionRoute, ScanTextsDetail } from '../../stopvision.ts';
@@ -413,7 +412,6 @@ function arOpen() {
     openStop(id, i) {
       const st = PLATFORMS.get(String(id));
       if (!st) return;
-      pauseFollowCam();
       map.fly({
         center: (i != null && st.edges[i] ? st.edges[i] : st.edges[0]).ll,
         zoom: Math.max(map.zoom, 18),

@@ -121,7 +121,7 @@ fakeModule('map.ts', { map });
 fakeModule('../announce.ts', { announce: (words: unknown) => said.push(words) });
 fakeModule('../toast.ts', { showToast: (t: string) => toasts.push(t) });
 fakeModule('../engine-journey.ts', { rideLegs: () => [] });
-fakeModule('follow-cam.ts', { pauseFollowCam: nothing });
+fakeModule('follows.ts', { letGo: nothing });
 fakeModule('vehicle-follow.ts', { stopFollowing: nothing });
 fakeModule('journey-steps.ts', { modeOf: () => 'train' });
 fakeModule('state.ts', { journey, tracking: {} });

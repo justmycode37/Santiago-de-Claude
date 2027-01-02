@@ -23,6 +23,7 @@ void kante_map_resize(KanteMap *map, double width, double height, double ratio);
 bool kante_map_style(KanteMap *map, const char *style);
 
 // A complete snapshot of one data stream; the map keeps the last of each. Hit returns JSON or null. Copy it before calling the map again.
+// (Of `along` it is `[latitude, longitude]` where the camera has the traveller it goes along with, wherever the point is: their mark belongs there.)
 bool kante_map_update(KanteMap *map, const char *channel, const char *json);
 const char *kante_map_hit(KanteMap *map, const char *channel, double x, double y);
 // The device is short of memory, or the app is not seen any more: the map gives back what its last picture does not need,
@@ -40,7 +41,8 @@ int32_t kante_map_ask(KanteMap *map, uint32_t *id, const char **address);
 void kante_map_answer(KanteMap *map, uint32_t id, const uint8_t *file, size_t size, bool failed);
 
 // Until it is 0. 1: a tap at `x`, `y`. 2: a hand begins to move the map; `x`: 0 drags it, 1 zooms, 2 turns, 3 tilts. 3, 4: it was laid flat, or
-// tilted. 5, 6: the camera begins to move, whoever moves it, and it has come to rest. 7: it followed something, and a hand took it away.
+// tilted. 5, 6: the camera begins to move, whoever moves it, and it has come to rest. 7: it goes along with somebody else from now on (channel `along`; docs/map-engine.md,
+// "Along with somebody"); `x`: 0 nobody, 1 the traveller, 2 and turned with them, 3 a vehicle, 4 a trip, 5 a trip before anybody knows where they are on it, 6 a trip goes on, and a hand or something else has the map.
 // What a finger has hold of (kante_map_grip), at longitude `x` and latitude `y`: 8 it is there now, 9 it was let go there. 10: it goes back to its place; `x` 1: it was not moved, that was a tap on it.
 int32_t kante_map_event(KanteMap *map, double *x, double *y);
 
@@ -71,14 +73,11 @@ void kante_map_finger(KanteMap *map, int32_t what, int64_t id, double x, double 
 void kante_map_wheel(KanteMap *map, double x, double y, double dx, double dy, bool swipes, double now);
 
 // Goes there and ends what it did before. NaN in `view`: as it is, or on its way somewhere as it is there; for the pitch: as it was chosen to lie there. `covered`: left, top, right and bottom there; null: as now. `how`: 0 at once, 1 straight there in `seconds`,
-// 2 in a flight of so many at most (0: the usual), 3 as suits the way, 4 the same, but only if its middle is not seen already, 5 at once, by who steers it in every frame.
+// 2 in a flight of so many at most (0: the usual), 3 as suits the way, 4 the same, but only if its middle is not seen already.
 // Returns the seconds it takes; -1: it is there at once, 0: it stays.
 double kante_map_travel(KanteMap *map, KanteMapView view, const double *covered, int32_t how, double seconds);
 // The same, to where all `places` (`count` times longitude and latitude) are seen so far `apart` from what covers the edges, and no nearer than `nearest`.
 double kante_map_fit(KanteMap *map, const double *places, size_t count, const double *apart, double nearest, double bearing, const double *covered, int32_t how, double seconds);
-// Goes along with a place: to be told again as that moves on. `takes`: seconds until it is there, about; from far away it flies there first. NaN for `zoom` and `bearing`: as
-// they are; for the place: it follows nothing any more. Dragging and turning end it (event 7); after any other finger it goes back.
-void kante_map_follow(KanteMap *map, double lon, double lat, double zoom, double bearing, const double *covered, double takes);
 // Something else covers the edges: a card has come, or a sheet moves. What the map goes along with, or was sent to a moment ago, comes to the
 // middle of what is free now. Else the picture stays where it is, and only what is chosen comes out from under it.
 void kante_map_cover(KanteMap *map, const double *covered);

@@ -10,7 +10,8 @@ export type Fingers =
   | ['tilted', boolean]
   | ['carried' | 'dropped', number, number]
   | ['put back', boolean]
-  | ['starts' | 'rests' | 'released', undefined?];
+  | ['follows', number]
+  | ['starts' | 'rests', undefined?];
 /** `travel`: at once, straight there, in a flight, as suits the way, and that only if it is not seen already. */
 export const HOW = { atOnce: 0, glides: 1, flies: 2, suits: 3, reveals: 4 } as const;
 /** Where they are in what `now` gives: the view comes first, then the size (engine/rust/crates/map/src/now.rs). */
@@ -60,7 +61,6 @@ export interface WebMap {
     x: number,
     y: number,
   ): number;
-  follow(lon: number, lat: number, zoom: number, bearing: number, covered: Float64Array, seconds: number): void;
   /** To where all places are seen, so far `apart` from what covers the edges. `bearing`: NaN is as now. */
   show(
     places: Float64Array,
@@ -80,6 +80,8 @@ export interface WebMap {
   choose(lon: number, lat: number, isNew: boolean): void;
   /** The pointer that has just gone down holds what stands there. `how`: 0 a mouse, 1 a finger. */
   grip(lon: number, lat: number, how: number, covered: Float64Array): boolean;
+  /** So many steps nearer. What it goes along with it goes on with. */
+  zoom(steps: number, takes: number, now: number): void;
   /** What is there is seen so many px further right and down. */
   pan(dx: number, dy: number, takes: number): void;
   /** Where a place is on the screen, on the land; none behind the eye. */

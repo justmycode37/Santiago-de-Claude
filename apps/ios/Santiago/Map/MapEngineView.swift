@@ -12,15 +12,12 @@
         case glides(Double)
         /// As suits the way: straight if it is near, in a flight if it is further, at once if it is far.
         case suits
-        /// At once, by who steers the camera in every frame.
-        case steers
 
         fileprivate var numbers: (how: Int32, seconds: Double) {
             switch self {
             case .atOnce: (0, 0)
             case .glides(let s): (1, s)
             case .suits: (3, 0)
-            case .steers: (5, 0)
             }
         }
     }
@@ -30,6 +27,32 @@
 
     /// What a hand does to the map.
     enum MapHand: Int { case drags, zooms, turns, tilts }
+
+    /// Whom the camera goes along with (docs/map-engine.md, "Along with somebody"), as the engine numbers them.
+    enum MapFollows: Int {
+        /// `facing`: and the map turns as they do. `start`: a trip before anybody knows where they are on it. `away`: a trip goes on, and a hand or
+        /// something else has the map.
+        case nobody, here, facing, vehicle, trip, start, away
+
+        var isOn: Bool { self != .nobody && self != .away }
+        /// The traveller's own place.
+        var isHere: Bool { self == .here || self == .facing }
+        var isTrip: Bool { self == .trip || self == .start }
+    }
+
+    /// What the camera is told to go along with.
+    enum MapAlong: Equatable {
+        /// The button that leads to the traveller: again, and the map turns with them. During a trip it leads to that.
+        case press
+        /// (a trip that is not known yet takes the camera by itself as soon as it is)
+        case here, facing, trip, nobody
+        /// - Parameter near: it was chosen in a list, not on the map: the map goes near it
+        case vehicle(String, near: Bool)
+    }
+
+    /// What the camera has to know to go along with somebody: where the traveller is, which way their phone points, the trip they follow (in the words
+    /// of the rules), and where the vehicle is that the map has none of.
+    enum MapTold: String, CaseIterable { case here, compass, trip, at }
 
     /// How far the map has got (`KanteMapNow.state`).
     enum MapState: Int { case waits, draws, whole, heldUp, lost, failed }
@@ -45,8 +68,7 @@
         var onHand: (MapHand) -> Void = { _ in }
         /// Fingers have laid it flat, or tilted it.
         var onTilt: (Bool) -> Void = { _ in }
-        /// The camera went along with something (`follow`), and a hand took it away.
-        var onReleased: () -> Void = {}
+        var onFollows: (MapFollows) -> Void = { _ in }
         var onHeld: (MapHeld) -> Void = { _ in }
         /// After each frame: what of the map moves by itself, or by a hand, is in `now`.
         var onStep: () -> Void = {}
@@ -228,9 +250,9 @@
                 self?.beat = lasts
                 self?.step(to: time)
             }, selector: #selector(Beat.fire))
-            l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             l.add(to: .main, forMode: .common)
             link = l
+            pace()
             setNeedsLayout()
         }
 
@@ -274,21 +296,35 @@
             let again = MapCost.time("engine") { kante_map_frame(map, time) }
             link?.isPaused = !again
             fetch()
+            hear()
+            pace()
+            tell()
+            onStep()
+            setAlarm(now.due)
+        }
+
+        private func hear() {
             var x = 0.0, y = 0.0
             while case let what = kante_map_event(map, &x, &y), what != 0 {
                 switch what {
                 case 2: MapHand(rawValue: Int(x)).map(onHand)
                 case 3, 4: onTilt(what == 4)
-                case 7: onReleased()
+                case 7:
+                    follows = MapFollows(rawValue: Int(x)) ?? .nobody
+                    onFollows(follows)
                 case 8: onHeld(.carried(CLLocationCoordinate2D(latitude: y, longitude: x)))
                 case 9: onHeld(.dropped(CLLocationCoordinate2D(latitude: y, longitude: x)))
                 case 10: onHeld(.putBack)
                 default: break
                 }
             }
-            tell()
-            onStep()
-            setAlarm(now.due)
+        }
+        private(set) var follows = MapFollows.nobody
+        /// (what moves with somebody needs no more frames than they have)
+        private func pace() {
+            let most: Float = follows.isOn && !now.isHeld ? 60 : 120
+            guard let link, link.preferredFrameRateRange.maximum != most else { return }
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: most / 2, maximum: most, preferred: most)
         }
 
         /// Says what is new of the map.
@@ -458,6 +494,7 @@
         func travel(to: KanteMapView, covered: UIEdgeInsets, _ way: MapWay) -> Double {
             let (how, seconds) = way.numbers
             let takes = kante_map_travel(map, to, covered.numbers, how, seconds)
+            hear()
             tell()
             wake()
             return takes
@@ -470,23 +507,38 @@
             let (how, seconds) = way.numbers
             let takes = kante_map_fit(map, places.numbers, places.count, [Double](repeating: apart, count: 4), nearest,
                                       0, covered.numbers, how, seconds)
+            hear()
             tell()
             wake()
             return takes
         }
 
-        /// Along with a place: to be told again as it moves on, until `follow(nil)` or a hand (`onReleased`) ends it.
-        /// - Parameters:
-        ///   - zoom: nil: as it is
-        ///   - heading: nil: as it is
-        ///   - takes: seconds until it is there, about
-        func follow(_ place: CLLocationCoordinate2D?, zoom: Double? = nil, heading: Double? = nil,
-                    covered: UIEdgeInsets = .zero, takes: Double = 0)
-        {
-            kante_map_follow(map, place?.longitude ?? .nan, place?.latitude ?? .nan, zoom ?? .nan, heading ?? .nan,
-                             covered.numbers, takes)
-            tell()
-            wake()
+        private struct Whom: Encodable { var who: String, id: String? = nil, near: Bool? = nil }
+        /// From here on along with them, until a hand or something else takes the map (`onFollows`).
+        func goAlong(_ with: MapAlong) {
+            switch with {
+            case .press: update(channel: "along", json: "\"press\"")
+            case .vehicle(let id, let near):
+                known[.at] = nil
+                update(channel: "along", ["follow": Whom(who: "vehicle", id: id, near: near)])
+            default: update(channel: "along", ["follow": Whom(who: "\(with)")])
+            }
+            hear()
+        }
+
+        private var known: [MapTold: String] = [:]
+        /// - Parameter message: `{"here":…}` and so on, as the engine reads it
+        func tell(_ what: MapTold, _ message: String) {
+            guard known.updateValue(message, forKey: what) != message else { return }
+            update(channel: "along", json: message)
+            hear()
+        }
+
+        /// Where the camera has the traveller it goes along with: their dot is there too, for one of the two ahead of the other would be seen as a tremble.
+        var traveller: CLLocationCoordinate2D? {
+            guard let text = hit(channel: "along", at: .zero),
+                  let p = try? JSONDecoder().decode([Double].self, from: Data(text.utf8)) else { return nil }
+            return CLLocationCoordinate2D(latitude: p[0], longitude: p[1])
         }
 
         /// Something else covers the edges.
@@ -500,6 +552,19 @@
         func choose(_ place: CLLocationCoordinate2D?, isNew: Bool) {
             kante_map_choose(map, place?.longitude ?? .nan, place?.latitude ?? .nan, isNew)
             tell()
+            wake()
+        }
+
+        /// So many steps nearer, about the middle. What it goes along with it goes on with, from there.
+        func zoom(by steps: Double) {
+            kante_map_zoom(map, steps, .nan, .nan, 0.3, CACurrentMediaTime())
+            wake()
+        }
+
+        /// What was in the middle is seen so many points from it.
+        func pan(by way: CGVector) {
+            kante_map_pan(map, way.dx, way.dy, 0.3)
+            hear()
             wake()
         }
 

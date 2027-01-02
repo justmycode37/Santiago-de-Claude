@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.graphics.PointF
 import android.net.ConnectivityManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -16,6 +17,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
@@ -35,7 +38,8 @@ import org.json.JSONObject
 
 /**
  * The map of the app: a surface that the engine draws on, and what Android alone has for it. That is the app's
- * lifecycle, fingers, a screen reader, the display's rate, and the camera the planner asks for.
+ * lifecycle, fingers, a screen reader, the display's rate, the camera the planner asks for, and whom it goes along
+ * with.
  */
 internal class MapSurface(
     context: Context,
@@ -51,8 +55,13 @@ internal class MapSurface(
     private var chosen: Place? = null
     /** This map has not been sent anywhere yet: what was fitted before it was made is fitted again. */
     private var isNew = true
-    private val vehicleCamera = VehicleCamera()
-    private var vehicleTickPending = false
+    private val lineCamera = LineCamera()
+    private var lineTickPending = false
+    /** Whom the map goes along with, as it said last, and the vehicle it was told to. */
+    private var follows = MapFollows.NOBODY
+    private var vehicle: Pair<Long, String>? = null
+    private var isResumed = false
+    private var idledAt = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var lifecycle: Lifecycle? = null
     private var started = false
@@ -86,12 +95,22 @@ internal class MapSurface(
                 override fun onHand(hand: MapHand) {
                     if (released) return
                     keepManualView()
-                    vehicleCamera.touched(frame.explorer)
+                    lineCamera.keep(frame.explorer)
                     frame.onGesture()
                 }
 
-                override fun onReleased() {
-                    if (!released) vehicleCamera.released(frame.explorer)
+                override fun onFollows(who: MapFollows) {
+                    if (released) return
+                    val before = follows
+                    follows = who
+                    val explorer = frame.explorer
+                    if (before == MapFollows.VEHICLE && who != before && explorer?.following == true) {
+                        // (the map has somebody else already, and is not to be told to let go of it)
+                        vehicle = null
+                        explorer.back()
+                        lineCamera.keep(explorer)
+                    }
+                    frame.onFollows(who)
                 }
 
                 override fun onHeld(now: MapHeld) {
@@ -119,11 +138,13 @@ internal class MapSurface(
         if (before == null) {
             // (what was asked for before the engine had a size)
             applyCamera()
-            updateVehicleCamera()
+            updateLineCamera()
             idle()
         } else if (before.look == now.look && before.covered.contentEquals(now.covered)) return
         positionPopup()
         markers.onCameraMove(now)
+        // (it may not come to rest for as long as it goes along with somebody)
+        if (follows != MapFollows.NOBODY && SystemClock.elapsedRealtime() - idledAt > ALONG_MS) idle()
     }
 
     /** The camera begins to move, whoever moves it, or it has come to rest: once each, not for every frame between. */
@@ -178,7 +199,7 @@ internal class MapSurface(
         if (released) return
         if (surface.contentDescription != mapLabel) surface.contentDescription = mapLabel
         val returning = data.foreground && !frame.foreground
-        val changedTarget = frame.overlay?.session != data.overlay?.session || frame.overlay?.key != data.overlay?.key
+        val changedLine = frame.overlay?.session != data.overlay?.session
         if (frame.route.journey !== data.route.journey && data.explorer?.selection?.boundToJourney == true) {
             post { if (!released) frame.explorer?.refreshRide(frame.route.journey) }
         }
@@ -218,16 +239,66 @@ internal class MapSurface(
         engine.show(data.theme.styleName)
         refreshGeometry(data)
         tellScenery()
+        tellAlong(data)
         applyCamera()
         tellChosen()
-        updateVehicleCamera(changedTarget)
+        updateLineCamera(changedLine)
         reader.changesSoon()
     }
 
     fun updateHeading(heading: Float?) {
         if (released || !frame.foreground || frame.covered) return
-        markers.updateHeading(heading)
+        tellCompass(heading)
+        markers.updateHeading(frame.course ?: heading)
     }
+
+    /** What the camera has to know of whom it goes along with. How it does that, and until when, the engine decides. */
+    private fun tellAlong(data: MapFrame) {
+        val explorer = data.explorer
+        val overlay = data.overlay?.takeIf { it.following && it.session == explorer?.session }
+        val followed = overlay?.key?.let { overlay.session to it.id }
+        if (explorer?.following != true) {
+            if (vehicle != null) engine.goAlong(MapAlong.NOBODY)
+            vehicle = null
+        } else if (followed != null) {
+            // (coupled on to another trip it is the same vehicle: the map stays as near as it is)
+            if (followed != vehicle) engine.goAlong(followed.second, near = followed.first != vehicle?.first)
+            vehicle = followed
+            val at = overlay.still.firstOrNull()
+            engine.tellAlong("at", JSONObject().put("at", at?.place() ?: JSONObject.NULL).toString())
+            at?.let(explorer::recenter)
+        }
+        val here =
+            data.userLocation
+                ?.takeIf { it.usable() }
+                ?.let {
+                    JSONObject()
+                        .put("at", it.place())
+                        .put("acc", data.accuracy?.toDouble())
+                        .put("speed", data.speed?.toDouble())
+                }
+        engine.tellAlong("here", here)
+        tellCompass(data.heading)
+        // (while they look at another part of it nothing is said of where they are)
+        if (data.follow == null) engine.tellAlong("trip", null)
+        else data.follow.lead?.let { engine.tellAlong("trip", it) }
+        if (isResumed) return
+        // A map that was made anew goes on as the one before it.
+        isResumed = true
+        when (data.follows) {
+            MapFollows.HERE -> engine.goAlong(MapAlong.HERE)
+            MapFollows.FACING -> engine.goAlong(MapAlong.FACING)
+            MapFollows.AWAY -> engine.goAlong(MapAlong.NOBODY)
+            else -> Unit
+        }
+    }
+
+    private fun tellCompass(heading: Float?) {
+        val degrees = heading?.takeIf { it.isFinite() }?.let { (it * 2).roundToInt() / 2.0 }
+        engine.tellAlong("compass", degrees?.let { JSONObject().put("deg", it).put("spread", frame.headingSpread) })
+    }
+
+    private fun Coord.place() = JSONArray().put(lat).put(lon)
 
     /** What stands on the land. */
     private fun tellScenery() {
@@ -300,7 +371,7 @@ internal class MapSurface(
         if (!started || released || width <= 0 || height <= 0) return
         val emptyMainMap = isEmptyMainMap(frame)
         if (shouldClearRouteFitBounds(frame, emptyMainMap)) camera.clearRouteFitBounds()
-        val vehicleActive = vehicleCamera.active || frame.explorer?.active == true
+        val vehicleActive = frame.explorer?.active == true
         val savedRoute = if (emptyMainMap && !vehicleActive) camera.routeFitBounds() else null
         val releasingRouteFit =
             shouldReleaseRouteFit(
@@ -312,8 +383,12 @@ internal class MapSurface(
                 shapeJobsPending = shapeJobs.isNotEmpty(),
             )
         val again = !camera.pending(command)
-        val fittingAnew = isNew && camera.hasAutoFit() && command.fit && !vehicleActive
+        val fittingAnew = isNew && camera.hasAutoFit() && command.fit && !vehicleActive && frame.follow == null
         if (again && !releasingRouteFit && !fittingAnew) return
+        command.along?.let {
+            engine.goAlong(it)
+            return sent(command)
+        }
         val bounds = Bounds()
         var routeFit = false
         val room = fitRoom(rtl = layoutDirection == LAYOUT_DIRECTION_RTL, credit = frame.creditSize.height / dp)
@@ -345,10 +420,7 @@ internal class MapSurface(
                 routeFit = true
             }
         }
-        if (vehicleCamera.active && (command.fit || command.target != null)) {
-            if (frame.explorer?.following == true) frame.explorer?.close()
-            vehicleCamera.finish(engine)
-        }
+        if (frame.explorer?.following == true && (command.fit || command.target != null)) frame.explorer?.close()
         if (command.fit && bounds.empty) return
         sent(command, routeBounds = if (routeFit) bounds else null, trackFit = !releasingRouteFit)
         val asked = if (again && !releasingRouteFit) command.copy(animate = false) else command
@@ -360,34 +432,31 @@ internal class MapSurface(
         camera.record(command, routeBounds, trackFit)
     }
 
-    private val vehicleTick =
+    private val lineTick =
         object : Runnable {
             override fun run() {
-                vehicleTickPending = false
+                lineTickPending = false
                 val now = seen ?: return
                 if (released || !resumed || width <= 0 || height <= 0) return
-                if (frame.explorer?.active != true) {
-                    vehicleCamera.finish(engine)
-                    return
-                }
-                val wait = vehicleCamera.step(engine, now, frame, markers)
-                if (vehicleCamera.active) keepManualView()
-                vehicleTickPending = postDelayed(this, wait ?: return)
+                val wait = lineCamera.step(engine, now, frame) ?: return
+                lineTickPending = postDelayed(this, wait)
             }
         }
 
-    private fun updateVehicleCamera(immediate: Boolean = false) {
-        if (immediate && vehicleTickPending) {
-            removeCallbacks(vehicleTick)
-            vehicleTickPending = false
+    private fun updateLineCamera(immediate: Boolean = false) {
+        if (immediate && lineTickPending) {
+            removeCallbacks(lineTick)
+            lineTickPending = false
         }
-        if (released || !resumed || vehicleTickPending || (frame.overlay == null && !vehicleCamera.active)) return
-        vehicleTickPending = post(vehicleTick)
+        if (frame.explorer?.active == true) keepManualView()
+        if (released || !resumed || lineTickPending || frame.overlay?.line == null) return
+        lineTickPending = post(lineTick)
     }
 
     private fun idle() {
         val now = seen ?: return
         if (released || !started || width <= 0 || height <= 0) return
+        idledAt = SystemClock.elapsedRealtime()
         positionPopup(dismissOutside = true)
         camera.save(now.look)
         val box = now.box
@@ -568,7 +637,7 @@ internal class MapSurface(
             post {
                 applyCamera()
                 idle()
-                updateVehicleCamera()
+                updateLineCamera()
             }
     }
 
@@ -595,7 +664,7 @@ internal class MapSurface(
         resumed = true
         engine.running(true)
         markers.running = true
-        updateVehicleCamera()
+        updateLineCamera()
     }
 
     override fun onPause(owner: LifecycleOwner) = pauseMap()
@@ -625,8 +694,8 @@ internal class MapSurface(
         if (!resumed) return
         // A full-screen panel may remove the view midway through a gesture, before idle.
         if (width > 0 && height > 0) seen?.let { camera.save(it.look) }
-        removeCallbacks(vehicleTick)
-        vehicleTickPending = false
+        removeCallbacks(lineTick)
+        lineTickPending = false
         resumed = false
         markers.running = false
         engine.running(false)
@@ -662,5 +731,7 @@ internal class MapSurface(
         /** So long files may not come before the map says so. */
         const val PATIENCE_MS = 6_000L
         const val HILL_MS = 400L
+        /** So often what is seen is told while the map goes along with somebody. */
+        const val ALONG_MS = 1_500L
     }
 }

@@ -57,6 +57,7 @@ A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/f
 | --- | --- |
 | `needsTrip` | Nothing was done. Send the same again with `trip` ([the journey as it is told](#the-steps-of-a-journey)). Raise `version` whenever something of that changes |
 | `show` | Draw it. `trip` has the steps of the journey as they are now, and the journey itself (`shown`) whenever that is another one ([its live times](#a-journey-and-its-live-times)): keep that one from then on |
+| `lead` in `show` | Where they are on it, for the camera: hand it on, unread, to [the map's channel `along`](map-engine.md#along-with-somebody) |
 | `over`, `elsewhere` in `show` | It is over: stop following. They are clearly somewhere else than on a journey that went on by itself (`returned`): stop, and ask them whether to go on |
 | `question` in `show` | Ask them whether they have been to the stop `via`: only they know. The offer they took, or the way they want, waits for it |
 | `been`, `staying` in `show` | So many of the `vias` are behind them by where they are. So long they still want to stay at the one they are at (s) |
@@ -129,6 +130,7 @@ Somebody also [uses all of it for a day](../engine/rust/crates/client/src/travel
 - An offer they took ends in exactly one of `install`, `rejected` and `lost`.
 - A journey ends by itself, half an hour after its last time at the latest, and never while they are in one of its vehicles.
 - It is taken for one they are not on only where they really are somewhere else.
+- [The map](../engine/rust/crates/client/src/traveller/map.rs) that goes along, by the real camera, has them in its free part and never leaps.
 
 A day is the same each time. One that goes wrong is made as short as it can be, and the test says how to go through it again:
 

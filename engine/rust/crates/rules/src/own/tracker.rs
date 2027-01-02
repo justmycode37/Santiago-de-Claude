@@ -712,9 +712,9 @@ impl Tracker {
     }
 
     /// Where the traveller is in it, some metres ahead.
-    pub fn place(&self, ahead: f64) -> Option<Place> {
+    pub fn place(&self) -> Option<Place> {
         let r = self.ride.as_ref()?;
-        let on = r.way.point(r.middle() + r.seat_drawn + r.ahead + ahead)?;
+        let on = r.way.point(r.middle() + r.seat_drawn + r.ahead)?;
         Some(offset(on, r.aside.0, r.aside.1))
     }
 

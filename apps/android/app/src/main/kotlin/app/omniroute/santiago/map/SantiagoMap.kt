@@ -74,6 +74,8 @@ data class MapCamera(
     val searchPoints: List<Coord> = emptyList(),
     /** Opening a place card should never displace a marker that's already in the free area. */
     val revealOnly: Boolean = false,
+    /** It goes along with them, and is sent nowhere. */
+    val along: MapAlong? = null,
 )
 
 /**
@@ -222,6 +224,11 @@ fun SantiagoMap(
     onFollowVehicle: ((String) -> Unit)? = null,
     searchPins: Boolean = false,
     headingProvider: (() -> Float?)? = null,
+    headingSpread: Int = UNSURE,
+    course: Float? = null,
+    speed: Float? = null,
+    follows: MapFollows = MapFollows.NOBODY,
+    onFollows: (MapFollows) -> Unit = {},
     renderAttribution: Boolean = showAttribution,
     sheetHeight: Dp = 0.dp,
     friend: Journey? = null,
@@ -320,6 +327,11 @@ fun SantiagoMap(
             covered = covered,
             sheetHeight = sheetHeight,
             onLevels = { next -> if (state.levels != next) state.levels = next },
+            course = course,
+            speed = speed,
+            headingSpread = headingSpread,
+            follows = follows,
+            onFollows = onFollows,
         )
     Box(modifier) {
         key(state) {
@@ -475,6 +487,9 @@ internal fun MapHeadingObserver(
     }
 }
 
+/** A phone that does not say how sure its compass is. */
+internal const val UNSURE = 20
+
 internal const val NO_MAP_RUNTIME = "The native map is unavailable."
 
 /** Separate from journey endpoints so a route to the trailhead can show both. */
@@ -541,6 +556,15 @@ internal class MapFrame(
     val sheetHeight: Dp = 0.dp,
     /** Discrete updates to the active multi-level station picker state. */
     val onLevels: (LevelPickerState?) -> Unit = {},
+    /** Which way they go by the fixes of a trip: their dot shows that, and not where the phone points ([heading]). */
+    val course: Float? = null,
+    /** Metres a second. */
+    val speed: Float? = null,
+    /** Half the angle that the [heading] may be off. */
+    val headingSpread: Int = UNSURE,
+    /** Whom the map went along with when this was last heard of ([onFollows]). */
+    val follows: MapFollows = MapFollows.NOBODY,
+    val onFollows: (MapFollows) -> Unit = {},
 ) {
     val theme =
         when {

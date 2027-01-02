@@ -280,7 +280,7 @@ class MapChromeTest {
                         ),
                 )
                 .build()
-        val (segs, _) = layoutProgressBar(FollowState(journey, 0, null, null), widthPx = 220f, density = 1f)
+        val (segs, _) = layoutProgressBar(FollowState(journey, 0, null), widthPx = 220f, density = 1f)
         assertEquals(3, segs.size) // walk -> ride 10 -> walk
         assertFalse(segs[0].isRide)
         assertTrue(segs[1].isRide)

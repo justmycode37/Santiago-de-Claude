@@ -82,9 +82,7 @@ struct OwnVehicleTests {
         var last = 0.0, most = 0.0, changes = 0
         for k in 0 ..< 300 {
             let t = 105 + Double(k) / 10, all = [train("own", hop(t))]
-            if k % 10 == 0 { layout.step(all, at: t, clock: t, focus: "own") }
-            layout.step(one: all[0], at: t, clock: t)
-            layout.step(all, at: t, clock: t, led: "own", isCalm: isCalm)
+            layout.step(all, at: t, clock: t, focus: "own", isCalm: isCalm)
             let own = try #require(layout.place(all, clock: t) { _, _ in .yes }.first)
             #expect(abs(east(own.middle) - t * 20) < 1, "it is where the phone says")
             let aside = LiveGeo.xy(own.middle, from: zero).y

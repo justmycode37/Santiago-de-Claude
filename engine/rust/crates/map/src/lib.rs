@@ -1,5 +1,6 @@
 //! The map of every platform: one engine that owns each of its pixels (docs/map-engine.md).
 mod aim;
+mod along;
 mod bridges;
 mod build;
 mod cableways;
@@ -62,5 +63,5 @@ pub use now::{Now, State};
 pub use rule::Unknown;
 pub use screen::Screen;
 pub use style::Style;
-pub use touch::{Event, Hand, Lead, Tilt, Touch};
+pub use touch::{Event, Hand, Tilt, Touch};
 pub use world::{Kind, Pass, Program, Solid, Stage, World};

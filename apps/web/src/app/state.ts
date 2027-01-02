@@ -119,6 +119,8 @@ export const placeView = {
   side: false,
   /** Over the chosen place stands its card. */
   card: false,
+  /** The card of who is followed ends so far down, px. */
+  follow: 0,
   close: null as (() => void) | null,
   directions: null as { to: string; go: () => void } | null,
 };

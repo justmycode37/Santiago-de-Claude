@@ -305,7 +305,6 @@ internal object OwnWire {
         STATUS("status"),
         SHOW("show"),
         TIMES("times"),
-        PLACE("place"),
         RESET("reset"),
         FORGET("forget"),
         CLOCK("clock"),
@@ -506,7 +505,6 @@ internal object OwnWire {
         ) }
     }
     data class Track(
-        val ahead: Double? = null,
         val begin: Begin? = null,
         val device: Double? = null,
         val dot: List<Double>? = null,
@@ -529,7 +527,6 @@ internal object OwnWire {
         val up: Double? = null
     ) {
         fun write(): JSONObject = JSONObject()
-            .put("ahead", ahead?.let { it })
             .put("begin", begin?.let { it.write() })
             .put("device", device?.let { it })
             .put("dot", dot?.let { JSONArray(it.map { it }) })

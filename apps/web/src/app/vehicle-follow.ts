@@ -1,13 +1,12 @@
 import { Mark } from '../map-engine/marks.ts';
-import { SETTLES, dropRoom, map } from './map.ts';
+import { FOLLOWS, dropRoom, map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { jBody, jHandle, jHead, journeyEl } from './journey-map.ts';
-import { allOf, mapCover } from './map-cover.ts';
+import { allOf, coverMap } from './map-cover.ts';
 import { goToStep, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
-import { pauseFollowCam } from './follow-cam.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import {
@@ -23,14 +22,13 @@ import {
 } from './journey-steps.ts';
 import { vehMarkerShows } from './tracking.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { journey } from './state.ts';
+import { journey, placeView } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE, legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../live.ts';
 import { LAYERS } from '../layers.ts';
 import { focusOn } from '../announce.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs } from '../now.ts';
-import { distKm } from '../geo.ts';
 import { icon as lookIcon } from '../shell/icons.ts';
 import { lookIs13 } from '../shell/look.ts';
 import { PositionState, ll as apiLL, type StopCall, type Trip, type Vehicle } from '../kante-api.ts';
@@ -43,20 +41,10 @@ interface Followed {
   line: LineLike;
   headsign: string;
   seq?: number;
+  /** It was chosen on the map, not in a list. */
+  onMap?: boolean;
 }
 type Said = (string | { name: string })[];
-/** Until it is seen in the middle, and how far ahead of it the camera, which comes a little after, is sent: ms. */
-const ARRIVES = 900,
-  AHEAD = 210;
-const OURS = 'vehicle',
-  cam = {
-    first: true,
-    nextAt: 0,
-    vel: [0, 0] as LngLat,
-    last: null as { ll: LngLat; t: number } | null,
-    gesture: false,
-    still: '',
-  };
 let cur: Followed | null = null,
   own: { key: string; trip: Trip | null; at: number; askedAt: number; busy: boolean; fail: string | null } | null =
     null;
@@ -96,25 +84,21 @@ function setSaid(e: HTMLElement, t: Said) {
   t.every((p) => typeof p === 'string') ? (e.title = t.join('')) : e.removeAttribute('title');
   return e;
 }
-const cardCover = (p = mapCover()) =>
-  cardEl && !cardEl.hidden && cardEl.offsetHeight
-    ? { ...p, top: Math.max(p.top, cardEl.offsetTop + cardEl.offsetHeight) }
-    : p;
-const fitPts = (pts: LngLat[], nearest: number) => map.show(pts, allOf(nearest, cardCover()), 800, OURS);
+const latLon = ([lon, lat]: LngLat): [number, number] => [lat, lon];
 function setFollow(next: Followed | null, full = true) {
   if (full) cancelAnimationFrame(raf);
   [cur, own, focusSent, shownText] = [next, null, '', []];
   if (full) showPlaced(null, 0);
   vehFocus(next ? keyOf(next) : null);
   renderCard();
+  // (the map draws it, and so goes along with it by itself; for while it does not: `frame`)
+  if (next) map.goAlong({ follow: { who: 'vehicle', id: keyOf(next), near: full && !next.onMap } });
   if (full && journey.conn) [queueSheet, renderBar].forEach((fn) => fn());
   if (full) raf = next ? requestAnimationFrame(frame) : 0;
 }
 function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
-  pauseFollowCam();
   if (!t.ride) trackLayer.open();
   [startedAt, textAt] = [performance.now(), 0];
-  Object.assign(cam, { first: true, nextAt: 0, vel: [0, 0], last: null, still: '', gesture: false });
   setFollow({ ...t, ride: t.ride || null, step: t.step ?? -1 });
   focusCard([cardEl, document.querySelector('.pf-pop'), document.getElementById('journey')]);
 }
@@ -132,7 +116,7 @@ export function stopFollowing() {
   if (!cur) return;
   const had = !!cardEl?.contains(document.activeElement),
     step = cur.step;
-  map.letGo();
+  if (map.follows === FOLLOWS.vehicle || !map.follows) map.goAlong({ follow: { who: 'nobody' } });
   setFollow(null);
   if (!had || lineSess) return void (had && focusCard(cardEl));
   if (step >= 0 && journey.conn) {
@@ -166,9 +150,10 @@ export function showLine(g: LineGroup<Vehicle>, box: KanteBbox) {
   renderCard();
   focusCard([cardEl, document.getElementById('results')]);
   if (g.vehicles.length)
-    fitPts(
+    map.show(
       g.vehicles.map((v) => apiLL(v.point || v.from)),
-      15.5,
+      allOf(15.5),
+      800,
     );
   clearInterval(lineTimer);
   lineTimer = setInterval(
@@ -195,6 +180,7 @@ const followVehicle = (v: {
   line?: Parameters<typeof KANTE_LIVE.journeyLike>[0];
   headsign?: string;
   seq?: number;
+  onMap?: boolean;
 }) =>
   followTrip({
     tripId: v.tripId,
@@ -202,6 +188,7 @@ const followVehicle = (v: {
     line: KANTE_LIVE.journeyLike(v.line, v.headsign),
     headsign: v.headsign || '',
     seq: v.seq,
+    onMap: v.onMap,
   });
 export const followDeparture = (d: {
   tripId: string;
@@ -288,6 +275,8 @@ function renderCard() {
     (document.body.classList.toggle('vehicle-following', !!cur) || true)
   )
     layoutTop();
+  placeView.follow = cardEl.hidden ? 0 : cardEl.offsetTop + cardEl.offsetHeight;
+  if (cur) coverMap();
 }
 function setText(text: Said) {
   if (JSON.stringify(text) === JSON.stringify(shownText)) return;
@@ -320,7 +309,6 @@ function frame() {
     text = t - textAt > 1000 && ((textAt = t) || true);
   if (s && t - s.at < 1000) {
     showPlaced(null, t);
-    follow(s.ll, t);
     const how = s.old ? 'Live updates paused' : KANTE_LIVE.liveText(s.v.info, { basis: s.v.basis }, dev).text;
     return void (
       text &&
@@ -333,12 +321,11 @@ function frame() {
   }
   if (t - startedAt < 1500) return void (text && setText(['Looking for it…']));
   const w = elsewhere(now),
-    sendAt = w.at ? w.at.map((x) => x.toFixed(3)).join() : '',
-    fitK = w.fit?.map((p) => p.join()).join() || '';
+    sendAt = w.at ? w.at.map((x) => x.toFixed(3)).join() : '';
   if (sendAt !== focusSent && ((focusSent = sendAt) || true)) vehFocus(keyOf(cur), w.at);
   showPlaced(w.ll || null, t);
-  if (w.ll) follow(w.ll, t);
-  else if (fitK && !cam.gesture && cam.still !== fitK) ([cam.still, cam.last] = [fitK, null]) && fitPts(w.fit!, 16);
+  const near = w.ll || w.stop;
+  map.goAlong({ at: near ? latLon(near) : null });
   if (text) setText(w.text);
   ask(now);
 }
@@ -355,12 +342,12 @@ function showPlaced(p: LngLat | null, t: number) {
   }
   if (!placed.isOn || t - placedAt >= 100) ((placedAt = t) || true) && placed.show(map, p);
 }
-function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngLat | null; text: Said } {
+/** `ll`: where it is. `stop`: the stop that the map shows meanwhile. */
+function elsewhere(now: number): { ll?: LngLat | null; stop?: LngLat | null; at?: LngLat | null; text: Said } {
   const f = cur!,
     key = keyOf(f),
     rl = rideLive(f, key),
-    dev = developerMode(),
-    pts = (...a: (LngLat | null)[]) => a.filter((x): x is LngLat => !!x);
+    dev = developerMode();
   const ans =
     own?.key === key && own.trip && (!rl?.trip || own.at > rl.at)
       ? { trip: own.trip, at: own.at }
@@ -375,7 +362,7 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
         : null;
   const boardLL = llOf(board || undefined),
     atBoard: Said = board ? ['; at ', { name: stopName(board) }, ` ${fmtTime(liveMs(board, 'dep'))}`] : [];
-  const atStop = (text: Said, fit = pts(boardLL)) => ({ fit, text });
+  const atStop = (text: Said, stop = boardLL) => ({ stop, text });
   if (!ans) {
     const fail = own?.key === key ? own.fail : null,
       why =
@@ -414,12 +401,12 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
       ? ['Not on its way yet: starts from ', { name: first.quay.stationName }]
       : ['Not on its way yet: starts from its first stop'];
     return {
-      fit: pts(llOf(first), boardLL),
+      stop: llOf(first) ?? boardLL,
       at: llOf(first),
       text: [...start, ...(dep ? [` at ${fmtTime(dep * 1000)}`] : []), ...(here ? [] : atBoard)],
     };
   }
-  if (pos?.state === PositionState.ENDED) return atStop(['This trip has ended'], pts(llOf(tr.calls.at(-1))));
+  if (pos?.state === PositionState.ENDED) return atStop(['This trip has ended'], llOf(tr.calls.at(-1)));
   const p = pos ? KANTE_LIVE.advance(pos, tr.calls, engineNow()) : null,
     here = p && tripPoint(tr, p);
   const how = here && KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis }, dev);
@@ -452,44 +439,9 @@ function ask(now: number) {
     (e) => own === req && Object.assign(req, { busy: false, fail: KANTE.failure(e) || 'down' }),
   );
 }
-function follow(p: LngLat, t: number) {
-  if (cam.still) [cam.still, cam.first] = ['', true];
-  const dt = cam.last && t > cam.last.t ? t - cam.last.t : 0,
-    a = Math.min(1, dt / 250);
-  if (dt)
-    cam.vel =
-      distKm(cam.last!.ll, p) > 0.3
-        ? [0, 0]
-        : ([0, 1].map((i) => cam.vel[i] + ((p[i] - cam.last!.ll[i]) / dt - cam.vel[i]) * a) as LngLat);
-  cam.last = { ll: p, t };
-  if (cam.gesture || (!cam.first && t < cam.nextAt)) return;
-  const first = cam.first,
-    ahead: LngLat = [p[0] + cam.vel[0] * AHEAD, p[1] + cam.vel[1] * AHEAD];
-  [cam.first, cam.nextAt] = [false, t + (first ? ARRIVES : 100)];
-  map.follow(
-    first
-      ? { center: p, zoom: Math.max(map.zoom, 16), room: cardCover(), seconds: ARRIVES / 1000 }
-      : { center: ahead, room: cardCover(), seconds: 0.5 },
-    OURS,
-  );
-}
 export function start() {
-  onFollowVehicle(followVehicle);
-  let resizedAt = -1;
-  map.hear('hand', ({ does }) => {
-    if (!cur) return;
-    if (does === 'drags' || (does === 'turns' && !lookIs13())) stopFollowing();
-    else cam.gesture = true;
-  });
-  map.hear('rests', () => cam.gesture && ([cam.gesture, cam.nextAt] = [false, 0]));
-  map.hear('resized', () => (resizedAt = performance.now()));
-  map.hear('starts', ({ hand, who }) => {
-    if (!cur || hand || who === OURS || who === SETTLES) return;
-    const at = performance.now();
-    setTimeout(() => resizedAt < at && stopFollowing(), 0);
-  });
-  document.addEventListener(
-    'visibilitychange',
-    () => !document.hidden && cur && ([cam.nextAt, cam.last, startedAt] = [0, null, performance.now()]),
-  );
+  onFollowVehicle((v) => followVehicle({ ...v, onMap: true }));
+  // (a hand, or something else that moves the map, has ended it)
+  map.hear('follows', (who) => cur && who !== FOLLOWS.vehicle && stopFollowing());
+  document.addEventListener('visibilitychange', () => !document.hidden && cur && (startedAt = performance.now()));
 }

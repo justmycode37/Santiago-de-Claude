@@ -35,6 +35,6 @@ export function hideWayOnMap() {
     const back = was;
     [shown, was] = [null, null];
     line(null);
-    if (back && free()) map.go(back, 900, 'look');
+    if (back && free()) map.go(back, 900);
   }, REST_MS);
 }

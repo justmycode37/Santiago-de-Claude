@@ -20,6 +20,8 @@ import app.omniroute.santiago.journeys.chosen
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
+import app.omniroute.santiago.map.MapAlong
+import app.omniroute.santiago.map.MapFollows
 import app.omniroute.santiago.map.MapPopup
 import app.omniroute.santiago.system.Fix
 import java.io.File
@@ -215,8 +217,7 @@ class PlannerUiTest {
         val popup = MapPopup()
         val point = bern.pos
         ui.runOnIdle {
-            model.lockPosition = true
-            model.faceForward = true
+            model.follows = MapFollows.FACING
             host.get().setContent {
                 SantiagoTheme("en", false) {
                     MapPressMenu(
@@ -236,8 +237,7 @@ class PlannerUiTest {
         ui.runOnIdle {
             host.get().onBackPressedDispatcher.onBackPressed()
             assertNull(popup.point)
-            assertTrue(model.lockPosition)
-            assertTrue(model.faceForward)
+            assertNull(model.camera?.along)
             assertNull(model.origin)
             assertNull(model.destination)
             assertNull(model.panel)
@@ -251,7 +251,8 @@ class PlannerUiTest {
         ui.runOnIdle {
             assertEquals(point, model.origin?.pos)
             assertNull(popup.point)
-            assertFalse(model.lockPosition)
+            // (the map goes to the place, and with that no longer along with them)
+            assertNotNull(model.camera?.target)
             assertNoPlan()
         }
     }
@@ -462,7 +463,7 @@ class PlannerUiTest {
             assertFalse(model.editingGuidance)
             model.back()
             assertEquals(Panel.FollowRide, model.panel)
-            assertTrue(model.lockPosition && model.faceForward)
+            assertEquals(MapAlong.TRIP, model.camera?.along)
             model.showResults(whileFollowing = true)
             model.push(Panel.Details)
             model.closeResults()
@@ -702,10 +703,9 @@ class PlannerUiTest {
             model.position(Fix(bern.pos, 10f, now - 5, null, null))
             model.locate(Locate.Center)
             val camera = model.camera
-            assertTrue(model.lockPosition)
+            assertEquals(MapAlong.PRESS, camera?.along)
             model.position(outside)
             assertNull(model.fix)
-            assertFalse(model.lockPosition)
             model.locate(Locate.Center)
             assertNull(model.waitingFor)
             assertEquals(camera, model.camera)

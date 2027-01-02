@@ -91,7 +91,7 @@ class FollowMarkerAndroidTest {
             destination = null,
             route = RouteInput(follow?.journey, null, dark, null, SignText()),
             userLocation = follow?.position,
-            heading = follow?.bearing,
+            heading = follow?.let { 10f },
             vehicles = emptyList(),
             places = emptyList(),
             selectedPlace = null,
@@ -132,7 +132,7 @@ class FollowMarkerAndroidTest {
             rendered.bind(
                 follow = follow,
                 userLocation = follow.position,
-                heading = follow.bearing,
+                heading = 10f,
                 accuracy = follow.accuracyM,
                 drawnFleetKeys = emptySet(),
                 reducedMotion = true,
@@ -141,8 +141,7 @@ class FollowMarkerAndroidTest {
             )
             return JSONObject(rendered.sample(1_000L).mapSnapshot(null))
         }
-        val walk =
-            FollowState(journey = journey(live = false), legIndex = 0, position = origin, bearing = 10f, gps = false)
+        val walk = FollowState(journey = journey(live = false), legIndex = 0, position = origin, gps = false)
         val estimated = snapshot(walk)
         assertFalse(estimated.has("gps"))
         assertEquals(0.55, estimated.getJSONObject("estimated").getDouble("alpha"), 0.01)
@@ -185,7 +184,6 @@ class FollowMarkerAndroidTest {
                 journey = journey(live = false),
                 legIndex = 1,
                 position = origin,
-                bearing = 10f,
                 gps = false,
                 onBoard = true,
                 vehicle = origin,
@@ -223,7 +221,6 @@ class FollowMarkerAndroidTest {
                 journey = journey(live = false),
                 legIndex = 0,
                 position = origin,
-                bearing = 10f,
                 gps = false,
             )
         val walkFrame = frameFor(walkState, dark = false, reducedMotion = true) { tappedMessage = it }

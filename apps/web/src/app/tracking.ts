@@ -122,25 +122,6 @@ export function placeUserDot() {
   userMarker.move(ownDot() || (dot ? lngLat(dot) : userLngLat));
   startPin(userLngLat);
 }
-let hereFor: {
-  t: NonNullable<typeof tracking.track>;
-  v: number;
-  here: { onRide: boolean; bearing: number | null };
-} | null = null;
-export function tripHere(): { onRide: boolean; bearing: number | null } | null {
-  const t = activeTrack();
-  if (!t || t.arrived) return null;
-  if (hereFor?.t === t && hereFor.v === tracking.geoVersion) return hereFor.here;
-  const st = journey.steps[t.i],
-    cs = t.walkedKmIn != null ? [] : stepLine(st),
-    a = pointAlong(cs, t.kmIn),
-    b = pointAlong(cs, t.kmIn + 0.025);
-  const here = {
-    onRide: st.type === 'ride' && !t.missed && t.kmIn > 0,
-    bearing: a && b && distKm(a, b) > 0.008 ? bearingDeg(a, b) : null,
-  };
-  return (hereFor = { t, v: tracking.geoVersion, here }).here;
-}
 // (the dot goes with the vehicle, frame by frame)
 ownMap.dot = () => (userMarker.isOn ? userMarker.at : null);
 ownMap.moved = (at) => userMarker.isOn && void userMarker.move(at);
