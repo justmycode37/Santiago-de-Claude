@@ -290,6 +290,8 @@ struct Frame {
     dt: f64,
     rail: bool,
     snap: bool,
+    /// Nobody has seen it for a while: it does not glide on from where it was.
+    unseen: bool,
     previous: Option<Previous>,
     replacement: Option<Replacement>,
 }
@@ -329,7 +331,7 @@ impl Frame {
         let mut from = 0.0;
         let mut speed = 0.0;
         let mut source = Source::Answer;
-        let mut jump = self.snap || self.previous.is_none();
+        let mut jump = self.snap || self.unseen || self.previous.is_none();
         let mut through = false;
         let mut len = v.len;
         let mut rec = v;
@@ -338,7 +340,7 @@ impl Frame {
         if let Some(s) = &self.previous {
             let old = s.hop.as_ref().unwrap_or(v);
             let same = old.same(v, self.rail);
-            if !self.snap {
+            if !self.snap && !self.unseen {
                 from = s.f;
                 speed = s.speed;
                 if same {

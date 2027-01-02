@@ -34,6 +34,12 @@ pub const CHANGE: f64 = 0.6;
 const BODIES: f64 = 15.;
 /// Seconds between two pictures without motion.
 const RESTING: f64 = 1.;
+/// One that is out of view waits no longer than this for its turn.
+const TURN: f64 = 0.5;
+/// After so many seconds in which nobody saw one it does not glide on from where it was: it is where its times have it.
+const UNSEEN: f64 = 2.;
+/// Metres a second that nothing out of view goes faster than: on rails, and else.
+const FASTEST: [f64; 2] = [56., 25.];
 
 static FLEETS: Mutex<Vec<Option<Fleet>>> = Mutex::new(Vec::new());
 
@@ -152,7 +158,7 @@ impl Once {
         let Some(leg) = (if self.f.is_some() { row.told() } else { row.at(self.now) }) else { return Value::Null };
         let s = match self.f {
             Some(f) => Shown::put(leg, f, 0.),
-            None => Shown::next(None, leg, self.now, 0., false),
+            None => Shown::next(None, leg, self.now, 0., false, false),
         };
         let body = s.leg.plan(s.f, None).body(self.back, 0., 0., None, true);
         json!({"mark":s.mark(false),"moving":s.moving,"body":body})
@@ -638,12 +644,14 @@ impl Shown {
             dt,
             rail: self.leg.of.mode == 1,
             snap: false,
+            unseen: false,
             previous: Some(Previous { f: self.f, speed: self.speed, hop: None }),
             replacement: None,
         }
     }
     /// The next picture of one that was `old`, by the hop it is on now.
-    fn next(old: Option<Self>, leg: Leg, now: f64, dt: f64, snap: bool) -> Self {
+    /// `unseen`: nobody has seen it for a while.
+    fn next(old: Option<Self>, leg: Leg, now: f64, dt: f64, snap: bool, unseen: bool) -> Self {
         let rail = leg.of.mode == 1;
         let changed = old.as_ref().and_then(|s| Way::replaced(s.leg.way.as_ref(), leg.way.as_ref()).map(|r| (s, r)));
         let span = |w: Option<&Way>| w.map_or(Span(0., 1., 0.), |w| Span(w.start, w.end, w.metres()));
@@ -653,6 +661,7 @@ impl Shown {
             dt,
             rail,
             snap,
+            unseen,
             previous: old.as_ref().map(|s| Previous { f: s.f, speed: s.speed, hop: Some(s.leg.hop()) }),
             replacement: changed.map(|(s, (force, [from, to]))| Replacement {
                 old: span(s.leg.way.as_ref()),
@@ -753,6 +762,8 @@ struct Vehicle {
     /// The record it was moved by.
     by: Option<Arc<Record>>,
     laid: Option<Laid>,
+    /// It was in view in the last picture.
+    seen: bool,
     /// It is not drawn yet, as its road is looked for: since when, on the device's clock.
     waits: Option<f64>,
     /// Which way a funicular went up when it was last asked.
@@ -775,6 +786,7 @@ impl Vehicle {
             moved: None,
             by: None,
             laid: None,
+            seen: false,
             waits: None,
             up: None,
         }
@@ -819,6 +831,8 @@ pub(super) struct Fleet {
     /// The engine's clock at the last step, and the device's.
     now: Option<f64>,
     clock: f64,
+    /// When the next picture is to be made, on the device's clock, if the host asked for that (`Pace`).
+    due: Option<f64>,
     /// They were drawn as badges the last time: there each is where its times have it.
     badges: bool,
     /// The one a phone is in, while it is shown where that has it, and where it fades out from.
@@ -1127,6 +1141,8 @@ impl Fleet {
             self.reduced = q.reduced
         }
         (self.now, self.clock) = (q.now, q.clock);
+        // (the map was covered, or the app was away)
+        let paused = self.due.is_none_or(|due| q.clock - due > UNSEEN);
         let own = q.own.as_ref().map(|o| o.record.id.as_str());
         if own != self.own.as_deref() {
             (self.fade, self.comes) = (None, None);
@@ -1140,7 +1156,7 @@ impl Fleet {
             }
             let is_own = own == Some(&v.id);
             if let Some((s, view)) = v.shown.as_ref().zip(q.view.as_ref()) {
-                let turn = (i + self.frame).is_multiple_of(8);
+                let turn = (i + self.frame).is_multiple_of(8) || v.moved.is_none_or(|t| q.clock - t >= TURN);
                 if !(turn || is_own || is(&q.focus) || is(&q.only) || sight(view, s.at, 0.) > 0) {
                     continue;
                 }
@@ -1181,7 +1197,8 @@ impl Fleet {
                     }
                 })
             } else {
-                record.at(now).map(|leg| Shown::next(old, leg, now, dt, q.reduced))
+                let unseen = dt > UNSEEN && (paused || !v.seen);
+                record.at(now).map(|leg| Shown::next(old, leg, now, dt, q.reduced, unseen))
             };
             v.shown = shown;
             if q.reduced {
@@ -1255,19 +1272,27 @@ impl Fleet {
         }
         let mut in_view = vec![];
         let mut items = vec![];
+        let mut pace = q.pace.as_ref().map(|p| Watch::new(p, q));
         for (i, v) in self.vehicles.iter_mut().enumerate() {
-            let Some(s) = &v.shown else { continue };
             if q.only.as_ref().is_some_and(|ids| !ids.contains(&v.id)) {
                 continue;
             }
+            v.seen = false;
+            let Some(s) = &v.shown else { continue };
             let plan = s.leg.plan(s.f, s.came.as_ref());
             let back = self.traffic.held.get(&v.id).filter(|_| bodies).map_or(0., |h| h.back);
+            let pad = q.pad + back + if bodies { s.reach(&plan) } else { 0. };
             let sight = match (q.sights.get(&v.id), &q.view) {
                 (Some(&n), _) => n,
                 (_, Some(_)) if q.ahead && q.focus.as_ref() == Some(&v.id) => 2,
-                (_, Some(view)) => sight(view, s.at, q.pad + back + if bodies { s.reach(&plan) } else { 0. }),
+                (_, Some(view)) => sight(view, s.at, pad),
                 _ => 2,
             };
+            v.seen = sight == 2;
+            if let Some(p) = pace.as_mut().filter(|_| sight < 2) {
+                let leaves = s.leg.onward.as_ref().filter(|_| s.leg.stands()).zip(self.now).map(|(o, now)| o.dep - now);
+                p.expect(s.at, s.leg.of.mode == 1, pad, leaves.unwrap_or(0.).max(0.))
+            }
             if sight == 0 {
                 continue;
             }
@@ -1325,7 +1350,6 @@ impl Fleet {
         }
         // First what was laid anew, then the rows, which borrow it.
         let mut positions = positions.into_iter();
-        let mut pace = q.pace.as_ref().map(|p| Watch::new(p, q));
         let mut looks = vec![];
         let mut fastest = 0_f64;
         for &(i, sight) in &in_view {
@@ -1413,6 +1437,9 @@ impl Fleet {
             .collect();
         let wait = pace.map(|p| p.wait(!self.vehicles.is_empty()));
         let mut said = json!({"rows":rows,"fastest":fastest,"wait":wait});
+        if q.only.is_none() {
+            self.due = wait.filter(|&ms| ms >= 0).map(|ms| q.clock + ms as f64 / 1000.)
+        }
         if q.roads {
             // (the host is to have ways laid on them: `lay` of the roads)
             said["lay"] = json!(bodies && roads::shared().is_due())
@@ -1548,12 +1575,21 @@ struct Watch<'a> {
     speed: f64,
     event: i64,
     arrival: i64,
+    far: i64,
 }
 impl<'a> Watch<'a> {
     fn new(pace: &'a Pace, q: &'a Picture) -> Self {
         let never = i64::MAX;
         let view = q.view.as_ref();
-        Self { pace, view, reduced: q.reduced, visible: false, moving: false, speed: 0., event: never, arrival: never }
+        let (event, arrival, far) = (never, never, never);
+        Self { pace, view, reduced: q.reduced, visible: false, moving: false, speed: 0., event, arrival, far }
+    }
+    /// One that is not in view: the next step is due when it can have come there at the earliest. `leaves`: in so many seconds.
+    fn expect(&mut self, at: Place, rail: bool, pad: f64, leaves: f64) {
+        if let Some(view) = self.view {
+            let away = (metres_outside(view, at, &[]) - pad).max(0.);
+            self.far = self.far.min(((leaves + away / FASTEST[usize::from(!rail)]) * 1000.) as i64)
+        }
     }
     /// `goes`: metres a second, while it moves; `wait`: seconds until it leaves; `age`: since it was heard of.
     fn note(
@@ -1606,6 +1642,7 @@ impl<'a> Watch<'a> {
             event: or(self.event),
             follow: self.pace.follow,
             arrival: or(self.arrival),
+            far: or(self.far),
         }
         .ms()
     }
@@ -1719,6 +1756,80 @@ mod tests {
         let q = json!({"step":{"now":51,"clock":1.5,"reduced":true}});
         map.ask(q);
         assert!((num(&map.ask(json!({"shown":["a"]}))["a"]["f"]) - 0.11).abs() < 1e-9);
+    }
+
+    /// 400 m in degrees to the north.
+    const STOP: f64 = 400. / 111_195.;
+    /// A tram on a line to the north: every 400 m a stop, a minute to the next one, 15 s there. As the engine tells of it at `t`.
+    fn tram(ways: &[Value], t: f64) -> Value {
+        let lat = |k: usize| 46. + STOP * k as f64;
+        let hop = |k: usize| {
+            let dep = k as f64 * 75.;
+            json!({"to":[lat(k + 1),7],"seq":k + 1,"dep":dep,"arr":dep + 60.,"way":ways[k],
+                "motion":{"lenM":400,"accel":1.2,"brake":1.2,"cruise":7.7}})
+        };
+        let k = (t / 75.) as usize;
+        let mut row = hop(k);
+        row["from"] = json!([lat(k), 7]);
+        if t % 75. >= 60. {
+            let at = json!([lat(k + 1), 7]);
+            row = json!({"from":at,"to":at,"seq":k + 1,"arr":k as f64 * 75. + 60.,"dep":(k as f64 + 1.) * 75.})
+        }
+        (row["id"], row["mode"], row["onward"]) = (json!("a"), json!(2), hop(k + 1));
+        row
+    }
+    /// As a phone asks: an answer every 15 s, a picture when the one before says so, and none while the map is covered.
+    /// For each picture when it is, and how many metres north of the first stop the tram is and should be.
+    fn watched(view: [f64; 4], covered: std::ops::Range<f64>) -> Vec<[f64; 3]> {
+        let lat = |k: usize| 46. + STOP * k as f64;
+        let ways: Vec<_> = (0..9).map(|k| way(&[[lat(k), 7.], [lat(k + 1), 7.]])).collect();
+        let (map, right) = (Map::new(), Map::new());
+        let (mut t, mut answer, mut seen) = (1., 0., vec![]);
+        while t < 450. {
+            if t >= answer {
+                for m in [&map, &right] {
+                    let known = json!({"id":"a","at":[46,7]});
+                    m.ask(json!({"answer":{"scope":"m","time":t,"clock":t,"at":[46,7],"rows":[known]}}));
+                    m.ask(json!({"put":{"rows":[tram(&ways, t)],"clock":t}}));
+                }
+                answer = t + 15.
+            }
+            if covered.contains(&t) {
+                t = answer.min(covered.end);
+                continue;
+            }
+            let pace = json!({"running":true,"scale":2,"edge":20,"open":view});
+            let picture = json!({"clock":t,"zoom":17,"view":view,"pad":120,"ahead":true,"pace":pace});
+            let wait = num(&map.ask(json!({"frame":[{"now":t,"clock":t,"view":view}, picture]}))["wait"]);
+            // (with reduced motion each is where its times have it)
+            right.ask(json!({"step":{"now":t,"clock":t,"reduced":true}}));
+            let at = |m: &Map| (num(&m.ask(json!({"shown":null}))["a"]["at"][0]) - 46.) * 111_195.;
+            seen.push([t, at(&map), at(&right)]);
+            let next = if wait < 0. { answer } else { answer.min(t + wait.max(33.) / 1000.) };
+            t = if t < covered.start { next.min(covered.start) } else { next }
+        }
+        seen
+    }
+
+    #[test]
+    fn one_comes_into_view_when_it_is_there_though_nothing_else_is_seen() {
+        let [south, north] = [5.1, 5.6].map(|k| 46. + STOP * k);
+        let seen = watched([south, 6.998, north, 7.002], 0. ..0.);
+        let [t, is, should] = *seen.iter().find(|s| s[2] >= 5.1 * 400.).unwrap();
+        assert!(should - is < 10., "{:.0} m behind as it comes into view at {t:.0} s", should - is);
+        // (it takes some 300 s until it is near: no more than a picture every other second on average)
+        let before = seen.iter().filter(|s| s[2] < 4. * 400.).count();
+        assert!(before < 150, "{before} pictures of an empty street");
+    }
+
+    #[test]
+    fn it_is_where_it_should_be_when_the_map_is_seen_again() {
+        // Away from the middle of a hop on: until it is further on there, at the stop, on the next hop and the one after.
+        for back in [45., 65., 110., 170.] {
+            let seen = watched([45.99, 6.99, 46.06, 7.01], 20. ..back);
+            let [t, is, should] = *seen.iter().find(|s| s[0] >= back).unwrap();
+            assert!((should - is).abs() < 10., "covered from 20 to {t:.0} s: {:.0} m behind", should - is);
+        }
     }
 
     #[test]

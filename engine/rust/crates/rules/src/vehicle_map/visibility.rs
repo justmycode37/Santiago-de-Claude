@@ -98,6 +98,8 @@ pub struct Delay {
     pub event: i64,
     pub follow: bool,
     pub arrival: i64,
+    /// Until one that is not near yet can have come into view.
+    pub far: i64,
 }
 impl Delay {
     pub fn ms(&self) -> i64 {
@@ -107,11 +109,12 @@ impl Delay {
         if self.follow && !self.reduced {
             return 33;
         }
-        if !self.active || !self.visible {
+        let far = if self.far < 0 { i64::MAX } else { self.far.max(500) };
+        if !self.active || !self.visible && far == i64::MAX {
             return -1;
         }
         if self.reduced {
-            return 1000;
+            return if self.visible { 1000 } else { far.max(1000) };
         }
         let arrival = if self.arrival < 0 { i64::MAX } else { self.arrival.clamp(33, 1000) };
         let next = if self.moving {
@@ -121,7 +124,7 @@ impl Delay {
         } else {
             i64::MAX
         };
-        match next.min(arrival) {
+        match next.min(arrival).min(far) {
             i64::MAX => -1,
             x => x,
         }
