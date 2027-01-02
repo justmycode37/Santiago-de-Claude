@@ -1,3 +1,4 @@
+import { viaVisit } from './via-host.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { rulesNow } from '../rules.ts';
 import { trainSplit } from '../train-split.ts';
@@ -7,18 +8,14 @@ import { PLATFORMS } from './platforms.ts';
 import { gpsOn, onceHere, recentFixList, takenFix, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import {
-  endAt,
   fmtTime,
   lateMin,
   liveMs,
   spareOf,
   stopName,
   stopUic,
-  viaArrival,
-  viaOnward,
   viaSpareOf,
   viasAt,
-  viaStayAt,
   type JourneyRideStep,
   type JourneyStep,
 } from './journey-steps.ts';
@@ -106,16 +103,16 @@ function brokenChange(now: number, from: number): { next: JourneyRide } | undefi
     if (st.type === 'change') {
       const arr = liveMs(st.prev.to, 'arr'),
         dep = liveMs(st.next.from, 'dep'),
-        stayS = viaStayAt(st);
+        stayS = st.laid.spare?.stayS ?? 0;
       const v = stayS ? viasAt(st).at(-1)! : null,
-        a = v && viaArrival(journey.steps, v.kanteId, stayS, undefined, undefined, viasOf(v).length),
-        stayEnd = (a?.i === i ? a.t : (arr ?? 0)) + stayS * 1000;
+        a = viaVisit(journey.steps, v),
+        stayEnd = (a?.step === i && a.arrival != null ? a.arrival * 1000 : (arr ?? 0)) + stayS * 1000;
       if (arr != null && dep != null && (now < dep || now < arr || now < stayEnd) && spareOf(st).level === 'missed')
         return st;
-    } else if (st.type === 'walk' && viaSpareOf(journey.steps, i)?.level === 'missed') {
-      const r = viaOnward(journey.steps, i)!,
-        there = st.via === 'to' ? endAt(st) : journey.steps[i - 1] && endAt(journey.steps[i - 1]);
-      if (now < (r.t0 ?? 0) || now < (there ?? 0) + (viasAt(st)[0]?.stayS || 0) * 1000) return { next: r.s };
+    } else if (st.type === 'walk' && viaSpareOf(st)?.level === 'missed') {
+      const r = journey.steps[st.laid.onward!] as JourneyRideStep,
+        there = (st.via === 'to' ? st : journey.steps[i - 1])?.laid.end;
+      if (now < (r.t0 ?? 0) || now < ((there ?? 0) + (viasAt(st)[0]?.stayS || 0)) * 1000) return { next: r.s };
     }
   }
 }
@@ -313,7 +310,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
         );
       const stops = view?.exits.find((x) => x.i === t.i)?.atEnd
         ? []
-        : (view?.ahead.map(({ call: m }) => st.s.stops[st.stopIdx[m]]) ?? []);
+        : (view?.ahead.map(({ call: m }) => st.s.stops[m]) ?? []);
       return onRide(st, { count: stops.length, next: stops[0] }, 'gps', following, now);
     }
     const r = st.nextRide;

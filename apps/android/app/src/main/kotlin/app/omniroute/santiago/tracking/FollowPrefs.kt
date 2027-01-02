@@ -80,18 +80,18 @@ internal object TimetableAlerts {
     const val STOP_LEAD_MS = 120_000L
 
     /** AlarmManager must keep an already due broadcast until it is delivered. */
-    fun notices(m: TripModel, view: FollowWire.Show, fromLeg: Int, tr: (String) -> String): List<TimedAlert> =
+    fun notices(m: TripModel, view: FollowWire.Show, tr: (String) -> String): List<TimedAlert> =
         view.exits.mapNotNull { x ->
-            val at = x.prepare?.takeIf { x.i >= fromLeg } ?: return@mapNotNull null
+            val at = x.prepare?.takeIf { x.i >= view.i } ?: return@mapNotNull null
             val r = m.steps[x.i] as RideStep
             val t1 = r.t1 ?: return@mapNotNull null
-            val name = r.leg.to.quay.stationName
+            val name = r.to.quay.stationName
             TimedAlert(
                 id = STOP_ID + r.index,
                 atMs = at.toLong(),
                 untilMs = t1,
                 title = "${tr("Next")}: $name",
-                body = "${FollowText.line(r.leg)} · ${tr("get off at")} $name (${FollowText.clock(t1)})",
+                body = "${FollowText.line(r.first)} · ${tr("get off at")} $name (${FollowText.clock(t1)})",
             )
         }
 }

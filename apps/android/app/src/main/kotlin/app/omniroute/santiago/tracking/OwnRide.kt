@@ -23,30 +23,26 @@ internal fun ownCall(c: StopCall) =
         pos = if (c.quay.hasPos()) c.quay.pos.ll().place() else null,
     )
 
-/** The first of the rides that are one with [r]: a train that goes on under another number. */
-internal fun TripModel.chainOf(r: RideStep): List<RideStep> {
-    var a = r.index
-    while ((steps[a] as RideStep).leg.stayOnBoard && steps.getOrNull(a - 1) is RideStep) a--
-    return (a..journey.exitIndex(r.index)).map { steps[it] as RideStep }
-}
+/** One trip of a ride that they are in, or get into next. [before]: the one it goes on from, with them seated. */
+internal class OwnLeg(val step: RideStep, val leg: RideLeg, val before: RideLeg?)
 
 /**
  * The ride that they are in, or get into next: [key] is the vehicle they sit in, [from] the step they are on, [off] the
  * step they have got off from (-1: none).
  */
-internal fun TripModel.ownRide(key: String?, from: Int, off: Int, now: Long): RideStep? {
+internal fun TripModel.ownRide(key: String?, from: Int, off: Int, now: Long): OwnLeg? {
     if (!OwnSwitch.works) return null
-    val legs = rides.map {
+    val all = rides.flatMap { r -> r.legs.mapIndexed { k, leg -> OwnLeg(r, leg, r.legs.getOrNull(k - 1)) } }
+    val legs = all.map {
         OwnWire.Leg(
-            cancelled = it.live?.trip?.cancelled ?: it.leg.cancelled,
-            end = it.t1?.div(1000.0),
-            group = journey.exitIndex(it.index),
+            cancelled = it.leg.cancelled,
+            end = it.leg.to.arrMs()?.div(1000.0),
+            group = it.step.index,
             id = it.leg.key,
-            step = it.index,
+            step = it.step.index,
         )
     }
-    val k = OwnWire.select(OwnWire.Select(from, key, legs, now / 1000.0, off)) ?: return null
-    return rides[k]
+    return OwnWire.select(OwnWire.Select(from, key, legs, now / 1000.0, off))?.let(all::get)
 }
 
 /**
@@ -60,14 +56,15 @@ internal val RideLeg.length: Double
         return VehicleBodies.of(run.build()).length
     }
 
-internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (String) -> List<LL>): OwnPlan? {
+/** [leg]: as the engine has it, without what the place of its vehicle says. */
+internal fun ownPlan(leg: RideLeg, before: RideLeg?, trip: Trip?): OwnPlan? {
     if (!OwnSwitch.works) return null
     fun service(id: String, calls: List<StopCall>, path: String, at: List<Int>, live: Trip? = null): OwnWire.Service {
         val i = live?.liveInfo
         return OwnWire.Service(
             id = id,
             calls = calls.map(::ownCall),
-            path = decode(path).map { it.place() },
+            path = decodeLL(path).map { it.place() },
             pathAt = at,
             state = (i?.state?.takeIf { it != LiveState.LIVE_STATE_UNSPECIFIED } ?: live?.live)?.number ?: 0,
             age = i?.takeIf { it.hasAgeS() }?.ageS,
@@ -76,10 +73,9 @@ internal fun TripModel.ownPlan(r: RideStep, leg: RideLeg, trip: Trip?, decode: (
             inaccurate = i?.inaccurate == true,
         )
     }
-    val before = (steps.getOrNull(r.index - 1) as? RideStep)?.takeIf { leg.stayOnBoard }
     val q =
         OwnWire.Prepare(
-            follows = before?.leg?.key,
+            follows = before?.key,
             from = leg.from.seq.toLong(),
             to = leg.to.seq.toLong(),
             mode = ownMode(leg.line.mode),

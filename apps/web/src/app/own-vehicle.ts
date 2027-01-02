@@ -1,8 +1,9 @@
 // The vehicle the traveller sits in, for the page (../own.ts): fed with the fixes and the vehicles that the page has anyway, and drawn where the phone is.
 // The map (live-vehicles.ts) and the followed journey (own-ride.ts) tell it what they know; it knows neither of them.
+import { lngLat } from '../geo.ts';
 import { onFix, onForgotten, syncWatch, wantFixes } from './geo-core.ts';
 import { CLOCK, engineNow } from '../now.ts';
-import { OwnVehicle, lngLat, tripKey, type OwnShown, type OwnVehicleHop } from '../own.ts';
+import { OwnVehicle, tripKey, type OwnShown, type OwnVehicleHop } from '../own.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import type { Line } from '../kante-api.ts';
 import { lengthOf, makeOf, type OwnDrawn } from '../live.ts';

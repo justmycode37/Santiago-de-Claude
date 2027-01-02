@@ -132,6 +132,7 @@ final class ExampleTripsTests: XCTestCase {
             JourneyTimeline(
                 j,
                 destination: to.title,
+                origin: from.title,
                 via: j.viaLeftOut ? nil : via,
                 extraMin: settings.extraChangeMin
             )
@@ -153,11 +154,10 @@ final class ExampleTripsTests: XCTestCase {
             }
         }
         var c = SheetContext(now: now.timeIntervalSince1970)
-        (c.stepFree, c.lessOutside, c.maxWalkMin, c.origin) = (
+        (c.stepFree, c.lessOutside, c.maxWalkMin) = (
             settings.effective.stepFree,
             settings.lessOutside,
-            settings.maxWalkMin,
-            from.title
+            settings.maxWalkMin
         )
 
         let isWalk = found.best.id == found.walk?.id,

@@ -1,6 +1,6 @@
 //! The stops they want to make on the way: which of them are behind them, what only they can say of it, and the other way that is planned when that is said.
 use super::*;
-use crate::timeline::{Asking, At, Followed, Passed, Via};
+use crate::timeline::{Asking, At, Followed, Via};
 use crate::tracking::follow::onward::Start;
 
 /// What they are asked something for.
@@ -24,21 +24,24 @@ pub(super) struct Wanted {
 }
 
 impl Session {
-    pub(super) fn look_at(&self, rows: &mut Followed, now: f64, view: &View) {
+    /// Where they surely are on the journey.
+    pub(super) fn stands(&self, view: &View) -> At {
         let sure = view.onward.sure;
-        let at = At {
+        At {
             step: sure.map(|p| p.i),
             km_in: sure.map_or(0., |p| p.km_in),
             here: self.fix.map(|f| f.1).filter(|_| sure.is_some()),
             moved_off: view.onward.moved_off,
-        };
-        let passed = self.found.iter().map(|f| Passed {
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn passed(&self) -> impl Iterator<Item = crate::timeline::Passed> + '_ {
+        self.found.iter().map(|f| crate::timeline::Passed {
             got: f.at_end,
             moved: f.at_end.is_some() && f.mark.got.is_none(),
             seen: f.mark.seen,
             walk_s: f.mark.walk_s,
-        });
-        rows.at(now, at, passed);
+        })
     }
 
     /// Asks about each that only they can tell of, from the first up to one they have not been to. Then what they wanted goes on: the way they want is returned,

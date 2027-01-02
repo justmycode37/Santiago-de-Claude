@@ -394,7 +394,6 @@ final class LiveAboardTests: XCTestCase {
         XCTAssertNil(m.f.startAgain(now: m.now))
         var late = m
         late.live { t in for k in t.calls.indices { if k > 0 { t.calls[k].arr += 240 }; t.calls[k].dep += 240 } }
-        late.f.trip.applyLiveTimes(now: late.now)
         for (f, on) in [(m, false), (late, true)] {
             m = f
             m.wait(until: dep + 280)

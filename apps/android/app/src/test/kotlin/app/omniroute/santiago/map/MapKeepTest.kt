@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.TestTrips
-import app.omniroute.santiago.tracking.buildModel
 import java.io.File
 import java.io.IOException
 import java.util.Collections
@@ -110,7 +109,7 @@ class MapKeepTest {
         assertTrue(shelf("place").isEmpty() && asked.none { "/14/8580/" in it })
     }
 
-    private fun trip(journey: Journey = TestTrips.journey()) = buildModel(journey, emptyMap(), emptyMap(), 0)
+    private fun trip(journey: Journey = TestTrips.journey()) = TestTrips.model(journey)
 
     @Test
     fun oneTileThatFailsIsTriedAgainAndTheOthersDoNotWaitForIt() = runTest {

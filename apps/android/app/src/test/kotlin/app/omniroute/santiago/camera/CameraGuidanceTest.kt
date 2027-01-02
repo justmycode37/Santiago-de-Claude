@@ -161,7 +161,7 @@ class CameraGuidanceTest {
         assertEquals(CameraPhase.RIDE, first.phase)
         assertEquals("Thun", first.destination)
         assertEquals(terminal, first.exit)
-        assertEquals(to, first.next)
+        assertEquals(to.toBuilder().setDep(10_640).build(), first.next)
         assertEquals(2, first.remaining)
         assertTrue(first.through)
         assertFalse(first.unavailable)

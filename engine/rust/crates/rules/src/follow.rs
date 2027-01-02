@@ -12,7 +12,7 @@ mod vias;
 #[cfg(test)]
 mod vias_tests;
 mod walked;
-pub(super) mod wire;
+pub(crate) mod wire;
 
 use crate::geo::{dist_m, Place};
 use crate::get_off::{self, Order};
@@ -25,7 +25,7 @@ use crate::ride::{
     Candidate,
 };
 use crate::sessions::{lock, Sessions};
-use crate::timeline::Followed;
+use crate::timeline::{At, Followed, Found, Told, Trip, When};
 use crate::tracking::follow::{
     Effects, Input, Live, Memory, Observation, Position, Reading, Restore, Station, StationAdvance, Vehicle, View,
 };
@@ -86,12 +86,13 @@ fn refused(input: &str) {
 fn answered(input: &str) -> Result<Value, String> {
     let action: Action = serde_json::from_str(input).map_err(|e| format!("cannot be read, column {}", e.column()))?;
     Ok(match action {
+        Action::Lay(q) => json!(q.laid()),
         Action::Step(q) => {
             let session = SESSIONS.get(q.id);
             let mut s = lock(&session);
             if q.peek {
                 let r = s.clone().step(*q)?;
-                json!(Reply { needs_layout: r.needs_layout, show: r.show, ..Reply::default() })
+                json!(Reply { needs_trip: r.needs_trip, show: r.show, ..Reply::default() })
             } else {
                 json!(s.step(*q)?)
             }
@@ -133,7 +134,7 @@ struct Off {
 }
 /// What was found out of a step. `at_end`: when they came to its end, and where that was.
 #[derive(Clone, Default)]
-struct Found {
+struct Past {
     mark: Mark,
     at_end: Option<(f64, Place)>,
     /// Told by the vehicle, not by a fix.
@@ -162,6 +163,9 @@ struct Session {
     /// The version of the lines as the rules count it.
     revision: i64,
     layout: Arc<Vec<Line>>,
+    trip: Option<Arc<Trip>>,
+    /// Where they surely were on it last.
+    place: At,
     /// The vehicle that the ride of each step begins with.
     keys: Vec<Option<String>>,
     /// The vehicle and the stop where they get off, by step: the ride's key in the book.
@@ -178,7 +182,7 @@ struct Session {
 
     m: Memory,
     restore: Option<Restore>,
-    found: Vec<Found>,
+    found: Vec<Past>,
     asked: Option<Asked>,
     anchor: Option<Position>,
     station: Option<(Station, f64)>,
@@ -218,26 +222,33 @@ impl Session {
     }
     fn told(&mut self, mut q: Now) -> Result<Reply, String> {
         let mut out = Reply::default();
-        if q.steps.is_empty() {
+        let is_new = self.journey != Some(q.journey);
+        let trip = q.trip.take().map(Told::read).transpose()?;
+        let is_told = trip.is_some();
+        let layout = trip.as_ref().map(|t| t.lines.clone());
+        #[cfg(test)]
+        let layout = q.layout.take().map(laid).transpose()?.or(layout);
+        if layout.is_none() && (is_new || self.version != q.version) {
+            out.needs_trip = true;
             return Ok(out);
         }
-        let is_new = self.journey != Some(q.journey);
-        let layout = q.layout.take().map(laid).transpose()?;
-        match &layout {
-            None if is_new || self.version != q.version || self.layout.len() != q.steps.len() => {
-                out.needs_layout = true;
-                return Ok(out);
-            }
-            Some(l) if l.len() != q.steps.len() => return Err("not one line for each step".into()),
-            _ => {}
-        }
         self.clock_moved(&q);
+        if let Some(trip) = trip {
+            self.trip = Some(Arc::new(trip));
+        }
+        if is_new {
+            (self.found, self.place) = (Vec::new(), At::default());
+        }
+        self.lay(&mut q);
+        if layout.as_ref().is_some_and(|l| l.len() != q.steps.len()) {
+            return Err("not one line for each step".into());
+        }
         if is_new {
             self.begin(&q);
         }
         self.keys = keys(&q.steps);
         self.exits = exits(&q.steps);
-        let changed_from = layout.map(|l| self.relay(l, q.version));
+        let changed_from = layout.map(|l| self.relay(l, q.version, is_new));
         if self.options.as_ref().is_some_and(|o| *o != q.options) {
             self.watch.apply(q.now, watch::Action::Routing, Default::default());
             self.m.guide = Default::default();
@@ -274,7 +285,9 @@ impl Session {
         }
 
         let vehicle = self.vehicle(&q);
-        self.time_walks(&q);
+        if self.time_walks(&q) {
+            self.lay(&mut q);
+        }
         let mut input = Input {
             now: q.now,
             version: self.revision,
@@ -293,13 +306,25 @@ impl Session {
             station: None,
             steps: std::mem::take(&mut q.steps),
         };
-        let mut rows = Followed::new(std::mem::take(&mut q.vias), &mut input.steps, &self.layout);
+        #[cfg(test)]
+        let mut told = Followed::new(std::mem::take(&mut q.vias), &mut input.steps, &self.layout);
         self.mark(&mut input, q.margin_s);
         input.station = self.station(did.station, &input);
         let (effects, view) =
             input.advance(&self.layout.clone(), &mut self.m).ok_or("the steps do not fit their lines")?;
         self.note(&effects, &input, &mut out);
-        self.look_at(&mut rows, q.now, &view);
+        self.place = self.stands(&view);
+        let mut laid = self.trip.clone().map(|t| (t.lay(when(&q), &self.known_steps(), &self.place), t));
+        for (l, t) in laid.iter_mut().filter(|_| is_told) {
+            l.lines = Some(t.shapes());
+        }
+        let rows = laid.as_ref().map(|(l, t)| Followed::of(t, l, q.now / 1000., self.place));
+        #[cfg(test)]
+        let rows = rows.or_else(|| {
+            told.at(q.now, self.place, self.passed());
+            Some(told)
+        });
+        let rows = rows.unwrap_or_default();
 
         let active = q.offers && view.watch;
         self.answered(did.way, did.trips, active, &q, &mut out)?;
@@ -330,12 +355,41 @@ impl Session {
         let offer = self.watch.offer.as_ref().and_then(|o| self.offer(o, &q, &input.steps));
         let vias = (vias::been(&rows, &view), vias::staying(&rows, self.m.track.map(|t| t.snap.i)));
         out.show = Some(self.show(view, said, offer, care, vias, q.offset));
+        out.show.iter_mut().for_each(|s| s.trip = laid.take().map(|l| l.0));
         let keep = serde_json::to_string(&self.known()).unwrap();
         if keep != self.kept {
             self.kept.clone_from(&keep);
             out.keep = Some(keep);
         }
         Ok(out)
+    }
+
+    // MARK: The journey
+
+    /// Its steps by now.
+    fn lay(&self, q: &mut Now) {
+        let Some(trip) = &self.trip else { return };
+        let (known, now) = (self.known_steps(), q.now / 1000.);
+        let laid = trip.lay(when(q), &known, &self.place);
+        (q.planned, q.end) = (Some(trip.dep * 1000.), Some(trip.over(now, &known) * 1000.));
+        q.steps = trip.live(&laid, now);
+    }
+    fn ends(&self, step: usize) -> String {
+        self.trip.as_ref().map_or_else(String::new, |t| t.ends(step))
+    }
+    fn known_steps(&self) -> Vec<Found> {
+        let secs = |t: Option<f64>| t.map(|t| t / 1000.);
+        let found = self.found.iter().map(|f| Found {
+            got: f.at_end.map(|(t, p)| (t / 1000., p)),
+            seen: secs(f.mark.seen),
+            eta: secs(f.mark.eta),
+            walk_s: f.mark.walk_s,
+            minutes: f.mark.minutes,
+            rate: f.mark.rate,
+            limit_s: f.mark.limit_s,
+            walked: f.mark.walked,
+        });
+        found.collect()
     }
 
     // MARK: What is other than before
@@ -436,10 +490,13 @@ impl Session {
         }
     }
     /// The first step whose line is another one now.
-    fn relay(&mut self, layout: Vec<Line>, version: i64) -> usize {
+    fn relay(&mut self, layout: Vec<Line>, version: i64, is_new: bool) -> usize {
         self.version = version;
+        if !is_new && *self.layout == layout {
+            return layout.len();
+        }
         self.revision += 1;
-        self.found.resize_with(layout.len(), Found::default);
+        self.found.resize_with(layout.len(), Past::default);
         // (by itself, wherever in the journey it is)
         let is_same = |i: usize| self.layout.get(i).is_some_and(|l| *l == Line { start: l.start, ..layout[i].clone() });
         for (i, f) in self.found.iter_mut().enumerate() {
@@ -560,7 +617,8 @@ impl Session {
         let version = if is_same { self.revision } else { self.m.guide.version };
         let d = self.m.guide.next(i as i32, version, q.now, guidance::Event::Answer(Box::new(answer)));
         self.anchor = d.anchor.filter(|_| d.take).map(|a| Position { i, km_in: a.km_in });
-        self.anchor.map(|_| Take { step: i, walked })
+        let ends = self.ends(i);
+        self.anchor.map(|_| Take { step: i, ends, walked })
     }
     /// What is behind them on a walk through a station: the street to it, its way as far as they were on that, and from there where they went.
     fn strayed(&self, s: &Matched, q: &Now) -> Option<Take> {
@@ -587,16 +645,19 @@ impl Session {
             walked.push(past.clone());
         }
         reach(&mut walked, Some(&new.to), new.level.as_ref());
-        Some(Take { step: s.step, walked: without_loops(walked) })
+        Some(Take { step: s.step, ends: self.ends(s.step), walked: without_loops(walked) })
     }
     /// How long the walks from where they were take. Their new line says how fast they are, and what is walked of them counts too.
-    fn time_walks(&mut self, q: &Now) {
+    /// Whether anything of them is another now.
+    fn time_walks(&mut self, q: &Now) -> bool {
+        let mut is_other = false;
         for (i, st) in q.steps.iter().enumerate() {
             let f = &mut self.found[i];
             if f.pieces == st.pieces {
                 continue;
             }
             f.pieces.clone_from(&st.pieces);
+            is_other = true;
             let line = &self.layout[i];
             let on = match (self.anchor, self.m.track) {
                 (Some(a), _) if a.i == i => Some(a.km_in),
@@ -620,6 +681,7 @@ impl Session {
             f.mark.walk_s = times.as_ref().map(|t| t.walk_s);
             f.mark.minutes = times.as_ref().map(|t| t.minutes);
         }
+        is_other
     }
 
     // MARK: The steps
@@ -894,12 +956,17 @@ impl Session {
             staying,
             question: self.question(),
             get_off,
+            trip: None,
+            #[cfg(test)]
             marks: self.found.iter().map(|f| f.mark.clone()).collect(),
             care,
         }
     }
 }
 
+fn when(q: &Now) -> When {
+    When { now: q.now / 1000., engine: q.engine_now.unwrap_or(q.now) / 1000. }
+}
 /// By how much a clock was put right, and not only gone on, that is `by` further ahead of the device's now and has moved by `moved`.
 fn jump(by: f64, moved: f64) -> f64 {
     if by.abs() < SAME_MS {
@@ -935,7 +1002,8 @@ fn alarm(o: Order, exits: &[String]) -> Alarm {
     };
     Alarm { step: exits.iter().position(|k| *k == key), key, kind, at }
 }
-/// The lines as the rules measure on them.
+/// The lines that a test says itself.
+#[cfg(test)]
 fn laid(lines: Vec<wire::Line>) -> Result<Vec<Line>, String> {
     let mut start = 0.;
     lines

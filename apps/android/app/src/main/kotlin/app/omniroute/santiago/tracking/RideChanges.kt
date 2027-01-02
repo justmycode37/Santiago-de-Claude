@@ -1,7 +1,5 @@
 package app.omniroute.santiago.tracking
 
-import app.omniroute.santiago.journeys.Part
-import app.omniroute.santiago.journeys.parts
 import app.omniroute.santiago.kante.LiveWire
 
 /** One notification for all outstanding platform changes, withdrawals and cancellations, in trip order. */
@@ -14,26 +12,23 @@ internal class RideChanges {
 
     /**
      * Seed on the visible journey before refreshing GetTrip. A through service has one boarding point, even if any of
-     * its constituent trips can subsequently be cancelled. [riding]: the legs they have been on, whose boarding stop no
-     * longer matters.
+     * its constituent trips can subsequently be cancelled. [step]: the one they are on. [riding]: those they have been
+     * on, whose boarding stop no longer matters.
      */
     fun observe(
         model: TripModel,
-        fromLeg: Int,
+        step: Int,
         now: Long,
         background: Boolean,
-        riding: Set<Int> = emptySet(),
+        riding: List<Int> = emptyList(),
         tr: (String) -> String,
     ): RideNews? {
-        val rides =
-            model.journey.parts().filterIsInstance<Part.Ride>().map { part ->
-                part.legs.indices.map { model.steps[part.index + it] as RideStep }
-            }
+        val rides = model.rides
         val answer =
             LiveWire.news(
                 LiveWire.News(
                     now = now.toDouble(),
-                    rides = rides.map { it.facts(fromLeg, riding) },
+                    rides = rides.map { it.facts(step, riding) },
                     state = state,
                     unseen = background,
                 ),
@@ -49,8 +44,8 @@ internal class RideChanges {
             }
         val text =
             alerts.joinToString("\n") { alert ->
-                val ride = rides[alert.ride].first()
-                val quay = ride.leg.from.quay
+                val ride = rides[alert.ride]
+                val quay = ride.from.quay
                 val instruction =
                     when (alert.kind) {
                         LiveWire.Kind.CANCELLED -> tr("A ride is cancelled")
@@ -61,7 +56,7 @@ internal class RideChanges {
                         else -> tr("This stop or journey is no longer available.")
                     }
                 listOf(
-                        FollowText.line(ride.leg),
+                        FollowText.line(ride.first),
                         ride.t0?.let(FollowText::clock).orEmpty(),
                         quay.stationName,
                         instruction,
@@ -72,18 +67,16 @@ internal class RideChanges {
         return RideNews(tr(title), text, alerts.maxOf { it.until }.toLong(), revision)
     }
 
-    private fun List<RideStep>.facts(fromLeg: Int, riding: Set<Int>): LiveWire.Ride {
-        val (board, alight) = first() to last()
-        return LiveWire.Ride(
-            key = "${board.leg.key}|${board.leg.from.seq}",
-            behind = alight.index < fromLeg,
-            dep = board.t0?.toDouble(),
-            arr = alight.t1?.toDouble(),
-            platform = board.leg.from.quay.label.ifBlank { null },
-            cancelled = any { it.cancelled },
-            aboard = board.leg.onboard || any { it.index in riding },
-            skipFrom = board.leg.from.skipped && !board.leg.stayOnBoard,
-            skipTo = alight.leg.to.skipped,
+    private fun RideStep.facts(step: Int, riding: List<Int>) =
+        LiveWire.Ride(
+            key = "${first.key}|${from.seq}",
+            behind = index < step,
+            dep = t0?.toDouble(),
+            arr = t1?.toDouble(),
+            platform = from.quay.label.ifBlank { null },
+            cancelled = cancelled,
+            aboard = first.onboard || index in riding,
+            skipFrom = from.skipped && !first.stayOnBoard,
+            skipTo = to.skipped,
         )
-    }
 }

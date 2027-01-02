@@ -508,7 +508,6 @@ extension SheetContext {
             fewerStairs: s.fewerStairs,
             lessOutside: store.routePreferences.lessOutside,
             maxWalkMin: Int(s.maxWalkMin),
-            origin: store.plannedFrom.map { JourneyEnd($0).title } ?? JourneyEnd.yourLocation,
             onboard: journey != nil && store.onboardJourney?.id == journey?.id,
             meeting: journey.flatMap { store.join?.meetings[$0.id] }
         )

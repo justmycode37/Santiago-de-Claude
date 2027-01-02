@@ -476,7 +476,6 @@ await testAsync('KanteJourney.onboard(): the ride on from here, and its via', as
       lls(r.legs[0].path).length === 31 &&
       r.legs[0].pathAt.join() === '0,10,20,30' &&
       r.legs[0].straightHops.join() === '2' &&
-      !!KanteJourney.ridePath(r) &&
       ob.best.dep === t0 + 240 &&
       ob.best.t0 === (t0 + 240) * 1000 &&
       r.live[0].trip === trip &&

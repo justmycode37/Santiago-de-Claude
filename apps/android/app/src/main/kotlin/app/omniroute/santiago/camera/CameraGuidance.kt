@@ -5,9 +5,8 @@ import app.omniroute.santiago.tracking.Fix
 import app.omniroute.santiago.tracking.Following
 import app.omniroute.santiago.tracking.FootStep
 import app.omniroute.santiago.tracking.RideStep
-import app.omniroute.santiago.tracking.buildModel
+import app.omniroute.santiago.tracking.TripModel
 import app.omniroute.santiago.tracking.coord
-import app.omniroute.santiago.tracking.exitIndex
 import app.omniroute.santiago.tracking.ll
 import app.omniroute.santiago.transfers.directionsUnavailable
 import kante.v1.Coord
@@ -122,33 +121,36 @@ internal fun Guidance.atBoardingStop(fix: CameraFix?, point: Coord?): Boolean {
 }
 
 /** Share journey snapping, stop distances and timetable interpolation with native Follow. */
-internal class CameraGuidance(journey: Journey) {
-    private val model = buildModel(journey, emptyMap(), emptyMap(), version = 1)
+internal class CameraGuidance(private val journey: Journey) {
+    private val model = TripModel.of(journey)
     private val following = Following()
-    private val last = model.steps.lastOrNull()
+    private val last = model?.steps?.lastOrNull()
     private val destination =
         when (last) {
             is FootStep -> last.walk.to.name
-            is RideStep -> last.leg.to.quay.stationName
+            is RideStep -> last.to.quay.stationName
             null -> ""
         }
 
     fun stop() = following.stop()
 
-    /** Run on a single worker. Use wall time only for travel times, never for frame ages. */
+    /**
+     * [start]: the leg they say they are on. Run on a single worker. Use wall time only for travel times, never for
+     * frame ages.
+     */
     @Synchronized
     fun current(start: Int, fix: CameraFix?, fixTime: Long?, now: Long): Guidance {
         val arrived = Guidance(CameraPhase.ARRIVED, destination = destination)
-        if (model.steps.isEmpty()) return arrived
+        if (model == null) return arrived
         val gps =
             if (fix != null && fixTime != null && fix.accuracy != null) {
                 Fix(fix.position.ll(), fix.accuracy.toDouble(), fixTime)
             } else null
-        val view = following.tell(model, now, Following.Host(), gps)?.show ?: return Guidance(CameraPhase.SCAN)
+        val view = following.tell(journey, now, Following.Host(), gps)?.show ?: return Guidance(CameraPhase.SCAN)
         if (view.arrived) return arrived
-        val minIndex = start.coerceIn(model.steps.indices)
+        val minIndex = model.steps.indexOfLast { it.leg <= start }.coerceAtLeast(0)
         val missed = view.missed
-        val index = maxOf(minIndex, missed ?: view.i)
+        val index = maxOf(minIndex, missed ?: view.i).coerceIn(model.steps.indices)
         val current = model.steps[index]
         val unknown = (last as? FootStep)?.walk?.directionsUnavailable == true
         val finalWalk =
@@ -166,16 +168,15 @@ internal class CameraGuidance(journey: Journey) {
                 is RideStep -> current
                 is FootStep -> current.nextRide?.let { model.steps[it] } as? RideStep
             } ?: return finalWalk
-        val ride = step.leg
-        val exitIndex = model.journey.exitIndex(step.index)
-        val through = exitIndex != step.index
-        val available = view.exits.any { it.i == exitIndex && it.available }
+        val available = view.exits.any { it.i == step.index && it.available }
         val onBoard = view.cameraAboard && step.index == view.i
+        val leg = if (onBoard) step.legAt(view.kmIn) else step.leg
+        val through = leg != step.legIndices.last
         if (!onBoard) {
-            val quay = ride.from.quay
+            val quay = step.from.quay
             return Guidance(
                 CameraPhase.BOARD,
-                ride,
+                step.first,
                 quay.stationName,
                 quay.pos.takeIf { quay.hasPos() },
                 missed = missed != null,
@@ -185,11 +186,11 @@ internal class CameraGuidance(journey: Journey) {
                 walkUnavailable = (current as? FootStep)?.walk?.directionsUnavailable == true,
             )
         }
-        val exit = (model.steps[exitIndex] as RideStep).leg.to
+        val exit = step.to
         val next = view.ahead.firstOrNull()?.let { (model.steps[it.step] as RideStep).stops[it.call] }
         return Guidance(
             CameraPhase.RIDE,
-            ride,
+            model.journey.getLegs(leg).ride,
             exit.quay.stationName,
             next = next,
             remaining = view.ahead.size,

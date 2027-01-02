@@ -7,7 +7,6 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.FollowState
 import app.omniroute.santiago.tracking.LiveTrip
-import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.tripKey
 import app.omniroute.santiago.transfers.encodePath
 import com.google.protobuf.MessageLite
@@ -147,7 +146,7 @@ class JoinPlanningTest {
         val preview = JoinPreview(friend, result, start, to).apply { startedAtMs = 42 }
         fun following(meet: StopCall): FollowState {
             val delayed = train(before, meet).toBuilder().setCalls(2, end.toBuilder().setArr(T + 4020)).build()
-            val live = applyTrips(result.journey, mapOf(key to LiveTrip(delayed, 100)))
+            val live = result.journey.hearing(mapOf(key to LiveTrip(delayed, 100)), null, asPlanned)
             return FollowState(live, 0, null, null, liveAtMs = 100, startedAtMs = 42)
         }
         val live = following(board.toBuilder().setDep(T + 1200).build())

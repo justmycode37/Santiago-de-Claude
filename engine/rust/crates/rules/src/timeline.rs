@@ -5,16 +5,19 @@ use crate::geo::{dist_km, Place};
 use serde::{Deserialize, Serialize};
 mod ends;
 mod followed;
-mod itinerary;
-mod moved;
+mod pb;
+mod rows;
 mod times;
+mod trip;
 mod vehicles;
 use ends::*;
-pub(crate) use followed::{At, Followed, Passed};
-use itinerary::*;
-use moved::*;
+#[cfg(test)]
+pub(crate) use followed::Passed;
+pub(crate) use followed::{At, Followed};
+pub(crate) use rows::{Found, Laid, Lay, When};
 pub(crate) use times::Asking;
 use times::*;
+pub(crate) use trip::{Told, Trip};
 pub(crate) use vehicles::same_stops;
 use vehicles::*;
 
@@ -24,16 +27,7 @@ use vehicles::*;
 pub enum Question {
     Assemble(Plan),
     Update(Update),
-    Layout(Layout),
-    Retime(Clock),
-    Locate(Visit),
-    Connection(Box<Connection>),
-    WalkTime(WalkTime),
-    Itinerary(Box<Itinerary>),
-    Moved(Moved),
-    Late(Box<Late>),
     Aboard(Box<Aboard>),
-    Observed(Observation),
     Distinct(Distinct),
     Turns(Turns),
     Swap(Swap),
@@ -45,16 +39,7 @@ impl Question {
         match self {
             Self::Assemble(q) => crate::json(q.parts()),
             Self::Update(q) => crate::json(q.update()),
-            Self::Layout(q) => crate::json(q.build()),
-            Self::Retime(q) => crate::json(q.retime()),
-            Self::Locate(q) => crate::json(q.locate()),
-            Self::Connection(q) => crate::json(q.timing()),
-            Self::WalkTime(q) => crate::json(q.shown()),
-            Self::Itinerary(q) => crate::json(q.course()),
-            Self::Moved(q) => crate::json(q.moves()),
-            Self::Late(q) => crate::json(q.fit()),
             Self::Aboard(q) => crate::json(q.along()),
-            Self::Observed(q) => crate::json(q.end()),
             Self::Distinct(q) => crate::json(q.distinct()),
             Self::Turns(q) => crate::json(q.turns()),
             Self::Swap(q) => crate::json(q.swap()),
@@ -68,11 +53,7 @@ pub fn schema() -> serde_json::Value {
     use schemars::schema_for;
     serde_json::json!({"intent":schema_for!(Question),"actions":{
         "assemble":schema_for!(Assembly), "update":schema_for!(Merge),
-        "layout":schema_for!(Vec<Step>), "retime":schema_for!(Vec<Time>),
-        "locate":schema_for!(Option<Spot>), "connection":schema_for!(Option<Margin>),
-        "walkTime":schema_for!(f64), "itinerary":schema_for!(Course), "moved":schema_for!(Moves), "late":schema_for!(Fit),
         "aboard":schema_for!(Option<Underway>),
-        "observed":schema_for!(Option<f64>),
         "distinct":schema_for!(Vec<usize>), "turns":schema_for!(Vec<usize>),
         "swap":schema_for!(Option<Span>), "cut":schema_for!(Option<Piece>)
     }})
@@ -186,7 +167,7 @@ impl Plan {
             i += 1;
             let mut part = Part { first, last: first, ..Default::default() };
             if let Some(w) = &l.walk {
-                if w.kind == TRANSFER && w.distance_m <= 0. && w.duration_s <= 0. && !w.directions && !w.unavailable {
+                if w.kind == TRANSFER && w.distance_m <= 0. && w.duration_s <= 0. && !w.directions {
                     continue;
                 }
                 if ride > 0 {
@@ -304,10 +285,7 @@ const TRANSFER: i32 = 2;
 const TO_VIA: i32 = 5;
 const FROM_VIA: i32 = 6;
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
-pub struct WalkTime {
+struct WalkTime {
     distance_m: f64,
     duration_s: f64,
 }
@@ -330,12 +308,16 @@ struct Foot {
     arr: f64,
     duration_s: f64,
     distance_m: f64,
-    wait_s: f64,
-    door: bool,
     directions: bool,
-    unavailable: bool,
+    #[cfg_attr(not(test), serde(skip))]
+    wait_s: f64,
+    #[cfg_attr(not(test), serde(skip))]
+    door: bool,
+    #[cfg_attr(not(test), serde(skip))]
     from: Option<Point>,
+    #[cfg_attr(not(test), serde(skip))]
     to: Option<Point>,
+    #[cfg_attr(not(test), serde(skip))]
     station: String,
 }
 impl Foot {
@@ -370,17 +352,15 @@ struct Station {
     id: String,
     skipped: bool,
 }
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
 struct Section {
     walk: Option<Foot>,
     stops: Vec<Station>,
 }
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Layout {
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Deserialize), serde(rename_all = "camelCase", default))]
+struct Layout {
     parts: Vec<Section>,
     vias: Vec<Via>,
 }
@@ -414,9 +394,8 @@ struct Anchor {
     walk: Option<Side>,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
 struct Step {
     kind: Kind,
     ride: Option<usize>,
@@ -593,5 +572,7 @@ fn anchors(steps: &[Frame], ends: &[[Option<Point>; 2]], vias: &[Via]) -> Vec<Ve
     placements
 }
 
+#[cfg(test)]
+mod laid_tests;
 #[cfg(test)]
 mod tests;

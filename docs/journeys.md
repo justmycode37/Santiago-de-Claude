@@ -186,10 +186,10 @@ destination's does (stations, stops, addresses, places), and its pin can be drag
 here" picked on a long press, as the ends' can (`apps/web/src/app/pins.ts`). The plan asks with `Via.place` (a station by its
 id too). The engine
 walks to the place (`WALK_KIND_TO_VIA`, from the ride before or the start) and on from it (`WALK_KIND_FROM_VIA`, to
-the next ride or the destination), the stay between them. `buildSteps()` makes each a walk step of its own (`via:
+the next ride or the destination), the stay between them. [The rules](shared-logic.md#the-steps-of-a-journey) make each a walk step of its own (`via:
 'to' | 'from'`; no change between the rides around it): the sheet shows "Walk to" the place, its via row with the
-stay, then the walk on; the map draws both walks and the via pin at the place. `viaStep()` and the rest find such a
-via by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
+stay, then the walk on; the map draws both walks and the via pin at the place. Such a
+via is found by those walks, not by a station: on the way it is past once the walk on from it leaves, its stay counted from
 the end of the walk to it. Late there by the live times, the walk on leaves the whole stay later (to a ride: not before
 the engine has it leave), and a ride it can then no longer catch is said as a missed change is (`viaSpareOf()`).  The list's rows and the journey's header mark where it stops at the via with a yellow
 ring (`chainVia()` in `apps/web/src/app/sheet-content.ts`). A link keeps the place's position.

@@ -296,7 +296,7 @@
                 // (its lines may be others by now: the way through a 3D station comes after the start, and can be far from the engine's)
                 // (not the way worked out anew from where they are: the same share of that is somewhere else)
                 if let now = tracking?.trip, now.steps.count == t.steps.count,
-                   now.steps[step].reroute == nil { layout = TripLayout(now) }
+                   now.steps[step].walked == nil { layout = TripLayout(now) }
                 fix(app, at(end + (rolls ? Date().timeIntervalSince(began) : 0)))
             }
         }

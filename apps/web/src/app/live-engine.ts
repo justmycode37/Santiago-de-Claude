@@ -2,7 +2,6 @@ import { isLiveTrip } from '../live-position.ts';
 import { rulesNow } from '../rules.ts';
 // The live times of the open journey, and what of them is said aloud. When they are asked for, and when they are old, say the rules (follow.ts).
 import {
-  applyLiveTimes,
   fmtTime,
   isRide,
   legEnd,
@@ -11,11 +10,10 @@ import {
   liveMs,
   modeOf,
   stopName,
-  syncEnds,
-  viaStep,
   type JourneyRideStep,
 } from './journey-steps.ts';
 import { viasOf } from '../shared-journey.ts';
+import { viaVisit } from './via-host.ts';
 import * as LiveWire from '../live-wire.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
@@ -26,7 +24,7 @@ import { follow, hosts, lastView } from './follow.ts';
 import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { KanteJourney, walkQuay, type Journey, type JourneyRide } from '../engine-journey.ts';
+import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
 import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
@@ -134,7 +132,7 @@ const liveSig = () =>
       [
         liveMs(s.from, 'dep'),
         liveMs(s.to, 'arr'),
-        JSON.stringify([walkQuay(s.from), walkQuay(s.to)]),
+        JSON.stringify([s.from, s.to].map(({ quay: q }) => [q?.id, q?.label, q?.sectors, q?.level, q?.pos])),
         s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
         s.legs.map((l, n) => ((s.live[n]?.trip?.cancelled ?? l.cancelled) ? 1 : 0)).join(''),
         JSON.stringify([saidOf(s), saidChange(s), saidLeaveBy(s), saidWith(s)?.freeAt]),
@@ -142,7 +140,7 @@ const liveSig = () =>
     )
     .join(';') +
   viasOf(journey.via)
-    .map((v) => `|${JSON.stringify(viaStep(journey.steps, v.kanteId, viasOf(v).length))}`)
+    .map((v) => ((at) => `|${at?.i}|${at?.stop}|${at?.walk}`)(viaVisit(journey.steps, v)))
     .join('');
 function kanteConnect(force?: boolean) {
   if (!KANTE?.base) return;
@@ -180,43 +178,34 @@ export async function askLive({ id, due }: FollowWire.Hear) {
   }
   hear(conn!, answer?.said[0]);
   correctTimes(rides(conn!)); // (the vehicle they sit in goes by its place)
-  showLive(before);
   follow({ heard: { id, ok: !!answer } });
+  showLive(before);
   renderHead();
   sayLiveChanges(conn!);
-  refineWalks(req, true);
+  refineWalks(req);
 }
 /** They are on `trip` in place of the vehicle planned for the ride: it goes by that one's times at once, everywhere. */
 export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
   const before = liveSig();
   KanteJourney.rideOn(s, trip, tripAt);
+  follow(); // (what the trip says with this one)
   showLive(before);
   renderHead();
-  refineWalks(journey.req, true);
-  follow(); // (what the trip says with this one)
+  refineWalks(journey.req);
 }
 /** The place of the vehicle they sit in makes other times (`correct`), or there is another word for it. */
 export function ownTimesCame(correct: boolean) {
   if (!journey.conn) return;
   const before = liveSig();
   if (correct && !correctTimes(rides())) return;
+  follow();
   showLive(before);
   renderHead();
 }
 function showLive(before: string) {
-  const id = journey.req;
-  if (journey.conn && liveSig() !== before) {
-    const moved = () =>
-      id === journey.req &&
-      (([tracking.geoVersion, journey.routeKey] = [tracking.geoVersion + 1, '']),
-      syncEnds(journey.steps),
-      refineWalks(id, true),
-      queueSheet(),
-      updateProgress());
-    KanteJourney.requay(journey.steps, moved);
-    [() => applyLiveTimes(journey.steps), renderSheet, updatePillTimes, updateProgress].forEach((f) => f());
-    globalThis.dispatchEvent?.(new Event('app:live-changed'));
-  }
+  if (!journey.conn || liveSig() === before) return;
+  [renderSheet, updatePillTimes, updateProgress].forEach((f) => f());
+  globalThis.dispatchEvent?.(new Event('app:live-changed'));
 }
 export function liveStale(): string | null {
   switch (lastView()?.notice) {

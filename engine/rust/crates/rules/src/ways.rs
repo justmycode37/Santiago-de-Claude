@@ -4,7 +4,7 @@ mod doors;
 mod library;
 pub(crate) mod ride;
 mod transfer;
-use kante_ways::{Change, Prefs, Quay, Station};
+use kante_ways::{Prefs, Station};
 pub(super) use library::{get, Load, Model, Record};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -15,11 +15,6 @@ pub(crate) use transfer::{budget, Budget};
 pub enum Question {
     Path(transfer::Path),
     Indoor(transfer::Indoor),
-    Change(Change),
-    Revision {
-        was: Box<Quay>,
-        now: Box<Quay>,
-    },
     Load(Box<library::Load>),
     Ask {
         id: u64,
@@ -53,8 +48,6 @@ pub fn answer(q: Question) -> Result<Value, String> {
     match q {
         Question::Path(p) => Ok(json!(p.choice())),
         Question::Indoor(i) => Ok(i.next()),
-        Question::Change(c) => Ok(super::json(c.timing())),
-        Question::Revision { was, now } => Ok(json!(now.revision(&was))),
         Question::Load(station) => library::open(*station),
         Question::Ask { id, what, from, to, prefs } => {
             let model = get(id).ok_or("unknown station")?;
@@ -160,13 +153,6 @@ mod tests {
         assert_eq!(next(&m), json!({"action":"on"}));
         m["endM"] = Value::Null;
         assert_eq!(next(&m)["action"], "route");
-    }
-
-    #[test]
-    fn platform_revision_wire_values() {
-        for (label, expected) in [("6", "same"), ("6B", "refresh"), ("3", "platform")] {
-            assert_eq!(ask(json!({"revision":{"was":{"label":"6"},"now":{"label":label}}})), expected);
-        }
     }
 
     const DATA: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../data/stations3d");

@@ -119,18 +119,18 @@ nonisolated extension JourneyTimeline {
     }
 
     func chain(limit: Int = .max, showLong: Bool = false) -> JourneyChain {
-        let marks = viaMarks
+        let marks = viaVisits.compactMap { v in v.spot.map { (via: v.via, spot: $0) } }
         var items: [JourneyChain.Item] = []
         for (i, st) in steps.enumerated() {
-            let here = marks.filter { $0.i == i }
-            items += here.filter { !$0.after }.map { .via($0.via.place.title, seated: false) }
+            let here = marks.filter { $0.spot.i == i }
+            items += here.filter { !$0.spot.after }.map { .via($0.via.place.title, seated: false) }
             if let n = st.ride { items.append(.ride(rides[n].line)) }
             else if st.isFoot {
                 let long = showLong ? journey.longWalks(st.walks) : [],
                     over = st.walks.contains { long.contains($0.kind) }
                 if rides.isEmpty || st.minutes > 3 || over { items.append(.walk(minutes: st.minutes, over: over)) }
             }
-            items += here.filter(\.after).map { .via($0.via.place.title, seated: $0.seated) }
+            items += here.filter(\.spot.after).map { .via($0.via.place.title, seated: $0.spot.seated) }
         }
         return limit < .max && items.count > limit + 1 ? JourneyChain(
             items: Array(items.prefix(limit)),
@@ -139,9 +139,9 @@ nonisolated extension JourneyTimeline {
     }
 
     /// The spares a row warns of: every change, and the ride after the via once it is missed.
-    func rowSpares(now: Double) -> [Spare] {
+    var rowSpares: [Spare] {
         steps.indices.compactMap { i in
-            let s = steps[i].kind == .change ? spare(at: i, now: now) : viaSpare(at: i, now: now)
+            let s = steps[i].kind == .change ? spare(at: i) : viaSpare(at: i)
             return s.flatMap { steps[i].kind == .change || $0.level == .missed ? $0 : nil }
         }
     }
@@ -150,10 +150,8 @@ nonisolated extension JourneyTimeline {
     func lostChange(now: Double) -> Int? {
         for i in steps.indices {
             let isChange = steps[i].kind == .change
-            guard let n = isChange ? steps[i].next : viaOnward(i), let s = isChange ? spare(at: i, now: now) : viaSpare(
-                at: i,
-                now: now
-            ), s.level == .missed else { continue }
+            guard let n = isChange ? steps[i].next : viaOnward(i), let s = isChange ? spare(at: i) : viaSpare(at: i),
+                  s.level == .missed else { continue }
             // (behind the traveller, however they went on)
             let before = n > 0 ? rides[n - 1].to.live(arrival: true) : nil
             if now < max(rides[n].from.live(arrival: false) ?? 0, before ?? 0) { return n }
@@ -264,17 +262,14 @@ nonisolated extension JourneyTimeline {
         let query = Query(today: day(c.now), startDay: day(c.span.start ?? start), endDay: day(c.span.end ?? end),
                           changes: changes, sectors: rides.first?.from.quay.sectors ?? "", missed: missed,
                           longWalk: journey.alerts.contains { $0.kind == .longWalk },
-                          changedWalk: steps.contains(where: \.awaitingPlatformWalk))
+                          changedWalk: steps.contains(where: \.newWay))
         return Rules.ask(.journey, ["summary": query])
     }
 
     func row(_ c: SheetContext) -> JourneyRowModel {
         let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60),
             onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
-        let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(
-            journey,
-            spares: rowSpares(now: c.now)
-        )
+        let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, spares: rowSpares)
         let trouble = self.trouble(c), cancelled = trouble?.what == .cancelled
         // (nobody is to set out on it: when it leaves, and in red why it does not work)
         let clock = SwissTime.clock(UInt32(max(0, t0)))

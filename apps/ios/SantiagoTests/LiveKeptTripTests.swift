@@ -46,7 +46,7 @@ final class LiveKeptTripTests: XCTestCase {
         m.hear(.with {
             ($0.tripID, $0.serviceDate, $0.line, $0.calls) = (leg.tripID, leg.serviceDate, leg.line, [leg.from, leg.to])
         }, ride: 0)
-        XCTAssertNil(m.f.trip.steps[0].parts)
+        XCTAssertEqual(m.f.trip.steps[0].walkS, 230, "the one that was planned")
         let kept = try XCTUnwrap(KeptJourney(m.f.trip, withLive: true)?.timeline(to: "Home"))
         XCTAssertEqual(try XCTUnwrap(end(kept)), 300, accuracy: 1)
         XCTAssertEqual(kept.steps[0].walkS, 230)
@@ -87,10 +87,9 @@ final class LiveKeptTripTests: XCTestCase {
             let kept = try XCTUnwrap(try XCTUnwrap(KeptJourney(plain, withLive: true)).timeline(to: "S4"))
             XCTAssertEqual(kept.rides[0].stops, plain.rides[0].stops)
             XCTAssertEqual(kept.end, plain.end)
-            let ways = [plain, kept].compactMap { $0.rides[0].way() }
-            XCTAssertEqual(ways.count, 2)
-            XCTAssertEqual(ways.first?.stopAt, ways.last?.stopAt)
-            XCTAssertEqual(ways.first?.path.count, ways.last?.path.count)
+            XCTAssertEqual(kept.steps[0].stopAt, plain.steps[0].stopAt)
+            XCTAssertEqual(kept.steps[0].line.count, plain.steps[0].line.count)
+            XCTAssertTrue(kept.steps[0].line.count > 2, "along its own way")
         }
     }
 
@@ -210,13 +209,14 @@ final class LiveKeptTripTests: XCTestCase {
             true
         )
         let before = m.f.trip, asked = traveller("99").f.trip.journey.asked()
-        _ = m.f.took(
+        m.f.took(
             SaidStandIn.refresh([asked], [t]),
             to: .init(journey: asked, asks: [(0, 0), (7, 0), (0, 3)].map {
                 .init(ride: $0.0, leg: $0.1, trip: other.tripID, date: other.serviceDate)
             }),
-            now: m.now
+            at: m.now
         )
+        m.f.tell(now: m.now)
         XCTAssertNil(m.f.trip.rides[0].trouble())
         XCTAssertEqual(m.f.trip.steps.count, before.steps.count)
         m.live { $0.cancelled = true }
@@ -231,7 +231,8 @@ final class LiveKeptTripTests: XCTestCase {
             dep: start,
             seconds: 200
         ).walk
-        m.f.rewalked([(step: 40, walk: w), (step: 1, walk: w)], watch: &m.watch, now: m.now)
+        for i in [40, 1] { m.f.trip.answer(i, w, asked: m.f.trip) }
+        m.f.tell(now: m.now)
         XCTAssertEqual(m.f.trip.steps.map(\.lines.count), ways)
     }
 }

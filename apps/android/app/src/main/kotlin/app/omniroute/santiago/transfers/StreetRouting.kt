@@ -1,7 +1,6 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.arrival
-import app.omniroute.santiago.journeys.departure
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
@@ -21,7 +20,8 @@ import kotlin.math.hypot
 
 /**
  * Ask the same engine as the planner for a street link to one known model entrance. With no approach, ask for a
- * complete replacement after a live move. Do not share the local name of a saved place or a location history.
+ * complete replacement after a live move. Do not share the local name of a saved place or a location history. [roomS]:
+ * so long a change may take.
  */
 internal suspend fun StreetRequests.connect(
     approach: StationApproach?,
@@ -29,6 +29,7 @@ internal suspend fun StreetRequests.connect(
     before: StopCall?,
     after: StopCall?,
     options: PlanOptions,
+    roomS: Double?,
 ): StationPath? {
     val inside = approach?.inside?.walk
     val incoming = approach?.incoming
@@ -43,14 +44,9 @@ internal suspend fun StreetRequests.connect(
     val start = (before?.arrival ?: original.dep) + if (incoming == false) inside?.durationS ?: 0 else 0
     if (start <= 0) return null
     val query = WalkRequest.newBuilder().setOptions(options).setFrom(from).setTo(to).setTime(start)
-    if (before != null && after != null) {
-        // Keep the requested buffer out of the time available for a detour.
-        // A zero limit asks Kante for the quickest route even on a missed change.
-        val arrives = before.arrival ?: return null
-        val leaves = after.departure ?: return null
-        val room = leaves - arrives - options.transferMarginS - (inside?.durationS ?: 0)
-        query.limitS = room.coerceAtLeast(0).toFloat()
-    }
+    // Keep the way inside out of the time available for a detour.
+    // A zero limit asks Kante for the quickest route even on a missed change.
+    if (roomS != null) query.limitS = (roomS - (inside?.durationS ?: 0)).coerceAtLeast(0.0).toFloat()
     val street = get(query.build()) ?: return null
     // The engine's only way there may lead a few metres through what is closed at this hour. The whole walk then says
     // so.
@@ -124,8 +120,7 @@ internal fun Coord.withinMetres(other: Coord, radius: Double): Boolean {
 
 private fun WalkPoint.matches(ref: PlaceRef, end: Coord, call: StopCall?): Boolean {
     if (call == null) return ref.hasPos() && (if (hasPos()) pos else end).withinMetres(ref.pos, 2.0)
-    if (!hasQuay() || ref.quay != quay.id && ref.quay != quay.sloid) return false
-    return !changed(call)
+    return hasQuay() && (ref.quay == quay.id || ref.quay == quay.sloid)
 }
 
 private fun Walk.suitable(options: PlanOptions): Boolean {

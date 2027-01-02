@@ -1,30 +1,24 @@
-use serde::{Deserialize, Serialize};
-
 /// The limits on a measured walk from answer::said. A missing missedOverS
 /// with known spare means the published change still stands.
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct Limits {
     pub spare_s: Option<f64>,
     pub tight_over_s: Option<f64>,
     pub missed_over_s: Option<f64>,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default)]
 pub struct Change {
     /// Seconds between rides, excluding planned stays, after any observed delay.
     pub room_s: f64,
     pub walk_s: f64,
     pub stay_s: f64,
     pub later_s: f64,
-    pub margin_s: f64,
     pub seen: bool,
     pub said: Option<Limits>,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, PartialEq)]
 pub struct Timing {
     pub spare: f64,
     pub level: &'static str,
@@ -52,7 +46,7 @@ impl Change {
         };
         let level = if !stands && (self.room_s < 0. || spare < 0.) {
             "missed"
-        } else if tight || spare < self.margin_s {
+        } else if tight {
             "tight"
         } else {
             "ok"

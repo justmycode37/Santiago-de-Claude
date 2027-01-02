@@ -12,8 +12,6 @@ nonisolated struct SheetContext: Sendable {
     var fewerStairs = false
     var lessOutside = false
     var maxWalkMin = 20
-    /// The name of the start.
-    var origin = JourneyEnd.yourLocation
     /// The journey was planned from on board the vehicle the traveller is in.
     var onboard = false
     /// The rides a position has shown the traveller on.
@@ -24,8 +22,6 @@ nonisolated struct SheetContext: Sendable {
     var meeting: Meeting?
     /// The trip's own times where an add-on covers its start or its end.
     var span = TripSpan()
-    /// Where the vias are, as `items` finds them.
-    var vias: [JourneyTimeline.ViaVisit] = []
 }
 
 /// When a trip starts or ends with an add-on's part ("Ski down to Furi"); nil: as its journey does.
@@ -259,7 +255,10 @@ nonisolated extension JourneyTimeline {
 
     /// Metres of a walk; nil where they are not known.
     func walkMetres(_ i: Int) -> Int? {
-        steps[i].lines.isEmpty ? 0 : steps[i].parts?.metres ?? estimatedMetres(i)
+        let st = steps[i]
+        if st.lines.isEmpty { return 0 }
+        if st.lines.count > 1, !st.lost { return st.walks.reduce(0) { $0 + Int($1.distanceM) } }
+        return st.parts?.metres ?? st.metres.map { Int($0.rounded()) }
     }
     func walkClimb(_ i: Int) -> Int {
         (steps[i].parts?.climb ?? 0) >= 10 ?
@@ -355,13 +354,13 @@ nonisolated extension JourneyTimeline {
         {
             out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
         }
-        if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.reroute == nil, let t0 = st.t0, let t1 = st.t1,
+        if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.walked == nil, let t0 = st.t0, let t1 = st.t1,
            rides[n].trouble() != .cancelled, let dep = rides[n].from.live(arrival: false)
         {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
             if !early.isEmpty { out.append(StepNote(text: String(localized: "Leave by \(clock(t0)) \(early)"))) }
         }
-        if st.awaitingPlatformWalk {
+        if st.newWay {
             out.append(StepNote(
                 icon: .alert,
                 warning: true,
@@ -390,7 +389,7 @@ nonisolated extension JourneyTimeline {
             1,
             st.walkS ?? 0
         )
-        let target = walkTarget(i), spare = spare(at: i, now: c.now),
+        let target = walkTarget(i), spare = spare(at: i),
             emptyDestination = !change && st.toName.isEmpty && (st.isFinal || st.nextRide == nil),
             lead = emptyDestination ? String(localized: "Walk to your destination") :
             change ? String(localized: "Change to") : String(localized: "Walk to"),
@@ -447,12 +446,12 @@ nonisolated extension JourneyTimeline {
         if !feats.text.isEmpty { spoken += ", \(feats.text.joined(separator: ", "))" }
         if feats.stepFree { spoken += ", \(String(localized: "step-free"))" }
         if let spare, spare.easy { spoken += ", \(spare.text)" }
-        let onward = viaSpare(at: i, now: c.now).flatMap { $0.level == .missed ? SpareLine($0) : nil }
+        let onward = viaSpare(at: i).flatMap { $0.level == .missed ? SpareLine($0) : nil }
         let kind: Kante_V1_WalkKind = st.via == .to ? .toVia : st.via == .from ? .fromVia : st
             .isFinal ? .egress : .access
         var over: SpareLine?
         if !change, journey.longWalks(st.walks).contains(kind) {
-            over = SpareLine(Spare(0, estimated: false, extraMin: 0))
+            over = SpareLine(Spare(0, level: .tight, estimated: false, extraMin: 0))
             (over!.text, over!.note) = (
                 String(localized: "Longer than your maximum walk"),
                 SwissTime.minutes(c.maxWalkMin)
@@ -492,7 +491,7 @@ nonisolated extension JourneyTimeline {
         let la = a.legs.count > 1 ? ShownLine(leg.line, to: leg.headsign) : a.line, lb = b.line
         let works = stops.filter { $0.planned || $0.spareS >= 0 }, planned = stops.first(where: \.planned) ?? works[0]
         let folds = works.count > 2, ends = stops[stops.count - 1].alight.stopName == leg.headsign
-        let spare = spare(at: i, now: c.now), warning = spare.flatMap { $0.easy ? nil : SpareLine($0) },
+        let spare = spare(at: i), warning = spare.flatMap { $0.easy ? nil : SpareLine($0) },
             feats = features(
                 i,
                 c
@@ -515,8 +514,8 @@ nonisolated extension JourneyTimeline {
                 board: works && board != here ? board : nil,
                 spare: gone || (s.planned && warning != nil) ? nil : JourneyNotes.spareText(Int(s.spareS)),
                 isEnd: last && ends,
-                via: s.alight.seq == planned.alight.seq ? viaMark(.alight(st.from!), c.vias) ??
-                    viaMark(.board(st.next!), c.vias) : nil
+                via: s.alight.seq == planned.alight.seq ? viaMark(.alight(st.from!)) ??
+                    viaMark(.board(st.next!)) : nil
             ))
         }
         var rows: [LadderItem.Row] = []
@@ -661,7 +660,7 @@ nonisolated extension JourneyTimeline {
         }
         let shown = turns.filter { $0.k >= lo && $0.k < hi }, onward = turns.filter { $0.k < lo || $0.k >= hi }
         // the vias it goes through while they stay on
-        let viaKs = c.vias.compactMap { v in v.spot.flatMap { $0.i == i && $0.seated ? $0.stop : nil } }
+        let viaKs = viaVisits.compactMap { v in v.spot.flatMap { $0.i == i && $0.seated ? $0.stop : nil } }
         func part(_ m: Int) -> RideItem.Part {
             let turn = m > 0 ? shown[m - 1] : nil, a = turn.map { $0.k + 1 } ?? lo,
                 b = m < shown.count ? shown[m].k : hi
@@ -752,7 +751,7 @@ nonisolated extension JourneyTimeline {
                 .urgent ? String(localized: "Where to board") : nil,
             otherWays: boarding ? otherWays(i) : nil,
             alight: after.isEmpty ? (SheetTime(r.to, arrival: true), r.to.stopName, QuayInfo(r, arrival: true)) : nil,
-            boardVia: viaMark(.board(n), c.vias), alightVia: viaMark(.alight(n), c.vias)
+            boardVia: viaMark(.board(n)), alightVia: viaMark(.alight(n))
         )
     }
 
@@ -760,16 +759,15 @@ nonisolated extension JourneyTimeline {
 
     /// The journey from top to bottom; `open`: the changes whose other stops are unfolded (by their step).
     func items(_ c: SheetContext, open: Set<Int> = []) -> [SheetItem] {
-        var out: [SheetItem] = [], c = c
-        c.vias = viaVisits(origin: c.origin, now: c.now)
+        var out: [SheetItem] = []
         if let first = steps.first, first.kind == .walk { out.append(.place(.init(
             kind: .from,
             clock: clock(first.t0),
-            name: JourneyEnd.shown(c.origin),
-            note: viaMark(.start, c.vias)
+            name: JourneyEnd.shown(origin ?? JourneyEnd.yourLocation),
+            note: viaMark(.start)
         ))) }
         // (one where they get on or off, start or end anyway is said on that row)
-        let vias = c.vias.filter { $0.spot?.host == nil }
+        let vias = viaVisits.filter { $0.spot?.host == nil }
         for (i, st) in steps.enumerated() where st.kind != .arrive {
             /// The rows of the vias before this step, or after it.
             func rows(after: Bool) -> [SheetItem] {
@@ -802,7 +800,7 @@ nonisolated extension JourneyTimeline {
             kind: .to,
             clock: clock(end),
             name: JourneyEnd.shown(destination),
-            note: viaMark(.end, c.vias)
+            note: viaMark(.end)
         ))) }
         return out
     }
@@ -815,11 +813,11 @@ nonisolated extension JourneyTimeline {
             text: $0.text,
             isOperators: true
         ) }
-        for via in via?.all ?? [] where spot(via.number) == nil { out.append(StepNote(
+        for visit in viaVisits where visit.spot == nil { out.append(StepNote(
             icon: .alert,
             warning: true,
             text: String(localized: "No longer goes through"),
-            name: via.place.title
+            name: visit.via.place.title
         )) }
         return out
     }

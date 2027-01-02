@@ -10,7 +10,6 @@ import kante.v1.Trip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,11 +51,9 @@ class TripModelTest {
         assertEquals((T + 900) * 1000, r.t1)
         val egress = m.steps[2] as FootStep
         assertEquals((T + 900) * 1000, egress.t0)
-        assertEquals((T + 990) * 1000, egress.t1)
+        assertEquals((T + 1020) * 1000, egress.t1)
         assertTrue(egress.final)
-        assertEquals((T + 990) * 1000, m.end)
-        assertTrue(m.live(T * 1000 - 20 * 60_000))
-        assertFalse(m.live(T * 1000 - 40 * 60_000))
+        assertEquals("in whole minutes", (T + 1020) * 1000, m.end)
     }
 
     @Test
@@ -71,7 +68,7 @@ class TripModelTest {
                 .addAllCalls(late.intermediateList)
                 .addCalls(late.to)
                 .build()
-        val j = applyTrips(TestTrips.journey(), mapOf("trip-10|2027-01-15" to LiveTrip(trip, 0)))
+        val j = TestTrips.journey().hearing(trip)
         assertEquals((T + 420).toInt(), j.legsList[1].ride.from.dep)
         val m = TestTrips.model(j)
         val access = m.steps[0] as FootStep
@@ -80,15 +77,6 @@ class TripModelTest {
         assertEquals((T + 180) * 1000, access.t1)
         assertEquals((T + 420) * 1000, m.steps[1].t0)
         assertEquals((T + 1020) * 1000, m.steps[2].t0)
-    }
-
-    @Test
-    fun vehicleByTheTimes() {
-        val r = TestTrips.model().steps[1] as RideStep
-        assertNull(vehicleKm(r, (T + 200) * 1000))
-        assertEquals(0.0, vehicleKm(r, (T + 300) * 1000)!!, 1e-9)
-        assertEquals(0.759, vehicleKm(r, (T + 450) * 1000)!!, 0.01)
-        assertEquals(1.518, vehicleKm(r, (T + 610) * 1000)!!, 0.01) // standing at Beta
     }
 }
 

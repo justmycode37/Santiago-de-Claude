@@ -101,7 +101,7 @@ final class LiveBoardingTests: XCTestCase {
         }
         // on platform 1, which others leave from
         m = toTrain(climbs: true)
-        m.f.otherEdges = [0: [PlatformEdge(
+        m.f.trip.edges = [0: [PlatformEdge(
             ref: "1",
             key: "1",
             recordedBearing: false,
@@ -211,7 +211,7 @@ final class LiveBoardingTests: XCTestCase {
             legs.append(up)
         }
         var m = Traveller(legs, to: "B")
-        for i in m.f.trip.steps.indices where m.f.trip.steps[i].isFoot { m.f.trip.steps[i].isStations = true }
+        for i in m.f.trip.steps.indices where m.f.trip.steps[i].isFoot { m.f.trip.goInside(i) }
         for i in 0 ..< 120 { m.fix(-200 + 1.3 * Double(i), 0, noon + 100 + Double(i), acc: 10, speed: 1.3) }
         return m
     }
@@ -301,7 +301,7 @@ final class LiveBoardingTests: XCTestCase {
                 )
             ], to: "B")
             if isKnown {
-                m.f.otherEdges = [0: [("C", 0.0), ("D", 40)].map { ref, e in PlatformEdge(
+                m.f.trip.edges = [0: [("C", 0.0), ("D", 40)].map { ref, e in PlatformEdge(
                     ref: ref,
                     key: ref,
                     recordedBearing: false,

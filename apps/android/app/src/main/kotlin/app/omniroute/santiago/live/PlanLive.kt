@@ -2,26 +2,25 @@ package app.omniroute.santiago.live
 
 import app.omniroute.santiago.journeys.arrival
 import app.omniroute.santiago.journeys.asHeld
-import app.omniroute.santiago.journeys.course
+import app.omniroute.santiago.journeys.heard
+import app.omniroute.santiago.journeys.hearing
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.sameAs
-import app.omniroute.santiago.journeys.saying
 import app.omniroute.santiago.kante.JoinWire
 import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.tracking.LiveTrip
-import app.omniroute.santiago.tracking.applyTrips
 import app.omniroute.santiago.tracking.key
 import app.omniroute.santiago.tracking.tripKey
 import java.io.IOException
-import kante.v1.AlertKind
 import kante.v1.HeldJourney
 import kante.v1.Journey
 import kante.v1.JourneySaid
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
 import kante.v1.RefreshResponse
+import kante.v1.Trip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -34,13 +33,18 @@ internal data class LiveResult(val plan: PlanResponse?, val selected: Journey, v
 
 /**
  * What the engine answered of open journeys: their trips, what each says now ([Journey.rideKey]) and whether with live
- * data.
+ * data. [over]: the rides that there is no more to say of.
  */
 internal class Refreshed(
     val trips: Map<String, LiveTrip>,
+    private val over: Map<String, LiveTrip>,
     val said: Map<String, JourneySaid>,
     val realtime: Boolean,
 ) {
+    /** What is known by it, also of the rides that are over: those stay as they were heard of last. */
+    val heard
+        get() = over + trips
+
     /** A live feed can omit an unfinished ride whose last forecast still stands. */
     fun freshFor(journey: Journey, nowMs: Long): Boolean =
         realtime &&
@@ -51,11 +55,16 @@ internal class Refreshed(
                     (leg.ride.cancelled || leg.ride.hasLiveForecast())
             }
 
-    /** Only changed trips come back. Keep the previous calls for every other ride. */
+    /** [journey] by what is new of it. Null: nothing was said of it. */
     fun updated(journey: Journey, options: PlanOptions): Journey? {
         val words = said[journey.rideKey()] ?: return null
-        val rides = applyTrips(journey, trips).saying(words)
-        return if (rides === journey) journey else rides.retimeWalks(options, trips.keys)
+        val before = journey.heard
+        val isNews =
+            journey.legsList.any { leg ->
+                leg.hasRide() && trips[leg.ride.key]?.let { it.trip != before[leg.ride.key]?.trip } == true
+            }
+        if (!isNews && journey.hasSaid() && journey.said == words) return journey
+        return journey.hearing(heard, words, options)
     }
 }
 
@@ -82,29 +91,37 @@ internal suspend fun askRefresh(
         }
     }
     val realtime = answers.all { it.realtime }
-    val trips = answers.flatMap { it.tripsList }.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, nowMs) }
+    // (without live data they say nothing of where a vehicle is)
+    val at = if (realtime) nowMs else 0
+    val trips = answers.flatMap { it.tripsList }.associate { tripKey(it.tripId, it.serviceDate) to LiveTrip(it, at) }
+    val over = mutableMapOf<String, LiveTrip>()
     val now = nowMs / 1000
     // (what got no answer is asked for as before the next time)
     for (leg in questions.take(answers.size).flatten().flatMap { it.legsList }) {
         if (!leg.hasRide()) continue
         val arrival = leg.ride.to.arrival ?: continue
         // (without live data an arrival by the timetable says nothing of when it is over)
-        if (realtime && (leg.ride.key in trips || arrival < now)) seen[leg.ride.key] = now
+        if (!realtime || leg.ride.key !in trips && arrival >= now) continue
+        seen[leg.ride.key] = now
+        if (leg.ride.key !in trips) {
+            val trip = Trip.newBuilder().setTripId(leg.ride.tripId).setServiceDate(leg.ride.serviceDate).build()
+            over[leg.ride.key] = LiveTrip(trip, at)
+        }
     }
     val said =
         questions.zip(answers).flatMap { (some, answer) ->
             some.zip(answer.saidList).filter { it.second.leave != 0 }.map { (journey, it) -> journey.rideKey() to it }
         }
-    return Refreshed(trips, said.toMap(), realtime)
+    return Refreshed(trips, over, said.toMap(), realtime)
 }
 
 /**
  * One reader per open plan. A brief return from a trip sheet reuses a recent answer, but never masks errors with stale
- * forecast data.
+ * forecast data. [refine]: gives a journey the ways of its walks, one that they look at with all there are.
  */
 internal class PlanLive(
     private val ask: suspend (List<HeldJourney>) -> RefreshResponse,
-    private val refine: suspend (Journey, PlanOptions) -> Journey,
+    private val refine: suspend (Journey, PlanOptions, Boolean) -> Journey,
 ) {
     private val seen = mutableMapOf<String, Long>()
     private var last: Pair<Refreshed, Long>? = null
@@ -140,11 +157,11 @@ internal class PlanLive(
             val open = (listOf(active) + others).filter { it.isOpen(nowMs / 1000, seen) }
             if (open.isEmpty()) return@withContext LiveResult(plan, active, null)
             val answer = refreshed(open, nowMs, force) ?: return@withContext LiveResult(plan, active, false)
-            suspend fun fresh(journey: Journey): Journey {
+            suspend fun fresh(journey: Journey, opened: Boolean = false): Journey {
                 val updated = answer.updated(journey, options) ?: return journey
-                return if (updated === journey) journey else refine(updated, options)
+                return if (updated === journey) journey else refine(updated, options, opened)
             }
-            val selected = fresh(active)
+            val selected = fresh(active, opened = true)
             var changed: PlanResponse.Builder? = null
             if (plan != null) {
                 for ((i, j) in plan.journeysList.withIndex()) {
@@ -157,64 +174,4 @@ internal class PlanLive(
             }
             LiveResult(changed?.build() ?: plan, selected, open.all { answer.freshFor(it, nowMs) })
         }
-}
-
-/**
- * The walk to the first ride, as long as it is measured here, gets there when the engine says: later for a late train,
- * never for a cancelled one.
- */
-internal fun Journey.withFirstWalkMoved(): Journey {
-    val time = course()?.legs?.firstOrNull()?.takeIf { it.moveFirst } ?: return this
-    val walk = getLegs(0).walk
-    val moved = walk.toBuilder().setDep(time.start.toLong().toInt()).setArr(time.finish.toLong().toInt())
-    if (walk.hasSlackS() && time.slack != null) moved.slackS = time.slack.toInt()
-    val next = moved.build()
-    return if (next == walk) this
-    else
-        toBuilder()
-            .setLegs(0, getLegs(0).toBuilder().setWalk(next))
-            .setDep(next.dep)
-            .setDurationS(maxOf(0, arr - next.dep))
-            .build()
-}
-
-/**
- * The first walk moves with its ride. Time changes and the last walk from the new arrival. The station router then
- * rechecks the geometry against the updated platforms, including a possible inserted transfer.
- */
-internal fun Journey.retimeWalks(options: PlanOptions, refreshed: Set<String>): Journey {
-    val out = toBuilder()
-    var begin = dep
-    var end = arr
-    for ((i, time) in course(options.transferMarginS)?.legs.orEmpty().withIndex()) {
-        if (!time.retime) continue
-        val leg = getLegs(i)
-        val timed = leg.walk.toBuilder().setDep(time.start.toLong().toInt()).setArr(time.finish.toLong().toInt())
-        time.slack?.let { timed.slackS = it.toInt() }
-        out.setLegs(i, leg.toBuilder().setWalk(timed))
-        if (i == 0) begin = timed.dep
-        if (i == legsCount - 1) end = timed.arr
-    }
-    if (end >= begin) out.setDep(begin).setArr(end).setDurationS(end - begin)
-    val allRidesUpdated = legsList.filter { it.hasRide() }.all { it.ride.key in refreshed }
-    out.clearAlerts()
-    for (alert in alertsList) {
-        val ride = if (alert.hasLeg()) legsList.getOrNull(alert.leg)?.takeIf { it.hasRide() }?.ride else null
-        val obsolete =
-            when (alert.kind) {
-                // The change itself states these.
-                AlertKind.ALERT_KIND_MISSED_CONNECTION,
-                AlertKind.ALERT_KIND_TIGHT_CHANGE -> true
-                AlertKind.ALERT_KIND_CANCELLED ->
-                    if (ride == null) allRidesUpdated && legsList.none { it.hasRide() && it.ride.cancelled }
-                    else ride.key in refreshed && !ride.cancelled
-                // The row and ride now state these directly. Don't retain text that
-                // mentions a previous delay or the platform before the change.
-                AlertKind.ALERT_KIND_DELAY,
-                AlertKind.ALERT_KIND_PLATFORM_CHANGE -> ride != null && ride.key in refreshed
-                else -> false
-            }
-        if (!obsolete) out.addAlerts(alert)
-    }
-    return out.build()
 }

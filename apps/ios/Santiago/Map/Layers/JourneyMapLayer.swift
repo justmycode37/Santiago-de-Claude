@@ -87,7 +87,7 @@ final class JourneyMapLayer: MapLayer {
         let steps = journey.flatMap { app.journeys.timelines[$0.id] }
         // (a via they get on or off at has that stop's mark: no pin beside it)
         vias = !isPlanned ? [] : app.journeys.vias.enumerated()
-            .filter { _, v in steps?.via?.numbered(v.number)?.place != v.place || steps?.viaHost(v.number) == nil }
+            .filter { _, v in steps?.via?.numbered(v.number)?.place != v.place || steps?.visit(v.number)?.host == nil }
             .map { (
                 $0.offset,
                 $0.element.place

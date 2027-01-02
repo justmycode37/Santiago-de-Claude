@@ -28,8 +28,8 @@ type LinkLike = {
 type DocLike = {
   baseURI: string;
   head?: { append(n: unknown): void } | null;
-  getElementById(id: string): { textContent: string | null } | null;
-  querySelectorAll(s: string): Iterable<{ getAttribute(n: string): string | null }>;
+  getElementById?(id: string): { textContent: string | null } | null;
+  querySelectorAll?(s: string): Iterable<{ getAttribute(n: string): string | null }>;
   createElement?(tag: string): LinkLike;
 };
 const doc = (globalThis as { document?: DocLike }).document;
@@ -42,9 +42,9 @@ const canModulePreload = (() => {
 })();
 if (doc) {
   const at = (file: string) => new URL(file, doc.baseURI).href,
-    data = doc.getElementById('bundle-files');
-  if (data) {
-    const raw = JSON.parse(data.textContent!) as { f?: string[]; e?: number[][] } | Record<string, string[]>;
+    data = doc.getElementById?.('bundle-files');
+  if (data?.textContent) {
+    const raw = JSON.parse(data.textContent) as { f?: string[]; e?: number[][] } | Record<string, string[]>;
     if (Array.isArray(raw.f) && Array.isArray(raw.e)) {
       const urls = (raw.f as string[]).map(at);
       for (const [node, ...deps] of raw.e as number[][])
@@ -57,7 +57,7 @@ if (doc) {
         graph.set(at(file), imports.map(at));
     }
   }
-  for (const el of doc.querySelectorAll('link[rel="modulepreload"], script[type="module"][src]')) {
+  for (const el of doc.querySelectorAll?.('link[rel="modulepreload"], script[type="module"][src]') ?? []) {
     const file = at(el.getAttribute('href') || el.getAttribute('src')!);
     // Asked for by src/inline/look.ts and still on its way: it may yet fail
     if (canModulePreload && el.getAttribute('data-ahead') === '')

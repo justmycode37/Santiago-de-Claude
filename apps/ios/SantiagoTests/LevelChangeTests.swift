@@ -61,7 +61,7 @@ struct LevelChangeTests {
         let way = try #require(await StationWay.find(ask, stations: StationWalks(load: { _ in model })) { _ in
             throw KanteError(reason: .down)
         })
-        #expect(m.f.took([(i, ask, way)], prefs: Self.prefs, watch: &m.watch, now: m.now) == [i])
+        #expect(m.take([(i, ask, way)], prefs: Self.prefs) == [i])
         return (m, planned, i)
     }
     /// Goes along the change, a fix every so many metres, `side` metres beside it below ground.
@@ -112,7 +112,7 @@ struct LevelChangeTests {
         var (m, _, i) = try await followed()
         let was = m.f.trip.steps[i].parts?.levels
         try walk(&m, i, every: 2, acc: 8, underAcc: 32, side: 55) { _, _ in }
-        #expect(m.asked.isEmpty && m.f.trip.steps[i].reroute == nil && m.f.trip.steps[i].parts?.levels == was)
+        #expect(m.asked.isEmpty && m.f.trip.steps[i].walked == nil && m.f.trip.steps[i].parts?.levels == was)
         // (one that is as good as on the street: they have come up somewhere else)
         (m, _, i) = try await followed()
         m.answer = { _ in .refused }

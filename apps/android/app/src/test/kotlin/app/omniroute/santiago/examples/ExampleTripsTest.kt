@@ -26,11 +26,8 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.sharing.viaOf
 import app.omniroute.santiago.storage.Preferences
-import app.omniroute.santiago.transfers.StationTransfers
-import app.omniroute.santiago.transfers.StreetRequests
 import app.omniroute.santiago.ui.SantiagoTheme
 import java.io.File
-import java.io.IOException
 import java.util.Locale
 import kante.v1.Coord
 import kante.v1.Journey
@@ -152,16 +149,9 @@ class ExampleTripsTest {
         var now = x.now
         x.json.optJSONObject("later")?.let { later ->
             now = ExampleTrip.seconds(later.getString("now"))
-            // (as its half-minute refresh does, before a new way is known: no station's 3D model, and nobody answers
-            // for the street)
+            // (as its half-minute refresh does, before a new way is asked for)
             val news = runBlocking {
-                PlanLive(
-                        ask = { x.answered(it) },
-                        refine = { j, options ->
-                            StationTransfers(emptyMap(), StreetRequests(true) { throw IOException("offline") }) { null }
-                                .refine(j, options)
-                        },
-                    )
+                PlanLive({ x.answered(it) }) { j, _, _ -> j }
                     .update(plan, best, asked.options, now * 1000L, alternatives = true, force = true)
             }
             plan = news.plan!!

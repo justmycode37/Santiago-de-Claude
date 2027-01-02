@@ -35,28 +35,6 @@ nonisolated enum TripVehicle {
         return LiveWire.riding(.init(now: now, starts: starts)) ?? 0
     }
 
-    /// Where a ride's vehicle is now, `kms`: its stops along the drawn ride.
-    static func place(_ r: JourneyRide, kms: [Double], now: Double) -> VehiclePlace? {
-        let stops = zip(r.stops, kms).map { c, km in
-            LiveWire.Halt(arr: c.live(arrival: true), dep: c.live(arrival: false), km: km, skipped: c.skipped)
-        }
-        let legs = r.legs.indices.map { n in
-            let live = r.live[n], trip = live.trip.flatMap { $0.hasPosition ? $0 : nil }
-            return LiveWire.Run(
-                age: now - live.at.timeIntervalSince1970,
-                calls: trip.map { passings($0.calls) { r.seqIndex[n][$0] } } ?? [],
-                first: first(n, of: r),
-                live: trip?.isLive == true,
-                position: trip.map { input($0.position) }
-            )
-        }
-        guard let p = LiveWire.vehicle(.init(legs: legs, now: now, stops: stops)) else { return nil }
-        func name(_ k: Int?) -> String? {
-            k.map { r.stops[$0].stopName }
-        }
-        return VehiclePlace(km: p.km, at: name(p.at), from: name(p.from), to: name(p.to), isMeasured: p.engine != nil)
-    }
-
     private static func first(_ n: Int, of r: JourneyRide) -> Int? {
         r.seqIndex[n][r.legs[n].from.seq]
     }
@@ -70,23 +48,9 @@ nonisolated enum TripVehicle {
             nextSeq: p.hasNextSeq ? Int(p.nextSeq) : nil, seq: Int(p.seq), state: p.state.rawValue, t: Double(p.t)
         )
     }
-    /// - Parameter stop: which of the ride's stops has that number
-    private static func passings(_ calls: [Kante_V1_StopCall],
-                                 stop: (UInt32) -> Int? = { _ in nil }) -> [LiveWire.Passing]
-    {
+    private static func passings(_ calls: [Kante_V1_StopCall]) -> [LiveWire.Passing] {
         calls.map { c in .init(
-            arr: c.liveArr.map(Double.init), dep: c.liveDep.map(Double.init), seq: Int(c.seq), skipped: c.skipped,
-            stop: stop(c.seq)
+            arr: c.liveArr.map(Double.init), dep: c.liveDep.map(Double.init), seq: Int(c.seq), skipped: c.skipped
         ) }
     }
-}
-
-/// Where a ride's vehicle is along the ride's line: at a stop (its name), or between two.
-nonisolated struct VehiclePlace: Sendable, Equatable {
-    var km: Double
-    var at: String?
-    var from: String?
-    var to: String?
-    /// By the engine's position, not only by the stop times.
-    var isMeasured = false
 }

@@ -32,9 +32,8 @@ final class JourneyStoreTests: XCTestCase {
         var place: () throws -> String = { "Kramgasse 12" }
         var now = Date(kante: Fx.noon)
         var walkGeometry = ""
-        /// An answer to a walk waits for this where it is set, and the walk is one of these.
+        /// An answer to a walk waits for this where it is set.
         var walkGate: Gate?
-        var isHeld: @Sendable (Kante_V1_WalkRequest) -> Bool = { _ in true }
         /// An answer to a plan waits for this where it is set.
         var gate: Gate?
         var isOnline = true
@@ -47,9 +46,10 @@ final class JourneyStoreTests: XCTestCase {
                                            await self.gate?.wait()
                                            return try answer.get()
                                        },
-                                       walk: { r in
-                                           self.lock.withLock { self._walks += 1 }; if self
-                                               .isHeld(r) { await self.walkGate?.wait() }; return .with {
+                                       walk: { _ in
+                                           self.lock.withLock { self._walks += 1 }
+                                           await self.walkGate?.wait()
+                                           return .with {
                                                $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry
                                            }
                                        },
@@ -296,40 +296,6 @@ final class JourneyStoreTests: XCTestCase {
             store.timeline?.steps[0].walkS.map { Int32($0) },
             store.journey(id: "a")?.parts[0].walk?.durationS
         )
-    }
-
-    /// The engine is asked in the meantime, and the station's own way comes before its answer: that one stays.
-    func testAStationsWayIsNotLostToALaterStreetWalk() async throws {
-        let station = Gate(), street = Gate()
-        store = newStore { key in await station.wait(); return try StationWayTests.madeUp(key) }
-        store.stationS = 0.05
-        engine.walkGate = street
-        engine
-            .isHeld = {
-                !$0.to.quay.isEmpty
-            } // (the whole walk to the platform; the one to the station's edge is answered)
-        engine.walkGeometry = Polyline.encode([
-            .init(latitude: 46.9461, longitude: 7.4391),
-            .init(latitude: 46.9470, longitude: 7.4380),
-            .init(latitude: 46.9488, longitude: 7.4391)
-        ])
-        answer(fromBern)
-        await plan()
-        try await trainLeaves(from: "3", waits: false)
-        for _ in 0 ..< 100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertEqual(engine.walks, 1, "the engine is being asked")
-        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
-
-        await station.open()
-        for _ in 0 ..< 100
-            where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
-        let seconds = try XCTUnwrap(store.timeline?.steps[0].walkS)
-        await street.open()
-        await store.walked()
-        XCTAssertEqual(store.timeline?.steps[0].isStations, true, "the later answer does not take its place")
-        XCTAssertEqual(store.timeline?.steps[0].walkS, seconds)
-        XCTAssertEqual(store.journey(id: "a")?.parts[0].walk?.durationS, Int32(seconds))
     }
 
     /// The list still works out its ways as the trip is started: both wait for the same answer.
@@ -680,8 +646,8 @@ final class JourneyStoreTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300)) // (the page's own round is through as well)
         XCTAssertEqual(store.timeline?.steps[0].isStations, false)
         XCTAssertEqual(store.timeline?.steps[0].walkS, planned)
-        var watch = WalkWatch(f.trip)
-        XCTAssertEqual(f.took([(0, ask, way)], prefs: prefs, watch: &watch, now: Double(Fx.noon)), [0])
+        XCTAssertEqual(f.took([(0, ask, way)], prefs: prefs), [0])
+        f.tell(now: Double(Fx.noon))
         store.followed(f.trip)
         let seconds = try XCTUnwrap(store.timeline?.steps[0].walkS)
         XCTAssertEqual(store.timeline?.steps[0].isStations, true)

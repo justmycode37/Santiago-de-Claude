@@ -71,7 +71,7 @@ internal fun knownOf(t: Trip): String =
                     JSONObject()
                         .put("key", tripKey(t.tripId, t.serviceDate))
                         .put("live", true)
-                        .put("line", lineKey(t.line))
+                        .put("line", "${t.line.modeValue}|${t.line.category}|${t.line.name}")
                         .put("path", t.path)
                         .put("pathAt", JSONArray(t.pathAtList))
                         .put(

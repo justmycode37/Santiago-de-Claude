@@ -487,31 +487,46 @@ final class JourneyPlannerTests: XCTestCase {
         XCTAssertEqual(l.rides[0].stops.map(\.stopName), ["A", "N", "B", "O", "C"])
         XCTAssertEqual(l.steps[0].stopAt.count, 5)
 
-        let trip = Kante_V1_Trip.with { $0.calls = first; $0.calls[1].skipped = false }
+        func live(_ id: String, _ calls: [Kante_V1_StopCall],
+                  _ change: (inout Kante_V1_Trip) -> Void) -> Kante_V1_Trip
+        {
+            var t = Kante_V1_Trip.with { ($0.tripID, $0.serviceDate, $0.calls) = (
+                id,
+                j.rides[0].legs[0].serviceDate,
+                calls
+            ) }
+            change(&t)
+            return t
+        }
+        let trip = live("t1", first) { $0.calls[1].skipped = false }
         l.apply(trip, ride: 0, leg: 0, at: Date(kante: Fx.at(1)))
         XCTAssertEqual(l.rides[0].stops.map(\.stopName), ["A", "M", "N", "B", "O", "C"])
         XCTAssertEqual(l.rides[0].stops[1].arr, Fx.at(5))
-        XCTAssertNotNil(l.requay(), "what is measured along the ride is measured again")
+        l.lay(now: 0)
         let step = l.steps[0]
-        XCTAssertTrue(step.hasWay)
-        XCTAssertEqual(step.stopAt.map { step.path[$0].latitude }, (1 ... 6).map { at($0).latitude })
+        XCTAssertEqual(step.stopAt.map { step.line[$0].latitude }, (1 ... 6).map { at($0).latitude })
         // the trip after it still finds its own stops, and nothing is put in twice
-        l.apply(.with { $0.calls = second; $0.calls[1].arr = Fx.at(27) }, ride: 0, leg: 1, at: Date(kante: Fx.at(1)))
+        l.apply(live("t2", second) { $0.calls[1].arr = Fx.at(27) }, ride: 0, leg: 1, at: Date(kante: Fx.at(1)))
         l.apply(trip, ride: 0, leg: 0, at: Date(kante: Fx.at(2)))
         XCTAssertEqual(l.rides[0].stops.map(\.stopName), ["A", "M", "N", "B", "O", "C"])
         XCTAssertEqual(l.rides[0].stops[4].arr, Fx.at(27))
-        XCTAssertNil(l.requay())
 
         // one the plan had not heard of at all, with the trip's own way
         var more = trip
         more.calls = [call(1, "A", 0), call(2, "M", 5), call(3, "N", 10), call(4, "B", 20)]
-        var plain = JourneyRide(legs: [leg("t1", [first[0], first[2], first[3]]).ride])
+        var plain = JourneyTimeline(
+            Journey(Fx.journey("j", [leg("t1", [first[0], first[2], first[3]])])),
+            destination: "Home"
+        )
         more.path = Polyline.encode((1 ... 4).map(at))
         more.pathAt = [0, 1, 2, 3]
-        plain.live[0] = RideLive(trip: more)
-        plain.apply(more, leg: 0)
-        XCTAssertEqual(plain.stops.map(\.stopName), ["A", "M", "N", "B"])
-        XCTAssertEqual(try XCTUnwrap(plain.way()).stopAt, [0, 1, 2, 3])
+        plain.apply(more, ride: 0, leg: 0, at: Date(kante: Fx.at(1)))
+        plain.lay(now: 0)
+        XCTAssertEqual(plain.rides[0].stops.map(\.stopName), ["A", "M", "N", "B"])
+        XCTAssertEqual(
+            plain.steps[0].stopAt.map { plain.steps[0].line[$0].latitude },
+            (1 ... 4).map { at($0).latitude }
+        )
     }
 
     func testTheWaitBeforeTheLastWalkCounts() {
@@ -540,6 +555,6 @@ final class JourneyPlannerTests: XCTestCase {
         r.ride.path = Polyline.encode([bern, zurich])
         let j = Journey(.with { $0.legs = [r, w] })
         XCTAssertEqual(j.timetabledArrival, 0)
-        XCTAssertNil(j.rides[0].way())
+        XCTAssertEqual(JourneyTimeline(j, destination: "Home").steps.count, 2)
     }
 }

@@ -4,7 +4,7 @@ use crate::own::motion::{way_share, HopMotion};
 use serde::{Deserialize, Serialize};
 
 /// An older answer says nothing about where the vehicle is now.
-const FRESH_S: f64 = 100.;
+pub(crate) const FRESH_S: f64 = 100.;
 /// kante.v1.PositionState
 const AT: i32 = 2;
 const BETWEEN: i32 = 3;
@@ -13,38 +13,38 @@ const BETWEEN: i32 = 3;
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct Halt {
-    km: f64,
-    arr: Option<f64>,
-    dep: Option<f64>,
-    skipped: bool,
+pub(crate) struct Halt {
+    pub(crate) km: f64,
+    pub(crate) arr: Option<f64>,
+    pub(crate) dep: Option<f64>,
+    pub(crate) skipped: bool,
 }
 
 /// A call of the engine's trip, `stop`: which of the ride's stops it is, where it is one.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct Passing {
-    seq: i32,
-    arr: Option<f64>,
-    dep: Option<f64>,
-    skipped: bool,
-    stop: Option<usize>,
+pub(crate) struct Passing {
+    pub(crate) seq: i32,
+    pub(crate) arr: Option<f64>,
+    pub(crate) dep: Option<f64>,
+    pub(crate) skipped: bool,
+    pub(crate) stop: Option<usize>,
 }
 
 /// The engine's position of a trip at `t`.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct Position {
-    state: i32,
-    seq: i32,
-    next_seq: Option<i32>,
-    frac: f64,
-    dep: Option<f64>,
-    arr: Option<f64>,
-    t: Option<f64>,
-    motion: Option<HopMotion>,
+pub(crate) struct Position {
+    pub(crate) state: i32,
+    pub(crate) seq: i32,
+    pub(crate) next_seq: Option<i32>,
+    pub(crate) frac: f64,
+    pub(crate) dep: Option<f64>,
+    pub(crate) arr: Option<f64>,
+    pub(crate) t: Option<f64>,
+    pub(crate) motion: Option<HopMotion>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -132,26 +132,26 @@ impl Riding {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-struct Run {
+pub(crate) struct Run {
     /// The ride's stop where this leg starts.
-    first: Option<usize>,
-    age: f64,
+    pub(crate) first: Option<usize>,
+    pub(crate) age: f64,
     /// It is seen or predicted, not only timetabled.
-    live: bool,
-    position: Option<Position>,
-    calls: Vec<Passing>,
+    pub(crate) live: bool,
+    pub(crate) position: Option<Position>,
+    pub(crate) calls: Vec<Passing>,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Vehicle {
-    now: f64,
+    pub(crate) now: f64,
     /// The clock of positions, where it is not that of the stop times.
-    engine_now: Option<f64>,
-    stops: Vec<Halt>,
+    pub(crate) engine_now: Option<f64>,
+    pub(crate) stops: Vec<Halt>,
     #[serde(default)]
-    legs: Vec<Run>,
+    pub(crate) legs: Vec<Run>,
 }
 
 /// `at` a stop, or between `from` and `to`. `engine`: it is by the position of leg `leg`, not by the stop times.
@@ -159,7 +159,7 @@ pub struct Vehicle {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Whereabouts {
-    km: f64,
+    pub(crate) km: f64,
     at: Option<usize>,
     from: Option<usize>,
     to: Option<usize>,
@@ -223,7 +223,7 @@ impl Vehicle {
     }
 
     /// None: it is not on this part of its trip.
-    pub(super) fn place(self) -> Option<Whereabouts> {
+    pub(crate) fn place(self) -> Option<Whereabouts> {
         let starts = self.legs.iter().map(|r| self.stops.get(r.first?)?.dep).collect();
         let leg = Riding { now: self.now, starts }.leg();
         self.measured(leg).or_else(|| self.timed(leg))

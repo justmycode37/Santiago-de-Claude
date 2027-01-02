@@ -1,10 +1,11 @@
 package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.journeys.T
-import app.omniroute.santiago.journeys.changesSaid
+import app.omniroute.santiago.journeys.live
 import app.omniroute.santiago.journeys.offer
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.rowAlert
+import app.omniroute.santiago.journeys.transfers
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.unknownWalk
 import app.omniroute.santiago.journeys.walk
@@ -155,7 +156,6 @@ class StationStreetTest {
         val w = result.getJourneys(0).getLegs(0).walk
         assertEquals(85 + 59, w.durationS)
         assertEquals(T + 240 - w.durationS, w.dep)
-        assertEquals(60, w.slackS)
         assertEquals(museumDoor, w.startDoor)
         assertFalse(w.hasDoor())
         assertEquals(100 + 61, w.distanceM)
@@ -221,7 +221,6 @@ class StationStreetTest {
         assertEquals(point(0), q.from.pos)
         assertTrue(q.from.exact)
         assertEquals(300 - (w.durationS - 85) - 30, q.limitS.toInt())
-        assertEquals(300 - w.durationS - 30, w.slackS)
         assertEquals(180, w.officialMinS)
         assertEquals(far, w.to.quay)
         assertSame(result, router.refine(result, options))
@@ -244,7 +243,7 @@ class StationStreetTest {
         val old = change()
         assertSame(old, router.refine(old, options))
         assertTrue(requests.isEmpty())
-        val shift = change().toBuilder().setLegs(2, outbound(moved)).build()
+        val shift = change().live(outbound(moved))
         val result = router.refine(shift, options)
         val req = requests.single()
         assertEquals(platform.id, req.from.quay)
@@ -253,7 +252,7 @@ class StationStreetTest {
         val w = result.getLegs(1).walk
         assertEquals(moved, w.to.quay)
         assertEquals(85, w.durationS)
-        assertEquals(185, w.slackS)
+        assertEquals(215, result.transfers().single().spare)
         assertFalse(w.hasOfficialMinS())
         assertSame(result, router.refine(result, options))
         assertEquals(1, requests.size)
@@ -275,7 +274,7 @@ class StationStreetTest {
      */
     @Test
     fun aNewWayThatIsPartlyClosedIsShownAsSuch() = runBlocking {
-        val shifted = change().toBuilder().setLegs(2, outbound(moved)).build()
+        val shifted = change().live(outbound(moved))
         val streets = StreetRequests(true) { answer(it).toBuilder().setClosedM(2).build() }
         val w = StationTransfers(emptyMap(), streets) { null }.refine(shifted, options).getLegs(1).walk
         assertFalse(w.directionsUnavailable)
@@ -285,7 +284,7 @@ class StationStreetTest {
 
     @Test
     fun liveReplacementKeepsTheRequestedBufferEvenWhenAlreadyTooLate() = runBlocking {
-        val old = change().toBuilder().setLegs(2, outbound(moved, 310)).build().changesSaid(stand = false)
+        val old = change().live(outbound(moved, 310))
         var called = false
         val streets =
             StreetRequests(true) {
@@ -296,8 +295,7 @@ class StationStreetTest {
             }
         val result = StationTransfers(emptyMap(), streets) { null }.refine(old, options)
         assertTrue(called)
-        assertEquals(-105, result.getLegs(1).walk.slackS)
-        assertEquals(AlertKind.ALERT_KIND_MISSED_CONNECTION, result.alertsList.single().kind)
+        assertEquals(-75, result.transfers().single().spare)
     }
 
     @Test
@@ -321,14 +319,15 @@ class StationStreetTest {
                 .build()
         val old =
             trip(
-                "old",
-                walk(80, 160, WalkKind.WALK_KIND_ACCESS) {
-                    setFrom(place).setTo(WalkPoint.newBuilder().setName("Old").setPos(point(10)))
-                    setGeometry(encodePath(listOf(museum, point(10))))
-                    addSteps(WalkStep.newBuilder().setText("Go to platform 1"))
-                },
-                altered,
-            )
+                    "old",
+                    walk(80, 160, WalkKind.WALK_KIND_ACCESS) {
+                        setFrom(place).setTo(WalkPoint.newBuilder().setName("Old").setPos(point(10)))
+                        setGeometry(encodePath(listOf(museum, point(10))))
+                        addSteps(WalkStep.newBuilder().setText("Go to platform 1"))
+                    },
+                    outbound(platform, 300),
+                )
+                .live(altered)
         val router = StationTransfers(emptyMap()) { null }
         val replaced = router.refine(old, options)
         val w = replaced.getLegs(0).walk
@@ -341,32 +340,8 @@ class StationStreetTest {
     }
 
     @Test
-    fun gpsRerouteKeepsCurrentPositionButCannotDirectToTheOldTarget() = runBlocking {
-        val current = WalkPoint.newBuilder().setPos(point(0)).build()
-        val old =
-            trip(
-                "ongoing",
-                inbound(platform),
-                walk(326, 125) {
-                    setFrom(current).setTo(far.end()).setGeometry(encodePath(listOf(point(0), museum)))
-                    addSteps(WalkStep.newBuilder().setText("Walk to bay B"))
-                },
-                outbound(far),
-            )
-        val router =
-            StationTransfers(keys, StreetRequests(true) { throw AssertionError("should not reroute GPS") }) { model }
-        assertSame(old, router.refine(old, options))
-        val result = router.refine(old.toBuilder().setLegs(2, outbound(moved)).build(), options)
-        val w = result.getLegs(1).walk
-        assertTrue(w.directionsUnavailable)
-        assertEquals(moved, w.to.quay)
-        assertEquals(current, w.from)
-        assertEquals(T + 326, w.dep)
-    }
-
-    @Test
     fun liveFallbackCannotSilentlyViolateMobilityRestrictions() = runBlocking {
-        val shifted = change().toBuilder().setLegs(2, outbound(moved)).build()
+        val shifted = change().live(outbound(moved))
         val wheelchair = options.toBuilder().setWheelchair(true).build()
         for (modify in
             listOf<Walk.Builder.() -> Unit>(

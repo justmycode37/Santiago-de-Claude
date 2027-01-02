@@ -2,10 +2,9 @@ import { STARTUP } from '../startup-policy.ts';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { distM } from '../geo.ts';
+import { distM, lngLat } from '../geo.ts';
 import { coord, ll, lls, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
 import type * as FollowWire from '../follow-wire.ts';
-import { lngLat } from '../own.ts';
 import { tripKey, lineKey } from './ride-facts.ts';
 import { developerMode } from '../dom.ts';
 import {
@@ -69,7 +68,7 @@ import {
   startAgain,
   type Aboard,
 } from './tracking.ts';
-import { refineJourney, rowTimesInto } from './routing.ts';
+import { openSteps, refineJourney } from './routing.ts';
 import { loadRules, rulesNow } from '../rules.ts';
 import { livePoll, rideOn } from './live-engine.ts';
 import {
@@ -551,7 +550,7 @@ export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing();
   if (journey.shared && journey.shared.rides !== ridesOf(conn)) journey.shared = null;
   journey.conn = conn;
-  journey.steps = buildSteps(conn, destTitle);
+  journey.steps = openSteps(conn, destTitle);
   if (!rulesNow())
     void loadRules().then(
       () => {
@@ -559,7 +558,6 @@ export function renderJourney(conn: Journey, destTitle: string) {
       },
       () => {},
     );
-  rowTimesInto(conn, journey.steps);
   Object.assign(journey, { step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
   drawJourney();
@@ -610,8 +608,7 @@ export async function askWithMap() {
   journey.options = now;
   if (journey.shared) journey.shared = { ...journey.shared, rides: ridesOf(now.shared) };
   journey.conn = now.shared;
-  journey.steps = buildSteps(now.shared, journey.dest!.title);
-  rowTimesInto(now.shared, journey.steps);
+  journey.steps = openSteps(now.shared, journey.dest!.title);
   Object.assign(journey, journey.steps.length === steps.length ? { step, overview } : { step: 0, overview: true });
   Object.assign(tracking, { track: null, autoStep: 0 });
   drawJourney(true);

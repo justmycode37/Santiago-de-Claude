@@ -140,7 +140,8 @@ final class StationWayTests: XCTestCase {
                 ]
             }
         }
-        t.takeStationWay(try XCTUnwrap(found), for: 0, speed: 1.3)
+        t.take(try XCTUnwrap(found), for: 0)
+        t.lay(now: 0)
         let now = t.start
         var f = TripFollower(t, options: .init(walkKmh: 4.7))
         f.tell(fixes: [LiveFix(coordinate: south(300), accuracy: 5, time: now * 1000)], now: now)
@@ -149,18 +150,20 @@ final class StationWayTests: XCTestCase {
 
     func testTheJourneyTakesIt() async throws {
         var t = timeline()
-        let found = try await way(t), way = try XCTUnwrap(found)
-        t.takeStationWay(way, for: 0, speed: 1.3)
-        t.applyLiveTimes(now: Double(Fx.noon))
+        let found = try await way(t), way = try XCTUnwrap(found), before = t
+        t.take(way, for: 0)
+        // (the engine was asked meanwhile)
+        t.answer(0, .with { ($0.durationS, $0.distanceM) = (240, 320) }, asked: before)
+        t.lay(now: Double(Fx.noon))
         let seconds = Double(200 + way.inside.seconds)
         XCTAssertTrue(t.steps[0].isStations)
         XCTAssertEqual(t.steps[0].walkS, seconds)
         XCTAssertEqual(t.steps[0].t1, Double(Fx.at(9)))
         XCTAssertEqual(t.start, Double(Fx.at(9)) - seconds, "the list says when to leave by it")
         XCTAssertEqual(
-            JourneyTimeline(t.journey, destination: "Work").steps[0].walkS,
+            KeptJourney(t)?.timeline(to: "Work")?.steps[0].walkS,
             seconds,
-            "so does the trip that is followed, and one opened again"
+            "so does one that was kept and is opened again"
         )
         XCTAssertGreaterThan(
             Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count,

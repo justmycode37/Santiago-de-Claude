@@ -20,18 +20,19 @@ data class WalkGuidance(
 
 /**
  * The walk's next direction from where you are on it (km into the step's line). The engine's WalkStep from/to index its
- * own geometry, which follows the part already walked on a rerouted walk.
+ * own geometry, which follows the part already walked on a rerouted walk, and the walks before it in the same step.
  */
 internal fun walkGuidance(st: FootStep, kmIn: Double, destination: String? = null): WalkGuidance? {
     // An unavailable transfer can still have both platform coordinates. The straight segment
     // between them is only a drawing fallback and must never become a walking instruction.
-    if (st.walk.directionsUnavailable || st.line.size < 2) return null
-    val o = st.walkedPoints
-    val steps = st.walk.stepsList
+    val k = st.legAt(kmIn) - st.leg
+    val walk = st.walks.getOrNull(k)?.takeUnless { it.directionsUnavailable || st.line.size < 2 } ?: return null
+    val o = st.starts[k]
+    val steps = walk.stepsList
     val leftM = max(0.0, (st.lengthKm - kmIn) * 1000).roundToInt()
     fun kmAt(idx: Int) = st.cum.getOrElse(o + idx) { st.lengthKm }
     if (steps.isEmpty()) {
-        val name = destination?.takeIf(String::isNotBlank) ?: st.walk.to.name.ifEmpty { st.walk.to.quay.stationName }
+        val name = destination?.takeIf(String::isNotBlank) ?: walk.to.name.ifEmpty { walk.to.quay.stationName }
         return WalkGuidance(
             if (name.isEmpty()) "Walk to the destination" else "Walk to $name",
             leftM,

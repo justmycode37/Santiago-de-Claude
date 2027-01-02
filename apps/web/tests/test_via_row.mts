@@ -110,18 +110,17 @@ const G: { lengthKm(cs: LngLat[]): number } = await loadMod('geo.ts', SRC_URL);
 const J: {
   plans(from: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
   take(s: object, n: number, answer: object, now: number): boolean;
-  requay(steps: object[], changed: () => void): void;
 } = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney;
 const S: { journey: Record<string, unknown> } = await loadMod('state.ts');
 const JS: {
   buildSteps(c: object, title: string): object[];
-  applyLiveTimes(steps: object[]): void;
+  layAgain(steps: object[]): void;
   stopKms(st: object): number[];
-  viaStep(steps: object[], station?: string, n?: number): object | null;
 } = await loadMod('journey-steps.ts');
 const SH: { openStops: Set<unknown> } = await loadMod('sheet.ts');
 const SC: { renderSheet(): void } = await loadMod('sheet-content.ts');
-const V: { placeNames(p: End[]): string[] } = await loadMod('via-host.ts');
+const V: { placeNames(p: End[]): string[]; viaVisit(steps: object[], via: unknown): object | null } =
+  await loadMod('via-host.ts');
 
 const T = Math.floor(Date.now() / 60000) * 60 + 1800;
 const quay = (id: string, p: LngLat, name: string, label = '', station = id) =>
@@ -296,7 +295,6 @@ interface LiveStep {
   type: string;
   s: { stops: { quay: Quay }[] };
   stops: LngLat[];
-  stopIdx: number[];
 }
 const LINE = [Q.thun, Q.olten, Q.kreis, Q.hb11],
   seqOf = (q: Quay) => LINE.indexOf(q) + 1;
@@ -335,18 +333,14 @@ await testAsync('a stop it makes after all: each point is of its own stop, with 
   for (const path of [LINE, undefined]) {
     const { steps, st } = await live([Q.kreis], via('Zürich, Kreuzplatz', at(-2500, 0), 'kreis'), path);
     JS.stopKms(st);
-    let calls = 0;
     J.take(st.s, 0, { trips: [trip([Q.olten, Q.kreis], path)], realtime: true }, 0);
-    J.requay(steps, () => calls++);
-    JS.applyLiveTimes(steps);
-    eq(calls, 1);
+    JS.layAgain(steps);
     deepEq(st.s.stops.map((c) => c.quay.stationName).slice(1, 3), ['Olten', 'Zürich, Kreuzplatz']);
-    deepEq([st.stops, st.stopIdx], [LINE.map(posOf), [0, 1, 2, 3]]);
+    deepEq(st.stops, LINE.map(posOf));
     const kms = JS.stopKms(st).map((km) => Math.round(km * 10) / 10);
     deepEq(kms, [0, 4, 6.5, 9]);
-    deepEq(JS.viaStep(steps, 'st:kreis'), { i: 0, k: 2 });
-    J.requay(steps, () => calls++);
-    eq(calls, 1, 'nothing more has moved');
+    const visit = V.viaVisit(steps, S.journey.via) as { i: number; stop: number };
+    eq([visit.i, visit.stop], [0, 2]);
   }
 });
 

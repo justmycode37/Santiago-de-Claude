@@ -57,13 +57,6 @@ final class JourneyPlanningTests: XCTestCase {
         XCTAssertEqual(j.arr, Fx.at(13, 20), "the live arrival")
     }
 
-    func testAShortWalkCountsAsHalfAMinute() {
-        var w = Kante_V1_Walk(); w.distanceM = 12; w.durationS = 8
-        XCTAssertEqual(Journey.shownSeconds(w), 30)
-        w.distanceM = 5
-        XCTAssertEqual(Journey.shownSeconds(w), 8)
-    }
-
     // MARK: What the engine offers
 
     func testAJourneyWithARideWithoutItsStopsIsLeftOut() {

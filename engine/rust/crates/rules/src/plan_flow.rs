@@ -450,7 +450,7 @@ impl Results {
             let limit = if earlier { &self.valid_from } else { &self.valid_to };
             limit.as_ref().filter(|limit| {
                 chrono::NaiveDate::parse_from_str(limit, "%Y-%m-%d").is_ok()
-                    && day.is_some_and(|d| if earlier { d <= limit } else { d >= limit })
+                    && day.is_some_and(|d| if earlier { d <= *limit } else { d >= *limit })
             })
         } else {
             None

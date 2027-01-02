@@ -89,13 +89,14 @@ final class ChangeWalkTests: XCTestCase {
             let way = try await inside(t, i, c)
             if isLater {
                 let prefs = { (day: String?) in StationRouter.Prefs(walkKmh: 4.7, day: day) }
-                var f = TripFollower(t, options: .init(plan: .with { $0.walkSpeed = 1.3 })), watch = WalkWatch(t)
+                var f = TripFollower(t, options: .init(plan: .with { $0.walkSpeed = 1.3 }))
                 let ask = try XCTUnwrap(f.stationAsk(i, prefs: prefs))
-                XCTAssertEqual(f.took([(i, ask, way)], prefs: prefs, watch: &watch, now: t.start), [i], c.name)
+                XCTAssertEqual(f.took([(i, ask, way)], prefs: prefs), [i], c.name)
+                f.tell(now: t.start)
                 (rerouted, fromTraveller) = (f.mapWays(planned: t), f.mapFromTraveller)
                 XCTAssertEqual(rerouted.count, 1, c.name)
                 t = f.trip
-            } else { t.takeStationWay(way, for: i, speed: 1.3) }
+            } else { t.take(way, for: i); t.lay(now: 0) }
             let p = try XCTUnwrap(JourneyStations.part(ofStep: i, in: t)),
                 before = try XCTUnwrap(t.journey.parts[p - 1].ride), after = try XCTUnwrap(t.journey.parts[p + 1].ride)
             var drawing = JourneyMapDrawing()

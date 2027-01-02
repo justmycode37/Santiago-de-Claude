@@ -282,7 +282,7 @@ final class TrackingStore {
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
         forgetFocus()
-        (follower, planned, watch, hasReturned) = (f, f.trip, WalkWatch(f.trip), false)
+        (follower, planned, watch, hasReturned) = (f, f.trip, WalkWatch(), false)
         ids.insert(id)
         journeyID = id
         (app.journeys.followedID, app.journeys.followedTrip) = (id, own)
@@ -310,11 +310,12 @@ final class TrackingStore {
 
     /// What makes the followed journey another one to go on with.
     private struct KeptState: Equatable {
-        var version: Int, minutes: [Int], troubles: [RideTrouble?], heard: Int
+        var version: Int, ways: [String?], minutes: [Int], troubles: [RideTrouble?], heard: Int
 
         init(_ f: TripFollower) {
             let rides = f.trip.rides
             version = f.version
+            ways = f.trip.ways.map(\.told.walk)
             minutes = rides
                 .flatMap { [$0.from.live(arrival: false), $0.to.live(arrival: true)].map { Int(($0 ?? 0) / 60) } }
             troubles = rides.map { $0.trouble() }
@@ -508,10 +509,10 @@ final class TrackingStore {
     @ObservationIgnored private var hasAskedStops = false
     /// Which end of the bus to leave by, and which platforms are near, is read from the stops themselves.
     private func readEdges() {
-        guard follower!.otherEdges.isEmpty, let stops = app.stops as? StopStore else { return }
+        guard follower!.trip.edges.isEmpty, let stops = app.stops as? StopStore else { return }
         // (the stops may still be read, or nobody has asked for them yet: not kept as none)
         if stops.pack != nil {
-            follower!.otherEdges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
+            follower!.trip.edges = .init(uniqueKeysWithValues: follower!.trip.rides.enumerated().map {
                 ($0.offset, edges($0.element.from))
             })
         } else if !hasAskedStops {
@@ -533,7 +534,7 @@ final class TrackingStore {
         guard follower != nil else { return nil }
         readEdges()
         live.own.goOn()
-        let now = now, isCorrected = correct(now), version = follower!.version, was = follower!.track?.kmIn
+        let now = now, isCorrected = correct(now), before = follower!.trip, was = follower!.track?.kmIn
         follower!.options = walking
         follower!.host = .init(
             offset: offset, isSeen: !isHidden, isLocated: !gpsOff,
@@ -542,8 +543,9 @@ final class TrackingStore {
             alight: asksSince == nil ? wantsNotices : nil, rings: !reminders.isDenied, own: live.own.tracker.number
         )
         let reply = if let say { say(&follower!, now) } else { follower!.tell(fixes: fixes, now: now) }
-        if follower!.version != version, let i = follower!.track?.i {
-            watch?.took(i, in: follower!.trip)
+        if let i = follower!.track?.i, follower!.trip.steps[i].walked != nil,
+           !follower!.trip.hasSameWay(i, as: before)
+        {
             // (who walks against the way of a station has a new one every few steps: that is felt once)
             if !isOften || now - (ownWayAt ?? -.infinity) > 30 { feel.rerouted() }
             if isOften { ownWayAt = now }
@@ -575,7 +577,7 @@ final class TrackingStore {
         defer { if let p = reply.plan { plan(p) } }
         guard let r = reply.replace, let by = around.trips.first(where: { $0.tripKey == r.key }),
               let n = follower!.trip.steps[r.step].ride else { return false }
-        follower!.ride(n, with: by, at: around.at, now: now)
+        _ = follower!.trip.ride(n, with: by, at: Date(timeIntervalSince1970: around.at))
         // (what the trip says with this one is asked for with the next look)
         if !isHidden { app.journeys.say(RideOfferText.title(follower!.trip.rides[n].line, r.which), nil) }
         update(isNews: true)
@@ -730,7 +732,7 @@ final class TrackingStore {
         guard let f = follower else { return }
         bookAnew()
         // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
-        let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
+        let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].walked == nil }
         dropLateWays() // (in the language of then, as those under way)
         run("stations", isLater: true) { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
     }
@@ -766,8 +768,8 @@ final class TrackingStore {
         run("trips", isLater: true) { [weak self] isMine in
             let answer = try? await refresh([q.journey])
             guard isMine(), let self, follower != nil else { return }
-            _ = follower!.took(answer, to: q, at: at, now: now)
-            follower!.correct(isSeen: live.own.isSeen, now: now) { self.live.own.times(of: $0) }
+            follower!.took(answer, to: q, at: at)
+            follower!.trip.correct(isSeen: live.own.isSeen) { self.live.own.times(of: $0) }
             update(isNews: true) { $0.tell(.init(heard: .init(id: ask.id, ok: answer != nil)), now: $1) }
             walksAgain()
         }
@@ -789,7 +791,7 @@ final class TrackingStore {
         correctedAt = now
         let times = id.map { live.own.times(of: $0) } ?? []
         guard follower?.trip.isNews(times, of: id) == true else { return false }
-        follower?.correct(isSeen: live.own.isSeen, now: now) { $0 == id ? times : [] }
+        follower?.trip.correct(isSeen: live.own.isSeen) { $0 == id ? times : [] }
         return true
     }
 
@@ -823,26 +825,19 @@ final class TrackingStore {
         guard let trip = follower?.trip, let due = watch?.due(trip), !due.isEmpty else { return }
         let inside = await goThroughStations(due, within: stationS, isMine)
         guard isMine(), let f = follower else { return }
-        let asks = f.walkRequests(due.filter { !inside.contains($0) }, now: now), engine = engine
+        let asks = due.filter { !inside.contains($0) }.compactMap { i in
+            f.trip.walkRequest(i, options: f.options.plan, now: now).map { (step: i, request: $0) }
+        }, engine = engine
         guard !asks.isEmpty else { return }
         let answers = await Self.all(asks.map(\.request)) { try? await engine.walk($0) }
-        guard isMine(), let was = follower, watch != nil else { return }
-        // (one they have left meanwhile, that has the station's way by now, or whose platform has moved again is another walk)
-        let current = Dictionary(uniqueKeysWithValues: was.walkRequests(asks.map(\.step), now: now).map { (
-            $0.step,
-            $0.request
-        ) })
-        let fits = Dictionary(uniqueKeysWithValues: asks.map { a in (
-            a.step,
-            was.trip.fit(a.step, asked: a.request, in: f.trip, now: current[a.step],
-                         gone: !was.isSameWalk(a.step, as: f))
-        ) })
-        let still = zip(asks, answers).filter { a, _ in fits[a.step] != .drop }
-        guard !still.isEmpty else { return }
-        follower!.rewalked(still.map { (step: $0.step, walk: $1.1) }, watch: &watch!, now: now)
-        // (there is another time for the change since it was asked for)
-        for (a, _) in still where fits[a.step] == .again { watch!.askAgain(a.step) }
+        guard isMine(), follower != nil, watch != nil else { return }
+        for (a, (_, walk)) in zip(asks, answers) {
+            follower!.trip.answer(a.step, walk, asked: f.trip)
+            if walk == nil { watch!.failed(a.step) }
+        }
         update(isNews: true)
+        // (a platform has moved again, or there is another time for the change since it was asked for)
+        if let trip = follower?.trip, watch?.isBehind(trip) == true { hasMoved = true }
     }
 
     /// Gives the walks `steps` the stations' own ways where there are any, and says which have one now.
@@ -885,9 +880,7 @@ final class TrackingStore {
         guard isMine(), follower != nil, watch != nil else { return [] }
         let inside = follower!.took(
             asks.compactMap { a in ways[a.ask].map { (a.step, a.ask, $0) } },
-            prefs: stationPrefs,
-            watch: &watch!,
-            now: now
+            prefs: stationPrefs
         )
         if !inside.isEmpty { update(isNews: true) }
         // (walking speed, language or platform changed while it was asked for: the answer was for before, and it is asked for as it is now)
@@ -972,7 +965,7 @@ final class TrackingStore {
                 from: ends.from,
                 to: to,
                 prefs: stationPrefs(st.t0.map { SwissTime.date(Date(timeIntervalSince1970: $0)) }),
-                isShown: st.isStations && st.reroute == nil,
+                isShown: st.isStations && st.walked == nil,
                 isStations: st.isStations,
                 leavesStreet: !st.isStations || st.stationExit != nil,
                 told: told,
@@ -1371,7 +1364,7 @@ final class TrackingStore {
         guard !isHidden else { return live.watch(trips: nil) }
         let keys = Set(rides.compactMap { f.trip.vehicle(ofRide: f.trip.steps[$0].ride!, now: now) })
         // Both rides where the engine answers for so large a box; else the one under way comes first.
-        var box = LiveBox.watched(rides.map { f.trip.steps[$0].path })
+        var box = LiveBox.watched(rides.map { f.trip.steps[$0].line })
         if box == nil, let p = f.position ?? app.location.location?.coordinate {
             // (in steps, so that it is not asked for anew with every fix)
             let lat = (p.latitude * 20).rounded() / 20, lon = (p.longitude * 20).rounded() / 20

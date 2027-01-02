@@ -7,16 +7,14 @@ nonisolated extension JourneyTimeline {
     /// The part of the journey (`Journey.parts`, what the map fades and keeps) a step is; nil for a change without a walk.
     func part(ofStep i: Int) -> Int? {
         guard steps.indices.contains(i) else { return nil }
-        let isRide = steps[i].kind == .ride
-        return journey.parts.indices
-            .first { p in (journey.parts[p].ride != nil) == isRide && place(part: p, kmIn: 0)?.i == i }
+        return steps[i].legs.first.flatMap(journey.part)
     }
 
     /// What the map shows of a step: a ride's way, a walk's, or where a change gets off and on.
     func coordinates(ofStep i: Int) -> [CLLocationCoordinate2D] {
         guard steps.indices.contains(i) else { return [] }
         let st = steps[i]
-        if st.kind == .ride { return st.path }
+        if st.kind == .ride { return st.line }
         let line = st.lines.flatMap { $0 }
         return line.isEmpty ? [st.off, st.on, st.end].compactMap { $0 } : line
     }

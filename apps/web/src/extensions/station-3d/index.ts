@@ -1,5 +1,5 @@
 import { PLATFORMS, platformKey } from '../../app/platforms.ts';
-import { stopName, stopUic, type JourneyStep } from '../../app/journey-steps.ts';
+import { stopName, stopUic, walkEnds, type JourneyStep } from '../../app/journey-steps.ts';
 import type { JourneyRide } from '../../engine-journey.ts';
 import { Station3D, indoor } from '../../station3d.ts';
 import { s3Plan, s3Prefs } from '../../app/station-walk.ts';
@@ -82,9 +82,11 @@ function layoutButton(
         ? async () => ({
             walks: await Promise.all(
               (visit.st.lines || []).map(async (line, i) => {
-                const known = visit.st.walks?.[i];
+                const known = visit.st.walks?.[i],
+                  [from, to] = walkEnds(visit.st),
+                  ends = [i ? { exact: true } : from, line === visit.st.lines!.at(-1) ? to : { exact: true }] as const;
                 if (known && known.coords === line && !known.approx) return known;
-                const routed = line.length >= 2 ? await routeWalk(line[0], line.at(-1)!, visit.st.ends?.[i]) : null;
+                const routed = line.length >= 2 ? await routeWalk(line[0], line.at(-1)!, ends) : null;
                 return routed?.net ? routed : { coords: line, approx: true };
               }),
             ),

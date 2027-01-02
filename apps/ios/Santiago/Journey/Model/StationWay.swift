@@ -47,8 +47,8 @@ nonisolated extension JourneyStations {
              prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk?
     {
         guard let t = timeline, t.steps.indices.contains(i), t.steps[i].isFoot, !t.steps[i].lines.isEmpty,
-              t.steps[i].reroute == nil,
-              let ends = ends(ofWalk: i), var whole = t.walkRequest(i, options: options) else { return nil }
+              t.steps[i].walked == nil,
+              let ends = ends(ofWalk: i), var whole = t.walkRequest(i, options: options, now: 0) else { return nil }
         // (the time for a change moves with every delay, and the way through the station does not depend on it)
         whole.clearLimitS()
         let st = t.steps[i]
@@ -194,39 +194,11 @@ nonisolated extension Kante_V1_Walk {
 }
 
 nonisolated extension JourneyTimeline {
-    /// The engine's walk to another platform on the journey too, which the map draws. (One from where the traveller is has its own line there.)
-    mutating func takeEngineWalk(_ walk: Kante_V1_Walk, for i: Int) {
-        guard steps.indices.contains(i), steps[i].reroute == nil, steps[i].walks.count == 1, WalkParts(walk) != nil,
-              let p = JourneyStations.part(
-                  ofStep: i,
-                  in: self
-              ),
-              let old = journey.parts[p].walk else { return }
-        var walk = walk
-        walk.kind = old.kind
-        if !walk.hasFrom { walk.from = old.from }
-        if !walk.hasTo { walk.to = old.to }
-        walk.takeTimes(of: old)
-        setWalk(walk, part: p)
-    }
-
-    /// Puts the station's way on walk `i`: its line, time and directions, on the journey the map draws and the followed trip is made of too.
-    mutating func takeStationWay(_ way: StationWay, for i: Int, speed: Double) {
-        guard steps.indices.contains(i), steps[i].isFoot, let old = steps[i].walks.last ?? bareWalk(i) else { return }
-        let walk = way.walk(for: old)
-        rewalked(i, walk, speed: speed)
-        (steps[i].stationExit, steps[i].stationFromKm) = (
-            way.after,
-            way.before.map { LiveGeo.lengthKm(Polyline.decode($0.geometry)) } ?? 0
-        )
-        (steps[i].isStations, steps[i].notice) = (true, way.inside.notice)
-        // (walks of several legs, and changes the engine has no walk for, are no single part of the journey)
-        if steps[i].walks.count == 1, let p = JourneyStations.part(ofStep: i, in: self),
-           journey.parts[p].walk != nil
-        { setWalk(
-            walk,
-            part: p
-        ) }
+    /// The station's way for walk `i`.
+    mutating func take(_ way: StationWay, for i: Int) {
+        guard steps.indices.contains(i), let ends = steps[i].ends,
+              let old = planned(i).last ?? bareWalk(i) else { return }
+        add(StepWay(station: way.walk(for: old), way, step: i, ends: ends))
     }
 
     /// A change the engine has no walk for, as one.
@@ -237,13 +209,10 @@ nonisolated extension JourneyTimeline {
 }
 
 nonisolated extension Journey {
-    /// Another way for one of its walks. What it was planned with stays known: the time outside counts by that (`plannedParts`).
+    /// Another way for one of its walks.
     mutating func setWalk(_ w: Kante_V1_Walk, part p: Int) {
-        guard parts.indices.contains(p), let old = parts[p].walk else { return }
-        if engineWalks[p] == nil { engineWalks[p] = old }
+        guard parts.indices.contains(p), let old = parts[p].walk, old != w else { return }
+        newWalks.insert(p)
         parts[p] = .walk(w)
-    }
-    var plannedParts: [JourneyPart] {
-        engineWalks.isEmpty ? parts : parts.enumerated().map { i, p in engineWalks[i].map(JourneyPart.walk) ?? p }
     }
 }

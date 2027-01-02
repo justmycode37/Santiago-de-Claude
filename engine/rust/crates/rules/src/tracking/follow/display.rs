@@ -221,8 +221,6 @@ impl Trip<'_> {
         }
         let leg_end = if l.ride() {
             st.t1
-        } else if st.unavailable {
-            None
         } else if st.eta.is_some() {
             st.eta
         } else if gps {

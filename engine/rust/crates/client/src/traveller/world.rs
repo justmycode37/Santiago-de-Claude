@@ -1,6 +1,7 @@
 //! What is really so: where they are, when it is, what gets through to the phone. And what must always hold of an app in it.
 use super::phone::{self, Disk, Phone, Trip};
 use super::town::{self, apart, between, Spot, Town};
+use crate::pb;
 use serde_json::{json, Value};
 
 /// How fast they walk (m/s), and how precisely the phone knows where (m).
@@ -91,7 +92,7 @@ impl World {
         }
     }
     /// Another way begins where they were seen, or in a vehicle or at a stop that they can have come to from there.
-    pub fn replans_from(&mut self, trip: &Trip, show: &Value) {
+    pub fn replans_from(&mut self, trip: &Trip, show: &Value, leg_of: &dyn Fn(&Value) -> usize) {
         let (on, start) = (&show["onward"], show["onward"]["start"].as_str().unwrap());
         let Some(&(seen, here)) = self.fixes.last() else { return };
         let place = |p: &Value| town::spot(serde_json::from_value(p.clone()).unwrap());
@@ -103,7 +104,7 @@ impl World {
             }
             _ => {
                 let to = if start == "vehicle" { &on["aboard"]["step"] } else { &on["last"]["step"] };
-                let to = to.as_u64().unwrap() as usize;
+                let to = leg_of(to);
                 // (as far as the app can know: its clock may be wrong)
                 let seen = (seen + self.skew + self.right) as f64 / 1000.;
                 let can = trip.rides().filter(|r| r.0 <= to).any(|(_, r)| {
@@ -131,9 +132,19 @@ impl World {
         }
         self.wanted = None;
     }
-    /// It ends half an hour after its last time, once that was asked for again.
-    pub fn should_be_over(&mut self, trip: &Trip) {
-        if self.clock_s() as i64 > trip.end() + 35 * 60 {
+    /// It ends half an hour after its last time, once that was asked for again. Or after they are there by a way from where they were.
+    pub fn should_be_over(&mut self, trip: &Trip, show: &Value) {
+        let last = |l: &pb::Leg| match (phone::ride(l), phone::walk(l)) {
+            (Some(r), _) => r.to.as_ref().unwrap().arr.unwrap(),
+            (_, w) => w.unwrap().duration_s as u32,
+        };
+        // (when its last vehicle is there, or it begins, and then what is left to walk)
+        let ride = trip.legs.iter().rposition(|l| phone::ride(l).is_some());
+        let end = ride.map_or(trip.dep(), |n| last(&trip.legs[n]));
+        let end = end + trip.legs[ride.map_or(0, |n| n + 1)..].iter().map(last).sum::<u32>();
+        let steps = show["trip"]["steps"].as_array().into_iter().flatten();
+        let there = steps.filter_map(|s| s["eta"].as_f64()).fold(f64::from(end), f64::max);
+        if f64::from(self.clock_s()) > there + 35. * 60. {
             self.breaks("it does not come to an end".into());
         }
     }
@@ -160,7 +171,7 @@ impl World {
     pub fn goes_on(&mut self, phone: &mut Phone) {
         self.now += SECOND;
         let was = self.me.at;
-        self.move_on(phone.trip.as_ref());
+        self.move_on(phone.trip.as_deref());
         if !self.gps || self.now / SECOND % 2 == 1 {
             return;
         }

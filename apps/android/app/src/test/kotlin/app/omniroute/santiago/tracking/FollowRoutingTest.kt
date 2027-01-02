@@ -71,7 +71,7 @@ class FollowRoutingTest {
         try {
             assertTrue(runCatching { client.around(around) }.isFailure)
             assertTrue(runCatching { routing.alternative(client, journey, trip, plan, now) }.isFailure)
-            assertTrue(runCatching { client.planWalk(routing.walk(ask, TestTrips.access(), 75f)) }.isFailure)
+            assertTrue(runCatching { client.planWalk(routing.walk(ask, TestTrips.model(), 75f)) }.isFailure)
             assertEquals(emptyList<String>(), sent)
         } finally {
             http.dispatcher.executorService.shutdown()
@@ -145,14 +145,14 @@ class FollowRoutingTest {
     fun walkingDetourKeepsPlatformCourseDeadlineAndSettings() {
         val here = TestTrips.walkStart
         val ask = FollowWire.WalkAsk(from = here.place(), id = 1, limitS = 80, step = 0, time = now / 1000)
-        val request = routing.walk(ask, TestTrips.access(), 75f)
+        val request = routing.walk(ask, TestTrips.model(), 75f)
         assertEquals(options, request.options)
         assertEquals(here.coord(), request.from.pos)
         assertEquals(75f, request.from.heading, 0f)
         assertEquals("Alpha", request.to.quay)
         assertEquals(80f, request.limitS, 0f)
         assertEquals((now / 1000).toInt(), request.time)
-        val onward = routing.walk(ask.copy(limitS = null), TestTrips.egress(), null)
+        val onward = routing.walk(ask.copy(step = 2, limitS = null), TestTrips.model(), null)
         assertFalse(onward.hasLimitS())
         assertFalse(onward.from.hasHeading())
         assertFalse(onward.to.hasQuay())

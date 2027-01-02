@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Looper
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import app.omniroute.santiago.journeys.word
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -15,13 +16,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kante.v1.Floor
 import kante.v1.Journey
-import kante.v1.JourneySaid
 import kante.v1.Leg
 import kante.v1.PlanOptions
 import kante.v1.Range
 import kante.v1.RefreshRequest
 import kante.v1.RefreshResponse
-import kante.v1.SaidRide
 import kante.v1.Trip
 import kante.v1.WalkKind
 import kante.v1.WalkRequest
@@ -64,7 +63,7 @@ class FollowRefreshTest {
     private fun refreshed(trip: Trip, leave: Int, there: Int): RefreshResponse =
         RefreshResponse.newBuilder()
             .addTrips(trip)
-            .addSaid(JourneySaid.newBuilder().setLeave(leave).setBeThere(there).addRides(SaidRide.getDefaultInstance()))
+            .addSaid(word().setLeave(leave).setBeThere(there))
             .setRealtime(true)
             .build()
 

@@ -73,14 +73,21 @@ class TimetableAlertsTest {
         assertEquals(2, alerts.size)
         assertEquals(alerts.size, alerts.map { it.id }.toSet().size)
         assertTrue(alerts[0].atMs < alerts[1].atMs)
-        assertTrue("on the last walk", m.stopAlerts((T + 950) * 1000, fromLeg = 2).isEmpty())
+        assertTrue("on the last walk", m.stopAlerts((T + 950) * 1000).isEmpty())
     }
 
     @Test
     fun notForACancelledRide() {
         val ride = TestTrips.ride()
-        val trip = Trip.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate).setCancelled(true).build()
-        val live = TestTrips.model(trips = mapOf(ride.key to LiveTrip(trip, 0)))
+        val trip =
+            Trip.newBuilder()
+                .setTripId(ride.tripId)
+                .setServiceDate(ride.serviceDate)
+                .setCancelled(true)
+                .addCalls(ride.from)
+                .addCalls(ride.to)
+                .build()
+        val live = TestTrips.model(TestTrips.journey().hearing(trip))
         assertTrue(live.stopAlerts((T + 10) * 1000).isEmpty())
     }
 }

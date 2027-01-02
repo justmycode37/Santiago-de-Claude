@@ -120,7 +120,7 @@ nonisolated extension JourneyTimeline {
         return poll.due.map { asks[$0] }
     }
 
-    /// Writes the engine's answer to `q` on it (nil: none came); `requay` and `applyLiveTimes` follow. With several journeys in one question `n` is this one's
+    /// Writes the engine's answer to `q` on it (nil: none came); `lay` follows. With several journeys in one question `n` is this one's
     /// place there. What was asked for a ride they are not on any more is not for the one in its place.
     mutating func write(_ answer: Kante_V1_RefreshResponse?, to q: LiveQuestion, _ n: Int = 0, at: Date) {
         let isSame = journey.asked().trips == q.journey.trips
@@ -140,8 +140,7 @@ nonisolated extension JourneyTimeline {
     /// Puts what the engine has answered to `q` on it (nil: nothing came).
     mutating func take(_ answer: Kante_V1_RefreshResponse?, to q: LiveQuestion, _ n: Int = 0, at: Date) {
         write(answer, to: q, n, at: at)
-        _ = requay()
-        applyLiveTimes(now: at.timeIntervalSince1970)
+        lay(now: at.timeIntervalSince1970)
     }
     /// Its trips have been answered for, at some time.
     func hasHeard(ride n: Int) -> Bool {
@@ -164,54 +163,20 @@ nonisolated extension JourneyTimeline {
 
     // MARK: Walks
 
-    /// A platform at one end of walk `i` is another one than planned.
-    func hasMovedPlatform(_ i: Int) -> Bool {
-        func hasMoved(_ now: Kante_V1_Quay,
-                      _ was: Kante_V1_Quay?) -> Bool
-        {
-            guard let was else { return true }
-            return WalkEndpoint(now).revision(from: WalkEndpoint(was)) != .same
-        }
-        return steps[i].prevRide.map { hasMoved(rides[$0].to.quay, rides[$0].legs.last?.to.quay) } == true
-            || steps[i].nextRide.map { hasMoved(rides[$0].from.quay, rides[$0].legs.first?.from.quay) } == true
-    }
-
-    /// The request that routes a walk again between the platforms as they are now: `limitS` keeps a change within its time.
-    func walkRequest(_ i: Int, options: Kante_V1_PlanOptions, time: UInt32? = nil) -> Kante_V1_WalkRequest? {
+    /// The request for the way of walk `i` by what is known now: to the platforms as they are, within the time there is for it, and from where they are once they
+    /// go another way.
+    func walkRequest(_ i: Int, options: Kante_V1_PlanOptions, now: Double) -> Kante_V1_WalkRequest? {
         let st = steps[i]
-        guard st.isFoot, let a = st.lines.first?.first, let b = st.lines.last?.last else { return nil }
+        guard st.isFoot, let a = st.start, let b = st.goal else { return nil }
         var r = Kante_V1_WalkRequest()
-        r.from.pos = Kante_V1_Coord(a)
-        r.to.pos = Kante_V1_Coord(st.isFinal || st.via == .to ? st.end ?? b : b)
-        if st.reroute == nil, let n = st.prevRide, let q = rides[n].stops.last?.quay.id, !q.isEmpty { r.from.quay = q }
+        r.from.pos = Kante_V1_Coord(CLLocationCoordinate2D(a))
+        r.to.pos = Kante_V1_Coord(CLLocationCoordinate2D(b))
+        if st.walked == nil, let n = st.prevRide, let q = rides[n].stops.last?.quay.id, !q.isEmpty { r.from.quay = q }
         if let n = st.nextRide, let q = rides[n].stops.first?.quay.id, !q.isEmpty { r.to.quay = q }
         r.options = options
-        if st.kind == .change, st.lines.count == 1, let room = changeRoomS(i) { r.limitS = Float(room) }
-        if let time { r.time = time }
+        if let room = st.room { r.limitS = Float(room) }
+        if st.walked != nil { r.time = UInt32(max(0, now)) }
         return r
-    }
-
-    /// What the answer to `asked` is worth by now, a walk `i` of the journey as it was in `before`. `now`: as it would be asked for now.
-    func fit(_ i: Int, asked: Kante_V1_WalkRequest, in before: Self, now: Kante_V1_WalkRequest?,
-             gone: Bool = false) -> TimelineWire.Fit
-    {
-        guard let now, !gone, steps.indices.contains(i), before.steps.indices.contains(i) else { return .drop }
-        func platforms(_ t: Self) -> [WalkEndpoint?] {
-            [t.steps[i].prevRide.map { WalkEndpoint(t.rides[$0].to.quay) },
-             t.steps[i].nextRide.map { WalkEndpoint(t.rides[$0].from.quay) }]
-        }
-        let was = platforms(before), new = platforms(self)
-        func end(_ k: Int, _ a: Kante_V1_PlaceRef, _ b: Kante_V1_PlaceRef) -> TimelineWire.Halt {
-            .init(now: new[k]?.platform ?? .init(), nowAt: b.pos.coordinate.timelinePoint,
-                  was: was[k]?.platform ?? .init(), wasAt: a.pos.coordinate.timelinePoint)
-        }
-        // (from where they are the seconds left go down with the clock)
-        let walked = steps[i].reroute != nil
-        func room(_ r: Kante_V1_WalkRequest) -> Double? {
-            !walked && r.hasLimitS ? Double(r.limitS) : nil
-        }
-        return TimelineWire.late(.init(from: end(0, asked.from, now.from), roomNow: room(now), roomWas: room(asked),
-                                       to: end(1, asked.to, now.to), walked: walked)) ?? .drop
     }
 
     /// "Go up to street level", where a walk ends on another floor than it starts and its line does not say so.
@@ -221,7 +186,7 @@ nonisolated extension JourneyTimeline {
         let toRide = st.kind == .walk && !st.isFinal && st.via != .to
         let before = st.prevRide.map { rides[$0].platform(at: rides[$0].stops.count - 1).level } ?? 0
         let after = st.nextRide.map { rides[$0].platform(at: 0).level } ?? 0
-        let from = toRide || st.reroute != nil ? 0 : before, to = st.kind == .walk && !toRide ? 0 : after
+        let from = toRide || st.walked != nil ? 0 : before, to = st.kind == .walk && !toRide ? 0 : after
         guard from != to else { return nil }
         let floor = QuayText.level(Float(to))
         switch (to < from, to == 0) {
@@ -250,31 +215,6 @@ nonisolated extension JourneyTimeline {
                 String(localized: "up to level \(floor)")
             )
         }
-    }
-
-    // MARK: The vias' stays
-
-    /// Where the traveller is, from the part of the journey (`Journey.parts`) they are on.
-    func place(part: Int, kmIn: Double) -> StepPlace? {
-        guard journey.parts.indices.contains(part) else { return nil }
-        let n = journey.parts[..<part].count { if case .ride = $0 { true } else { false } }
-        guard case .walk(let w) = journey.parts[part]
-        else { return steps.firstIndex { $0.kind == .ride && $0.ride == n }.map { StepPlace(
-            i: $0,
-            kmIn: kmIn
-        ) } }
-        // the walks between two rides: one step, or with a via between them one to it and one on from it
-        let after = steps.firstIndex { $0.kind == .ride && $0.ride == n - 1 }.map { $0 + 1 } ?? 0
-        let next = steps.firstIndex { $0.kind == .ride && $0.ride == n } ?? steps.count
-        let feet = steps.indices[after ..< max(after, next)].filter { steps[$0].isFoot }
-        // (of several vias between them: the very walk)
-        guard let i = feet.first(where: { steps[$0].walks.contains { $0.dep == w.dep && $0.kind == w.kind } }) ?? feet
-            .first(where: { w.kind == .fromVia && steps[$0].via == .from }) ?? feet.first
-        else { return n > 0 ? StepPlace(
-            i: after - 1,
-            kmIn: .infinity
-        ) : nil }
-        return StepPlace(i: i, kmIn: kmIn)
     }
 }
 
