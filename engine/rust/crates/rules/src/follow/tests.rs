@@ -366,7 +366,7 @@ impl Other {
     fn new() -> Self {
         let steps = json!([{"t0":0,"t1":900000,"key":"R|2","from":[47,7.5],"to":[47.02,7.5],"line":"R",
             "legs":[{"key":"p|d","to":2,"stops":[{"seq":1,"call":0},{"seq":2,"call":1}]}],
-            "calls":[{"at":0,"dep":0,"station":"a"},{"at":900000,"station":"b"}]}]);
+            "calls":[{"at":0,"dep":0,"station":"st:a"},{"at":900000,"station":"b"}]}]);
         let layout = json!([{"mode":"local","points":[[47,7.5],[47.02,7.5]],"km":[0,2.224],"stops":[0,2.224]}]);
         let mut app = App::on(steps, layout);
         app.q["end"] = json!(900_000);
@@ -406,11 +406,17 @@ impl Other {
     }
     fn accepted() -> (Self, i64, Value) {
         let (mut it, s, offer) = Self::offered();
-        let id = json!({"id":offer["id"]});
-        assert_eq!(it.did(s, json!({ "accept": id }))["accepted"], true);
-        let plan = it.did(s, json!({ "refresh": id }))["plan"].clone();
-        assert_eq!(plan["taking"], true);
-        (it, s, plan)
+        let out = it.did(s, json!({"accept":{"id":offer["id"]}}));
+        assert_eq!((&out["accepted"], &out["plan"]["taking"]), (&json!(true), &json!(true)));
+        (it, s, out["plan"].clone())
+    }
+    /// They got on where they wanted to stop. It is theirs to say that they did: so they are asked first.
+    fn asked() -> (Self, i64, Value) {
+        let (mut it, s, offer) = Self::offered();
+        it.0.q["vias"] = json!([{"station":"st:a"}]);
+        let out = it.did(s, json!({"accept":{"id":offer["id"]}}));
+        assert_eq!((&out["accepted"], &out["plan"]), (&json!(true), &Value::Null));
+        (it, s, out["show"]["question"]["id"].clone())
     }
 }
 
@@ -428,14 +434,15 @@ fn an_offer_is_taken_with_the_plan_made_last() {
 
 #[test]
 fn a_question_before_the_switch_outlives_a_tunnel() {
-    let (mut it, s, offer) = Other::offered();
-    let id = json!({"id":offer["id"]});
-    it.did(s, json!({ "accept": id }));
-    // No fix for so long that they are not followed by one any more.
-    let blind = it.0.tick(s * 1000 + 120_000);
-    assert_eq!(blind["show"]["usable"], false);
-    let plan = it.did(s + 121, json!({ "refresh": id }))["plan"].clone();
-    assert_eq!(it.did(s + 122, json!({"way":{"id":plan["id"],"way":Other::way()}}))["install"], true);
+    for (yes, vias) in [(true, json!([])), (false, json!([{"n":0,"stayS":0.}]))] {
+        let (mut it, s, id) = Other::asked();
+        // No fix for so long that they are not followed by one any more.
+        let blind = it.0.tick(s * 1000 + 120_000);
+        assert_eq!((&blind["show"]["usable"], &blind["show"]["question"]["id"]), (&json!(false), &id));
+        let plan = it.did(s + 121, json!({"been":{"id":id,"yes":yes}}))["plan"].clone();
+        assert_eq!((&plan["taking"], &plan["vias"]), (&json!(true), &vias));
+        assert_eq!(it.did(s + 122, json!({"way":{"id":plan["id"],"way":Other::way()}}))["install"], true);
+    }
 }
 
 /// Whatever comes between, it is told once what came of it, in the reply to that or in the next one.
@@ -444,7 +451,7 @@ fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
     type End = fn(&mut Other, i64, &Value) -> Value;
     let way = |id: &Value, way: Value| json!({"way":{"id":id,"way":way}});
     let (install, late) = (Other::way(), json!(json!({"arrival":9_000_000,"exit":9}).to_string()));
-    // `id`: of the offer while they are still asked something, of its plan after that.
+    // `id`: of the question while they are still asked something, of the plan after that.
     let anytime: [(&str, End); 5] = [
         ("lost", |it, s, _| {
             it.0.q["options"] = json!("no trams");
@@ -461,7 +468,7 @@ fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
         // Refused, as it cannot be read or does not fit: nobody says it again.
         ("lost", |it, s, id| {
             let mut q = it.0.q.clone();
-            (q["now"], q["did"]) = (Value::Null, json!({"refresh":{"id":id},"way":{"id":id}}));
+            (q["now"], q["did"]) = (Value::Null, json!({"been":{"id":id,"yes":true},"way":{"id":id}}));
             assert!(ask("step", &q)["wrong"].is_string());
             it.0.tick(s * 1000)
         }),
@@ -471,7 +478,7 @@ fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
         let mut outs = vec![end(&mut it, s, &id)];
         // Its answer comes late, and they ride on.
         outs.push(it.did(s + 1, way(&id, Other::way())));
-        outs.push(it.did(s + 1, json!({"refresh":{"id":id}})));
+        outs.push(it.did(s + 1, json!({"been":{"id":id,"yes":true}})));
         outs.extend((2..30).map(|k| it.go(s + k)));
         let said = |what: &str| outs.iter().filter(|o| o[what] == true).count();
         for what in ["install", "rejected", "lost"] {
@@ -482,9 +489,8 @@ fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
     for (how, end) in anytime {
         let (it, s, plan) = Other::accepted();
         ended(it, s, plan["id"].clone(), how, end);
-        let (mut it, s, offer) = Other::offered();
-        it.did(s, json!({"accept":{"id":offer["id"]}}));
-        ended(it, s, offer["id"].clone(), how, end);
+        let (it, s, id) = Other::asked();
+        ended(it, s, id, how, end);
     }
     for (how, did) in [("install", &install), ("rejected", &late), ("rejected", &Value::Null)] {
         let (mut it, s, plan) = Other::accepted();
@@ -692,10 +698,10 @@ fn only_the_words_of_the_engine_are_read() {
 
 /// So many seconds after they want another way it is planned.
 fn waits(app: &mut App, from: i64, mut fix: impl FnMut(i64) -> Option<[f64; 2]>) -> Option<i64> {
-    let mut out = app.did(from, json!({"another":true}));
+    let mut out = app.did(from, json!({"another":{}}));
     for s in 0..60 {
-        if out["another"] == true {
-            assert_eq!(app.tick(from + s * 1000)["another"], false, "once");
+        if out["another"].is_object() {
+            assert_eq!(app.tick(from + s * 1000)["another"], Value::Null, "once");
             return Some(s);
         }
         let now = from + (s + 1) * 1000;
@@ -765,10 +771,10 @@ fn another_choice_ends_the_wait_for_another_way() {
     let after = |did: Value, journey: i64| {
         let mut app = locatable();
         app.q["seen"] = json!(false);
-        app.did(400_000, json!({"another":true}));
+        app.did(400_000, json!({"another":{}}));
         app.q["journey"] = json!(journey);
         app.did(401_000, did);
-        (2..20).any(|s| app.tick(400_000 + s * 1000)["another"] == true)
+        (2..20).any(|s| app.tick(400_000 + s * 1000)["another"].is_object())
     };
     assert!(after(json!({}), 1));
     assert!(!after(json!({"cancel":true}), 1));

@@ -1,7 +1,7 @@
 //! One transition per sensor update, refresh or clock tick. `follow` keeps the memory and the layout.
 mod alerts;
 mod display;
-mod onward;
+pub(crate) mod onward;
 mod platforms;
 mod walking;
 pub(crate) use display::View;
@@ -75,7 +75,9 @@ pub(crate) struct Live {
     pub(crate) climbs: bool,
     pub(crate) locked: bool,
     pub(crate) next: Option<usize>,
-    pub(crate) via: Option<usize>,
+    /// Of a walk to or from a via. Of a change: the stations its walks lead to.
+    pub(crate) side: Option<crate::timeline::Side>,
+    pub(crate) stations: Vec<String>,
     pub(crate) key: String,
     pub(crate) from: Option<Place>,
     pub(crate) to: Option<Place>,
@@ -90,6 +92,9 @@ pub(crate) struct Live {
     /// Of a walk that was asked for again from where they were: what is left of it.
     pub(crate) pieces: Vec<crate::tracking::Piece>,
     // What the following itself has found out about the step.
+    /// The ride that a walk to or from a via goes on with.
+    #[serde(skip)]
+    pub(crate) via: Option<usize>,
     #[cfg_attr(feature = "bindings", schemars(skip))]
     pub(crate) got: bool,
     #[cfg_attr(feature = "bindings", schemars(skip))]

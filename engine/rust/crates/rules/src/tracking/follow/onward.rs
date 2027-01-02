@@ -38,6 +38,9 @@ pub(crate) struct Onward {
     pub(crate) aboard: Option<Aboard>,
     pub(crate) last: Option<LastStop>,
     pub(crate) sure: Option<Position>,
+    /// That is in a vehicle which has moved off.
+    #[serde(skip)]
+    pub(crate) moved_off: bool,
     pub(crate) restart: Option<Reading>,
     pub(crate) strayed: Option<Reading>,
 }
@@ -91,7 +94,7 @@ impl Trip<'_> {
                 aboard = Some(Aboard { step: i, key: leg.key.clone(), stop: k, last_seq, next_seq, runs });
             }
         }
-        let sure = m.track.filter(|_| usable).map(|t| {
+        let sure: Option<Position> = m.track.filter(|_| usable).map(|t| {
             if t.counts.off || t.counts.off_count > 0 {
                 t.last_on.unwrap_or(Position { i: 0, km_in: 0. })
             } else {
@@ -109,6 +112,7 @@ impl Trip<'_> {
         } else {
             restart.map(|_| Start::Restart)
         };
-        Onward { start, aboard, last, sure, restart, strayed: m.strayed }
+        let moved_off = sure.is_some_and(|p| self.ride(p.i) && self.moved(m, p.i, p.km_in));
+        Onward { start, aboard, last, sure, moved_off, restart, strayed: m.strayed }
     }
 }
