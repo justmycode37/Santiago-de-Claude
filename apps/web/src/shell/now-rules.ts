@@ -276,7 +276,7 @@ function cleanOption(v: unknown): NowOption | null {
     !o ||
     !num(o.leave, 0, LAST_S) ||
     !num(o.arrive, 0, LAST_S) ||
-    !num(o.late, 0, 2 ** 31) ||
+    !num(o.late, -(2 ** 31), 2 ** 31) ||
     !num(o.changes, 0, 2 ** 31) ||
     (!l && Math.abs(o.arrive - o.leave) > MONTH_S)
   )

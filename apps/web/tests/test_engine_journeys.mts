@@ -859,16 +859,18 @@ await testAsync('KANTE_BOARD.load(): only an unknown station is remembered as on
   }
 });
 test('the departure delay adds up to the displayed clock minute', () => {
-  const [d] = KANTE_BOARD.toBoard(
+  const [early, late] = KANTE_BOARD.toBoard(
     { name: 'Bern', edges: [] },
     {
       quays: [],
       departures: [
         { quayId: 'q', dep: 14 * 60 + 10, aimedDep: 12 * 60 + 50, live: true, headsign: 'Thun', number: '' },
+        { quayId: 'q', dep: 8 * 60, aimedDep: 10 * 60, live: true, headsign: 'Belp', number: '' },
       ],
     },
   );
-  eq(d.late, 2);
+  eq(early.late, -2);
+  eq(late.late, 2);
 });
 await testAsync('one line, one badge: journeys, the departure board and the map', async () => {
   const { KANTE_LIVE } = await loadMod('live.ts', SRC_URL),

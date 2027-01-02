@@ -228,7 +228,7 @@ export async function openPlatform(f: PlatformTap) {
       mk('time', null, fmtTime(d.time)),
       badge(d.shown),
       mk('span', 'pf-to', d.headsign || d.towards || ''),
-      d.cancelled ? mk('span', 'pf-cx', 'Cancelled') : d.late > 0 && lateMark(d.late, 'j-delay'),
+      d.cancelled ? mk('span', 'pf-cx', 'Cancelled') : d.late !== 0 && lateMark(d.late, 'j-delay'),
       chip,
     );
     return el('li', null, row);

@@ -503,6 +503,7 @@ test('kept answers: those whose connections have gone and those that are none ar
     noon = 1_796_727_600,
     sound = {
       ride: a([{ ...option(noon + 600, noon + 4000), late: 4, changes: 2, quay: { label: 'U', planned: 'T' } }], noon),
+      early: a([{ ...option(noon + 600, noon + 4000), late: -2, changes: 0 }], noon),
       walk: a([foot(noon, noon + 5400.5)], noon),
       ends: a([option(0, last)]),
     };
@@ -514,7 +515,7 @@ test('kept answers: those whose connections have gone and those that are none ar
     a([option(noon, noon + 9)], 1e300),
     a([foot(0, last)]),
     a([foot(last, 0)]),
-    a([{ ...bus, late: -9 }]),
+    a([{ ...bus, changes: -9 }]),
     a([bus, option(noon, 1e300)]),
     { ...a([bus]), from: [7, 99] },
     { ...a([bus]), to: undefined },
@@ -1029,6 +1030,8 @@ await testAsync('when to leave, with what and from where; none that cannot be ma
         late: 3,
         changes: 1,
       });
+      const early = (await sayer())({ t0: 600_000, t1: 1_900_000, parts }, { lateMin: -2 }, [{}]);
+      eq(optionOf(early)?.late, -2, 'early first ride stays negative');
       level = 'tight';
       assert(!!optionOf(j), 'a tight one is one');
       level = 'missed';

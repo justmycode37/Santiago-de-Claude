@@ -987,7 +987,7 @@ function optionRow(conn: Journey, now: number) {
         'option-board',
         sp(null, 'Board'),
         fmtTime(boarding),
-        late >= 2 ? kDelay(late) : null,
+        late >= 2 || late < 0 ? kDelay(late) : null,
         kPlat(quayOf({ s: first }, 'dep'), false, extra.sectors),
       )
     : null;
@@ -1422,7 +1422,11 @@ function buildHead(): HTMLDivElement {
     const a = firstAction(now, own ? start : null);
     act.append(
       a.text
-        ? actSpan(a.gone ? 'gone' : a.state || '', a.text, a.gone || !a.delay || a.delay < 2 ? null : kDelay(a.delay))
+        ? actSpan(
+            a.gone ? 'gone' : a.state || '',
+            a.text,
+            a.gone || !a.delay || (a.delay > 0 && a.delay < 2) ? null : kDelay(a.delay),
+          )
         : a.quay
           ? sp(null)
           : '',

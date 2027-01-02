@@ -20,7 +20,7 @@ export function optionOf(j: Journey): NowOption | null {
     ...o,
     line: { category, number, operator, to: to ?? '' },
     ...(label && { quay: { label, ...(was && was !== label && { planned: was }) } }),
-    late: Math.max(0, saidLate(first)),
+    late: saidLate(first),
     changes: rides.length - 1,
   };
 }
