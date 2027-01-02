@@ -8,7 +8,7 @@ use crate::map::{Answer, Ask, Job, Map};
 use crate::now::{Now, State};
 use crate::screen::Screen;
 use crate::style::Style;
-use crate::touch::{Event, Grip, Hand, Lead, Tilt};
+use crate::touch::{Event, Grip, Hand, Tilt};
 use glam::DVec2;
 use js_sys::{Array, Object, Reflect, Uint8Array};
 use std::sync::Arc;
@@ -184,15 +184,6 @@ impl WebMap {
         let m = &mut self.map;
         m.touch.show(&mut m.camera, goal, edges(covered), How::of(how, seconds)).seconds()
     }
-    /// The camera goes along with a place, to be told again as that moves on. Not a number: no place any more, and zoom and
-    /// bearing as they are.
-    #[allow(clippy::too_many_arguments)]
-    pub fn follow(&mut self, lon: f64, lat: f64, zoom: f64, bearing: f64, covered: &[f64], takes: f64) {
-        let (m, is) = (&mut self.map, |v: f64| v.is_finite().then_some(v));
-        let covered = edges(covered).unwrap_or(m.camera.covered);
-        let lead = Lead { place: mercator(lon, lat), zoom: is(zoom), bearing: is(bearing), covered };
-        m.touch.follow(&mut m.camera, lead.place.is_finite().then_some(lead), takes);
-    }
     /// Something else covers the edges now: a card has come, or a sheet moves. What the map was just sent to comes to the
     /// middle of what is free; else the picture stays, and only what is chosen comes out from under it.
     pub fn cover(&mut self, covered: &[f64]) {
@@ -252,7 +243,7 @@ impl WebMap {
         self.map.touch.set_calm(calm);
     }
 
-    /// What happened: `["tap", x, y]`, `["taken", hand]`, `["tilted", on]`, `["starts"]`, `["rests"]`, `["released"]`.
+    /// What happened: `["tap", x, y]`, `["taken", hand]`, `["tilted", on]`, `["starts"]`, `["rests"]`, `["follows", who]`.
     /// What a pointer holds: `["carried", lon, lat]` (its foot is there now), `["dropped", lon, lat]`, `["put back", tap]`.
     pub fn events(&mut self) -> Array {
         let what = self.map.touch.events();
@@ -279,7 +270,7 @@ impl WebMap {
             }
             Event::Starts => Array::of1(&"starts".into()),
             Event::Rests => Array::of1(&"rests".into()),
-            Event::Released => Array::of1(&"released".into()),
+            Event::Follows(who) => Array::of2(&"follows".into(), &who.into()),
             Event::Tilted(on) => Array::of2(&"tilted".into(), &on.into()),
         };
         what.into_iter().map(event).collect()

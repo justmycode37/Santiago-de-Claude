@@ -314,6 +314,9 @@ impl Map {
         if channel == VIEWPORT {
             return viewport(&mut self.camera, &mut self.touch, json);
         }
+        if channel == ALONG {
+            return self.touch.hear(&self.camera, json);
+        }
         // (several may share a channel: each takes its own from it)
         let layers = self.layers.iter_mut().filter(|(name, _)| crate::layers::is_of(name, channel));
         layers.fold(false, |known, (_, l)| l.update(json) | known)
@@ -708,6 +711,10 @@ impl Map {
         self.now = now;
         self.frame += 1;
         (self.held_up, self.again) = (false, None);
+        if self.touch.is_following() {
+            (self.touch.along.drawn, self.touch.along.is_deep) = (None, false);
+            self.layers.iter().for_each(|(_, l)| l.along(&mut self.touch.along));
+        }
         let mut moves = self.touch.step(&mut self.camera, now);
         // A few at a time, so that no frame waits for all of them.
         for (id, built) in self.built.drain(..self.built.len().min(2)).collect::<Vec<_>>() {
@@ -1313,6 +1320,8 @@ impl Map {
     }
 }
 
+/// Who the camera goes along with (src/along.rs): what happens there, and no picture of how it stands.
+pub(crate) const ALONG: &str = "along";
 pub(crate) const VIEWPORT: &str = "viewport";
 /// What covers the map at its edges (null: as before), and whether two fingers turn it.
 pub(crate) fn viewport(camera: &mut Camera, touch: &mut Touch, json: &str) -> bool {

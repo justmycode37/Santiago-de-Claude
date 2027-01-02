@@ -380,36 +380,6 @@ fn a_flight_lands_and_goes_on_to_the_middle_of_what_is_free_then() {
     assert_eq!(h.t.events(), [Event::Starts, Event::Rests], "one movement");
 }
 
-#[test]
-fn what_it_goes_along_with_stays_in_the_middle_of_what_is_free() {
-    use crate::touch::Lead;
-    let mut h = Hand::new();
-    let place = h.place(300., 300.);
-    let lead = Lead { place, zoom: None, bearing: None, covered: h.c.covered };
-    h.t.follow(&mut h.c, Some(lead), 0.3);
-    h.frames(3.).cover(CARD).frames(2.);
-    assert!(h.at(place).distance(DVec2::new(200., 261.)) < 2., "{}", h.at(place));
-}
-
-#[test]
-fn from_far_away_it_flies_to_what_it_goes_along_with() {
-    use crate::touch::Lead;
-    let mut h = Hand::new();
-    let lead = |h: &Hand, y| Lead { place: h.place(200., y), zoom: Some(15.), bearing: None, covered: h.c.covered };
-    let (from, to) = (lead(&h, -3000.), lead(&h, -3010.));
-    h.t.follow(&mut h.c, Some(from), 0.5);
-    h.frames(0.5);
-    assert!(h.c.zoom < 13.95, "it rises to see where it goes: {}", h.c.zoom);
-    // (it has gone on meanwhile)
-    h.t.follow(&mut h.c, Some(to), 0.5);
-    h.frames(4.);
-    assert!(h.at(to.place).distance(h.c.centre()) < 2. && (h.c.zoom - 15.).abs() < 0.01);
-    // Nobody sees it: it is there at once.
-    h.t.see(false);
-    h.t.follow(&mut h.c, Some(Lead { zoom: None, ..from }), 0.5);
-    assert!(h.at(from.place).distance(h.c.centre()) < 0.1 && (h.c.zoom - 15.).abs() < 0.01);
-}
-
 /// The phone was turned.
 #[test]
 fn another_size_has_the_same_in_the_middle() {
@@ -446,14 +416,6 @@ fn it_says_where_it_goes() {
         let ends = h.frames(5.).c;
         assert!((goal.middle - ends.middle).length() * ends.world() < 0.5 && goal.covered == ends.covered);
     }
-}
-
-#[test]
-fn what_steers_it_did_not_send_it_there() {
-    let mut h = Hand::new();
-    let place = h.place(300., 300.);
-    h.go_to(place, How::Steers);
-    assert!(h.cover(CARD).frames(1.).is_at(place, 200., 411.), "the picture stays");
 }
 
 /// Hardly anything is free: a way is still seen, and not turned inside out.

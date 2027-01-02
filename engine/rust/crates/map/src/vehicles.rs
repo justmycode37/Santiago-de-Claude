@@ -7,6 +7,7 @@ mod signs;
 pub mod solid;
 
 use crate::{
+    along::Along,
     build::What,
     land::Eye,
     layers::{Frame, Layer},
@@ -235,6 +236,15 @@ impl Layer for Vehicles {
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool {
         let eye = frame.eye;
         self.paint(&eye, frame)
+    }
+    fn along(&self, along: &mut Along) {
+        // (the traveller is at their seat; without one, in the middle of what carries them)
+        let scene = &self.scene;
+        let (id, seat) = along.vehicle().map_or((scene.carried.as_deref(), scene.seat), |id| (Some(id), None));
+        let row = id.and_then(|id| scene.rows.iter().find(|r| r.id == id));
+        if let Some([lat, lon]) = row.map(|r| seat.unwrap_or(r.at)) {
+            along.drawn = Some(mercator(lon, lat));
+        }
     }
     fn stand(&mut self, world: &mut World<'_>) -> bool {
         let eye = world.eye;

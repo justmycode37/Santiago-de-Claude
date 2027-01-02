@@ -26,18 +26,15 @@ pub enum How {
     Suits,
     /// As `Suits`, but only if the middle of where it goes is not in the free part already.
     Reveals,
-    /// At once, by who steers the camera in every frame: it was not sent there, and comes back to nothing.
-    Steers,
 }
 impl How {
-    /// As a host says it: 0 at once, 1 straight, 2 in a flight, 3 as suits the way, 4 only if it is not seen already, 5 steered.
+    /// As a host says it: 0 at once, 1 straight, 2 in a flight, 3 as suits the way, 4 only if it is not seen already.
     pub fn of(number: u8, seconds: f64) -> Self {
         match number {
             1 => Self::Glide(seconds),
             2 => Self::Fly(seconds),
             3 => Self::Suits,
             4 => Self::Reveals,
-            5 => Self::Steers,
             _ => Self::AtOnce,
         }
     }
@@ -123,7 +120,7 @@ pub fn way(from: &Camera, to: &Camera, how: How, least: f64, is_moving: bool) ->
     }
     let path = || Path::new(from, to, least).seconds();
     let (near, near_there, soonest) = match how {
-        How::AtOnce | How::Steers => return Way::AtOnce,
+        How::AtOnce => return Way::AtOnce,
         How::Glide(s) if s <= 0. => return Way::AtOnce,
         How::Glide(s) => return Way::Glides(s),
         How::Fly(most) if most > 0. && most < HURRIED.0 && (to.zoom - from.zoom).abs() > HURRIED.1 => {

@@ -5,6 +5,7 @@ mod open;
 mod play;
 mod signs;
 mod standing;
+use crate::along::Along;
 use crate::build::What;
 use crate::camera::{mercator, TileId};
 use crate::cut::metres_round;
@@ -189,6 +190,9 @@ impl Layer for Levels {
             Err(_) => return false,
         }
         true
+    }
+    fn along(&self, along: &mut Along) {
+        along.is_deep = self.shown.level.is_some();
     }
     fn draw(&mut self, frame: &mut Frame<'_>) -> bool {
         let Some((n, floor)) = self.pit.shown() else {

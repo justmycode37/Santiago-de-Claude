@@ -3,7 +3,7 @@
 use crate::build::{Built, What};
 use crate::camera::{Camera, TileId};
 use crate::land::Eye;
-use crate::map::{viewport, Answer, Ask, Job, Map, VIEWPORT};
+use crate::map::{viewport, Answer, Ask, Job, Map, ALONG, VIEWPORT};
 use crate::now::{Now, State};
 use crate::room::HostSigns;
 use crate::screen::Screen;
@@ -52,7 +52,7 @@ pub struct Host {
     deaths: Vec<f64>,
     now: f64,
     pub asks: VecDeque<Ask>,
-    pub events: VecDeque<Event>,
+    events: VecDeque<Event>,
     #[cfg(test)]
     is_blind: bool,
 }
@@ -300,6 +300,10 @@ impl Host {
             let (camera, touch) = self.lead();
             return viewport(camera, touch, json);
         }
+        if channel == ALONG {
+            let (camera, touch) = self.lead();
+            return touch.hear(camera, json);
+        }
         if self.live.as_mut().is_some_and(|l| !l.map.update(channel, json)) {
             return false;
         }
@@ -347,9 +351,16 @@ impl Host {
         if let Some(live) = &mut self.live {
             self.asks.extend(live.map.asks());
         }
-        let events = self.lead().1.events();
-        self.events.extend(events);
         moves || self.state() == State::Lost
+    }
+
+    /// What has happened, by frames or by what it was told since the last one.
+    pub fn event(&mut self) -> Option<Event> {
+        if self.events.is_empty() {
+            let events = self.lead().1.events();
+            self.events.extend(events);
+        }
+        self.events.pop_front()
     }
 
     pub fn answer(&mut self, id: u32, answer: Answer) {
@@ -452,7 +463,7 @@ mod tests {
             assert!(now < 9.);
         }
         assert_eq!(h.now().zoom, 13.);
-        assert_eq!(Vec::from(h.events), [Event::Starts, Event::Rests]);
+        assert_eq!([h.event(), h.event(), h.event()], [Some(Event::Starts), Some(Event::Rests), None]);
         assert_eq!(h.streams.len(), 1);
     }
 
