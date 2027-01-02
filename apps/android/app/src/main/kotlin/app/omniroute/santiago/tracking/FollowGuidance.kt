@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.omniroute.santiago.board.isPlatformChanged
 import app.omniroute.santiago.i18n.instructionTranslation
+import app.omniroute.santiago.journeys.delay
 import app.omniroute.santiago.journeys.formatArriveStepText
 import app.omniroute.santiago.journeys.formatQuaySide
 import app.omniroute.santiago.journeys.minutesFromSchedule
@@ -483,10 +484,22 @@ internal sealed interface GuidanceHeadline {
     }
 }
 
-/** So much later than by the plan they set out with. */
+/**
+ * How many minutes later (or earlier) than scheduled it arrives: by the last ride's forecast, else against the plan.
+ */
 internal val FollowState.arrivalDelayMin: Int
-    get() =
-        if (arrivalMs != null && journey.arr > 0) shownMinutes(journey.plan.shownArr, (arrivalMs / 1000).toInt()) else 0
+    get() {
+        journey.legsList
+            .lastOrNull { it.hasRide() }
+            ?.ride
+            ?.to
+            ?.delay(boarding = false)
+            ?.let {
+                return it
+            }
+        return if (arrivalMs != null && journey.arr > 0) shownMinutes(journey.plan.shownArr, (arrivalMs / 1000).toInt())
+        else 0
+    }
 
 internal fun buildGuidanceHeadline(
     state: FollowState,

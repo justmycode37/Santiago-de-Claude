@@ -139,6 +139,7 @@ import app.omniroute.santiago.journeys.shownMinutes
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.tracking.FollowState
+import app.omniroute.santiago.tracking.arrivalDelayMin
 import java.time.Instant
 import kotlin.math.floor
 import kotlin.math.max
@@ -1113,6 +1114,8 @@ internal fun mirrorPillX(x: Float, width: Float, rtl: Boolean): Float = if (rtl)
 internal fun pillLateMinutes(plannedArrSec: Int, liveArrSec: Int): Int =
     shownMinutes(plannedArrSec, liveArrSec).coerceAtLeast(0)
 
+internal fun pillLateMinutes(follow: FollowState): Int = follow.arrivalDelayMin.coerceAtLeast(0)
+
 /** Spoken time for the arrival button, e.g. "Arrival 12:40, 5 min late". */
 internal fun pillArrivalDescription(label: String, time: String, lateMinutes: Int, lateTemplate: String): String =
     if (lateMinutes > 0) "$label $time, ${lateTemplate.replace("{1}", lateMinutes.toString())}" else "$label $time"
@@ -1217,7 +1220,7 @@ internal fun JourneyProgressPill(
     val journey = follow.journey
     val depSec = journey.dep
     val liveArrSec = ((follow.arrivalMs ?: (journey.shownArr * 1000L)) / 1000L).toInt()
-    val lateMinutes = pillLateMinutes(journey.shownArr, liveArrSec)
+    val lateMinutes = pillLateMinutes(follow)
     val isLate = lateMinutes > 0
 
     val enter = remember { Animatable(if (reducedMotion) 0f else -1.3f) }
