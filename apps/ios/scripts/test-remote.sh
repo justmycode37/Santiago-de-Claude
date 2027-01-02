@@ -16,7 +16,7 @@ ios="$(cd "$(dirname "$0")/.." && pwd)" root="$(cd "$(dirname "$0")/../../.." &&
 export SANTIAGO_MAC="${SANTIAGO_MAC:-macos-ios exec}"
 there="${SANTIAGO_MAC_DIR:-Developer/logic-$(basename "$root" | tr -cd 'A-Za-z0-9-')}"
 work="$ios/.cache/remote"
-mkdir -p "$work/sdk/usr/lib"
+mkdir -p "$work"
 
 # The messages in Swift. Their generator is a Swift program: it stays on the Mac, where generate-proto.mjs would keep it too, and is asked through the pipe.
 messages() {
@@ -32,34 +32,12 @@ messages() {
   PROTOC_GEN_SWIFT="$work/protoc-gen-swift" node "$ios/scripts/generate-proto.mjs"
 }
 
-# Built so that a change is soon there: what the release leaves out of its library costs minutes each time.
-rust() { # rust <target> <cargo arguments…>
-  rustup target list --installed | grep -qx "$1" || rustup target add "$1"
-  (cd "$root/engine/rust" && CARGO_TARGET_DIR="$work/target" CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-    CARGO_PROFILE_RELEASE_INCREMENTAL=true cargo "${@:2}" --quiet --release --locked --target "$1")
-}
-
-# The rules' library for the Mac. What it calls of the system is looked for as it is loaded, so that no SDK is needed here: these stubs only name the libraries.
-rules() {
-  local l name triple=aarch64-apple-darwin host
-  for l in System c m iconv; do
-    name=/usr/lib/libSystem.B.dylib
-    [ $l != iconv ] || name=/usr/lib/libiconv.2.dylib
-    printf -- "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '%s'\n...\n" $name >"$work/sdk/usr/lib/lib$l.tbd"
-  done
-  host="$(rustc -vV | sed -n 's/^host: //p')"
-  SDKROOT="$work/sdk" CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$(rustc --print sysroot)/lib/rustlib/$host/bin/rust-lld" \
-    CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="-Clinker-flavor=ld64.lld -Clink-arg=-syslibroot -Clink-arg=$work/sdk -Clink-arg=-platform_version -Clink-arg=macos -Clink-arg=15.0 -Clink-arg=15.0 -Clink-arg=-undefined -Clink-arg=dynamic_lookup" \
-    rust $triple build -p kante-rules --example library
-}
-
-# The whole library for the app on a Mac, which Xcode links into it (as build-engine.sh makes it).
-library() { IPHONEOS_DEPLOYMENT_TARGET=26.0 rust aarch64-apple-ios-macabi rustc -p kante-client --lib --crate-type staticlib; }
-
 strings=0
 messages &
 a=$!
-if [ "$what" = app ]; then library & else rules & fi
+target=aarch64-apple-darwin made=rules.dylib
+[ "$what" != app ] || target=aarch64-apple-ios-macabi made=libkante_client.a
+CARGO_TARGET_DIR="$work/target" CARGO_PROFILE_RELEASE_INCREMENTAL=true "$ios/scripts/rust-for-mac.sh" $target "$work/$made" &
 b=$!
 node "$ios/scripts/check-strings.mjs" || strings=$?
 wait $a
@@ -81,11 +59,7 @@ cd "$root"
 } |
   while IFS= read -r f; do [ ! -f "$f" ] || printf '%s\n' "$f"; done | sort -u >"$work/files"
 rsync -rlpc --files-from="$work/files" -e "$work/rsh" . "mac:$there/repo/"
-if [ "$what" = app ]; then
-  rsync -c -e "$work/rsh" "$work/target/aarch64-apple-ios-macabi/release/libkante_client.a" "mac:$there/"
-else
-  rsync -pc -e "$work/rsh" "$work/target/aarch64-apple-darwin/release/examples/liblibrary.dylib" "mac:$there/rules.dylib"
-fi
+rsync -pc -e "$work/rsh" "$work/$made" "mac:$there/"
 # (what is no longer here goes there as well)
 $SANTIAGO_MAC sh -c "cd '$there/repo' && find . -type f ! -path '*/.cache/*' ! -path '*/KanteEngine.xcframework/*' | sed 's,^\./,,' | sort" | LC_ALL=C sort >"$work/there"
 LC_ALL=C sort "$work/files" | LC_ALL=C comm -13 - "$work/there" >"$work/gone"

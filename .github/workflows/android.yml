@@ -55,8 +55,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}${{ inputs.steps && '-pictures' }}
+  group: android-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
+
+# What a pull request builds is only tested: the Rust library soon there and not small, and for one kind of phone.
+# A run on main builds it as it is shipped, for all; where the Rust is that of main, its library is taken.
+env:
+  TESTED: ${{ github.event_name == 'pull_request' && '-tested' || '' }}
+  ORG_GRADLE_PROJECT_santiagoMaven: https://maven-central.storage-download.googleapis.com/maven2
 
 jobs:
   # Debug and release link the same Rust static libraries. Build each ABI once,
@@ -69,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [arm64-v8a, armeabi-v7a, x86_64]
+        abi: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64-v8a"]' || '["arm64-v8a", "armeabi-v7a", "x86_64"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,9 +95,12 @@ jobs:
         id: library
         with:
           path: apps/android/engine/${{ matrix.abi }}/libkante_client.a
-          key: android-${{ matrix.abi }}-${{ steps.inputs.outputs.key }}
-      - if: steps.library.outputs.cache-hit != 'true'
-        run: apps/android/tools/build-engine.sh ${{ matrix.abi }}
+          key: android-${{ matrix.abi }}${{ env.TESTED }}-${{ steps.inputs.outputs.key }}
+          restore-keys: android-${{ matrix.abi }}-${{ steps.inputs.outputs.key }}
+      - if: steps.library.outputs.cache-hit == ''
+        run: |
+          [ -z "$TESTED" ] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          apps/android/tools/build-engine.sh ${{ matrix.abi }}
       - uses: actions/upload-artifact@v4
         with:
           name: android-engine-${{ matrix.abi }}
@@ -141,23 +150,15 @@ jobs:
           retention-days: 3
           overwrite: true
 
-  app:
-    needs: [engine, assets]
-    name: ${{ matrix.name }}
+  # (these run on the machine itself: the APK below is where the library is linked)
+  tests:
+    needs: assets
+    name: Android tests
     if: ${{ !inputs.steps }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Android tests
-            files: tests
-            tasks: :app:externalNativeBuildDebug :app:testDebugUnitTest -PsantiagoTestForks=3 -PsantiagoMaven=https://maven-central.storage-download.googleapis.com/maven2
-          - name: Android APK
-            files: apk
-            tasks: :app:assembleRelease
-    steps:
+    env: { FILES: tests, TASKS: ":app:testDebugUnitTest -PsantiagoTestForks=3" }
+    steps: &app
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v5
         with:
@@ -169,8 +170,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ matrix.files }}-${{ hashFiles('apps/android/**/*.gradle', 'apps/android/gradle.properties', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ matrix.files }}-
+          key: gradle-${{ env.FILES }}-${{ hashFiles('apps/android/**/*.gradle', 'apps/android/gradle.properties', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ env.FILES }}-
       - uses: actions/download-artifact@v4
         with:
           pattern: android-engine-*
@@ -182,16 +183,14 @@ jobs:
           path: ${{ runner.temp }}
       - run: tar -C apps/android -xf "$RUNNER_TEMP/assets.tar"
       # Gradle's buildTestRules builds the host rules executable before the JVM tests.
-      - name: ${{ matrix.name }}
+      - name: Gradle
         working-directory: apps/android
-        run: bash gradlew --no-daemon --continue ${{ matrix.tasks }}
+        run: bash gradlew --no-daemon --continue ${TESTED:+-PsantiagoAbi=arm64-v8a} $TASKS
       - name: Check the engine and assets in the APK
-        if: matrix.name == 'Android APK'
+        if: env.FILES == 'apk'
         run: |
           unzip -Z1 apps/android/app/build/outputs/apk/release/*.apk > "$RUNNER_TEMP/files"
-          grep -Fx lib/arm64-v8a/libkanteengine.so "$RUNNER_TEMP/files"
-          grep -Fx lib/armeabi-v7a/libkanteengine.so "$RUNNER_TEMP/files"
-          grep -Fx lib/x86_64/libkanteengine.so "$RUNNER_TEMP/files"
+          for abi in $(ls apps/android/engine); do grep -Fx "lib/$abi/libkanteengine.so" "$RUNNER_TEMP/files"; done
           grep -Fx assets/public-files.json "$RUNNER_TEMP/files"
           grep -Fx assets/public/platforms-native.bin "$RUNNER_TEMP/files"
           if grep -E '^assets/public/.*\.(html|css|wasm|webmanifest)$|^assets/public/[^/]+\.js$' "$RUNNER_TEMP/files"; then
@@ -204,6 +203,15 @@ jobs:
           name: android-test-results
           path: apps/android/app/build/test-results
           retention-days: 5
+
+  apk:
+    needs: [engine, assets]
+    name: Android APK
+    if: ${{ !inputs.steps }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { FILES: apk, TASKS: ":app:assembleRelease" }
+    steps: *app
 
   # gh workflow run android.yml --ref <branch> -f steps="…"; gh run download <id> -n android-pictures
   pictures:

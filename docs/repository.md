@@ -54,6 +54,9 @@ Keep fixtures for old versions when those formats change.
 in `apps/android` for Android after [setup](../apps/android/README.md).
 The [iOS tests](../apps/ios/docs/architecture.md#working-on-it) run on macOS.
 
+GitHub runs all of it for a pull request, with the engine built in the faster settings of a test. `main` builds it as it is shipped, and keeps what it
+built: a pull request then builds only what depends on the files it changed. So a check that is slow on one pull request may just be the first after a new Rust or `Cargo.lock`.
+
 ## Before the new layout
 
 Until December 2026 the engine was in `kante/`, the apps in `ios/`, `android/` and `src/`, and the data in folders at the top. `git log --follow <file>` goes on across the move.

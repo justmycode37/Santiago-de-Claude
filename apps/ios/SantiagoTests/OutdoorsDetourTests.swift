@@ -154,7 +154,7 @@ final class OutdoorsDetourTests: XCTestCase {
             CLLocationManager(),
             didUpdateLocations: [CLLocation(latitude: 46.3, longitude: 7.8)]
         )
-        for _ in 0 ..< 200 where app.location.location == nil { await Task.yield() }
+        while app.location.location == nil { await Task.yield() }
         XCTAssertNotNil(app.location.location)
         engine.plan = { _ in throw KanteError(reason: .down) }
         try replan(from: SportPoint(7.8, 46.3).coordinate)

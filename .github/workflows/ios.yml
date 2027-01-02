@@ -1,19 +1,18 @@
 name: iOS
 
-# The native app's tests (apps/ios/), on GitHub's Macs, and that it compiles for the iPhone. Nothing here starts a simulator to test something
-# (docs/no-simulator.md); only the job for pictures, asked for by hand, has one.
+# The native app's tests (apps/ios/), on GitHub's Macs, and that it compiles for the iPhone. Macs are few: what can be made on Linux is made there.
+# Nothing here starts a simulator to test something (docs/no-simulator.md); only the job for pictures, asked for by hand, has one.
 on:
-  push:
-    branches: [native-ios-dev]
-    paths: ["apps/ios/**", "shared/**", "engine/rust/**", "engine/proto/**", "package.json", "data/stations3d/*.js", ".github/client-key.sh", ".github/workflows/ios.yml"]
   pull_request:
-    branches: [native-ios-dev, main]
-    paths: ["apps/ios/**", "shared/**", "engine/rust/**", "engine/proto/**", "package.json", "data/stations3d/*.js", ".github/client-key.sh", ".github/workflows/ios.yml"]
+    paths: &paths ["apps/ios/**", "shared/**", "engine/rust/**", "engine/proto/**", "package.json", "data/stations3d/*.js", ".github/client-key.sh", ".github/workflows/ios.yml", ".github/actions/rust/**"]
+  push: # Only what every pull request then finds in GitHub's cache, which takes no Mac.
+    branches: [main]
+    paths: *paths
   workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
     inputs:
       only:
-        description: "all, logic, app, compile, pictures or vehicles"
-        default: all
+        description: "logic, app, compile, pictures or vehicles; else the first three"
+        default: ""
       scenes:
         description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
         default: ""
@@ -22,41 +21,83 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}-${{ inputs.only }}
+  group: ios-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-
 jobs:
-  logic:
-    name: Logic tests
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
-    runs-on: macos-26
-    timeout-minutes: 60
+  prepare:
+    name: Texts, messages and how many tests need the app
+    if: ${{ !contains(fromJSON('["pictures", "vehicles"]'), inputs.only) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 2 } # The PR merge and its parents: how many tests needed the app before.
       - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
+        with: { node-version: 24 }
       - name: No more tests need the app than before
         env: { PR_BASE: "${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}" }
-        run: python3 apps/ios/scripts/app-tests.py count | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash # (with pipefail)
+        run: python3 apps/ios/scripts/app-tests.py count
+      - name: The texts
+        run: node apps/ios/scripts/check-strings.mjs
       - uses: actions/cache@v6
+        id: messages
         with:
-          path: ~/Library/Caches/Santiago
-          key: protoc-swift-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/scripts/generate-proto.mjs') }}
-      - uses: Swatinem/rust-cache@v2 # (the camera's tests ask the shared rules, engine/rust/crates/rules)
+          path: apps/ios/Santiago/Kante/Generated
+          key: swift-messages-${{ hashFiles('engine/proto/**', 'apps/ios/buf.gen.swift.yaml', 'apps/ios/scripts/generate-proto.mjs', 'apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - if: steps.messages.outputs.cache-hit != 'true'
+        run: node apps/ios/scripts/generate-proto.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: messages, path: apps/ios/Santiago/Kante/Generated, if-no-files-found: error, retention-days: 1 }
+
+  # What the tests need of Rust: the rules for the logic (darwin), the whole library for the app on a Mac (macabi) and on the iPhone.
+  library:
+    name: Library (${{ matrix.target }})
+    if: ${{ !contains(fromJSON('["pictures", "vehicles"]'), inputs.only) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: { contents: read, actions: write } # (to take away the cache from before)
+    strategy:
+      matrix:
+        target: [aarch64-apple-darwin, aarch64-apple-ios-macabi, aarch64-apple-ios]
+    steps:
+      - uses: actions/checkout@v7
+      - id: inputs
+        run: echo "key=$(bash .github/client-key.sh apps/ios/scripts/rust-for-mac.sh)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: library
         with:
-          workspaces: engine/rust
+          path: library
+          key: ${{ matrix.target }}-${{ steps.inputs.outputs.key }}
+      - uses: ./.github/actions/rust
+        if: steps.library.outputs.cache-hit != 'true'
+        with: { name: "${{ matrix.target }}" }
+      - if: steps.library.outputs.cache-hit != 'true'
+        run: mkdir library && apps/ios/scripts/rust-for-mac.sh ${{ matrix.target }} library/${{ matrix.target == 'aarch64-apple-darwin' && 'rules.dylib' || 'libkante_client.a' }}
+      - uses: ./.github/actions/rust
+        if: steps.library.outputs.cache-hit != 'true'
+        with: { name: "${{ matrix.target }}", keep: true }
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.target }}", path: library, if-no-files-found: error, retention-days: 1 }
+
+  logic:
+    name: Logic tests
+    needs: [prepare, library]
+    if: ${{ github.event_name != 'push' && contains(fromJSON('["", "logic"]'), inputs.only || '') }}
+    runs-on: xcode-27
+    env: &xcode { DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with: { name: messages, path: apps/ios/Santiago/Kante/Generated }
+      - uses: actions/download-artifact@v4
+        with: { name: aarch64-apple-darwin }
       - name: The logic, without the app
         env: { SANTIAGO_TEST_PROCESSES: 3 } # All its CPUs: nobody else works on this Mac.
         run: |
           set +e
-          apps/ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
+          SANTIAGO_RULES="$PWD/rules.dylib" apps/ios/scripts/test-logic.sh | tee logic.txt; ok=${PIPESTATUS[0]}
           { echo '### Logic tests'; echo '```'; cat logic.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
           exit "$ok"
@@ -77,66 +118,23 @@ jobs:
             crashes
           retention-days: 5
 
-  # The Rust library, made on Linux, which is quicker and waits for no Mac: a static one needs nothing of Apple's. Without what makes it small, which takes most of the time.
-  library:
-    name: Library (${{ matrix.target }})
-    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' || inputs.only == 'compile' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      matrix:
-        target: [aarch64-apple-ios-macabi, aarch64-apple-ios]
-    steps:
-      - uses: actions/checkout@v7
-      - id: inputs
-        run: echo "key=$(bash .github/client-key.sh .github/workflows/ios.yml)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: library
-        with:
-          path: libkante_client.a
-          key: ${{ matrix.target }}-${{ steps.inputs.outputs.key }}
-      - uses: Swatinem/rust-cache@v2
-        if: steps.library.outputs.cache-hit != 'true'
-        with: { workspaces: engine/rust, key: "${{ matrix.target }}" }
-      - name: Build
-        if: steps.library.outputs.cache-hit != 'true'
-        env:
-          IPHONEOS_DEPLOYMENT_TARGET: "26.0"
-          CARGO_PROFILE_RELEASE_DEBUG: 0
-          CARGO_PROFILE_RELEASE_LTO: "off"
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
-        working-directory: engine/rust
-        run: |
-          rustup target add ${{ matrix.target }}
-          cargo rustc --release --locked -p kante-client --lib --crate-type staticlib --target ${{ matrix.target }}
-          mv target/${{ matrix.target }}/release/libkante_client.a ../..
-      - uses: actions/upload-artifact@v4
-        with: { name: "library-${{ matrix.target }}", path: libkante_client.a, if-no-files-found: error, retention-days: 1 }
-
   app:
     name: App tests, in the app built for macOS
-    needs: library
-    runs-on: macos-26
-    timeout-minutes: 60
+    needs: [prepare, library]
+    if: ${{ github.event_name != 'push' && contains(fromJSON('["", "app"]'), inputs.only || '') }}
+    runs-on: xcode-27
+    env: *xcode
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/cache@v6
-        with:
-          path: ~/Library/Caches/Santiago
-          key: protoc-swift-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/scripts/generate-proto.mjs') }}
-      - uses: actions/cache@v6
-        with:
-          path: dd/SourcePackages
-          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - uses: actions/download-artifact@v4
-        with: { name: library-aarch64-apple-ios-macabi }
+        with: { name: messages, path: apps/ios/Santiago/Kante/Generated }
+      - uses: actions/download-artifact@v4
+        with: { name: aarch64-apple-ios-macabi }
       - name: The Rust library as Xcode takes it
         run: xcodebuild -create-xcframework -library libkante_client.a -headers apps/ios/KanteEngine/include -output apps/ios/KanteEngine/KanteEngine.xcframework
       - name: Build and test
+        env: { SANTIAGO_GENERATED: 1, SANTIAGO_BUILD_JOBS: 3, SANTIAGO_TEST_PROCESSES: 3 }
         run: |
           set +e
           # (GitHub turns both on in its Macs; with the first the map flies nowhere, and there is no glass with the second)
@@ -158,32 +156,24 @@ jobs:
   # What the tests above do not compile: the app as the iPhone gets it, its widgets and the Share extension. Nothing of it is run.
   compile:
     name: The app and its extensions compile for iOS
-    needs: library
-    runs-on: macos-26
-    timeout-minutes: 40
+    needs: [prepare, library]
+    if: ${{ github.event_name != 'push' && contains(fromJSON('["", "compile"]'), inputs.only || '') }}
+    runs-on: xcode-27
+    env: *xcode
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/cache@v6
-        with:
-          path: ~/Library/Caches/Santiago
-          key: protoc-swift-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/scripts/generate-proto.mjs') }}
-      - uses: actions/cache@v6
-        with:
-          path: dd/SourcePackages
-          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
       - uses: actions/download-artifact@v4
-        with: { name: library-aarch64-apple-ios }
+        with: { name: messages, path: apps/ios/Santiago/Kante/Generated }
+      - uses: actions/download-artifact@v4
+        with: { name: aarch64-apple-ios }
       - name: The Rust library as Xcode takes it
         run: xcodebuild -create-xcframework -library libkante_client.a -headers apps/ios/KanteEngine/include -output apps/ios/KanteEngine/KanteEngine.xcframework
       - name: Compile
         run: |
-          node apps/ios/scripts/generate-proto.mjs
           xcodebuild -project apps/ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO -skipMacroValidation build > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO GCC_GENERATE_DEBUGGING_SYMBOLS=NO OTHER_SWIFT_FLAGS='$(inherited) -driver-batch-count 3' \
+              -jobs 3 -skipMacroValidation build > build.txt 2>&1 || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
           grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
           for name in SantiagoWidgets SantiagoShare; do [ -d dd/Build/Products/Debug-iphoneos/Santiago.app/PlugIns/$name.appex ] || { echo "no $name"; exit 1; }; done
       - uses: actions/upload-artifact@v4
@@ -194,27 +184,15 @@ jobs:
   pictures:
     name: Pictures
     if: ${{ inputs.only == 'pictures' }}
-    runs-on: macos-26
+    runs-on: xcode-27
+    env: { DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer, SCENES: "${{ inputs.scenes }}" }
     timeout-minutes: 60
-    env:
-      SCENES: ${{ inputs.scenes }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-      - uses: actions/cache@v6
-        with:
-          path: ~/Library/Caches/Santiago
-          key: protoc-swift-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/scripts/generate-proto.mjs') }}
-      - uses: actions/cache@v6
-        with:
-          path: dd/SourcePackages
-          key: ios-packages-${{ hashFiles('apps/ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: engine/rust
       - name: Generate Swift messages and build the Rust library
         run: apps/ios/scripts/build-engine.sh aarch64-apple-ios-sim
       - name: Build

@@ -21,6 +21,11 @@ concurrency:
   group: web-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# In a pull request the programs are only tested: made soon, not small, and kept under a key of their own, so that they are never published. Where the Rust is
+# that of main, its programs are taken.
+env:
+  TESTED: ${{ github.event_name == 'pull_request' && '-tested' || '' }}
+
 jobs:
   wasm:
     runs-on: ubuntu-latest
@@ -40,25 +45,28 @@ jobs:
           path: |
             engine/client/program
             engine/client/map-program
-          key: web-wasm-2-${{ steps.inputs.outputs.key }}
+          key: web-wasm-3${{ env.TESTED }}-${{ steps.inputs.outputs.key }}
+          restore-keys: web-wasm-3-${{ steps.inputs.outputs.key }}
       - uses: actions/cache@v6
         id: bindgen
-        if: steps.program.outputs.cache-hit != 'true'
+        if: steps.program.outputs.cache-hit == ''
         with:
           path: ~/.cargo/bin/wasm-bindgen
           key: wasm-bindgen-${{ runner.os }}-${{ runner.arch }}-${{ steps.inputs.outputs.bindgen }}
       - name: Install the matching WebAssembly tool
-        if: steps.program.outputs.cache-hit != 'true' && steps.bindgen.outputs.cache-hit != 'true'
+        if: steps.program.outputs.cache-hit == '' && steps.bindgen.outputs.cache-hit != 'true'
         run: cargo install wasm-bindgen-cli --bin wasm-bindgen --locked --version "=$(engine/client/build.sh --wants)"
       - name: Build the local engine and standalone rules
-        if: steps.program.outputs.cache-hit != 'true'
+        if: steps.program.outputs.cache-hit == ''
         run: |
+          [ -z "$TESTED" ] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_DEBUG=0
           rustup target add wasm32-unknown-unknown
           engine/client/build.sh
           node --input-type=module -e '
             import { copyFileSync } from "node:fs";
             import { rulesWasm } from "./apps/web/scripts/rules.mts";
             copyFileSync(rulesWasm(), "engine/client/program/rules.wasm");'
+          cd engine/rust && CARGO_PROFILE_DEV_OPT_LEVEL=0 cargo run --locked -p kante-rules --features bindings --example bindings > ../client/program/bindings.json
       - uses: actions/upload-artifact@v4
         with:
           name: web-wasm
@@ -117,6 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SANTIAGO_RULES_WASM: engine/client/program/rules.wasm
+      SANTIAGO_BINDINGS: engine/client/program/bindings.json
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

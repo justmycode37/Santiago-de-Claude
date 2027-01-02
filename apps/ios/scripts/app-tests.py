@@ -2,6 +2,7 @@
 
 python3 app-tests.py count                 how many there are. Fails when it is not the number in app-tests.max, which may only fall
 python3 app-tests.py batches [name …]      a line for each run of xcodebuild: how many tests, then -only-testing:…
+python3 app-tests.py unneeded              the files of the other tests that none of these mentions: they need not be compiled into the app's
 python3 app-tests.py result <json> <n> <status>   what failed in a result of xcodebuild, and whether all n ran
 """
 
@@ -16,7 +17,9 @@ SCRIPTS = Path(__file__).resolve().parent
 TESTS = SCRIPTS.parent / "SantiagoTests"
 MOST = SCRIPTS / "app-tests.max"
 # One app that runs them all keeps too much memory for a small Mac.
-BATCH = 160
+BATCH = 190
+# Most of the time goes to these: every app gets some of their tests.
+LONG = ("LiveSessionTests", "PressedTests")
 
 
 def suites():
@@ -32,6 +35,22 @@ def suites():
             if n:
                 found[suite] = found.get(suite, 0) + n
     return found
+
+
+def unneeded():
+    files = {f.name: f.read_text(encoding="utf8") for f in sorted(TESTS.glob("*.swift"))}
+    rest = {n for n, text in files.items() if n.endswith("Tests.swift") and re.search(r"^// LOGIC_TEST$", text, re.M)}
+    look = [n for n in files if n not in rest]
+    while look:
+        words = set(re.findall(r"\w+", files[look.pop()]))
+        used = {
+            n
+            for n in rest
+            if words & set(re.findall(r"^(?!\s|.*\b(?:file)?private\b).*\b(?:class|struct|enum) (\w+)", files[n], re.M))
+        }
+        rest -= used
+        look += used
+    print(*sorted(rest))
 
 
 def count():
@@ -61,14 +80,18 @@ def batches(names):
                 sys.exit(f"{name} does not need the app, or is not there")
         print(sum(1 if "/" in n else every[n] for n in names), *(f"-only-testing:SantiagoTests/{n}" for n in names))
         return
-    group, n = [], 0
-    for suite, tests in every.items():
-        if group and n + tests > BATCH:
-            print(n, *group)
-            group, n = [], 0
-        group.append(f"-only-testing:SantiagoTests/{suite}")
-        n += tests
-    print(n, *group)
+    lines = [[] for _ in range(-(-sum(every.values()) // BATCH))]
+    texts = {suite: (TESTS / f"{suite}.swift").read_text(encoding="utf8") for suite in LONG}
+    long = [f"{suite}/{test}" for suite in LONG for test in re.findall(r"^    func (test\w+)\(", texts[suite], re.M)]
+    if len(long) != sum(every[suite] for suite in LONG):
+        sys.exit(f"Not every test of {' and '.join(LONG)} was found by its name")
+    for i, test in enumerate(long):
+        lines[i % len(lines)].append((1, test))
+    for suite, tests in sorted(every.items(), key=lambda s: -s[1]):
+        if suite not in LONG:
+            min(lines, key=lambda line: sum(n for n, _ in line)).append((tests, suite))
+    for line in lines:
+        print(sum(n for n, _ in line), *(f"-only-testing:SantiagoTests/{name}" for _, name in line))
 
 
 def result(file, expected, status):
@@ -100,4 +123,6 @@ def result(file, expected, status):
         sys.exit(1)
 
 
-{"count": count, "batches": lambda *names: batches(names), "result": result}[sys.argv[1]](*sys.argv[2:])
+{"count": count, "unneeded": unneeded, "batches": lambda *names: batches(names), "result": result}[sys.argv[1]](
+    *sys.argv[2:]
+)

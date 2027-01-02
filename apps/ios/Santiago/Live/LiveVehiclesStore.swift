@@ -126,9 +126,10 @@ final class LiveVehiclesStore {
                 longitudeDelta: r.span.longitudeDelta
             ))
         } else { return }
-        let mode = line.map { "line:\($0.id)" } ?? trips
-            .map { "trips:" + $0.sorted().joined(separator: ",") } ??
-            (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
+        let mode: String
+        if let line { mode = "line:\(line.id)" }
+        else if let trips { mode = "trips:" + trips.sorted().joined(separator: ",") }
+        else { mode = app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")" }
         let isGoing = mode == "map" && own.isGoing
         let next = view.cover(had: mode == self.mode ? box : nil, goes: isGoing)
         // (still covered: polling goes on as it is)

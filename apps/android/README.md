@@ -74,4 +74,4 @@ The unit tests ask the same Rust code on the computer (`SharedRules.kt` builds i
   Check translations with `node apps/android/tools/audit-native-i18n.mjs --strict` and
   `node apps/android/tools/translation-keys.mjs --self-test`.
 - [Android CI](../../.github/workflows/android.yml) runs these checks and verifies the release APK contains
-  the offline data and the engine for all three supported architectures.
+  the offline data and the engine: of a pull request for one architecture, on `main` for all three, as they are shipped.

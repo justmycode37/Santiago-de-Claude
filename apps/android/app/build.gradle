@@ -113,7 +113,6 @@ android {
         // (the camera's tests: what was read on signs, and the rules all apps share, which answer in kante/SharedRules.kt)
         inputs.dir(rootProject.file('../../shared/ar-cases')).withPropertyName('arCases').withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.file(rulesDoor).withPropertyName('sharedRules').withPathSensitivity(PathSensitivity.NONE)
-        // (GitHub's machines are refused by Maven's own server now and then: .github/workflows/android.yml names a mirror)
         systemProperty 'robolectric.dependency.repo.url', providers.gradleProperty('santiagoMaven').getOrElse('https://repo.maven.apache.org/maven2')
         maxParallelForks = providers.gradleProperty('santiagoTestForks').getOrElse('1').toInteger()
         if (providers.gradleProperty('santiagoScreens').isPresent()) {

@@ -4,10 +4,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml', '.github/actions/rust/**']
   push:
     branches: [main]
-    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['engine/rust/**', 'data/stations3d/*.js', '!data/stations3d/*.solid.js', '!data/stations3d/solid-index.js', '!data/stations3d/_fixture.js', 'shared/search-*.json', 'shared/ar-cases/**', 'shared/example-trips/**', 'shared/example-fares/**', 'tools/display-bench/**', 'tools/scan-ocr-bench/manifest.json', 'engine/proto/**', 'tools/proto-enums.mts', 'engine/tools/pb/**', 'engine/tools/*.py', 'engine/scripts/*.py', 'engine/scripts/fetch-data.sh', 'deploy/**', 'engine/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml', '.github/actions/rust/**']
   workflow_dispatch:
 
 permissions:
@@ -67,29 +67,27 @@ jobs:
 
   engine:
     runs-on: ubuntu-latest
+    permissions: { contents: read, actions: write } # (to take away the cache from before)
     defaults:
       run:
         working-directory: engine/rust
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: engine/rust
+      - uses: ./.github/actions/rust
+        with: { name: engine }
       - name: Workspace tests including generated workflow contracts
         run: cargo test --workspace --locked --features kante-rules/bindings
       - name: Check the default feature set with Clippy
         run: cargo clippy --workspace --locked
-      # (what the camera saw is matched inside every app, and so are the small rules, also where the engine itself does not run)
-      - name: The AR matching and the small rules build for the browser, iPhone and Android
-        run: |
-          for t in wasm32-unknown-unknown aarch64-apple-ios aarch64-linux-android armv7-linux-androideabi; do
-            rustup target add "$t"
-            cargo check -p kante-sight -p kante-rules -p kante-map --locked --target "$t"
-          done
+      # (the other kinds of phone and the browser are built by the workflows of the three apps)
+      - name: The library compiles for a phone of 32 bits
+        run: rustup target add armv7-linux-androideabi && cargo check -p kante-client --locked --target armv7-linux-androideabi
       # (src/map.wgsl is made from shaders/*.slang and checked in, so that nobody needs Slang to build an app)
       - name: The map's shaders are what their sources say
         run: |
           mkdir "$RUNNER_TEMP/slang"
           curl -sSfL https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz | tar -xz -C "$RUNNER_TEMP/slang"
           SLANGC="$RUNNER_TEMP/slang/bin/slangc" crates/map/shaders/build.sh --check
+      - uses: ./.github/actions/rust
+        with: { name: engine, keep: true }
