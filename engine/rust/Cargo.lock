@@ -1314,6 +1314,7 @@ name = "kante-rules"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bincode",
  "chrono",
  "flate2",
  "form_urlencoded",

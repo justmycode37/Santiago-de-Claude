@@ -10,6 +10,7 @@ kante-line.workspace = true
 base64 = "0.22"
 form_urlencoded = "1.2"
 regex = { version = "1", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-perl"] }
+bincode.workspace = true
 prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 kante-fares.workspace = true
 kante-share.workspace = true

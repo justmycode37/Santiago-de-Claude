@@ -254,6 +254,13 @@ impl Track {
         }
     }
 
+    /// The same for the fleet itself.
+    fn way(&mut self) -> Option<body::Way> {
+        let key = Some(self.key);
+        let Reference { id, tail, lead, start, end, before, after, .. } = self.reference();
+        body::Way::handled([id, tail, lead], [start, end], [before, after], key, self.shape, self.sides)
+    }
+
     fn survey(&self) -> Survey {
         let points = |l: &Arc<Measured>| Points(l.points.clone());
         let own = Measured::new(self.line.points.clone()).cum;
@@ -504,6 +511,103 @@ pub(super) fn own(
         }
     }
     Some(rides.into_iter().map(|r| r.hop).collect())
+}
+
+/// A hop from one process to another: `t`: when the answer was right; `point`: where it was then, if that was measured.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Going {
+    pub id: String,
+    pub mode: i32,
+    pub hop: Hop,
+    pub t: Option<f64>,
+    pub point: Option<Place>,
+}
+impl Going {
+    fn row(&self) -> Row {
+        let v = &self.hop;
+        Row {
+            id: self.id.clone(),
+            mode: self.mode,
+            from: v.from,
+            to: v.to,
+            point: self.point,
+            dep: v.dep,
+            arr: v.arr,
+            t: self.t,
+            behind: v.behind.as_ref().and_then(Path::of),
+            way: Path::of(&v.way),
+            onward: v.onward.as_ref().map(|o| Next { dep: o.dep, way: Path::of(&o.way) }),
+        }
+    }
+    /// - Returns: whether it has any.
+    fn take(&mut self, placed: Option<Placed>) -> bool {
+        let Some(Placed { ways: [behind, way, onward], point }) = placed else { return false };
+        let put = |w: Option<&mut HopWay>, t: Option<Track>| {
+            if let Some((w, t)) = w.zip(t).filter(|(w, _)| w.path.is_some()) {
+                w.survey = Some(t.survey())
+            }
+        };
+        put(Some(&mut self.hop.way), way);
+        put(self.hop.behind.as_mut(), behind);
+        put(self.hop.onward.as_mut().map(|o| &mut o.way), onward);
+        self.point = point.or(self.point);
+        true
+    }
+}
+/// The tracks of the country, for whoever lays vehicles on them (`vehicle_map::lines`).
+pub struct Rails {
+    graph: Graph,
+    platforms: Option<Platforms>,
+    session: Mutex<Session>,
+}
+impl Rails {
+    /// The survey as it is shipped, which track each platform has, and how fast trains may go; the last two may lack.
+    pub fn read(rails: &[u8], platforms: Option<&[u8]>, speeds: Option<&[u8]>) -> Option<Self> {
+        let mut graph = Graph::read(&[rails])?;
+        // (a survey in tiles has them in itself)
+        graph.speeds = speeds.and_then(|f| super::survey::limits(f, graph.count())).or(graph.speeds);
+        let platforms = platforms.and_then(|f| Platforms::read(f, Some(graph.count()), Some(graph.ids.len())));
+        Some(Self { graph, platforms, session: Mutex::default() })
+    }
+    /// Each with the survey of its ways; whether it has any.
+    pub fn lay(&self, rides: &mut [Going]) -> Vec<bool> {
+        let rows: Vec<_> = rides.iter().map(Going::row).collect();
+        let placed = lay(&self.session, None, &self.graph, self.platforms.as_ref(), &rows);
+        rides.iter_mut().zip(placed).map(|(r, placed)| r.take(placed)).collect()
+    }
+}
+
+/// The ways that hops of one map lie on. The same way is the same line in every answer: then nothing is measured again.
+#[derive(Default)]
+pub struct Drawn(HashMap<u64, (Option<Track>, u64)>, u64);
+impl Drawn {
+    /// Another answer begins: what the last few did not need goes.
+    pub fn turn(&mut self) {
+        self.1 += 1;
+        let from = self.1.saturating_sub(4);
+        self.0.retain(|_, (_, used)| *used >= from)
+    }
+    /// The ways of a hop on the lines that were laid for it, or else as they were sent: behind, now and next.
+    pub fn ways(&mut self, v: &Hop) -> [Option<body::Way>; 3] {
+        let behind = v.behind.as_ref().filter(|w| w.end >= 1.).and_then(|w| self.way(w));
+        let now = if v.stands() { None } else { self.way(&v.way) };
+        [behind, now, v.onward.as_ref().filter(|o| o.way.start <= 0.).and_then(|o| self.way(&o.way))]
+    }
+    fn way(&mut self, w: &HopWay) -> Option<body::Way> {
+        let path = w.path.as_ref()?;
+        let places = |l: &Points| l.0.iter().map(|p| [p.lat.to_bits(), p.lon.to_bits()]).collect::<Vec<_>>();
+        let laid =
+            w.survey.as_ref().map(|s| (places(&s.points), s.tail.as_ref().map(places), s.lead.as_ref().map(places)));
+        let name = number((path.text(), [w.start, w.end].map(f64::to_bits), laid));
+        let turn = self.1;
+        let (track, used) = self.0.entry(name).or_insert_with(|| (Track::measured(w), turn));
+        *used = turn;
+        let mut way = track.as_mut()?.way()?;
+        if path.is_guessed() {
+            way.key = None
+        }
+        Some(way)
+    }
 }
 
 pub fn ridden(v: &Hop) -> Option<Value> {

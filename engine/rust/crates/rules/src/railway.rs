@@ -161,9 +161,9 @@ pub(super) fn lay(q: crate::own::wire::Lay) -> Option<Vec<crate::own::hop::Hop>>
     let (berths, platforms) = (q.berths.and_then(session), q.platforms.and_then(get));
     placement::own(&here, berths.as_deref(), &graph, platforms.as_deref(), q.rides, q.linked)
 }
-pub(super) use placement::ridden;
 #[cfg(feature = "bindings")]
 pub(super) use placement::schema;
+pub(super) use placement::{ridden, Drawn, Going, Rails};
 impl Question {
     pub(super) fn answer(self) -> Value {
         self.0.run().unwrap_or(Value::Null)

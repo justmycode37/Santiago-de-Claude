@@ -63,7 +63,7 @@ const LEVEL: f64 = 0.05;
 /// Metres from a road's middle to the middle of a bus at its edge.
 const EDGE: f64 = 1.525;
 
-type Tile = [u32; 2];
+pub type Tile = [u32; 2];
 
 /// Metres from the middle of a road to its edge; none for what no bus drives on.
 fn half(class: &str) -> Option<f64> {
@@ -410,23 +410,23 @@ struct Shelf {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct View {
-    zoom: f64,
+    pub zoom: f64,
     #[serde(default)]
-    tilted: bool,
+    pub tilted: bool,
     /// South, west, north, east.
     #[cfg_attr(feature = "bindings", schemars(with = "Vec<f64>"))]
-    view: [f64; 4],
-    at: Place,
-    clock: f64,
+    pub view: [f64; 4],
+    pub at: Place,
+    pub clock: f64,
     /// Offline, or data is to be saved: nothing is loaded for the buses.
     #[serde(default)]
-    dear: bool,
+    pub dear: bool,
     /// The map on screen loads these tiles itself: they are only looked for on the device.
     #[serde(default)]
-    loads: bool,
+    pub loads: bool,
     /// The host reads more in them than the roads of buses: it has all in view.
     #[serde(default)]
-    all: bool,
+    pub all: bool,
 }
 impl View {
     fn is_local(&self) -> bool {
@@ -435,20 +435,20 @@ impl View {
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
-struct Wanted {
+pub struct Wanted {
     #[cfg_attr(feature = "bindings", schemars(with = "Vec<u32>"))]
-    tile: Tile,
-    address: String,
+    pub tile: Tile,
+    pub address: String,
     /// Not from the network.
     local: bool,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Default, Serialize)]
 pub struct Change {
-    ask: Vec<Wanted>,
+    pub ask: Vec<Wanted>,
     /// These are held no more.
     #[cfg_attr(feature = "bindings", schemars(with = "Vec<Vec<u32>>"))]
-    drop: Vec<Tile>,
+    pub drop: Vec<Tile>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -820,25 +820,34 @@ impl State {
     pub fn is_off(&self, way: &Way) -> bool {
         self.book.road(way).is_some_and(|r| r.whole && r.laid.is_none())
     }
-    fn tiles(&mut self, q: &View) -> Change {
+    /// Which tiles to bring for a view; they are waited for until then.
+    pub fn tiles(&mut self, q: &View) -> Change {
         let wanted = (!q.all).then(|| self.book.wanted());
         let change = self.shelf.tiles(q, wanted.as_ref());
         let ask: Vec<Tile> = change.ask.iter().map(|w| w.tile).collect();
         self.book.asked(&ask, q.all);
         change
     }
+    /// Another process has read one.
+    pub fn there(&mut self, t: Tile) {
+        self.came(t, None);
+    }
+    /// The ways to be laid now, and by which tiles.
+    pub fn batch(&mut self) -> (u64, Vec<Open>) {
+        (self.shelf.version, self.open())
+    }
     fn came(&mut self, t: Tile, roads: Option<Arc<Roads>>) -> bool {
         self.book.due = true;
         self.shelf.came(t, roads)
     }
-    fn failed(&mut self, t: Tile, clock: f64) -> Option<f64> {
+    pub fn failed(&mut self, t: Tile, clock: f64) -> Option<f64> {
         self.book.due = true;
         self.shelf.failed(t, clock)
     }
     fn open(&mut self) -> Vec<Open> {
         self.book.open(&self.shelf, BATCH)
     }
-    fn take(&mut self, version: u64, rows: Vec<Match>) {
+    pub fn take(&mut self, version: u64, rows: Vec<Match>) {
         self.book.take(&self.shelf, version, rows)
     }
 }
@@ -960,6 +969,20 @@ impl Question {
             }
         }
     }
+}
+/// For who reads the tiles: one is held from now on, if it can be read.
+pub fn read(tile: Tile, file: &[u8]) -> bool {
+    shared().shelf.want(&[tile], &[], Try::default());
+    take_file(tile, file)
+}
+/// …these are not any more.
+pub fn drop(tiles: &[Tile]) {
+    shared().shelf.want(&[], tiles, Try::default())
+}
+/// …and ways on what is held.
+pub fn matched(open: Vec<Open>) -> Vec<Match> {
+    let drawn = shared().shelf.drawn();
+    lay(open, &drawn)
 }
 fn lay(open: Vec<Open>, drawn: &Drawn) -> Vec<Match> {
     let of = |o: Open| Match { key: o.key, laid: drawn.lay(&Line { points: o.points, cum: o.cum }) };

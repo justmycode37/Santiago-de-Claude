@@ -74,6 +74,12 @@ mod tunnels;
 mod vehicle_feed;
 mod vehicle_map;
 use vehicle_map::roads;
+/// The vehicles of a map, for the map itself (crates/map).
+pub mod vehicles {
+    pub use crate::vehicle_map::fleet::Look;
+    pub use crate::vehicle_map::lines::run;
+    pub use crate::vehicle_map::live::{spot, Halts, Live, Row, View, CALL, NEAR};
+}
 mod ways;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 mod web;

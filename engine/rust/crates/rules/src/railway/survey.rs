@@ -102,21 +102,23 @@ pub(super) struct Graph {
 impl Graph {
     /// SNRL numbers lines implicitly. SNRT tiles may repeat a complete line on either side of a tile boundary, and end with the speed limits of their points.
     pub fn load(files: Vec<String>) -> Option<Self> {
+        Self::read(&files.iter().map(|f| STANDARD.decode(f).ok()).collect::<Option<Vec<_>>>()?)
+    }
+    pub fn read(files: &[impl AsRef<[u8]>]) -> Option<Self> {
         let mut seen = std::collections::HashSet::new();
         let mut points = Vec::new();
         let mut lines = Vec::new();
         let mut limits = Vec::new();
-        for file in files {
-            let bytes = STANDARD.decode(file).ok()?;
+        for bytes in files.iter().map(AsRef::as_ref) {
             let tile = match bytes.get(..4)? {
                 b"SNRL" => false,
                 b"SNRT" => true,
                 _ => return None,
             };
-            if word(&bytes, 4)? != 1 {
+            if word(bytes, 4)? != 1 {
                 return None;
             }
-            let raw = inflate(bytes.get(12..)?, word(&bytes, 8)? as usize)?;
+            let raw = inflate(bytes.get(12..)?, word(bytes, 8)? as usize)?;
             let n = word(&raw, 0)? as usize;
             let m = word(&raw, 4)? as usize;
             if !(1..1 << 20).contains(&n) || !(2 * n..1 << 23).contains(&m) {
@@ -361,14 +363,16 @@ impl Graph {
 pub(super) struct Platforms(HashMap<(i32, i32), Vec<i32>>);
 impl Platforms {
     pub fn load(file: String, points: Option<usize>, lines: Option<usize>) -> Option<Self> {
-        let bytes = STANDARD.decode(file).ok()?;
+        Self::read(&STANDARD.decode(file).ok()?, points, lines)
+    }
+    pub fn read(bytes: &[u8], points: Option<usize>, lines: Option<usize>) -> Option<Self> {
         if bytes.get(..4)? != b"SNPT"
-            || word(&bytes, 4)? != 2
-            || points.is_some_and(|n| word(&bytes, 8) != Some(n as u32))
+            || word(bytes, 4)? != 2
+            || points.is_some_and(|n| word(bytes, 8) != Some(n as u32))
         {
             return None;
         }
-        let n = word(&bytes, 12)? as usize;
+        let n = word(bytes, 12)? as usize;
         if !(1..1 << 20).contains(&n) {
             return None;
         }
@@ -402,11 +406,13 @@ impl Platforms {
 }
 
 pub(super) fn speeds(file: String, points: usize) -> Option<Vec<u8>> {
-    let bytes = STANDARD.decode(file).ok()?;
+    limits(&STANDARD.decode(file).ok()?, points)
+}
+pub(super) fn limits(bytes: &[u8], points: usize) -> Option<Vec<u8>> {
     if bytes.get(..4)? != b"SNRV"
-        || word(&bytes, 4)? != 1
-        || word(&bytes, 8)? as usize != points
-        || word(&bytes, 12)? as usize != points
+        || word(bytes, 4)? != 1
+        || word(bytes, 8)? as usize != points
+        || word(bytes, 12)? as usize != points
     {
         return None;
     }

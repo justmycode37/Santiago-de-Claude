@@ -63,6 +63,17 @@ pub fn schema() -> Value {
     json!({"intent":schema_for!(Question),"actions":{"select":schema_for!(Selection),"poll":schema_for!(Delay)}})
 }
 
+/// How long until the next question (ms), by how the last ones went.
+pub fn next(failures: &mut u32, ok: bool, empty: bool) -> u64 {
+    let warming = empty && ok;
+    *failures = if ok && !warming { 0 } else { failures.saturating_add(1).min(10) };
+    match () {
+        _ if !ok => (RETRY << (*failures - 1)).min(2500),
+        _ if warming && *failures <= 3 => 2500,
+        _ => POLL,
+    }
+}
+
 impl Question {
     pub fn answer(self) -> Value {
         match self {
@@ -71,16 +82,8 @@ impl Question {
                 crate::json(Selection { mode, cancel: current != Mode::Stop && current != mode })
             }
             Self::Poll(Poll { failures, ok, empty }) => {
-                let warming = empty && ok;
-                let failures = if ok && !warming { 0 } else { failures.saturating_add(1).min(10) };
-                let delay = if !ok {
-                    let ceiling = 2500;
-                    (RETRY << (failures - 1)).min(ceiling)
-                } else if warming && failures <= 3 {
-                    2500
-                } else {
-                    POLL
-                };
+                let mut failures = failures;
+                let delay = next(&mut failures, ok, empty);
                 crate::json(Delay { failures, wait_ms: delay })
             }
         }

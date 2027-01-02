@@ -10,7 +10,7 @@ use super::coaches::{Known as Stands, Stage};
 use super::likely::{self, Times};
 use super::roads;
 use super::run::{self, Known as Limits, Table};
-use super::traffic::{Arrangement, Item, Level, State};
+use super::traffic::{Arrangement, Item, Level, Probe, State};
 use super::visibility::{metres_outside, rank, sight, Bounds, Candidate, Delay};
 use super::{Fade, Frame, Hop, Phase, Previous, Rear, Replacement, Schedule, Source, Span};
 use crate::geo::{dist_m, offset, xy, Place};
@@ -161,111 +161,126 @@ impl Once {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Answer {
+pub(super) struct Answer {
     /// What was asked for, in the host's words. Another one forgives nobody a missing answer.
     #[serde(default)]
-    scope: String,
+    pub(super) scope: String,
     /// The engine's clock, and the device's when it came.
-    time: Option<f64>,
-    clock: f64,
+    pub(super) time: Option<f64>,
+    pub(super) clock: f64,
     /// The middle of the view.
-    at: Place,
-    rows: Vec<Known>,
+    pub(super) at: Place,
+    pub(super) rows: Vec<Known>,
     /// These are never left out, whether an answer has them or not.
     #[serde(default)]
-    hold: Vec<String>,
+    pub(super) hold: Vec<String>,
     /// The same answer once more, for another view.
     #[serde(default)]
-    again: bool,
-    guest: Option<Guest>,
-    limit: Option<usize>,
+    pub(super) again: bool,
+    pub(super) guest: Option<Guest>,
+    pub(super) limit: Option<usize>,
 }
 #[derive(Deserialize)]
-struct Known {
+pub(super) struct Known {
     /// One with a `#` before it is unknown to every other answer.
-    id: String,
-    at: Place,
+    pub(super) id: String,
+    pub(super) at: Place,
     /// 0: whatever happens; 1: before the others.
-    tier: Option<u8>,
+    pub(super) tier: Option<u8>,
 }
 /// One the host knows of from elsewhere, as from the trip that is looked at.
 #[derive(Deserialize)]
-struct Guest {
-    id: String,
+pub(super) struct Guest {
+    pub(super) id: String,
     /// Also where the answer has it.
     #[serde(default)]
-    over: bool,
+    pub(super) over: bool,
 }
 
 #[derive(Deserialize)]
-struct Put {
-    rows: Vec<Record>,
-    clock: f64,
+pub(super) struct Put {
+    pub(super) rows: Vec<Record>,
+    pub(super) clock: f64,
     /// Of a guest: when its place was known, on the engine's clock.
-    since: Option<f64>,
+    pub(super) since: Option<f64>,
     /// These stay for as long as the host wants them, though no answer tells of them.
     #[serde(default)]
-    hold: HashSet<String>,
+    pub(super) hold: HashSet<String>,
+}
+
+/// What one looks like, whatever it does.
+#[derive(Debug, PartialEq)]
+pub struct Look {
+    pub label: String,
+    pub headsign: String,
+    /// Background, foreground, daylight and night line colours, 0xRRGGBB.
+    pub colors: [u32; 4],
+    pub live: bool,
+    pub extra: bool,
+    pub make: Make,
 }
 
 /// A vehicle as an answer tells of it. Times are seconds on the engine's clock.
 #[derive(Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Record {
-    id: String,
+pub(super) struct Record {
+    pub(super) id: String,
     #[serde(default)]
-    mode: i32,
+    pub(super) mode: i32,
     /// Its paths are those of the timetable, laid on nothing.
     #[serde(default)]
-    raw: bool,
+    pub(super) raw: bool,
     /// Where it heads if no way tells (radians).
-    bearing: Option<f64>,
-    from: Option<Place>,
-    to: Option<Place>,
-    point: Option<Place>,
+    pub(super) bearing: Option<f64>,
+    pub(super) from: Option<Place>,
+    pub(super) to: Option<Place>,
+    pub(super) point: Option<Place>,
     #[serde(default)]
-    seq: i64,
+    pub(super) seq: i64,
     #[serde(default)]
-    dep: f64,
+    pub(super) dep: f64,
     #[serde(default)]
-    arr: f64,
+    pub(super) arr: f64,
     /// When the answer was right, and how far along it was then by time.
-    anchor: Option<[f64; 2]>,
-    motion: Option<HopMotion>,
+    pub(super) anchor: Option<[f64; 2]>,
+    pub(super) motion: Option<HopMotion>,
     /// How its times were found: of a train that is not one of the journey under way.
-    likely: Option<likely::Forecast>,
+    pub(super) likely: Option<likely::Forecast>,
     /// Where it is on its way was measured, by a phone in it.
     #[serde(skip)]
-    measured: bool,
+    pub(super) measured: bool,
     #[serde(skip)]
-    told: Option<f64>,
+    pub(super) told: Option<f64>,
     #[serde(skip)]
-    run: Option<Arc<Table>>,
-    way: Option<Way>,
-    behind: Option<Way>,
-    onward: Option<Onward>,
+    pub(super) run: Option<Arc<Table>>,
+    pub(super) way: Option<Way>,
+    pub(super) behind: Option<Way>,
+    pub(super) onward: Option<Onward>,
     #[serde(default)]
-    goes_on: bool,
+    pub(super) goes_on: bool,
     /// Where a cab stops, at `from`, `to` and the stop after it.
     #[serde(default)]
-    marks: [Option<Place>; 3],
+    pub(super) marks: [Option<Place>; 3],
     #[serde(default)]
-    make: Make,
+    pub(super) make: Make,
     /// What it looks like: put into its row as it is.
     #[serde(default)]
-    look: Map<String, Value>,
+    pub(super) look: Map<String, Value>,
+    /// The same, for the map in this process.
+    #[serde(skip)]
+    pub(super) shown: Option<Arc<Look>>,
 }
 #[derive(Clone, PartialEq, Deserialize)]
-struct Onward {
-    to: Place,
+pub(super) struct Onward {
+    pub(super) to: Place,
     #[serde(default)]
-    seq: i64,
-    dep: f64,
-    arr: f64,
-    motion: Option<HopMotion>,
+    pub(super) seq: i64,
+    pub(super) dep: f64,
+    pub(super) arr: f64,
+    pub(super) motion: Option<HopMotion>,
     #[serde(skip)]
-    run: Option<Arc<Table>>,
-    way: Option<Way>,
+    pub(super) run: Option<Arc<Table>>,
+    pub(super) way: Option<Way>,
 }
 /// The hop one is on.
 #[derive(Clone)]
@@ -544,22 +559,22 @@ struct Shown {
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Mark {
-    at: Place,
+pub(super) struct Mark {
+    pub(super) at: Place,
     /// Where a camera looks that goes with it.
-    eye: Place,
-    f: f64,
-    seq: i64,
-    from: Place,
-    to: Place,
-    stands: bool,
-    speed: f64,
-    change: Option<f64>,
-    strength: f64,
+    pub(super) eye: Place,
+    pub(super) f: f64,
+    pub(super) seq: i64,
+    pub(super) from: Place,
+    pub(super) to: Place,
+    pub(super) stands: bool,
+    pub(super) speed: f64,
+    pub(super) change: Option<f64>,
+    pub(super) strength: f64,
     /// It fades out here and will be elsewhere: who is in it is there already.
-    leaving: bool,
+    pub(super) leaving: bool,
     /// Nothing has been heard of it for a while.
-    stale: bool,
+    pub(super) stale: bool,
 }
 fn strength(change: Option<f64>) -> f64 {
     change.map_or(1., |c| (1. - 2. * c / CHANGE).abs())
@@ -850,105 +865,112 @@ pub(super) const SWITCH: f64 = 0.04;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Step {
+pub(super) struct Step {
     /// The engine's clock, if it is known, and the device's.
-    now: Option<f64>,
-    clock: f64,
+    pub(super) now: Option<f64>,
+    pub(super) clock: f64,
     /// South, west, north, east. Those far out of it take turns.
-    view: Option<Bounds>,
+    pub(super) view: Option<Bounds>,
     /// Looked at in every step wherever it is.
-    focus: Option<String>,
-    own: Option<Own>,
+    pub(super) focus: Option<String>,
+    pub(super) own: Option<Own>,
     #[serde(default)]
-    reduced: bool,
+    pub(super) reduced: bool,
 }
 #[derive(Deserialize)]
-struct Own {
+pub(super) struct Own {
     /// The hop it is on, by the ways the phone goes by.
-    record: Record,
+    pub(super) record: Record,
     /// How far along that its middle is.
-    f: f64,
-    speed: f64,
+    pub(super) f: f64,
+    pub(super) speed: f64,
     /// It was put elsewhere.
     #[serde(default)]
-    jumped: bool,
+    pub(super) jumped: bool,
     /// It comes to them: a camera is with them already.
     #[serde(default)]
-    entry: bool,
+    pub(super) entry: bool,
     /// Nothing may fade or glide, though the host moves the others as ever.
     #[serde(default)]
-    reduced: bool,
+    pub(super) reduced: bool,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Picture {
-    clock: f64,
-    zoom: f64,
-    view: Option<Bounds>,
+pub(super) struct Picture {
+    pub(super) clock: f64,
+    pub(super) zoom: f64,
+    pub(super) view: Option<Bounds>,
     /// Metres round the view in which something of one may be seen that is not in it.
-    pad: f64,
+    pub(super) pad: f64,
     /// What the host sees better than by the view: 0 not at all, 1 near, 2 there.
-    sights: BTreeMap<String, u8>,
+    pub(super) sights: BTreeMap<String, u8>,
     /// The line one drives that is drawn on a bridge's deck.
-    decks: BTreeMap<String, Vec<Place>>,
-    levels: Option<Vec<[Level; 2]>>,
+    pub(super) decks: BTreeMap<String, Vec<Place>>,
+    pub(super) levels: Option<Vec<[Level; 2]>>,
     /// The host can tell how high two that cross are.
-    check: bool,
+    pub(super) check: bool,
     /// The host brings the tiles of the map's roads: a bus that was not drawn yet waits a moment for its own.
-    roads: bool,
+    pub(super) roads: bool,
     /// Also what a badge lies on, for its height.
-    rides: bool,
+    pub(super) rides: bool,
     /// The host draws the camera's frames by itself between two of these: also those near the view, and the bodies a little
     /// before they are seen.
-    ahead: bool,
+    pub(super) ahead: bool,
     /// One that has gone less than so many metres lies as it did, but for `focus`.
-    slack: f64,
-    focus: Option<String>,
-    reduced: bool,
+    pub(super) slack: f64,
+    pub(super) focus: Option<String>,
+    pub(super) reduced: bool,
     /// Only these, where they have gone since the last time.
-    only: Option<HashSet<String>>,
-    pace: Option<Pace>,
+    pub(super) only: Option<HashSet<String>>,
+    pub(super) pace: Option<Pace>,
+}
+impl Picture {
+    fn bodies(&self) -> bool {
+        self.zoom >= if self.ahead { 14.2 } else { BODIES }
+    }
 }
 /// For a host that asks when the next step is worth it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Pace {
-    running: bool,
+pub(super) struct Pace {
+    pub(super) running: bool,
     #[serde(default)]
-    follow: bool,
+    pub(super) follow: bool,
     /// Points a metre.
-    scale: f64,
+    pub(super) scale: f64,
     /// The camera rests: metres a badge reaches over the view's edge.
-    edge: Option<f64>,
+    pub(super) edge: Option<f64>,
     /// The part of the view no sheet lies over.
-    open: Option<Bounds>,
+    pub(super) open: Option<Bounds>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Row<'a> {
+pub(super) struct Row<'a> {
     #[serde(flatten)]
-    look: &'a Map<String, Value>,
-    id: &'a str,
-    mode: i32,
+    pub(super) look: &'a Map<String, Value>,
+    #[serde(skip)]
+    pub(super) shown: Option<&'a Arc<Look>>,
+    pub(super) id: &'a str,
+    pub(super) mode: i32,
     #[serde(flatten)]
-    mark: Mark,
-    moving: bool,
+    pub(super) mark: Mark,
+    pub(super) moving: bool,
     /// Another number whenever it was laid anew.
-    stamp: u64,
+    pub(super) stamp: u64,
     /// The ways it lies on, by the numbers the host has for them.
     #[serde(skip_serializing_if = "Option::is_none")]
-    ride: Option<Ride>,
+    pub(super) ride: Option<Ride>,
     #[serde(skip_serializing_if = "Option::is_none")]
     lie: Option<Lie<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    cars: Vec<[Place; 2]>,
+    pub(super) cars: Vec<[Place; 2]>,
     /// Which of its cars are in a tunnel. None: none of them is.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tunnel: Vec<bool>,
+    pub(super) tunnel: Vec<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    seen: Option<[usize; 2]>,
+    pub(super) seen: Option<[usize; 2]>,
 }
 /// Metres along its ride, for the host's heights.
 #[derive(Serialize)]
@@ -962,24 +984,24 @@ struct Lie<'a> {
 }
 
 #[derive(Deserialize)]
-struct Seat {
-    id: String,
+pub(super) struct Seat {
+    pub(super) id: String,
     /// Metres to its front from its middle.
     #[serde(default)]
-    metres: f64,
+    pub(super) metres: f64,
 }
 #[derive(Serialize)]
-struct Seated {
-    at: Place,
+pub(super) struct Seated {
+    pub(super) at: Place,
     /// The same without what the host pulls it by: its middle on its way, how far to the right, and what a camera adds.
-    middle: Place,
-    toward: Place,
-    right: f64,
-    pan: Option<[Place; 2]>,
-    metres: f64,
+    pub(super) middle: Place,
+    pub(super) toward: Place,
+    pub(super) right: f64,
+    pub(super) pan: Option<[Place; 2]>,
+    pub(super) metres: f64,
     /// Its middle is in a tunnel.
-    under: bool,
-    ride: Option<Ride>,
+    pub(super) under: bool,
+    pub(super) ride: Option<Ride>,
 }
 #[derive(Deserialize)]
 struct Stretch {
@@ -992,8 +1014,30 @@ struct Stretch {
     look: bool,
 }
 
+/// Which rows of an answer are on the map, who stays though it has them not, and who has nothing but a name yet.
+pub(super) struct Took {
+    pub show: Vec<usize>,
+    pub keep: Vec<String>,
+    pub new: Vec<String>,
+    pub guest: bool,
+}
+/// Those in view as they lie now: the number of each, how fast it goes, and whether it moves.
+pub(super) struct Laying {
+    looks: Vec<(usize, f64, bool)>,
+    pub fastest: f64,
+    /// Milliseconds until the next step is worth it (`Pace`).
+    pub wait: Option<i64>,
+}
+/// What of a place and the metres round it is seen: 0 nothing, 1 it is near, 2 something.
+pub(super) type Sees<'a> = &'a dyn Fn(Place, f64) -> u8;
+
 impl Fleet {
     fn answer(&mut self, q: Answer) -> Value {
+        let Some(Took { show, keep, new, guest }) = self.take(q) else { return Value::Null };
+        json!({"show":show,"keep":keep,"new":new,"guest":guest})
+    }
+    /// Who is on the map from now on; none: the answer was overtaken by a later one.
+    pub(super) fn take(&mut self, q: Answer) -> Option<Took> {
         let other = q.scope != self.scope;
         if other {
             (self.scope, self.time) = (q.scope, None)
@@ -1002,7 +1046,7 @@ impl Fleet {
             if let Some(time) = q.time.filter(|&t| t > 0.) {
                 // (an earlier one that took longer)
                 if self.time.is_some_and(|was| time < was) {
-                    return Value::Null;
+                    return None;
                 }
                 self.time = Some(time)
             }
@@ -1067,11 +1111,11 @@ impl Fleet {
             self.vehicles.push(v)
         }
         // (a host that was interrupted between an answer and its records tells of these again)
-        let new: Vec<&str> = self.vehicles.iter().filter(|v| v.record.is_none()).map(|v| v.id.as_str()).collect();
-        json!({"show":show,"keep":keep,"new":new,"guest":has_guest.is_some()})
+        let new = self.vehicles.iter().filter(|v| v.record.is_none()).map(|v| v.id.clone()).collect();
+        Some(Took { show, keep, new, guest: has_guest.is_some() })
     }
 
-    fn put(&mut self, q: Put) {
+    pub(super) fn put(&mut self, q: Put) {
         let mut roads = roads::shared();
         roads.begin();
         for r in q.rows {
@@ -1107,7 +1151,7 @@ impl Fleet {
     }
 
     /// Moves them on; who has gone since.
-    fn step(&mut self, q: &Step) -> Vec<String> {
+    pub(super) fn step(&mut self, q: &Step) -> Vec<String> {
         self.dress();
         let mut gone = vec![];
         self.vehicles.retain(|v| {
@@ -1236,7 +1280,21 @@ impl Fleet {
     }
 
     fn place(&mut self, q: &Picture) -> Value {
-        let bodies = q.zoom >= if q.ahead { 14.2 } else { BODIES };
+        let laying = match self.picture(q, None) {
+            Ok(l) => l,
+            Err(checks) => return json!({"checks":checks}),
+        };
+        let rows: Vec<_> = self.rows(&laying, q.clock).collect();
+        let mut said = json!({"rows":rows,"fastest":laying.fastest,"wait":laying.wait});
+        if q.roads {
+            // (the host is to have ways laid on them: `lay` of the roads)
+            said["lay"] = json!(q.bodies() && roads::shared().is_due())
+        }
+        said
+    }
+    /// Lays those in view. - `sees`: what the map sees better than by `view`
+    pub(super) fn picture(&mut self, q: &Picture, sees: Option<Sees<'_>>) -> Result<Laying, Vec<[Probe; 2]>> {
+        let bodies = q.bodies();
         self.badges = !bodies;
         let mut waiting = false;
         let mut roads = (q.roads && bodies).then(roads::shared);
@@ -1252,10 +1310,11 @@ impl Fleet {
             }
             let plan = s.leg.plan(s.f, s.came.as_ref());
             let back = self.traffic.held.get(&v.id).filter(|_| bodies).map_or(0., |h| h.back);
-            let sight = match (q.sights.get(&v.id), &q.view) {
-                (Some(&n), _) => n,
+            let reach = || back + if bodies { s.reach(&plan) } else { 0. };
+            let sight = match (q.sights.get(&v.id).copied().or_else(|| Some(sees?(s.at, reach()))), &q.view) {
+                (Some(n), _) => n,
                 (_, Some(_)) if q.ahead && q.focus.as_ref() == Some(&v.id) => 2,
-                (_, Some(view)) => sight(view, s.at, q.pad + back + if bodies { s.reach(&plan) } else { 0. }),
+                (_, Some(view)) => sight(view, s.at, q.pad + reach()),
                 _ => 2,
             };
             if sight == 0 {
@@ -1306,7 +1365,7 @@ impl Fleet {
                 Arrangement { clock: q.clock, items, levels: q.levels.clone(), check: q.check, snap: q.reduced }
                     .solve(&self.traffic);
             match solved {
-                Err(checks) => return json!({"checks":checks}),
+                Err(checks) => return Err(checks),
                 Ok((rows, next)) => {
                     self.traffic = next;
                     positions.extend(rows.into_iter().map(|p| (p.change, p.moving, p.body)))
@@ -1368,46 +1427,67 @@ impl Fleet {
         if let Some(p) = pace.as_mut().filter(|_| waiting) {
             p.event = p.event.min(100)
         }
-        let rows: Vec<Row> = looks
-            .iter()
-            .filter_map(|&(i, speed, moving)| {
-                let v = &self.vehicles[i];
-                let l = v.laid.as_ref()?;
-                let mut mark = l.shown.mark(self.is_stale(v, q.clock));
-                mark.speed = speed;
-                if let Some(b) = l.body.as_ref().filter(|b| !b.cars.is_empty()) {
-                    mark.at = b.centre
-                }
-                let body = l.body.as_ref();
-                Some(Row {
-                    look: &l.shown.leg.of.look,
-                    id: &v.id,
-                    mode: l.shown.leg.of.mode,
-                    mark,
-                    moving,
-                    stamp: l.stamp,
-                    ride: body.and_then(|b| b.ride),
-                    lie: body.map(|b| Lie {
-                        rear: b.rear,
-                        middle: b.rear + l.shown.leg.of.make.length() / 2.,
-                        along: &b.along,
-                        toward: b.toward,
-                        back: l.back,
-                        aside: l.aside,
-                    }),
-                    cars: body.map_or(vec![], |b| b.cars.clone()),
-                    tunnel: body.map_or(vec![], Body::tunnel),
-                    seen: body.filter(|b| !b.cars.is_empty()).map(|b| b.seen),
-                })
-            })
-            .collect();
         let wait = pace.map(|p| p.wait(!self.vehicles.is_empty()));
-        let mut said = json!({"rows":rows,"fastest":fastest,"wait":wait});
-        if q.roads {
-            // (the host is to have ways laid on them: `lay` of the roads)
-            said["lay"] = json!(bodies && roads::shared().is_due())
+        Ok(Laying { looks, fastest, wait })
+    }
+    pub(super) fn rows<'a>(&'a self, laying: &'a Laying, clock: f64) -> impl Iterator<Item = Row<'a>> {
+        laying.looks.iter().filter_map(move |&(i, speed, moving)| {
+            let v = &self.vehicles[i];
+            let l = v.laid.as_ref()?;
+            let mut mark = l.shown.mark(self.is_stale(v, clock));
+            mark.speed = speed;
+            if let Some(b) = l.body.as_ref().filter(|b| !b.cars.is_empty()) {
+                mark.at = b.centre
+            }
+            let body = l.body.as_ref();
+            Some(Row {
+                look: &l.shown.leg.of.look,
+                shown: l.shown.leg.of.shown.as_ref(),
+                id: &v.id,
+                mode: l.shown.leg.of.mode,
+                mark,
+                moving,
+                stamp: l.stamp,
+                ride: body.and_then(|b| b.ride),
+                lie: body.map(|b| Lie {
+                    rear: b.rear,
+                    middle: b.rear + l.shown.leg.of.make.length() / 2.,
+                    along: &b.along,
+                    toward: b.toward,
+                    back: l.back,
+                    aside: l.aside,
+                }),
+                cars: body.map_or(vec![], |b| b.cars.clone()),
+                tunnel: body.map_or(vec![], Body::tunnel),
+                seen: body.filter(|b| !b.cars.is_empty()).map(|b| b.seen),
+            })
+        })
+    }
+    /// Where one is without what lies between them.
+    pub(super) fn mark(&self, id: &str) -> Option<Mark> {
+        let v = self.vehicles.iter().find(|v| v.id == id)?;
+        Some(v.shown.as_ref()?.mark(self.is_stale(v, self.clock)))
+    }
+    pub(super) fn marks(&self) -> impl Iterator<Item = (&str, Mark)> {
+        let mark = |v: &'_ Vehicle| Some(v.shown.as_ref()?.mark(self.is_stale(v, self.clock)));
+        self.vehicles.iter().filter_map(move |v| Some((v.id.as_str(), mark(v)?)))
+    }
+    /// One nobody has answered for; where it goes comes with `put`.
+    pub(super) fn meet(&mut self, id: &str, clock: f64) {
+        if !self.vehicles.iter().any(|v| v.id == id) {
+            self.vehicles.push(Vehicle { held: true, ..Vehicle::new(id.into(), clock) })
         }
-        said
+    }
+    /// Only these stay.
+    pub(super) fn retain(&mut self, stays: impl Fn(&str) -> bool) {
+        self.vehicles.retain(|v| stays(&v.id))
+    }
+    pub(super) fn ids(&self) -> impl Iterator<Item = &str> {
+        self.vehicles.iter().map(|v| v.id.as_str())
+    }
+    /// It is known how it goes.
+    pub(super) fn has(&self, id: &str) -> bool {
+        self.vehicles.iter().any(|v| v.id == id && v.record.is_some())
     }
 
     /// These are on screen: the lines under them stay as they are. The others may go over to their roads, unless `some`
@@ -1441,7 +1521,7 @@ impl Fleet {
         }
     }
 
-    fn seat(&self, q: &Seat) -> Option<Seated> {
+    pub(super) fn seat(&self, q: &Seat) -> Option<Seated> {
         let v = self.vehicles.iter().find(|v| v.id == q.id)?;
         let s = v.shown.as_ref()?;
         let held = self.traffic.held.get(&v.id).cloned().unwrap_or_default();
@@ -1580,16 +1660,21 @@ impl<'a> Watch<'a> {
 #[derive(Deserialize)]
 pub struct Cover {
     /// South, west, north, east of what is looked at; `had`: the last answer.
-    view: Bounds,
-    had: Option<(Bounds, f64)>,
+    pub(super) view: Bounds,
+    pub(super) had: Option<(Bounds, f64)>,
     /// Whoever looks at it goes somewhere: the vehicles round them are needed well before they are seen.
     #[serde(default)]
-    goes: bool,
+    pub(super) goes: bool,
 }
 impl Cover {
     /// The engine refuses more, corner to corner (km); a little is left for rounding.
-    const MOST: f64 = 119.;
+    pub(super) const MOST: f64 = 119.;
     pub fn ask(&self) -> Value {
+        let Some(((asked, size), same)) = self.cover() else { return Value::Null };
+        json!({"box":asked,"size":size,"same":same})
+    }
+    /// The box with the size of what it was for, and whether that is still the one it had; none: that is too much.
+    pub(super) fn cover(&self) -> Option<((Bounds, f64), bool)> {
         let km = |[s, w, n, e]: Bounds| dist_m([s, w].into(), [n, e].into()) / 1000.;
         let grown = |b: Bounds, m: f64| {
             let (a, c) = (offset([b[0], b[1]].into(), -m, -m), offset([b[2], b[3]].into(), m, m));
@@ -1599,12 +1684,12 @@ impl Cover {
         let [s, w, n, e] = self.view;
         let size = km(self.view);
         if !(s < n && w < e && s >= -90. && n <= 90. && w >= -180. && e <= 180.) || size > Self::MOST {
-            return Value::Null;
+            return None;
         }
         // (a city's vehicles are not kept coming for a single stop)
         let need = if self.goes { grown(self.view, 1800.) } else { self.view };
-        if let Some((had, _)) = self.had.as_ref().filter(|(b, was)| size >= 0.55 * was && holds(b, need)) {
-            return json!({"box":had,"size":self.had.as_ref().map(|h| h.1),"same":true});
+        if let Some(had) = self.had.filter(|(b, was)| size >= 0.55 * was && holds(b, need)) {
+            return Some((had, true));
         }
         let pad = |share: f64| {
             let (y, x) = ((n - s) * share, (e - w) * share);
@@ -1618,7 +1703,7 @@ impl Cover {
                 asked = both
             }
         }
-        json!({"box":asked,"size":size,"same":false})
+        Some(((asked, size), false))
     }
 }
 

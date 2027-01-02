@@ -1,10 +1,13 @@
 //! Display, placement and interpolation of public vehicles on a map (`fleet`), and the parts of it that other views use.
+mod answer;
 pub(super) mod body;
 mod coaches;
 mod contact;
-mod fleet;
+pub(super) mod fleet;
 mod interpolate;
 pub(super) mod likely;
+pub(super) mod lines;
+pub(super) mod live;
 pub(super) mod roads;
 pub(super) mod run;
 mod traffic;

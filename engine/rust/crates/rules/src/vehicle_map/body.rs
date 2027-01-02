@@ -161,6 +161,22 @@ impl Way {
         self.pins = [Some(self.id), self.tail, self.lead].map(|id| id.and_then(lookup));
         self
     }
+    /// One by the handles of its lines, as `Track` of the railway has them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn handled(
+        [id, tail, lead]: [Option<usize>; 3],
+        [start, end]: [f64; 2],
+        [before, after]: [Option<f64>; 2],
+        key: Option<u64>,
+        shape: Option<u64>,
+        sides: [Option<Place>; 2],
+    ) -> Option<Self> {
+        // (as wide as JSON would have it: only whether it is the same is asked)
+        let laid = shape.map(|s| [0., s as f64]);
+        let sides = shape.map(|_| sides);
+        let (on_road, moved, pins) = (false, false, Default::default());
+        Some(Self { id: id?, start, end, before, after, tail, lead, key, laid, sides, on_road, moved, pins })
+    }
     pub fn number(&self) -> usize {
         self.id
     }

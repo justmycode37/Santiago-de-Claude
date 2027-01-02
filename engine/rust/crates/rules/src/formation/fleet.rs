@@ -22,6 +22,17 @@ pub enum Query {
 static ROSTERS: Mutex<Vec<Option<Roster>>> = Mutex::new(Vec::new());
 pub const LONG: &[&str] = &["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "NJ", "TGV", "RJ", "RJX", "PE", "EXT"];
 
+/// The number of a roster by its two files.
+pub fn open(vehicles: &str, table: &str) -> Option<usize> {
+    let opened = Query::Open([vehicles.into(), table.into()]).answer();
+    Some(opened.get("id")?.as_u64()? as usize)
+}
+impl Line {
+    pub fn new(mode: i32, category: &str, name: &str, operator: &str) -> Self {
+        Self { mode, category: category.into(), name: name.into(), operator: operator.into() }
+    }
+}
+
 impl Query {
     pub fn answer(self) -> Value {
         let with = |id: usize, f: &dyn Fn(&Roster) -> Value| {

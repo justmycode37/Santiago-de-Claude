@@ -11,6 +11,8 @@ use std::sync::{Arc, OnceLock};
 pub struct Path {
     text: String,
     line: OnceLock<Arc<Line>>,
+    /// Nobody knows a way: it goes straight.
+    is_guess: bool,
 }
 
 fn write_path<S: Serializer>(p: &Option<Arc<Path>>, s: S) -> Result<S::Ok, S::Error> {
@@ -19,12 +21,21 @@ fn write_path<S: Serializer>(p: &Option<Arc<Path>>, s: S) -> Result<S::Ok, S::Er
 
 fn read_path<'a, D: Deserializer<'a>>(d: D) -> Result<Option<Arc<Path>>, D::Error> {
     let text = Option::<String>::deserialize(d)?;
-    Ok(text.map(|text| Arc::new(Path { text, line: OnceLock::new() })))
+    Ok(text.map(|text| Arc::new(Path::told(text))))
 }
 
 impl Path {
+    pub fn told(text: String) -> Self {
+        Self { text, line: OnceLock::new(), is_guess: false }
+    }
     pub fn laid(points: Vec<Place>) -> Self {
-        Self { text: encode(&points), line: OnceLock::from(Arc::new(Line::new(points))) }
+        Self { text: encode(&points), line: OnceLock::from(Arc::new(Line::new(points))), is_guess: false }
+    }
+    pub fn guessed(points: Vec<Place>) -> Self {
+        Self { is_guess: true, ..Self::laid(points) }
+    }
+    pub fn is_guessed(&self) -> bool {
+        self.is_guess
     }
     pub fn text(&self) -> &str {
         &self.text
@@ -176,6 +187,23 @@ pub struct Marks {
 }
 
 impl Hop {
+    /// Of one of which only its place is known.
+    pub fn at(place: Place) -> Self {
+        Self {
+            from: place,
+            to: place,
+            dep: 0.,
+            arr: 0.,
+            seq: 0,
+            way: HopWay::default(),
+            onward: None,
+            behind: None,
+            mode: Mode::default(),
+            on_request: false,
+            name: None,
+            marks: Marks::default(),
+        }
+    }
     pub fn stands(&self) -> bool {
         self.from == self.to
     }
