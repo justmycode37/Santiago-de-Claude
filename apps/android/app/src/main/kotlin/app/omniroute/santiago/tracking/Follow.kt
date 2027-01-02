@@ -1271,6 +1271,8 @@ object Follow {
             ownVehicle(now)
             val reply = following.tell(model, now, host(), sample, did) ?: return null
             if (reply.lost) onRide(NOT_UPDATED)
+            // (they chose something else: the rules wait for no position any more)
+            if (did.cancel && !did.another || reply.accepted) onward = null
             // (posted: what is shown comes first)
             if (reply.another) onward?.let { scope.launch(Dispatchers.Main) { it() } }.also { onward = null }
             reply.take?.let {
