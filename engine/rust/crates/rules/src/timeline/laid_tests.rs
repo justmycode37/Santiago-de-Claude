@@ -126,6 +126,14 @@ fn a_journey_is_laid_out_with_all_its_times_and_lines() {
     assert_eq!(bare["steps"], laid["steps"]);
     assert!(lay(&json!({"journey":"not a journey"}), 0).is_null());
 }
+#[test]
+fn a_journey_with_nothing_in_it_is_no_trouble() {
+    let none = told(&journey(900, 900, vec![]));
+    assert_eq!(all(&lay(&none, 0), "kind"), ["walk", "arrive"]);
+    let step = json!({"step":{"id":990_001,"journey":1,"version":1,"now":0,"pace":1,"options":"","trip":none}});
+    assert_eq!(crate::follow::answer(&step.to_string()).err(), None);
+    assert!(lay(&told(&journey(900, 900, vec![Kind::Ride(RideLeg::default())])), 0).is_null());
+}
 
 /// They stay in it where it goes on by another number. Each of its legs keeps its own half of the stop between them.
 #[test]

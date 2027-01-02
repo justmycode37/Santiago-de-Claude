@@ -590,6 +590,10 @@ impl Told {
             let trip: pb::Trip = message(&h.trip)?;
             heard.insert(format!("{}|{}", trip.trip_id, trip.service_date), (trip, h.at));
         }
+        let has_stops = |r: &pb::RideLeg| r.from.is_some() && r.to.is_some();
+        if journey.legs.iter().any(|l| matches!(&l.kind, Some(LegKind::Ride(r)) if !has_stops(r))) {
+            return Err("a ride without its stops".into());
+        }
         let legs = journey.legs.iter().map(input).collect();
         let Assembly { mut parts, arrival } = Plan { arr: journey.arr.into(), legs }.parts();
         // (after another vehicle than planned nobody waits for the time of the planned one, and nothing is said of it until the engine has been asked)
