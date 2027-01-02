@@ -164,7 +164,7 @@ internal class StationTransfers(
             if (underway) null
             else
                 optionalModel {
-                    paths.find(original, before, after, options.stationPrefs(start), canRequest)
+                    paths.find(original, before, after, options, start, canRequest)
                 }
         suspend fun StationPath.whole() =
             if (gaps.isEmpty()) this
