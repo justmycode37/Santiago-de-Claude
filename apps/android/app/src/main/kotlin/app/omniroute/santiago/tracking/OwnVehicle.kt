@@ -80,11 +80,6 @@ internal data class OwnShown(
     val isEntering: Boolean,
 )
 
-/** When it is at a stop (s, the engine's clock). */
-internal data class OwnTime(val seq: Int, val arr: Double, val dep: Double?)
-
-internal data class OwnTimes(val id: String, val isSeen: Boolean, val times: List<OwnTime>)
-
 internal typealias OwnPlan = OwnWire.Plan
 
 internal fun ownMode(mode: Mode): OwnWire.Mode =
@@ -356,12 +351,6 @@ internal class OwnVehicle(
         if (OwnSwitch.works) OwnWire.geometry(OwnWire.Geometry(tracker = tracker, metres = at, piece = true))?.hop
         else null
 
-    fun times(): OwnTimes? {
-        if (key == null) return null
-        val s = ask(Op.TIMES) ?: return null
-        return OwnTimes(s.id ?: return null, s.isSeen, s.times.map { OwnTime(it.seq.toInt(), it.arr, it.dep) })
-    }
-
     fun reset() {
         fixed = false
         knowing?.cancel()
@@ -380,35 +369,4 @@ internal class OwnVehicle(
                 OwnWire.Mode.FUNICULAR,
             )
     }
-}
-
-private fun correction(trip: Trip, times: List<OwnTime>, seen: Boolean): OwnWire.Correction? {
-    if (!OwnSwitch.works || times.isEmpty()) return null
-    return OwnWire.correct(
-        OwnWire.Correct(
-            trip.callsList.map(::ownCall),
-            seen,
-            state = trip.liveInfo.stateValue,
-            times = times.map { OwnWire.Time(it.arr, it.dep, it.seq.toLong()) },
-        ),
-    )
-}
-
-/** Whether these times are worth drawing the journey anew for. */
-internal fun isNews(trip: Trip, times: List<OwnTime>) = correction(trip, times, false)?.news == true
-
-/** The trip with the times that the place of its vehicle makes. */
-internal fun corrected(trip: Trip, own: OwnTimes): Trip {
-    val result = correction(trip, own.times, own.isSeen) ?: return trip
-    val b = trip.toBuilder().clearPosition()
-    for (p in result.patches) {
-        val call = trip.getCalls(p.index).toBuilder().setLive(true)
-        p.arr?.let { call.setArr(it.toInt()) }
-        p.dep?.let { call.setDep(it.toInt()) }
-        p.aimedArr?.let { call.setAimedArr(it.toInt()) }
-        p.aimedDep?.let { call.setAimedDep(it.toInt()) }
-        b.setCalls(p.index, call)
-    }
-    if (trip.hasLiveInfo()) b.setLiveInfo(trip.liveInfo.toBuilder().setStateValue(result.state))
-    return b.build()
 }

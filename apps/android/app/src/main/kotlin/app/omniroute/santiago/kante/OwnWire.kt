@@ -36,8 +36,6 @@ internal object OwnWire {
             .put("to", JSONArray(to.map { it }))
     }
     data class Call(
-        val aimedArr: Long? = null,
-        val aimedDep: Long? = null,
         val arr: Double? = null,
         val dep: Double? = null,
         val live: Boolean,
@@ -47,8 +45,6 @@ internal object OwnWire {
         val skipped: Boolean
     ) {
         fun write(): JSONObject = JSONObject()
-            .put("aimedArr", aimedArr?.let { it })
-            .put("aimedDep", aimedDep?.let { it })
             .put("arr", arr?.let { it })
             .put("dep", dep?.let { it })
             .put("live", live)
@@ -56,18 +52,6 @@ internal object OwnWire {
             .put("pos", pos?.let { JSONArray(it.map { it }) })
             .put("seq", seq)
             .put("skipped", skipped)
-    }
-    data class Correct(
-        val calls: List<Call>,
-        val isSeen: Boolean,
-        val state: Int,
-        val times: List<Time>
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("calls", JSONArray(calls.map { it.write() }))
-            .put("isSeen", isSeen)
-            .put("state", state)
-            .put("times", JSONArray(times.map { it.write() }))
     }
     data class Felt(
         val t: Double,
@@ -327,7 +311,6 @@ internal object OwnWire {
         CLOCK("clock"),
         SAID("said"),
         ATTACH("attach"),
-        RAW_TIMES("rawTimes"),
         STEADY("steady"),
         SENSE("sense"),
         BEGIN("begin"),
@@ -576,32 +559,6 @@ internal object OwnWire {
             .put("hop", hop.write())
             .put("id", id)
     }
-    data class Patch(
-        val aimedArr: Long? = null,
-        val aimedDep: Long? = null,
-        val arr: Long? = null,
-        val dep: Long? = null,
-        val index: Int
-    ) {
-        companion object { fun read(data: JSONObject) = Patch(
-            aimedArr = data.get("aimedArr").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
-            aimedDep = data.get("aimedDep").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
-            arr = data.get("arr").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
-            dep = data.get("dep").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toLong() },
-            index = (data.get("index") as Number).toInt()
-        ) }
-    }
-    data class Correction(
-        val news: Boolean,
-        val patches: List<Patch>,
-        val state: Int
-    ) {
-        companion object { fun read(data: JSONObject) = Correction(
-            news = data.get("news") as Boolean,
-            patches = (data.get("patches") as JSONArray).let { a -> List(a.length()) { i -> Patch.read(a.get(i) as JSONObject) } },
-            state = (data.get("state") as Number).toInt()
-        ) }
-    }
     data class Sample(
         val before: Hop? = null,
         val end: Double,
@@ -762,7 +719,6 @@ internal object OwnWire {
             wantsGps = data.get("wantsGps") as Boolean
         ) }
     }
-    fun correct(input: Correct): Correction? = Rules.ask(RuleName.OWN, JSONObject().put("correct", input.write()))?.let { Correction.read(it as JSONObject) }
     fun geometry(input: Geometry): Sample? = Rules.ask(RuleName.OWN, JSONObject().put("geometry", input.write()))?.let { Sample.read(it as JSONObject) }
     fun lay(input: Lay): List<Hop>? = Rules.ask(RuleName.OWN, JSONObject().put("lay", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Hop.read(a.get(i) as JSONObject) } } }
     fun nearby(input: Nearby): List<Int>? = Rules.ask(RuleName.OWN, JSONObject().put("nearby", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } }

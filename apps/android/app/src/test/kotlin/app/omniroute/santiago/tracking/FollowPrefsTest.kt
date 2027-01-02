@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.hearing
 import app.omniroute.santiago.tracking.TestTrips.T
 import kante.v1.Trip
 import org.junit.Assert.assertEquals

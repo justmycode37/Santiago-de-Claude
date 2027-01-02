@@ -830,7 +830,7 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 } else null,
             onOptions = { openJourneyOptions(model, journey, from, to, isSportDetail) },
             onTime = {
-                if (following && follow != null) model.editJourneyTime(follow.engineJourney.dep, false, follow)
+                if (following && follow != null) model.editJourneyTime(follow.journey.dep, false, follow)
                 else openJourneyTime(model, journey, from, to, isSportDetail)
             },
         )
@@ -1061,7 +1061,7 @@ internal fun openGuidanceDetails(model: Planner, follow: FollowState) {
         model.plannedFrom = query?.from
         model.plannedTo = query?.to
     }
-    val journey = follow.engineJourney
+    val journey = follow.journey
     prepareJourneyQueryContext(model, journey, model.plannedFrom, model.plannedTo, clearIfNoDestination = true)
     model.details(journey)
 }

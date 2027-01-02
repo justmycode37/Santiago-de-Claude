@@ -1,7 +1,7 @@
 package app.omniroute.santiago.live
 
-import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.SharedRules
+import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.map.runExplorerTripPolling
 import java.io.IOException
 import kante.v1.Position
@@ -28,7 +28,10 @@ class RefreshVisiblePlanTest {
         var succeed = true
 
         val job = launch {
-            runVisiblePlanRefresh(online, poll = { LiveWire.Poll(now = 100.0, start = 0.0, end = 200.0) }) { force ->
+            val next = { ok: Boolean ->
+                TimelineWire.ask(TimelineWire.Ask(now = 100.0, start = 0.0, failed = !ok))?.delayMs()
+            }
+            runVisiblePlanRefresh(online, next) { force ->
                 calls += force
                 succeed
             }

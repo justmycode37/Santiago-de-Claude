@@ -11,7 +11,6 @@ internal data class Extras(
     val to: String = "",
     val startedAt: Long = 0,
     val rerouting: Boolean = false,
-    val liveAt: Long? = null,
     /**
      * A confirmed other vehicle with a journey from on board it (shown instead of the plain "other vehicle" notice).
      */
@@ -112,7 +111,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
                 (m.steps.lastOrNull() as? FootStep)?.walk?.directionsUnavailable == true
             },
         walk = guidance,
-        liveAtMs = x.liveAt,
+        liveAtMs = view.checked?.toLong(),
         liveStale = view.notice != FollowWire.Notice.NONE,
         offline = view.notice == FollowWire.Notice.OFFLINE,
         notices = notices,

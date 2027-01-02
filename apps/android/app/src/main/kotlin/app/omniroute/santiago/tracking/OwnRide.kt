@@ -12,8 +12,6 @@ import kante.v1.Vehicle
 
 internal fun ownCall(c: StopCall) =
     OwnWire.Call(
-        aimedArr = if (c.hasAimedArr()) u32(c.aimedArr) else null,
-        aimedDep = if (c.hasAimedDep()) u32(c.aimedDep) else null,
         arr = if (c.hasArr()) u32(c.arr).toDouble() else null,
         dep = if (c.hasDep()) u32(c.dep).toDouble() else null,
         live = c.live,

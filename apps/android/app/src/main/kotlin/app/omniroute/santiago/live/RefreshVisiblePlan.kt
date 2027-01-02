@@ -1,5 +1,7 @@
 package app.omniroute.santiago.live
 
+import android.content.Context
+import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -12,7 +14,7 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.journeys.sameAs
 import app.omniroute.santiago.kante.EngineClock
-import app.omniroute.santiago.kante.LiveWire
+import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.keptDeparture
 import app.omniroute.santiago.refreshKeptDeparture
 import app.omniroute.santiago.tracking.FollowState
@@ -23,10 +25,15 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 
+internal fun Context.lowPower() = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+
+internal fun TimelineWire.Questions.delayMs() = (delayS * 1000).toLong()
+
 /** Going offline cancels the in-flight read. Reconnection bypasses the successful response cache. */
 internal suspend fun runVisiblePlanRefresh(
     online: Flow<Boolean>,
-    poll: () -> LiveWire.Poll?,
+    /** When to ask again, by whether it was answered. Null: never. */
+    next: (ok: Boolean) -> Long?,
     onOffline: () -> Unit = {},
     refresh: suspend (force: Boolean) -> Boolean,
 ) {
@@ -42,9 +49,7 @@ internal suspend fun runVisiblePlanRefresh(
         while (currentCoroutineContext().isActive) {
             val ok = refresh(force)
             force = false
-            val input = poll() ?: return@collectLatest
-            val next = LiveWire.poll(input.copy(failed = !ok)) ?: return@collectLatest
-            delay(next.delayMs())
+            delay(next(ok) ?: return@collectLatest)
         }
     }
 }
@@ -74,12 +79,10 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
                     DepartureRefreshOutcome.RESCHEDULED -> model.reminderRevision++
                     DepartureRefreshOutcome.UNCHANGED -> Unit
                 }
-                val start = kept.leaveMs / 1000.0
                 val next =
-                    LiveWire.poll(
-                        LiveWire.Poll(
-                            start = start,
-                            end = start,
+                    TimelineWire.ask(
+                        TimelineWire.Ask(
+                            start = kept.leaveMs / 1000.0,
                             now = EngineClock.nowMs() / 1000.0,
                             early = true,
                             lowPower = context.lowPower(),
@@ -95,7 +98,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
     // The following service is already retrieving this journey. Don't issue
     // a second set of live requests when opening its step-by-step view.
     if (visible == Panel.Details && follow != null && follow.journey.sameAs(model.active)) {
-        LaunchedEffect(follow.engineJourney) { model.active = follow.engineJourney }
+        LaunchedEffect(follow.journey) { model.active = follow.journey }
         return
     }
     if (model.timetable == null) return
@@ -103,7 +106,7 @@ internal fun RefreshVisiblePlan(model: Planner, follow: FollowState?) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             runVisiblePlanRefresh(
                 online = networkAvailability(context),
-                poll = { model.livePoll()?.copy(lowPower = context.lowPower()) },
+                next = { ok -> model.liveState(failed = !ok, lowPower = context.lowPower())?.delayMs() },
                 onOffline = { model.updateLiveNotice(offline = true) },
             ) { force ->
                 model.refreshTimes(force)

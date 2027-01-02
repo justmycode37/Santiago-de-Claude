@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.PlanRequest
 import kante.v1.TripRequest
 import kante.v1.Via
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -505,14 +504,14 @@ class LocalEngineTest {
         val engine = w.engine()
         engine.isInFront(false)
         val client = KanteClient(local = engine)
-        assertEquals(14, refusal { client.refresh(emptyList()) }.code)
+        assertEquals(14, refusal { client.refresh("") }.code)
         assertTrue(w.asked.isEmpty())
         engine.isInFront(true)
         until { engine.isReady }
         engine.isInFront(false)
         until { !engine.isReady }
         w.replies = mapOf("Refresh" to Answer.Done(NONE, true))
-        assertEquals(0, client.refresh(emptyList()).tripsCount)
+        assertEquals(0, client.refresh("").length)
         assertEquals(listOf("Refresh"), w.asked.toList())
         assertTrue(w.loaded.isEmpty())
     }
@@ -524,16 +523,16 @@ class LocalEngineTest {
         val client = KanteClient("https://example.invalid", off, w.opened())
         // The app's engine says by the timetable what it has no live data for, where it is allowed to.
         w.hasLive = false
-        assertEquals(14, refusal { client.refresh(emptyList()) }.code)
+        assertEquals(14, refusal { client.refresh("") }.code)
         assertEquals(14, refusal { client.liveTrip(TripRequest.getDefaultInstance()) }.code)
         assertEquals(listOf("Refresh", "GetTrip"), w.asked.toList())
         // Not even when it does so unasked.
         w.replies = mapOf("Refresh" to Answer.Done(NONE, false), "GetTrip" to Answer.Done(NONE, false))
-        assertEquals(14, refusal { client.refresh(emptyList()) }.code)
+        assertEquals(14, refusal { client.refresh("") }.code)
         assertEquals(14, refusal { client.liveTrip(TripRequest.getDefaultInstance()) }.code)
         // With live data the app may.
         w.replies = mapOf("Refresh" to Answer.Done(NONE, true))
-        assertEquals(0, client.refresh(emptyList()).tripsCount)
+        assertEquals(0, client.refresh("").length)
     }
 
     @Test

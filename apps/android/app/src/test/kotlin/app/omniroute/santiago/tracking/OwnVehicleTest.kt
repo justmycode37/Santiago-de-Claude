@@ -1,6 +1,7 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.BuildConfig
+import app.omniroute.santiago.journeys.hearing
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.Rules
@@ -251,21 +252,6 @@ class OwnVehicleTest {
         assertNull(o.key)
         assertFalse(o.status.isGoing)
         assertNull(o.show())
-        assertNull(o.times())
-    }
-
-    @Test
-    fun itsPlaceMakesTheTimesOfTheStopsAhead() {
-        val o = own()
-        o.follow(plan)
-        go(o, 80)
-        val got = o.times()!!
-        assertEquals(key, got.id)
-        val next = corrected(trip, got)
-        assertEquals(trip.getCalls(1).arr, next.getCalls(1).aimedArr)
-        assertEquals(4695.0, next.getCalls(1).arr.toDouble(), 25.0)
-        assertEquals(LiveState.LIVE_STATE_OBSERVED, next.liveInfo.state)
-        assertFalse("the engine's own stays as it is", trip.getCalls(1).hasAimedArr())
     }
 
     @Test
@@ -365,14 +351,6 @@ class OwnVehicleTest {
     }
 
     @Test
-    fun smallDifferencesAreNoNewsAndNoTimesChangeNothing() {
-        fun one(more: Int) = listOf(OwnTime(1, trip.getCalls(1).arr + more.toDouble(), null))
-        assertFalse(isNews(trip, one(10)))
-        assertTrue(isNews(trip, one(20)))
-        assertSame(trip, corrected(trip, OwnTimes(key, true, emptyList())))
-    }
-
-    @Test
     fun switchedOffNothingIsAskedOrDrawn() {
         OwnSwitch.isOn = false
         var asked = 0
@@ -386,7 +364,6 @@ class OwnVehicleTest {
         o.motion(listOf(OwnWire.Felt(device.toDouble(), 0.0, 0.0, 9.81)), 1.0)
         o.look()
         assertNull(o.show())
-        assertNull(o.times())
         assertEquals(0, asked)
         assertEquals(OwnStatus(), o.status)
         assertNull(o.plan)

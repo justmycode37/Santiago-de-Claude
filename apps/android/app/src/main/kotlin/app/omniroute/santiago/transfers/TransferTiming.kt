@@ -2,13 +2,13 @@ package app.omniroute.santiago.transfers
 
 import app.omniroute.santiago.kante.FollowWire.Kind
 import app.omniroute.santiago.kante.FollowWire.Stage
-import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.key
 import kante.v1.AlertKind
 import kante.v1.AlertSeverity
 import kante.v1.Journey
 import kante.v1.JourneyAlert
 import kante.v1.PlanOptions
+import kante.v1.Trip
 import kante.v1.Walk
 import kante.v1.WalkKind
 
@@ -28,8 +28,8 @@ internal val Walk.directionsUnavailable: Boolean
 /**
  * It was said of the journey as planned ([plan]), and what was [heard] since or another way of its walk says otherwise.
  */
-internal fun JourneyAlert.isObsolete(plan: Journey, heard: Map<String, LiveTrip>, step: Stage?): Boolean {
-    fun tripAt(i: Int) = plan.legsList.getOrNull(i)?.takeIf { it.hasRide() }?.let { heard[it.ride.key]?.trip }
+internal fun JourneyAlert.isObsolete(plan: Journey, heard: Map<String, Trip>, step: Stage?): Boolean {
+    fun tripAt(i: Int) = plan.legsList.getOrNull(i)?.takeIf { it.hasRide() }?.let { heard[it.ride.key] }
     val trip = if (hasLeg()) tripAt(leg)?.takeIf { it.callsCount > 0 } else null
     val isReplaced = step != null && (step.lost || step.way != null)
     return when (kind) {

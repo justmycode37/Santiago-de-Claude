@@ -1,9 +1,7 @@
 package app.omniroute.santiago.journeys
 
 import app.omniroute.santiago.kante.SharedRules
-import app.omniroute.santiago.tracking.LiveTrip
 import kante.v1.Journey
-import kante.v1.OtherWay
 import kante.v1.PlaceRef
 import kante.v1.StopCall
 import kante.v1.Trip
@@ -38,66 +36,6 @@ class TimelineTest {
             .addAllCalls(stops.asList())
             .build()
 
-    @Test
-    fun anotherVehicleOfTheLineTakesTheRidesPlace() {
-        val planned =
-            trip(
-                    "j",
-                    walk(-120, 120),
-                    ride("a", 0, 0) {
-                        setFrom(stop("A", 5, dep = 0)).setTo(stop("C", 7, arr = 600))
-                        addIntermediate(stop("B", 6, arr = 290, dep = 300))
-                        setTowards("Old").addOtherWays(OtherWay.getDefaultInstance())
-                    },
-                    walk(600, 60),
-                    leg("z", stop("C", 1, dep = 1200), stop("D", 2, arr = 1800)),
-                )
-                .changesSaid(stand = true)
-                .held()
-        val calls =
-            arrayOf(
-                stop("Before", 0, dep = 200),
-                stop("A", 1, arr = 290, dep = 300),
-                stop("B", 2, arr = 590, dep = 600),
-                stop("C", 3, arr = 900, dep = 910),
-            )
-        val other = vehicle("b", *calls)
-
-        val result = planned.on(1, heard(other), asPlanned)!!
-        val ride = result.getLegs(1).ride
-        assertEquals("b", ride.tripId)
-        assertEquals("Away", ride.headsign)
-        assertEquals("77", ride.number)
-        assertEquals(listOf(1, 2, 3), listOf(ride.from.seq, ride.getIntermediate(0).seq, ride.to.seq))
-        assertEquals(T + 300, ride.from.dep)
-        assertFalse(ride.hasTowards())
-        assertEquals(0, ride.otherWaysCount)
-        assertTrue("said of the vehicle they are not on", result.said.ridesList.none { it.firstLeg == 1 })
-        assertEquals(planned.legsCount, result.legsCount)
-        assertEquals(planned.getLegs(3), result.getLegs(3))
-        assertEquals("the engine is asked by the planned times", T, result.asHeld(emptyMap()).getLegs(1).ride.dep)
-        assertEquals("b", result.asHeld(emptyMap()).getLegs(1).ride.tripId)
-
-        assertNull("a walk", planned.on(0, heard(other), asPlanned))
-        assertNull("the one planned", planned.on(1, heard(vehicle("a", *calls)), asPlanned))
-        assertNull("it leaves out a stop", planned.on(1, heard(vehicle("b", calls[1], calls[3])), asPlanned))
-        assertNull(planned.on(1, heard(other.toBuilder().setCancelled(true).build()), asPlanned))
-        assertNull(planned.on(1, heard(other.toBuilder().setLine(testLine(name = "5")).build()), asPlanned))
-        assertNull(planned.on(9, heard(other), asPlanned))
-    }
-
-    @Test
-    fun aRideThatGoesOnAsAnotherTripStaysAsPlanned() {
-        val through =
-            trip(
-                "j",
-                leg("a", stop("A", 1, dep = 0), stop("B", 2, arr = 300)),
-                leg("a2", stop("B", 1, dep = 310), stop("C", 2, arr = 600), through = true),
-            )
-        assertNull(through.on(0, heard(vehicle("b", stop("A", 1, dep = 100), stop("B", 2, arr = 400))), asPlanned))
-        assertNull(through.on(1, heard(vehicle("b", stop("B", 1, dep = 410), stop("C", 2, arr = 700))), asPlanned))
-    }
-
     private fun Journey.through(vararg vias: Pair<String, Int>) =
         toBuilder()
             .addAllVia(
@@ -106,8 +44,6 @@ class TimelineTest {
                 },
             )
             .build()
-
-    private fun heard(trip: Trip) = LiveTrip(trip, 0)
 
     private fun Journey.rides() = parts().filterIsInstance<Part.Ride>()
 
@@ -159,18 +95,17 @@ class TimelineTest {
                     walk(900, 100),
                     leg("b", stop("E", 1, dep = 1200), stop("F", 2, arr = 1500)),
                 )
-                .held()
                 .through("st:B" to 0, "st:D" to 60)
         assertEquals(1200 - 900 - 60 - 100, journey.transfers().single().spare)
         fun later(c: StopCall, s: Int) = c.toBuilder().setArr(c.arr + s).setDep(c.dep + s).build()
         val live = vehicle("a", a[0], a[1], stop("X", 3, 400, 410), later(a[2], 60))
-        val restored = journey.hearing(mapOf("a|20270115" to heard(live)), null, asPlanned)
+        val restored = journey.hearing(live)
         val ride = restored.rides()[0]
         assertEquals(listOf("A", "B", "X", "C", "D"), ride.stops.map { it.quay.stationName })
         assertEquals("B", ride.vias[0].passing!!.quay.stationName)
         assertEquals(Stopover("D", 60), ride.vias[1])
         val onward = vehicle("a2", stop("C", 1, dep = 670), stop("D", 2, arr = 1100))
-        val late = restored.hearing(mapOf("a2|20270115" to heard(onward)), null, asPlanned)
+        val late = restored.hearing(onward)
         assertEquals(-60, late.transfers().single().spare)
         assertEquals(listOf(T + 1100, T + 1200), late.getLegs(2).walk.let { listOf(it.dep, it.arr) })
     }

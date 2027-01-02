@@ -84,8 +84,6 @@ data class FollowState(
     val rideOffer: RideOffer? = null,
     /** Whether they have been at this place on the way, which only they know (Follow.answerVia). */
     val viaQuestion: ViaQuestion? = null,
-    /** [journey] with the engine's times alone: what is asked about, kept or shared. */
-    val engineJourney: Journey = journey,
     /** The rides they have been on, by their legs. */
     val riding: Set<Int> = emptySet(),
 )

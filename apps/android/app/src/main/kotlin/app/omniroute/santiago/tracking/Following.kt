@@ -61,7 +61,7 @@ internal class Following(kept: String? = null) {
     var model: TripModel? = null
         private set
 
-    /** What they were told of the journey last, with which settings, and the count of the times that it was another. */
+    /** The journey that they were told last, with which settings, and the count of the times that it was another. */
     private var told: Pair<Journey, PlanOptions>? = null
     private var version = 0L
 
@@ -76,11 +76,14 @@ internal class Following(kept: String? = null) {
         FollowWire.stop(FollowWire.Stop(id))
     }
 
-    /** Says how things stand, and what came of what was asked for. [now] is the clock of [trip]. */
+    /**
+     * Says how things stand, and what came of what was asked for. [now] is the clock of [trip], which they are told of
+     * where it is neither the one that they were told last nor what they made of it since ([model]).
+     */
     fun tell(trip: Journey, now: Long, host: Host, fix: Fix? = null, did: Did = Did()): FollowWire.Reply? {
         val options = host.options
         unheard = (unheard + listOfNotNull(fix?.takeIf { it.validSensorReading() })).takeLast(60)
-        if (told?.first !== trip || told?.second != options) {
+        if (told?.second != options || told?.first !== trip && model?.journey !== trip) {
             told = trip to options
             version++
         }
@@ -117,7 +120,7 @@ internal class Following(kept: String? = null) {
         reply.keep?.let { kept = it }
         if (reply.take != null) return reply
         show = reply.show
-        show?.trip?.let { model = before.with(trip, it, options) }
+        show?.trip?.let { model = before.with(it, options) }
         this.fix =
             show?.fix?.let { r ->
                 val t = r.t.toLong()

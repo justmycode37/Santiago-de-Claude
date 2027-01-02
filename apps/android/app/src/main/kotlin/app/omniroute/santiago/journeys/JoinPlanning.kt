@@ -5,17 +5,17 @@ import app.omniroute.santiago.kante.JoinWire
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.NOT_READY
+import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.kante.asOriginRef
 import app.omniroute.santiago.kante.asRef
 import app.omniroute.santiago.kante.askWithin
 import app.omniroute.santiago.kante.parseBuffer
 import app.omniroute.santiago.storage.metres
-import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.key
-import app.omniroute.santiago.tracking.tripKey
 import com.google.protobuf.MessageLite
 import com.google.protobuf.Parser
 import java.io.IOException
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.*
@@ -181,22 +181,22 @@ internal class JoinPlanner(
     }
 
     private suspend fun refresh(found: List<Found>, options: PlanOptions): List<JoinOption> {
-        val input = JoinWire.Batches(legs = found.map { it.journey.legsCount })
-        val batches = JoinWire.batches(input).requiredForJoin()
-        return batches
+        val at = now()
+        val asks =
+            TimelineWire.ask(TimelineWire.Ask(journeys = found.map { it.journey.told() }, now = at, whole = true))
+        return asks
+            .requiredForJoin()
+            .requests
             .inParallel { batch ->
-                val ways = batch.map { found[it] }
-                val q = RefreshRequest.newBuilder().addAllJourneys(ways.map { it.journey.asHeld(emptyMap()) }).build()
-                val answer = request("Refresh", q, RefreshResponse.parser())?.takeIf { it.realtime }
-                val trips =
-                    answer?.tripsList.orEmpty().associate {
-                        tripKey(it.tripId, it.serviceDate) to LiveTrip(it, EngineClock.nowMs())
-                    }
+                val ways = batch.of.map { found[it] }
+                val q = RefreshRequest.parseFrom(Base64.getDecoder().decode(batch.question))
+                val answer = request("Refresh", q, RefreshResponse.parser())?.takeIf { it.realtime }?.words()
+                val heard = answer?.let { ways.map(Found::journey).hear(it, (now() * 1000).toLong(), options) }
                 ways.mapIndexedNotNull { j, way ->
-                    val said = answer?.saidList?.getOrNull(j)?.takeIf { it.leave != 0 }
-                    val journey = if (said == null) way.journey else way.journey.hearing(trips, said, options)
+                    val by = heard?.get(j)?.takeIf { it.checked }
+                    val journey = by?.journey ?: way.journey
                     val meeting = way.meet.meeting(journey) ?: return@mapIndexedNotNull null
-                    JoinOption(journey, meeting, checked = said != null)
+                    JoinOption(journey, meeting, checked = by != null)
                 }
             }
             .flatten()

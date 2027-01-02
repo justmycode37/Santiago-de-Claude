@@ -15,12 +15,6 @@ internal object JoinWire {
             .put("maxWalkMin", maxWalkMin)
             .put("walkS", walkS)
     }
-    data class Batches(
-        val legs: List<Int>
-    ) {
-        fun write(): JSONObject = JSONObject()
-            .put("legs", JSONArray(legs.map { it }))
-    }
     data class Best(
         val ways: List<Feeder>
     ) {
@@ -197,7 +191,6 @@ internal object JoinWire {
         ) }
     }
     fun access(input: Access): Departure? = Rules.ask(RuleName.JOIN, JSONObject().put("access", input.write()))?.let { Departure.read(it as JSONObject) }
-    fun batches(input: Batches): List<List<Int>>? = Rules.ask(RuleName.JOIN, JSONObject().put("batches", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } } } } }
     fun best(input: Best): Selection? = Rules.ask(RuleName.JOIN, JSONObject().put("best", input.write()))?.let { Selection.read(it as JSONObject) }
     fun calls(input: Calls): List<Stop>? = Rules.ask(RuleName.JOIN, JSONObject().put("calls", input.write()))?.let { (it as JSONArray).let { a -> List(a.length()) { i -> Stop.read(a.get(i) as JSONObject) } } }
     fun change(input: Change): Transfer? = Rules.ask(RuleName.JOIN, JSONObject().put("change", input.write()))?.let { Transfer.read(it as JSONObject) }

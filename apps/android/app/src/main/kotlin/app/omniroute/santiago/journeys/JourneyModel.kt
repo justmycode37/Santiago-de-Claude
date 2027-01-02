@@ -91,7 +91,7 @@ internal val Journey.endsWithSteps: Boolean
             getLegs(legsCount - 1).hasWalk() &&
             said.arrive > 0 &&
             !said.hasFreeAt() &&
-            (!hasHeld() || held.legsList.last().walk.durationS == legsList.last().walk.durationS)
+            plan.legsList.last().walk.durationS == legsList.last().walk.durationS
 
 /**
  * When one is there, as it is shown: where one walks at the end, to the nearest minute, so that ride and walk add up
@@ -104,6 +104,15 @@ internal val Journey.shownArr: Int
             endsWithSteps -> said.arrive
             else -> Math.floorDiv(arr + 30, 60) * 60
         }
+
+internal fun RideLeg.calls(): List<StopCall> = listOf(from) + intermediateList + to
+
+/**
+ * How late its first ride leaves (below 0: early), where the engine holds it worth a word in a list or at the top, else
+ * 0. Null: no live time is known, or nothing is said yet.
+ */
+internal fun Journey.startDelay(): Int? =
+    if (hasSaid()) legsList.firstOrNull { it.hasRide() }?.ride?.from?.delay(true)?.let { said.lateMin } else null
 
 internal fun StopCall.minutesFromSchedule(boarding: Boolean): Int? =
     when {
@@ -160,12 +169,18 @@ internal sealed interface Part {
 
     data class Foot(override val index: Int, val walk: Walk) : Part
 
-    /** [via]: where this ride goes, or on the way. */
+    /**
+     * [via]: where this ride goes, or on the way. [turns]: the legs where the vehicle goes on as another line or to
+     * another place while you stay on board.
+     */
     data class Ride(
         override val index: Int,
         val legs: List<RideLeg>,
         val vias: List<Stopover> = emptyList(),
-        val stops: List<StopCall> = legs.displayCalls(),
+        val turns: List<Int> = emptyList(),
+        /** Between two legs is one stop: as it is left. */
+        val stops: List<StopCall> =
+            legs.dropLast(1).flatMap { listOf(it.from) + it.intermediateList } + legs.last().calls(),
     ) : Part {
         val first
             get() = legs.first()

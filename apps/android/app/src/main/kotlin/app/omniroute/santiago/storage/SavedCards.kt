@@ -1,8 +1,11 @@
 package app.omniroute.santiago.storage
 
 import android.content.Context
+import app.omniroute.santiago.journeys.asPlanned
+import app.omniroute.santiago.journeys.compact
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.journeys.plan
+import app.omniroute.santiago.journeys.relaid
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import java.io.DataInputStream
@@ -13,9 +16,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kante.v1.Journey
-import kante.v1.Leg
-import kante.v1.RideLeg
-import kante.v1.Walk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,60 +34,22 @@ internal data class SavedCard(
 /** Only native protobuf decoding and encoding stay here. Rust admits the layout and chooses card flags. */
 private fun Journey.layout(input: JSONObject): JSONObject? {
     val legs = JSONArray()
-    for (leg in legsList) {
+    for (leg in plan.legsList) {
         when {
             leg.hasWalk() -> legs.put(JSONObject.NULL)
             leg.hasRide() -> legs.put(JSONArray(listOf(leg.ride.tripId, leg.ride.serviceDate)))
             else -> return null
         }
     }
-    input
-        .put("legs", legs)
-        .put("held", JSONArray(held.legsList.map { it.hasRide() }))
-        .put("ranges", JSONArray(said.ridesList.map { JSONArray(listOf(it.firstLeg, it.lastLeg)) }))
+    input.put("legs", legs).put("ranges", JSONArray(said.ridesList.map { JSONArray(listOf(it.firstLeg, it.lastLeg)) }))
     return Rules.ask(RuleName.SAVED_TRIPS, JSONObject().put("layout", input)) as? JSONObject
 }
 
 internal fun SavedTrip.snapshot(journey: Journey, at: Int): SavedCard? {
     val boarding = journey.legsList.firstOrNull { it.hasRide() }?.ride?.from?.departure
     val request = JSONObject().put("dep", journey.dep).put("savedDep", dep).put("boarding", boarding)
-    val layout = journey.held().layout(request) ?: return null
+    val layout = journey.layout(request) ?: return null
     return SavedCard(journey, at, fromBoarding = layout.getBoolean("board"))
-}
-
-/** Keep the engine's original walks and the calls needed for live updates. A walk may start at a private GPS fix. */
-private fun Journey.forCard(): Journey {
-    val card = Journey.newBuilder().setDep(dep).setArr(arr).setHeld(held().held)
-    if (hasSaid()) card.setSaid(said)
-    for (leg in legsList) {
-        val part = Leg.newBuilder()
-        if (leg.hasRide()) {
-            val r = leg.ride
-            part.setRide(
-                RideLeg.newBuilder()
-                    .setTripId(r.tripId)
-                    .setServiceDate(r.serviceDate)
-                    .setLine(r.line)
-                    .setFrom(r.from)
-                    .setTo(r.to)
-                    .setCancelled(r.cancelled)
-                    .setStayOnBoard(r.stayOnBoard)
-                    .setOnboard(r.onboard),
-            )
-        } else if (leg.hasWalk()) {
-            val w = leg.walk
-            part.setWalk(
-                Walk.newBuilder()
-                    .setKind(w.kind)
-                    .setDep(w.dep)
-                    .setArr(w.arr)
-                    .setDurationS(w.durationS)
-                    .setDistanceM(w.distanceM),
-            )
-        }
-        card.addLegs(part)
-    }
-    return card.build()
 }
 
 private val disk = Dispatchers.IO.limitedParallelism(1)
@@ -112,7 +74,7 @@ internal class SavedCards(app: Context) {
             file.delete()
             return@launch
         }
-        val compact = card.journey.forCard()
+        val compact = card.journey.compact() ?: return@launch
         val layout =
             compact.layout(JSONObject().put("board", card.fromBoarding).put("live", card.live)) ?: return@launch
         directory.mkdirs()
@@ -139,7 +101,8 @@ internal class SavedCards(app: Context) {
                     val identity = JSONArray(listOf(input.readUTF(), saved.trip.rides))
                     val at = input.readInt()
                     val flags = input.readUnsignedByte()
-                    val journey = Journey.parseFrom(input)
+                    // (the released version wrote it with its legs as they ran then)
+                    val journey = Journey.parseFrom(input).relaid(asPlanned)
                     val layout =
                         journey.layout(JSONObject().put("flags", flags).put("identity", identity)) ?: return@use null
                     SavedCard(journey, at, live = layout.getBoolean("live"), fromBoarding = layout.getBoolean("board"))

@@ -1,6 +1,5 @@
 package app.omniroute.santiago.journeys
 
-import app.omniroute.santiago.tracking.OnboardJourney
 import app.omniroute.santiago.tracking.key
 import kante.v1.Journey
 import kante.v1.JourneySaid
@@ -99,7 +98,8 @@ internal fun joinedJourney(friend: Journey, atLeg: Int, trip: Trip, call: Int, f
     val end = trip.callsList.indexOfFirst { it.seq == ride.to.seq }
     if (call !in 0 until end) return null
     val boarding =
-        OnboardJourney.rideFrom(ride, trip, call, end)
+        (boarded(ride, trip, trip.getCalls(call).seq) ?: return null)
+            .toBuilder()
             .clearOtherWays()
             .clearChangeStops()
             .setStayOnBoard(false)
@@ -107,7 +107,7 @@ internal fun joinedJourney(friend: Journey, atLeg: Int, trip: Trip, call: Int, f
             .setCancelled(ride.cancelled || trip.cancelled)
             .build()
     val legs = feeder.legsList + Leg.newBuilder().setRide(boarding).build() + friend.legsList.drop(atLeg + 1)
-    // A fresh message also drops the original held journey, via points and exposure.
+    // A fresh message also drops what was heard of the original journey, its via points and exposure.
     return Journey.newBuilder()
         .setId("join:${ride.tripId}:${boarding.from.seq}")
         .setDep(feeder.dep)
@@ -126,7 +126,6 @@ internal fun joinedJourney(friend: Journey, atLeg: Int, trip: Trip, call: Int, f
             joinedSaid(feeder, friend, atLeg, boarding)?.let { setSaid(it) }
         }
         .build()
-        .held()
 }
 
 internal val JoinOption.runs: Boolean

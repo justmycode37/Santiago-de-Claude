@@ -4,14 +4,10 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import kante.v1.Journey
 import kante.v1.JourneyAlert
-import kante.v1.JourneySaid
 import kante.v1.Leg
-import kante.v1.PlanResponse
-import kante.v1.Trip
 import kante.v1.WalkKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,55 +36,6 @@ class OnboardJourneyTest {
             .setDurationS(190)
             .addLegs(Leg.newBuilder().setRide(nextLeg))
             .build()
-
-    private fun picked(trip: Trip, vararg journeys: Journey): Journey? =
-        OnboardJourney.pick(PlanResponse.newBuilder().addAllJourneys(journeys.toList()).build(), trip, 3)
-
-    @Test
-    fun includeAlreadyRiddenPartAndRebaseGeometryIndices() {
-        val before = TestTrips.north(TestTrips.stopA, -250.0)
-        val trip =
-            current
-                .toBuilder()
-                .addCalls(0, TestTrips.call(2, "Before", before, null, dep - 60))
-                .setPath(TestTrips.encode(listOf(before) + TestTrips.ridePath))
-                .clearPathAt()
-                .addAllPathAt(listOf(0, 1, 11, 21))
-                .addAllStraightHops(listOf(0, 1, 2))
-                .build()
-        val result = picked(trip, next)!!
-        val ride = result.getLegs(0).ride
-        assertEquals(dep.toInt(), result.dep)
-        assertEquals(390, result.durationS)
-        assertEquals(full.from, ride.from)
-        assertEquals(full.to, ride.to)
-        assertEquals(full.intermediateList, ride.intermediateList)
-        assertEquals(full.path, ride.path)
-        assertEquals(listOf(0, 10, 20), ride.pathAtList)
-        assertEquals(listOf(0, 1), ride.straightHopsList)
-        assertEquals(3, decodeLL(ride.geometry).size)
-        assertEquals(90f, ride.bearing, 0.1f)
-        assertTrue(ride.onboard)
-    }
-
-    @Test
-    fun whenToLeaveFollowsTheStopItBeginsAt() {
-        val said = next.toBuilder().setSaid(JourneySaid.newBuilder().setLeave(next.dep)).build()
-        val result = picked(current, said)!!
-        assertEquals(full.from.seq, result.getLegs(0).ride.from.seq)
-        assertEquals(result.dep, result.said.leave)
-        val there = said.toBuilder().setLegs(0, Leg.newBuilder().setRide(full)).build()
-        assertEquals("it begins there already", there, picked(current, there))
-    }
-
-    @Test
-    fun invalidPathIndicesFallBackToTheStopLine() {
-        val broken = current.toBuilder().setPathAt(1, -1).build()
-        val result = picked(broken, next)!!.getLegs(0).ride
-        assertTrue(result.path.isEmpty())
-        assertEquals(0, result.pathAtCount)
-        assertEquals(3, decodeLL(result.geometry).size)
-    }
 
     @Test
     fun ifAlreadyAboardDoNotPromptToBoardAtTheNextStop() {

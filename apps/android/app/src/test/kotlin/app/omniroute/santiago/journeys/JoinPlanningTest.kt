@@ -6,7 +6,6 @@ import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.tracking.FollowState
-import app.omniroute.santiago.tracking.LiveTrip
 import app.omniroute.santiago.tracking.tripKey
 import app.omniroute.santiago.transfers.encodePath
 import com.google.protobuf.MessageLite
@@ -33,7 +32,6 @@ class JoinPlanningTest {
             .setSaid(JourneySaid.newBuilder().setLeave(T + 900).addRides(SaidRide.newBuilder()))
             .addAlerts(JourneyAlert.newBuilder().setLeg(0).setText("Train alert"))
             .build()
-            .held()
 
     private fun train(vararg calls: StopCall): Trip =
         Trip.newBuilder().setTripId("IC").setServiceDate("20270115").addAllCalls(calls.asList()).addCalls(end).build()
@@ -146,7 +144,7 @@ class JoinPlanningTest {
         val preview = JoinPreview(friend, result, start, to).apply { startedAtMs = 42 }
         fun following(meet: StopCall): FollowState {
             val delayed = train(before, meet).toBuilder().setCalls(2, end.toBuilder().setArr(T + 4020)).build()
-            val live = result.journey.hearing(mapOf(key to LiveTrip(delayed, 100)), null, asPlanned)
+            val live = result.journey.hearing(delayed, at = 100)
             return FollowState(live, 0, null, null, liveAtMs = 100, startedAtMs = 42)
         }
         val live = following(board.toBuilder().setDep(T + 1200).build())

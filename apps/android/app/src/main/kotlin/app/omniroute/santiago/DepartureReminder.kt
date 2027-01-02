@@ -14,26 +14,25 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.omniroute.santiago.i18n.AppLocalization
 import app.omniroute.santiago.journeys.asPlanned
 import app.omniroute.santiago.journeys.cancelled
+import app.omniroute.santiago.journeys.compact
 import app.omniroute.santiago.journeys.departure
-import app.omniroute.santiago.journeys.hearing
-import app.omniroute.santiago.journeys.held
+import app.omniroute.santiago.journeys.journeyIn
 import app.omniroute.santiago.journeys.leftOut
 import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.journeys.missed
-import app.omniroute.santiago.journeys.rideKey
+import app.omniroute.santiago.journeys.refreshed
 import app.omniroute.santiago.journeys.swissTime
+import app.omniroute.santiago.journeys.words
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
-import app.omniroute.santiago.live.askRefresh
 import app.omniroute.santiago.sharing.SharedTrip
 import app.omniroute.santiago.sharing.json
 import app.omniroute.santiago.sharing.readTrip
@@ -42,8 +41,6 @@ import java.io.IOException
 import java.util.UUID
 import kante.v1.AlertKind
 import kante.v1.Journey
-import kante.v1.Leg
-import kante.v1.RideLeg
 import kante.v1.Walk
 import kotlin.math.roundToLong
 import kotlinx.coroutines.CancellationException
@@ -172,41 +169,8 @@ internal class ReminderDecision(private val reply: JSONObject) {
             }
 }
 
-/** Compact journey snapshot kept for background/cross-page live refresh of the reminder's rides. */
-private fun Journey.forBellBytes(): String {
-    if (legsList.none { it.hasRide() }) return ""
-    val copy = Journey.newBuilder().setDep(dep).setArr(arr).setHeld(held().held)
-    if (hasSaid()) copy.setSaid(said)
-    for (leg in legsList) {
-        val part = Leg.newBuilder()
-        if (leg.hasRide()) {
-            val r = leg.ride
-            part.setRide(
-                RideLeg.newBuilder()
-                    .setTripId(r.tripId)
-                    .setServiceDate(r.serviceDate)
-                    .setLine(r.line)
-                    .setFrom(r.from)
-                    .setTo(r.to)
-                    .setCancelled(r.cancelled)
-                    .setStayOnBoard(r.stayOnBoard)
-                    .setOnboard(r.onboard),
-            )
-        } else if (leg.hasWalk()) {
-            val w = leg.walk
-            part.setWalk(
-                Walk.newBuilder()
-                    .setKind(w.kind)
-                    .setDep(w.dep)
-                    .setArr(w.arr)
-                    .setDurationS(w.durationS)
-                    .setDistanceM(w.distanceM),
-            )
-        }
-        copy.addLegs(part)
-    }
-    return Base64.encodeToString(copy.build().toByteArray(), Base64.NO_WRAP)
-}
+/** Kept for background/cross-page live refresh of the reminder's rides. */
+private fun Journey.forBellBytes(): String = if (legsList.none { it.hasRide() }) "" else compact()?.words().orEmpty()
 
 internal fun departureFor(trip: SharedTrip, journey: Journey): DepartureBell {
     val legs = journey.legsList
@@ -488,21 +452,18 @@ internal suspend fun Context.refreshKeptDeparture(
         return DepartureRefreshOutcome.UNCHANGED
     val journey =
         try {
-            Journey.parseFrom(Base64.decode(kept.heldBytes, Base64.NO_WRAP))
+            journeyIn(kept.heldBytes)
         } catch (_: Exception) {
             return DepartureRefreshOutcome.UNCHANGED
         }
-    val refreshed =
+    val updated =
         try {
-            askRefresh(listOf(journey), mutableMapOf(), nowMs, client::refresh)
+            journey.refreshed(nowMs, asPlanned, client::refresh)?.takeIf { it.checked }?.journey
         } catch (e: CancellationException) {
             throw e
         } catch (_: IOException) {
-            return DepartureRefreshOutcome.UNCHANGED
-        }
-    if (!refreshed.realtime) return DepartureRefreshOutcome.UNCHANGED
-    val updated = journey.hearing(refreshed.heard, refreshed.said[journey.rideKey()], asPlanned)
-    if (updated === journey) return DepartureRefreshOutcome.UNCHANGED
+            null
+        } ?: return DepartureRefreshOutcome.UNCHANGED
     return synchronized(bellLock) {
         // (somebody may have set another one, or none, while this was asked)
         val still = keptDeparture()

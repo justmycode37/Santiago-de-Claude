@@ -38,7 +38,7 @@ class WalkRerouteTest {
         val answer = FollowWire.Walked(id = ask.id, line = way.map { it.place() })
         val take = trip.tell(journey, here.t, host, did = FollowWire.Did(walk = answer))!!.take!!
         // the part walked is kept in front of it, and it is timed by the way that is left
-        journey = journey.going(listOf(take.way(walk.build())), host.options)
+        journey = journey.going(listOf(take.way(walk.build())))
         trip.tell(journey, here.t, host)
         val step = trip.model!!.steps[0] as FootStep
         assertEquals(take.walked.sumOf { it.points.size }, step.walkedPoints)

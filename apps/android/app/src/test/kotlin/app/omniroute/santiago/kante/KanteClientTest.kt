@@ -110,7 +110,7 @@ class KanteClientTest {
         failure(14) { client.planWalk(WalkRequest.newBuilder().setFrom(point).build()) }
         failure(14) { client.reach(ReachRequest.getDefaultInstance()) }
         failure(14) { client.vehicles(VehiclesRequest.getDefaultInstance()) }
-        failure(14) { client.refresh(listOf(HeldJourney.getDefaultInstance())) }
+        failure(14) { client.refresh("") }
         failure(14) { client.getTrip(TripRequest.getDefaultInstance()) }
         failure(14) { client.liveTrip(TripRequest.getDefaultInstance()) }
         failure(14) { client.departures(DeparturesRequest.getDefaultInstance()) }

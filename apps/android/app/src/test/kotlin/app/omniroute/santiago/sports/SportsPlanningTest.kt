@@ -64,7 +64,6 @@ class SportsPlanningTest {
         val client = engine.offlineClient(folder.root)
         val outbound = compare(client, draft).plans.getValue(0)
         val trip = outbound.open(outbound.trips.single())
-        assertTrue(trip.journey.hasHeld())
         val selected = DayChoice(0, 1.0, trip, 1, 2, false, false)
         // Switch the current origin while the old selection is open.
         val host = SkiDayHost(client, trip.request.options, true, null) {}

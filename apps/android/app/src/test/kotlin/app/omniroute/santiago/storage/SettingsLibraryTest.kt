@@ -10,6 +10,8 @@ import app.omniroute.santiago.community.communityGroupKeys
 import app.omniroute.santiago.community.communityLayersFlow
 import app.omniroute.santiago.hiking.FileHikeStore
 import app.omniroute.santiago.journeys.T
+import app.omniroute.santiago.journeys.hearing
+import app.omniroute.santiago.journeys.plan
 import app.omniroute.santiago.journeys.ride
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.journeys.walk
@@ -32,6 +34,7 @@ import kante.v1.JourneySaid
 import kante.v1.Place
 import kante.v1.PlanOptions
 import kante.v1.PlanResponse
+import kante.v1.Trip
 import kante.v1.WalkKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -268,7 +271,7 @@ class SettingsLibraryTest {
         assertTrue(library.saveTrip(record, now, now + 1200, journey("original-id")))
         val old = library.trips.single()
         val card = requireNotNull(Library(NativeStorage(app)).card(old))
-        assertEquals(150, card.journey.held.getLegs(1).walk.durationS)
+        assertEquals(150, card.journey.plan.getLegs(1).walk.durationS)
         assertTrue(card.journey.getLegs(1).walk.geometry.isEmpty())
         assertFalse(db["saved-journeys-v1"].orEmpty().contains("original-id"))
         assertEquals(record, old.trip)
@@ -327,21 +330,23 @@ class SettingsLibraryTest {
         val saved = library.trips.single()
         val card = requireNotNull(library.card(saved))
         val train = card.journey.getLegs(1).ride
-        val late = train.toBuilder().setFrom(train.from.toBuilder().setDep(now + 900).setLive(true))
-        val updated =
-            card.journey
-                .toBuilder()
-                .setLegs(1, card.journey.getLegs(1).toBuilder().setRide(late))
-                .setSaid(JourneySaid.newBuilder().setLeave(now + 300).setArrive(now + 2400))
+        val late =
+            Trip.newBuilder()
+                .setTripId(train.tripId)
+                .setServiceDate(train.serviceDate)
+                .addCalls(train.from.toBuilder().setDep(now + 900).setLive(true))
+                .addCalls(train.to)
                 .build()
+        val words = JourneySaid.newBuilder().setLeave(now + 300).setArrive(now + 2400).build()
+        val updated = card.journey.hearing(late, said = words, at = now * 1000L)
         library.updateCard(saved, card.copy(journey = updated))
         val extended = library.trips.single()
         assertEquals(saved.copy(arr = now + 2400), extended)
         val current = requireNotNull(library.card(extended))
         assertEquals(now + 900, current.departureJourney().dep)
         assertTrue(current.departureJourney().getLegs(0).hasRide())
-        assertEquals(480, current.journey.held.getLegs(0).walk.durationS)
-        assertEquals(120, current.journey.held.getLegs(2).walk.durationS)
+        assertEquals(480, current.journey.plan.getLegs(0).walk.durationS)
+        assertEquals(120, current.journey.plan.getLegs(2).walk.durationS)
         library.removeTrip(saved.id)
         val pin = kept("Dropped pin", "Biel", now, requireNotNull(gps.rides))
         assertTrue(library.saveTrip(pin, journey.dep, journey.arr, journey))
