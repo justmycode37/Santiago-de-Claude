@@ -159,7 +159,7 @@ class VehicleStepTimingTest {
             }
 
     @Test
-    fun standingVisibleFleetUsesSlowStepsAndOffScreenStopsCompletely() {
+    fun standingVisibleFleetUsesSlowStepsAndOffScreenWaitsUntilOneCanComeIntoView() {
         val stop = atMetres(0.0, 0.0)
         val nextStop = atMetres(200.0, 0.0)
         val standing =
@@ -192,10 +192,10 @@ class VehicleStepTimingTest {
         fun step(view: BBox) = fleet.step(FleetView(view, 16.0, nowMs, engineNowS, 2f))
         assertEquals(15_000L, step(visBox))
 
-        // All of them off-screen: nothing to do.
+        // All of them off-screen: nothing to do until the tram has left and can have come so far.
         val awayBox =
             BBox.newBuilder().setSouthWest(atMetres(5_000.0, 5_000.0)).setNorthEast(atMetres(5_600.0, 5_600.0)).build()
-        assertEquals(-1L, step(awayBox))
+        assertEquals(200_000.0, step(awayBox).toDouble(), 20_000.0)
 
         // Standing with no onward departure and already dimmed/past dim window stops once expired.
         val idleOnly =
