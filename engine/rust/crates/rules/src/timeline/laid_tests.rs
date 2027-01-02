@@ -132,7 +132,19 @@ fn a_journey_with_nothing_in_it_is_no_trouble() {
     assert_eq!(all(&lay(&none, 0), "kind"), ["walk", "arrive"]);
     let step = json!({"step":{"id":990_001,"journey":1,"version":1,"now":0,"pace":1,"options":"","trip":none}});
     assert_eq!(crate::follow::answer(&step.to_string()).err(), None);
-    assert!(lay(&told(&journey(900, 900, vec![Kind::Ride(RideLeg::default())])), 0).is_null());
+}
+#[test]
+fn a_ride_without_its_stops_is_shown_all_the_same() {
+    let ends = || [stop(1, quay("a", "1", 100.), 0, 1060), stop(2, quay("b", "3", 5000.), 2000, 0)];
+    let no_end = RideLeg { to: None, ..ride("t", &ends()) };
+    let no_start = RideLeg { from: None, ..ride("t", &ends()) };
+    for r in [RideLeg::default(), no_end, no_start] {
+        let heard = heard(&ride("t", &ends()), |_| ());
+        let mut j = told(&journey(900, 2000, vec![Kind::Walk(walk(1, 900, 0., 100.)), Kind::Ride(r)]));
+        assert_eq!(all(&lay(&j, 0), "kind"), ["walk", "ride", "arrive"]);
+        j["heard"] = json!([heard]);
+        assert_eq!(all(&lay(&j, 1500), "kind"), ["walk", "ride", "arrive"]);
+    }
 }
 
 /// They stay in it where it goes on by another number. Each of its legs keeps its own half of the stop between them.

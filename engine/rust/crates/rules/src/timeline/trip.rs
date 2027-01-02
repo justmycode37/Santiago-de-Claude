@@ -583,16 +583,19 @@ pub(crate) struct Trip {
 
 impl Told {
     pub(crate) fn read(self) -> Result<Trip, String> {
-        let journey: pb::Journey = message(&self.journey)?;
-        let said = self.said.as_deref().map(message).transpose()?.or(journey.said).unwrap_or_default();
+        let mut journey: pb::Journey = message(&self.journey)?;
+        let said = self.said.as_deref().map(message).transpose()?.or(journey.said.take()).unwrap_or_default();
         let mut heard = HashMap::new();
         for h in &self.heard {
             let trip: pb::Trip = message(&h.trip)?;
             heard.insert(format!("{}|{}", trip.trip_id, trip.service_date), (trip, h.at));
         }
-        let has_stops = |r: &pb::RideLeg| r.from.is_some() && r.to.is_some();
-        if journey.legs.iter().any(|l| matches!(&l.kind, Some(LegKind::Ride(r)) if !has_stops(r))) {
-            return Err("a ride without its stops".into());
+        // (a stop that is missing is one nothing is known of)
+        for l in &mut journey.legs {
+            if let Some(LegKind::Ride(r)) = &mut l.kind {
+                r.from.get_or_insert_default();
+                r.to.get_or_insert_default();
+            }
         }
         let legs = journey.legs.iter().map(input).collect();
         let Assembly { mut parts, arrival } = Plan { arr: journey.arr.into(), legs }.parts();
