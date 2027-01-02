@@ -1,5 +1,9 @@
 package app.omniroute.santiago.sports
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * What one sports panel keeps while it is off screen (a journey checked by transit, then Back): the area open, its tab
  * and filters, the place picked, the route with its ends and the alternative chosen, the map's last box and the sheet's
@@ -10,8 +14,8 @@ package app.omniroute.santiago.sports
  * status (read again when it is on). Nothing is read or fetched while the sheet is closed.
  */
 class SportsSheetMemory {
-    /** Consumed on first display, before any subsequent sheet restoration. */
-    internal var pendingDay: Pair<AreaInfo, SkiDayDraft>? = null
+    /** Consumed on first display, before any subsequent sheet restoration, or by the sheet on show. */
+    internal var pendingDay by mutableStateOf<Pair<AreaInfo, SkiDayDraft>?>(null)
 
     internal var saved: SportsSnapshot? = null
 
