@@ -31,12 +31,12 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -91,7 +91,6 @@ import kante.v1.PositionState
 import kante.v1.Trip
 import kante.v1.TripRequest
 import kante.v1.Vehicle
-import kante.v1.VehiclesResponse
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.cancel
@@ -159,176 +158,18 @@ internal suspend fun runExplorerTripPolling(
     }
 }
 
-@Immutable
-internal data class VehicleCardClock(
-    val elapsedMs: Long,
-    val nowSec: Long,
-)
-
-private class VehicleClockFloor(
-    var value: VehicleCardClock,
-)
-
 /**
- * Computes the monotonic evaluation clock for the card from the timer-driven [clock], the latest input-change sample
- * [sampled], and timestamps already carried by the active selection, line, fleet source, and trip answer.
- *
- * Advancing with sufficiently current source/answer time prevents a long fresh stream from leaving `clock` frozen at
- * session start and reviving an expired seed or stale onward leg when the vehicle later disappears from the stream,
- * without restoring per-frame or 1 s full-card ticks.
+ * Milliseconds until the vehicle goes on as the next trip ([VehicleSelection.activeAt]), or heads for another stop
+ * ([vehicleReport]); null: neither is known. Sleeping until then keeps the card from being composed every second.
  */
-internal fun effectiveVehicleCardClock(
-    clock: VehicleCardClock,
-    sampled: VehicleCardClock = clock,
-    selection: VehicleSelection? = null,
-    line: LineSelection? = null,
-    source: TimedFleet? = null,
-    answer: TimedTrip? = null,
-): VehicleCardClock {
-    var elapsedMs = maxOf(clock.elapsedMs, sampled.elapsedMs)
-    var nowSec = maxOf(clock.nowSec, sampled.nowSec)
-
-    fun considerReceipt(received: Long?) {
-        if (received != null && received > elapsedMs) elapsedMs = received
-    }
-
-    fun considerTime(time: Int?) {
-        if (time != null && time != 0) {
-            val sec = time.toUInt().toLong()
-            if (sec > nowSec) nowSec = sec
-        }
-    }
-
-    considerReceipt(source?.received)
-    considerTime(source?.time)
-    considerReceipt(answer?.received)
-    considerTime(answer?.trip?.position?.t)
-    considerReceipt(selection?.seed?.received)
-    considerTime(selection?.seed?.time)
-    considerReceipt(selection?.trip?.received)
-    considerTime(selection?.trip?.trip?.position?.t)
-    considerReceipt(line?.seed?.received)
-    considerTime(line?.seed?.time)
-
-    return VehicleCardClock(elapsedMs = elapsedMs, nowSec = nowSec)
-}
-
-/**
- * Ensures an overlay handed to the map can never publish an already-expired focus vehicle or expired line peer fleet
- * even if composition runs before the wake timer updates [VehicleCardClock]. Returns the same instance when nothing is
- * expired to preserve overlay publish deduplication.
- */
-internal fun sanitizeVehicleOverlay(
-    overlay: VehicleOverlay,
-    elapsedMs: Long,
-): VehicleOverlay {
-    val focus = overlay.focus
-    val line = overlay.line
-    val focusExpired = focus != null && elapsedMs - focus.received >= VEHICLE_EXPIRE_MS
-    val lineExpired = line != null && line.vehicles.isNotEmpty() && elapsedMs - line.received >= VEHICLE_EXPIRE_MS
-    if (!focusExpired && !lineExpired) return overlay
-    return overlay.copy(
-        focus = if (focusExpired) null else focus,
-        line = if (lineExpired) line.copy(vehicles = emptyList()) else line,
-    )
-}
-
-/**
- * Exact milliseconds until the next discrete state boundary in [VehicleSelection.activeAt], [lineReport], or
- * [vehicleReport]. Sleeping until the next real transition (rather than ticking every 1 s) prevents full-card
- * per-second recompositions while preserving exact dim/expiry/onward transitions. Returns null when no future time
- * threshold can alter the derived state.
- */
-internal fun nextVehicleStateWakeMs(
-    selection: VehicleSelection?,
-    line: LineSelection?,
-    source: TimedFleet?,
-    answer: TimedTrip?,
-    elapsedMs: Long,
-    nowSec: Long,
-): Long? {
-    var bestMs: Long? = null
-
-    fun consider(deltaMs: Long) {
-        if (deltaMs <= 0L) return
-        // Small 25 ms cushion guarantees the monotonic clock has crossed the threshold on wakeup.
-        val wake = (deltaMs + 25L).coerceAtLeast(100L)
-        if (bestMs == null || wake < bestMs!!) {
-            bestMs = wake
-        }
-    }
-
-    fun considerReceipt(receivedMs: Long, windowMs: Long) {
-        val remaining = (receivedMs + windowMs) - elapsedMs
-        if (remaining > 0L) consider(remaining)
-    }
-
-    if (selection != null) {
-        for (leg in selection.legs) {
-            val depSec = leg.from.departure?.toUInt()?.toLong() ?: continue
-            if (depSec > nowSec) {
-                consider((depSec - nowSec) * 1_000L)
-            }
-        }
-        val active = selection.activeAt(nowSec)
-        val effectiveTrip = (answer ?: active.trip)?.takeIf { it.trip.key == active.key }
-        val cancelled = effectiveTrip?.trip?.cancelled ?: active.cancelled
-        if (!cancelled) {
-            val liveMarker =
-                source
-                    ?.vehicles
-                    ?.firstOrNull {
-                        it.tripId == active.key.tripId &&
-                            it.serviceDate == active.key.serviceDate &&
-                            it.location != null
-                    }
-                    ?.let { TimedVehicle(it, source.time, source.received) }
-            val effectiveMarker = listOfNotNull(liveMarker, active.seed).maxByOrNull { it.received }
-            if (effectiveMarker != null) {
-                considerReceipt(effectiveMarker.received, VEHICLE_DIM_MS)
-                considerReceipt(effectiveMarker.received, VEHICLE_EXPIRE_MS)
-                if (elapsedMs - effectiveMarker.received < VEHICLE_EXPIRE_MS) {
-                    considerOnwardSwitch(effectiveMarker.vehicle, nowSec, ::consider)
-                }
-            }
-            if (effectiveTrip != null) {
-                considerReceipt(effectiveTrip.received, VEHICLE_DIM_MS)
-                considerReceipt(effectiveTrip.received, VEHICLE_EXPIRE_MS)
-                if (elapsedMs - effectiveTrip.received < VEHICLE_EXPIRE_MS) {
-                    effectiveTrip.trip.mapVehicle()?.let { mapped ->
-                        considerOnwardSwitch(mapped, nowSec, ::consider)
-                    }
-                }
-            }
-        }
-    }
-
-    if (line != null) {
-        considerReceipt(line.seed.received, 1_500L)
-        considerReceipt(line.seed.received, VEHICLE_EXPIRE_MS)
-        if (source != null) {
-            considerReceipt(source.received, VEHICLE_EXPIRE_MS)
-        }
-    }
-
-    return bestMs
-}
-
-private inline fun considerOnwardSwitch(
-    vehicle: Vehicle,
-    nowSec: Long,
-    consider: (Long) -> Unit,
-) {
-    if (vehicle.hasOnward() && vehicle.from != vehicle.to) {
-        val switchSec =
-            maxOf(
-                vehicle.onward.dep.toUInt().toLong(),
-                vehicle.arr.toUInt().toLong(),
-            )
-        if (switchSec > nowSec) {
-            consider((switchSec - nowSec) * 1_000L)
-        }
-    }
+internal fun nextVehicleStateWakeMs(selection: VehicleSelection?, vehicle: Vehicle?, nowSec: Long): Long? {
+    val joins = selection?.legs.orEmpty().mapNotNull { it.from.departure?.toUInt()?.toLong() }
+    val passes =
+        vehicle
+            ?.takeIf { it.hasOnward() && it.from != it.to }
+            ?.let { maxOf(it.onward.dep.toUInt().toLong(), it.arr.toUInt().toLong()) }
+    // (25 ms more, so that the clock has passed it on wakeup)
+    return (joins + listOfNotNull(passes)).filter { it > nowSec }.minOrNull()?.let { (it - nowSec) * 1_000L + 25L }
 }
 
 /**
@@ -356,14 +197,13 @@ internal fun nextStopEtaWakeMs(stopTimeSec: Long, nowSec: Long): Long? {
 }
 
 /**
- * Place above the map, with its measured height included in SantiagoMap's top inset. The host owns the existing vehicle
- * stream. Only a selected trip needs an extra lookup.
+ * Place above the map, with its measured height included in SantiagoMap's top inset. The map has the vehicles. Only a
+ * selected trip needs an extra lookup.
  */
 @Composable
 fun VehicleExplorerCard(
     state: VehicleExplorer,
     client: KanteClient,
-    live: VehiclesResponse?,
     center: Coord,
     bounds: BBox?,
     userLocation: Coord?,
@@ -380,106 +220,23 @@ fun VehicleExplorerCard(
     val selection = state.selection
     val following = state.following
 
-    var clock by
-        remember(session) {
-            mutableStateOf(
-                VehicleCardClock(
-                    elapsedMs = EngineClock.elapsedMs(),
-                    nowSec = EngineClock.engineNow().toLong(),
-                ),
-            )
-        }
-    val clockFloor = remember(session) { VehicleClockFloor(clock) }
+    val known = state.known
 
-    val source =
-        remember(state, live) {
-            live?.let { TimedFleet(it.vehiclesList, it.t, state.timeOf(it)) }
-        }
-    // Sample current monotonic/engine time only when discrete feed or selection inputs change
-    // (never on 60 fps camera updates), so long fresh streams keep the clock current without 1 s ticks.
-    val inputSample =
-        remember(session, selection, line, source) {
-            VehicleCardClock(
-                elapsedMs = EngineClock.elapsedMs(),
-                nowSec = EngineClock.engineNow().toLong(),
-            )
-        }
-    val targetClock =
-        remember(clock, inputSample, selection, line, source) {
-            effectiveVehicleCardClock(
-                clock = effectiveVehicleCardClock(clock, clockFloor.value),
-                sampled = inputSample,
-                selection = selection,
-                line = line,
-                source = source,
-            )
-        }
-    val target =
-        remember(selection, targetClock.nowSec) {
-            selection?.activeAt(targetClock.nowSec)
-        }
+    var nowSec by remember(session) { mutableLongStateOf(EngineClock.engineNow().toLong()) }
+    val target = remember(selection, nowSec) { selection?.activeAt(nowSec) }
+    val vehicle = known?.takeIf { it.first == target?.key }?.second
 
     var answer by remember(target?.key) { mutableStateOf(target?.trip) }
     var failed by remember(target?.key) { mutableStateOf(false) }
     var attempt by remember(target?.key) { mutableIntStateOf(0) }
 
-    val answerSample =
-        remember(session, answer, failed) {
-            VehicleCardClock(
-                elapsedMs = EngineClock.elapsedMs(),
-                nowSec = EngineClock.engineNow().toLong(),
-            )
-        }
-    val effectiveClock =
-        remember(targetClock, answerSample, answer) {
-            effectiveVehicleCardClock(
-                clock = targetClock,
-                sampled = answerSample,
-                answer = answer,
-            )
-        }
-
-    // Sleep directly until the next real dim / expiry / onward / through-leg boundary instead of waking every 1 s.
-    LaunchedEffect(owner, session, preview, selection, line, source, answer) {
+    // Sleep directly until the next onward or through-leg boundary instead of waking every 1 s.
+    LaunchedEffect(owner, session, preview, selection, vehicle) {
         if (preview) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
-                val nowElapsed = EngineClock.elapsedMs()
-                val nowEngineSec = EngineClock.engineNow().toLong()
-                val curClock =
-                    effectiveVehicleCardClock(
-                        clock = effectiveVehicleCardClock(clock, clockFloor.value),
-                        sampled = effectiveVehicleCardClock(inputSample, answerSample),
-                        selection = selection,
-                        line = line,
-                        source = source,
-                        answer = answer,
-                    )
-                if (nowElapsed > curClock.elapsedMs || nowEngineSec > curClock.nowSec) {
-                    val nextTarget = selection?.activeAt(nowEngineSec)
-                    val nextPeers = line?.let { lineReport(it, source, nowElapsed) }
-                    val nextReport = nextTarget?.let {
-                        vehicleReport(it, source, answer, failed, nowElapsed, nowEngineSec)
-                    }
-                    val curTarget = selection?.activeAt(curClock.nowSec)
-                    val curPeers = line?.let { lineReport(it, source, curClock.elapsedMs) }
-                    val curReport = curTarget?.let {
-                        vehicleReport(it, source, answer, failed, curClock.elapsedMs, curClock.nowSec)
-                    }
-                    if (nextTarget != curTarget || nextPeers != curPeers || nextReport != curReport) {
-                        clock = VehicleCardClock(nowElapsed, nowEngineSec)
-                    }
-                }
-                val wakeMs =
-                    nextVehicleStateWakeMs(
-                        selection = selection,
-                        line = line,
-                        source = source,
-                        answer = answer,
-                        elapsedMs = nowElapsed,
-                        nowSec = nowEngineSec,
-                    ) ?: break
-                delay(wakeMs)
+                nowSec = EngineClock.engineNow().toLong()
+                delay(nextVehicleStateWakeMs(selection, vehicle?.vehicle ?: selection?.seed, nowSec) ?: break)
             }
         }
     }
@@ -492,12 +249,12 @@ fun VehicleExplorerCard(
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             runExplorerTripPolling(
                 online = networkAvailability(appContext),
-                initialAgeMs = { answer?.let { EngineClock.elapsedMs() - it.received } },
+                initialAgeMs = { answer?.position?.t?.let { EngineClock.nowMs() - it.toUInt().toLong() * 1_000 } },
                 initiallyFailed = { failed },
                 fetch = { if (answer == null) trips.getTrip(request) else trips.liveTrip(request) },
                 onAnswer = { fresh ->
                     if (fresh.key == target.key) {
-                        answer = TimedTrip(fresh, vehicleReceipt(fresh.position.t))
+                        answer = fresh
                         failed = false
                     } else {
                         failed = true
@@ -513,42 +270,26 @@ fun VehicleExplorerCard(
         }
     }
 
-    val peers =
-        remember(line, source, effectiveClock.elapsedMs) {
-            line?.let { lineReport(it, source, effectiveClock.elapsedMs) }
-        }
+    val peers = line?.let { state.peers ?: it.seed }
     val report =
-        remember(target, answer, failed, source, effectiveClock) {
-            target?.let { vehicleReport(it, source, answer, failed, effectiveClock.elapsedMs, effectiveClock.nowSec) }
+        remember(target, answer, failed, vehicle, nowSec) {
+            target?.let { vehicleReport(it, vehicle, answer, failed, nowSec) }
         }
     val overlay =
-        remember(peers, report, target?.key, following, session) {
+        remember(report, answer, target, following, session) {
+            val trip = (answer ?: target?.trip)?.takeIf { it.key == target?.key }
             VehicleOverlay(
-                line = peers,
-                focus = report?.position,
                 key = target?.key,
                 following = following,
-                still = report?.still.orEmpty(),
+                at = report?.still?.firstOrNull() ?: target?.seed?.location,
+                trip = trip,
                 session = session,
             )
         }
-    SideEffect {
-        if (effectiveClock.elapsedMs > clockFloor.value.elapsedMs || effectiveClock.nowSec > clockFloor.value.nowSec) {
-            clockFloor.value = effectiveVehicleCardClock(clockFloor.value, effectiveClock)
-        }
-        val safeOverlay =
-            sanitizeVehicleOverlay(
-                overlay = overlay,
-                elapsedMs = maxOf(effectiveClock.elapsedMs, EngineClock.elapsedMs()),
-            )
-        // Deduplicate overlay publishes across camera pans and unrelated recompositions.
-        if (state.overlay != safeOverlay) {
-            state.publish(safeOverlay)
-        }
-    }
+    SideEffect { if (state.overlay != overlay) state.publish(overlay) }
 
     val currentCenter by rememberUpdatedState(center)
-    val currentSource by rememberUpdatedState(source)
+    val currentPeers by rememberUpdatedState(peers)
     val currentLine by rememberUpdatedState(line)
     val currentOnTrip by rememberUpdatedState(onTrip)
     val currentOnBoard by rememberUpdatedState(onBoard)
@@ -583,8 +324,8 @@ fun VehicleExplorerCard(
                                 if (currentLine != null) {
                                     state.back()
                                 } else {
-                                    val v = report.position?.vehicle
-                                    val list = currentSource?.vehicles.orEmpty()
+                                    val v = report.position
+                                    val list = currentPeers.orEmpty()
                                     val all = if (v == null || list.any { it.key == target.key }) list else list + v
                                     // After following at street zoom, also ask for the rest of the town.
                                     val area =
@@ -595,7 +336,6 @@ fun VehicleExplorerCard(
                                         target.line,
                                         all,
                                         area,
-                                        currentSource?.time ?: report.position?.time,
                                     )
                                 }
                                 Unit
@@ -648,14 +388,14 @@ fun VehicleExplorerCard(
                 } else if (line != null && peers != null) {
                     val picks =
                         remember(peers, center, bounds, userLocation) {
-                            vehicleChoices(peers.vehicles, center, bounds, userLocation)
+                            vehicleChoices(peers, center, bounds, userLocation)
                         }
                     LinePicker(
                         line = line,
                         peers = peers,
                         picks = picks,
                         palette = palette,
-                        follow = { state.follow(it, peers.time) },
+                        follow = state::follow,
                         close = state::close,
                     )
                 }
@@ -1403,7 +1143,7 @@ private fun VehicleStopEtaText(
 @Composable
 private fun LinePicker(
     line: LineSelection,
-    peers: TimedFleet,
+    peers: List<Vehicle>,
     picks: VehicleChoices,
     palette: BoardPalette,
     follow: (Vehicle) -> Unit,
@@ -1416,7 +1156,7 @@ private fun LinePicker(
     ) {
         LineBadge(
             line = line.line,
-            headsign = peers.vehicles.firstOrNull()?.headsign.orEmpty(),
+            headsign = peers.firstOrNull()?.headsign.orEmpty(),
             large = true,
             showModeIcon = true,
         )
@@ -1433,10 +1173,10 @@ private fun LinePicker(
             )
             Text(
                 text =
-                    if (peers.vehicles.isEmpty()) {
+                    if (peers.isEmpty()) {
                         tr("None on the way nearby right now")
                     } else {
-                        tr("{1} on the way nearby").replace("{1}", peers.vehicles.size.toString())
+                        tr("{1} on the way nearby").replace("{1}", peers.size.toString())
                     },
                 fontSize = 12.5.sp,
                 lineHeight = 16.sp,

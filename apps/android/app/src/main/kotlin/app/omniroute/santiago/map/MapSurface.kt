@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.tracking.Follow
 import kante.v1.BBox
 import kante.v1.Coord
 import kante.v1.Place
@@ -78,6 +79,7 @@ internal class MapSurface(
     private val late = Runnable { if (!released) readiness.late() }
     /** The map as it was drawn last. What is asked of the camera is asked of this. */
     private var seen: MapNow? = null
+    private val rides = OwnOnMap(Follow.own)
     internal val engine: MapEngineView =
         MapEngineView(
             context,
@@ -125,7 +127,23 @@ internal class MapSurface(
                     removeCallbacks(late)
                     if (state == MapState.HELD_UP) postDelayed(late, PATIENCE_MS)
                 }
+
+                override fun onStep() {
+                    frameRate?.stepped()
+                }
+
+                override fun onVehicles() {
+                    if (released) return
+                    vehicles.changed()
+                    reader.changesSoon()
+                }
+
+                override fun onAsked(answered: Boolean) {
+                    if (!released) frame.onAsked(answered)
+                }
             },
+            rides,
+            { Follow.kante().vehicles(it) },
         )
     /** The one place the engine is seen. */
     private val surface = SurfaceView(context)
@@ -142,7 +160,6 @@ internal class MapSurface(
             idle()
         } else if (before.look == now.look && before.covered.contentEquals(now.covered)) return
         positionPopup()
-        markers.onCameraMove(now)
         // (it may not come to rest for as long as it goes along with somebody)
         if (follows != MapFollows.NOBODY && SystemClock.elapsedRealtime() - idledAt > ALONG_MS) idle()
     }
@@ -153,22 +170,23 @@ internal class MapSurface(
         if (!moving) idle()
     }
 
-    /** Vehicles or the Follow marker have a new picture. */
-    private fun showMoving(channel: String, json: String) {
-        engine.update(channel, json)
-        frameRate?.stepped()
-    }
-
     private val frameRate = MapFrameRate.of(surface)
-    private val markers =
-        MapMarkers(context, scope, update = ::showMoving, hit = ::picked, roads = MapRoads.of(context))
+    private val traveller = TravellerOnMap({ engine.update(FOLLOW, it) })
+    private val vehicles = VehiclesOnMap(context, engine, Follow.own) { traveller.hasRide = it }
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
     private val reader =
         MarkReader(
             context,
-            shown = { then -> engine.read("transit") { then(if (released) null else it) } },
-            opens = { transit.opens(it, frame) },
-            open = { transit.open(it, frame) },
+            shown = { then ->
+                engine.read("transit") { marks ->
+                    engine.read(VEHICLES) { all -> then(if (released) null else spoken(marks, all, frame.words)) }
+                }
+            },
+            opens = { it.has(HEADSIGN) || transit.opens(it, frame) },
+            open = {
+                if (it.has(HEADSIGN)) openVehicle(it.getString("id"))
+                it.has(HEADSIGN) || transit.open(it, frame)
+            },
         )
     private val levels = Levels(engine::update) { state -> if (!released) frame.onLevels(state) }
     private val told = HashMap<String, String>()
@@ -186,11 +204,12 @@ internal class MapSurface(
         surface.holder.addCallback(onSurface)
         surface.setBackgroundColor(emptyColor())
         engine.watch(Levels.STATE) { if (!released) levels.told(it) }
-        for (view in listOf(surface, reader, markers)) addView(
+        for (view in listOf(surface, reader)) addView(
             view,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         )
         context.applicationContext.registerComponentCallbacks(this)
+        Follow.own.onMap = rides
     }
 
     private fun emptyColor() = if (frame.dark) 0xff151920.toInt() else 0xffeef1f2.toInt()
@@ -234,7 +253,8 @@ internal class MapSurface(
         transit.bind(data)
         avoidControls()
         tellCovered()
-        markers.bind(data)
+        vehicles.bind(data)
+        traveller.bind(data)
         levels.follow(data.follow)
         engine.show(data.theme.styleName)
         refreshGeometry(data)
@@ -249,7 +269,7 @@ internal class MapSurface(
     fun updateHeading(heading: Float?) {
         if (released || !frame.foreground || frame.covered) return
         tellCompass(heading)
-        markers.updateHeading(frame.course ?: heading)
+        traveller.turn(frame.course ?: heading)
     }
 
     /** What the camera has to know of whom it goes along with. How it does that, and until when, the engine decides. */
@@ -264,9 +284,8 @@ internal class MapSurface(
             // (coupled on to another trip it is the same vehicle: the map stays as near as it is)
             if (followed != vehicle) engine.goAlong(followed.second, near = followed.first != vehicle?.first)
             vehicle = followed
-            val at = overlay.still.firstOrNull()
+            val at = overlay.at?.takeIf { it.usable() }
             engine.tellAlong("at", JSONObject().put("at", at?.place() ?: JSONObject.NULL).toString())
-            at?.let(explorer::recenter)
         }
         val here =
             data.userLocation
@@ -304,7 +323,7 @@ internal class MapSurface(
     private fun tellScenery() {
         val much = if (lowMemoryDevice) LITTLE else 1.0
         // (riding along, all of it flies past)
-        val lean = savesData || lowMemoryDevice || frame.overlay?.focus != null
+        val lean = savesData || lowMemoryDevice || frame.overlay?.key != null
         fun what(name: String, isThere: Boolean) = JSONObject().put(name, isThere).put("much", much).put("lean", lean)
         send("scenery", what("houses", frame.buildings))
         send("stations", what("stations", frame.stations3d))
@@ -449,7 +468,7 @@ internal class MapSurface(
             lineTickPending = false
         }
         if (frame.explorer?.active == true) keepManualView()
-        if (released || !resumed || lineTickPending || frame.overlay?.line == null) return
+        if (released || !resumed || lineTickPending || frame.explorer?.line == null) return
         lineTickPending = post(lineTick)
     }
 
@@ -461,7 +480,6 @@ internal class MapSurface(
         camera.save(now.look)
         val box = now.box
         val centre = now.centre
-        markers.onCameraIdle(now)
         if (lastViewport?.first != box || lastViewport?.second != now.zoom) {
             lastViewport = box to now.zoom
             frame.onViewport(box, now.zoom)
@@ -525,7 +543,7 @@ internal class MapSurface(
             .tap(
                 at,
                 frame,
-                vehicle = { exact -> markers.select(at, exact) },
+                vehicle = { exact -> selectVehicle(at, exact) },
                 sign = { selectSign(at) },
                 zoom = {
                     keepManualView()
@@ -534,6 +552,17 @@ internal class MapSurface(
                 },
             )
             .also { if (it) positionPopup() }
+
+    private fun selectVehicle(at: PointF, exact: Boolean): Boolean {
+        val nearest = picked(VEHICLES, at.x, at.y)?.let { JSONArray(it).optJSONObject(0) } ?: return false
+        if (exact && nearest.getDouble("distance") > 0) return false
+        openVehicle(nearest.getString("id"))
+        return true
+    }
+
+    private fun openVehicle(id: String) = engine.read("vehicles.$id") { said ->
+        if (!released && said != null) frame.onVehicle(VehiclesOnMap.known(said).vehicle)
+    }
 
     private fun selectSign(at: PointF): Boolean {
         val point = seen?.place(at.x, at.y) ?: return false
@@ -585,7 +614,7 @@ internal class MapSurface(
     private val waiting = ArrayDeque<MotionEvent>()
 
     private fun picked(channel: String, x: Float, y: Float): String? =
-        picked[channel].takeIf { x >= 0 || channel == FOLLOW } ?: if (x < 0) engine.shows(channel) else null
+        if (x < 0) engine.shows(channel) else picked[channel]
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (released) return super.dispatchTouchEvent(ev)
@@ -654,6 +683,7 @@ internal class MapSurface(
                         ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
                 }
                 .getOrDefault(true)
+        vehicles.savesData = savesData
         tellScenery()
         applyCamera()
         idle()
@@ -663,7 +693,8 @@ internal class MapSurface(
         if (released || resumed || !frame.foreground) return
         resumed = true
         engine.running(true)
-        markers.running = true
+        vehicles.isRunning = true
+        traveller.isRunning = true
         updateLineCamera()
     }
 
@@ -697,7 +728,8 @@ internal class MapSurface(
         removeCallbacks(lineTick)
         lineTickPending = false
         resumed = false
-        markers.running = false
+        vehicles.isRunning = false
+        traveller.isRunning = false
         engine.running(false)
     }
 
@@ -716,7 +748,8 @@ internal class MapSurface(
         context.applicationContext.unregisterComponentCallbacks(this)
         scope.cancel()
         stopMap()
-        markers.release()
+        traveller.release()
+        if (Follow.own.onMap === rides) Follow.own.onMap = null
         surface.holder.removeCallback(onSurface)
         // (its surface goes with this view)
         engine.hide()
@@ -725,7 +758,8 @@ internal class MapSurface(
 
     private companion object {
         const val FOLLOW = "follow"
-        val PICKED = listOf("transit", "vehicles", Levels.SIGNS, FOLLOW)
+        const val VEHICLES = "vehicles"
+        val PICKED = listOf("transit", VEHICLES, Levels.SIGNS)
         /** The share of the houses that a phone with little memory draws. */
         const val LITTLE = 0.5
         /** So long files may not come before the map says so. */

@@ -1100,37 +1100,12 @@ private fun MapWorkspace(
             }
         }
 
-    // Whoever reads on in a sheet up to the top sees no vehicles, so the radio may rest. They are asked for again as
-    // soon as the sheet comes down.
+    // Whoever reads on in a sheet up to the top sees no vehicles. They are asked for again as soon as the sheet comes down.
     val sheetHides = sheetHidesMap(panel, exploring, windowWidth.value, sheetFraction)
     var reading by remember { mutableStateOf(false) }
     LaunchedEffect(sheetHides) {
         if (sheetHides) delay(10_000)
         reading = sheetHides
-    }
-    LaunchedEffect(live, exploring, lifecycle, covered || reading) {
-        if (covered || reading) return@LaunchedEffect
-        if (!live) {
-            model.live = null
-            model.liveError = false
-            return@LaunchedEffect
-        }
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val viewport = VehicleViewport()
-            snapshotFlow { model.explorer.queryBounds(model.bounds) }
-                // (the line explorer already keeps a stable search area of its own)
-                .map { if (exploring) it else viewport.cover(it) }
-                .distinctUntilChanged()
-                .collectLatest { box ->
-                    if (box == null) {
-                        model.live = null
-                        model.liveError = false
-                    } else {
-                        delay(300)
-                        model.vehicles(box)
-                    }
-                }
-        }
     }
     val eventWords = if (overlays && addons["events"] == true) currentTranslationSnapshot().words else emptyMap()
     val layers =
@@ -1308,9 +1283,10 @@ private fun MapWorkspace(
                     follows = model.follows,
                     onFollows = { model.follows = it },
                     follow = guidance,
-                    onFollowVehicle = { model.tell(it) },
                     accuracy = guidance?.accuracyM ?: fix?.accuracy,
-                    vehicles = if (live) model.live?.vehiclesList.orEmpty() else emptyList(),
+                    liveVehicles = prefs.liveVehicles && !sports && !hiking,
+                    unseen = reading,
+                    onAsked = { model.liveError = !it },
                     places = overlayPins,
                     communityPins = if (directPins) model.community else emptyList(),
                     searchPins = searchPins,
@@ -1364,7 +1340,6 @@ private fun MapWorkspace(
                         if (enteringPin || sports || exploring || controls.menu || controls.topics) null
                         else model::mapStation,
                     onPinMove = if (sports || hiking || join != null) null else model::movePin,
-                    vehicleTime = model.live?.t,
                     rotateGestures = prefs.twoFingerTurn,
                     activeLeg = model.highlightedLeg,
                     buildings = prefs.buildings3d,
@@ -1454,7 +1429,6 @@ private fun MapWorkspace(
                 VehicleExplorerCard(
                     model.explorer,
                     model.client,
-                    model.live,
                     model.center,
                     model.bounds,
                     fix?.takeIf { it.current }?.point,

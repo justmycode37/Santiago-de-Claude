@@ -34,7 +34,6 @@ import app.omniroute.santiago.journeys.told
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
 import app.omniroute.santiago.live.networkAvailability
-import app.omniroute.santiago.live.runLocalVehicleLoop
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.map.FLAT
 import app.omniroute.santiago.map.MapAlong
@@ -460,7 +459,7 @@ constructor(
         tell("Open the nearby station in 3D within two minutes to use this sign.")
     }
 
-    var live by mutableStateOf<VehiclesResponse?>(null)
+    /** The map asked for vehicles and got no answer. */
     var liveError by mutableStateOf(false)
     private var searchText by mutableStateOf("")
     var query: String
@@ -1808,7 +1807,7 @@ constructor(
     fun inspectVehicle(vehicle: Vehicle) {
         if (vehicle.tripId.isBlank()) return
         letGo()
-        explorer.inspect(vehicle, live?.t)
+        explorer.inspect(vehicle)
     }
 
     fun ride(tripId: String, serviceDate: String, quayId: String? = null) {
@@ -2499,20 +2498,6 @@ constructor(
         }
     }
 
-    suspend fun vehicles(box: BBox) {
-        if (metres(box.southWest, box.northEast) > app.omniroute.santiago.map.VehicleViewport.MAX_M) {
-            live = null
-            liveError = false
-            return
-        }
-        val query = VehiclesRequest.newBuilder().setBbox(box).build()
-        runLocalVehicleLoop(
-            online = networkAvailability(getApplication()),
-            poll = { client.vehicles(query) },
-            onSnapshot = { live = it },
-            onError = { liveError = it },
-        )
-    }
 }
 
 /** As far as the map may be from the last place that was kept (once a minute), also on a train. */

@@ -25,30 +25,15 @@ import kante.v1.Place
 import kante.v1.RideLeg
 import kante.v1.Trip
 import kante.v1.Vehicle
-import kante.v1.VehiclesResponse
 import kotlin.math.cos
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal const val VEHICLE_DIM_MS = 45_000L
-internal const val VEHICLE_EXPIRE_MS = 120_000L
-
-/**
- * Reopening a card or switching to Follow must not make an old position fresh. Convert the server timestamp into the
- * same monotonic time base as all other feed receipts. Missing timestamps and subsecond clock skew can never extend a
- * receipt.
- */
-internal fun vehicleReceipt(
-    timestamp: Int?,
-    elapsedMs: Long = EngineClock.elapsedMs(),
-    engineMs: Long = EngineClock.nowMs(),
-): Long {
-    if (timestamp == null || timestamp == 0) return elapsedMs
-    val age = engineMs - timestamp.toUInt().toLong() * 1000L
-    return elapsedMs - age.coerceIn(0L, VEHICLE_EXPIRE_MS)
-}
-
 internal data class VehicleKey(val tripId: String, val serviceDate: String)
+
+/** As the engine's answers and the map name a vehicle. */
+internal val VehicleKey.id: String
+    get() = "$tripId|$serviceDate"
 
 internal val Vehicle.key
     get() = VehicleKey(tripId, serviceDate)
@@ -56,10 +41,6 @@ internal val Trip.key
     get() = VehicleKey(tripId, serviceDate)
 internal val RideLeg.key
     get() = VehicleKey(tripId, serviceDate)
-
-/** The vehicles of its rides: they go by the times that all else says of them. */
-internal val Journey.vehicleIds: Set<String>
-    get() = legsList.filter { it.hasRide() && it.ride.tripId.isNotBlank() }.mapTo(HashSet()) { it.ride.key.id }
 
 internal val Line.explorerKey: String
     get() = shownLine(this).key
@@ -70,23 +51,15 @@ internal val Vehicle.location: Coord?
 internal fun BBox.contains(point: Coord): Boolean =
     point.lat in southWest.lat..northEast.lat && point.lon in southWest.lon..northEast.lon
 
-internal data class TimedFleet(val vehicles: List<Vehicle>, val time: Int?, val received: Long)
-
-internal data class TimedTrip(val trip: Trip, val received: Long)
-
-internal data class TimedVehicle(
-    val vehicle: Vehicle,
-    val time: Int?,
-    val received: Long,
-    /** Populated only when this is a trip-derived substitute for a missing live marker. */
-    val trip: Trip? = null,
-)
+/** A vehicle as the map has it. [isStale]: nothing was heard of it for a while. */
+internal data class KnownVehicle(val vehicle: Vehicle, val isStale: Boolean, val at: Coord)
 
 internal data class LineSelection(
     val line: Line,
-    val seed: TimedFleet,
+    /** Those that were found with it; the map asks for the others. */
+    val seed: List<Vehicle>,
     val area: BBox?,
-    val awaitPeers: Boolean = false,
+    val sinceMs: Long = EngineClock.elapsedMs(),
 )
 
 internal data class VehicleSelection(
@@ -95,8 +68,8 @@ internal data class VehicleSelection(
     val headsign: String,
     val seq: Int? = null,
     val station: Place? = null,
-    val seed: TimedVehicle? = null,
-    val trip: TimedTrip? = null,
+    val seed: Vehicle? = null,
+    val trip: Trip? = null,
     val legs: List<RideLeg> = emptyList(),
     val departure: Int? = null,
     val cancelled: Boolean = false,
@@ -144,13 +117,14 @@ private fun rideSelection(legs: List<RideLeg>, bound: Boolean): VehicleSelection
     )
 }
 
-/** Immutable handoff from the card to the map. The renderer owns the high-frequency animation. */
+/** What the card tells the map: which vehicle it is about, and what is known of it without the map. */
 internal data class VehicleOverlay(
-    val line: TimedFleet?,
-    val focus: TimedVehicle?,
     val key: VehicleKey?,
     val following: Boolean,
-    val still: List<Coord>,
+    /** Where the vehicle was found, or where it stands while nobody knows more of it. */
+    val at: Coord?,
+    /** The engine's last answer about its trip. */
+    val trip: Trip?,
     val session: Long,
 )
 
@@ -194,7 +168,7 @@ internal fun vehicleChoices(
     )
 }
 
-internal fun vehicleWindow(center: Coord, radiusM: Double = 3_000.0): BBox {
+private fun vehicleWindow(center: Coord, radiusM: Double): BBox {
     val dy = radiusM / 111_195.0
     val dx = dy / cos(Math.toRadians(center.lat)).coerceAtLeast(0.1)
     return BBox.newBuilder()
@@ -204,9 +178,8 @@ internal fun vehicleWindow(center: Coord, radiusM: Double = 3_000.0): BBox {
 }
 
 /**
- * A map session, independent of GPS journey guidance. Keep this in the host's view model. The live stream can keep its
- * subscription across small camera movements. A line keeps its search area when zoomed in, and Back from a vehicle
- * returns to that line.
+ * A map session, independent of GPS journey guidance. Keep this in the host's view model. Back from a vehicle of a line
+ * returns to that line. The map has the vehicles, and says here what it has of those that the card is about.
  */
 @Stable
 class VehicleExplorer {
@@ -228,48 +201,46 @@ class VehicleExplorer {
     val active: Boolean
         get() = selection != null || line != null
 
-    private var area by mutableStateOf<BBox?>(null)
-    private var anchor: Coord? = null
-    private var lastFeed: VehiclesResponse? = null
-    private var receipt = 0L
+    /** What the map has of the selected vehicle; null: it has none such. */
+    internal var known by mutableStateOf<Pair<VehicleKey, KnownVehicle?>?>(null)
+        private set
 
-    fun queryBounds(bounds: BBox?): BBox? = if (active) area ?: bounds else bounds
+    /** Those of the line; null until an answer has come. */
+    internal var peers by mutableStateOf<List<Vehicle>?>(null)
+        private set
 
-    fun explore(line: Line, vehicles: List<Vehicle>, bounds: BBox?, engineTime: Int? = null) {
+    /** Of whom the map is to tell. */
+    internal val wants: Pair<VehicleKey?, LineSelection?>?
+        get() = if (active) selection?.let { overlay?.key ?: it.key } to line else null
+
+    internal fun knows(key: VehicleKey, vehicle: KnownVehicle?) {
+        if (selection != null) known = key to vehicle
+    }
+
+    internal fun knows(line: LineSelection, vehicles: List<Vehicle>) {
+        if (line === this.line) peers = vehicles
+    }
+
+    fun explore(line: Line, vehicles: List<Vehicle>, bounds: BBox?) {
         val key = line.explorerKey
         val same = vehicles.filter { it.line.explorerKey == key && it.location != null }.distinctBy { it.key }
         val box =
             bounds?.takeIf {
                 it.southWest.usable() && it.northEast.usable() && metres(it.southWest, it.northEast) <= 118_000
             } ?: same.firstOrNull()?.location?.let { vehicleWindow(it, 8_000.0) }
-        this.line =
-            LineSelection(
-                line,
-                TimedFleet(same, engineTime, vehicleReceipt(engineTime)),
-                box,
-                awaitPeers = selection != null,
-            )
+        this.line = LineSelection(line, same, box)
+        peers = null
         select(null, false)
     }
 
-    fun inspect(vehicle: Vehicle, engineTime: Int? = null) = open(vehicle, engineTime, false)
+    fun inspect(vehicle: Vehicle) = open(vehicle, false)
 
-    fun follow(vehicle: Vehicle, engineTime: Int? = null) = open(vehicle, engineTime, true)
+    fun follow(vehicle: Vehicle) = open(vehicle, true)
 
-    private fun open(vehicle: Vehicle, engineTime: Int?, follow: Boolean) {
+    private fun open(vehicle: Vehicle, follow: Boolean) {
         if (vehicle.tripId.isBlank()) return
         if (line?.line?.explorerKey != vehicle.line.explorerKey) line = null
-        val known = overlay?.focus?.takeIf { it.vehicle == vehicle }
-        val source = overlay?.line ?: line?.seed
-        val time = engineTime ?: source?.time
-        val seed =
-            known
-                ?: TimedVehicle(
-                    vehicle,
-                    time,
-                    source?.takeIf { it.time == time }?.received ?: vehicleReceipt(time),
-                )
-        select(VehicleSelection(vehicle.key, vehicle.line, vehicle.headsign, seed = seed), follow)
+        select(VehicleSelection(vehicle.key, vehicle.line, vehicle.headsign, seed = vehicle), follow)
     }
 
     fun followTrip(trip: Trip, seq: Int? = null) {
@@ -283,7 +254,7 @@ class VehicleExplorer {
                 trip.headsign,
                 seq,
                 call?.quay?.asPlace(),
-                trip = TimedTrip(trip, vehicleReceipt(trip.position.t)),
+                trip = trip,
                 departure = call?.departure,
                 cancelled = trip.cancelled,
             ),
@@ -350,37 +321,11 @@ class VehicleExplorer {
         selection = target
         following = target != null && follow
         overlay = null
-        anchor = null
-        area = line?.area
-        if (following) {
-            val point =
-                target?.seed?.vehicle?.location
-                    ?: target?.trip?.trip?.position?.point?.takeIf { it.usable() }
-                    ?: target?.station?.pos?.takeIf { it.usable() }
-            if (point != null) recenter(point)
-        }
-    }
-
-    /** The followed vehicle is there now: also between two answers, on a fast train. */
-    internal fun recenter(point: Coord) {
-        if (!following || !point.usable()) return
-        if (line?.area?.contains(point) == true && area == line?.area) return
-        if (anchor?.let { metres(it, point) < 1_800 } == true) return
-        anchor = point
-        area = vehicleWindow(point)
+        known = null
     }
 
     internal fun publish(next: VehicleOverlay) {
         if (active && next.session == session) overlay = next
-    }
-
-    /** Preserve receipt age across transient removal of the card or a change of selection. */
-    internal fun timeOf(feed: VehiclesResponse): Long {
-        if (feed !== lastFeed) {
-            lastFeed = feed
-            receipt = vehicleReceipt(feed.t)
-        }
-        return receipt
     }
 
     fun back(): Boolean {
@@ -392,7 +337,7 @@ class VehicleExplorer {
     fun close() {
         if (!active) return
         line = null
-        lastFeed = null
+        peers = null
         select(null, false)
     }
 }

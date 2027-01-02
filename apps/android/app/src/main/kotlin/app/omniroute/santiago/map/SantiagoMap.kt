@@ -170,8 +170,7 @@ private val cameraSaver =
 fun rememberSantiagoMapState(): SantiagoMapState = rememberSaveable(saver = cameraSaver) { SantiagoMapState(Bundle()) }
 
 /**
- * Native swisstopo map. The caller owns observation and permissions, including the vehicle stream for the box returned
- * by onViewport. Insets are the space covered by the planner and sheet; pins and route fits target the remaining area.
+ * Native swisstopo map. The caller owns observation and permissions. Insets are the space covered by the planner and sheet; pins and route fits target the remaining area.
  * [vias] are the places a journey was asked to go through, for as long as none is shown.
  */
 @Composable
@@ -185,7 +184,6 @@ fun SantiagoMap(
     trip: Trip? = null,
     userLocation: Coord? = null,
     heading: Float? = null,
-    vehicles: List<Vehicle> = emptyList(),
     places: List<Place> = emptyList(),
     camera: MapCamera? = null,
     topInset: Dp = 100.dp,
@@ -202,7 +200,6 @@ fun SantiagoMap(
     trails: List<MapTrail> = emptyList(),
     onPlatform: (Place, String) -> Unit = { stop, _ -> onPlace(stop) },
     onPinMove: ((TripPin, Coord) -> Unit)? = null,
-    vehicleTime: Int? = null,
     rotateGestures: Boolean = true,
     activeLeg: Int? = null,
     buildings: Boolean = true,
@@ -221,7 +218,6 @@ fun SantiagoMap(
     communityPins: List<Place> = emptyList(),
     onBaseStop: ((String, Coord) -> Unit)? = null,
     follow: FollowState? = null,
-    onFollowVehicle: ((String) -> Unit)? = null,
     searchPins: Boolean = false,
     headingProvider: (() -> Float?)? = null,
     headingSpread: Int = UNSURE,
@@ -233,6 +229,10 @@ fun SantiagoMap(
     sheetHeight: Dp = 0.dp,
     friend: Journey? = null,
     vias: List<Via> = emptyList(),
+    liveVehicles: Boolean = false,
+    /** A sheet has been over the whole map for a while. */
+    unseen: Boolean = false,
+    onAsked: (Boolean) -> Unit = {},
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
@@ -251,8 +251,8 @@ fun SantiagoMap(
             destination = tr("Destination"),
         )
     val reducedMotion = LocalReducedMotion.current
-    val followText =
-        FollowMarkerText(
+    val words =
+        VehicleWords(
             train = tr("Train"),
             tram = tr("Tram"),
             bus = tr("Bus"),
@@ -260,8 +260,6 @@ fun SantiagoMap(
             cableCar = tr("Cable car"),
             vehicle = tr("Vehicle"),
             timetableOnly = tr("Timetable only"),
-            livePaused = tr("Live updates paused"),
-            estimatedPosition = tr("Estimated position"),
         )
     val platform =
         if (platformStationId.isNullOrBlank() || selectedPlatform.isNullOrBlank()) null
@@ -282,7 +280,6 @@ fun SantiagoMap(
             RouteInput(journey, trip, dark, activeLeg, labels, friend = friend),
             userLocation,
             currentHeading,
-            overlay?.line?.vehicles ?: vehicles,
             places,
             selectedPlace,
             platform,
@@ -290,7 +287,6 @@ fun SantiagoMap(
             topInset,
             bottomInset,
             trails,
-            overlay?.line?.time ?: vehicleTime,
             rotateGestures,
             buildings,
             hiking,
@@ -318,9 +314,7 @@ fun SantiagoMap(
             app.omniroute.santiago.ui.currentTranslationSnapshot().language,
             onBaseStop,
             follow,
-            onFollowVehicle,
             reducedMotion,
-            followText,
             searchPins,
             showAttribution,
             if (showAttribution) state.creditSize else IntSize.Zero,
@@ -332,6 +326,10 @@ fun SantiagoMap(
             headingSpread = headingSpread,
             follows = follows,
             onFollows = onFollows,
+            liveVehicles = liveVehicles,
+            unseen = unseen,
+            onAsked = onAsked,
+            words = words,
         )
     Box(modifier) {
         key(state) {
@@ -505,7 +503,6 @@ internal class MapFrame(
     val route: RouteInput,
     val userLocation: Coord?,
     val heading: Float?,
-    val vehicles: List<Vehicle>,
     val places: List<Place>,
     val selectedPlace: Place?,
     val platform: PlatformSelection?,
@@ -513,7 +510,6 @@ internal class MapFrame(
     val topInset: Dp,
     val bottomInset: Dp,
     val trails: List<MapTrail>,
-    val vehicleTime: Int?,
     val rotateGestures: Boolean,
     val buildings: Boolean,
     val hiking: Boolean,
@@ -542,9 +538,7 @@ internal class MapFrame(
     val language: String = "en",
     val onBaseStop: ((String, Coord) -> Unit)? = null,
     val follow: FollowState? = null,
-    val onFollowVehicle: ((String) -> Unit)? = null,
     val reducedMotion: Boolean = false,
-    val followText: FollowMarkerText = FollowMarkerText(),
     val searchPins: Boolean = false,
     val showAttribution: Boolean = true,
     val creditSize: IntSize = IntSize.Zero,
@@ -565,6 +559,13 @@ internal class MapFrame(
     /** Whom the map went along with when this was last heard of ([onFollows]). */
     val follows: MapFollows = MapFollows.NOBODY,
     val onFollows: (MapFollows) -> Unit = {},
+    /** The vehicles round the view are wanted. Those of a journey, a line or a card are there either way. */
+    val liveVehicles: Boolean = false,
+    /** A sheet has been over the whole map for a while: nobody needs what moves on it. */
+    val unseen: Boolean = false,
+    /** Whether the last question about vehicles was answered. */
+    val onAsked: (Boolean) -> Unit = {},
+    val words: VehicleWords = VehicleWords(),
 ) {
     val theme =
         when {

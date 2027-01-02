@@ -5,20 +5,11 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.OwnWire
 import app.omniroute.santiago.kante.OwnWire.Op
 import app.omniroute.santiago.kante.Rules
-import app.omniroute.santiago.kante.lat
-import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.map.PlatformDetails
 import app.omniroute.santiago.map.RailWays
-import app.omniroute.santiago.map.VehicleBodies
-import app.omniroute.santiago.map.forecast
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
-import kante.v1.Coord
-import kante.v1.HopWay
-import kante.v1.LiveInfo
-import kante.v1.LiveState
-import kante.v1.Mode
-import kante.v1.Trip
-import kante.v1.Vehicle
+import kante.v1.VehiclesResponse
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,94 +56,13 @@ internal data class OwnStatus(
     val gotOffEarly: Pair<String, Double>? = null,
 )
 
-/** Where it is now: how far along the way to the stop [seq], and where in it they sit. */
-internal data class OwnShown(
-    val id: String,
-    val seq: Int,
-    val share: Double,
-    val speed: Double,
-    val dot: LL?,
-    val middle: Double,
-    val elsewhere: Boolean,
-    /** It is suddenly somewhere else than it was. */
-    val jumped: Boolean,
-    /** They have only just been found in it. */
-    val isEntering: Boolean,
-)
-
 internal typealias OwnPlan = OwnWire.Plan
 
-internal fun ownMode(mode: Mode): OwnWire.Mode =
-    OwnWire.Mode.entries.firstOrNull { it.wire == mode.name.removePrefix("MODE_").replace("_", "").lowercase() }
-        ?: OwnWire.Mode.OTHER
-
 internal fun LL.place() = listOf(lat, lon)
-
-private fun Coord.place() = listOf(lat, lon)
 
 internal fun List<Double>.ll() = LL(this[0], this[1])
 
 internal fun u32(v: Int): Long = Integer.toUnsignedLong(v)
-
-private fun wayOf(w: HopWay) =
-    OwnWire.HopWay(
-        path = w.path.ifEmpty { null },
-        start = if (w.hasSpan()) w.span.start.toDouble() else 0.0,
-        end = if (w.hasSpan()) w.span.end.toDouble() else 1.0,
-        motion =
-            w.motion
-                .takeIf { w.hasMotion() }
-                ?.let {
-                    OwnWire.HopMotion(
-                        it.accel.toDouble(),
-                        it.brake.toDouble(),
-                        it.cruise.toDouble(),
-                        it.lenM.toDouble(),
-                    )
-                },
-    )
-
-/** Its times are measured or expected ones, not the timetable's. */
-internal fun isLive(info: LiveInfo?, state: LiveState): Boolean =
-    when (info?.state?.takeIf { it != LiveState.LIVE_STATE_UNSPECIFIED } ?: state) {
-        LiveState.LIVE_STATE_OBSERVED,
-        LiveState.LIVE_STATE_PREDICTED -> true
-        else -> false
-    }
-
-private fun nearOf(v: Vehicle): OwnWire.Near {
-    val hop =
-        OwnWire.Hop(
-            from = v.from.place(),
-            to = v.to.place(),
-            dep = u32(v.dep).toDouble(),
-            arr = u32(v.arr).toDouble(),
-            seq = v.nextSeq.toLong(),
-            mode = ownMode(v.line.mode),
-            name = v.line.name,
-            way = wayOf(v.way),
-            behind = v.behind.takeIf { v.hasBehind() }?.let(::wayOf),
-            onward =
-                v.onward
-                    .takeIf { v.hasOnward() && it.hasTo() }
-                    ?.let {
-                        OwnWire.Onward(
-                            u32(it.arr).toDouble(),
-                            u32(it.dep).toDouble(),
-                            it.nextSeq.toLong(),
-                            it.to.place(),
-                            wayOf(it.way),
-                        )
-                    },
-        )
-    return OwnWire.Near(
-        hop,
-        tripKey(v.tripId, v.serviceDate),
-        isLive(if (v.hasLiveInfo()) v.liveInfo else null, v.live),
-        VehicleBodies.of(v).length,
-        likely = v.forecast(),
-    )
-}
 
 /**
  * One traveller's vehicle, by the rules written once for all apps (engine/rust/crates/rules/src/own.rs): fed with the
@@ -170,14 +80,16 @@ internal class OwnVehicle(
     /** Where the cabs of trams halt. */
     private val details: (suspend () -> PlatformDetails?)? = null,
 ) {
-    /** How the map draws the vehicles: how far along the way to which stop each one is, and where it has the dot. */
+    /** What a map that is seen says: how far along the way to which stop each vehicle is drawn, and where the dot is. */
     interface OnMap {
-        fun shown(): Map<String, Pair<Int, Double>>
+        fun shown(): List<OwnWire.Shown>?
 
         fun dot(): LL?
     }
 
     var onMap: OnMap? = null
+    /** Also read where a map draws. */
+    @Volatile
     var status = OwnStatus()
         private set
 
@@ -193,22 +105,12 @@ internal class OwnVehicle(
 
     /** The number the rules know it by. */
     val tracker = TRACKERS.incrementAndGet().toLong()
-    private var fixed = false
+    /** The last fix that was told. */
+    private var at: LL? = null
     private var offset = offsetMs()
-    /** The way of the vehicle as the rules have it now: a drawn [piece] holds until this is another one. */
-    var revision = 0L
-        private set
-
     private fun ask(op: Op, fill: (OwnWire.Track) -> OwnWire.Track = { it }): OwnWire.Reply? {
         if (!OwnSwitch.works) return null
-        val s =
-            runCatching {
-                OwnWire.track(
-                    fill(OwnWire.Track(tracker = tracker, op = op, device = deviceS(), engine = engineS())),
-                )
-            }
-                .getOrNull() ?: return null
-        revision = s.revision
+        val s = track(op, fill) ?: return null
         status =
             OwnStatus(
                 id = s.id,
@@ -224,6 +126,12 @@ internal class OwnVehicle(
             )
         return s
     }
+
+    private fun track(op: Op, fill: (OwnWire.Track) -> OwnWire.Track = { it }) =
+        runCatching {
+            OwnWire.track(fill(OwnWire.Track(tracker = tracker, op = op, device = deviceS(), engine = engineS())))
+        }
+            .getOrNull()
 
     fun fix(f: Fix) {
         if (!OwnSwitch.works) return
@@ -243,29 +151,37 @@ internal class OwnVehicle(
                             f.speedAccuracy?.toDouble(),
                             f.t / 1000.0,
                         ),
-                    shown =
-                        onMap?.shown()?.mapNotNull { (id, p) ->
-                            if (p.second.isFinite()) OwnWire.Shown(id, p.first.toLong(), p.second) else null
-                        },
+                    shown = onMap?.shown(),
                     dot = onMap?.dot()?.place(),
                 )
             } != null
         )
-            fixed = true
+            at = f.ll
     }
 
-    fun know(all: List<Vehicle>) {
-        if (!OwnSwitch.works || !fixed) return
-        val vehicles = all.filter { it.tripId.isNotEmpty() && it.hasFrom() && it.hasTo() }
-        val bounds = vehicles.map { OwnWire.Bounds(it.from.place(), tripKey(it.tripId, it.serviceDate), it.to.place()) }
-        val indices = OwnWire.nearby(OwnWire.Nearby(tracker = tracker, vehicles = bounds)) ?: return
+    /** An answer with the vehicles round them, while no map that is seen asks for any. */
+    fun know(answer: VehiclesResponse) {
+        if (!OwnSwitch.works || at == null) return
+        val sent = Base64.getEncoder().encodeToString(answer.toByteArray())
+        val near = runCatching { OwnWire.around(OwnWire.Around(sent, tracker = tracker)) }.getOrNull() ?: return
         toldAtMs = EngineClock.elapsedMs()
-        val near = indices.map { i -> nearOf(vehicles[i]) }
         knowing?.cancel()
         knowing =
             onTracks(near.map { OwnWire.Trip(it.hop, it.id) }) { hops ->
                 ask(Op.KNOW) { it.copy(near = near.zip(hops) { v, hop -> v.copy(hop = hop) }) }
             }
+    }
+
+    /** Round where the map is to tell of its vehicles (`vehicles.near`); NaN: only of the one they are in; null: of none. */
+    val looksRound: LL?
+        get() = if (status.isLooking) at else LL(Double.NaN, Double.NaN).takeIf { key != null && at != null }
+
+    /** What it told, each on its tracks already. */
+    fun know(near: String) {
+        if (at == null) return
+        toldAtMs = EngineClock.elapsedMs()
+        knowing?.cancel()
+        ask(Op.KNOW) { it.copy(known = near) }
     }
 
     fun follow(next: OwnPlan?) {
@@ -316,7 +232,7 @@ internal class OwnVehicle(
 
     private fun OwnWire.Hop.marked(details: PlatformDetails): OwnWire.Hop {
         val line = name?.takeIf { mode == OwnWire.Mode.TRAM } ?: return this
-        fun mark(at: List<Double>?) = at?.let { details.tramMark(line, it.ll().coord()) }?.place()
+        fun mark(at: List<Double>?) = at?.let { details.tramMark(line, it.ll().coord()) }?.ll()?.place()
         return copy(marks = OwnWire.Marks(from = mark(from), to = mark(to), onward = mark(onward?.to)))
     }
 
@@ -331,28 +247,15 @@ internal class OwnVehicle(
         ask(Op.STATUS)
     }
 
-    fun show(): OwnShown? {
-        if (key == null) return null
-        val s = ask(Op.SHOW) ?: return null
-        return OwnShown(
-            s.id ?: return null,
-            s.seq?.toInt() ?: return null,
-            s.share,
-            s.speed,
-            s.dot?.ll(),
-            s.middle,
-            s.elsewhere,
-            s.jumped,
-            s.isEntering,
-        )
-    }
-
-    fun piece(at: Double) =
-        if (OwnSwitch.works) OwnWire.geometry(OwnWire.Geometry(tracker = tracker, metres = at, piece = true))?.hop
-        else null
+    /**
+     * For the map's `live` channel, before a frame: where their phone has the vehicle they are in. [anew]: the map did not
+     * take the last one. On any thread, and nothing else is said of it.
+     */
+    fun drawn(anew: Boolean): String? =
+        if (OwnSwitch.works) track(Op.DRAW) { it.copy(anew = anew) }?.drawn else null
 
     fun reset() {
-        fixed = false
+        at = null
         knowing?.cancel()
         status = OwnStatus()
         ask(Op.RESET)

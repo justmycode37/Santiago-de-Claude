@@ -12,8 +12,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * The surveyed railway tracks. Which of them a vehicle runs on, over which points it comes to its platform and what is
@@ -42,21 +40,7 @@ internal class RailWays(
         get() = open != null && Rules.isThere
 
     /**
-     * For each of [rows] (`VehicleMotion.sent`) its ways as the shared fleet takes them, or null in its place; null for
-     * all without a survey. For a worker: the first time it reads the survey.
-     */
-    fun place(rows: List<RailWire.Row>): JSONArray? {
-        if (rows.isEmpty()) return null
-        val got =
-            using {
-                RailWire.place(RailWire.Answer(id = it.id, platforms = it.platforms, rows = rows, session = it.session))
-            } ?: return null
-        Track.letGo(before = got.getInt("oldest"))
-        return got.getJSONArray("rows")
-    }
-
-    /**
-     * The same tracks for the rules of the vehicle somebody sits in. [linked]: the hops of one ride, one after another.
+     * The surveyed tracks for the rules of the vehicle somebody sits in. [linked]: the hops of one ride, one after another.
      * For a worker.
      */
     fun own(rides: List<OwnWire.Trip>, linked: Boolean): List<OwnWire.Hop>? = using {
@@ -136,13 +120,7 @@ internal class RailWays(
     }
 
     companion object {
-        /** One for all maps: which platform track a train has is the same on each. */
+        /** One for the app: which platform track a train has is remembered. */
         val app = RailWays()
-
-        /** A piece of a ride as the shared fleet is told of it; null: it is laid on no tracks. */
-        fun ridden(hop: OwnWire.Hop): JSONObject? {
-            if (hop.way.survey == null) return null
-            return OwnWire.ridden(hop)?.also { Track.letGo(before = it.getInt("oldest")) }
-        }
     }
 }

@@ -49,7 +49,7 @@ class MapEngineActivity : Activity() {
 }
 
 /** The engine in a surface of its own, signs and ground in one. */
-class MapEngineSurface(activity: Activity, private val engine: MapEngineView) :
+internal class MapEngineSurface(activity: Activity, private val engine: MapEngineView) :
     SurfaceView(activity), SurfaceHolder.Callback {
     init {
         holder.addCallback(this)

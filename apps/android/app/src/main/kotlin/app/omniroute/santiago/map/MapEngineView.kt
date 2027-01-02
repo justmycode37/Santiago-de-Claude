@@ -17,11 +17,20 @@ import app.omniroute.santiago.kante.EngineLibrary
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.tracking.LL
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import kante.v1.Coord
+import kante.v1.VehiclesRequest
+import kante.v1.VehiclesResponse
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
@@ -108,12 +117,23 @@ interface MapEngineEvents {
 
     fun onTap(x: Float, y: Float) = Unit
 
+    /** A frame was drawn in which the camera stood still: something moves on the map. Not for each of them. */
+    fun onStep() = Unit
+
+    /** It has other vehicles than before, or knows more of them (`vehicles.…` in docs/map-engine.md). */
+    fun onVehicles() = Unit
+
+    /** What the map asked about vehicles was answered, or could not be. */
+    fun onAsked(answered: Boolean) = Unit
+
     /** With [MapState.FAILED]: why. */
     fun onState(state: MapState, error: String?) = Unit
 }
 
 /** A file that comes with the app, or its bytes from one to before another (docs/map-engine.md, "Files of the app"). */
 private val OWN = Regex("app:([^#]+)(?:#(\\d+)-(\\d+))?")
+/** A question for the engine on this phone: a [VehiclesRequest] follows. */
+private const val ASKS = "kante:vehicles/"
 
 /**
  * The map's engine (docs/map-engine.md) for an Android host. All that is decided about the map is decided in Rust. Here
@@ -122,17 +142,22 @@ private val OWN = Regex("app:([^#]+)(?:#(\\d+)-(\\d+))?")
  *
  * It is in no window itself: it draws on the surface that its host hands to it ([show], [hide]).
  */
-class MapEngineView(
+internal class MapEngineView(
     private val context: Context,
     private var style: String,
     look: MapEngineLook,
     private val events: MapEngineEvents,
+    /** Who has a say before each frame. */
+    private val rider: MapRider? = null,
+    /** Answers what the map asks about vehicles, on this phone. */
+    private val vehicles: suspend (VehiclesRequest) -> VehiclesResponse = { throw IOException("nobody knows") },
 ) {
     private val density = context.resources.displayMetrics.density.toDouble()
     private val thread = HandlerThread("map").apply { start() }
     private val draws = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
     private val files by lazy { MapFiles.of(context) }
+    private val asking = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var closed = false
     private val shown = HashMap<String, String?>()
     private val toldAlong = HashMap<String, String>()
@@ -155,6 +180,9 @@ class MapEngineView(
     private var watched: Pair<String, (String) -> Unit>? = null
     private var lookedAt = 0.0
     private var told: String? = null
+    private var isRefused = false
+    private var sawAt = 0.0
+    private var steppedAt = 0.0
     private val onFrame = Choreographer.FrameCallback { at -> frame(at / 1e9) }
     private val alarm = Runnable { wake() }
 
@@ -230,6 +258,7 @@ class MapEngineView(
     /** Ends it. */
     fun close() {
         closed = true
+        asking.cancel()
         context.contentResolver.unregisterContentObserver(calmChanged)
         draws.post {
             Choreographer.getInstance().removeFrameCallback(onFrame)
@@ -253,6 +282,7 @@ class MapEngineView(
     private fun frame(at: Double) {
         isDue = false
         if (map == 0L || !visible || !active) return
+        rider?.let { ride(it, at) }
         val goesOn = MapEngineLibrary.frame(map, at)
         fetch()
         val happened = events()
@@ -264,12 +294,22 @@ class MapEngineView(
             last = seen
             val error = if (seen.state == MapState.FAILED) MapEngineLibrary.error(map) else null
             main.post { if (!closed) say(seen, before?.state, error, happened) }
+        } else if (goesOn && at - steppedAt > STEP_S) {
+            steppedAt = at
+            main.post { if (!closed) events.onStep() }
         }
         if (!goesOn || at - lookedAt > LOOK_S) look(at)
         draws.removeCallbacks(alarm)
         if (goesOn) wake()
         // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
         else if (seen.due > 0) draws.postDelayed(alarm, ((seen.due - at) * 1e3).toLong().coerceAtLeast(0) + 1)
+    }
+
+    private fun ride(rider: MapRider, at: Double) {
+        rider.tells(isRefused)?.let { isRefused = !MapEngineLibrary.update(map, LIVE, it.encodeToByteArray()) }
+        if (at - sawAt < SEES_S) return
+        sawAt = at
+        rider.sees(at("vehicles.shown", -1.0, -1.0), at(ALONG, -1.0, -1.0))
     }
 
     private class Happened(val what: Int, val x: Double, val y: Double)
@@ -298,6 +338,7 @@ class MapEngineView(
                 CARRIED -> if (e.x.isFinite()) events.onHeld(MapHeld.Carried(coord(e.y, e.x)))
                 DROPPED -> events.onHeld(MapHeld.Dropped(coord(e.y, e.x)))
                 PUT_BACK -> events.onHeld(MapHeld.PutBack(tapped = e.x > 0))
+                VEHICLES -> events.onVehicles()
             }
         }
         events.onLook(seen)
@@ -320,6 +361,7 @@ class MapEngineView(
     }
 
     private fun load(id: Int, address: String) {
+        if (address.startsWith(ASKS)) return loadVehicles(id, address.substring(ASKS.length))
         OWN.matchEntire(address)?.destructured?.let { (name, from, to) ->
             return loadOwn(id, name, if (to.isEmpty()) null else from.toLong() until to.toLong())
         }
@@ -353,11 +395,29 @@ class MapEngineView(
                 } catch (_: IOException) {
                     null
                 }
-            draws.post {
-                if (map == 0L || map != from) return@post
-                MapEngineLibrary.answer(map, id, file, false)
-                wake()
-            }
+            answer(id, from, file, false)
+        }
+    }
+
+    private fun loadVehicles(id: Int, question: String) {
+        val from = map
+        asking.launch {
+            val answer =
+                try {
+                    vehicles(VehiclesRequest.parseFrom(Base64.getUrlDecoder().decode(question))).toByteArray()
+                } catch (_: IOException) {
+                    null
+                }
+            answer(id, from, answer, answer == null)
+            main.post { if (!closed) events.onAsked(answer != null) }
+        }
+    }
+
+    private fun answer(id: Int, from: Long, file: ByteArray?, failed: Boolean) {
+        draws.post {
+            if (map == 0L || map != from) return@post
+            MapEngineLibrary.answer(map, id, file, failed)
+            wake()
         }
     }
 
@@ -442,8 +502,13 @@ class MapEngineView(
         draws.post { if (on == null) questions[channel] = answer else ask(channel, answer) }
     }
 
-    private fun ask(channel: String, answer: (String?) -> Unit) {
-        val said = if (map == 0L) null else at(channel, -1.0, -1.0)
+    /** The vehicles round a place, for the rules of the one that somebody sits in; NaN: only that one. */
+    fun near(at: LL, answer: (String?) -> Unit) {
+        draws.post { ask("vehicles.near", answer, at.lon, at.lat) }
+    }
+
+    private fun ask(channel: String, answer: (String?) -> Unit, x: Double = -1.0, y: Double = -1.0) {
+        val said = if (map == 0L) null else at(channel, x, y)
         main.post { answer(said) }
     }
 
@@ -474,7 +539,7 @@ class MapEngineView(
     fun running(on: Boolean) {
         draws.post {
             active = on
-            if (on) wake()
+            if (on) wake() else rider?.sees(null, null)
         }
     }
 
@@ -555,6 +620,7 @@ class MapEngineView(
 
     private companion object {
         const val ALONG = "along"
+        const val LIVE = "live"
         const val TAP = 1
         const val HAND = 2
         const val STARTS = 5
@@ -563,9 +629,13 @@ class MapEngineView(
         const val CARRIED = 8
         const val DROPPED = 9
         const val PUT_BACK = 10
+        const val VEHICLES = 11
         const val DROP = 2
         /** Seconds between two looks at what is watched while the map moves. */
         const val LOOK_S = 0.1
+        /** Seconds between two looks at where the vehicles are drawn: a fix comes once a second. */
+        const val SEES_S = 0.25
+        const val STEP_S = 0.08
         const val DOWN = 0
         const val MOVED = 1
         const val UP = 2

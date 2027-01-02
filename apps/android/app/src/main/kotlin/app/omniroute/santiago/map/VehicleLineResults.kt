@@ -54,7 +54,7 @@ fun VehicleLineResults(
     client: KanteClient,
     center: Coord,
     bounds: BBox?,
-    onExplore: (Line, List<Vehicle>, BBox, Int) -> Unit,
+    onExplore: (Line, List<Vehicle>, BBox) -> Unit,
     modifier: Modifier = Modifier,
     userLocation: Coord? = null,
 ) {
@@ -107,7 +107,7 @@ fun VehicleLineResults(
                             role = Role.Button,
                             onClickLabel = tr("Show line"),
                         ) {
-                            onExplore(row.line, row.vehicles, result.box, result.engineTime)
+                            onExplore(row.line, row.vehicles, result.box)
                         }
                         .heightIn(min = 58.dp)
                         .padding(horizontal = 16.dp, vertical = 8.dp),

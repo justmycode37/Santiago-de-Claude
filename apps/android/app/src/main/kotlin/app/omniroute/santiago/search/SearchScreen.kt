@@ -996,10 +996,10 @@ internal fun SearchScreen(
                                     client = model.client,
                                     center = model.center,
                                     bounds = model.bounds,
-                                    onExplore = { line, vehicles, box, time ->
+                                    onExplore = { line, vehicles, box ->
                                         keyboard?.hide()
                                         model.back()
-                                        model.explorer.explore(line, vehicles, box, time)
+                                        model.explorer.explore(line, vehicles, box)
                                     },
                                     userLocation = model.fix?.takeIf { it.current }?.point,
                                 )

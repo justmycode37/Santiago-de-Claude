@@ -27,9 +27,7 @@ const ZERO: LngLat = [7.44, 46.95],
 const own: { status: object | null; plans: unknown[] } = { status: null, plans: [] };
 let news = 0,
   now = T0;
-/** What the map says of one: how long it is. */
-const lengthAsked: unknown[][] = [],
-  onMap = { lay: nothing, length: (...of: unknown[]) => (lengthAsked.push(of), 33) };
+const onMap = { lay: nothing };
 const felt: object[] = [];
 const OWN = {
   get status() {
@@ -140,14 +138,6 @@ test('"Get off now" is on show until it does not hold any more; behind another p
   hosts.getOff(null, false);
   eq(notices, ['Get off now: Bern', 'no more: Get off now: Bern']);
   Object.assign((globalThis as unknown as { document: object }).document, { hidden: false });
-});
-test('it is as long as the map draws it', () => {
-  Object.assign(journey, { steps: [step, { type: 'walk' }] });
-  own.status = { id: null, stands: null, gotOff: null };
-  tracking.track = null;
-  second();
-  eq((own.plans.at(-1) as { id: string; length: number }).length, 33);
-  eq(lengthAsked.at(-1), [id, null]);
 });
 test('a ride that is cancelled is not looked for, and the one that runs is', () => {
   const is = (tripId: string, cancelled: boolean) => ({ ...ride, legs: [{ ...leg, tripId, cancelled }] }),

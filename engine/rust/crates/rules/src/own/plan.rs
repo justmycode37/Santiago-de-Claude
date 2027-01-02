@@ -215,6 +215,8 @@ mod tests {
     fn a_plan_goes_by_the_trip_else_by_the_journey() {
         let p = prepare(trip("a", json!({})));
         assert_eq!(seqs(&p), [2, 3, 4, 5, 6, 7], "three stops before theirs, one after");
+        assert!(p["plan"]["length"].as_f64().unwrap() > 20., "as long as what runs there");
+        assert_eq!((&p["plan"]["hops"][0]["mode"], &p["plan"]["hops"][0]["name"]), (&json!("tram"), &json!("9")));
         assert!(p["sure"] == true && p["plan"]["isSure"] == true && p["plan"]["isLive"] == true);
         assert!(p["plan"]["hops"][0]["way"]["path"].is_string() && p["plan"]["hops"][4]["onRequest"] == true);
         for t in [Value::Null, trip("b", json!({}))] {

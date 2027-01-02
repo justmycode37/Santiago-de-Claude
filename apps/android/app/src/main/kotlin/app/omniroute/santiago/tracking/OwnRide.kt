@@ -1,12 +1,10 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.kante.OwnWire
-import app.omniroute.santiago.map.VehicleBodies
 import kante.v1.LiveState
 import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
-import kante.v1.Vehicle
 
 // The followed journey and the vehicle the traveller sits in (OwnVehicle.kt): which ride it is to be.
 
@@ -43,17 +41,6 @@ internal fun TripModel.ownRide(key: String?, from: Int, off: Int, now: Long): Ow
     return OwnWire.select(OwnWire.Select(from, key, legs, now / 1000.0, off))?.let(all::get)
 }
 
-/**
- * How long the vehicle of this ride is, as the map draws it: the operator's own where that is known. The rules take it
- * from the plan alone.
- */
-internal val RideLeg.length: Double
-    get() {
-        val run = Vehicle.newBuilder().setTripId(tripId).setServiceDate(serviceDate).setLine(line)
-        if (from.quay.hasPos()) run.from = from.quay.pos
-        return VehicleBodies.of(run.build()).length
-    }
-
 /** [leg]: as the engine has it, without what the place of its vehicle says. */
 internal fun ownPlan(leg: RideLeg, before: RideLeg?, trip: Trip?): OwnPlan? {
     if (!OwnSwitch.works) return null
@@ -76,11 +63,9 @@ internal fun ownPlan(leg: RideLeg, before: RideLeg?, trip: Trip?): OwnPlan? {
             follows = before?.key,
             from = leg.from.seq.toLong(),
             to = leg.to.seq.toLong(),
-            mode = ownMode(leg.line.mode),
-            length = leg.length,
+            line = OwnWire.Line(leg.line.category, leg.line.modeValue, leg.line.name, leg.line.operator),
             leg = service(leg.key, listOf(leg.from) + leg.intermediateList + leg.to, leg.path, leg.pathAtList),
             trip = trip?.let { service(tripKey(it.tripId, it.serviceDate), it.callsList, it.path, it.pathAtList, it) },
         )
-    val plan = OwnWire.prepare(q)?.plan ?: return null
-    return plan.copy(hops = plan.hops.map { it.copy(name = leg.line.name) })
+    return OwnWire.prepare(q)?.plan
 }

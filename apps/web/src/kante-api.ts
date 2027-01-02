@@ -89,7 +89,6 @@ const BY_WORD = new Map<string, Mode>(
     .filter(([m]) => +m !== Mode.UNSPECIFIED)
     .map(([m, w]) => [w, +m as Mode]),
 );
-export const modeWord = (m: Mode | null | undefined): ModeWord => WORDS[m ?? Mode.UNSPECIFIED] || 'other';
 export const modeOf = (w: string | null | undefined): Mode => BY_WORD.get(String(w || '')) ?? Mode.UNSPECIFIED;
 export const wordOf = (e: Record<number, string>, v: number | null | undefined): string =>
   v ? e[v]?.toLowerCase().replace(/_/g, '-') || '' : '';

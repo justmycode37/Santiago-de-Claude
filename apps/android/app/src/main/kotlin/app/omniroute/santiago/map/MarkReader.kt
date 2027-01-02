@@ -9,13 +9,14 @@ import android.view.accessibility.AccessibilityManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
+import kante.v1.Mode
 import kotlin.math.max
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * What TalkBack finds on the map: the stops, pins, places and the journey that the engine showed in its last frame, in
+ * What TalkBack finds on the map: the stops, pins, places, vehicles and the journey that the engine showed in its last frame, in
  * its own words. Nothing is drawn here.
  */
 internal class MarkReader(
@@ -125,4 +126,48 @@ internal class MarkReader(
         const val TOUCH = 48f
         const val FRAME_MS = 100L
     }
+}
+
+/** What a vehicle on the map is called. */
+internal data class VehicleWords(
+    val train: String = "Train",
+    val tram: String = "Tram",
+    val bus: String = "Bus",
+    val boat: String = "Boat",
+    val cableCar: String = "Cable car",
+    val vehicle: String = "Vehicle",
+    val timetableOnly: String = "Timetable only",
+) {
+    fun of(mode: Mode?): String =
+        when (mode) {
+            Mode.MODE_RAIL,
+            Mode.MODE_RACK -> train
+            Mode.MODE_TRAM,
+            Mode.MODE_METRO -> tram
+            Mode.MODE_BUS,
+            Mode.MODE_ON_DEMAND -> bus
+            Mode.MODE_BOAT -> boat
+            Mode.MODE_CABLEWAY,
+            Mode.MODE_FUNICULAR,
+            Mode.MODE_LIFT -> cableCar
+            else -> vehicle
+        }
+}
+
+internal const val HEADSIGN = "headsign"
+
+/** [marks], and after them the vehicles of which a badge is seen, as marks of their own. */
+internal fun spoken(marks: String?, vehicles: String?, words: VehicleWords): String {
+    val all = marks?.let(::JSONArray) ?: JSONArray()
+    val seen = vehicles?.let(::JSONArray) ?: JSONArray()
+    for (i in 0 until seen.length()) {
+        val one = seen.getJSONObject(i)
+        val badge = one.optJSONArray("badge") ?: continue
+        val name = listOf(words.of(Mode.forNumber(one.getInt("mode"))), one.getString("label")).filter { it.isNotBlank() }
+        val said = listOf(name.joinToString(" "), one.getString(HEADSIGN)).filter { it.isNotBlank() }.joinToString(", ")
+        val spoken = if (one.getBoolean("live")) said else "$said: ${words.timetableOnly}"
+        val mark = JSONObject().put("kind", "vehicle").put("id", one.getString("id")).put("rect", badge)
+        all.put(mark.put(HEADSIGN, one.getString(HEADSIGN)).put("spoken", spoken))
+    }
+    return all.toString()
 }

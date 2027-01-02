@@ -91,7 +91,7 @@ object Follow {
     /** The engine client; made when first needed unless the app sets its own. */
     var client: KanteClient? = null
 
-    private fun kante(): KanteClient = client ?: KanteClient(local = appCtx?.let(OwnEngine::of)).also { client = it }
+    internal fun kante(): KanteClient = client ?: KanteClient(local = appCtx?.let(OwnEngine::of)).also { client = it }
 
     /**
      * Your usual walking pace (km/h) as measured, with "Adjust to how I walk" on (preferences(autoSpeed = true)).
@@ -930,7 +930,7 @@ object Follow {
                 try {
                     // (two minutes of travel at their speed)
                     val box = boxAround(raw.ll, ((raw.speed?.toDouble() ?: 0.0) * 120).coerceIn(900.0, 3000.0))
-                    own.know(kante().vehicles(VehiclesRequest.newBuilder().setBbox(box).build()).vehiclesList)
+                    own.know(kante().vehicles(VehiclesRequest.newBuilder().setBbox(box).build()))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -947,8 +947,7 @@ object Follow {
             // (the engine's own times, which the place of the vehicle says better)
             val leg = r?.let { journey.plan.legsList.find { it.hasRide() && it.ride.key == r.leg.key }?.ride }
             val trip = leg?.let { journey.heard[it.key] }
-            // (which vehicle runs is known only once the lists are read)
-            val planFor = listOf(r?.step?.index, leg, trip, leg?.length)
+            val planFor = listOf(r?.step?.index, leg, trip)
             if (own.plan == null || planFor != ownPlanFor) {
                 ownPlanFor = planFor
                 own.follow(leg?.let { ownPlan(it, r.before, trip) })
