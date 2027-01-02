@@ -40,6 +40,8 @@ nonisolated struct TripFollower: Sendable {
         /// How far the trip's clock is ahead of the phone's (ms), which the fixes have.
         var offset = 0.0
         var isSeen = true
+        /// It says where it is, or is about to.
+        var isLocated = false
         /// The phone has a network; it saves its battery; it says only roughly where it is.
         var isOnline = true, isLowPower = false, isRough = false
         /// It went on by itself after the app was ended.
@@ -151,7 +153,8 @@ nonisolated struct TripFollower: Sendable {
         var q = FollowWire.Now(
             alight: host.alight, destination: destination.map(FollowWire.point), did: did, end: trip.end * 1000,
             fixes: fixes.map(FollowWire.Fix.init), hidden: !host.isSeen, id: session.id, journey: journey, kept: kept,
-            lowPower: host.isLowPower, marginS: Double(options.extraMin * 60), now: now * 1000, offers: host.offers,
+            located: host.isLocated, lowPower: host.isLowPower, marginS: Double(options.extraMin * 60), now: now * 1000,
+            offers: host.offers,
             offset: host.offset,
             online: host.isOnline, options: options.words, own: host.own, pace: options.paceMps, peek: peek,
             planned: Double(trip.journey.dep) * 1000, returned: host.hasReturned, rings: host.rings,
@@ -236,7 +239,8 @@ nonisolated struct TripFollower: Sendable {
         if !own.isEmpty { row.own = edges.first { $0.key == own }.map { FollowWire.point($0.coordinate) } }
         if !r.from.quay.label.isEmpty { row.departureKey = "\(r.from.uic)|\(r.from.quay.label)" }
         if !r.to.quay.label.isEmpty { row.arrivalKey = "\(r.to.uic)|\(r.to.quay.label)" }
-        row.line = RideOfferText.key(r.legs[0].line)
+        // (as `line_key` of crates/client has it)
+        row.line = { "\($0.mode.rawValue)|\($0.category)|\($0.name)" }(r.legs[0].line)
         row.live = r.live.contains { LiveText.isLive($0.trip?.liveInfo) }
         row.legs = r.legs.enumerated().map { k, leg in
             .init(cancelled: r.live[k].trip?.cancelled ?? leg.cancelled, end: trip.legEnd(r, k) * 1000,

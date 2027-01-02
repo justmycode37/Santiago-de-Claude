@@ -573,14 +573,13 @@ final class LiveVehiclesStore {
         tripTask?.cancel()
         tripTask = nil
         guard active else { return }
-        let parts = key.split(separator: "|", maxSplits: 1).map(String.init), kante = kante
-        guard parts.count == 2 else { return }
+        guard let r = Kante_V1_TripRequest(key: key) else { return }
+        let kante = kante
         tripTask = Task { [weak self] in
             while !Task.isCancelled {
                 do {
                     // (what is known of it live is not replaced by the timetable)
-                    let r = Kante_V1_TripRequest.with { $0.id = parts[0]; $0.date = parts[1] },
-                        isKnown = self?.trip?.trip != nil
+                    let isKnown = self?.trip?.trip != nil
                     let t = try await isKnown ? kante.liveTrip(r) : kante.trip(r)
                     guard let self, !Task.isCancelled, trip?.key == key else { return }
                     (trip!.trip, trip!.at, trip!.failure) = (t, engineNow(), nil)

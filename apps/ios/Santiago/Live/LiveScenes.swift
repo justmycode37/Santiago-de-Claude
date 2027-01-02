@@ -234,7 +234,7 @@
         private static func board(_ app: AppModel) async {
             app.to = await DebugScene.place("Bern, Wankdorf Bahnhof", app)
             app.open(.journeys)
-            let box = OnboardModel.box(around: .init(latitude: 46.9482, longitude: 7.4420), half: 900)
+            let box = LiveBox(south: 46.9401, west: 7.4302, north: 46.9563, east: 7.4538)
             guard let v = try? await app.kante.vehicles(.with { $0.bbox = box.proto }).vehicles
                 .first(where: { $0.hasPoint && $0.line.mode == .tram }) else { return }
             fix(app, (v.point.coordinate, Double(v.heading)))

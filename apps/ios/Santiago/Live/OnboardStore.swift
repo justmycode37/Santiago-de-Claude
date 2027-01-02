@@ -1,32 +1,20 @@
-import CoreLocation
 import Observation
 import SwiftUI
 
-/// "Already on board?" (apps/web/src/app/sheet-content.ts, docs/journeys.md "Already on board"): for a traveller who is on a tram, bus or train
-/// already, whichever it is. First which vehicle (the vehicles around you ranked by `RideDetect.rank` on the last two minutes of
-/// fixes), then the journey from on board it (`PlanRequest.onboard`), shown like any other. Nothing is asked until the card is tapped.
+/// "Already on board?" (docs/journeys.md "Already on board"): for a traveller who is on a tram, bus or train already, whichever it is. First which vehicle, as
+/// the engine on the phone finds by the fixes, then the journey from on board it (`PlanRequest.onboard`), shown like any other. Nothing is asked until the card
+/// is tapped.
 @Observable
 final class OnboardStore {
     /// A vehicle you may be on, to pick.
-    struct Pick: Identifiable {
-        var trip: Kante_V1_Trip
-        /// When the trip was asked for (unix s).
-        var at: Double
-        var match: RideMatch
-        var next: String?
-        var distM: Double?
-        var track: Bool
-        var turn: Double?
-        var toward: Bool?
-        var id: String { "\(trip.tripID)|\(trip.serviceDate)" }
-    }
+    typealias Pick = Kante_V1_AboardPick
 
     enum Why: Equatable { case gps, down, noroute }
 
     enum State {
         case idle
         case busy(planning: Bool)
-        /// `walkFirst`: GPS says you walk, and no vehicle moves with you: "I'm walking" heads the list.
+        /// `walkFirst`: "I'm walking" heads the list.
         case pick([Pick], walkFirst: Bool)
         case fail(Why, line: Kante_V1_Line?)
         case chosen(Pick)
@@ -88,117 +76,70 @@ final class OnboardStore {
     func find() async {
         if case .busy = state { return }
         generation += 1
-        asked = nil
         let id = generation
-        let fixes = app.location.recentFixes.compactMap(LiveFix.init)
-        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        // Require a usable phone location before looking up vehicles around it.
-        guard let newest = fixes.last, nowMs - newest.time <= 30_000, newest.accuracy <= 100
-        else {
-            state = .fail(.gps, line: nil)
-            return
-        }
-        state = .busy(planning: false)
-        guard let window = RideDetect.detect(fixes, now: nowMs) else { state = .fail(.down, line: nil); return }
-        let speed = window.motion?.speed ?? 0
-        let me = newest.coordinate
-        var request = Kante_V1_VehiclesRequest()
-        request.bbox = OnboardModel.box(around: me, half: OnboardModel.halfBox(speed: speed)).proto
-        let kante = app.kante
-        guard let answer = try? await kante.vehicles(request), id == generation else {
-            if id == generation { state = .fail(.down, line: nil) }
-            return
-        }
-        let keys = NearVehicles.pick(
-            answer.vehicles,
-            near: me,
-            heading: window.heading,
-            onboard: true,
-            toward: app.to?.coordinate
-        ).vehicles.map(\.tripKey)
-        let got = await Self.trips(keys, kante)
+        (state, asked) = (.busy(planning: false), nil)
+        let found = await ask()
         guard id == generation else { return }
-        if got.isEmpty, !keys.isEmpty { state = .fail(.down, line: nil); return }
-        let at = AppClock.now.timeIntervalSince1970
-        let near = got.map(OnboardModel.candidate)
-        guard let ranking = RideDetect.rank(fixes, near, now: nowMs, dest: app.to?.coordinate)
-        else { state = .fail(.down, line: nil); return }
-        let picks = ranking.ranked.compactMap { x -> Pick? in
-            guard got.indices.contains(x.index), got[x.index].tripKey == x.match.key else { return nil }
-            let trip = got[x.index]
-            return Pick(
-                trip: trip,
-                at: at,
-                match: x.match,
-                next: OnboardModel.nextStop(trip, x.match),
-                distM: x.distM,
-                track: x.track,
-                turn: x.turn,
-                toward: x.toward
-            )
-        }
-        state = .pick(picks, walkFirst: OnboardModel.walkFirst(pace: ranking.pace, ranked: ranking.ranked))
+        state = if let found { found.unplaced ? .fail(.gps, line: nil) : .pick(found.picks, walkFirst: found.walks) }
+        else { .fail(.down, line: nil) }
     }
-
-    private static func trips(_ keys: [String], _ kante: KanteClient) async -> [Kante_V1_Trip] {
-        await withTaskGroup(of: Kante_V1_Trip?.self) { group in
-            for key in keys {
-                group.addTask {
-                    let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-                    guard parts.count == 2 else { return nil }
-                    var r = Kante_V1_TripRequest()
-                    r.id = parts[0]
-                    r.date = parts[1]
-                    return try? await kante.trip(r)
-                }
-            }
-            var out: [Kante_V1_Trip] = []
-            for await t in group { if let t { out.append(t) } }
-            return out
-        }
+    /// The button of a vehicle’s card for who is on it.
+    func choose(vehicle key: String) async {
+        guard let trip = Kante_V1_TripRequest(key: key) else { return }
+        generation += 1
+        let id = generation
+        (state, asked) = (.busy(planning: false), key)
+        let found = await ask { ($0.tripID, $0.serviceDate) = (trip.id, trip.date) }
+        guard id == generation else { return }
+        guard let found, let pick = found.picks.first else { state = .fail(.down, line: nil); return }
+        guard !found.unplaced else { state = .fail(.gps, line: pick.trip.line); return }
+        await plan(from: pick)
     }
-
-    // MARK: The way on from it
-
     /// The vehicle picked: the journey from on board it, opened like one picked from the list.
     func choose(_ pick: Pick) async {
         if case .busy = state { return }
         generation += 1
         let id = generation
         state = .busy(planning: true)
-        var trip = pick.trip, at = pick.at, match = pick.match
-        let fixes = app.location.recentFixes.compactMap(LiveFix.init)
-        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        // a pick that has waited: the vehicle has moved on since
-        if AppClock.now.timeIntervalSince1970 - at > 20 {
-            var r = Kante_V1_TripRequest()
-            r.id = trip.tripID
-            r.date = trip.serviceDate
-            if let fresh = try? await app.kante.liveTrip(r) {
-                guard id == generation else { return }
-                trip = fresh
-                at = AppClock.now.timeIntervalSince1970
-                if let s = RideDetect.snapshot(fixes, OnboardModel.candidate(fresh), now: nowMs),
-                   s.match.lastSeq >= match.lastSeq { match = s.match }
-            }
+        // (it has gone on since it was listed)
+        let now = await ask {
+            ($0.tripID, $0.serviceDate, $0.afterSeq) = (pick.trip.tripID, pick.trip.serviceDate, pick.lastSeq)
         }
-        let trips = app.journeys.tripNumber
+        guard id == generation else { return }
+        await plan(from: now?.picks.first ?? pick)
+    }
+    private func ask(_ about: (inout Kante_V1_AboardRequest) -> Void = { _ in }) async -> Kante_V1_AboardResponse? {
+        let now = AppClock.now.timeIntervalSince1970 * 1000
+        var r = Kante_V1_AboardRequest()
+        r.fixes = app.location.recentFixes.compactMap(LiveFix.init).map { f in .with {
+            $0.pos = .init(f.coordinate)
+            $0.ageMs = UInt32(clamping: Int(now - f.time))
+            $0.accuracyM = UInt32(clamping: Int(f.accuracy.rounded()))
+            if let speed = f.speed { $0.speed = Float(speed) }
+            if let course = f.course { $0.course = Float(course) }
+        } }
+        if let to = app.to?.coordinate { r.to = .init(to) }
+        about(&r)
+        return try? await app.kante.aboard(r)
+    }
+
+    // MARK: The way on from it
+
+    private func plan(from pick: Pick) async {
+        let id = generation, trips = app.journeys.tripNumber, trip = pick.trip
+        state = .busy(planning: true)
         do {
             let offer = try await app.journeys.planOnboard(
                 trip,
-                at: Date(timeIntervalSince1970: at),
-                lastSeq: match.lastSeq,
-                nextSeq: match.nextSeq
+                at: AppClock.now,
+                lastSeq: Int(pick.lastSeq),
+                nextSeq: pick.hasNextSeq ? Int(pick.nextSeq) : nil
             )
             guard id == generation else { return }
             // (another trip has been planned meanwhile)
             guard trips == app.journeys.tripNumber else { state = .idle; return }
             guard let offer else { state = .fail(.noroute, line: trip.line); return }
-            var chosen = pick
-            chosen.trip = trip
-            chosen.at = at
-            chosen.match = match
-            state = .chosen(chosen)
+            state = .chosen(pick)
             app.journeys.showOnboard(offer)
             app.open(.journeyDetail(offer.journey.id))
         } catch is CancellationError {
@@ -208,43 +149,5 @@ final class OnboardStore {
         } catch {
             if id == generation { state = .fail(.down, line: trip.line) }
         }
-    }
-
-    /// The button of a vehicle’s card for who is on it: where you are on it from the fixes, else it cannot be told.
-    func choose(vehicle key: String) async {
-        let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { return }
-        generation += 1
-        let id = generation
-        (state, asked) = (.busy(planning: false), key)
-        var r = Kante_V1_TripRequest()
-        r.id = parts[0]
-        r.date = parts[1]
-        guard let trip = try? await app.kante.trip(r), id == generation else {
-            if id == generation { state = .fail(.down, line: nil) }
-            return
-        }
-        let fixes = app.location.recentFixes.compactMap(LiveFix.init)
-        let nowMs = AppClock.now.timeIntervalSince1970 * 1000
-        guard let n = RideDetect.nearby(
-            fixes,
-            OnboardModel.candidate(trip),
-            now: nowMs,
-            dest: app.to?.coordinate
-        ) else {
-            state = .fail(.gps, line: trip.line)
-            return
-        }
-        state = .idle
-        await choose(Pick(
-            trip: trip,
-            at: AppClock.now.timeIntervalSince1970,
-            match: n.match,
-            next: OnboardModel.nextStop(trip, n.match),
-            distM: n.distM,
-            track: false,
-            turn: n.turn,
-            toward: n.toward
-        ))
     }
 }

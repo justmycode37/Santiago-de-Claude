@@ -205,9 +205,13 @@ final class JourneyStore {
         guard let res = try await JourneyPlanner(plan: engine.plan).ask(r),
               var j = JourneyPlanning.onboard(res.answer, trip: trip, tripAt: at, fromSeq: from) else { return nil }
         j.viaLeftOut = res.leftOut
-        return OnboardOffer(journey: j, via: via)
+        return OnboardOffer(journey: j, via: via, onward: res.answer.onward)
     }
-    struct OnboardOffer { var journey: Journey; var via: JourneyVia? }
+    struct OnboardOffer {
+        var journey: Journey, via: JourneyVia?
+        /// What the rules of following are to know of it.
+        var onward = ""
+    }
 
     /// Offers the journey from on board a vehicle and chooses it; nil forgets it.
     /// - Parameter followed: the trip it goes on with: where the page has no trip any more, or another one, it comes back to this one

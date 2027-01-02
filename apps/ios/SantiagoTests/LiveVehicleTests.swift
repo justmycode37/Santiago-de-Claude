@@ -112,38 +112,6 @@ final class LiveVehicleTests: XCTestCase {
         if let heading { v.heading = heading }
         return v
     }
-    private func ids(_ p: NearVehicles.Picks) -> [String] {
-        p.vehicles.map(\.tripID)
-    }
-
-    func testOnlyVehiclesOnWhoseWayTheyAreAndThatGoTheirWay() {
-        let all = [
-            vehicle("east", at(-500, 20), at(500, 20)),
-            vehicle("west", at(500, 10), at(-500, 10)),
-            vehicle("far", at(-500, 700), at(500, 700)),
-            vehicle("extra", at(-500, 0), at(500, 0), extra: true)
-        ]
-        XCTAssertEqual(ids(NearVehicles.pick(all, near: at(0, 0), heading: 90)), ["east"])
-        XCTAssertEqual(
-            ids(NearVehicles.pick(all, near: at(0, 0), heading: nil)),
-            ["west", "east"],
-            "the nearer way first"
-        )
-        XCTAssertEqual(
-            ids(NearVehicles.pick(all, near: at(0, 0), heading: 90, onboard: true)),
-            ["east", "west", "far"],
-            "wider, those going elsewhere later"
-        )
-        XCTAssertEqual(
-            ids(NearVehicles.pick(all, near: at(0, 0), heading: nil, onboard: true, toward: at(-3000, 0))).first,
-            "west",
-            "by where they are going"
-        )
-        let crowd = (0 ..< 8).map { vehicle("v\($0)", at(-500, Double($0)), at(500, Double($0))) }
-        XCTAssertTrue(NearVehicles.pick(crowd, near: at(0, 0), heading: 90).crowded)
-        XCTAssertEqual(ids(NearVehicles.pick(crowd, near: at(0, 0), heading: 90)).count, 6)
-    }
-
     func testTheNearestOfALineThatComesTheirWay() throws {
         let gone = vehicle("gone", at(-200, 0), at(-900, 0), at: at(-250, 0)), coming = vehicle(
             "coming",

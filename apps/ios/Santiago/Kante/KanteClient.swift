@@ -175,6 +175,14 @@ nonisolated final class KanteClient: @unchecked Sendable {
     func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse {
         try await query("Vehicles", r, liveOnly: true)
     }
+    /// The trips of the vehicles that somebody may be in who follows a journey.
+    func around(_ r: Kante_V1_AroundRequest) async throws -> Kante_V1_AroundResponse {
+        try await query("Around", r, liveOnly: true)
+    }
+    /// Which vehicle somebody is in, whichever it is.
+    func aboard(_ r: Kante_V1_AboardRequest) async throws -> Kante_V1_AboardResponse {
+        try await query("Aboard", r, liveOnly: true)
+    }
     func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse {
         try await query("Due", r)
     }
