@@ -321,7 +321,7 @@ struct LeaveCard: View {
         let says: [String?] = switch shown {
         case .option(let next, let note, let isDim):
             [next.spokenWhen(now: now),
-             [next.lineText, next.quay?.text, next.late > 0 ? SheetTime.spoken(late: next.late) : nil]
+             [next.lineText, next.quay?.text, SheetTime.spoken(late: next.late)]
                  .compactMap(\.self).joined(separator: ", "),
              String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, next.walkNote,
              note?.text,

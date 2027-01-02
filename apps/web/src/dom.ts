@@ -31,10 +31,12 @@ export const kBtn = (cls: string, label: string | null, onClick: (e: MouseEvent)
 };
 
 export function lateMark(min: number, cls: string): HTMLSpanElement {
-  const e = mk('span', cls),
-    seen = mk('span', null, `+${min}′`);
+  const n = Math.abs(min),
+    early = min < 0,
+    e = mk('span', early ? `${cls} early` : cls),
+    seen = mk('span', null, `${early ? '−' : '+'}${n}′`);
   seen.setAttribute('aria-hidden', 'true');
-  e.append(seen, mk('span', 'sr-only', ` ${min} ${min === 1 ? 'minute' : 'minutes'} late`));
+  e.append(seen, mk('span', 'sr-only', ` ${n} ${n === 1 ? 'minute' : 'minutes'} ${early ? 'early' : 'late'}`));
   return e;
 }
 

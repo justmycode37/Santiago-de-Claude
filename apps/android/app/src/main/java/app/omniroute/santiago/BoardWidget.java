@@ -397,8 +397,8 @@ public class BoardWidget extends AppWidgetProvider {
             rv.setTextViewText(DEST[i], d.to);
             int late = d.delay;
             rv.setTextViewText(
-                    NOTE[i], d.cancelled ? t.cancelledNote() : late > 0 ? t.lateNote(late) : "");
-            rv.setViewVisibility(NOTE[i], d.cancelled || late > 0 ? View.VISIBLE : View.GONE);
+                    NOTE[i], d.cancelled ? t.cancelledNote() : late != 0 ? t.lateNote(late) : "");
+            rv.setViewVisibility(NOTE[i], d.cancelled || late != 0 ? View.VISIBLE : View.GONE);
             boolean moved = !d.planned.isEmpty() && !d.plat.isEmpty();
             rv.setTextViewText(PLAT[i], moved ? "" : d.plat);
             rv.setTextViewText(PLATX[i], moved ? d.plat : "");

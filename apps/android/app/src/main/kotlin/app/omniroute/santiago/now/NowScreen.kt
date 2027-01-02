@@ -497,7 +497,12 @@ private fun rideText(journey: Journey, live: Boolean): String {
             lineLabel(first.line),
             first.from.quay.stationName,
             platformName(first.from.quay),
-            if (!live) tr("Timetable") else if (delay > 0) "+$delay" else "",
+            when {
+                !live -> tr("Timetable")
+                delay > 0 -> "+$delay"
+                delay < 0 -> "−${-delay}"
+                else -> ""
+            },
         )
         .filter { it.isNotEmpty() }
         .joinToString(" · ")

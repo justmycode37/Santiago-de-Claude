@@ -12,7 +12,7 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     var dep: Double?
     /// Where the first ride leaves from, where that is known.
     var quay: Quay?
-    /// The first ride leaves this many minutes late.
+    /// The first ride leaves this many minutes late (below zero: early).
     var late = 0
     var changes = 0
     /// A walk of it is only estimated: `leave` or `arrive` may be some minutes off. (nil: not, also in an answer kept by an earlier version.)
@@ -128,7 +128,7 @@ nonisolated extension NowOption {
         (stop, dep) = (first.from.stopName, first.from.live(arrival: false))
         let q = QuayInfo(first, arrival: false)
         if !q.label.isEmpty { quay = Quay(kind: q.kind, label: q.label, planned: q.planned) }
-        late = max(0, t.journey.saidLate)
+        late = t.journey.saidLate
         changes = t.rides.count - 1
     }
 }

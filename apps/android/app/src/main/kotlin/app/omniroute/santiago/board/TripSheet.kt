@@ -927,7 +927,12 @@ internal fun TripStopRow(
                         text = arrStr!!,
                         fontSize = 11.5.sp,
                         lineHeight = 14.sp,
-                        color = if (item.arrDelayMin > 0) palette.alert else palette.ink2,
+                        color =
+                            when {
+                                item.arrDelayMin > 0 -> palette.alert
+                                item.arrDelayMin < 0 -> palette.warnTextOnTint
+                                else -> palette.ink2
+                            },
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
@@ -936,7 +941,12 @@ internal fun TripStopRow(
                         fontSize = 13.sp,
                         lineHeight = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (item.depDelayMin > 0) palette.alert else palette.ink,
+                        color =
+                            when {
+                                item.depDelayMin > 0 -> palette.alert
+                                item.depDelayMin < 0 -> palette.warnTextOnTint
+                                else -> palette.ink
+                            },
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
@@ -951,11 +961,16 @@ internal fun TripStopRow(
                             } else {
                                 FontWeight.Medium
                             },
-                        color = if (primaryDelay > 0) palette.alert else palette.ink,
+                        color =
+                            when {
+                                primaryDelay > 0 -> palette.alert
+                                primaryDelay < 0 -> palette.warnTextOnTint
+                                else -> palette.ink
+                            },
                         textDecoration = if (item.skipped) TextDecoration.LineThrough else TextDecoration.None,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
-                    if (primaryDelay > 0 && primaryAimed != null && primaryAimed != primaryTime) {
+                    if (primaryDelay != 0 && primaryAimed != null && primaryAimed != primaryTime) {
                         Text(
                             text = primaryAimed,
                             fontSize = 11.sp,
@@ -966,13 +981,13 @@ internal fun TripStopRow(
                         )
                     }
                 }
-                if (primaryDelay > 0 && !item.skipped) {
+                if (primaryDelay != 0 && !item.skipped) {
                     Text(
-                        text = "+$primaryDelay",
+                        text = if (primaryDelay > 0) "+$primaryDelay" else "−${-primaryDelay}",
                         fontSize = 11.5.sp,
                         lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = palette.alert,
+                        color = if (primaryDelay > 0) palette.alert else palette.warnTextOnTint,
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                     )
                 }

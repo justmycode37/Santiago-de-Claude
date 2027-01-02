@@ -200,4 +200,15 @@ class BoardWidgetLanguageTest {
         assertEquals(241_000L, WidgetSnapshots(saved, 151_001L).nextWake(ids))
         assertEquals(null, WidgetSnapshots(saved, 331_000L).nextWake(ids))
     }
+
+    @Test
+    fun snapshotsKeepNegativeDelayForEarlyDepartures() {
+        val saved = app.getSharedPreferences("board-widget", 0)
+        saved
+            .edit()
+            .putString("data.$id", """[{"dep":5400,"aimed":5520,"live":true,"line":"10","to":"Ostermundigen"}]""")
+            .commit()
+        val row = WidgetSnapshots(saved, 5_000_000L).rows(id).single()
+        assertEquals(-2, row.delay)
+    }
 }

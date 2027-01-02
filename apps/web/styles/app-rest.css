@@ -4942,6 +4942,9 @@ html:has(#settingsPage.open) .stv {
   margin-left: 5px;
   letter-spacing: 0;
 }
+.j-delay.early {
+  color: var(--ok);
+}
 
 /* Tapped platform: name + next departures from exactly that platform / stop edge */
 .map-card.pf-pop {

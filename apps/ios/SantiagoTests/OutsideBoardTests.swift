@@ -91,6 +91,22 @@ struct OutsideBoardTests {
         }
     }
 
+    @Test func earlyDeparturesKeepTheirNegativeDelay() {
+        let early = OutsideDeparture(
+            dep: Self.t0 + 8 * 60,
+            aimed: Self.t0 + 10 * 60,
+            live: true,
+            cancelled: false,
+            category: "B",
+            number: "10",
+            operator: "",
+            to: "Ostermundigen",
+            kind: .bay
+        )
+        #expect(early.late == -2)
+        #expect(early.spoken(.own).contains("−2 \(OutsideWords.own.minutes)"))
+    }
+
     @Test func aStopByItselfIsAskedForByItsOtherId() async throws {
         let stop = OutsideStop(uic: "8507000", name: "Bern"), good = answer
         nonisolated(unsafe) var asked: [String] = []

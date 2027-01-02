@@ -27,12 +27,18 @@ class WidgetTextTest {
         assertEquals("At 05:02", t.at("05:02"))
         assertEquals("Cancelled", t.cancelledNote())
         assertEquals("+5′", t.lateNote(5))
+        assertEquals("−2′", t.lateNote(-2))
         assertEquals("Tap for current departures", t.openBoard())
         assertEquals("Departures", t.departures())
         assertEquals(
             "05:02, S7 to Thun, 5 min late, 12 not 11",
             t.spoken("05:02", "S7", "Thun", false, 5, "12", "11", true),
         )
+        assertEquals(
+            "05:02, S7 to Thun, 2 min early, 12",
+            t.spoken("05:02", "S7", "Thun", false, -2, "12", "", false),
+        )
+        assertEquals("05:02, S7 to Thun, 1 min early", t.spoken("05:02", "S7", "Thun", false, -1, "", "", false))
         assertEquals("05:02, S7 to Thun, cancelled, 12", t.spoken("05:02", "S7", "Thun", true, 0, "12", "", false))
         assertEquals("05:02, 63 to Bern", t.spoken("05:02", "63", "Bern", false, 0, "", "", false))
     }

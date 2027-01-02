@@ -428,7 +428,7 @@ private struct DepartureRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: d.towards).fixedSize(horizontal: false, vertical: true)
                 if d.cancelled { Text("Cancelled").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert) }
-                else if d.lateMinutes > 0 || d.headwayMin != nil {
+                else if d.lateMinutes != 0 || d.headwayMin != nil {
                     HStack(spacing: 8) {
                         DelayText(minutes: d.lateMinutes)
                         if let h = d.headwayMin { Text("every \(h) min").foregroundStyle(.secondary) }
@@ -466,8 +466,7 @@ private struct DepartureRow: View {
             SwissTime.clock(d.api.dep),
             "\(d.line.mode.word) \(d.line.label)",
             d.towards,
-            d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime
-                .spoken(late: d.lateMinutes) : nil,
+            d.cancelled ? String(localized: "Cancelled") : SheetTime.spoken(late: d.lateMinutes),
             d.cancelled ? nil : d.headwayMin.map { String(localized: "every \($0) min") },
             row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }
         ].compactMap { $0 }.joined(separator: ", ")

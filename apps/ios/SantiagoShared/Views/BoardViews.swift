@@ -81,10 +81,10 @@ private struct BoardNews: View {
     @Environment(\.layoutDirection) private var direction
     var body: some View {
         if departure.cancelled { Text(verbatim: words.cancelled).foregroundStyle(ink.alert).lineLimit(1).fixedSize() }
-        else if departure.late > 0 { Text(verbatim: SignedNumber.text(
+        else if departure.late != 0 { Text(verbatim: SignedNumber.text(
             departure.late,
             isRightToLeft: direction == .rightToLeft
-        )).monospacedDigit().foregroundStyle(ink.alert).fixedSize() }
+        )).monospacedDigit().foregroundStyle(departure.late > 0 ? ink.alert : ink.quiet).fixedSize() }
     }
 }
 

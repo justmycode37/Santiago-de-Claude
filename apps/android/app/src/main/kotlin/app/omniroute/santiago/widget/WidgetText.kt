@@ -74,6 +74,8 @@ object WidgetText {
         private val notWord: String,
         private val lateMany: String,
         private val lateOne: String,
+        private val earlyMany: String,
+        private val earlyOne: String,
         private val departures: String,
     ) {
         /** The widget's name (its title before it has a stop), also the fallback for a stop without a name. */
@@ -89,8 +91,8 @@ object WidgetText {
         /** "Cancelled", as the note beside a departure reads. */
         fun cancelledNote(): String = cancelled
 
-        /** The note of a late departure ("+5′": the same in every language). */
-        fun lateNote(minutes: Int): String = "+${minutes}′"
+        /** The note of a late or early departure ("+5′", "−2′": the same in every language). */
+        fun lateNote(minutes: Int): String = if (minutes < 0) "−${-minutes}′" else "+${minutes}′"
 
         /**
          * What a screen reader says of one departure row: "05:02, S7 to Thun, 5 min late, 12 not 11". [time], [line],
@@ -109,6 +111,10 @@ object WidgetText {
             val sb = StringBuilder(time).append(", ").append(line).append(' ').append(to).append(' ').append(dest)
             if (cancelled) sb.append(", ").append(cancelledSpoken)
             else if (lateMinutes > 0) sb.append(", ").append(if (lateMinutes == 1) lateOne else "$lateMinutes$lateMany")
+            else if (lateMinutes < 0) {
+                val early = -lateMinutes
+                sb.append(", ").append(if (early == 1) earlyOne else "$early$earlyMany")
+            }
             if (platform.isNotEmpty()) {
                 sb.append(", ").append(platform)
                 if (moved) sb.append(' ').append(notWord).append(' ').append(planned)
@@ -128,6 +134,8 @@ object WidgetText {
             notWord = "not",
             lateMany = " min late",
             lateOne = "1 min late",
+            earlyMany = " min early",
+            earlyOne = "1 min early",
             departures = "Departures",
         )
 
@@ -142,6 +150,8 @@ object WidgetText {
             notWord = "statt",
             lateMany = " Minuten Verspätung",
             lateOne = "1 Minute Verspätung",
+            earlyMany = " Minuten früher",
+            earlyOne = "1 Minute früher",
             departures = "Abfahrten",
         )
 
@@ -156,6 +166,8 @@ object WidgetText {
             notWord = "au lieu de",
             lateMany = " minutes de retard",
             lateOne = "1 minute de retard",
+            earlyMany = " minutes d’avance",
+            earlyOne = "1 minute d’avance",
             departures = "Départs",
         )
 
@@ -170,6 +182,8 @@ object WidgetText {
             notWord = "anziché",
             lateMany = " minuti di ritardo",
             lateOne = "1 minuto di ritardo",
+            earlyMany = " minuti di anticipo",
+            earlyOne = "1 minuto di anticipo",
             departures = "Partenze",
         )
 }

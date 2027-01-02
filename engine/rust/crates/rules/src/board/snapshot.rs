@@ -76,7 +76,7 @@ impl Snapshot {
         let mut wake = None;
         for &index in &indices {
             let row = &self.rows[index];
-            let delay = if row.live && row.aimed > 0 { delay(row.dep, row.aimed).max(0) } else { 0 };
+            let delay = if row.live && row.aimed > 0 { delay(row.dep, row.aimed) } else { 0 };
             rows.push(json!({ "index": index, "delay": delay }));
             let gone = f64::from(row.dep) + STAYS + 1.;
             wake.get_or_insert(gone);
@@ -114,6 +114,19 @@ mod tests {
         assert_eq!(q["dates"], json!([151., 211., 331.]));
         assert_eq!(q["next"], 1351.);
         assert_eq!(ask(json!({"now":151.1,"rows":[]}))["wake"], Value::Null);
+    }
+    #[test]
+    fn early_live_departures_keep_their_negative_delay() {
+        let q = ask(json!({"now":0.0,"rows":[
+            {"dep":540*60,"aimed":542*60,"live":true},
+            {"dep":119,"aimed":121,"live":true},
+            {"dep":540*60,"aimed":542*60,"live":false},
+            {"dep":540*60,"aimed":0,"live":true}
+        ]}));
+        assert_eq!(
+            q["rows"],
+            json!([{"index":1,"delay":-1},{"index":0,"delay":-2},{"index":2,"delay":0},{"index":3,"delay":0}])
+        );
     }
     #[test]
     fn widget_timeline_always_finishes_with_an_empty_frame() {

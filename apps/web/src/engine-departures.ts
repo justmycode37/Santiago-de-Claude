@@ -104,7 +104,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse, edge?: number | n
     const d = deps[i];
     const { category, number } = showLine(d.line, d.number ?? '');
     const shown = { category, number, name: d.number || '', operator: d.line?.operator || '', to: d.headsign || '' };
-    const late = d.live && d.aimedDep != null ? Math.max(0, delayMinutes(d.dep, d.aimedDep)) : 0;
+    const late = d.live && d.aimedDep != null ? delayMinutes(d.dep, d.aimedDep) : 0;
     return {
       ...d,
       shown,

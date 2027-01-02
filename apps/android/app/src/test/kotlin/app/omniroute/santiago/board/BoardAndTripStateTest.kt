@@ -238,6 +238,25 @@ class BoardAndTripStateTest {
     }
 
     @Test
+    fun earlyStopCallsKeepNegativeDelayAndAnnounceEarly() {
+        val planned = (8 * 60 + 10) * 60 // 09:10 in Zurich
+        val call =
+            StopCall.newBuilder()
+                .setLive(true)
+                .setAimedArr(planned)
+                .setArr(planned - 2 * 60)
+                .setAimedDep(planned)
+                .setDep(planned - 2 * 60)
+        val trip = Trip.newBuilder().addCalls(call).build()
+        val stop = buildStopItems(trip, null, nowSec = 0L).single()
+        assertEquals(-2, stop.arrDelayMin)
+        assertEquals(-2, stop.depDelayMin)
+        val departure = formatSwissTime(stop.depSec!!)
+        val spoken = stopDescription(BoardWords(emptyMap()), stop, departure, departure)
+        assertEquals("09:08, −2 min early", spoken)
+    }
+
+    @Test
     fun buildStopItemsMarksPassedCurrentBetweenAndOccupancy() {
         val occ =
             Occupancy.newBuilder()
