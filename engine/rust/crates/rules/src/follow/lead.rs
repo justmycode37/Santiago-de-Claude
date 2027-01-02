@@ -220,6 +220,21 @@ mod tests {
     }
 
     #[test]
+    fn who_lives_beside_the_line_is_not_on_it_before_the_journey() {
+        for first_walk in [true, false] {
+            let mut app = journey();
+            if !first_walk {
+                app.q["steps"].as_array_mut().unwrap().remove(0);
+                app.layout.as_array_mut().unwrap().remove(0);
+            }
+            for s in [-600, -590, -580] {
+                let out = lead(&app.at(s * 1000, [0.0001, 0.018]));
+                assert!(out["here"]["ride"] == false && is(&out["here"]["bearing"], 270., 1.), "{first_walk} {out}");
+            }
+        }
+    }
+
+    #[test]
     fn on_a_ride_it_looks_further_ahead_and_says_how_long_that_is() {
         let mut app = journey();
         app.layout[1]["points"] = json!([[0, 0.002], [0, 0.012], [0.009, 0.012]]);

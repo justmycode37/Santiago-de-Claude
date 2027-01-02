@@ -337,8 +337,10 @@ fn it_waits_for_them_where_the_trip_goes_on() {
     m.tell(&json!({"trip": {"here": {"at": at(-900., 0.), "old": true}, "clock": clock}})).frames(4.);
     assert!(m.seen(at(50., 0.)).distance(DOT) < 1. && (m.c.bearing - 90.).abs() < 0.5);
     assert_eq!(m.follows(), [5]);
+    assert!(m.t.along.traveller().is_none(), "that is not where they are");
     m.tell(&walks(at(-900., 0.), 0.)).frames(5.);
     assert!(m.seen(at(-900., 0.)).distance(DOT) < 2.);
+    assert!(xy(m.t.along.traveller().unwrap()).distance(DVec2::new(-900., 0.)) < 1.);
     assert_eq!(m.follows(), [4]);
     // (from here on an old one is as good as it gets)
     m.tell(&json!({"trip": {"here": {"at": at(-900., 0.), "old": true}, "clock": clock}})).frames(5.);
@@ -366,13 +368,32 @@ fn the_next_bend_is_seen_from_the_start() {
     assert!((m.c.zoom - near).abs() < 1e-3, "up and down again changes nothing");
 }
 
+/// A map that is made behind another page begins where they are.
+#[test]
+fn hidden_from_the_first_it_begins_with_them() {
+    let size = DVec2::new(400., 800.);
+    let mut c = Camera { middle: mercator(8., 46.), zoom: 10., bearing: 0., pitch: 0., size, covered: SHEET_LOW };
+    let mut t = Touch::default();
+    t.cover(&mut c, SHEET_LOW);
+    t.see(false);
+    assert!(t.hear(&c, &json!({"here": {"at": HOME, "acc": 8.}}).to_string()));
+    assert!(t.hear(&c, &json!({"follow": {"who": "here"}}).to_string()));
+    t.step(&mut c, 1.);
+    assert!(xy(c.middle).length() < 0.1 && c.zoom > 15.9, "{} {}", xy(c.middle), c.zoom);
+    t.step(&mut c, 1.1);
+    let was = c.middle;
+    assert!(t.hear(&c, &json!({"here": {"at": at(400., 0.), "acc": 8.}}).to_string()));
+    assert!(!t.step(&mut c, 2.) && c.middle == was, "and stays there until it is looked at");
+}
 #[test]
 fn nobody_saw_it_and_it_is_there_at_once() {
     let mut m = Map::new();
     m.tell(&walks(HOME, 0.)).frames(4.);
     m.t.see(false);
     m.now += 60.;
-    m.tell(&walks(at(400., 0.), 90.));
+    let was = m.c.middle;
+    m.tell(&walks(at(400., 0.), 90.)).frame();
+    assert!(!m.moves && m.c.middle == was, "nothing is drawn for who does not look");
     m.t.see(true);
     m.frame();
     m.frame();
@@ -435,6 +456,27 @@ fn a_vehicle_stays_in_the_middle() {
     assert_eq!(m.follows(), [0]);
 }
 
+/// As on Android, which moves its vehicles on thirty times a second, and not all that evenly.
+#[test]
+fn a_vehicle_drawn_in_steps_is_gone_along_with_evenly() {
+    let mut m = Map::new();
+    m.tell(&json!({"follow":{"who":"vehicle","id":"tram"}}));
+    let (mut ways, mut was) = (Vec::new(), m.c.middle);
+    for i in 0..600 {
+        if i % 5 == 0 || i % 5 == 2 {
+            let p = at(15. * f64::from(i) * FRAME, 0.);
+            m.t.along.drawn = Some(mercator(p[1], p[0]));
+        }
+        m.frame();
+        ways.push((xy(m.c.middle) - xy(was)).length() / FRAME);
+        was = m.c.middle;
+    }
+    assert!(ways[300..].iter().all(|v| (v - 15.).abs() < 1.), "{:?}", &ways[300..320]);
+    // (and comes to rest where it stands)
+    m.frames(3.);
+    assert!((xy(m.c.middle).x - 15. * 597. * FRAME).abs() < 1., "{}", xy(m.c.middle));
+    assert!(!m.moves);
+}
 #[test]
 fn a_vehicle_chosen_on_the_map_is_looked_at_from_as_near_as_the_map_is() {
     let mut m = Map::new();

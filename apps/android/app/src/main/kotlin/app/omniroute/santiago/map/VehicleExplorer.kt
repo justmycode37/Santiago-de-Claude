@@ -361,7 +361,7 @@ class VehicleExplorer {
         }
     }
 
-    /** Called by the native camera, including between subscription updates on a fast train. */
+    /** The followed vehicle is there now: also between two answers, on a fast train. */
     internal fun recenter(point: Coord) {
         if (!following || !point.usable()) return
         if (line?.area?.contains(point) == true && area == line?.area) return

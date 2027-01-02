@@ -59,7 +59,12 @@ class MainActivity : ComponentActivity() {
         viewModels<Planner> {
             viewModelFactory { initializer { Planner(application) } }
         }
-    private val position by lazy { Position(this, ::mapFix, ::rawFix) { angle -> model.heading = angle } }
+    private val position by lazy { Position(this, ::mapFix, ::rawFix, ::faces) }
+
+    private fun faces(angle: Float) {
+        model.heading = angle
+        model.headingSpread = position.headingSpread
+    }
 
     private fun mapFix(fix: Fix) {
         model.position(fix)
@@ -101,12 +106,11 @@ class MainActivity : ComponentActivity() {
                     },
             pickingPin = model.pinTarget != null,
             showingCategory = model.category != null,
-            lockPosition = model.lockPosition,
+            follows = model.follows,
             hasFix = fix != null,
             fixPoint = fix?.point,
             bounds = model.bounds,
             sheetCoversMap = sheetCoversMap(),
-            faceForward = model.faceForward,
             cameraHasSensor = cameraHasSensor,
             inVehicle = inVehicle,
         )

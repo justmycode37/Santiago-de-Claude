@@ -383,7 +383,6 @@ class MapPerformancePassTest {
                 journey = walkJourney(),
                 legIndex = 0,
                 position = userPos,
-                bearing = 0f,
                 gps = true,
                 accuracyM = 10f,
             )
@@ -651,7 +650,6 @@ class MapPerformancePassTest {
                         journey = walkJourney(),
                         legIndex = 0,
                         position = startPos,
-                        bearing = 0f,
                         gps = true,
                         accuracyM = 10f,
                     ),
@@ -675,7 +673,6 @@ class MapPerformancePassTest {
                         journey = walkJourney(),
                         legIndex = 0,
                         position = targetPos,
-                        bearing = 0f,
                         gps = true,
                         accuracyM = 10f,
                     ),

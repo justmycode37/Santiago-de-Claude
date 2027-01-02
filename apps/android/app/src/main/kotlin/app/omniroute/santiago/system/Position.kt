@@ -19,9 +19,11 @@ import app.omniroute.santiago.PositionMode
 import app.omniroute.santiago.kante.AppWire
 import app.omniroute.santiago.kante.StartupPolicy
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.UNSURE
 import app.omniroute.santiago.storage.metres
 import kante.v1.Coord
 import kotlin.math.abs
+import kotlin.math.ceil
 
 internal data class Fix(
     val point: Coord,
@@ -94,6 +96,10 @@ internal class Position(
     private var compassListening = false
     private val stillness = StillnessDetector()
     private var lastHeading: Float? = null
+    /** Half the angle that the heading may be off, in steps of 5°. */
+    var headingSpread = UNSURE
+        private set
+
     private var lastEvent = 0L
     private val rotation = FloatArray(9)
     private val mapped = FloatArray(9)
@@ -196,6 +202,8 @@ internal class Position(
         internal const val BACKGROUND_INTERVAL_MS = 10_000L
         internal const val COMPASS_SAMPLING_US = 100_000
         internal const val COMPASS_MIN_INTERVAL_NS = 80_000_000L
+        /** Where a rotation vector says how far its heading may be off (radians; less than 0: unknown). */
+        private const val SPREAD = 4
     }
 
     override fun onLocationChanged(location: Location) {
@@ -246,6 +254,13 @@ internal class Position(
         if (previous != null && abs(delta) < 2.5f) return
         val heading = ((previous?.plus(delta * 0.4f) ?: azimuth) + 360f) % 360f
         lastHeading = heading
+        headingSpread =
+            event.values
+                .getOrNull(SPREAD)
+                ?.takeIf { it.isFinite() && it >= 0f }
+                ?.let {
+                    ceil(Math.toDegrees(it.toDouble()) / 5).toInt() * 5
+                } ?: UNSURE
         onHeading(heading)
     }
 }

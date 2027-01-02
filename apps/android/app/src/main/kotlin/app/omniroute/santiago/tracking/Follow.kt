@@ -1057,8 +1057,7 @@ object Follow {
         }
 
         private fun reroute(a: FollowWire.WalkAsk) {
-            val heading = following.fix?.takeIf { (it.speed ?: 0f) >= 0.5f }?.bearing
-            val request = routing.walk(a, model!!, heading)
+            val request = routing.walk(a, model!!)
             scope.launch {
                 var refused = false
                 val w =

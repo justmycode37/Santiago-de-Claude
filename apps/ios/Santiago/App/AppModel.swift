@@ -214,7 +214,7 @@ final class AppModel {
     /// What wants to know where the traveller is, by what is on the screen.
     var locationNeeds: Set<LocationNeed> {
         var needs: Set<LocationNeed> = []
-        if map.follow != .none { needs.insert(.map) }
+        if map.follows.isHere { needs.insert(.map) }
         if !path.isEmpty || to != nil || searching { needs.insert(.way) }
         if showAR || station3D != nil { needs.insert(.camera) }
         if !map.isCovered { needs.insert(.compass) }

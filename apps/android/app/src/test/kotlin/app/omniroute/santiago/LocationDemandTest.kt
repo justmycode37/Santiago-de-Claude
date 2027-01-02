@@ -1,6 +1,7 @@
 package app.omniroute.santiago
 
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.MapFollows
 import kante.v1.BBox
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,8 +17,7 @@ class LocationDemandTest {
         hasFix: Boolean,
         point: kante.v1.Coord?,
         bounds: BBox?,
-        lock: Boolean,
-        forward: Boolean,
+        follows: MapFollows,
         sheetCoversMap: Boolean = false,
         cameraHasSensor: Boolean = true,
     ) =
@@ -29,12 +29,11 @@ class LocationDemandTest {
                 false,
                 false,
                 false,
-                lock,
+                follows,
                 hasFix,
                 point,
                 bounds,
                 sheetCoversMap,
-                forward,
                 cameraHasSensor,
             )
             .second
@@ -83,7 +82,7 @@ class LocationDemandTest {
         measuring: Boolean = false,
         picking: Boolean = false,
         category: Boolean = false,
-        lock: Boolean = false,
+        follows: MapFollows = MapFollows.NOBODY,
         hasFix: Boolean = true,
         fixPoint: kante.v1.Coord? = bern,
         bounds: BBox? = bernBox,
@@ -97,7 +96,7 @@ class LocationDemandTest {
                 measuring,
                 picking,
                 category,
-                lock,
+                follows,
                 hasFix,
                 fixPoint,
                 bounds,
@@ -162,7 +161,7 @@ class LocationDemandTest {
         // Category search, pin picking and locked camera keep HIGH_ACCURACY_AUTO even when dot is off-screen.
         assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(Panel.Search(false), category = true, bounds = zurichBox))
         assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(null, picking = true, bounds = zurichBox))
-        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(null, lock = true, bounds = zurichBox))
+        assertEquals(PositionMode.HIGH_ACCURACY_AUTO, mode(null, follows = MapFollows.HERE, bounds = zurichBox))
 
         // Active consumers always keep 1 s HIGH_ACCURACY_FAST even when dot is off-screen or sheet covers map.
         assertEquals(PositionMode.HIGH_ACCURACY_FAST, mode(null, following = true, bounds = zurichBox))
@@ -181,11 +180,11 @@ class LocationDemandTest {
     fun compassStopsWhenMarkerIsOffScreenOrAnotherSensorOwnsIt() {
         // No fix yet: compass stays off.
         assertFalse(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, false, null, bernBox, false, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, false, null, bernBox, MapFollows.NOBODY),
         )
         // Dot inside visible bounds: compass on.
         assertTrue(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, bernBox, false, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, bernBox, MapFollows.NOBODY),
         )
         // Full-height sheet covering map: compass off.
         assertFalse(
@@ -195,20 +194,19 @@ class LocationDemandTest {
                 true,
                 bern,
                 bernBox,
-                false,
-                false,
+                MapFollows.NOBODY,
                 sheetCoversMap = true,
             ),
         )
         // User panned to Zurich while dot is in Bern: compass off unless locked or face-forward.
         assertFalse(
-            needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, zurichBox, false, false),
+            needsForegroundCompass(null, PositionMode.BACKGROUND_DOT, true, bern, zurichBox, MapFollows.NOBODY),
         )
         assertTrue(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, true, false),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, MapFollows.HERE),
         )
         assertTrue(
-            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, false, true),
+            needsForegroundCompass(null, PositionMode.HIGH_ACCURACY_AUTO, true, bern, zurichBox, MapFollows.FACING),
         )
         // Station 3D and AR camera do not use the map's compass listener.
         assertFalse(
@@ -218,8 +216,7 @@ class LocationDemandTest {
                 true,
                 bern,
                 bernBox,
-                true,
-                true,
+                MapFollows.FACING,
             ),
         )
         assertFalse(
@@ -229,8 +226,7 @@ class LocationDemandTest {
                 true,
                 bern,
                 bernBox,
-                true,
-                true,
+                MapFollows.FACING,
             ),
         )
         // Unless the camera finds no sensor of its own and turns with the map's heading.
@@ -242,8 +238,7 @@ class LocationDemandTest {
                     false,
                     null,
                     bernBox,
-                    false,
-                    false,
+                    MapFollows.NOBODY,
                     cameraHasSensor = false,
                 ),
             )
@@ -254,8 +249,7 @@ class LocationDemandTest {
                     true,
                     bern,
                     bernBox,
-                    false,
-                    false,
+                    MapFollows.NOBODY,
                     cameraHasSensor = false,
                 ),
             )

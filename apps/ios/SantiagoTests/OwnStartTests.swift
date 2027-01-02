@@ -149,7 +149,7 @@ struct OwnStartTests {
             let now = tracker.show(at: t), was = dot
             var body = way.timed(at: t)
             if let r = tracker.ride, let now {
-                dot = tracker.place(at: t)
+                dot = tracker.place
                 body = r.id == "own" ? now.s : nil
             } else if let g = glide {
                 let u = min(1, t - g.at), v = LiveGeo.xy(g.to, from: g.from)
@@ -281,7 +281,7 @@ struct OwnStartTests {
             while t < end {
                 t += 0.1
                 let now = tracker.show(at: t), was = dot
-                if tracker.ride != nil, now != nil { dot = tracker.place(at: t) } else if let g = glide {
+                if tracker.ride != nil, now != nil { dot = tracker.place } else if let g = glide {
                     let u = min(1, max(0, t - g.at)), v = LiveGeo.xy(g.to, from: g.from)
                     dot = LiveGeo.offset(g.from, east: v.x * u, north: v.y * u)
                 }

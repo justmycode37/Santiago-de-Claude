@@ -142,7 +142,7 @@ struct MapTraveller: View {
             .task { for await fix in Observations({ [location = app.location] in
                 location.location }) where isSeen { hand(fix) } }
             .task { for await heading in Observations({ [location = app.location] in
-                location.heading }) where isSeen { app.map.facing = heading } }
+                location.heading }) where isSeen { app.map.points(to: heading, spread: app.location.headingSpread) } }
             .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may

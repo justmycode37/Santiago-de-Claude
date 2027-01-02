@@ -191,8 +191,8 @@ struct VehicleLayoutTests {
         #expect(most > 1, "one was kept back")
     }
 
-    /// The one the camera goes along with is where the camera had it, however much later the others are drawn.
-    @Test func theOneTheCameraIsWithMovesWithTheCameraOnly() throws {
+    /// The one the camera goes along with is laid anew by itself, while the others lie as they were laid.
+    @Test func theOneTheCameraIsWithIsLaidAnewByItself() throws {
         let s = at(0), n = at(400), layout = VehicleLayout()
         let list = ["a", "b"].map { tram(
             $0,
@@ -201,10 +201,8 @@ struct VehicleLayoutTests {
         layout.step(list, at: 10, clock: 10)
         let placed = layout.place(list, clock: 10) { _, _ in .yes },
             a = try #require(placed.first { $0.vehicle.id == "a" })
-        let was = try #require(layout.shown["a"]).f, other = try #require(layout.shown["b"]).f
-        layout.step(list, at: 10.5, clock: 10.5, led: "a")
-        #expect(layout.shown["a"]?.f == was && layout.shown["b"]!.f > other)
-        layout.step(one: list[0], at: 10.5, clock: 10.5)
+        let was = try #require(layout.shown["a"]).f
+        layout.step(list, at: 10.5, clock: 10.5)
         let gone = east(try #require(layout.again(a).cars?.last?.1)) - east(try #require(a.cars?.last?.1))
         let went = (try #require(layout.shown["a"]).f - was) * 400
         #expect(went > 1 && abs(gone - went) < 0.1)

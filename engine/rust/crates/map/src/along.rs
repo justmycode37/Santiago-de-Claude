@@ -422,6 +422,31 @@ impl With {
     }
 }
 
+/// What the map draws of a vehicle, which not every app moves on in each frame: between two steps it goes on as it went, for as long as the last one took.
+struct Steps {
+    at: DVec2,
+    pace: DVec2,
+    t: f64,
+    took: f64,
+}
+impl Steps {
+    /// Seconds between two steps of something that is seen to move; one that is moved on more seldom leaps on purpose.
+    const SELDOM: f64 = 0.3;
+    fn place(was: &mut Option<Self>, at: DVec2, now: f64) -> DVec2 {
+        match was {
+            Some(s) if s.at == at => at + s.pace * (now - s.t).clamp(0., s.took),
+            _ => {
+                let (from, t) = was.as_ref().map_or((at, now), |s| (s.at, s.t));
+                let (took, by) = (now - t, at - from);
+                let goes_on = took > 1e-4 && took < Self::SELDOM && by.length() < FASTEST * took / metres(at);
+                let (pace, took) = if goes_on { (by / took, took) } else { Default::default() };
+                *was = Some(Self { at, pace, t: now, took });
+                at
+            }
+        }
+    }
+}
+
 pub struct Along {
     who: Who,
     trip: Option<Box<Trip>>,
@@ -434,7 +459,10 @@ pub struct Along {
     /// Where the map draws it in this frame, or the seat of the traveller in the vehicle that carries them; and whether one looks into a station there.
     pub drawn: Option<DVec2>,
     pub is_deep: bool,
+    /// Where who is followed was in the last frame that the camera went along.
+    there: Option<DVec2>,
 
+    steps: Option<Steps>,
     glide: Option<Glide>,
     with: Option<With>,
     /// Something was told that the glide does not know yet.
@@ -470,6 +498,8 @@ impl Default for Along {
             at: None,
             drawn: None,
             is_deep: false,
+            there: None,
+            steps: None,
             glide: None,
             with: None,
             is_news: false,
@@ -559,7 +589,7 @@ impl Along {
         let goes_on = matches!((self.who, who), (Who::Here, Who::Facing) | (Who::Facing, Who::Here));
         if !goes_on {
             (self.glide, self.with, self.walk, self.noted, self.is_theirs) = (None, None, None, None, false);
-            self.due = None;
+            (self.due, self.steps, self.there) = (None, None, None);
             self.near = if who == Who::Vehicle { self.near } else { NEAR };
         } else if let Some(g) = self.glide.as_mut().filter(|_| who == Who::Here) {
             // (north is up again)
@@ -579,7 +609,12 @@ impl Along {
     }
     /// The map is somebody else's for a moment: fingers', or a flight's.
     pub(crate) fn waits_for_it(&mut self) {
-        self.with = None;
+        (self.with, self.there) = (None, None);
+    }
+    /// Where the camera has the traveller that it goes along with: the mark that an app draws of them belongs there, as one of the two ahead of the other
+    /// would be seen as a tremble.
+    pub(crate) fn traveller(&self) -> Option<DVec2> {
+        self.there.filter(|_| matches!(self.state(), 1 | 2 | 4))
     }
     /// How fast the camera goes, if it is with what it follows.
     pub(crate) fn paces(&self) -> Option<[f64; 8]> {
@@ -626,7 +661,9 @@ impl Along {
             false => g.step(seconds),
         }
         let glides = g.place.as_mut().map(|p| p.place(now));
-        let place = self.drawn.or(glides)?;
+        let drawn = self.drawn.map(|at| Steps::place(&mut self.steps, at, now));
+        let place = drawn.or(glides)?;
+        self.there = Some(place);
         let mut covered = edges;
         if self.who == Who::Trip {
             covered[1] += free * (2. * DOWN - 1.);

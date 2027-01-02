@@ -93,7 +93,7 @@ It is the engine's on every platform. A host says what it wants, and reads after
 | --- | --- |
 | `travel` | Goes to a place: at once, straight there, in a flight, as suits the way, or only if the place is not well in sight. A pitch left open is the one the traveller chose for that zoom |
 | `show` (`kante_map_fit`) | The same, to where all given places are seen, `apart` from what covers the edges |
-| `follow` | Goes along with a place, told again as that moves on, north up or with a bearing. A hand that drags or turns the map ends it (event `released`); after one that zooms or tilts it goes back by itself, as near as the hand left it |
+| `update("along", …)` | Goes along with a trip, a vehicle or the traveller ([below](#along-with-somebody)) |
 | `cover` | Something else covers the edges: a card came, a sheet goes up or down ([below](#under-a-card-or-a-sheet)) |
 | `choose` | The place of what is chosen, which stays in sight |
 | `grip` | The finger that is down takes hold of what stands at a place. It moves that and not the map, and the events say where its foot is (`carried`), where it was let go (`dropped`), or that it goes back: let go where it is not seen, not moved, or a second finger came (`put back`) |
@@ -113,6 +113,30 @@ A card often comes later than the map was sent to its place, and nobody knows be
 - With Reduce Motion, or while nobody sees the map, all of that is there at once.
 
 [`aim/tests.rs`](../engine/rust/crates/map/src/aim/tests.rs) checks it over thousands of screens, cards and late frames, and that the rules the apps had before fail there.
+
+### Along with somebody
+
+Whom the map goes along with, from how near, which way up, how it gets there and when it lets go is decided in [`along.rs`](../engine/rust/crates/map/src/along.rs), for every app. A host says what happened, as JSON on the channel `along`:
+
+| | |
+| --- | --- |
+| `"press"` | The button that brings the map to the traveller. From elsewhere it goes to them, or back to the trip; pressed again the map turns as the phone does, and once more north is up |
+| `{"follow": {"who", "id", "near"}}` | `here`, `facing`, `trip`, `vehicle` (its `id`; `near`: it was chosen in a list, so the map goes near it) or `nobody` |
+| `{"here": {"at", "acc", "speed"}}` | Each fix; `null`: nobody knows any more |
+| `{"compass": {"deg", "spread"}}` | Where the phone points, and half the angle it may be off; `null`: it does not say |
+| `{"trip": …}` | `lead` in what the [rules](shared-logic.md#following-live) say of a journey, handed on unread; `null`: it is over. The first one takes the camera |
+| `{"at": [lat, lon]}` | Where the followed vehicle is by its times, for while the map has none such |
+
+The event `follows` says how that stands: 0 nobody, 1 the traveller, 2 …turning as the phone does, 3 a vehicle, 4 a trip, 5 a trip while nobody knows where they are, 6 a trip goes on, but the map is elsewhere. From it an app draws its button; it keeps no such state of its own.
+
+- **It ends** with a hand that drags or turns the map, and with any other move. Two fingers that zoom or tilt do not end it, and it stays as near as they left it.
+- **Between two fixes**, one a second and neither even nor exact, it goes on at the pace they have, and over 2 s to what a new one says otherwise. Who stands stays where they are for as long as the fixes tremble within what they may be off.
+- **On a trip** they stand 0.7 down the free part, as most of it is what lies ahead. On foot it is as near as the next bend allows, on a ride further away the longer and faster that is, in a station whose level is shown near and tilted. It turns where the phone points, and where that does not know, where the trip goes.
+- **While nobody sees the map** (`see`) it stays where it was, and is with them at once afterwards.
+- **Which vehicle is where** it reads from the layer that draws them, in the same frame: no host tells it.
+- **The traveller's dot.** `hit("along", 0, 0)` is `[lat, lon]` where the camera has who it goes along with, and nothing while it has nobody or a hand holds the map. A dot drawn there stands still on the screen; one that a host moves by itself trembles against the map. The iPhone does that.
+
+[`along/tests.rs`](../engine/rust/crates/map/src/along/tests.rs) rides and walks frame by frame, with poor fixes, stops, tunnels and curves, and limits the pace and the acceleration of each value.
 
 ## Layers
 
@@ -343,7 +367,7 @@ Every host does the same: it calls `frame` when it was asked to, fetches what th
 
 ### The page
 
-[`map-engine.ts`](../apps/web/src/map-engine/map-engine.ts) is the web's `map`: `go`, `fly`, `follow`, `fitting`, `spot`, `place`, `update`, `hit`, and events (`starts`, `moves`, `rests`, `hand`, `tap`, `tilted`, `resized`, `drawn`, `whole`, `failed`). It passes them on and works nothing out. [`hands.ts`](../apps/web/src/map-engine/hands.ts) hands over fingers, mouse, wheel and keys, and [`marks.ts`](../apps/web/src/map-engine/marks.ts) keeps the few things that are HTML at a place (event cards) where the engine says that place is. A frame that brings the camera to rest says `rests`; `covered` says that all in sight is there, also while vehicles still move.
+[`map-engine.ts`](../apps/web/src/map-engine/map-engine.ts) is the web's `map`: `go`, `fly`, `fitting`, `spot`, `place`, `update`, `hit`, and events (`starts`, `moves`, `rests`, `follows`, `hand`, `tap`, `tilted`, `resized`, `drawn`, `whole`, `failed`). It passes them on and works nothing out. [`hands.ts`](../apps/web/src/map-engine/hands.ts) hands over fingers, mouse, wheel and keys, and [`marks.ts`](../apps/web/src/map-engine/marks.ts) keeps the few things that are HTML at a place (event cards) where the engine says that place is. A frame that brings the camera to rest says `rests`; `covered` says that all in sight is there, also while vehicles still move.
 
 ## Offline
 

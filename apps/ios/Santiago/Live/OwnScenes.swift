@@ -51,12 +51,12 @@
             guard let v = picked else { say("no train here"); return }
             say("in \(v.line.label) to \(v.headsign), \(v.id), \(Int(v.make.length)) m")
             app.detent = .peek
-            app.map.follow = .location
+            app.map.goAlong(.here)
             await ride(app, live, v.id, OwnWay.of(v.hop), length: v.make.length) {
                 live.vehicles.first { $0.id == v.id }?.hop
             } first: {
                 app.map.setCamera(center: $0, zoom: zoom, pitch: pitch, duration: 0)
-                app.map.follow = .location
+                app.map.goAlong(.here)
             }
         }
 
@@ -76,7 +76,7 @@
             if args.count > 2, let zoom = Double(args[2]) {
                 Task {
                     try? await Task.sleep(for: .seconds(4))
-                    tracking.camera.pretendPinch(to: zoom)
+                    app.map.debugNear(zoom)
                 }
             }
             await ride(app, live, p.id, way, length: 200) { nil } first: { _ in }
@@ -154,7 +154,7 @@
                         } ?? "-"
                     }
                     say(
-                        "\(n) s: v \(Int(v)) m/s, own \(own.id == id ? "yes" : own.id ?? "no"), train off \(off(drawn, real)), dot off \(off(dot, sits)), seat \(Int(own.tracker.ride?.seatDrawn ?? 0)) of \(Int(seat)), late \(Int(own.tracker.ride?.late ?? 0)) s, the map's dot off \(off(app.map.here?.at, p)), camera \(off(LiveScenes.tracking?.camera.here()?.position, p))\(own.id == nil ? "; " + own.tracker.debugSaid : "")"
+                        "\(n) s: v \(Int(v)) m/s, own \(own.id == id ? "yes" : own.id ?? "no"), train off \(off(drawn, real)), dot off \(off(dot, sits)), seat \(Int(own.tracker.ride?.seatDrawn ?? 0)) of \(Int(seat)), late \(Int(own.tracker.ride?.late ?? 0)) s, the map's dot off \(off(app.map.here?.at, p))\(own.id == nil ? "; " + own.tracker.debugSaid : "")"
                     )
                 }
                 n += 1

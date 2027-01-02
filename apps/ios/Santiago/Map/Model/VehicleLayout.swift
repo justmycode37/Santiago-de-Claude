@@ -210,8 +210,7 @@ nonisolated final class VehicleLayout {
         struct Own: Encodable {
             var record: VehicleBodies.Record, f: Double, speed: Double, jumped: Bool, entry: Bool, reduced: Bool
         }
-        var now: Double, clock: Double, view: [Double]? = nil, focus: String? = nil, led: String? = nil,
-            only: String? = nil
+        var now: Double, clock: Double, view: [Double]? = nil, focus: String? = nil
         var own: Own? = nil, reduced = false
     }
     private var ridden: Step.Own?
@@ -237,24 +236,22 @@ nonisolated final class VehicleLayout {
 
     /// Moves the vehicles on to `tNow` (the engine's clock, s); `clock`: this device's, s.
     /// - Parameters:
-    ///   - led: the one the camera goes along with, which moves with the camera only (`step(one:)`)
     ///   - focus: one that is moved wherever it is
     ///   - view: those out of it take turns
     ///   - isCalm: they do not glide, but are put where they are once a second (Reduce Motion); nil: as it was said last
-    func step(_ list: [MapVehicle], at tNow: Double, clock: Double, led: String? = nil, focus: String? = nil,
-              view: LiveBox? = nil, isCalm: Bool? = nil)
-    {
+    func step(
+        _ list: [MapVehicle],
+        at tNow: Double,
+        clock: Double,
+        focus: String? = nil,
+        view: LiveBox? = nil,
+        isCalm: Bool? = nil
+    ) {
         if let isCalm { self.isCalm = isCalm }
         tell(list, clock)
-        if own?.id != led || ridden == nil { ride(tNow) }
-        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, led: led, own: ridden,
+        ride(tNow)
+        move(Step(now: tNow, clock: clock, view: view?.corners, focus: focus, own: ridden,
                   reduced: self.isCalm))
-    }
-    /// Moves one on by itself, for the camera that goes along with it: in the frame that is about to be drawn it is where the camera is.
-    func step(one v: MapVehicle, at tNow: Double, clock: Double) {
-        if !lost.contains(v.id) { put([v], clock) }
-        if own?.id == v.id { ride(tNow) }
-        move(Step(now: tNow, clock: clock, only: v.id, own: ridden))
     }
     private func ride(_ tNow: Double) {
         guard let own else { return }

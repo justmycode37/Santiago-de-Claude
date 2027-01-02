@@ -131,11 +131,11 @@ struct LocateButton: View {
         RoundGlassButton(
             isOnMap ? symbol : "location",
             label: isOnMap ? label : "Show where I am",
-            isOn: isOnMap && (map.follow != .none || tracking.camera.isHere),
+            isOn: isOnMap && (map.follows.isHere || map.follows == .trip),
             action: locate
         )
         .onChange(of: app.location.isAuthorized) { _, may in
-            if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
+            if may, wantsToFollow { go() }
             wantsToFollow = false
         }
         .alert(Text("Location is off"), isPresented: $asksForLocation) {
@@ -147,20 +147,19 @@ struct LocateButton: View {
     }
 
     private var symbol: String {
-        if tracking.isTracking { return tracking.camera.isHere ? "location.north.line.fill" : "location" }
-        switch map.follow {
-        case .none: return "location"
-        case .location: return "location.fill"
-        case .heading: return "location.north.line.fill"
+        switch map.follows {
+        case .here: return "location.fill"
+        case .facing, .trip: return "location.north.line.fill"
+        default: return "location"
         }
     }
 
     private var label: LocalizedStringKey {
         if tracking.isTracking { return "Back to where you are" }
-        switch map.follow {
-        case .none: return "Show where I am"
-        case .location: return "Turn the map the way I face"
-        case .heading: return "North up"
+        switch map.follows {
+        case .here: return "Turn the map the way I face"
+        case .facing: return "North up"
+        default: return "Show where I am"
         }
     }
 
@@ -174,13 +173,18 @@ struct LocateButton: View {
             Haptics.play(.select)
             app.location.start()
             // (under way the map goes with the trip)
-            if tracking.isTracking {
-                app.page = .map
-                return tracking.camera.start()
-            }
-            if !isOnMap || map.follow == .none { map.arrivalIsFelt = true }
-            if isOnMap { map.cycleFollow() } else { app.page = .map; map.follow = .location }
+            if isOnMap || tracking.isTracking { press() } else { go() }
         }
+    }
+    private func press() {
+        app.page = .map
+        if !tracking.isTracking, !map.follows.isHere { map.arrivalIsFelt = true }
+        map.goAlong(.press)
+    }
+    private func go() {
+        app.page = .map
+        map.arrivalIsFelt = true
+        map.goAlong(.here)
     }
 }
 

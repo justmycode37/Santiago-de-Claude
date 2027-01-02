@@ -348,6 +348,10 @@ impl Map {
     }
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
+        if channel == "along" {
+            let [lon, lat] = crate::camera::lon_lat(self.touch.along.traveller()?);
+            return Some(format!("[{lat},{lon}]"));
+        }
         if channel == "shapes" {
             return self.shapes.hit(&self.eye(), at);
         }

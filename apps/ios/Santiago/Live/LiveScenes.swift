@@ -385,7 +385,7 @@
         {
             let line = l.steps[i].line
             guard let p = line.point(atShare: share) else { return nil }
-            return (p, FollowCam.lineBearing(line, atKm: share * line.lengthKm) ?? 0)
+            return (p, line.point(atKm: share * line.lengthKm + 0.025).map { LiveGeo.bearing(p, $0) } ?? 0)
         }
         private static func fix(_ app: AppModel, _ at: (p: CLLocationCoordinate2D, bearing: Double)?) {
             guard let at else { return }

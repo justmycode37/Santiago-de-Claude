@@ -7,7 +7,7 @@ nothing valid is kept.
 ```ts
 import { defineKey, flagKey, jsonKey, storedList, textKey } from './store.ts';
 
-const FLAT_KEY = flagKey('followFlat');           // '1' while on; off removes the key
+const FLAT_KEY = flagKey('look-flat');            // '1' while on; off removes the key
 FLAT_KEY.get();                                   // false when nothing is kept, storage is blocked or it is not valid
 FLAT_KEY.set(true);                               // false when it could not be kept (full, blocked)
 FLAT_KEY.onChange((elsewhere) => { /* changed here, or in another tab when `elsewhere` */ });
@@ -57,7 +57,6 @@ speed set in one tab and an access need set in the other are both kept. `apps/we
 | `map-picture` | `apps/web/src/app/map-picture.ts` | A picture of the map where the app opens (some 130 kB on a phone, at most 500 kB) and where it belongs, shown at the next start until the map is drawn ([map-performance.md](map-performance.md)) |
 | `mapView` | `apps/web/src/app/overlays.ts` | `map` or `satellite` |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
-| `followFlat` | `app/follow-cam.ts` | `1`: following you on a flat map |
 | `compassDenied` | `apps/web/src/app/location.ts` | `1`: iOS compass access was refused |
 | `walk-pace`, `walk-pace-dev` | `walk-pace.ts` | Walks measured for "Adjust to how I walk"; the developer walks' speed |
 | `search-history-v1` | `search-history.ts` | The search history (`storedList`) |

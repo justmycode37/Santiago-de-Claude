@@ -125,7 +125,7 @@ impl Golden {
             }
             let on = tracker.show(t);
             if on.is_some() {
-                dot = tracker.place(0.0).or(dot);
+                dot = tracker.place().or(dot);
             }
             let is = word(&tracker, t);
             if is == was && t - since < 10.0 {
@@ -134,7 +134,7 @@ impl Golden {
             let mut n = vec![];
             if let (Some(on), Some(r)) = (on, &tracker.ride) {
                 n.extend([on.s, on.v, on.seat, r.late.unwrap_or(-9999.0), r.doubt]);
-                n.extend(tracker.place(0.0).map(|p| [p.lat * 1e5, p.lon * 1e5]).into_iter().flatten());
+                n.extend(tracker.place().map(|p| [p.lat * 1e5, p.lon * 1e5]).into_iter().flatten());
                 for x in tracker.times(t) {
                     n.extend([x.seq as f64, x.arr, x.dep.unwrap_or(0.0)]);
                 }

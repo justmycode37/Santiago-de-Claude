@@ -56,17 +56,16 @@ app.map.show(coordinate, zoom: 16)
 app.map.reveal(coordinate, zoom: 15.5)         // something was opened: only when it is not in sight (`isInSight`)
 app.map.fit(coordinates, maxZoom: 17)          // north up, in the free part
 app.map.setCamera(center: c, zoom: 17, heading: 90, pitch: 45, duration: 0.8)   // nil keeps what it is
-app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear)        // following, once a second
-app.map.follow = .location                     // .none, .location, .heading
+app.map.goAlong(.here)                         // .press (the button), .facing, .trip, .vehicle(id, near:), .nobody
 ```
 
 - Nothing has to allow for the sheet: the middle, `fit` and the map's source keep clear of `insets` (set by `MapPage` from `app.sheetHeight`).
 - **The sheet does not move the map.** Where nobody has sent it anywhere the ground stays as the sheet goes up or down, tilted too. Three things move with
   it, as softly as it does: what the camera goes along with, what it was sent to in the last second, and a stop or place that is chosen and would
   be under the sheet (`MapHost.keepInSight`). The engine's insets are therefore those of the camera, which may be older ones than `insets`.
-- The camera is the engine's ([map-engine.md](../../../docs/map-engine.md#the-camera)): moves, fingers, tilt and following the traveller's dot. Only what goes along with a vehicle (`goAlong`) is `MapDolly`'s (pure, tested), frame by frame, from the place and at the pace the camera has.
+- The camera is the engine's ([map-engine.md](../../../docs/map-engine.md#the-camera)): moves, fingers, tilt and whom it goes along with.
 - Before the map has a size, moves are kept and made then. If the engine cannot draw, a toast says so, and it tries again as the app comes to the front.
-- Any move ends `follow`. A pan by the traveller ends it too.
+- Any move ends `goAlong`. A pan or a turn by the traveller ends it too.
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`Tilt` in the engine's `touch.rs`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
   2D again. **Two taps** do the same at once, as on the web: a map that lies flat is tilted all the way, from however far away, a tilted one laid flat.
@@ -78,26 +77,9 @@ app.map.follow = .location                     // .none, .location, .heading
 - The map draws its first picture behind Now and sleeps then. The first position moves it, and wakes it for one more picture (`MapHost.open`).
 - With Reduce Motion, moves are made at once, far away behind the same picture (a camera that follows still glides: it moves no more than you do; but how the map lies changes at once there, too).
 
-A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
-3D buttons, another follower, a search that shows its places. Then it stops:
-
-```swift
-app.map.takeCamera(self, losesTo: [.pan]) { [weak self] in self?.following = false }   // a pinch keeps following, nearer
-app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear, by: self)     // once a second; nothing without the camera
-app.map.goAlong(by: self) { [weak self] in self?.placeNow }                            // or: asked in every frame, it stays in the middle
-app.map.goAlong(at: 0.7, by: self, chosen: { … }) { [weak self] in self?.steer() }      // or: in every frame it says itself how the map lies
-app.map.releaseCamera(self)                                                            // when it stops by itself
-```
-
-`goAlong` is for what moves by itself and is drawn frame by frame (a vehicle). It stands still on the screen while the ground goes by; where it turns
-out to be somewhere else than thought, the camera eases over; let go, it comes softly to a stand. In 3D it goes up and down with it, and the tilt stays ([map-3d.md](map-3d.md), "Along with something"). While nobody sees the map (`isSeen`) nothing is asked or moved; after that it is in its place at once.
-
-**A followed trip** (`FollowCamera`) steers the whole camera in every frame: `MapSteer` says place, heading, zoom and tilt, and is the one place that says *what is followed* (their fixes, or `FollowCamera.vehicle`, what carries them as it is drawn in that
-very frame). They stand 0.7 down the free part, as the camera looks ahead. In between the fixes, one a second and neither even nor exact, `FollowGlide` (pure, tested) goes on: the place at the pace they have (`FixGlide`), over 2 s to what a new fix says
-otherwise, longer after a tunnel; the heading from a clear change until it is right again, all through a curve, by where the line goes in 4 s; zoom and tilt not at all, unless another one is wanted for 1.2 s. The traveller's dot rolls by the same
-rule (`MapHost.Glide.rolls`), or one would tremble against the other. Until version 16 each fix sent the map on another move of 0.9 s: it stopped and went once a second. Who stands (under 0.4 m/s by the phone) stays where they are for as long as the fixes tremble within what they
-may be wrong by, 15 m at most; once all of it has come to rest the frames stop, and it is only looked at four times a second (`MapHost.looksAgain`): a minute at a stop redraws 45 frames of 3600, 3277 before. `FollowGlideTests` replays a ride of 150 s frame by frame, with poor fixes, a stop, a tunnel and a curve, and limits pace and
-acceleration of each value; the old way is far beyond them (4100 points/s² where 20 are allowed). The scene `tracking-film` rides on for a film (`dev.sh shot tracking-film out.mp4 --film 40`).
+**Along with a trip, a vehicle or the traveller** the map goes by itself, as [the engine](../../../docs/map-engine.md#along-with-somebody) decides. The app says who it is (`goAlong`) and what happened (`tell`: fixes, where the phone points, the trip's `lead`,
+where a vehicle is by its times), and reads `app.map.follows` for its buttons: nobody, here, facing, a vehicle, a trip, or a trip that goes on while the map is elsewhere. While it goes along, the traveller's dot is drawn where the
+engine says it has them (`MapEngine.traveller`), or one would tremble against the other. Once all of it has come to rest the frames stop. The scene `tracking-film` rides on for a film (`dev.sh shot tracking-film out.mp4 --film 40`).
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
 it stands still meanwhile. `MapPage` sets it.

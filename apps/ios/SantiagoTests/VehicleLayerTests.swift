@@ -153,9 +153,9 @@ struct VehicleLayerTests {
         layer.themeChanged(host.theme)
         #expect(await until { host.carried == nil })
         // …also where no vehicle is drawn any more, and so nobody says that it is gone: with the next fix.
-        (model.carried, model.carriedPlace) = (.init(vehicle: "gone", metres: 0), { _ in Self.at(30, 0) })
+        (model.carried, model.carriedPlace) = (.init(vehicle: "gone", metres: 0), { Self.at(30, 0) })
         host.carry(Self.at(30, 0))
-        model.carriedPlace = { _ in nil }
+        model.carriedPlace = { nil }
         model.located(Self.at(4, 0))
         #expect(await until { isAt(Self.at(4, 0)) })
     }

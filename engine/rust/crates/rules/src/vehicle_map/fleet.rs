@@ -6,7 +6,7 @@
 //! the vehicle a phone is in, and its frames. Buses are laid on the map's roads here (`roads`).
 use super::body::{look, Body, Camera, Plan, Reach, Ride, Way};
 use super::coaches::{Known as Stands, Stage};
-use super::interpolate::Forecast;
+
 use super::likely::{self, Times};
 use super::roads;
 use super::run::{self, Known as Limits, Table};
@@ -858,9 +858,6 @@ struct Step {
     view: Option<Bounds>,
     /// Looked at in every step wherever it is.
     focus: Option<String>,
-    /// Moves with the camera only, by a step of its own.
-    led: Option<String>,
-    only: Option<String>,
     own: Option<Own>,
     #[serde(default)]
     reduced: bool,
@@ -967,9 +964,7 @@ struct Lie<'a> {
 #[derive(Deserialize)]
 struct Seat {
     id: String,
-    /// Seconds from the last step, and metres to its front from its middle.
-    #[serde(default)]
-    ahead: f64,
+    /// Metres to its front from its middle.
     #[serde(default)]
     metres: f64,
 }
@@ -1122,10 +1117,8 @@ impl Fleet {
             }
             lasts
         });
-        if q.only.is_none() {
-            self.frame += 1;
-            self.reduced = q.reduced
-        }
+        self.frame += 1;
+        self.reduced = q.reduced;
         (self.now, self.clock) = (q.now, q.clock);
         let own = q.own.as_ref().map(|o| o.record.id.as_str());
         if own != self.own.as_deref() {
@@ -1135,13 +1128,10 @@ impl Fleet {
         for i in 0..self.vehicles.len() {
             let v = &mut self.vehicles[i];
             let is = |id: &Option<String>| id.as_ref() == Some(&v.id);
-            if q.only.is_some() && !is(&q.only) || v.shown.is_some() && is(&q.led) && q.only.is_none() {
-                continue;
-            }
             let is_own = own == Some(&v.id);
             if let Some((s, view)) = v.shown.as_ref().zip(q.view.as_ref()) {
                 let turn = (i + self.frame).is_multiple_of(8);
-                if !(turn || is_own || is(&q.focus) || is(&q.only) || sight(view, s.at, 0.) > 0) {
+                if !(turn || is_own || is(&q.focus) || sight(view, s.at, 0.) > 0) {
                     continue;
                 }
             }
@@ -1455,36 +1445,11 @@ impl Fleet {
         let v = self.vehicles.iter().find(|v| v.id == q.id)?;
         let s = v.shown.as_ref()?;
         let held = self.traffic.held.get(&v.id).cloned().unwrap_or_default();
-        let (mut leg, mut f, mut came) = (s.leg.clone(), s.f, s.came.clone());
-        if q.ahead > 0. {
-            let now = self.now.or_else(|| leg.anchor.map(|a| a[0])).unwrap_or(leg.dep);
-            let next = v.record.as_ref().and_then(|r| r.at(now + q.ahead));
-            let next = next.filter(|n| !n.stands() && n.from == leg.to && leg.stands());
-            let (onward, at) = Forecast {
-                shown: Some((s.f, s.speed)),
-                ahead: q.ahead,
-                len: leg.metres(),
-                time: leg.time(now),
-                standing: leg.stands(),
-                onward: next.as_ref().map(|n| n.time(now)),
-            }
-            .at();
-            f = at;
-            if let Some(n) = next.filter(|_| onward) {
-                came = came.or_else(|| leg.behind.clone());
-                leg = n
-            }
-        }
-        let plan = leg.plan(f, came.as_ref());
+        let plan = s.leg.plan(s.f, s.came.as_ref());
         let pan = s.change.map(|_| [s.at, s.eye()]);
         let right = held.aside + s.beside;
-        let mark = || match q.ahead > 0. {
-            true if s.beside != 0. => Shown::put(leg.clone(), f, 0.).beside(s.beside).at,
-            true => leg.marker(f, came.as_ref()),
-            false => s.eye(),
-        };
         let Some(b) = plan.body(held.back - q.metres, 0., 0., None, false) else {
-            let at = mark();
+            let at = s.eye();
             return Some(Seated {
                 at,
                 middle: at,
@@ -1498,7 +1463,7 @@ impl Fleet {
         };
         let camera = Camera { at: b.middle, toward: b.toward, right, rope: None, share: 0., pan };
         Some(Seated {
-            at: if self.badges && q.metres == 0. { mark() } else { camera.at() },
+            at: if self.badges && q.metres == 0. { s.eye() } else { camera.at() },
             middle: b.middle,
             toward: b.toward,
             right,
@@ -2136,8 +2101,7 @@ mod tests {
 
     #[test]
     fn without_motion_it_comes_to_a_better_track_only_as_it_drives() {
-        // `led`: moved by itself with the camera, as on the iPhone, where that step says nothing of reduced motion.
-        let run = |led: bool, whole: bool| {
+        let run = |whole: bool| {
             let map = Map::new();
             let mut row = bus("t");
             (row["mode"], row["make"]) = (json!(1), json!({"parts":[20.,20.],"width":2.9}));
@@ -2162,14 +2126,7 @@ mod tests {
                 }
                 let mut step = json!({"now":k,"clock":k,"own":own});
                 step["reduced"] = json!(!whole);
-                if led {
-                    step["led"] = json!("t")
-                }
                 map.ask(json!({"step":step}));
-                if led {
-                    let one = json!({"now":k,"clock":k,"only":"t","own":own});
-                    map.ask(json!({"step":one}));
-                }
                 let s = map.ask(json!({"shown":["t"]}))["t"].clone();
                 assert!(s["change"].is_null() && s["at"] == s["eye"], "nothing fades or glides: {s}");
                 assert_eq!(num(&s["speed"]), speed);
@@ -2189,9 +2146,8 @@ mod tests {
             assert_eq!(stood, 9, "it stands where it stood");
             assert!((aside - 9.).abs() < 0.01, "it is on its track at the end: {aside} m");
         };
-        run(false, false);
-        run(true, false);
-        run(false, true);
+        run(false);
+        run(true);
     }
 
     #[test]
@@ -2298,24 +2254,23 @@ mod tests {
     }
 
     #[test]
-    fn a_camera_sees_where_it_will_be() {
+    fn a_seat_is_where_the_vehicle_is_drawn() {
         let map = Map::new();
         let mut a = bus("a");
         a["way"] = way(&[[47., 7.], [47., 7.02]]);
         (a["to"], a["motion"], a["make"]) = (json!([47, 7.02]), Value::Null, json!({"parts":[12.],"width":2.5}));
         map.put(json!([a]));
         let at = num(&map.step(50., 50.)["a"]["at"][1]);
-        let seat = |ahead: f64, metres: f64| map.ask(json!({"seat":{"id":"a","ahead":ahead,"metres":metres}}));
-        assert!((num(&seat(0., 0.)["at"][1]) - at).abs() < 1e-9);
-        assert!((num(&seat(5., 0.)["at"][1]) - at - 0.001).abs() < 1e-6);
+        let seat = |metres: f64| map.ask(json!({"seat":{"id":"a","metres":metres}}));
+        assert!((num(&seat(0.)["at"][1]) - at).abs() < 1e-9);
         let metre = 1. / (111195. * 47_f64.to_radians().cos());
-        assert!((num(&seat(0., 4.)["at"][1]) - at - 4. * metre).abs() < 1e-7);
+        assert!((num(&seat(4.)["at"][1]) - at - 4. * metre).abs() < 1e-7);
         assert_eq!(map.ask(json!({"seat":{"id":"b"}})), Value::Null);
         let spot = map.ask(json!("spots"))["a"].clone();
         assert!(num(&spot[1]) == at && (6. ..200.).contains(&num(&spot[2])), "{spot}");
         // From far away it is a badge, which is where its times have it.
         map.ask(json!({"place":{"clock":50,"zoom":14}}));
-        assert_eq!(num(&seat(0., 0.)["at"][1]), at);
+        assert_eq!(num(&seat(0.)["at"][1]), at);
         let once = ask(json!({"once":{"row":a,"now":50}}));
         assert!((num(&once["mark"]["f"]) - 0.5).abs() < 1e-9 && once["moving"] == true);
         assert_eq!(once["body"]["cars"].as_array().unwrap().len(), 1);

@@ -71,33 +71,3 @@ nonisolated extension LiveFix {
         Rules.ask(.motion, ["speed": fixes.map(SensorFix.init)])
     }
 }
-
-// MARK: Which way you go (apps/web/src/compass.ts courseOf)
-
-/// The direction you go, as the GPS fixes say it: degrees, half the angle it may be off, when (ms: the fix it is of).
-nonisolated struct LiveCourse: Sendable, Equatable {
-    var degrees: Double
-    var spread: Double
-    var at: Double
-}
-
-/// What a caller asks of a direction from the fixes: measured between fixes at most `withinMs` apart, both as accurate as
-/// `maxAcc` (m), and at least `minM` apart (and further than both may be off); the phone's own course counts from
-/// `courseMinV` (m/s).
-nonisolated struct CourseNeed: Sendable, Encodable {
-    var withinMs: Double
-    var maxAcc: Double
-    var minM: Double
-    var courseMinV: Double
-}
-
-nonisolated enum Course {
-    private struct Request: Encodable { var fixes: [SensorFix], need: CourseNeed }
-    private struct Reply: Decodable { var deg: Double, spread: Double, at: Double }
-
-    static func of(_ fixes: [LiveFix], need: CourseNeed) -> LiveCourse? {
-        let request = Request(fixes: fixes.map(SensorFix.init), need: need)
-        let reply: Reply? = Rules.ask(.motion, ["course": request])
-        return reply.map { LiveCourse(degrees: $0.deg, spread: $0.spread, at: $0.at) }
-    }
-}

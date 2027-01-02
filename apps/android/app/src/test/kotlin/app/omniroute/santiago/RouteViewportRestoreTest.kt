@@ -18,6 +18,8 @@ import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.Bounds
 import app.omniroute.santiago.map.CameraState
+import app.omniroute.santiago.map.MapAlong
+import app.omniroute.santiago.map.MapFollows
 import app.omniroute.santiago.map.shouldReleaseRouteFit
 import app.omniroute.santiago.map.usable
 import app.omniroute.santiago.sharing.buildShare
@@ -562,7 +564,7 @@ class RouteViewportRestoreTest {
         assertEquals(focused.id, model.camera?.id)
         assertEquals(bern.pos, model.camera?.target)
 
-        // 2. Explicit Locate.Center while on Results keeps both camera and lockPosition.
+        // 2. Explicit Locate.Center while on Results keeps the camera.
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         simulateCameraIdle(model, bern.pos, zoom = 15.0)
         model.origin = bern
@@ -571,13 +573,12 @@ class RouteViewportRestoreTest {
         model.position(Fix(olten.pos, 10f, SystemClock.elapsedRealtime(), null, null))
         model.locate(Locate.Center)
         val located = requireNotNull(model.camera)
-        assertTrue(model.lockPosition)
-        assertEquals(olten.pos, located.target)
+        assertEquals(MapAlong.PRESS, located.along)
+        model.follows = MapFollows.HERE
 
         model.closeResults()
         assertEquals(located.id, model.camera?.id)
-        assertTrue(model.lockPosition)
-        model.gesture()
+        model.follows = MapFollows.NOBODY
 
         // 3. VehicleExplorer follow/close on Details suppresses route-return override.
         simulateCameraIdle(model, bern.pos, zoom = 15.0)
@@ -618,19 +619,16 @@ class RouteViewportRestoreTest {
         assertEquals(14.0, requireNotNull(sportCamera.zoom), 0.0)
         model.home()
 
-        // 2. FollowRide underneath Results returns to FollowRide with lockPosition + faceForward.
+        // 2. FollowRide underneath Results returns to FollowRide, and the map to the trip.
         simulateCameraIdle(model, bern.pos, zoom = 15.0)
         model.origin = bern
         model.destination = zurich
         model.showResults(whileFollowing = true)
         model.move(fit = true)
-        val followFitId = requireNotNull(model.camera).id
         model.closeResults()
         assertEquals(Panel.FollowRide, model.panel)
-        assertTrue(model.lockPosition && model.faceForward)
-        assertEquals(followFitId, model.camera?.id)
+        assertEquals(MapAlong.TRIP, model.camera?.along)
         model.home()
-        model.gesture()
 
         // 3. Starting FollowRide from Details clears pre-route return even without a GPS move.
         simulateCameraIdle(model, bern.pos, zoom = 15.0)

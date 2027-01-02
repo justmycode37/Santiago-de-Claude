@@ -22,7 +22,7 @@ internal const val FIX_STALE_MS = StartupPolicy.trackingFreshMs.toLong()
 
 /** The state shown, from the model, what the rules say of it and the newest fix. Pure. */
 internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long, x: Extras): FollowState {
-    if (view == null) return FollowState(m.journey, 0, null, null, from = x.from, to = x.to)
+    if (view == null) return FollowState(m.journey, 0, null, from = x.from, to = x.to)
     val freshFix = fix?.takeIf { view.usable }
     val t = view.track
     val gps = view.gps
@@ -34,13 +34,6 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
     // (nobody knows how far along a guessed stretch they are)
     val isGuess = t?.walkedKmIn != null
     val position = view.position?.ll()
-    val moving = freshFix?.speed?.let { it >= 1f } == true && freshFix.bearing != null
-    val bearing: Float? =
-        when {
-            moving -> freshFix.bearing
-            (t == null || (!t.off && !isGuess && !t.arrived)) -> Geo.bearingAlong(step.line, step.cum, kmIn)?.toFloat()
-            else -> null
-        }
 
     val onBoard = view.aboard
     var vehicle: LL? = null
@@ -85,7 +78,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
         journey = m.journey,
         legIndex = step.legAt(kmIn),
         position = position?.coord(),
-        bearing = bearing,
+        lead = view.lead,
         from = x.from,
         to = x.to,
         gps = gps,

@@ -14,21 +14,6 @@ final class LiveCourseTests: XCTestCase {
         LiveFix(coordinate: LiveGeo.offset(bern, east: east, north: north), accuracy: acc, time: t * 1000, speed: speed)
     }
 
-    func testCourseFromThePhoneOrFromTwoFixes() {
-        let need = CourseNeed(withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1)
-        var a = fix(acc: 5, t: 0), b = fix(north: 30, acc: 5, t: 10)
-        XCTAssertEqual(Course.of([a, b], need: need)?.degrees ?? -1, 0, accuracy: 0.5, "north")
-        b = fix(east: 30, acc: 5, t: 10)
-        XCTAssertEqual(Course.of([a, b], need: need)?.degrees ?? -1, 90, accuracy: 0.5, "east")
-        // too close together to tell
-        XCTAssertNil(Course.of([a, fix(east: 4, acc: 5, t: 10)], need: need))
-        // the phone's course counts from courseMinV
-        a = LiveFix(coordinate: bern, accuracy: 5, time: 0, speed: 2, course: 270)
-        XCTAssertEqual(Course.of([a], need: need)?.degrees, 270)
-        a.speed = 0.3
-        XCTAssertNil(Course.of([a], need: need))
-    }
-
     func testDirectionsWrapRound() {
         XCTAssertEqual(LiveGeo.angDiff(10, 350), 20, accuracy: 1e-9)
         XCTAssertEqual(LiveGeo.angDiff(350, 10), -20, accuracy: 1e-9)

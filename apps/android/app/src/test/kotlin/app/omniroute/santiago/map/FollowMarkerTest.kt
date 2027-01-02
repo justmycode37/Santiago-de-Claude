@@ -136,7 +136,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 1,
                 position = railMid,
-                bearing = 12f,
                 gps = false,
                 accuracyM = null,
                 onBoard = true,
@@ -173,7 +172,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 1,
                 position = railMid,
-                bearing = 12f,
                 gps = false,
                 accuracyM = null,
                 onBoard = true,
@@ -200,7 +198,6 @@ class FollowMarkerTest {
                 journey = sampleJourney(live = false),
                 legIndex = 1,
                 position = railMid,
-                bearing = null,
                 gps = false,
                 onBoard = true,
                 vehicle = railMid,
@@ -219,7 +216,6 @@ class FollowMarkerTest {
                 journey = sampleJourney(live = true),
                 legIndex = 1,
                 position = railMid,
-                bearing = null,
                 gps = false,
                 onBoard = true,
                 vehicle = railMid,
@@ -244,7 +240,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 0,
                 position = walkA,
-                bearing = 90f,
                 gps = false,
                 accuracyM = null,
                 upcoming = false,
@@ -270,7 +265,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 1,
                 position = railMid,
-                bearing = 45f,
                 gps = true,
                 accuracyM = 12f,
                 onBoard = true,
@@ -293,7 +287,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 1,
                 position = walkA,
-                bearing = null,
                 gps = false,
                 accuracyM = 20f,
                 offRoute = true,
@@ -316,7 +309,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 1,
                 position = start,
-                bearing = null,
                 gps = false,
                 onBoard = true,
                 vehicle = start,
@@ -371,7 +363,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 2,
                 position = ride2B,
-                bearing = null,
                 gps = false,
                 onBoard = true,
                 vehicle = ride2B,
@@ -401,7 +392,6 @@ class FollowMarkerTest {
                 journey = journey,
                 legIndex = 0,
                 position = walkA,
-                bearing = null,
                 gps = true,
                 accuracyM = 10f,
             )
@@ -446,8 +436,7 @@ class FollowMarkerTest {
         // Dropping GPS with motion enabled fades out GPS at old spot while .route-now fades in at timetable spot.
         val journey = sampleJourney(live = true)
         val controller = FollowMarkerController()
-        val withGps =
-            FollowState(journey = journey, legIndex = 0, position = walkA, bearing = null, gps = true, accuracyM = 12f)
+        val withGps = FollowState(journey = journey, legIndex = 0, position = walkA, gps = true, accuracyM = 12f)
         controller.bind(withGps, walkA, 90f, 12f, emptySet(), reducedMotion = false, FollowMarkerText(), nowMs = 1_000L)
         controller.sample(1_300L)
 

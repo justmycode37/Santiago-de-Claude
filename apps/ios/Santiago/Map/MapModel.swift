@@ -10,15 +10,6 @@ enum MapStyleChoice: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// Whether the map keeps to the traveller.
-enum MapFollow: Equatable {
-    case none
-    /// The traveller's dot stays in the middle.
-    case location
-    /// …and the map turns the way the phone points.
-    case heading
-}
-
 /// What the traveller did to the map with their fingers.
 nonisolated enum MapGesture: Sendable { case pan, zoom, rotate, pitch }
 
@@ -128,40 +119,6 @@ final class MapModel {
     @ObservationIgnored var goesOnUnseen: () -> Bool = { false }
     var isSeen: Bool { !isCovered && !isAsleep && !isBehind }
 
-    /// Goes on once the map is seen (at once when it is), or the task is cancelled.
-    func comesInSight() async {
-        while !isSeen, !Task.isCancelled {
-            let news = News()
-            await withTaskCancellationHandler {
-                await withCheckedContinuation { go in
-                    news.wait(go)
-                    withObservationTracking { _ = isSeen } onChange: { news.came() }
-                }
-            } onCancel: { news.came() }
-        }
-    }
-    /// Wakes whom waits for it once, whoever brings it first, also when it came before.
-    private nonisolated final class News: Sendable {
-        private enum State { case none, waits(CheckedContinuation<Void, Never>), came }
-        private let state = OSAllocatedUnfairLock(initialState: State.none)
-
-        func wait(_ go: CheckedContinuation<Void, Never>) {
-            let came = state.withLock { s in
-                if case .came = s { return true }
-                s = .waits(go)
-                return false
-            }
-            if came { go.resume() }
-        }
-        func came() {
-            let go: CheckedContinuation<Void, Never>? = state.withLock { s in
-                defer { s = .came }
-                if case .waits(let go) = s { return go }
-                return nil
-            }
-            go?.resume()
-        }
-    }
     /// Whether the map opens tilted from near: without it it opens flat, and "3D" only tilts it.
     #if DEBUG
         // (`dev.sh shot … -- -santiago.world NO`; the tests ask for it where they need it)
@@ -250,9 +207,24 @@ final class MapModel {
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
     /// Which way the phone points, degrees from north: the cone of the dot.
-    var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
+    private(set) var facing: Double?
+    /// - Parameter spread: half the angle it may be off
+    func points(to degrees: Double?, spread: Double) {
+        if facing != degrees { facing = degrees }
+        tell(.compass, degrees.map { Facing(deg: ($0 * 2).rounded() / 2, spread: spread.rounded()) })
+    }
+    private struct Facing: Encodable { var deg, spread: Double }
     /// Where the traveller is, and to how many metres (nil: not known).
     private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
+    /// Metres a second, as the last fix has it.
+    @ObservationIgnored private var speed: Double?
+    private struct Dot: Encodable { var at: [Double], acc: Double?, speed: Double? }
+    private func tellHere() {
+        tell(
+            .here,
+            here.map { Dot(at: [$0.at.latitude, $0.at.longitude], acc: $0.accuracy, speed: isInside ? nil : speed) }
+        )
+    }
     /// While a station's own ways say where they are: what the last fix said. (`here` is the place on the ways then.)
     @ObservationIgnored private var outside: (at: CLLocationCoordinate2D, accuracy: Double?)?
     @ObservationIgnored private var isInside = false
@@ -261,8 +233,7 @@ final class MapModel {
     /// `isEntering`: they have just got in, and the vehicle still comes to them: the dot is where `carriedPlace` says.
     struct Carried: Equatable { var vehicle: String, metres: Double, isEntering = false }
     var carried: Carried? { didSet { if carried == nil, oldValue != nil { host?.carry(nil) } } }
-    /// Where that is some seconds from now.
-    @ObservationIgnored var carriedPlace: (_ ahead: Double) -> CLLocationCoordinate2D? = { _ in nil }
+    @ObservationIgnored var carriedPlace: () -> CLLocationCoordinate2D? = { nil }
     /// Where the map shows them at this moment; nil: nobody sees it.
     func shownPlace() -> CLLocationCoordinate2D? {
         showsUser && !isAsleep ? host?.seenDot : nil
@@ -272,27 +243,35 @@ final class MapModel {
     /// Whether the traveller's dot is on the map (the app may use the location).
     var showsUser = false
 
-    // MARK: Following the traveller
+    // MARK: Along with somebody
 
-    /// Ended by a pan, or by whatever moves the camera.
-    var follow: MapFollow = .none {
-        didSet {
-            guard follow != oldValue else { return }
-            if follow != .none { viewChosen = true; moves += 1; endFollowing() }
-            host?.followChanged()
-        }
-    }
+    /// Whom the map goes along with. The engine says it, and ends it: by a hand, or by whatever else moves the map.
+    private(set) var follows = MapFollows.nobody
+    var isFollowing: Bool { follows.isOn }
 
     /// The locate button was tapped: its arrival at the traveller's dot is felt, once.
     @ObservationIgnored var arrivalIsFelt = false
 
-    /// The locate button: off → in the middle → turned the way you face → in the middle.
-    func cycleFollow() {
-        switch follow {
-        case .none: follow = .location
-        case .location: follow = .heading
-        case .heading: follow = .location
-        }
+    func goAlong(_ with: MapAlong) {
+        if with != .nobody { viewChosen = true; moves += 1 }
+        run { $0.goAlong(with) }
+    }
+
+    /// What the camera has to know to go along with somebody, as the engine reads it.
+    func tell(_ what: MapTold, _ known: (some Encodable)?) {
+        guard let data = try? JSONEncoder().encode([what.rawValue: known]) else { return }
+        tell(what, message: String(decoding: data, as: UTF8.self))
+    }
+    func tell(_ what: MapTold, message: String) {
+        if let host, host.isReady { host.tell(what, message) } else { told[what] = message }
+    }
+    /// (what was said before there was a map)
+    @ObservationIgnored private var told: [MapTold: String] = [:]
+
+    func followed(_ who: MapFollows) {
+        follows = who
+        if !who.isHere { arrivalIsFelt = false }
+        followListeners.send(who)
     }
 
     // MARK: Moving it
@@ -301,78 +280,6 @@ final class MapModel {
 
     /// Counts what sends the camera somewhere: fingers, the buttons on the map, a search, a journey. (Not one that follows something, second by second.)
     @ObservationIgnored private(set) var moves = 0
-
-    @ObservationIgnored private var owner: (object: Weak, losesTo: Set<MapGesture>, onLost: () -> Void)?
-    private struct Weak { weak var object: AnyObject? }
-
-    /// For a camera that follows something (a trip, a vehicle): from now on it alone moves the map, with
-    /// `setCamera(…, by: self)`. It loses the camera, and `onLost` is called, once anything else moves the map: a gesture in
-    /// `losesTo`, the buttons on the map, another follower, a search that shows its places.
-    func takeCamera(_ owner: AnyObject, losesTo: Set<MapGesture> = [.pan], onLost: @escaping () -> Void) {
-        if self.owner?.object.object !== owner { endFollowing() }
-        self.owner = (Weak(object: owner), losesTo, onLost)
-        if follow != .none { follow = .none }
-    }
-
-    /// It follows nothing any more, by its own will: `onLost` is not called.
-    func releaseCamera(_ owner: AnyObject) {
-        guard self.owner?.object.object === owner else { return }
-        self.owner = nil
-        host?.stay()
-    }
-
-    /// The camera goes along with something that moves by itself (a vehicle), frame by frame: it stays in the middle of the free part, also while the
-    /// sheet goes up or down. A pinch keeps it, nearer or further.
-    /// - Parameters:
-    ///   - zoom: nil: as near as the map is
-    ///   - by: who has the camera (`takeCamera`); `setCamera(…, by:)` or losing it ends this
-    ///   - place: where it is, asked in every frame; nil: nobody knows, the camera waits
-    func goAlong(zoom: Double? = nil, by follower: AnyObject, with place: @escaping () -> CLLocationCoordinate2D?) {
-        guard hasCamera(follower) else { return }
-        viewChosen = true
-        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(
-            zoom: zoom,
-            place
-        ) } }
-    }
-
-    /// The same for a camera that glides by itself: in every frame it says all of how the map lies, and what it follows stands lower on the screen than the middle, as it looks ahead.
-    /// - Parameters:
-    ///   - at: how far down the free part that stands, 0…1
-    ///   - chosen: fingers have left the map otherwise, or a button wants it so
-    func goAlong(
-        at: Double,
-        by follower: AnyObject,
-        chosen: @escaping (_ zoom: Double, _ pitch: Double, _ byHand: Bool) -> Void,
-        with steer: @escaping () -> MapSteer?
-    ) {
-        guard hasCamera(follower) else { return }
-        viewChosen = true
-        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(
-            at: at,
-            chosen: chosen,
-            steer
-        ) } }
-    }
-
-    /// Who follows has looked where that is by now: a camera that rested goes on. (Without a window the map is put there.)
-    func goesAlong(by follower: AnyObject) {
-        if hasCamera(follower) { host?.looksAgain() }
-    }
-
-    func hasCamera(_ owner: AnyObject) -> Bool {
-        self.owner?.object.object === owner
-    }
-
-    /// The map goes along with something: the traveller's dot, a trip, a vehicle.
-    var isFollowing: Bool { follow != .none || owner?.object.object != nil }
-
-    private func endFollowing() {
-        guard let was = owner else { return }
-        owner = nil
-        host?.stay()
-        was.onLost()
-    }
 
     /// Brings a place to the middle.
     func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true) {
@@ -400,7 +307,6 @@ final class MapModel {
     func fit(_ box: GeoBox, maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
         viewChosen = true
         moves += 1
-        endFollowing()
         run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.6 : 0) }
     }
 
@@ -409,12 +315,10 @@ final class MapModel {
         GeoBox(points).map { host?.shows($0, maxZoom: maxZoom, padding: padding) ?? false } ?? false
     }
 
-    /// Moves the camera; what is nil stays as it is. A camera that follows something calls it once a second with
-    /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
+    /// Moves the camera; what is nil stays as it is. The map goes along with nobody then.
     /// - Parameters:
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
     ///   - pitch: 0 is how the map lies: flat, in 3D as it was chosen
-    ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     func setCamera(
         center: CLLocationCoordinate2D? = nil,
         zoom: Double? = nil,
@@ -422,10 +326,9 @@ final class MapModel {
         heading: Double? = nil,
         pitch: Double? = nil,
         duration: TimeInterval = 0.6,
-        curve: Curve = .smooth,
-        by follower: AnyObject? = nil
+        curve: Curve = .smooth
     ) {
-        if let follower { guard hasCamera(follower) else { return } } else { moves += 1; endFollowing() }
+        moves += 1
         viewChosen = true
         run { $0.move(
             center: center,
@@ -447,18 +350,20 @@ final class MapModel {
     /// From further away there is nothing to see across.
     static let min3DZoom = 13.0
 
-    /// How far the camera is right now, metres (for a camera that follows and keeps what a pinch chose).
-    var distance: Double { host?.distance ?? viewport?.distance ?? 5000 }
-
     /// Fingers are moving the map.
     var isTouched: Bool { host?.isTouched ?? false }
 
     // MARK: Listening
 
-    /// The traveller moved the map themselves. (What follows something hears of it through `takeCamera`.)
+    /// The traveller moved the map themselves.
     /// The listener is forgotten with its owner.
     func onUserGesture(_ owner: AnyObject, _ then: @escaping (MapGesture) -> Void) {
         gestureListeners.add(owner, then)
+    }
+
+    /// The map goes along with somebody else from now on.
+    func onFollows(_ owner: AnyObject, _ then: @escaping (MapFollows) -> Void) {
+        followListeners.add(owner, then)
     }
 
     /// Every frame in which the camera moves. Cheap work only.
@@ -507,7 +412,8 @@ final class MapModel {
     ///   - speed: metres a second; nil: not known
     func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
         if isInside { outside = (c, accuracy) } else { here = (c, accuracy) }
-        host?.travellerChanged()
+        self.speed = speed
+        tellHere()
         let isOnTheMap = Self.switzerland.contains(c)
         keeper.place(c, speed: speed, isKept: isOnTheMap)
         guard isOnTheMap else { return }
@@ -538,14 +444,15 @@ final class MapModel {
         } else {
             (here, outside) = (outside, nil)
         }
-        host?.travellerChanged()
+        tellHere()
     }
 
     /// The app may not know where the traveller is any more: nor does the map, now and at the next start.
     func forgetPlace() {
         keeper.forgetPlace()
-        if follow != .none { follow = .none }
-        (here, outside, facing, isInside) = (nil, nil, nil, false)
+        (here, outside, isInside) = (nil, nil, false)
+        tellHere()
+        points(to: nil, spread: 0)
         forgotten()
         savedAt = .distantPast
         defaults.removeObject(forKey: Self.placeKey)
@@ -566,6 +473,7 @@ final class MapModel {
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []
     @ObservationIgnored let gestureListeners = Listeners<MapGesture>()
+    @ObservationIgnored private let followListeners = Listeners<MapFollows>()
     @ObservationIgnored let moveListeners = Listeners<MapCameraFrame>()
     @ObservationIgnored let pressListeners = Listeners<CLLocationCoordinate2D>()
 
@@ -617,6 +525,7 @@ final class MapModel {
 
     func ready() {
         guard let host else { return }
+        for what in MapTold.allCases { if let message = told.removeValue(forKey: what) { host.tell(what, message) } }
         let moves = pending
         pending = []
         for m in moves { m(host) }
@@ -635,6 +544,11 @@ final class MapModel {
             x: $0.freeRect.midX,
             y: $0.freeRect.midY
         )) } ?? center }
+        /// As if fingers had brought the map so near.
+        func debugNear(_ zoom: Double) {
+            guard let host else { return }
+            host.view.engine.zoom(by: zoom - host.frame.zoom)
+        }
         func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? {
             host?.view.engine.spot(c)?.at
         }
@@ -647,15 +561,9 @@ final class MapModel {
         if shownStops != s { shownStops = s }
     }
 
-    /// The map ended following by itself (a pan).
-    func followEnded(_ mode: MapFollow) {
-        if follow != mode { follow = mode }
-    }
-
     func gesture(_ g: MapGesture) {
         viewChosen = true
         moves += 1
-        if owner?.losesTo.contains(g) == true { endFollowing() }
         gestureListeners.send(g)
     }
 }

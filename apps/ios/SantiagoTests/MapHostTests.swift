@@ -143,26 +143,36 @@ struct MapHostTests {
     }
 
     /// Who is followed walks on while another page is on show: the map stands still behind it, and goes to them as it is opened.
-    @Test func aFollowedMapStandsStillBehindAnotherPage() async {
+    @Test func aFollowedMapStandsStillBehindAnotherPage() async throws {
         #expect(await until { layer.settled > 0 })
+        try await inWindow { await standsStill() }
+    }
+    private func standsStill() async {
         model.showsUser = true
-        model.located(Self.hb)
-        model.follow = .location
-        #expect(await until { host.isAtRest })
+        // (not where the map is already: else it would be there before its first frame)
+        let here = Self.c(8.5420, 47.3770)
+        model.located(here)
+        model.goAlong(.here)
+        func isInMiddle(_ c: CLLocationCoordinate2D) -> Bool {
+            let p = host.view.point(for: c)
+            return abs(p.y - host.freeRect.midY) < 2 && abs(p.x - host.freeRect.midX) < 2
+        }
+        #expect(await until { isInMiddle(here) && host.isAtRest })
         host.dozes = .seconds(60)
         model.isAway = true
         let there = Self.c(8.5450, 47.3790), was = host.frame.center
         model.located(there)
         try? await Task.sleep(for: .milliseconds(300))
-        #expect(!model.isAsleep && host.isAtRest && abs(host.frame.center.longitude - was.longitude) < 1e-6)
+        #expect(!model.isAsleep)
+        #expect(host.isAtRest && LiveGeo.distM(host.frame.center, was) < 0.1)
         model.isAway = false
-        #expect(await until {
-            let p = host.view
-                .point(for: there); return abs(p.y - host.freeRect.midY) < 2 && abs(p.x - host.freeRect.midX) < 2
-        })
-        #expect(model.follow == .location)
+        #expect(await until { isInMiddle(there) })
+        // (the dot is where the camera has them)
+        let dot = host.surfaces.lazy.compactMap { $0.markers["you"] }.first
+        #expect(dot.map { LiveGeo.distM($0.seenAt, there) < 1 } == true)
+        #expect(model.follows == .here)
         model.setCamera(center: Self.hb, duration: 0)
-        #expect(model.follow == .none)
+        #expect(model.follows == .nobody)
     }
 
     /// Holds a map's model as the last one, and lets it go here or on another thread, while this one waits.
@@ -205,8 +215,8 @@ struct MapHostTests {
         // (what is told to it now comes too late as well)
         host.insetsChanged()
         host.placeCredit()
-        host.travellerChanged()
-        host.followChanged()
+        host.tell(.here, #"{"here":{"at":[47.3780,8.5405]}}"#)
+        host.goAlong(.here)
         host.optionsChanged()
         layer.surface.setMarkers([marker("one") { $0.name = "Bern" }])
         try await Task.sleep(for: .milliseconds(600))
@@ -567,38 +577,6 @@ struct MapHostTests {
         try await run()
     }
 
-    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and a tap with two fingers takes it further away.
-    @Test func whatItGoesAlongWithStaysInTheMiddle() async throws {
-        #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            var at = Self.hb
-            final class Follower { var lost = 0 }
-            let follower = Follower()
-            func isInMiddle() -> Bool {
-                let p = host.view.point(for: at); return hypot(
-                    p.x - host.freeRect.midX,
-                    p.y - host.freeRect.midY
-                ) < 2
-            }
-            model.goAlong(by: follower) { at }
-            #expect(!model.isFollowing, "not without the camera")
-            model.takeCamera(follower, losesTo: [.pan]) { follower.lost += 1 }
-            model.goAlong(zoom: 16, by: follower) { at }
-            await onTheWay(1 ... 20) { at = LiveGeo.offset(Self.hb, east: $0 * 2, north: 0) }
-            #expect(await until { host.leads && isInMiddle() && abs(host.frame.zoom - 16) < 0.01 })
-            model.insets.bottom = 450
-            #expect(await until { isInMiddle() })
-            host.zoomed(byTaps: -1)
-            host.zoomed(byTaps: -1)
-            #expect(await until { abs(host.frame.zoom - 14) < 0.01 && isInMiddle() })
-            model.gesture(.zoom)
-            #expect(model.isFollowing && follower.lost == 0)
-            model.gesture(.pan)
-            #expect(!model.isFollowing && follower.lost == 1)
-            #expect(await until { !host.debugDrives })
-        }
-    }
-
     /// Looks at a sign in each frame the map draws, once all that lies over it has its place for that frame, until its place has gone 60 points and the map is at rest.
     /// (Not every few milliseconds: a slow Mac draws the whole way in a frame or two, and between two looks it was over.)
     /// - Returns: how far the sign was from its place at most; nil: it never got there
@@ -647,32 +625,17 @@ struct MapHostTests {
         }
     }
 
-    /// Too slow for 3D: the map goes flat, but not while it goes along with something. That asks for 60 frames a second, whatever the screen can do, and keeps
-    /// its tilt. Two taps (the engine counts them) switch 3D off and on, and what is followed is followed on.
-    @Test func whatIsFollowedIn3DStaysIn3D() async throws {
+    /// Too slow for 3D: the map goes flat, but not while it goes along with something.
+    @Test func whatIsFollowedIn3DStaysIn3D() async {
         #expect(await until { layer.settled > 0 })
-        try await inWindow {
-            #expect(host.beat == 0)
-            model.in3D = true
-            let follower = NSObject()
-            model.takeCamera(follower) {}
-            model.goAlong(zoom: 16, by: follower) { Self.hb }
-            #expect(await until { host.leads && abs(host.beat - 1 / 60) < 0.0001 })
-            model.giveUp3D()
-            #expect(model.in3D && model.fall == nil)
-            #expect(await until { abs(host.frame.pitch - 45) < 0.1 && abs(host.frame.zoom - 16) < 0.01 })
-            for pitch in [0.0, 45] {
-                host.tiltByTaps()
-                #expect(await until {
-                    host.leads && abs(host.frame.pitch - pitch) < 0.5 && abs(host.frame.zoom - 16) < 0.05
-                })
-                #expect(model.isFollowing && model.in3D == (pitch > 0))
-            }
-            model.releaseCamera(follower)
-            #expect(await until { host.beat == 0 })
-            model.giveUp3D()
-            #expect(!model.in3D && model.fall == .slow)
-        }
+        model.in3D = true
+        model.goAlong(.vehicle("train", near: true))
+        #expect(model.follows == .vehicle)
+        model.giveUp3D()
+        #expect(model.in3D && model.fall == nil)
+        model.goAlong(.nobody)
+        model.giveUp3D()
+        #expect(!model.in3D && model.fall == .slow)
     }
 
     /// Off because it was too slow: another version tries again, the same one does not, and what was switched off by hand stays off.
@@ -693,51 +656,6 @@ struct MapHostTests {
         #expect(!same.wants && same.fall == .slow)
         #expect(!byHand.wants && byHand.fall == nil)
         #expect(!ended.wants && ended.fall == .ended)
-    }
-
-    /// While nobody sees the map nothing moves the camera; seen again it is where that is which it goes along with.
-    @Test func itStandsStillWhileNobodySeesIt() async throws {
-        #expect(await until { layer.settled > 0 })
-        try await inWindow { await standsStill() }
-    }
-    private func standsStill() async {
-        let follower = NSObject()
-        var at: CLLocationCoordinate2D? = Self.hb, asked = 0
-        model.takeCamera(follower) {}
-        model.goAlong(by: follower) { asked += 1; return at }
-        #expect(await until { host.leads && asked > 2 })
-        model.isCovered = true
-        #expect(!host.debugDrives && !host.leads)
-        let before = asked
-        at = Self.c(8.5450, 47.3790)
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(asked == before)
-        async let seen: Void = model.comesInSight()
-        model.isCovered = false
-        await seen
-        #expect(host.debugDrives)
-        #expect(await until { LiveGeo.distM(model.debugMiddle, at!) < 2 })
-        model.isBehind = true
-        #expect(!host.debugDrives)
-        // nobody knows where it is at first, then it is 5 km on: the map is there in that frame
-        let far = LiveGeo.offset(at!, east: 5000, north: 0)
-        (at, asked) = (nil, 0)
-        model.isBehind = false
-        #expect(host.debugDrives)
-        #expect(await until { asked > 2 })
-        (at, asked) = (far, 0)
-        #expect(await until { asked > 0 })
-        #expect(LiveGeo.distM(model.debugMiddle, far) < 5)
-        model.releaseCamera(follower)
-        #expect(await until { !host.debugDrives })
-        // Whoever waits for the map to be seen does not wait on once they are called off.
-        model.isCovered = true
-        let waits = Task { await model.comesInSight() }, late = Task { await model.comesInSight() }
-        late.cancel() // (before it has begun)
-        await late.value
-        waits.cancel()
-        await waits.value
-        #expect(!model.isSeen)
     }
 
     /// The engine is told what the sheet covers and what is chosen, and decides what becomes of the camera (crates/map/src/aim.rs).
@@ -819,13 +737,15 @@ struct MapHostTests {
         model.reveal(under, zoom: 15.5)
         #expect(await until { isInMiddle(under) } && abs(host.frame.zoom - 16) < 0.01)
         // while the traveller is followed
-        model.located(Self.hb)
-        model.follow = .location
-        #expect(await until { isInMiddle(Self.hb) })
-        let next = host.view.coordinate(at: CGPoint(x: 150, y: 250))
-        model.reveal(next, zoom: 15.5)
-        #expect(!model.isFollowing)
-        #expect(await until { isInMiddle(next) })
+        try await inWindow {
+            model.located(Self.hb)
+            model.goAlong(.here)
+            #expect(await until { isInMiddle(Self.hb) })
+            let next = host.view.coordinate(at: CGPoint(x: 150, y: 250))
+            model.reveal(next, zoom: 15.5)
+            #expect(!model.isFollowing)
+            #expect(await until { isInMiddle(next) })
+        }
     }
 
     /// Who the map is from stands above whatever covers it, and fades once it was there for a while.
@@ -856,21 +776,9 @@ struct MapHostTests {
         #expect(host.view.credit.isHidden)
     }
 
-    @Test func voiceOverMovesAndZoomsTheMap() async {
+    @Test func voiceOverMovesAndZoomsTheMap() async throws {
         #expect(await until { layer.settled > 0 })
-        let map = host.view.handle
-        #expect(map.isAccessibilityElement && map.accessibilityTraits.contains(.adjustable))
-        map.accessibilityIncrement()
-        #expect(host.view.credit.isHidden)
-        host.placeCredit()
-        #expect(host.view.credit.isHidden)
-        #expect(await until { abs(model.zoom - 16) < 0.01 })
-        map.accessibilityDecrement()
-        #expect(await until { abs(model.zoom - 15) < 0.01 && abs(model.center.longitude - Self.hb.longitude) < 1e-4 })
-        #expect(map.accessibilityScroll(.left))
-        #expect(await until {
-            model.center.longitude > Self.hb.longitude + 0.002 && abs(model.center.latitude - Self.hb.latitude) < 1e-4
-        })
+        try await inWindow { await voiceOverMoves() }
         // It says what is meant to be said, and opens it, or picks its place.
         layer.surface.setMarkers([
             marker("sign") { $0.spoken = "Platform 7" },
@@ -885,6 +793,21 @@ struct MapHostTests {
         model.pickPoint = { picked = $0 }
         host.activated("b", of: layer.surface, at: Self.hb)
         #expect(layer.tapped == ["a"] && picked?.latitude == Self.hb.latitude)
+    }
+    private func voiceOverMoves() async {
+        let map = host.view.handle
+        #expect(map.isAccessibilityElement && map.accessibilityTraits.contains(.adjustable))
+        map.accessibilityIncrement()
+        #expect(host.view.credit.isHidden)
+        host.placeCredit()
+        #expect(host.view.credit.isHidden)
+        #expect(await until { abs(model.zoom - 16) < 0.01 })
+        map.accessibilityDecrement()
+        #expect(await until { abs(model.zoom - 15) < 0.01 && abs(model.center.longitude - Self.hb.longitude) < 1e-4 })
+        #expect(map.accessibilityScroll(.left))
+        #expect(await until {
+            model.center.longitude > Self.hb.longitude + 0.002 && abs(model.center.latitude - Self.hb.latitude) < 1e-4
+        })
     }
 
     /// A long press takes hold of what its layer says stands there. Where it goes and whether it stays the engine says (crates/map/src/touch.rs).

@@ -26,6 +26,7 @@ import app.omniroute.santiago.journeys.testLine
 import app.omniroute.santiago.journeys.trip
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
+import app.omniroute.santiago.map.MapAlong
 import app.omniroute.santiago.search.SEARCH_HEADER_SURFACE_TAG
 import app.omniroute.santiago.storage.NativeStorage
 import app.omniroute.santiago.storage.Preferences
@@ -137,11 +138,10 @@ class RestoredProcessTest {
             val model = Planner(app)
             model.restoreTask(saved)
             assertEquals(Panel.FollowRide, model.panel)
-            assertTrue(model.lockPosition && model.faceForward)
-            model.mapGesture()
-            assertFalse("until one moves the map", model.lockPosition)
+            assertEquals(MapAlong.TRIP, model.camera?.along)
+            model.move(zurich.pos)
             model.openGuidance()
-            assertTrue("a tap on the notification", model.lockPosition && model.faceForward)
+            assertEquals("a tap on the notification", MapAlong.TRIP, model.camera?.along)
             assertEquals(1, model.stack.size)
         } finally {
             Follow.stop(app)

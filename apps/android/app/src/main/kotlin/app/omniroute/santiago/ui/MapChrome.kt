@@ -77,13 +77,15 @@ import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
 import app.omniroute.santiago.map.LevelPickerState
+import app.omniroute.santiago.map.MapAlong
+import app.omniroute.santiago.map.MapFollows
 import app.omniroute.santiago.tracking.FollowState
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/** Pure rule matching apps/web/src/app/follow-cam.ts showNorth() (line 177). */
+/** As `showNorth` in apps/web/src/app/follows.ts. */
 internal fun shouldShowNorthButton(
     bearing: Double,
     tilt: Double,
@@ -1019,13 +1021,13 @@ internal fun MapLocateButton(
                 if (busy) stateDescription = waiting
             },
         enabled = enabled,
-        toggleSelected = model.lockPosition,
-        contentColorOverride = if (model.lockPosition) palette.accentInk else palette.icon,
+        toggleSelected = model.follows.isTraveller,
+        contentColorOverride = if (model.follows.isTraveller) palette.accentInk else palette.icon,
     ) {
         Icon(
             painter =
                 painterResource(
-                    if (model.lockPosition) R.drawable.chrome_locate_on else R.drawable.chrome_locate,
+                    if (model.follows.isTraveller) R.drawable.chrome_locate_on else R.drawable.chrome_locate,
                 ),
             contentDescription = null,
             modifier = Modifier.size(22.dp).graphicsLayer { alpha = busyAlpha.value },
@@ -1045,8 +1047,8 @@ internal fun MapNorthButton(
     ChromeFab(
         description = tr("Turn the map north up"),
         onClick = {
-            model.faceForward = false
-            model.move(direction = 0.0, pitch = 0.0)
+            if (model.follows == MapFollows.FACING) model.goAlong(MapAlong.HERE)
+            else model.move(direction = 0.0, pitch = 0.0)
         },
         modifier = modifier,
         enabled = enabled,
@@ -1120,7 +1122,11 @@ internal fun MapButtons(
     val showNorth by
         remember(model, following) {
             derivedStateOf {
-                shouldShowNorthButton(model.bearing, model.tilt, followingLocked = following && model.lockPosition)
+                shouldShowNorthButton(
+                    model.bearing,
+                    model.tilt,
+                    followingLocked = following && model.follows.isTraveller,
+                )
             }
         }
 

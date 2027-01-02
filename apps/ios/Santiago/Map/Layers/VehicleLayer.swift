@@ -199,13 +199,14 @@ final class VehicleLayer: MapLayer {
         let camera = surface.camera, zoom = camera.zoom, screen = surface.bounds, list = source.vehicles,
             engine = surface.host.view.engine, isTilted = camera.pitch > 3, focus = source.focusedVehicle
         let wide = screen.insetBy(dx: -screen.width, dy: -screen.height)
-        // (the camera has moved the one it goes along with: a moment later it would be ahead of the camera)
-        let led = surface.host.leads ? surface.host.isSteered ? surface.host.model.carried?.vehicle : focus : nil
+        let model = surface.host.model
+        // (the camera goes along with it: it is laid anew in every frame, however little it has gone)
+        let led = !model.isFollowing ? nil : model.follows == .vehicle ? focus : model.carried?.vehicle
         // (tilted one sees further)
         let reach = 1.5 * hypot(screen.width, screen.height) * camera.metresPerPoint * (isTilted ? 3 : 1),
             isCalm = UIAccessibility.isReduceMotionEnabled
         MapCost.time("v step") {
-            source.layout.step(list, at: source.engineNow(), clock: start, led: led, focus: focus,
+            source.layout.step(list, at: source.engineNow(), clock: start, focus: focus,
                                view: LiveBox(round: camera.center, metres: reach), isCalm: isCalm)
         }
         source.isSeen(LiveBox(round: camera.center, metres: reach / 3), camera, clock: start)
@@ -323,7 +324,7 @@ final class VehicleLayer: MapLayer {
     }
     private func seat(_ c: MapModel.Carried, _ host: MapHost) -> CLLocationCoordinate2D? {
         guard let v = source.vehicles.first(where: { $0.id == c.vehicle }) else { return nil }
-        if source.layout.isGoing(c.vehicle) || c.isEntering, let at = host.model.carriedPlace(0) { return at }
+        if source.layout.isGoing(c.vehicle) || c.isEntering, let at = host.model.carriedPlace() { return at }
         if source.layout.isGoing(c.vehicle) { return nil }
         return placed.first { $0.vehicle.id == c.vehicle }?.place(ahead: c.metres)
             ?? source.layout.middle(of: v, ahead: c.metres)

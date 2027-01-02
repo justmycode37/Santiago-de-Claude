@@ -1,6 +1,7 @@
 //! Somebody uses Santiago for a day, without a phone: the engine and the rules are the real ones, the town, the clock, the positions and whatever goes wrong are made up.
 //! The same day goes the same way each time. docs/shared-logic.md says how a failed one is gone through again.
 mod chance;
+mod map;
 mod phone;
 mod scenes;
 pub(crate) mod town;
@@ -53,6 +54,7 @@ use Event::*;
 struct Day {
     w: World,
     phone: Phone,
+    map: map::Map,
 }
 impl Day {
     /// At eight, with the journey asked for.
@@ -61,7 +63,7 @@ impl Day {
         CLOCK.call_once(|| kante_answer::moment::set_clock(town::at(8, 0)));
         let mut w = World::new();
         let phone = Phone::new(&mut w);
-        let mut day = Self { w, phone };
+        let mut day = Self { w, phone, map: map::Map::new() };
         day.does(Plan);
         day
     }
@@ -95,6 +97,7 @@ impl Day {
                 for _ in 0..s {
                     w.goes_on(p);
                     p.tick(w);
+                    self.map.goes_on(w, p);
                 }
                 return;
             }

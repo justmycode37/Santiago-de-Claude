@@ -756,7 +756,6 @@ SPLapp/omniroute/santiago/map/MapSurface;->tunnelEntrance()Landroid/graphics/Bit
 SPLapp/omniroute/santiago/map/MapSurface;->updateHeading(Ljava/lang/Float;)V
 SPLapp/omniroute/santiago/map/MapSurface;->updateOverlays()V
 SPLapp/omniroute/santiago/map/MapSurface;->updateSource(Ljava/lang/String;Ljava/lang/String;)V
-SPLapp/omniroute/santiago/map/MapSurface;->updateVehicleCamera(Z)V
 SPLapp/omniroute/santiago/map/MapSurface;->walkArrow()Landroid/graphics/Bitmap;
 Lapp/omniroute/santiago/map/MapSurfaceRef;
 SPLapp/omniroute/santiago/map/MapSurfaceRef;-><init>()V
@@ -833,10 +832,6 @@ Lapp/omniroute/santiago/map/TripTracks;
 Lapp/omniroute/santiago/map/VehicleBodies;
 SPLapp/omniroute/santiago/map/VehicleBodies;-><clinit>()V
 HSPLapp/omniroute/santiago/map/VehicleBodies;->forLine(Lkante/v1/Line;)Lapp/omniroute/santiago/map/Body;
-Lapp/omniroute/santiago/map/VehicleCamera;
-SPLapp/omniroute/santiago/map/VehicleCamera;-><clinit>()V
-SPLapp/omniroute/santiago/map/VehicleCamera;-><init>(F)V
-SPLapp/omniroute/santiago/map/VehicleCamera;->pause()V
 Lapp/omniroute/santiago/map/VehicleExplorer;
 SPLapp/omniroute/santiago/map/VehicleExplorer;-><clinit>()V
 SPLapp/omniroute/santiago/map/VehicleExplorer;-><init>()V

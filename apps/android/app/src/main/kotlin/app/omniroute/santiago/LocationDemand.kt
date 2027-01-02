@@ -1,6 +1,7 @@
 package app.omniroute.santiago
 
 import app.omniroute.santiago.kante.AppWire
+import app.omniroute.santiago.map.MapFollows
 import app.omniroute.santiago.map.contains
 import kante.v1.BBox
 import kante.v1.Coord
@@ -27,12 +28,11 @@ internal fun positionSubscription(
     measuring: Boolean,
     pickingPin: Boolean,
     showingCategory: Boolean,
-    lockPosition: Boolean = false,
+    follows: MapFollows = MapFollows.NOBODY,
     hasFix: Boolean = false,
     fixPoint: Coord? = null,
     bounds: BBox? = null,
     sheetCoversMap: Boolean = false,
-    faceForward: Boolean = false,
     cameraHasSensor: Boolean = true,
     inVehicle: Boolean = false,
 ): Pair<PositionMode, Boolean> {
@@ -47,8 +47,8 @@ internal fun positionSubscription(
                 measuring = measuring,
                 picking = pickingPin,
                 category = showingCategory,
-                locked = lockPosition,
-                facing = faceForward,
+                locked = follows.isTraveller,
+                facing = follows == MapFollows.FACING || follows.isTrip,
                 hasFix = hasFix,
                 settled = hasFix,
                 offscreen = bounds != null && fixPoint != null && !bounds.contains(fixPoint),

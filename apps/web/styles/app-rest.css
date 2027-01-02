@@ -2332,7 +2332,7 @@ body.searching .menu {
   opacity: 0;
   pointer-events: none;
 } /* the results list opens over its place */
-/* North up (src/app/follow-cam.ts): below the menu button while the map is turned or tilted and not following you;
+/* North up (src/app/follows.ts): below the menu button while the map is turned or tilted and not following you;
        the needle points north. Out of the way while the menu is open (its buttons fan out there). */
 .north-btn {
   position: fixed;

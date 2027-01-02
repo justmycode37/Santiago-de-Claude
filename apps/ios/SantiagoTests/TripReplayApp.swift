@@ -21,8 +21,8 @@ enum ReplayApp {
         tracker.step(n, up: up, at: now)
     }
     /// Where they are in their vehicle.
-    static func place(_ tracker: OwnTracker, _ now: Double) -> CLLocationCoordinate2D? {
-        tracker.place(at: now)
+    static func place(_ tracker: OwnTracker) -> CLLocationCoordinate2D? {
+        tracker.place
     }
     static func plan(_ p: OwnPlan, length: Double) -> OwnTracker.Plan {
         .init(

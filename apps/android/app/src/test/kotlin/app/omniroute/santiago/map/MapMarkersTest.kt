@@ -526,8 +526,6 @@ class MapMarkersTest {
         // Honest updated location (+60 m east) is shown immediately without easing over 3 seconds.
         assertTrue(view.select(PointF(320f + 60f * pxPerM, 320f), exact = true))
         assertEquals("glide-rm", tappedId)
-        val follow0 = checkNotNull(view.followPoint(moving2.key, ahead = 0.52))
-        assertEquals(60.0, (follow0.lon - originLon) * kx, 0.5)
 
         // Lead queued tram departs at t = 112 s; step once at 1s tick, then pan 8 steps within <1000 ms.
         nowMs = 102_100L

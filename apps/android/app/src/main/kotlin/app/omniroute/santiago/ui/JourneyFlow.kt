@@ -23,6 +23,7 @@ import app.omniroute.santiago.board.TripSheet
 import app.omniroute.santiago.journeys.*
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.PlanWire
+import app.omniroute.santiago.map.MapAlong
 import app.omniroute.santiago.sharing.bookmarkFor
 import app.omniroute.santiago.sharing.ticketUrl
 import app.omniroute.santiago.sports.SportsConnections
@@ -635,7 +636,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                             model.stack.removeAll { it == Panel.FollowRide }
                             if (!isSportDetail && preview == null)
                                 prepareJourneyQueryContext(model, journey, from, to, clearIfNoDestination = true)
-                            model.gesture()
                         }
                     } else if (from != null && to != null) {
                         {
@@ -662,7 +662,6 @@ internal fun DetailScreen(model: Planner, follow: FollowState?, modifier: Modifi
                 onStation = { model.show(it.asPlace(), it.label.takeIf(String::isNotBlank)) },
                 onTrain = { model.ride(it.tripId, it.serviceDate, it.from.quay.id.ifBlank { it.from.quay.stationId }) },
                 onFollowVehicle = {
-                    model.gesture()
                     model.explorer.followRide(it, journey)
                 },
                 onLeg = { model.focusLeg(it) },
@@ -990,7 +989,6 @@ internal fun Board(model: Planner, panel: Panel.Board, modifier: Modifier = Modi
             model.push(Panel.TripInfo(request, quay))
         },
         onFollowVehicle = { tripId, date, seq, line, headsign ->
-            model.gesture()
             model.explorer.followDeparture(tripId, date, seq, line, headsign, station)
         },
         onStation = model::station,
@@ -1016,7 +1014,6 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
         onClose = { model.back() },
         initialPlatform = panel.quayId,
         onFollowVehicle = { trip ->
-            model.gesture()
             model.explorer.followTrip(trip, trip.callsList.firstOrNull { it.quay.id == panel.quayId }?.seq)
         },
         onStation3D =
@@ -1049,7 +1046,6 @@ internal fun TripInfo(model: Planner, panel: Panel.TripInfo, modifier: Modifier 
 
 internal fun openGuidanceDetails(model: Planner, follow: FollowState) {
     if (model.joinPreview?.guiding(follow) == true) {
-        model.gesture()
         if (model.stack.getOrNull(model.stack.lastIndex - 1) == Panel.Details) model.back()
         else model.push(Panel.Details)
         model.move(fit = true)
@@ -1078,14 +1074,9 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
         hillMap = hillMap,
         onStop = {
             Follow.stop(context)
-            model.gesture()
             model.back()
         },
-        onRecenter = {
-            model.lockPosition = true
-            model.faceForward = true
-            model.move(follow.position, 17.0, follow.bearing?.toDouble())
-        },
+        onRecenter = { model.goAlong(MapAlong.TRIP) },
         onReroute = model::resumeDirections,
         onDetails = { openGuidanceDetails(model, follow) },
         onAr = {

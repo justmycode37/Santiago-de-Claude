@@ -14,9 +14,9 @@ protocol FeelsStation {
 }
 
 /// A whole trip gone through second by second, with all the pure parts together as the app puts them together: the GPS filter and the trip (`TripFollower`), the vehicle they are in (`OwnTracker`),
-/// the ways of a station (`StationProgress`), what is said (`Guidance`, `TripNow`), the notices (`TripReminders`, `TripFeel`) and the camera (`FollowGlide`).
+/// the ways of a station (`StationProgress`), what is said (`Guidance`, `TripNow`), and the notices (`TripReminders`, `TripFeel`).
 ///
-/// It does what `TrackingStore.fix`, `tick`, `update`, `correct`, `planVehicle` and `lookInside`, `OwnVehicle` and `FollowCamera.step` do: whoever changes the order there changes it here as well.
+/// It does what `TrackingStore.fix`, `tick`, `update`, `correct`, `planVehicle`, `lookInside` and `OwnVehicle` do: whoever changes the order there changes it here as well.
 /// What comes of it is a line for each second (`Moment`), and `TripJudge` finds the faults in them.
 struct TripReplay {
     /// What comes to the app.
@@ -55,8 +55,6 @@ struct TripReplay {
         var dot: CLLocationCoordinate2D?, fix: CLLocationCoordinate2D?, accuracy = Double.infinity,
             fixAge = Double.infinity
         var vehicle: String?, isOver = false
-        /// The camera's furthest way within a quarter of a second since the last moment (m).
-        var camera = 0.0
         var off: Double? { dot.flatMap { d in fix.map { LiveGeo.distM(d, $0) } } }
     }
 
@@ -77,12 +75,7 @@ struct TripReplay {
     private var known: [String: Kante_V1_Trip] = [:], booked: [String: (n: TripNotice, at: Double)] = [:]
     private var plannedBy: String?, hops: [VehicleHop] = []
     private var isOver = false, isHidden = false
-    private var fix: LiveFix?, fixes: [LiveFix] = [], glide: FollowGlide?, noted: (
-        fixAt: Double?,
-        at: CLLocationCoordinate2D,
-        t: Double
-    )?,
-        was: CLLocationCoordinate2D?, leap = 0.0, steps: Int?
+    private var fix: LiveFix?, fixes: [LiveFix] = [], steps: Int?
     private var progress = StationProgress(), walkingAt: Int?, inside: (at: CLLocationCoordinate2D, t: Double)?,
                 began = false
 
@@ -106,7 +99,8 @@ struct TripReplay {
             while k < events.count, events[k].t <= t { await take(events[k].what, at: events[k].t); k += 1 }
             if n % 4 == 0 { await tick(t) }
             if n % 4 == 0 || n % 4 == 2 || n % 12 == 5 { await lookInside(t) }
-            look(t)
+            // (the vehicle they are in is drawn in every frame, and goes on by that)
+            _ = tracker.show(at: t)
             if n % 4 == 0 { note(t) }
             n += 1
             t = from + Double(n) * Self.frame
@@ -122,7 +116,7 @@ struct TripReplay {
             for s in asked.shown { wasShown[s.id] = (s.seq, s.share) }
             let near = hops, id = plannedBy, was = wasShown, map = map
             wasShown = [:]
-            let dot = asked.dot ?? ReplayApp.place(tracker, t) ?? place(t)
+            let dot = asked.dot ?? ReplayApp.place(tracker) ?? place(t)
             ReplayApp.take(&tracker, f, stands: map.told, shown: { v in
                 // (where the map had it by its times, which are drawn)
                 was[v] ?? (v == id ? near.last { $0.dep <= t }.map { (
@@ -180,7 +174,6 @@ struct TripReplay {
         }
         // (`TrackingStore.start`: where they are is known already)
         update(t, fixes: fixes.filter { t - $0.time / 1000 < 60 })
-        (glide, noted) = (nil, nil)
         await tick(t)
     }
 
@@ -268,46 +261,11 @@ struct TripReplay {
         }
     }
 
-    // MARK: The dot and the camera
+    // MARK: The dot
 
     /// Where the dot is without a vehicle: on the station's ways, else where the last fix has them.
     private func place(_ t: Double) -> CLLocationCoordinate2D? {
         inside.flatMap { t - $0.t < TripFollower.stationHoldS ? $0.at : nil } ?? fix?.coordinate
-    }
-
-    private mutating func look(_ t: Double) {
-        let own = tracker.show(at: t) == nil ? nil : ReplayApp.place(tracker, t)
-        guard let f = m?.f, !isOver else { (glide, was) = (nil, nil); return }
-        var here = f.here(now: t)
-        if let own { here = here ?? .init(position: own); (here!.position, here!.onRide, here!.isOld) = (
-            own,
-            true,
-            false
-        ) }
-        if let here {
-            if glide == nil {
-                glide = FollowGlide(
-                    here.position,
-                    .init(heading: here.bearing ?? 0, zoom: 17, pitch: 45),
-                    onRide: here.onRide,
-                    at: t
-                )
-                noted = (here.fixAt, here.position, t)
-            } else {
-                let isNew = noted?.fixAt != here.fixAt
-                if isNew || noted?.at.isSame(as: here.position) != true || t - (noted?.t ?? 0) > 6 {
-                    if glide!.note(
-                        here.position,
-                        speed: isNew || FixGlide.stands(here.speed) ? here.speed : nil,
-                        accuracy: here.accuracy,
-                        at: t
-                    ) { noted = (here.fixAt, here.position, t) }
-                }
-            }
-        }
-        guard let at = glide?.shot(at: t, with: own).center else { return }
-        if let was { leap = max(leap, LiveGeo.distM(was, at)) }
-        was = at
     }
 
     // MARK: Inside a station (TrackingStore.lookInside)
@@ -360,10 +318,9 @@ struct TripReplay {
     // MARK: What there is to read
 
     private mutating func note(_ t: Double) {
-        defer { leap = 0 }
         var x = Moment(t: t)
-        (x.isOver, x.camera, x.vehicle) = (isOver || m == nil, leap, tracker.ride?.id)
-        (x.dot, x.fix) = (ReplayApp.place(tracker, t) ?? place(t), fix?.coordinate)
+        (x.isOver, x.vehicle) = (isOver || m == nil, tracker.ride?.id)
+        (x.dot, x.fix) = (ReplayApp.place(tracker) ?? place(t), fix?.coordinate)
         if let fix { (x.accuracy, x.fixAge) = (fix.accuracy, t - fix.time / 1000) }
         if !x.isOver, let f = m?.f, let g = f.guidance(now: t) {
             let now = TripNow(f, ReplayApp.card(g, f, now: t), now: t)
@@ -409,11 +366,11 @@ extension TripReplay {
                         .isOver != x.isOver
                 } ?? true
             defer { last = x }
-            guard isNew || x.camera > 30 || x.t - told >= every else { continue }
+            guard isNew || x.t - told >= every else { continue }
             told = x.t
             out
                 .append(
-                    "\(m(x.t - from)) s | \(x.isOver ? "(not followed)" : x.title) | \(x.detail) | \(x.hurry ?? "-") | card: \(x.card) | dot \(m(x.off)) m off a fix of \(m(x.accuracy)) m, \(m(x.fixAge)) s old | in \(x.vehicle ?? "none") | camera \(m(x.camera)) m"
+                    "\(m(x.t - from)) s | \(x.isOver ? "(not followed)" : x.title) | \(x.detail) | \(x.hurry ?? "-") | card: \(x.card) | dot \(m(x.off)) m off a fix of \(m(x.accuracy)) m, \(m(x.fixAge)) s old | in \(x.vehicle ?? "none")"
                 )
         }
         return out

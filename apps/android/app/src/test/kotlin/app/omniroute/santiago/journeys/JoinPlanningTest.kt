@@ -145,7 +145,7 @@ class JoinPlanningTest {
         fun following(meet: StopCall): FollowState {
             val delayed = train(before, meet).toBuilder().setCalls(2, end.toBuilder().setArr(T + 4020)).build()
             val live = result.journey.hearing(delayed, at = 100)
-            return FollowState(live, 0, null, null, liveAtMs = 100, startedAtMs = 42)
+            return FollowState(live, 0, null, liveAtMs = 100, startedAtMs = 42)
         }
         val live = following(board.toBuilder().setDep(T + 1200).build())
         val label = requireNotNull(preview.label(live))

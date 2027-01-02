@@ -27,14 +27,12 @@ enum class FollowNotice {
  * A journey being followed. `journey` carries the live times (each ride's stop calls as Kante last answered for its
  * trip, a rerouted walk as the engine walked it again). `legIndex` is the leg you are on: by GPS when it follows you,
  * else by the live timetable. `position` is where you are, on the walking route or the ride's line where GPS puts you
- * near it (else as GPS says; without GPS, where the timetable places you); `bearing` the direction you go (GPS course
- * while moving, else the trip's line there).
+ * near it (else as GPS says; without GPS, where the timetable places you).
  */
 data class FollowState(
     val journey: Journey,
     val legIndex: Int,
     val position: Coord?,
-    val bearing: Float?,
     val from: String = "",
     val to: String = "",
     /** GPS follows you (else the live timetable places you). */
@@ -86,6 +84,8 @@ data class FollowState(
     val viaQuestion: ViaQuestion? = null,
     /** The rides they have been on, by their legs. */
     val riding: Set<Int> = emptySet(),
+    /** What the map's camera is told of them, in the words of the rules ([FollowWire.Show.lead]). */
+    val lead: String? = null,
 )
 
 /** "Have you been to …?", until they answer or put it away. */

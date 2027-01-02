@@ -43,3 +43,6 @@ required-features = ["mem"]
 
 [dev-dependencies]
 base64 = "0.22"
+glam = "0.30"
+# The traveller looks at the map.
+kante-map.workspace = true

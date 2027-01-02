@@ -999,7 +999,6 @@ internal fun SearchScreen(
                                     onExplore = { line, vehicles, box, time ->
                                         keyboard?.hide()
                                         model.back()
-                                        model.gesture()
                                         model.explorer.explore(line, vehicles, box, time)
                                     },
                                     userLocation = model.fix?.takeIf { it.current }?.point,

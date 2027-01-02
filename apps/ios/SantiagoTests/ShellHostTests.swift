@@ -578,10 +578,9 @@ final class ShellHostTests: XCTestCase {
         app.open(.vehicle("1|2"))
         vehicles.open("1|2")
         vehicles.follow("1|2")
-        XCTAssertTrue(app.map.hasCamera(vehicles))
+        XCTAssertEqual(vehicles.followedKey, "1|2")
         app.leave(vehicle: "1|2", vehicles)
         XCTAssertNil(vehicles.followedKey)
-        XCTAssertFalse(app.map.hasCamera(vehicles))
         XCTAssertEqual(app.page, .map)
         XCTAssertTrue(app.mapPath.isEmpty)
 

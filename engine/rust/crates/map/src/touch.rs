@@ -575,6 +575,10 @@ impl Touch {
             self.along.waits_for_it();
             return false;
         }
+        // (behind another page it stays where it was: nothing is loaded or drawn for it)
+        if !self.is_seen && self.has_shown {
+            return false;
+        }
         let at_once = self.calm || !self.is_seen || !self.has_shown || self.was_unseen;
         let (edges, chosen) = (self.edges.unwrap_or(camera.covered), self.chosen);
         let lies = |zoom| chosen.map_or(0., |t| t.at(zoom));
@@ -1180,7 +1184,6 @@ impl Touch {
         let seconds = self.last.map_or(1. / 60., |t| (now - t).clamp(0., 1. / 30.));
         let mut moves = false;
         self.clock = self.clock.max(now);
-        self.has_shown = true;
         if let Some(mut f) = self.flight.take() {
             f.gone += seconds;
             if f.gone >= f.takes {
@@ -1249,6 +1252,7 @@ impl Touch {
             }
         }
         moves |= self.go_along(camera, now, seconds);
+        self.has_shown = true;
         if self.free.is_none() && !matches!(self.doing, Doing::Tilting { .. } | Doing::Turn { .. }) {
             let mut lies = self.tilt.map_or(0., |t| t.at(camera.zoom));
             if self.along.state() == 4 && self.along.is_deep {

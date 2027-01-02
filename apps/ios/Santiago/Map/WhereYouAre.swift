@@ -33,7 +33,7 @@ final class WhereYouAre: MapLayer {
         guard map.showsUser, var here = map.here else { surface.setMarkers([]); surface.setShapes([]); return }
         // (in a vehicle the dot goes with it, frame by frame: `MapHost.carry`)
         // (…as long as the map has that vehicle: where it was last says nothing any more)
-        let carried = map.carried == nil || map.carriedPlace(0) == nil ? nil : surface.host.carried
+        let carried = map.carried == nil || map.carriedPlace() == nil ? nil : surface.host.carried
         if let carried { here = (carried, nil) }
         var dot = MapMarker(id: "you", coordinate: here.at, icon: .you)
         dot.band = .user

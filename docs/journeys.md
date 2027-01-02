@@ -598,12 +598,12 @@ way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off
 counted by GPS (in a tunnel by where the ride has got to since the last fix) or else by their times, without those the ride leaves out; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
 Get off at Stop" once you are there, on a tinted background so it stands out.
 
-## Along with your dot: `apps/web/src/app/here-follow.ts`
+## Along with your dot
 
-"Show my location" takes the map to you and keeps it on you, as on the phones. A second tap turns it the way you face, by the compass and the way you
-walk; a third turns it north up again. Where neither is known, as on most computers, a second tap leads back to you. Dragging or turning the map ends it,
-and so does whatever else moves the map, another page over it or a lost position; two fingers that zoom do not. On a followed journey the button only
-takes the map to you: `follow-cam.ts` below has the camera there.
+"Show my location" takes the map to you and keeps it on you, as on the phones. A second tap turns it the way you face, by the compass; a third turns it
+north up again. Where there is no compass, as on most computers, a second tap leads back to you. On a followed journey the button leads back to the trip.
+When the map lets go is decided [in the map's engine](map-engine.md#along-with-somebody), for all three apps: `apps/web/src/app/follows.ts` tells it where you are and which
+way the phone points, and draws the button as it says.
 
 ## Following one vehicle: `apps/web/src/app/vehicle-follow.ts`
 
@@ -614,9 +614,7 @@ pinch or the wheel only zooms). A ride you stay seated on follows the trip that 
 it (only a long walk or wait is a target of its own, showing that step), and when the bar is too narrow for every
 ride (many rides on a small phone) neighbouring rides share a stretch, which follows the one being followed (to stop
 it) or else the first of them not over yet. The bar never draws past its own end: its parts shrink alike instead. The live layer
-(`live-vehicles.ts`, `vehFocus()`) draws the vehicle with a ring and moves it on every frame; the camera reads where
-it is drawn every frame and eases a little ahead of it a few times a second, so the map glides along without moving
-on every frame (each camera move runs the map's `moveend` handlers). Where the live layer does not have it, the card
+(`live-vehicles.ts`, `vehFocus()`) draws the vehicle with a ring, and the map's engine keeps it in the middle, frame by frame. Where the live layer does not have it, the card
 says how it is placed instead: the trip's `GetTrip` position moved on along its way (also before your stop), "Not
 on its way yet: due to start at … at …" with the map showing where it starts and your stop, cancelled, ended, or no
 live data (with your stop's time by the timetable). The trip is asked again every 30 s while that lasts, and the
