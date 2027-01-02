@@ -314,6 +314,8 @@ struct Step {
     f: f64,
     speed: f64,
     moving: bool,
+    /// It is further on than its times have it, and goes on once they are there too.
+    waits: bool,
     /// Test the distance from the previous picture at this share, on a
     /// platform change or a large jump. Most pictures need no second pass.
     check: Option<f64>,
@@ -331,6 +333,7 @@ impl Frame {
         let mut source = Source::Answer;
         let mut jump = self.snap || self.previous.is_none();
         let mut through = false;
+        let mut waits = false;
         let mut len = v.len;
         let mut rec = v;
         let mut rear = Rear::None;
@@ -379,6 +382,7 @@ impl Frame {
                 if source != Source::Previous && v.behind(goal, old, if same { from } else { s.f }, self.rail) {
                     source = Source::Previous;
                     (from, goal, rate, jump) = (s.f, s.f, 0.0, false);
+                    waits = true;
                 }
                 if source == Source::Previous {
                     rec = old;
@@ -438,7 +442,7 @@ impl Frame {
         } else {
             check_track.then_some(if rec.standing() { f } else { from })
         };
-        Step { source, rear, f, speed, moving, check, jump }
+        Step { source, rear, f, speed, moving, waits, check, jump }
     }
 }
 
