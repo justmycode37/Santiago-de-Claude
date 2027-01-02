@@ -533,6 +533,8 @@ struct Shown {
     f: f64,
     at: Place,
     speed: f64,
+    /// It is further on than its times have it.
+    waits: bool,
     came: Option<Way>,
     /// Seconds since it began to go over to another track.
     change: Option<f64>,
@@ -567,7 +569,8 @@ fn strength(change: Option<f64>) -> f64 {
 impl Shown {
     fn put(leg: Leg, f: f64, speed: f64) -> Self {
         let at = leg.marker(f, None);
-        Self { f, at, speed, came: None, change: None, left: None, beside: 0., moving: speed > 0.05, leg }
+        let moving = speed > 0.05;
+        Self { f, at, speed, waits: false, came: None, change: None, left: None, beside: 0., moving, leg }
     }
     fn eye(&self) -> Place {
         let Some((c, left)) = self.change.zip(self.left) else { return self.at };
@@ -683,6 +686,7 @@ impl Shown {
             f: step.f,
             at,
             speed: step.speed,
+            waits: step.waits,
             came,
             change: None,
             left: None,
@@ -1342,7 +1346,8 @@ impl Fleet {
             if let Some(p) = &mut pace {
                 let onward = s.leg.onward.as_ref().map(|o| o.dep);
                 let cars = body.as_ref().map_or(&[][..], |b| &b.cars);
-                let goes = moving.then(|| if queues { s.speed.max(2.) } else { s.speed });
+                // (one that waits for its times to come after it goes on in a moment: it does not rest until the next stop's)
+                let goes = (moving || s.waits && !q.reduced).then(|| if queues { s.speed.max(2.) } else { s.speed });
                 let wait = onward.zip(self.now).map(|(dep, now)| dep - now);
                 p.note(sight == 2, Some(&v.id) == q.focus.as_ref(), goes, (s.at, cars), wait, q.clock - v.heard)
             }
@@ -1719,6 +1724,46 @@ mod tests {
         let q = json!({"step":{"now":51,"clock":1.5,"reduced":true}});
         map.ask(q);
         assert!((num(&map.ask(json!({"shown":["a"]}))["a"]["f"]) - 0.11).abs() < 1e-9);
+    }
+
+    #[test]
+    fn it_leaves_on_time_though_nothing_else_moves() {
+        // It stands from 60 to 75 s, and has 400 m to go until 135 s. As a phone asks: an answer every 15 s, and a picture
+        // when the one before says so.
+        let [a, b, c] = [46., 46.0036, 46.0072];
+        let (map, right) = (Map::new(), Map::new());
+        let (first, second) = (way(&[[a, 7.], [b, 7.]]), way(&[[b, 7.], [c, 7.]]));
+        let hop = |to: f64, seq: i32, dep: i32, way: &Value| {
+            json!({"id":"a","mode":2,"to":[to,7],"seq":seq,"dep":dep,"arr":dep + 60,"way":way,
+                "motion":{"lenM":400,"accel":1.2,"brake":1.2,"cruise":7.7}})
+        };
+        let view = json!([45.99, 6.99, 46.02, 7.01]);
+        let (mut t, mut answer) = (61., 61.);
+        while t < 130. {
+            if t >= answer {
+                let mut row = hop(c, 2, 75, &second);
+                row["from"] = json!([b, 7]);
+                if t < 75. {
+                    row = json!({"id":"a","mode":2,"from":[b,7],"to":[b,7],"seq":1,"dep":75,"arr":60,"behind":first,
+                        "onward":hop(c, 2, 75, &second)})
+                }
+                for m in [&map, &right] {
+                    let known = json!({"id":"a","at":[b,7]});
+                    m.ask(json!({"answer":{"scope":"m","time":t,"clock":t,"at":[b,7],"rows":[known]}}));
+                    m.put(json!([row]))
+                }
+                answer += 15.
+            }
+            let pace = json!({"running":true,"scale":2,"edge":20,"open":view});
+            let picture = json!({"clock":t,"zoom":17,"view":view,"pad":120,"ahead":true,"pace":pace});
+            let wait = num(&map.ask(json!({"frame":[{"now":t,"clock":t,"view":view}, picture]}))["wait"]);
+            // (with reduced motion each is where its times have it)
+            right.ask(json!({"step":{"now":t,"clock":t,"reduced":true}}));
+            let at = |m: &Map| num(&m.ask(json!({"shown":null}))["a"]["at"][0]);
+            let behind = (at(&right) - at(&map)) * 111_195.;
+            assert!(behind < 10., "{behind:.0} m behind at {t:.1} s, {:.0} s after it left", t - 75.);
+            t = (t + wait.max(33.) / 1000.).min(answer)
+        }
     }
 
     #[test]
