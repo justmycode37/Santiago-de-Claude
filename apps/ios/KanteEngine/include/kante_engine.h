@@ -39,6 +39,8 @@ KanteSession *kante_session_new(const char *folder, const uint8_t *noted, size_t
 void kante_session_free(KanteSession *);
 /// The app is on the screen; or it is not: then the engine is closed.
 void kante_session_front(KanteSession *, bool on, int64_t now);
+/// The system started the app for a job, and it has not been on the screen: held rides are answered as while the phone is locked.
+void kante_session_woken(KanteSession *, int64_t now);
 /// Where it could not be opened: it tries again. `online`: the device has a connection again.
 void kante_session_again(KanteSession *, bool online, int64_t now);
 void kante_session_memory_is_short(KanteSession *, int64_t now);

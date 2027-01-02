@@ -300,6 +300,8 @@ class FollowRefreshTest {
 
         override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
 
+        override fun woken(now: Long) {}
+
         override fun again(online: Boolean, now: Long) {}
 
         override fun memoryIsShort(now: Long) {}

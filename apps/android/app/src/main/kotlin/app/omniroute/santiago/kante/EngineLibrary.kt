@@ -11,6 +11,8 @@ import java.nio.ByteBuffer
 internal interface EngineSession {
     fun front(on: Boolean, now: Long)
 
+    fun woken(now: Long)
+
     fun again(online: Boolean, now: Long)
 
     fun memoryIsShort(now: Long)
@@ -61,6 +63,8 @@ internal sealed interface EngineTask {
 
 internal class EngineLibrary private constructor(private val handle: Long) : EngineSession {
     override fun front(on: Boolean, now: Long) = KanteNative.front(handle, on, now)
+
+    override fun woken(now: Long) = KanteNative.woken(handle, now)
 
     override fun again(online: Boolean, now: Long) = KanteNative.again(handle, online, now)
 
@@ -184,6 +188,8 @@ internal object KanteNative {
     external fun free(handle: Long)
 
     external fun front(handle: Long, on: Boolean, now: Long)
+
+    external fun woken(handle: Long, now: Long)
 
     external fun again(handle: Long, online: Boolean, now: Long)
 

@@ -8,7 +8,7 @@ The APK uses Kotlin and Compose, and the [shared engine](map-engine.md) for the 
 | --- | --- | --- | --- |
 | Stops on the way, with time to stay | yes | yes | Shared trips keep their stops. Replanning during guidance still goes straight to the destination. |
 | Join a friend's shared trip from where you are | yes | yes | Compare routes from an on-device start, see the friend's route on the map and start guidance for the selected route. |
-| Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them only while its trip is on screen |
+| Bell that hears of delays on every page of the app, with "5 more minutes" and "Find another way" | yes | no | The bell hears of them while the app is open, and else 15 and 5 minutes before it rings, when Android lets that check run |
 | Next step and "Find another way" on the trip notification | yes | no | Only "Stop guidance" |
 | Widgets for the next trip and saved places | yes | no | Departure boards opened from public stations. Camera and nearby results stay local, so those boards cannot pin a widget that refreshes online. |
 | Trip in the calendar | yes | yes | no |

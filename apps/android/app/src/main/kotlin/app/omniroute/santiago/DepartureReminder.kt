@@ -29,7 +29,9 @@ import app.omniroute.santiago.journeys.missed
 import app.omniroute.santiago.journeys.rideKey
 import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.EngineInFront
 import app.omniroute.santiago.kante.KanteClient
+import app.omniroute.santiago.kante.LocalEngine
 import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
@@ -560,6 +562,12 @@ private fun Context.notifyDepartureCancelled(item: DepartureBell) {
     }
 }
 
+/** What [DepartureRefreshJob] does, also in a process that was started for it alone. */
+internal suspend fun Context.checkDeparture(local: LocalEngine?) {
+    local?.let { EngineInFront.wakeForJob(this, it) }
+    withTimeoutOrNull(8_000L) { refreshKeptDeparture(KanteClient(local = local), notifyIfCancelled = true) }
+}
+
 /** Network-gated background check for an upcoming departure reminder (scheduled by [setBell]). */
 class DepartureRefreshJob : JobService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -570,8 +578,7 @@ class DepartureRefreshJob : JobService() {
         job = scope.launch {
             try {
                 val app = applicationContext
-                val client = KanteClient(local = OwnEngine.of(app))
-                withTimeoutOrNull(8_000L) { app.refreshKeptDeparture(client, notifyIfCancelled = true) }
+                app.checkDeparture(OwnEngine.of(app))
                 synchronized(bellLock) { app.keptDeparture()?.let { app.scheduleDepartureCheck(it) } }
             } finally {
                 jobFinished(params, false)

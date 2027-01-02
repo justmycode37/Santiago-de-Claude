@@ -258,6 +258,12 @@ pub unsafe extern "C" fn kante_session_front(s: *mut Whole, on: bool, now: i64) 
 /// # Safety
 /// See `kante_session_free`.
 #[no_mangle]
+pub unsafe extern "C" fn kante_session_woken(s: *mut Whole, now: i64) {
+    unsafe { &mut *s }.with(|s| s.woken(now));
+}
+/// # Safety
+/// See `kante_session_free`.
+#[no_mangle]
 pub unsafe extern "C" fn kante_session_again(s: *mut Whole, online: bool, now: i64) {
     unsafe { &mut *s }.with(|s| s.again(online, now));
 }

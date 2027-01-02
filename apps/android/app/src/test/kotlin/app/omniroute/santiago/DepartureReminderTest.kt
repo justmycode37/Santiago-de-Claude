@@ -405,6 +405,8 @@ class DepartureReminderTest {
 
                     override fun next(now: Long) = tasks.removeFirstOrNull() ?: EngineTask.Wait(-1)
 
+                    override fun woken(now: Long) {}
+
                     override fun again(online: Boolean, now: Long) {}
 
                     override fun memoryIsShort(now: Long) {}
@@ -420,13 +422,9 @@ class DepartureReminderTest {
                     override fun free() {}
                 }
             val local = LocalEngine(LocalEngine.Parts(folder, { _, _, _ -> session }, { _, _, _ -> error("fetch") }))
-            local.isInFront(true)
-            val deadline = System.currentTimeMillis() + 2_000L
-            while (!local.isReady && System.currentTimeMillis() < deadline) Thread.sleep(10)
+            // The system's scheduler started the process for the job: no screen has said whether the app is in front.
+            app.checkDeparture(local)
             val client = KanteClient(local = local)
-
-            val outcome = app.refreshKeptDeparture(client, notifyIfCancelled = true)
-            assertEquals(DepartureRefreshOutcome.RESCHEDULED, outcome)
             val after = requireNotNull(app.keptDeparture())
             assertEquals(before.fireMs + delayS * 1_000L, after.fireMs)
             assertEquals(after.fireMs, alarms.scheduledAlarms.single().triggerAtMs)

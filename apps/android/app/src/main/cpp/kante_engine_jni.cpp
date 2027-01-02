@@ -111,6 +111,8 @@ KANTE(void, free)(JNIEnv *, jobject, jlong handle) { kante_session_free(engine(h
 
 KANTE(void, front)(JNIEnv *, jobject, jlong handle, jboolean on, jlong now) { kante_session_front(engine(handle), on, now); }
 
+KANTE(void, woken)(JNIEnv *, jobject, jlong handle, jlong now) { kante_session_woken(engine(handle), now); }
+
 KANTE(void, again)(JNIEnv *, jobject, jlong handle, jboolean online, jlong now) { kante_session_again(engine(handle), online, now); }
 
 KANTE(void, memoryIsShort)(JNIEnv *, jobject, jlong handle, jlong now) { kante_session_memory_is_short(engine(handle), now); }
