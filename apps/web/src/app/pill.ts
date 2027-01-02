@@ -3,7 +3,7 @@ import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { distM, lngLat } from '../geo.ts';
-import { coord, ll, lls, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
+import { coord, type Trip, type WantedChange } from '../kante-api.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { tripKey, lineKey } from './ride-facts.ts';
 import { developerMode } from '../dom.ts';
@@ -16,8 +16,6 @@ import {
   type Journey,
   type JourneyOptions,
   type JourneyRide,
-  type JourneyWalk,
-  type RoutingOptions,
 } from '../engine-journey.ts';
 import { joinPlans, meetingOf } from '../join-trip.ts';
 import { viasOf, type SharedJourney } from '../shared-journey.ts';

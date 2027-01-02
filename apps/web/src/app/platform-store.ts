@@ -2,7 +2,7 @@
 import { load } from '../lazy.ts';
 import { steadyFetch } from '../steady-fetch.ts';
 import { PlatformIndex, unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
-import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
+import type { PlatformsAnswer } from './platforms-worker.ts';
 import { KANTE } from '../engine.ts';
 import { serviceUnavailable } from '../dom.ts';
 
@@ -11,7 +11,6 @@ declare const __PLATFORMS__: string | undefined, __PLATFORMS_WORKER__: string | 
 export const PLATFORMS = new PlatformIndex();
 const DOT_CELL = 2000;
 export const NEAREST_M = 1000;
-export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 
 let dots: PlatformPack | null = null;
 let dotIndex: { stopOf: Uint32Array; cells: Map<number, number[]> } | null = null;
@@ -54,18 +53,6 @@ const eachCell = (
     for (let gy = gy0; gy <= gy1; gy++) for (const e of cells.get(gx * 100000 + gy) || []) fn(e);
 };
 
-function withDetail({ detail, ...pack }: PackedPlatforms): PlatformPack {
-  let tables: Pick<PlatformPack, 'sectors' | 'tramMarks'> | null = null;
-  const read = () => (tables ||= JSON.parse(detail) as Pick<PlatformPack, 'sectors' | 'tramMarks'>);
-  typeof requestIdleCallback === 'function'
-    ? requestIdleCallback(() => read(), { timeout: 5000 })
-    : setTimeout(read, 1000);
-  return Object.defineProperties(pack as PlatformPack, {
-    sectors: { get: () => read().sectors, enumerable: true },
-    tramMarks: { get: () => read().tramMarks, enumerable: true },
-  });
-}
-
 async function readHere(zipped: ArrayBuffer): Promise<PlatformPack | null> {
   const bytes =
     typeof DecompressionStream === 'function'
@@ -104,7 +91,7 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     const a = await Promise.race([answer, new Promise<null>((r) => (late = window.setTimeout(() => r(null), 10000)))]);
     clearTimeout(late);
     if (!a || 'error' in a) return (a && console.warn('platforms worker:', a.error), await readHere(zipped));
-    return (performance.mark('platforms-data'), a.pack && withDetail(a.pack));
+    return (performance.mark('platforms-data'), a.pack);
   } finally {
     worker?.terminate();
   }
@@ -135,7 +122,7 @@ export const startPlatforms = (auto = false): Promise<void> =>
         loadPlatforms()
           .then((pack) => {
             if (!pack) throw new Error('not readable');
-            PLATFORMS.load(pack), (dots = platformDetail = pack), performance.mark('platforms-ready');
+            PLATFORMS.load(pack), (dots = pack), performance.mark('platforms-ready');
             loadedListeners.forEach((fn) => fn(file!));
           })
           .catch(

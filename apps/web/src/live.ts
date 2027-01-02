@@ -1,36 +1,19 @@
 import { rulesNow } from './rules.ts';
-import * as LiveWire from './live-wire.ts';
-import { enginePosition, isLive, liveArr, liveDep, passings } from './live-position.ts';
-import { clamp, cumKm, distKm, distM, pointAtKm, segAt } from './geo.ts';
+import { isLive, liveArr, liveDep } from './live-position.ts';
 import { showLine } from './line-colors.ts';
 import {
   Basis,
-  HOP_PRECISION,
   LiveState,
-  Mode,
   ObservedKind,
-  PositionState,
   coord,
-  decodePath,
   ll,
-  lls,
   sameCoord,
   type BBox,
   type Coord,
-  type HopWay,
   type Line,
   type LiveInfo,
-  type Motion,
-  type Position,
-  type StopCall,
-  type Trip,
   type Vehicle,
 } from './kante-api.ts';
-export interface KanteAdvancedPosition extends Omit<Position, 'dep' | 'arr'> {
-  dep?: number | null;
-  arr?: number | null;
-  stepped?: boolean;
-}
 export interface KanteJourneyLike {
   category: string;
   number: string;
@@ -47,29 +30,14 @@ const depMeasured = (info: LiveInfo | null | undefined, seq: number | null | und
   seq != null &&
   info.observedSeq === seq &&
   (info.observedKind === ObservedKind.DEP || info.observedKind === ObservedKind.ARR_AND_DEP);
-const nextCall = (calls: StopCall[] | null | undefined, seq: number) =>
-  (calls || []).filter((c) => c && c.seq > seq && !c.skipped).sort((x, y) => x.seq - y.seq)[0] || null;
 type Coordinate = [number, number];
 const place = ([x, y]: LngLat): Coordinate => [y, x];
-const geographic = ([lat, lon]: Coordinate): LngLat => [lon, lat];
-const vehicleRule = <T>(question: object) => rulesNow()?.<T>('vehicle-map', question);
 export const KANTE_LIVE = {
   liveInfoOf,
   isLive,
   liveArr,
   liveDep,
   depMeasured,
-  nextCall,
-  advance(
-    pos: Position | null | undefined,
-    calls: StopCall[] | null | undefined,
-    tNow: number,
-  ): KanteAdvancedPosition | null {
-    if (!pos || pos.seq == null) return null;
-    const ask = rulesNow(),
-      moved = ask && LiveWire.advance(ask, { now: tNow, position: enginePosition(pos), calls: passings(calls) });
-    return moved ? { ...pos, ...moved, nextSeq: moved.nextSeq ?? undefined } : { ...pos };
-  },
   liveText(
     info: Partial<Pick<LiveInfo, 'state' | 'inaccurate' | 'congestion'>> | null | undefined,
     ctx?: { basis?: Basis | null; from?: string | null; leftS?: number | null; observedAt?: string | null } | null,

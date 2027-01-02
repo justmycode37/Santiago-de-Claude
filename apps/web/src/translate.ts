@@ -56,7 +56,7 @@ const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [t
   NAME_LABELS = '.place-pin';
 const NAMES =
   '.results .title, .results .subtitle, .pf-name > b, .pf-to, .pf-dot, .tl-name, ' +
-  '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, ' +
+  '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .ps-name, .ps-card-title, ' +
   '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head, .stop-name, .coach-cell > small';
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };

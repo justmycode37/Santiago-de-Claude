@@ -4,39 +4,13 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { startPin } from './journey-map.ts';
 import { gpsOn, userLngLat, userMarker } from './location.ts';
-import {
-  hasForecast,
-  icon,
-  lineLabel,
-  lineVars,
-  liveMs,
-  modeOf,
-  stopKms,
-  stopName,
-  type JourneyRideStep,
-  type JourneyStep,
-} from './journey-steps.ts';
-export { stopKms };
+import { stopKms, stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { developerMode, mk } from '../dom.ts';
-import {
-  bearingDeg,
-  boxAround,
-  cumKm,
-  cumOf,
-  distKm,
-  lengthKm,
-  lngLat,
-  mercX,
-  mercY,
-  pointAtKm,
-  projectOnto,
-  tileKey,
-} from '../geo.ts';
+import { cumKm, cumOf, lengthKm, lngLat, pointAtKm, projectOnto } from '../geo.ts';
 import type { Fix } from '../gps-filter.ts';
 import { rulesNow } from '../rules.ts';
-import { journeyRules } from '../plan-flow.ts';
 import type { HillCue } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
 import { journey, tracking, type JourneyOrigin } from './state.ts';
@@ -44,13 +18,12 @@ import { viasOf } from '../shared-journey.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { follow, lastView, trackingView } from './follow.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { enginePosition, isLiveTrip, passings } from '../live-position.ts';
-import * as LiveWire from '../live-wire.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import { engineNow, nowMs, toNow } from '../now.ts';
+import { nowMs, toNow } from '../now.ts';
 import { dotOnMap } from './own-vehicle.ts';
 import { tripKey } from '../own.ts';
-import { LiveState, PositionState, ll, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
+import { ll, type RideLeg, type StopCall } from '../kante-api.ts';
+export { stopKms };
 
 /** `ended`: by its times it is over. */
 export interface TimedPlace extends FollowWire.Position {
@@ -203,9 +176,6 @@ export function progressTime() {
     gps: true,
   };
 }
-const mkMarker = (cls: string, k: string, v: string, el = mk('div', cls)) => (
-  el.setAttribute(k, v), [el, new Mark(el)] as const
-);
 const nowEl = mk('div', 'route-now');
 nowEl.setAttribute('aria-hidden', 'true');
 export const nowMarker = new Mark(nowEl);

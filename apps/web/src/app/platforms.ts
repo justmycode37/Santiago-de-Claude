@@ -32,21 +32,11 @@ import {
   getPlatformFailures,
   nearestStops,
   onPlatformsLoaded,
-  platformDetail,
   platformsReady,
   startPlatforms,
   startPlatformsIfKept,
 } from './platform-store.ts';
-export {
-  PLATFORMS,
-  engineFailure,
-  engineMessage,
-  nearestStops,
-  platformDetail,
-  platformsReady,
-  startPlatforms,
-  startPlatformsIfKept,
-};
+export { PLATFORMS, engineFailure, engineMessage, nearestStops, platformsReady, startPlatforms, startPlatformsIfKept };
 
 type PlatformTap = { properties: { id: string; i: number | null } };
 type Child = Node | string | false | null | undefined;

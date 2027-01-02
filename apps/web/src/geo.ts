@@ -177,12 +177,6 @@ export const mercX = (lng: number) => (lng + 180) / 360;
 export const mercY = (lat: number) => ((s) => 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI))(Math.sin(lat * RAD));
 export const tileOf = (p: Ll, z: number): [x: number, y: number] =>
   ((n) => [clamp(Math.floor(mercX(p[0]) * n), 0, n - 1), clamp(Math.floor(mercY(p[1]) * n), 0, n - 1)])(2 ** z);
-export const tileKey = (p: Ll, z: number) => tileOf(p, z).join('/');
-export const tilesInBox = (box: readonly [number, number, number, number], z: number): string[] =>
-  (([x0, y0], [x1, y1]) =>
-    Array.from({ length: x1 - x0 + 1 }, (_, dx) =>
-      Array.from({ length: y1 - y0 + 1 }, (_, dy) => `${x0 + dx}/${y0 + dy}`),
-    ).flat())(tileOf([box[0], box[3]], z), tileOf([box[2], box[1]], z));
 export const metresPerPixel = (lat: number, zoom: number, tileSize = 512) =>
   (EQUATOR_M * Math.cos(lat * RAD)) / (tileSize * 2 ** zoom);
 type Place = { title?: string; lngLat: Ll; kanteId?: string };

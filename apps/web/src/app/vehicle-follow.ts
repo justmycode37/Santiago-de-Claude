@@ -46,7 +46,6 @@ let raf = 0,
   touchedAt = 0;
 let cardEl: HTMLDivElement | null = null;
 const keyOf = (f: { tripId: string; serviceDate: string }) => `${f.tripId}|${f.serviceDate}`,
-  llOf = (c: StopCall | undefined) => (c?.quay?.pos ? apiLL(c.quay.pos) : null);
 const trackLayer = LAYERS.kind('track', { close: () => stopFollowing() }),
   lineLayer = LAYERS.kind('line', { close: () => closeLine() });
 export const vehicleFollowing = () => !!cur,
@@ -69,7 +68,6 @@ function setSaid(e: HTMLElement, t: Said) {
   t.every((p) => typeof p === 'string') ? (e.title = t.join('')) : e.removeAttribute('title');
   return e;
 }
-const latLon = ([lon, lat]: LngLat): [number, number] => [lat, lon];
 function setFollow(next: Followed | null, full = true) {
   if (full) cancelAnimationFrame(raf);
   [cur, own, shownText] = [next, null, []];

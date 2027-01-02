@@ -263,9 +263,8 @@ test('pinch-twist, geo & geom2d', () => {
       nearLL(lf.toLL(fx, fy), at(120, -45), 1e-6) &&
       close(sf[0], 111.32 * Math.cos((46.9488 * Math.PI) / 180), 1e-9) &&
       close(sf[1], 110.54, 1e-9) &&
-      G.tileKey(O, 14) === '8530/5766' &&
+      G.tileOf(O, 14).join() === '8530,5766' &&
       G.tileOf([200, 89], 3).join() === '7,0' &&
-      G.tilesInBox([7.42, 46.94, 7.46, 46.96], 14).length === 6 &&
       close(G.metresPerPixel(0, 0), 40075016.686 / 512, 1e-6) &&
       close(G.metresPerPixel(60, 1), 40075016.686 / 2048, 1e-6) &&
       inRing(5, 5, sq) &&
