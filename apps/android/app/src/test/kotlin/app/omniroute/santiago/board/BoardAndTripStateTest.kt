@@ -43,14 +43,18 @@ class BoardAndTripStateTest {
         val cache = BoardCache()
         val call = Departure.newBuilder().setTripId("a").setServiceDate("20261221").setSeq(2).setDep(500)
         val live = DeparturesResponse.newBuilder().setRealtime(true)
-        cache.cancellations.mark(live.addDepartures(call.setCancelled(true)).build(), 100_000L)
+        cache.cancellations.markAndMerge(live.addDepartures(call.setCancelled(true)).build(), 100_000L)
         val plan =
             DeparturesResponse.newBuilder()
                 .addTopUps(QuayDepartures.newBuilder().addDepartures(call.setCancelled(false)))
                 .build()
-        assertTrue(mergeDepartures(cache.cancellations.mark(plan, 101_000L)).single().cancelled)
-        cache.cancellations.mark(live.clearDepartures().addDepartures(call).build(), 102_000L)
-        assertFalse(mergeDepartures(cache.cancellations.mark(plan, 103_000L)).single().cancelled)
+        val (cancelled, cancelledRows) = cache.cancellations.markAndMerge(plan, 101_000L)
+        assertTrue(cancelled.getTopUps(0).getDepartures(0).cancelled)
+        assertTrue(cancelledRows.single().cancelled)
+        cache.cancellations.markAndMerge(live.clearDepartures().addDepartures(call).build(), 102_000L)
+        val (reinstated, reinstatedRows) = cache.cancellations.markAndMerge(plan, 103_000L)
+        assertFalse(reinstated.getTopUps(0).getDepartures(0).cancelled)
+        assertFalse(reinstatedRows.single().cancelled)
     }
 
     @Test

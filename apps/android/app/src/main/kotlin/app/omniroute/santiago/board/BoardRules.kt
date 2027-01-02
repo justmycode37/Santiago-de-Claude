@@ -44,13 +44,12 @@ internal fun nextBoardTickDelayMs(
     return (boardRule("tick", query) as? Number)?.toLong()
 }
 
-private fun Departure.call(topUp: String? = null): JSONObject =
+private fun Departure.call(): JSONObject =
     JSONObject()
         .put("id", if (tripId.isEmpty()) null else departureDedupKey(this))
         .put("dep", uint32ToLong(dep))
         .put("cancelled", cancelled)
         .put("quay", quayId)
-        .put("topUp", topUp)
 
 private fun <T> JSONArray.select(input: List<T>): List<T> = List(length()) { input[getInt(it)] }
 
@@ -58,11 +57,27 @@ private fun <T> JSONArray.select(input: List<T>): List<T> = List(length()) { inp
 internal class BoardCancellations {
     private var state: JSONObject? = null
 
-    @Synchronized
-    fun mark(response: DeparturesResponse, nowMs: Long, remember: Boolean = true): DeparturesResponse {
-        val rows = JSONArray()
-        response.departuresList.forEach { rows.put(it.call()) }
-        response.topUpsList.forEach { group -> group.departuresList.forEach { rows.put(it.call()) } }
+    /** Keep one request-local row array for cancellation memory and ordering. */
+    fun markAndMerge(
+        response: DeparturesResponse,
+        nowMs: Long,
+        remember: Boolean = true,
+    ): Pair<DeparturesResponse, List<BoardRow>> {
+        val rows: JSONArray
+        val updated =
+            synchronized(this) {
+                rows = response.calls()
+                mark(response, rows, nowMs, remember)
+            }
+        return updated to mergeDepartures(updated, nowMs, rows)
+    }
+
+    private fun mark(
+        response: DeparturesResponse,
+        rows: JSONArray,
+        nowMs: Long,
+        remember: Boolean,
+    ): DeparturesResponse {
         val query =
             JSONObject().put("rows", rows).put("state", state).put("now", nowMs / 1000.0).put("live", response.realtime)
         val answer = boardRule("mark", query) as? JSONObject ?: return response
@@ -70,6 +85,7 @@ internal class BoardCancellations {
         val marked = answer.getJSONArray("marked")
         if (marked.length() == 0) return response
         val indices = List(marked.length()) { marked.getInt(it) }.toSet()
+        for (i in indices) rows.getJSONObject(i).put("cancelled", true)
         val result = response.toBuilder()
         response.departuresList.forEachIndexed { i, d ->
             if (i in indices) result.setDepartures(i, d.toBuilder().setCancelled(true))
@@ -87,17 +103,29 @@ internal class BoardCancellations {
     }
 }
 
-/** Android preloads all platform filters from one response. */
-internal fun mergeDepartures(response: DeparturesResponse, nowMs: Long? = null): List<BoardRow> {
-    val quays = response.quaysList.associateBy { it.id }
-    val departures = response.departuresList.toMutableList()
-    val rows = JSONArray(departures.map { it.call() })
-    for (group in response.topUpsList) {
-        for (d in group.departuresList) {
-            departures.add(d)
-            rows.put(d.call(group.quayId))
-        }
+private fun DeparturesResponse.calls() =
+    JSONArray().apply {
+        departuresList.forEach { put(it.call()) }
+        topUpsList.forEach { group -> group.departuresList.forEach { put(it.call()) } }
     }
+
+/** Android preloads all platform filters from one response. */
+internal fun mergeDepartures(response: DeparturesResponse, nowMs: Long? = null): List<BoardRow> =
+    mergeDepartures(response, nowMs, response.calls())
+
+private fun mergeDepartures(response: DeparturesResponse, nowMs: Long?, rows: JSONArray): List<BoardRow> {
+    val quays = response.quaysList.associateBy { it.id }
+    val departures =
+        if (response.topUpsCount == 0) response.departuresList
+        else
+            response.departuresList.toMutableList().apply {
+                for (group in response.topUpsList) {
+                    for (d in group.departuresList) {
+                        rows.getJSONObject(size).put("topUp", group.quayId)
+                        add(d)
+                    }
+                }
+            }
     val query = JSONObject().put("rows", rows).put("all", true).put("now", nowMs?.div(1000.0))
     val order = boardRule("order", query) as? JSONArray
     return (order?.select(departures) ?: response.departuresList).map { toBoardRow(it, quays[it.quayId]) }
