@@ -129,8 +129,9 @@ they get off, the ride goes by that one's own times and platforms from then on (
 what is kept for after the app was ended. It is not asked, only said once. Its trip was asked for to tell the vehicle, and takes the planned one's place in the live times. With a change to come the way
 on from it is planned once, and offered where it arrives at least a minute earlier. Until the vehicle is told for sure, and out of sight, where no vehicles are asked for, the planned times stay.
 
-**The network** comes and goes in tunnels (`NetworkWatch`). "Offline" is said after 10 s without one. Once it is back the live times are asked for at once, at least 5 s after the last time;
-what is under way then is waited for.
+**The network** comes and goes in tunnels. "Offline" is said after 10 s without one. Once it is back the live times are asked for at once, at least 5 s after the last time;
+what is under way then is waited for. This, when they are asked for at all, how closely GPS is, whether the screen stays on, when the trip is over and whether it goes on after a start
+is decided [in Rust](../../../docs/shared-logic.md#following-live), for all three apps (`follow/round.rs`).
 
 With **location off** the app gets no time at all once the phone is locked. The page says what that means, and the alarm for their stop what its time goes by: "planned 12:04", or "last known: 12:09"
 where a delay had been heard of.
@@ -176,12 +177,12 @@ time, a platform, a cancellation or a walk of it is another, and as the app goes
 SwiftUI of each change on the thread that makes it, and SwiftUI waits there for a lock the main thread holds while the app goes to the background. In version 15 the main thread waited at that moment for the
 queue that wrote: both stood still for ever, and iOS ended the app. Nothing the main thread waits for may write `UserDefaults`.
 If the app was ended on the way, **it goes on with the journey by itself when it is opened**, without a question (`TrackingStore.lookBack`), also from its icon. It asks ("Go on", "End") only where the trip should be over by now, where they are clearly somewhere else
-(a fix of this moment, exact to 50 m, more than 3 km from all of its way: `KeptTrip.elsewhere`), and where it was not found. As it starts the app seldom knows where they are, and nobody waits for that: the journey goes on at once, and **the first good fixes after that decide** (`KeptTrip.Check`):
+(a fix of this moment, exact to 50 m, more than 3 km from all of its way), and where it was not found. As it starts the app seldom knows where they are, and nobody waits for that: the journey goes on at once, and **the first good fixes after that decide** (`Show.elsewhere`):
 one on its way is enough to go on, two that agree, at least 5 s apart, have them clearly somewhere else (a single one may be wrong). Then it ends and is offered instead; its alarms stay until they have answered. What they have put into the planner meanwhile is not written over: it is offered then too. Not after they have answered "Go on". Is something else open once it has been brought back, by a link, a widget or a tap in the meantime, that stays in front, and the strip over it says that the journey goes on (another trip there is asked about first: there is one at a time). It shows the journey as it was, at once and without a network (`JourneyStore.goOn`), **from where it
 starts and not from its first stop**, or the walk there would be missing from the map. Its live times are asked for as ever, also those of a ride that should be over by now but was not heard of since
 (it may have become later meanwhile; for 6 hours, and not where the engine knows nothing of it), the others of its trip once their list is opened, for the time that was picked (`KeptTrip.asked`; the journey is one of them). "Your location" is where they are by then. A journey that should be over is asked for once more before it is given up,
 and so is one the app slept through; where the engine is not reached, what was heard last counts.
-**A trip ends by itself** 10 minutes after they have arrived, or half an hour after its end once its live times have been asked for up to then (`isLongOver`, which also ends the position updates: out of sight
+**A trip ends by itself** 10 minutes after they have arrived, or half an hour after its end once its live times have been asked for up to then (`Show.over`; the position updates end with it: out of sight
 the app runs on until that last question, and no longer). Where they are holds the end back only while a ride is ahead or something is heard: who stayed behind does not keep the trip going. A walk that was asked for
 again from where they stood is asked for again with the next position. One kept by an earlier version is looked for by its rides (or one with others before or after them); where it is not
 found the alarms stay, and the card says that they will still come. "End" takes the alarms back, as does starting another one, and the end of the trip: looked at whenever the app comes to the front.
