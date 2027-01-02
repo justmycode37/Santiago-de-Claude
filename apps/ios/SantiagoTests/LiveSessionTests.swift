@@ -1017,11 +1017,11 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(names(), ["Rosengarten"])
         Wire.hasNoPlan = false
         // a spot on the map, and one added to a list that was opened before all this: they come after those there are
-        app.open(.tracking("old"))
+        app.open(.tracking("on"))
         app.open(.place(spot))
         XCTAssertTrue(tracking.takesVia(spot))
         tracking.goVia(spot, search)
-        XCTAssertEqual(app.mapPath, [.tracking("old")], "the card has gone, the guide is there")
+        XCTAssertEqual(app.mapPath, [.tracking("on")], "the card has gone, the guide is there")
         XCTAssertFalse(tracking.takesVia(spot), "one after the other")
         await until("the way on is there") { !tracking.isReplanning }
         tracking.addVia(pin(16_000), to: [], of: first)
