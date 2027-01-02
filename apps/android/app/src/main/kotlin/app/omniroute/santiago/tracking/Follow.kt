@@ -66,8 +66,9 @@ import kotlinx.coroutines.launch
  * - What to show and what to do comes from the shared rules ([Following]). Here are the location, the timers, the
  *   questions to the engine, the alarms and the notifications.
  * - Another vehicle than planned is a [RideOffer] in the state, with the journey from on board it already planned:
- *   acceptRideOffer() and refreshRideOffer() plan it once more and follow it, dismissRideOffer() leaves that vehicle
- *   alone.
+ *   acceptRideOffer() plans it once more and follows it, dismissRideOffer() leaves that vehicle alone.
+ * - Before a place on the way is left out, `state.viaQuestion` asks whether they have been there: answerVia() or
+ *   keepRoute().
  * - "Adjust to how I walk" (preferences(autoSpeed = true)): the walking pace is measured from the fixes and reported
  *   with [onSpeed]; nothing but each stretch's day, seconds and metres is kept.
  * - preferences() supplies alert settings and the routing options for all replans, including walks.
@@ -498,20 +499,16 @@ object Follow {
     }
 
     /**
-     * Another way from where they are. [plan] runs once the rules say where that is, which can take a moment after the
-     * phone was unlocked: false.
+     * Another way from where they are, to the trip's destination: from on board the ride they are on, else from their
+     * position, the last stop they can have been at ([startOnward]) or where the timetable places them. [plan] gets it
+     * once the rules say where that is, to plan it and start the journey it picks. That can take an answer, or a moment
+     * after the phone was unlocked: false.
      */
-    fun anotherWay(plan: () -> Unit): Boolean = session?.another(plan) == true
+    fun anotherWay(plan: (PlanRequest?) -> Unit): Boolean = session?.another(plan) == true
 
-    /**
-     * A plan from where you are to the trip's destination: from on board the ride you are on, else from your position,
-     * the last stop you can have been at ([startOnward]) or where the timetable places you. The app plans it and starts
-     * the journey it picks. [been]: at how many of the places on the way they say they have been; null: as it looks.
-     */
-    fun replanRequest(been: Int? = null): PlanRequest? {
-        val s = session ?: return null
-        val st = mutable.value ?: return null
-        return s.routing.replan(st, s.planStart(st), EngineClock.nowMs(), been)
+    /** Whether they have been where `state.viaQuestion` asks about. */
+    fun answerVia(question: ViaQuestion, yes: Boolean) {
+        session?.recompute(did = Did(been = FollowWire.Been(question.id, yes)))
     }
 
     // ---------------------------------------------------------------- another vehicle than planned
@@ -520,14 +517,10 @@ object Follow {
     val rideOffer: RideOffer?
         get() = mutable.value?.rideOffer
 
-    /**
-     * "Update route": whether it is still on offer. It is planned again once [refreshRideOffer] says by way of what.
-     */
-    fun acceptRideOffer(): Boolean = session?.accept() == true
-
-    /** [been]: at how many of the places on the way they have been. null: nobody could ask. */
-    fun refreshRideOffer(been: Int?) {
-        session?.refreshOffer(been)
+    /** "Update route". */
+    fun acceptRideOffer() {
+        val offer = rideOffer ?: return
+        session?.recompute(did = Did(accept = FollowWire.Ticket(offer.says.id)))
     }
 
     /** "No": that vehicle is left alone for the rest of the trip. */
@@ -711,11 +704,8 @@ object Follow {
         private val onOffer
             get() = view?.offer?.let { o -> ways[o.id]?.let { (trip, journey) -> RideOffer(trip, journey, o) } }
 
-        /** The offer they took, and at how many of the places on the way they have been. */
-        private var taken: Long? = null
-        private var been: Int? = null
         /** What plans another way, once the rules say where it begins. */
-        private var onward: (() -> Unit)? = null
+        private var onward: ((PlanRequest?) -> Unit)? = null
 
         // what was last said, so each event is said once
         private var prev: FollowState? = null
@@ -761,9 +751,9 @@ object Follow {
             following = before.following.apply { replanned() }
         }
 
-        fun another(plan: () -> Unit): Boolean {
+        fun another(plan: (PlanRequest?) -> Unit): Boolean {
             onward = plan
-            val isNow = recompute(did = Did(cancel = true, another = true))?.another == true
+            val isNow = recompute(did = Did(cancel = true, another = FollowWire.Want()))?.another != null
             if (!isNow) {
                 tickJob?.cancel()
                 syncJobs()
@@ -843,9 +833,11 @@ object Follow {
             if (transfersDue && transferJob?.isActive != true) refreshTransfers()
         }
 
-        fun planStart(st: FollowState): PlanStart? {
+        private fun request(way: FollowWire.Way): PlanRequest? {
+            val st = mutable.value ?: return null
+            val now = timetableNow()
             val here = st.position?.takeIf { st.gps }?.ll()
-            return view?.let { model.startOnward(it, here, timetableNow()) }
+            return routing.replan(st, view?.let { model.startOnward(it, here, now) }, now, way.vias)
         }
 
         private fun tickMs(): Long {
@@ -894,16 +886,6 @@ object Follow {
             return FollowText.onAnother(r.which, lineLabel(line).ifEmpty { line.category }, translate)
         }
 
-        fun accept(): Boolean {
-            taken = view?.offer?.id ?: return false
-            return recompute(did = Did(accept = FollowWire.Ticket(taken!!)))?.accepted == true
-        }
-
-        fun refreshOffer(been: Int?) {
-            this.been = been
-            taken?.let { recompute(did = Did(refresh = FollowWire.Ticket(it))) }
-        }
-
         /** null: the engine does not answer. */
         private suspend fun <T> answered(ask: suspend KanteClient.() -> T): T? =
             try {
@@ -936,7 +918,7 @@ object Follow {
                 var down = trip == null
                 if (trip != null)
                     try {
-                        found = r.alternative(kante(), journey, trip, p, timetableNow(), prev, been.takeIf { p.taking })
+                        found = r.alternative(kante(), journey, trip, p, timetableNow())
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1272,9 +1254,12 @@ object Follow {
             val reply = following.tell(model, now, host(), sample, did) ?: return null
             if (reply.lost) onRide(NOT_UPDATED)
             // (they chose something else: the rules wait for no position any more)
-            if (did.cancel && !did.another || reply.accepted) onward = null
+            if (did.cancel && did.another == null || reply.accepted) onward = null
             // (posted: what is shown comes first)
-            if (reply.another) onward?.let { scope.launch(Dispatchers.Main) { it() } }.also { onward = null }
+            reply.another?.let { way ->
+                onward?.let { plan -> scope.launch(Dispatchers.Main) { plan(request(way)) } }
+                onward = null
+            }
             reply.take?.let {
                 applyReroute(it, walk!!)
                 recompute(quiet, forceAlarms)

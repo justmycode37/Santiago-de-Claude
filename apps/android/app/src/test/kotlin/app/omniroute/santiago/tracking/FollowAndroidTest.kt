@@ -211,7 +211,7 @@ class FollowAndroidTest {
         Follow.start(app, j, "Alpha", "Gamma")
         val changed = options.toBuilder().setWalkSpeed(1.2f).setTransferMarginS(180).build()
         Follow.preferences(true, true, false, app, changed)
-        assertEquals(changed, Follow.replanRequest()?.options)
+        assertEquals(changed, replanned()?.options)
         val encoded = saved.getString("options", null)!!
         assertEquals(changed, FollowRouting.decode(encoded))
         Follow.stop(app)
@@ -225,7 +225,7 @@ class FollowAndroidTest {
             .apply()
         Follow.restore(app, startService = false)
         assertEquals("the ride they were on", setOf(0), Follow.state.value!!.riding)
-        assertEquals(changed, Follow.replanRequest()?.options)
+        assertEquals(changed, replanned()?.options)
         assertNotNull(saved.getString("alarmKey", null))
         assertEquals(1, alarms.soon.size)
     }
@@ -235,10 +235,10 @@ class FollowAndroidTest {
         val chosen = options.toBuilder().setWalkSpeed(1.3f).build()
         Follow.start(app, journey(), "Alpha", "Gamma", options = chosen)
         Follow.preferences(false, true, false, app, options)
-        assertEquals(chosen, Follow.replanRequest()?.options)
+        assertEquals(chosen, replanned()?.options)
         val updated = options.toBuilder().setTransferMarginS(180).build()
         Follow.preferences(false, true, false, app, updated)
-        assertEquals(updated, Follow.replanRequest()?.options)
+        assertEquals(updated, replanned()?.options)
     }
 
     @Test
@@ -321,7 +321,7 @@ class FollowAndroidTest {
             val state = Follow.state.value!!
             val n = FollowNotifications.ongoing(app, state)
             assertEquals(state.nextDepMs!! - correction, n.`when`)
-            val request = Follow.replanRequest()!!
+            val request = replanned()!!
             assertTrue(kotlin.math.abs(request.time - EngineClock.nowS()) <= 1)
             assertEquals(options, request.options)
         } finally {

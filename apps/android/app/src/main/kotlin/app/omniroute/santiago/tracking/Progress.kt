@@ -117,6 +117,7 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
         notices = notices,
         startedAtMs = x.startedAt,
         rideOffer = if (arrived) null else x.rideOffer,
+        viaQuestion = view.question?.let { ViaQuestion(it.id, m.journey.getVia(it.via)) },
         riding = view.riding.toSet(),
     )
 }

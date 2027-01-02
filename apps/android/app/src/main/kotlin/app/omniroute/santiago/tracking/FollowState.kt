@@ -5,6 +5,7 @@ import app.omniroute.santiago.kante.FollowWire
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Trip
+import kante.v1.Via
 
 /** Something about the trip that needs you: shown in the sheet (and once as an alert). */
 enum class FollowNotice {
@@ -81,11 +82,16 @@ data class FollowState(
      * for "Update route" (Follow.acceptRideOffer) or "No" (Follow.dismissRideOffer). null: none.
      */
     val rideOffer: RideOffer? = null,
+    /** Whether they have been at this place on the way, which only they know (Follow.answerVia). */
+    val viaQuestion: ViaQuestion? = null,
     /** [journey] with the engine's times alone: what is asked about, kept or shared. */
     val engineJourney: Journey = journey,
     /** The rides they have been on, by their legs. */
     val riding: Set<Int> = emptySet(),
 )
+
+/** "Have you been to …?", until they answer or put it away. */
+data class ViaQuestion(internal val id: Long, val via: Via)
 
 /**
  * "Looks like you are on the 10 to Ostring: update route?" The fixes fitted that trip twice in a row, and the engine

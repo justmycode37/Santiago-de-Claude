@@ -1092,7 +1092,7 @@ internal fun Guidance(model: Planner, follow: FollowState?, modifier: Modifier =
             if (model.settings.addons["ar"] == true) model.push(Panel.Addon("ar")) else model.push(Panel.Addons)
         },
         modifier = modifier,
-        onAcceptOffer = model::takeRideOffer,
+        onAcceptOffer = Follow::acceptRideOffer,
         onDismissOffer = Follow::dismissRideOffer,
         accessNotice = { GuidanceAccess(model.settings.prefs.tripNotice, model.settings.prefs.alightBuzz) },
     )

@@ -1,12 +1,9 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.asked
-import app.omniroute.santiago.journeys.course
-import app.omniroute.santiago.journeys.viasAhead
 import app.omniroute.santiago.journeys.withoutLabels
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.KanteClient
-import app.omniroute.santiago.kante.TimelineWire
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import java.util.Base64
@@ -35,10 +32,8 @@ internal class FollowRouting(val options: PlanOptions) {
         trip: Trip,
         p: FollowWire.Plan,
         now: Long,
-        state: FollowState?,
-        been: Int? = null,
     ): PlanResponse? {
-        val vias = state?.viasAhead(now, been) ?: journey.viaList
+        val vias = journey.by(p.vias)
         val request = fromVehicle(journey, trip, p.nextSeq, now, p.lastSeq, vias) ?: return null
         return client.plan(request.withoutLabels()).asked(vias)
     }
@@ -68,9 +63,9 @@ internal class FollowRouting(val options: PlanOptions) {
             .setOptions(options)
     }
 
-    /** From [start], else from where the timetable places them. [been]: see [FollowState.asks]. */
-    fun replan(state: FollowState, start: PlanStart?, now: Long, been: Int? = null): PlanRequest? {
-        val b = plan(state.journey, now, state.viasAhead(now, been)) ?: return null
+    /** From [start], else from where the timetable places them, by these of its vias. */
+    fun replan(state: FollowState, start: PlanStart?, now: Long, vias: List<FollowWire.Stay>): PlanRequest? {
+        val b = plan(state.journey, now, state.journey.by(vias)) ?: return null
         when (start) {
             is PlanStart.Aboard -> b.setOnboard(start.vehicle)
             is PlanStart.At -> b.setFrom(start.place)
@@ -117,31 +112,7 @@ internal class FollowRouting(val options: PlanOptions) {
     }
 }
 
-/** The places still to go through from where they are, after the first [been]. */
-private fun FollowState.viasAhead(now: Long, been: Int?): List<Via> =
-    if (journey.viaCount == 0) emptyList() else journey.viasAhead(whereabouts(), now, been)
-
-/**
- * Whether to ask if they have been at the next place to go through, before a new plan leaves it out. They have been at
- * the first [been] of them. Without a position nobody can tell.
- */
-internal fun FollowState.asks(been: Int, asking: TimelineWire.Asking, now: Long): Boolean =
-    gps &&
-        been < journey.viaCount &&
-        journey.course(setOut = true, now = now, place = whereabouts(), asking = asking)?.vias?.getOrNull(been)?.ask ==
-            true
-
-private fun FollowState.whereabouts(): TimelineWire.Whereabouts {
-    val ride =
-        journey.legsList
-            .getOrNull(legIndex)
-            ?.takeIf { it.hasRide() }
-            ?.let { rideStep(legIndex, it.ride, null, ::decodeLL) }
-    return TimelineWire.Whereabouts(
-        here = position?.takeIf { gps }?.let { TimelineWire.Point(it.lat, it.lon) },
-        kmIn = legProgress * (ride?.lengthKm ?: 0.0),
-        leg = legIndex,
-        movedOff = onBoard,
-        stopKm = ride?.stopKm?.asList().orEmpty(),
-    )
+/** The places on the way that the rules leave, each with what is left of its stay. */
+private fun Journey.by(left: List<FollowWire.Stay>): List<Via> = left.map {
+    getVia(it.n).toBuilder().setStayS(it.stayS.toInt()).build()
 }

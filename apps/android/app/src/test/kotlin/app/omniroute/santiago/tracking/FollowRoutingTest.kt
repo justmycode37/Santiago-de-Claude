@@ -58,11 +58,19 @@ class FollowRoutingTest {
         val here = TestTrips.walkStart
         val ask = FollowWire.WalkAsk(from = here.place(), id = 1, limitS = 80, step = 0, time = now / 1000)
         val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
-        val plan = FollowWire.Plan(id = 1, key = "other|20270115", lastSeq = 4, nextSeq = 5, taking = false)
+        val plan =
+            FollowWire.Plan(
+                id = 1,
+                key = "other|20270115",
+                lastSeq = 4,
+                nextSeq = 5,
+                taking = false,
+                vias = emptyList(),
+            )
         val around = AroundRequest.newBuilder().setCenter(here.coord()).setHalfM(8).build()
         try {
             assertTrue(runCatching { client.around(around) }.isFailure)
-            assertTrue(runCatching { routing.alternative(client, journey, trip, plan, now, null) }.isFailure)
+            assertTrue(runCatching { routing.alternative(client, journey, trip, plan, now) }.isFailure)
             assertTrue(runCatching { client.planWalk(routing.walk(ask, TestTrips.access(), 75f)) }.isFailure)
             assertEquals(emptyList<String>(), sent)
         } finally {
@@ -90,19 +98,19 @@ class FollowRoutingTest {
         val ride = TestTrips.ride()
         val vehicle =
             OnboardRef.newBuilder().setTripId(ride.tripId).setServiceDate(ride.serviceDate).setNextSeq(5).build()
-        val aboard = routing.replan(state, PlanStart.Aboard(vehicle), now)!!
+        val aboard = routing.replan(state, PlanStart.Aboard(vehicle), now, emptyList())!!
         assertEquals(options, aboard.options)
         assertEquals(vehicle, aboard.onboard)
         assertEquals(TestTrips.dest.coord(), aboard.to.pos)
         assertFalse(aboard.to.hasName())
         assertEquals((now / 1000).toInt(), aboard.time)
         val here = PlaceRef.newBuilder().setPos(TestTrips.walkStart.coord()).build()
-        val off = routing.replan(state.copy(offRoute = true), PlanStart.At(here), now)!!
+        val off = routing.replan(state.copy(offRoute = true), PlanStart.At(here), now, emptyList())!!
         assertEquals(options, off.options)
         assertFalse(off.hasOnboard())
         assertEquals(here, off.from)
-        assertEquals("by the timetable", state.position, routing.replan(state, null, now)!!.from.pos)
-        assertNull(routing.replan(state.copy(position = null), null, now))
+        assertEquals("by the timetable", state.position, routing.replan(state, null, now, emptyList())!!.from.pos)
+        assertNull(routing.replan(state.copy(position = null), null, now, emptyList()))
     }
 
     @Test
@@ -122,22 +130,15 @@ class FollowRoutingTest {
         assertFalse(routing.fromVehicle(journey, skipped, 5, now, 4)!!.onboard.hasNextSeq())
     }
 
-    /** A new way there still goes by the places they have not been to yet. */
+    /** A new way there goes by the places that the rules leave, with what is left of a stay. */
     @Test
-    fun aNewPlanKeepsThePlacesStillAhead() {
+    fun aNewPlanGoesByTheseOfThePlaces() {
         fun via(station: String, stay: Int = 0) =
             Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station)).setStayS(stay).build()
-        val home = TestTrips.dest.coord()
-        val end = Via.newBuilder().setPlace(PlaceRef.newBuilder().setPos(home).setName("Lunch")).build()
-        val through = journey.toBuilder().addVia(via("st:Beta")).addVia(via("st:Gamma", 600)).addVia(end).build()
-        fun asked(at: FollowState, t: Long) = routing.replan(at.copy(journey = through), null, t)!!.viaList
-        val before = state.copy(legIndex = 1, onBoard = true, legProgress = .2f)
-        assertEquals(through.viaList, asked(before, now))
-        assertEquals("one rode through it", through.viaList.drop(1), asked(before.copy(legProgress = .8f), now))
-        val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
-        val other = routing.fromVehicle(through, trip, 5, now, 4, through.viaList.drop(1))!!
-        assertEquals(through.viaList.drop(1), other.viaList)
-        assertEquals(0, routing.replan(state, null, now)!!.viaCount)
+        val through = journey.toBuilder().addVia(via("st:Beta")).addVia(via("st:Gamma", 600)).build()
+        val left = listOf(FollowWire.Stay(1, 420.7))
+        val asked = routing.replan(state.copy(journey = through), null, now, left)!!
+        assertEquals(listOf(via("st:Gamma", 420)), asked.viaList)
     }
 
     @Test
@@ -163,6 +164,6 @@ class FollowRoutingTest {
         val next = routing.updated(options.toBuilder().setWalkSpeed(1.5f).build())
         assertNotSame(routing, next)
         assertNotSame(routing, next.updated(options))
-        assertEquals(1.5f, next.replan(state, null, now)!!.options.walkSpeed, 0f)
+        assertEquals(1.5f, next.replan(state, null, now, emptyList())!!.options.walkSpeed, 0f)
     }
 }

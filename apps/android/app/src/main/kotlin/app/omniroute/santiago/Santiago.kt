@@ -407,7 +407,9 @@ internal fun Santiago(
             dismissButton = { TextButton({ model.offeredAddon = null }) { Text(tr("Cancel")) } },
         )
     }
-    model.viaQuestion?.let { ViaQuestionDialog(it.via, it.answer, model::dismissViaQuestion) }
+    follow?.run {
+        viaQuestion?.let { ViaQuestionDialog(it.via, { yes -> Follow.answerVia(it, yes) }, Follow::keepRoute) }
+    }
     if (model.editingVias && model.askedVias.isNotEmpty()) ViaStopsSheet(model) { model.editingVias = false }
     val controls = remember { MapControls() }
     // Pin mode and the line explorer take the bar away, but neither has to change [panel].

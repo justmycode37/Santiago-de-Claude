@@ -1,5 +1,7 @@
 package app.omniroute.santiago.tracking
 
+import android.os.Looper
+import kante.v1.PlanRequest
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowAlarmManager
 
@@ -20,3 +22,11 @@ internal val Follow.stopAlert: TimedAlert
 
 internal fun TripModel.stopAlerts(now: Long, fromLeg: Int = 0, tr: (String) -> String = { it }) =
     TimetableAlerts.notices(this, Followed(this).show(now), fromLeg, tr)
+
+/** What "Replan" asks the engine for. */
+internal fun replanned(): PlanRequest? {
+    var asked: PlanRequest? = null
+    Follow.anotherWay { asked = it }
+    shadowOf(Looper.getMainLooper()).idle()
+    return asked
+}
