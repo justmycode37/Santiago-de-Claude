@@ -267,7 +267,23 @@ impl Trip<'_> {
             && !st.cancelled
             && !st.skip_to
             && !self.input.steps.get(i + 1).is_some_and(|s| s.through);
-        let due = exit && st.t1.map_or(gps, |at| at > self.now() && (gps || at - self.now() <= 120_000.));
+        let exits = self.exits(m);
+        let due = exit
+            && st.t1.map_or(gps, |at| {
+                const LEAD_MS: f64 = 120_000.;
+                let Some(x) = exits.iter().find(|x| x.i == i) else {
+                    return false;
+                };
+                if x.before {
+                    return false;
+                }
+                if x.measured {
+                    (self.now() < at || gps && !x.at_end) && x.remaining.is_some_and(|ms| ms <= LEAD_MS)
+                } else {
+                    let until = at.max(x.comes_at.unwrap_or(at));
+                    (self.now() < until || gps && !x.at_end) && until - self.now() <= LEAD_MS
+                }
+            });
         let scanning =
             aboard && (gps || st.onboard || st.through || st.t0.is_some_and(|at| self.now() > at + 120_000.));
         View {
@@ -283,7 +299,7 @@ impl Trip<'_> {
                 && !t.is_some_and(|t| t.arrived)
                 && (!self.input.starts_elsewhere || t.is_some_and(|t| t.counts.on_route)),
             onward: self.onward(m, progress),
-            exits: self.exits(m),
+            exits,
             i,
             km_in: km,
             progress,

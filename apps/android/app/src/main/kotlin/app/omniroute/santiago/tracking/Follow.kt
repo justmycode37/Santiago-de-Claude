@@ -1295,8 +1295,9 @@ object Follow {
 
         private fun alertAtStop(s: FollowState, now: Long) {
             val view = view?.takeIf { it.due && FollowPolicy.mayBuzzGetOff(prefs) } ?: return
-            if (!FollowAlarm.claimLive(app, alarmKey, view.i, show = !visible)) return
-            val timeout = (s.legEndMs?.minus(now) ?: 5 * 60_000L).coerceAtMost(5 * 60_000L)
+            val left = s.legEndMs?.minus(now)?.takeIf { it > 0 }
+            if (!FollowAlarm.claimLive(app, alarmKey, view.i, show = !visible && left != null)) return
+            val timeout = (left ?: TimetableAlerts.STOP_LEAD_MS).coerceAtMost(5 * 60_000L)
             // In the foreground the in-app instruction is already visible. In the background the
             // notification channel plays the vibration. Avoid playing both waveforms at once.
             if (
