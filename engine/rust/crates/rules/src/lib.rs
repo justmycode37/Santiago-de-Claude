@@ -54,7 +54,7 @@ pub use preferences::startup_policy;
 mod railway;
 mod ranking;
 mod reminders;
-mod ride;
+pub mod ride;
 mod saved_trips;
 mod search_intent;
 mod sessions;
@@ -108,7 +108,6 @@ enum Question {
     Ranking(ranking::Question),
     SearchIntent(search_intent::Question),
     Reminders(reminders::Question),
-    Ride(ride::Question),
     Roads(roads::Question),
     SavedTrips(Box<saved_trips::Question>),
     Share(share::Question),
@@ -163,7 +162,6 @@ pub fn answer(question: &str) -> String {
         Ok(Question::Ranking(q)) => Ok(json(q.rank())),
         Ok(Question::SearchIntent(q)) => Ok(q.answer()),
         Ok(Question::Reminders(q)) => Ok(q.answer()),
-        Ok(Question::Ride(q)) => Ok(q.answer()),
         Ok(Question::Roads(q)) => Ok(q.answer()),
         Ok(Question::SavedTrips(q)) => Ok(q.answer()),
         Ok(Question::Share(q)) => Ok(share::answer(q)),

@@ -26,7 +26,6 @@ export type RuleName =
   | 'railway'
   | 'ranking'
   | 'reminders'
-  | 'ride'
   | 'roads'
   | 'saved-trips'
   | 'search-intent'

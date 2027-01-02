@@ -39,6 +39,13 @@ impl_finite! {
     ReachRequest { n: [from, options] }
     DueRequest { f: [radius] }
     IdentifyRequest { f: [bearing, radius] }
+    AroundRequest { f: [heading] }
+    PositionFix { f: [speed, course] }
+}
+impl Finite for pb::AboardRequest {
+    fn finite(&mut self) {
+        self.fixes.iter_mut().for_each(Finite::finite);
+    }
 }
 impl Finite for pb::PlanRequest {
     fn finite(&mut self) {
@@ -168,6 +175,8 @@ mod tests {
             DueRequest,
             IdentifyRequest,
             MatchRequest,
+            AroundRequest,
+            AboardRequest,
             RefreshRequest
         );
         let mut checked = 0;

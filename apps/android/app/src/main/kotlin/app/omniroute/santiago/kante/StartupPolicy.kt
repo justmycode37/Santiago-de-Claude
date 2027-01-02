@@ -66,6 +66,8 @@ internal object StartupPolicy {
     const val roughPositionM = 500
     data class Session(val live: Boolean, val ms: Long)
     val sessions = mapOf(
+        "Aboard" to Session(true, 10000L),
+        "Around" to Session(true, 10000L),
         "Departures" to Session(false, 10000L),
         "Due" to Session(false, 10000L),
         "GetTrip" to Session(false, 10000L),

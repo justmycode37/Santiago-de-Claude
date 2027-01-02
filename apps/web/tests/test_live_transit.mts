@@ -1,7 +1,6 @@
 import * as Feed from '../src/feed-wire.ts';
-// Live transit tests: ride detection, live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
+// Live transit tests: live vehicle glide/layout/roads/tunnels/MVT, GPS filter, vehicle picker, single-flight fetch, line colors & alight buzz.
 import { create } from '@bufbuild/protobuf';
-import { RIDE_DETECT, type RideCandidate } from '../src/app/ride-detect.ts';
 import { loadRules, type Rules } from '../src/rules.ts';
 import {
   KANTE_LIVE,
@@ -70,56 +69,7 @@ const BERN = 'Städtische Verkehrsbetriebe Bern',
 const GLATTAL = 'Verkehrsbetriebe Glattal',
   SBB = 'Schweizerische Bundesbahnen SBB';
 
-group('Ride detection');
-await testAsync('one local batch keeps fix and trip indices', async () => {
-  withRules();
-  const rules = await loadRules();
-  const calls: string[] = [];
-  const ask: Rules = (crate, request) => {
-    calls.push(crate);
-    return rules(crate, request);
-  };
-  const t = 1_800_000_000,
-    north = (km: number): LngLat => [7.4, 46.95 + km / 111.195],
-    fixes = [0, 10, 20, 30, 40, 50, 60].map((s) => ({ t: (t + s) * 1000, ll: north(s / 100), acc: 5 })),
-    now = fixes.at(-1)!.t;
-  const path = [north(0), north(1)];
-  const later: RideCandidate = {
-    key: 'later',
-    live: false,
-    planned: true,
-    cancelled: false,
-    path,
-    stops: [
-      { seq: 4, km: 0, arr: null, dep: t + 600 },
-      { seq: 7, km: 1, arr: t + 700, dep: null },
-    ],
-  };
-  const call = { skipped: false, station: '' };
-  const nearby: RideCandidate = {
-    key: 'now',
-    live: true,
-    trip: {
-      line: '',
-      cancelled: false,
-      path: encodePath(path),
-      pathAt: [0, 1],
-      calls: [
-        { ...call, seq: 4, dep: t, ll: path[0] },
-        { ...call, seq: 7, arr: t + 100, ll: path[1] },
-      ],
-    },
-  };
-  const cands = [later, nearby];
-  const found = RIDE_DETECT.detect(ask, fixes.toReversed(), now, cands);
-  eq(calls, ['ride']);
-  eq(found?.win, fixes);
-  assert(found?.decision.kind === 'ride' && found.decision.index === 1);
-  eq(RIDE_DETECT.rank(ask, fixes, cands, now, north(2))?.ranked[0]?.index, 1);
-  eq(RIDE_DETECT.snapshot(ask, fixes, cands[1], now)?.match.nextSeq, 7);
-  eq(calls, ['ride', 'ride', 'ride']);
-});
-
+withRules();
 group('Local vehicle feed');
 await testAsync('views use snapshots, and hidden or offline ones stop', async () => {
   const rules = await loadRules();

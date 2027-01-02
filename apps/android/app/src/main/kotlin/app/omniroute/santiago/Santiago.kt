@@ -382,9 +382,11 @@ internal fun Santiago(
                 settings.update(current.copy(walkKmh = Follow.presetFor(measured, current.walkKmh, paces)))
         }
         Follow.onRide = model::tell
+        Follow.onTaken = model::offerTaken
         onDispose {
             Follow.onSpeed = {}
             Follow.onRide = {}
+            Follow.onTaken = {}
         }
     }
     BackHandler(

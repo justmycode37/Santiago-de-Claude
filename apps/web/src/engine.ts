@@ -4,6 +4,8 @@ import { LOCAL_PLAN_MS, LOCAL_QUERY_MS, META_MS, LOCAL_RETRY_MS, RPC_MS } from '
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
+  AboardRequestSchema,
+  AroundRequestSchema,
   BBox,
   Coord,
   DeparturesRequestSchema,
@@ -338,6 +340,10 @@ export const KANTE = {
   refresh: (journeys: KanteAsk<typeof RefreshRequestSchema>['journeys'], signal?: AbortSignal) =>
     call((rpc, o) => rpc.refresh({ journeys, t: CLOCK.simS() }, { ...o, signal })),
   vehicles: (bbox: BBox, t?: number) => call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
+  /** The trips whose vehicles are close, for the rules of following. */
+  around: (req: KanteAsk<typeof AroundRequestSchema>) => call((rpc, o) => rpc.around({ ...req, t: CLOCK.simS() }, o)),
+  /** The vehicles they may be on, the likeliest first; or how one of them goes now. */
+  aboard: (req: KanteAsk<typeof AboardRequestSchema>) => call((rpc, o) => rpc.aboard({ ...req, t: CLOCK.simS() }, o)),
   due: (req: KanteAsk<typeof DueRequestSchema>, timeout?: number) =>
     call((rpc, o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout }),
   plan: (req: KanteAsk<typeof PlanRequestSchema>, signal?: AbortSignal) =>

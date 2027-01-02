@@ -13,10 +13,12 @@ import {
   WalkKind,
   WalkStepKind,
   coord,
+  ll,
   pathOf,
   type Leg,
   type Quay,
   type RideLeg,
+  type Trip,
 } from '../src/kante-api.ts';
 import {
   LegSchema,
@@ -198,7 +200,6 @@ const REAL = new Set(
     'line-colors.ts',
     'dom.ts',
     'app/journey-actions.ts',
-    'app/ride-detect.ts',
     'app/ride-facts.ts',
     'live-position.ts',
     'app/ride-trouble.ts',
@@ -265,9 +266,8 @@ const endPin = () => ({
 const viaPins = [endPin(), endPin(), endPin()],
   pinsOn = () => viaPins.map((p) => !!p.at);
 let joined: object | null = null,
-  vehiclesAsked = 0,
-  tripsAsked = 0,
-  around: { vehicles: object[] } | null = null,
+  aroundAsked = 0,
+  around: { trips: object[]; known: string } | null = null,
   onboard = 'idle',
   cardsEnded = 0,
   trip: object | null = null,
@@ -299,9 +299,9 @@ const given: Record<string, Record<string, unknown>> = {
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       isSoon: (e: { isSoon?: boolean } | null) => !!e?.isSoon,
       available: () => true,
-      vehicles: async () => (vehiclesAsked++, around),
-      trip: async () => (tripsAsked++, trip),
-      liveTrip: async () => (tripsAsked++, trip),
+      around: async () => (aroundAsked++, around),
+      trip: async () => trip,
+      liveTrip: async () => trip,
       refresh: async () => (refreshes++, null),
       reverse: async (id: string) => {
         const stop = [qQ, qR, quay('v', V, 'Via')].find((q) => q.stationId === id);
@@ -1599,12 +1599,12 @@ group('24: a trip whose start is reached another way (Ski down)');
     S.journey.join = null;
     await planFrom(O, [t0], { without: true });
     Object.assign(S.journey, { list: false, origin: { ll: O, label: 'Valley stop', ...(query && { query }) } });
-    vehiclesAsked = 0;
+    aroundAsked = 0;
     for (let k = 0; k <= 60; k += 5) {
       await fix(-2000 - 12 * k, 0, (t0 + 60 + k) * 1000);
       PILL.updateProgress();
     }
-    return vehiclesAsked;
+    return aroundAsked;
   };
   check((await ride()) > 0, '24. off the way of a trip from here: which vehicle you are on is looked for');
   check((await ride({ mode: 'dep', date: '', time: '' })) === 0, '24. not on the way down yet: it is not');
@@ -1859,7 +1859,6 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   const begin = async (on: (t: number) => Leg[] = () => []) => {
     const t = fresh(null);
     Object.assign(S.journey, { join: null, shared: null });
-    PILL.tripCache.clear();
     await fix(0, 0);
     await planFrom(O, [t], { without: true, on: on(t) });
     const dep = t + Math.round(lengthM([O, at(400, 0), Q]) / 1.3) + 60,
@@ -2022,6 +2021,8 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   /** `s` seconds after bus 11 was to leave, without a position: the vehicle a via ("via") or "Replan" goes on from, else the stop or, in metres east and north, the place. */
   const onFrom = async (dep: number, s: number, by: 'via' | 'replan', lost = true) => {
     clock = (dep + s) * 1000;
+    // (the phone that finds one was locked until now)
+    for (const hidden of lost ? [] : [true, false]) (page.hidden = hidden), PILL.updateProgress();
     check(!LOC.gpsOn(), '28z. (no position)');
     phone.lost = lost;
     const on = TRACK.aboardNow()?.leg.tripId;
@@ -2829,7 +2830,7 @@ group('33: a trip told without the map is asked for again until the full route i
 }
 
 group(
-  '32: on another vehicle of the planned line (docs/journeys.md "Another vehicle than planned"): the ride goes by its times',
+  '32: on another vehicle of the planned line (docs/journeys.md "Another vehicle than planned"): the ride goes by its times, or the way on is offered',
 );
 {
   const qA = quay('a', at(400, -100), 'Bern, Zytglogge'),
@@ -2864,22 +2865,35 @@ group(
     rideStep = () =>
       S.journey.steps.find((st) => st.type === 'ride') as unknown as {
         t1: number;
-        s: { legs: { tripId: string }[]; stops: { arr?: number }[]; live: { trip: object | null }[] };
+        s: { legs: { tripId: string }[]; live: { trip: object | null }[] };
       };
+  /** What the engine on the device says of that trip, for the rules. */
+  const known = (t: Trip) =>
+    JSON.stringify({
+      trips: [
+        {
+          key: `${t.tripId}|${t.serviceDate}`,
+          line: `${t.line!.mode}|B|${t.line!.name}`,
+          calls: t.calls.map(({ seq, arr, dep, quay: q }) => ({
+            seq,
+            arr,
+            dep,
+            station: q!.stationId,
+            ll: ll(q!.pos),
+          })),
+        },
+      ],
+    });
   /** Planned `late` s after the one they ride, 10 m/s to the south. */
   const go = async (
     late: number,
     on: (t: number) => Leg[],
-    ridden: (t: number) => object,
+    ridden: (t: number) => Trip,
     best: (t: number) => object | null = () => null,
-    /** Whether the planned one is cancelled, by the plan and by its live trip. */
-    off: { plan?: boolean; live?: boolean } = {},
     /** Been at on the way to the planned one. */
     been: Via | null = null,
   ) => {
-    const t = fresh(null) + 1200,
-      planned = leg('12-plan', t + late);
-    (planned.kind.value as RideLeg).cancelled = !!off.plan;
+    const t = fresh(null) + 1200;
     answer = create(PlanResponseSchema, {
       journeys: [
         {
@@ -2894,7 +2908,7 @@ group(
                   walkLeg(WalkKind.FROM_VIA, [been.lngLat, at(400, -100)], t + late - 300, 280, qA),
                 ]
               : [walkLeg(WalkKind.ACCESS, [O, at(400, -100)], t + late - 300, 280, qA)]),
-            planned,
+            leg('12-plan', t + late),
             ...on(t + late),
           ],
         },
@@ -2902,21 +2916,10 @@ group(
     } as MessageInitShape<typeof PlanResponseSchema>);
     S.journey.via = been as never;
     await PILL.startJourney(DEST, false, { ll: O, label: 'Start' });
-    if (off.live != null) rideStep().s.live[0].trip = { ...tripOf('12-plan', t + late), cancelled: off.live };
     trip = ridden(t);
-    around = {
-      vehicles: [
-        {
-          tripId: (trip as { tripId: string }).tripId,
-          serviceDate: '2026-11-24',
-          from: coord(at(400, -100)),
-          to: coord(at(400, -1300)),
-        },
-      ],
-    };
+    around = { trips: [trip!], known: known(trip as Trip) };
     answer = best(t);
     resetLogs(true);
-    [vehiclesAsked, tripsAsked] = [0, 0];
     for (let k = 0; k <= 100; k += 4) await fix(400, -100 - k * 10, (t + k) * 1000), await settle(3);
     return t;
   };
@@ -2934,12 +2937,8 @@ group(
       [120, 120, '12-own'],
       `32a. on ${which} one: its own arrival, in the card and in the steps`,
     );
-    deepEq(said, [`Looks like you're on ${which} 12`], '32b. said once, nothing is asked');
+    deepEq([said, bodies.length], [[`Looks like you're on ${which} 12`], 0], '32b. said once, nothing is planned');
     eq(TRACK.aboardNow()?.leg.tripId, '12-own', '32c. Replan goes on from the vehicle they are on');
-    check(
-      tripsAsked === 1 && !bodies.length,
-      `32d. its trip was asked for once (${tripsAsked}), nothing was planned (${bodies.length})`,
-    );
   }
   {
     // What was asked of the planned one comes only now
@@ -2958,8 +2957,7 @@ group(
     st.s.legs[0].tripId = '12-plan-2';
     LIVE.rideOn(st.s, own, clock);
     eq(refreshes, 2, '32h. the ride they are on is asked about at once');
-    const late = tripOf('12-plan', t + 3000);
-    answered(late);
+    answered(tripOf('12-plan', t + 3000));
     await settle();
     deepEq(
       [st.t1 / 1000 - t, st.s.legs[0].tripId],
@@ -2967,10 +2965,9 @@ group(
       '32i. an answer for the planned one is not for the one they are on',
     );
   }
-  // A change after it: an earlier connection is offered, one that is no earlier is not
   const change = (t: number) => [ride('20', qC, t + 420, qE, t + 900)],
-    early = (arr: number) => (t: number) =>
-      create(PlanResponseSchema, {
+    early = (arr: number) => (t: number) => ({
+      ...create(PlanResponseSchema, {
         journeys: [
           {
             id: 'on',
@@ -2990,183 +2987,53 @@ group(
             ],
           },
         ],
-      } as MessageInitShape<typeof PlanResponseSchema>);
-  const texts = (x?: FEl): string => (x ? [x.textContent, ...(x.children || []).map((c) => texts(c))].join(' ') : '');
-  const note = () => page.body.children.findLast((x) => texts(x).includes('Update route'));
-  for (const [arr, offered] of [
-    [660, true],
-    [1500, false],
-  ] as const) {
-    const t = await go(600, change, (t0) => tripOf('12-own', t0), early(arr));
-    deepEq(
-      [rideStep().t1 / 1000 - t, bodies.length],
-      [120, 1],
-      '32e. the times are its own, and the way on is planned once',
-    );
-    eq(
-      !!note() && !note()!.hidden,
-      offered,
-      `32f. ${offered ? 'an earlier connection is offered' : 'no news, no question'}`,
-    );
-    if (offered)
-      check(
-        texts(note()).includes(`Update the route? Arrive ${STEPS.fmtTime((t + arr) * 1000)} (14 min earlier)`),
-        `32g. ${texts(note())}`,
-      );
-  }
-  {
-    // Past their stop on it: "Still on 12?", also where that gets there later
-    const long = (t: number) => tripOf('12-own', t, '12', [qA, qB, qC, quay('g', at(400, -1900), 'Bern, Gurten')]);
-    const t = await go(600, change, long, (t0) =>
-      create(PlanResponseSchema, {
-        journeys: [
-          {
-            id: 'on',
-            dep: t0,
-            arr: t0 + 1700,
-            durationS: 1700,
-            legs: [
-              ((l) => (
-                Object.assign(l.kind.value as RideLeg, {
-                  from: { seq: 5, quay: qA, dep: t0 },
-                  to: { seq: 8, quay: quay('g', at(400, -1900), 'Bern, Gurten'), arr: t0 + 180 },
-                  onboard: true,
-                }),
-                l
-              ))(leg('12-own', t0)),
-            ],
-          },
-        ],
       } as MessageInitShape<typeof PlanResponseSchema>),
-    );
-    around = {
-      vehicles: [
-        { tripId: '12-own', serviceDate: '2026-11-24', from: coord(at(400, -1300)), to: coord(at(400, -1900)) },
-      ],
-    };
-    for (let k = 104; k <= 176; k += 4) await fix(400, -100 - k * 10, (t + k) * 1000), await settle(3);
-    check(!!note() && !note()!.hidden && texts(note()).includes('from here?'), `32j. ${texts(note())}`);
-  }
-  // Another line, or other stops: the ride stays the planned one's
-  for (const [what, ridden] of [
-    ['another line', (t: number) => tripOf('11-own', t, '11')],
-    ['a stop left out', (t: number) => tripOf('12-own', t, '12', [qA, qC])],
-  ] as const) {
-    await go(600, () => [], ridden);
-    eq(rideStep().s.legs[0].tripId, '12-plan', `32h. ${what}: left as planned`);
-  }
-  // Cancelled, it is not the one they sit in: the one that comes in its place at its time is found
-  for (const [what, off, is] of [
-    ['running', {}, '12-plan'],
-    ['cancelled in the plan', { plan: true }, '12-own'],
-    ['cancelled since', { plan: false, live: true }, '12-own'],
-    ['running after all', { plan: true, live: false }, '12-plan'],
-  ] as const) {
-    await go(
-      0,
-      () => [],
-      (t) => tripOf('12-own', t),
-      undefined,
-      off,
-    );
-    eq(rideStep().s.legs[0].tripId, is, `32k. the planned one ${what}`);
-  }
-  // The clock, the settings and whether anyone sees it (docs/shared-logic.md "Following on another platform")
-  const own = (t0: number) => tripOf('12-own', t0),
-    another = (t0: number) => tripOf('11-own', t0, '11'),
+      onward: JSON.stringify({ arrival: (t + arr) * 1000, exit: 7, from: at(400, -100) }),
+    });
+  const texts = (x?: FEl): string => (x ? [x.textContent, ...(x.children || []).map((c) => texts(c))].join(' ') : ''),
+    note = () => page.body.children.findLast((x) => texts(x).includes('Update route')),
     isAsking = () => !!note() && !note()!.hidden,
-    more = async (t: number, from: number, to: number) => {
-      for (let k = from; k <= to; k += 4) await fix(400, -100 - k * 10, (t + k) * 1000), await settle(3);
-    };
+    another = (t0: number) => tripOf('11-own', t0, '11'),
+    failed = 'Couldn’t update the route. Try again.',
+    update = () => (note()!.children[1].children[2].fire('click'), settle(5)),
+    settings = (kmh: number) => ((prefs.walkKmh = kmh), settingsSaid.forEach((f) => f()));
   {
-    const t = await go(600, change, own, early(660));
-    check(isAsking(), '34a. offered');
-    const asked = vehiclesAsked;
-    clockOff = -60000;
-    clockSaid.forEach((f) => f());
-    check(!isAsking(), '34b. the clock was put right: the offer was judged by the old one');
-    await more(t, 104, 116);
-    check(vehiclesAsked > asked, '34c. and the fixes count at once, though they are earlier now');
-    clockOff = 0;
-    clockSaid.forEach((f) => f());
-  }
-  {
-    const t = await go(600, change, another, early(660)),
-      planned = bodies.length;
-    settingsSaid.forEach((f) => f());
-    check(isAsking(), '34d. a setting that plans nothing leaves the offer');
-    prefs.walkKmh = 6;
-    settingsSaid.forEach((f) => f());
-    check(!isAsking(), '34e. another walking speed: the offer was planned with the old one');
-    await more(t, 104, 108);
-    deepEq([isAsking(), bodies.length], [true, planned + 1], '34f. planned again with the new one');
-    prefs.walkKmh = 4.68;
-    settingsSaid.forEach((f) => f());
-  }
-  {
-    let say = (_: object) => {};
-    const t = await go(600, change, another, (t0) => () => new Promise<object>((r) => (say = () => r(early(660)(t0)))));
-    eq(bodies.length, 1, '34g. being planned');
-    page.hidden = true;
-    shownSaid.forEach((f) => f());
-    say({});
-    await settle(5);
-    check(!isAsking(), '34h. out of sight: an answer that comes late is not offered');
-    page.hidden = false;
-    answer = early(660)(t);
-    await more(t, 104, 108);
-    check(isAsking(), '34i. back: planned anew');
+    // A change after it: an earlier connection is offered
+    const t = await go(600, change, (t0) => tripOf('12-own', t0), early(660));
+    check(
+      isAsking() &&
+        texts(note()).includes(`Update the route? Arrive ${STEPS.fmtTime((t + 660) * 1000)} (14 min earlier)`),
+      `32g. ${texts(note())}`,
+    );
   }
   // "Update route" plans once more: what changes meanwhile ends that, and they are told
-  for (const [what, between, isTaken] of [
-    ['nothing changed', () => {}, true],
-    [
-      'another walking speed',
-      () => {
-        prefs.walkKmh = 6;
-        settingsSaid.forEach((f) => f());
-      },
-      false,
-    ],
-    [
-      'the clock put right',
-      () => {
-        clockOff = -60000;
-        clockSaid.forEach((f) => f());
-      },
-      false,
-    ],
-  ] as const) {
+  for (const isTaken of [true, false]) {
     const t = await go(600, change, another, early(660)),
-      failed = 'Couldn’t update the route. Try again.',
-      ride = () => rideStep()?.s.legs[0].tripId;
-    check(isAsking(), `34j. ${what}: offered`);
+      was = rideStep().s.legs[0].tripId,
+      planned = bodies.length;
+    check(isAsking(), '34j. offered');
     let say = () => {};
     answer = () => new Promise<object>((r) => (say = () => r(early(660)(t))));
     said.length = 0;
-    const planned = bodies.length,
-      was = ride();
-    note()!.children[1].children[2].fire('click');
-    await settle(5);
-    eq(bodies.length, planned + 1, `34k. ${what}: planned once more`);
-    between();
+    await update();
+    eq(bodies.length, planned + 1, '34k. planned once more');
+    if (!isTaken) settings(6);
     say();
     await settle(5);
-    deepEq([ride() !== was, said.includes(failed)], [isTaken, !isTaken], `34l. ${what}: ${said}`);
-    prefs.walkKmh = 4.68;
-    settingsSaid.forEach((f) => f());
-    clockOff = 0;
-    clockSaid.forEach((f) => f());
+    deepEq(
+      [rideStep().s.legs[0].tripId !== was, said.includes(failed)],
+      [isTaken, !isTaken],
+      `34l. ${isTaken ? 'nothing changed' : 'another walking speed'}: ${said}`,
+    );
+    settings(4.68);
   }
   // Accepted, they are asked first whether they have been at the stop on the way. Each answer leads to the new route
-  const shop = (): Via => ({ title: 'Shop', lngLat: at(200, -50), stayS: 0 }),
-    failed = 'Couldn’t update the route. Try again.',
-    update = () => (note()!.children[1].children[2].fire('click'), settle(5));
+  const shop = (): Via => ({ title: 'Shop', lngLat: at(200, -50), stayS: 0 });
   for (const [answered, left] of [
     ['Yes', undefined],
     ['No', 'Shop'],
   ] as const) {
-    await go(600, change, another, early(660), {}, shop());
+    await go(600, change, another, early(660), shop());
     check(isAsking(), `35a. ${answered}: offered`);
     const planned = bodies.length;
     said.length = 0;
@@ -3182,29 +3049,13 @@ group(
   }
   {
     // They plan anew instead of answering: that is their way then, and nobody tells them of the offer
-    await go(600, change, another, early(660), {}, shop());
+    await go(600, change, another, early(660), shop());
     await update();
     said.length = 0;
     await replan(early(700)(nowSec()));
     await clickBtn('No', 5);
     await fix(400, -1200, clock + 4000);
     check(bodies.length > 0 && !said.includes(failed), `35e. another choice: ${said}`);
-  }
-  {
-    // What the rules refuse they never hear: the offer comes to nothing, and that is said
-    await go(600, change, another, early(660));
-    const was = rideStep().s.legs[0].tripId;
-    answer = early(660)(nowSec());
-    (answer as { journeys: { arr: number }[] }).journeys[0].arr = NaN;
-    said.length = 0;
-    await update();
-    await fix(400, -1200, clock + 4000);
-    await settle(5);
-    deepEq(
-      [rideStep().s.legs[0].tripId, said.filter((s) => s === failed).length],
-      [was, 1],
-      `35f. a message refused: said once, the route stays (${said})`,
-    );
   }
   [around, trip] = [null, null];
 }

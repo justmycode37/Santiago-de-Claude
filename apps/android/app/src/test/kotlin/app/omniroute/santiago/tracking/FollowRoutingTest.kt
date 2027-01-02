@@ -4,6 +4,7 @@ import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.KanteClient
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import kante.v1.AroundRequest
 import kante.v1.Hills
 import kante.v1.Mode
 import kante.v1.OnboardRef
@@ -57,9 +58,11 @@ class FollowRoutingTest {
         val here = TestTrips.walkStart
         val ask = FollowWire.WalkAsk(from = here.place(), id = 1, limitS = 80, step = 0, time = now / 1000)
         val trip = Trip.newBuilder().setTripId("other").setServiceDate("20270115").addCalls(TestTrips.ride().to).build()
+        val plan = FollowWire.Plan(id = 1, key = "other|20270115", lastSeq = 4, nextSeq = 5, taking = false)
+        val around = AroundRequest.newBuilder().setCenter(here.coord()).setHalfM(8).build()
         try {
-            assertTrue(runCatching { routing.nearby(client, here, 8.0, 45.0, 3) }.isFailure)
-            assertTrue(runCatching { routing.alternative(client, journey, trip, 5, 4, now, null) }.isFailure)
+            assertTrue(runCatching { client.around(around) }.isFailure)
+            assertTrue(runCatching { routing.alternative(client, journey, trip, plan, now, null) }.isFailure)
             assertTrue(runCatching { client.planWalk(routing.walk(ask, TestTrips.access(), 75f)) }.isFailure)
             assertEquals(emptyList<String>(), sent)
         } finally {

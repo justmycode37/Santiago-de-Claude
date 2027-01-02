@@ -209,6 +209,10 @@ internal constructor(
     suspend fun vehicles(request: VehiclesRequest): VehiclesResponse =
         query("Vehicles", request, VehiclesResponse.parser(), liveOnly = true)
 
+    /** The trips whose vehicles are close, for the rules of following. */
+    suspend fun around(request: AroundRequest): AroundResponse =
+        query("Around", request, AroundResponse.parser(), liveOnly = true)
+
     suspend fun due(request: DueRequest): DueResponse = query("Due", request, DueResponse.parser())
 
     suspend fun identify(request: IdentifyRequest): IdentifyResponse =

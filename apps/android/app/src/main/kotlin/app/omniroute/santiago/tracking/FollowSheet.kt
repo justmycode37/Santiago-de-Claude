@@ -112,6 +112,7 @@ import app.omniroute.santiago.journeys.stroke
 import app.omniroute.santiago.journeys.timelineTimeWidth
 import app.omniroute.santiago.journeys.walkMetaSummary
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.transfers.directionsUnavailable
 import app.omniroute.santiago.ui.LocalReducedMotion
 import app.omniroute.santiago.ui.currentTranslationSnapshot
@@ -468,7 +469,6 @@ private fun FollowTopBlock(
             offer?.let {
                 OfferCard(
                     offer = it,
-                    currentArrivalMs = state.arrivalMs,
                     language = language,
                     tr = tr,
                     onAccept = onAcceptOffer,
@@ -1051,17 +1051,13 @@ private fun StatusLine(status: StatusSummary, reducedMotion: Boolean) {
 @Composable
 private fun OfferCard(
     offer: RideOffer,
-    currentArrivalMs: Long?,
     language: String,
     tr: (String) -> String,
     onAccept: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val kj = kjColors()
-    val arrivalText =
-        remember(offer, currentArrivalMs, language, tr) {
-            formatOfferArrivalText(offer, currentArrivalMs, language, tr)
-        }
+    val arrivalText = remember(offer, language, tr) { formatOfferArrivalText(offer, language, tr) }
     val firstOfferRide =
         remember(offer.journey) {
             offer.journey.legsList.firstOrNull { it.hasRide() }?.ride
@@ -1101,22 +1097,11 @@ private fun OfferCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val headlineText = buildString {
-                            append(tr("Looks like you are on"))
-                            append(' ')
-                            append(offer.line)
-                            if (offer.headsign.isNotBlank()) {
-                                append(' ')
-                                append(tr("to"))
-                                append(' ')
-                                append(offer.headsign)
-                            }
-                        }
                         if (firstOfferRide != null) {
                             KjLineBadge(line = firstOfferRide.line, headsign = offer.headsign)
                         }
                         Text(
-                            text = headlineText,
+                            text = FollowText.offer(offer, tr),
                             color = kj.ink,
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
@@ -1152,7 +1137,8 @@ private fun OfferCard(
                     minHeight = 44.dp,
                     horizontalPadding = 16.dp,
                 ) {
-                    Text(tr("Update route"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    val does = if (offer.says.kind == FollowWire.OfferKind.TIMES) "Update times" else "Update route"
+                    Text(tr(does), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 KjPillButton(
                     onClick = onDismiss,

@@ -78,6 +78,14 @@ export const STARTUP = {
   "rideFixS": 10,
   "roughPositionM": 500,
   "sessions": {
+    "Aboard": {
+      "live": true,
+      "ms": 10000
+    },
+    "Around": {
+      "live": true,
+      "ms": 10000
+    },
     "Departures": {
       "live": false,
       "ms": 10000

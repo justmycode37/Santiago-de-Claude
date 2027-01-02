@@ -6,29 +6,28 @@ use super::{
 };
 use crate::geo::{decode, off_segment, turn};
 
-#[derive(Deserialize)]
-pub(super) struct Search {
-    here: Point,
-    heading: Option<f64>,
-    dest: Option<Point>,
-    wide: Option<f64>,
-    limit: usize,
-    vehicles: Vec<Vehicle>,
+/// `wide`: also those so many metres off and going elsewhere, after the others.
+#[cfg_attr(test, derive(Deserialize))]
+pub struct Search {
+    pub here: Point,
+    pub heading: Option<f64>,
+    pub dest: Option<Point>,
+    pub wide: Option<f64>,
+    pub limit: usize,
 }
 
-#[derive(Deserialize)]
-struct Vehicle {
-    key: String,
-    from: Point,
-    to: Point,
-    point: Option<Point>,
-    heading: Option<f64>,
-    next: Option<Point>,
-    path: Option<String>,
-    onward: Option<String>,
-    behind: Option<String>,
-    #[serde(default)]
-    extra: bool,
+/// `next`: the stop after `to`. `path`, `onward` and `behind`: its way to these two and the one it came by, encoded.
+#[cfg_attr(test, derive(Deserialize))]
+pub struct Vehicle<'a> {
+    pub key: String,
+    pub from: Point,
+    pub to: Point,
+    pub point: Option<Point>,
+    pub heading: Option<f64>,
+    pub next: Option<Point>,
+    pub path: Option<&'a str>,
+    pub onward: Option<&'a str>,
+    pub behind: Option<&'a str>,
 }
 
 fn hop(p: Point, a: Point, b: Point, path: Option<&str>) -> f64 {
@@ -42,21 +41,22 @@ fn hop(p: Point, a: Point, b: Point, path: Option<&str>) -> f64 {
 }
 
 impl Search {
-    pub(super) fn picks(self) -> Value {
+    /// Those to look at, the likeliest first, and whether there are more of them right beside.
+    pub fn picks(&self, vehicles: &[Vehicle]) -> (Vec<usize>, bool) {
         let p = self.here;
         let toward = self.heading.or_else(|| self.dest.map(|q| bearing(p, q)));
         let mut seen = HashSet::new();
         let mut near = Vec::new();
-        for (index, v) in self.vehicles.iter().enumerate() {
-            if v.extra || !seen.insert(&v.key) {
+        for (index, v) in vehicles.iter().enumerate() {
+            if !seen.insert(&v.key) {
                 continue;
             }
-            let mut d = hop(p, v.from, v.to, v.path.as_deref());
+            let mut d = hop(p, v.from, v.to, v.path);
             if let Some(q) = v.next {
-                d = d.min(hop(p, v.to, q, v.onward.as_deref()))
+                d = d.min(hop(p, v.to, q, v.onward))
             }
             if v.behind.is_some() {
-                d = d.min(hop(p, v.from, v.from, v.behind.as_deref()))
+                d = d.min(hop(p, v.from, v.from, v.behind))
             }
             if let Some(q) = v.point {
                 d = d.min(distance(p, q))
@@ -79,15 +79,10 @@ impl Search {
             } else {
                 continue;
             };
-            near.push((rank, index, d, heading));
+            near.push((rank, index, d));
         }
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let crowded = near.iter().filter(|r| r.2 <= 150.).count() > self.limit;
-        let picks = near
-            .into_iter()
-            .take(self.limit)
-            .map(|(_, index, d, heading)| json!({ "index":index, "d":d, "heading":heading }))
-            .collect::<Vec<_>>();
-        json!({"picks":picks,"crowded":crowded})
+        (near.into_iter().take(self.limit).map(|r| r.1).collect(), crowded)
     }
 }

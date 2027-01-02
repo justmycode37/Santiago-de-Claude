@@ -45,7 +45,7 @@ struct OnboardCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 head
                 if walkFirst { walking }
-                ForEach(picks) { row($0) }
+                ForEach(picks, id: \.trip.tripKey) { row($0) }
                 if !walkFirst { walking }
             }
         case .fail(let why, _):
@@ -123,11 +123,24 @@ struct OnboardCard: View {
     /// "Next: Zytglogge · 120 m · your way".
     private func detail(_ p: OnboardStore.Pick) -> Text {
         let rest = [
-            p.distM.map(JourneyTimeline.distance),
-            OnboardModel.way(track: p.track, turn: p.turn, toward: p.toward)
+            p.hasMetres ? JourneyTimeline.distance(Double(p.metres)) : nil,
+            p.bound.words
         ].compactMap { $0 }.joined(separator: " · ")
-        guard let next = p.next else { return Text(verbatim: rest) }
-        return Text("Next: \(Text(verbatim: next).fontWeight(.semibold))\(rest.isEmpty ? "" : " · \(rest)")")
+        guard !p.nextStop.isEmpty else { return Text(verbatim: rest) }
+        return Text("Next: \(Text(verbatim: p.nextStop).fontWeight(.semibold))\(rest.isEmpty ? "" : " · \(rest)")")
+    }
+}
+
+private extension Kante_V1_Bound {
+    var words: String? {
+        switch self {
+        case .withYou: String(localized: "moving with you")
+        case .yourWay: String(localized: "your way")
+        case .otherWay: String(localized: "the other way")
+        case .towards: String(localized: "heading your way")
+        case .away: String(localized: "heading away")
+        case .unspecified, .UNRECOGNIZED: nil
+        }
     }
 }
 

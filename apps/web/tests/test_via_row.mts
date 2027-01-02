@@ -71,7 +71,6 @@ const { journeyEl } = installSheetMocks(body, el, {
     goToStep: nothing,
     keepShown: nothing,
     leaveFromHere: nothing,
-    nearTrips: async () => null,
     renderBar: nothing,
     renderJourney: nothing,
     retryJourney: nothing,
@@ -79,13 +78,6 @@ const { journeyEl } = installSheetMocks(body, el, {
     tripKey: () => '',
     updatePillTimes: nothing,
     updateProgress: nothing,
-  },
-  'ride-detect.ts': {
-    RIDE_DETECT: {
-      rank: () => ({ ranked: [], pace: 'still' }),
-      detect: () => ({ win: [], heading: null }),
-      snapshot: () => null,
-    },
   },
   '../layers.ts': {
     LAYERS: {

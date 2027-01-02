@@ -6,6 +6,7 @@
 import { resolveSettings } from '../src/settings-store.ts';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
+  Bound,
   LiveState,
   Mode,
   QuayNoun,
@@ -214,14 +215,13 @@ if (isEntry(import.meta.url)) {
   const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY];
   const dest = { at: O, show: nothing };
   let follow = nothing,
-    near: object | null = null,
-    ranking: object = { ranked: [], pace: 'still' };
+    aboard: object = {};
   let cardLayer = false,
     planned: object | null = null,
     downNext = false,
     meta: object | null = null;
   const toasts: string[] = [],
-    localTrips: string[] = [],
+    looked: (string | undefined)[] = [],
     plansAsked: { via?: { stayS: number }[] }[] = [];
   const { journeyEl, srSay } = installSheetMocks(body, el, {
     'map.ts': {
@@ -255,13 +255,11 @@ if (isEntry(import.meta.url)) {
     'last-way-home.ts': { wayBack: () => null },
     'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
     'pill.ts': {
-      candidateOf: (t: { tripId: string }) => ({ key: t.tripId }),
       fitJourney: nothing,
       fitStep: nothing,
       goToStep: nothing,
       keepShown: nothing,
       leaveFromHere: nothing,
-      nearTrips: async () => near,
       renderBar: nothing,
       renderJourney: (conn: object, title: string) =>
         Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }),
@@ -270,9 +268,6 @@ if (isEntry(import.meta.url)) {
       tripKey: (t?: { tripId?: string }) => t?.tripId ?? '',
       updatePillTimes: nothing,
       updateProgress: () => follow(),
-    },
-    'ride-detect.ts': {
-      RIDE_DETECT: { rank: () => ranking, detect: () => ({ win: [], heading: null }), snapshot: () => null },
     },
     '../layers.ts': {
       LAYERS: {
@@ -299,7 +294,7 @@ if (isEntry(import.meta.url)) {
         failure: () => null,
         ok: () => true,
         ready: async () => meta,
-        liveTrip: async (id: string) => (localTrips.push(id), null),
+        aboard: async (q: { tripId?: string }) => (looked.push(q.tripId), aboard),
         plan: async (body: (typeof plansAsked)[number]) => {
           plansAsked.push(body);
           if (downNext) {
@@ -883,17 +878,7 @@ if (isEntry(import.meta.url)) {
       calls: [call1, call2],
       live: LiveState.PREDICTED,
     });
-    near = {
-      trips: [
-        { trip: { ...trip, tripId: 'other', headsign: '' }, at: clock },
-        { trip, at: clock },
-      ],
-      missing: false,
-    };
-    ranking = {
-      ranked: [{ index: 1, match: { lastSeq: 1, nextSeq: 2 }, distM: 40, track: true, turn: null, toward: true }],
-      pace: 'vehicle',
-    };
+    aboard = { picks: [{ trip, lastSeq: 1, nextSeq: 2, nextStop: OFF, metres: 40, bound: Bound.WITH_YOU }] };
     await SC.findOnboard();
     await wait();
     const pick = shown('.ob-next').join(' | '),
@@ -957,8 +942,8 @@ if (isEntry(import.meta.url)) {
       `a newer plan meanwhile: the pick's late answer not shown, the card asks afresh (${SC.onboardState().kind})`,
     );
     plansAsked.length = 0;
-    await SC.pickOnboard({ ...picks[0], at: clock - 21000 });
-    check(localTrips.join() === 'b10', 'a stale GPS pick asks for a local update and keeps the trip on a miss');
+    await SC.pickOnboard(picks[0]);
+    check(looked.at(-1) === 'b10', 'the one picked is looked at once more, as it goes now');
     check(
       plansAsked.at(-1)?.via?.[0]?.stayS === STAY,
       `the journey from on board goes through the via, all of its stay (${JSON.stringify(plansAsked.at(-1)?.via?.map((v) => v.stayS))})`,

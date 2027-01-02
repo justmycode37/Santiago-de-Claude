@@ -131,6 +131,8 @@ Looks like you are on a later {1} || Du bist wohl in einem späteren Fahrzeug: {
 Looks like you are on an earlier {1} || Du bist wohl in einem früheren Fahrzeug: {1} || Vous semblez être dans un véhicule précédent : {1} || Sembra che tu sia su un mezzo precedente: {1}
 Looks like you are on another {1} || Du bist wohl in einem anderen Fahrzeug: {1} || Vous semblez être dans un autre véhicule : {1} || Sembra che tu sia su un altro mezzo: {1}
 Looks like you are on another vehicle. || Du bist wohl in einem anderen Fahrzeug. || Vous semblez être dans un autre véhicule. || Sembra che tu sia su un altro veicolo.
+Still on {1}? || Noch in diesem Fahrzeug: {1}? || Toujours à bord : {1} ? || Ancora a bordo: {1}?
+Finding where you are… || Ihr Standort wird gesucht… || Recherche de votre position… || Ricerca della posizione…
 Next stop || Nächster Halt || Prochain arrêt || Prossima fermata
 Not enough time to change at {1} || Zu wenig Zeit zum Umsteigen in {1} || Pas assez de temps pour changer à {1} || Tempo insufficiente per cambiare a {1}
 {1} leaves {2} || {1} fährt um {2} || {1} part à {2} || {1} parte alle {2}
@@ -328,6 +330,7 @@ Your ride leaves soon || Ihre Fahrt beginnt bald || Votre trajet commence bient�
 Walk to {1} || Fussweg zu {1} || Aller vers {1} || A piedi fino a {1}
 Leave now for {1} at {2} from {3} || Jetzt aufbrechen: {1} um {2} ab {3} || Partez maintenant : {1} à {2} depuis {3} || Parti ora: {1} alle {2} da {3}
 {1} at {2} from {3} || {1} um {2} ab {3} || {1} à {2} depuis {3} || {1} alle {2} da {3}
+Update times || Zeiten aktualisieren || Actualiser les horaires || Aggiorna orari
 Update route || Route aktualisieren || Actualiser l’itinéraire || Aggiorna percorso
 No || Nein || Non || No
 Reminder cancelled because boarding is no longer possible. || Erinnerung gelöscht, weil der Einstieg nicht mehr möglich ist. || Rappel annulé car vous ne pouvez plus monter à cet arrêt. || Promemoria annullato perché non è più possibile salire a questa fermata.

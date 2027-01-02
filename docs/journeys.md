@@ -170,7 +170,7 @@ as its ✕ does (`dropVia()` in `apps/web/src/app/trip-ends.ts`: from the trip, 
 journey and every history entry at once, before planning again); No, or no answer, keeps it, all of its stay. The
 live line counts down what is left of the stay, for display only. When to ask is decided by the shared rules for every app
 (`Asking` and `Spot.ask` in `engine/rust/crates/rules/src/timeline/times.rs`; `viaDone()` on the web, `isViaDone()` on the iPhone, `FollowState.asks()`
-on Android, where putting the question away plans nothing and keeps the offer). A saved journey from "Your location" keeps its
+on Android, where putting the question away plans nothing and ends the offer). A saved journey from "Your location" keeps its
 start when the via is the first station boarded or on the way to it. At a change at the via, the stay is not time to
 spare: "to spare", tight and missed count the wait less the stay. A stop at the via that the live data has the
 vehicle skip no longer counts as going through it: the sheet says "No longer goes through …".
@@ -209,7 +209,8 @@ cleared by a new plan). Where it had you off the way or left behind (`strayed()`
 after it by its live time, and whose stop you can have walked to by then, straight, at the pace set and with a minute's
 room, or on one after it; positions coarser than 150 m do not change that. On no vehicle, "Replan" and a changed via
 both start where you got off last (the stop before, if that one is left out), else at that last position
-(`startAgain()`). "Replan" waits a few seconds for a new position first, as a locked phone sends none, but not on board.
+(`startAgain()`). Another way waits for a new position first, 5 s at most after the phone was unlocked, as a locked one sends none, and 10 s where
+nobody knows yet where you are (`goes_another_way` in the Rust follower).
 Known limit: on board, but beside the drawn line (a diversion) and then in a tunnel looks like having got off early.
 
 Under way the fields are hidden: "Add a via stop" ("Change the via stop", for its stay too) behind the ⋯ button shows them
@@ -511,8 +512,7 @@ planned times stay. A shared link still names the planned rides.
 "Looks like you're on bus 10 to Wankdorf · Update the route? Arrive 14:32", "Looks like you're on an earlier 12 ·
 Update the times?" (the same line to the same stop with other stops between, the rest as planned) or "Still on 12?" (stayed on past the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
-not fitted for a minute (90 s on Android, which takes the journey offered as it is, or plans it again where the answer to "Have you
-been to …?" changes the vias). Only the offer that was tapped is taken, and one planned again only if it still gets you there in time;
+not fitted for a minute. Only the offer that was tapped is taken, and one planned again only if it still gets you there in time;
 otherwise the route stays, and the app says so.
 
 All three apps use the [Rust ride rules](../engine/rust/crates/rules/src/ride.rs)
@@ -531,16 +531,16 @@ at the stop), each within 60 m:
   least 15 s apart.
 
 The journey's own rides are checked first, without asking the engine anything. Only when none fits are the vehicles
-around you asked for (`Vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
-fits) and the trips of up to six going your way within 400 m of their way between the stops around where they are
-drawn (`GetTrip`), chosen by the [same rules](../engine/rust/crates/rules/src/ride/pick.rs). The journey offered is the engine's from
+around you asked for (`Around`, a box that grows with your speed; at most every 20 s, every 60 s while none
+fits): the engine on the phone answers with the trips of up to six going your way within 400 m of their way between the stops around where they are
+drawn, chosen by the [same rules](../engine/rust/crates/rules/src/ride/pick.rs). The journey offered is the engine's from
 on board (`onboard` in `Plan`, from the stop ahead of you while the vehicle has still to get there),
 `KanteJourney.onboard()`: not one with a cancelled ride or a missed change, nor one that has you get off where you have
 been, its first ride drawn from the stop you passed last (`apps/web/tests/test_engine_journeys.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
 ride back further from the destination. Without a sensible way on, that trip is not planned from again for two minutes
 (30 s where the engine gave no answer). "Update route" asks again before it shows the new journey, also when GPS is lost meanwhile. The vehicles
-around you and their trips are found by `apps/web/src/app/pill.ts`, which "Already on board" below uses too.
+around you and their trips are found in [`near.rs`](../engine/rust/crates/client/src/near.rs), for "Already on board" below too.
 
 ## Already on board: `apps/web/src/app/sheet-content.ts`
 
@@ -550,9 +550,9 @@ where you are, now (not from a start you picked, not at another time), and you a
 above the journey when there is only one, and under "No connection found". Nothing is asked of the engine until it is
 tapped. Then:
 
-1. **Which vehicle.** The vehicles around you (`Vehicles`, a box of 3 to 8 km across by your speed), those
+1. **Which vehicle.** The engine on the phone finds it (`Aboard`): the vehicles around you (a box of 3 to 8 km across by your speed), those
    whose way passes within 800 m of you, and the trips of up to twelve, nearest first and those going your way before
-   the others (`ride-near.ts`). The fixes of the last two and a half minutes are kept from the start (`recentFixList()`
+   the others. The fixes of the last two and a half minutes are kept from the start (`recentFixList()`
    in `location.ts`), so a tap made while riding has them. The same Rust rules order the trips: those moving
    with you (the same test as above) come before all others; then the rest by the newest fix alone (`nearby()`,
    at most 90 s old and 400 m out): within 800 m of the trip's way (twice the fix's accuracy when that is more), its
@@ -574,14 +574,14 @@ tapped. Then:
    else last. It goes back to the journeys from where you are. With no vehicle near, the card says so and offers that
    row alone; "Look again" asks once more. It stays beside "Try again" when the position or the engine fails.
 3. **The way on.** The journey from on board that trip (`KanteJourney.onboard()`, as above), asked with its newest
-   times when the pick waited more than 20 s. It is shown even when it has you get off at once and ride back: for
+   times and from where it is by then. It is shown even when it has you get off at once and ride back: for
    someone on the wrong vehicle that is the advice. It opens like a journey from the list and is kept as one more
    row in the card ("On board"), so "All journeys" leads back to the others; "Not this vehicle?" asks again.
    A reload, a link and a saved journey find it, like one from "Update route", from the stop the vehicle passed last,
    not from the trip's own start (`onboardStart()` in `apps/web/src/app/journey-actions.ts`).
 
 An answer that comes after another trip has been planned is dropped. What fails is said: no position yet, the engine
-not answering (also when it gives none of the vehicles' trips), or no way on from that one, each with "Try again".
+not answering, or no way on from that one, each with "Try again".
 Where the journey from on board is the only one (none was found from where you are), "Not this vehicle?" sits above
 it. `apps/web/tests/test_live_transit.mts` tests `rank()`.
 

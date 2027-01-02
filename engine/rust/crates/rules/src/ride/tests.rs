@@ -1,9 +1,37 @@
+use super::find::{place, rank, Found, Way};
 use super::{detect as detect_in, *};
 
-fn ask(q: Value) -> Value {
-    let result: Value = serde_json::from_str(&crate::answer(&json!({"ride":q}).to_string())).unwrap();
-    assert!(result.get("is").is_some(), "{result}");
-    result["is"].clone()
+/// A ride of the journey as `follow` lays it out, or a whole `trip`.
+#[derive(Deserialize)]
+pub(super) struct Given {
+    key: String,
+    #[serde(default)]
+    planned: bool,
+    #[serde(default)]
+    live: bool,
+    #[serde(default)]
+    cancelled: bool,
+    #[serde(default)]
+    path: Vec<Point>,
+    #[serde(default)]
+    stops: Vec<Stop>,
+    trip: Option<Whole>,
+}
+impl From<Given> for Candidate {
+    fn from(g: Given) -> Self {
+        let Given { key, planned, live, cancelled, path, stops, trip } = g;
+        match trip {
+            Some(trip) => Whole { key, live, ..trip }.into(),
+            None if cancelled => Self { key, planned, live, ..Self::default() },
+            None => Self { key, planned, live, path, stops, ..Self::default() },
+        }
+    }
+}
+fn read<T: serde::de::DeserializeOwned>(q: impl Serialize) -> T {
+    serde_json::from_value(json!(q)).unwrap()
+}
+fn trips(all: &[Value]) -> Vec<Whole> {
+    all.iter().map(|t| Whole { key: read(&t["key"]), live: t["live"] == true, ..read(&t["trip"]) }).collect()
 }
 
 // A northbound vehicle at 10 m/s, waiting 20 s at the second stop.
@@ -39,34 +67,49 @@ fn ride() -> Vec<Value> {
 }
 
 fn detect(fixes: &[Value], cands: &[Value]) -> Value {
-    ask(json!({"ask":"detect","fixes":fixes,"now":fixes.last().unwrap()["t"],"cands":cands}))
+    detect_among(fixes, cands, false)
+}
+fn detect_among(fixes: &[Value], cands: &[Value], crowded: bool) -> Value {
+    let now = fixes.last().unwrap()["t"].as_f64().unwrap();
+    let (mut all, cands): (Vec<Fix>, Vec<Candidate>) = (read(fixes), read(cands));
+    let win = recent(&mut all, now);
+    if motion(win, now).is_none() {
+        return json!({"local":{"kind":"still"},"decision":{"kind":"still"}});
+    }
+    let (local, decision) = detect_in(&cands, win, now, crowded);
+    json!({"local":local,"decision":decision})
 }
 
 #[test]
-fn window_keeps_original_indices_after_wait_gap_duplicates_and_bad_fixes() {
+fn the_window_begins_after_a_wait_or_a_gap_and_has_no_bad_fix() {
     let mut bad = fix(90, 0.);
     bad["acc"] = json!(61);
-    let q = |fs: Vec<Value>| ask(json!({"ask":"detect","fixes":fs,"now":100000}));
-    let r = q(vec![fix(100, 400.), fix(50, 0.), fix(10, 0.), fix(80, 200.), fix(80, 900.), fix(106, 0.), bad]);
-    assert_eq!(r["indices"], json!([1, 3, 0]));
-    assert_eq!(r["heading"], 0.);
-    assert_eq!(q(vec![fix(-20, 0.), fix(0, 100.), fix(30, 200.)])["indices"], json!([1, 2]));
+    let window = |fs: Vec<Value>| {
+        let mut all: Vec<Fix> = read(fs);
+        all.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let win = recent(&mut all, 100_000.);
+        let metres = |f: &Fix| (line::distance(point(0.), f.ll).round(), f.t / 1000.);
+        (win.iter().map(metres).collect::<Vec<_>>(), heading(win), motion(win, 100_000.))
+    };
+    let all = vec![fix(100, 400.), fix(50, 0.), fix(10, 0.), fix(80, 200.), fix(80, 900.), bad];
+    let (win, heading, _) = window(all);
+    assert_eq!(win, [(0., 50.), (200., 80.), (400., 100.)]);
+    assert_eq!(heading, Some(0.));
+    assert_eq!(window(vec![fix(-20, 0.), fix(0, 100.), fix(30, 200.)]).0.len(), 2);
     let mut fs = vec![fix(0, 0.), fix(25, 2.), fix(45, 1.)];
     fs.extend((55..=95).step_by(10).map(|t| fix(t, (t - 45) as f64 * 10.)));
-    let r = q(fs);
-    assert_eq!(r["indices"][0], 2);
-    assert_eq!(r["motion"]["spanMs"], 50_000.);
-    assert!(r["motion"]["dispM"].as_f64().unwrap() > 490.);
-    assert!(r["motion"]["speed"].as_f64().unwrap() > 9.);
+    let (win, _, speed) = window(fs);
+    assert_eq!((win[0].1, win.last().unwrap().1), (45., 95.));
+    assert!(speed.unwrap() > 9.);
 }
 
 #[test]
 fn standing_walking_running_a_short_burst_and_a_tunnel_are_not_rides() {
     for (speed, pace) in [(0., "still"), (1.4, "walk"), (4., "vehicle")] {
         let fs = track(90, speed);
-        let r = ask(json!({"ask":"rank","fixes":fs,"now":90000}));
-        assert_eq!(r["pace"], pace);
-        assert_eq!(r["moving"], false);
+        let all: Vec<Fix> = read(fs);
+        assert!(motion(&all, 90_000.).is_none());
+        assert_eq!(super::pace(&all, 90_000., false), pace);
     }
     let mut burst = track(90, 4.);
     for (i, f) in burst.iter_mut().enumerate() {
@@ -77,19 +120,17 @@ fn standing_walking_running_a_short_burst_and_a_tunnel_are_not_rides() {
     for fs in [burst, drift, track(35, 12.), track(40, 7.), vec![fix(0, 0.), fix(20, 200.), fix(40, 400.)]] {
         assert_eq!(detect(&fs, &[])["decision"]["kind"], "still");
     }
-    let r = ask(json!({"ask":"detect","fixes":track(60,10.),"now":80001,"crowded":true}));
-    assert!(r["motion"].is_null());
-    assert_eq!(r["decision"]["kind"], "still");
+    assert!(motion(&read::<Vec<Fix>>(track(60, 10.)), 80_001.).is_none());
 }
 
 #[test]
 fn heading_uses_moving_course_then_recent_motion_beyond_gps_noise() {
-    let head = |f: Value| ask(json!({"ask":"detect","fixes":[fix(0,0.),f],"now":21000}))["heading"].clone();
-    assert_eq!(head(json!({"ll":point(10.),"t":15000,"speed":1,"course":483,"acc":8})), 123.);
-    assert_eq!(head(json!({"ll":point(80.),"t":15000,"speed":0,"course":123,"acc":8})), 0.);
-    assert!(head(fix(21, 80.)).is_null());
-    assert!(head(fix(15, 20.)).is_null());
-    assert!(head(json!({"ll":point(40.),"t":15000,"acc":40})).is_null());
+    let head = |f: Value| heading(&read::<Vec<Fix>>([fix(0, 0.), f]));
+    assert_eq!(head(json!({"ll":point(10.),"t":15000,"speed":1,"course":483,"acc":8})), Some(123.));
+    assert_eq!(head(json!({"ll":point(80.),"t":15000,"speed":0,"course":123,"acc":8})), Some(0.));
+    for f in [fix(21, 80.), fix(15, 20.), json!({"ll":point(40.),"t":15000,"acc":40})] {
+        assert_eq!(head(f), None);
+    }
 }
 
 #[test]
@@ -109,11 +150,9 @@ fn planned_section_only_masks_its_full_trip_while_it_fits() {
     assert_eq!(r["decision"]["index"], 1);
     let m = &r["decision"]["match"];
     assert_eq!(m["key"], "same");
-    assert_eq!(m["boardSeq"], 3);
     assert_eq!(m["lastSeq"], 5);
     assert_eq!(m["nextSeq"], 9);
     assert!(m["score"].as_f64().unwrap() < 1.);
-    assert!((m["km"].as_f64().unwrap() - 0.8).abs() < 1e-6);
 }
 
 #[test]
@@ -121,7 +160,7 @@ fn strong_plan_wins_even_in_a_crowd_but_close_rivals_wait() {
     let decide = |delay, crowded| {
         let mut plan = trip("p", delay);
         plan["planned"] = json!(true);
-        ask(json!({"ask":"detect","now":100000,"fixes":ride(),"crowded":crowded,"cands":[plan,trip("a",0)]}))
+        detect_among(&ride(), &[plan, trip("a", 0)], crowded)
     };
     for crowd in [true, false] {
         let r = decide(25, crowd);
@@ -196,7 +235,6 @@ fn forty_seconds_is_enough_to_choose_a_different_trip() {
         f["t"] = json!(1_800_000_000_000_i64 + f["t"].as_i64().unwrap());
     }
     let r = detect(&fs, &[plan, actual]);
-    assert_eq!(r["local"]["score"], 40.);
     assert_eq!(r["local"]["strong"], false);
     assert_eq!(r["decision"]["kind"], "ride");
 }
@@ -252,7 +290,6 @@ fn loop_returns_on_the_same_or_a_parallel_street_after_skipped_blocks() {
         let fs: Vec<_> = (965..=1025).step_by(5).map(|s| fix(s, (1280 - s) as f64 * 10.)).collect();
         let r = detect(&fs, &[c]);
         let m = &r["decision"]["match"];
-        assert!(m["km"].as_f64().unwrap() > 10.);
         assert!(m["score"].as_f64().unwrap() < 1.);
     }
     let path: Vec<_> = (0..=80).map(|i| point(i as f64 * 50.)).collect();
@@ -264,88 +301,112 @@ fn loop_returns_on_the_same_or_a_parallel_street_after_skipped_blocks() {
 }
 
 #[test]
-fn snapshot_respects_dwell_interpolation_freshness_and_direction() {
+fn a_place_on_a_trip_respects_dwell_interpolation_freshness_and_direction() {
     let mut c = trip("a", 0);
     c["stops"][1]["dep"] = json!(360);
     c["stops"][2]["arr"] = json!(500);
-    let scan = |f: Value, now| ask(json!({"ask":"snapshot","fixes":[f],"cands":[c],"now":now}));
-    for (s, m) in [(0, 0.), (30, 300.), (60, 585.), (300, 600.), (360, 615.), (500, 2000.)] {
-        let r = scan(fix(s, m), s * 1000);
-        assert!(r["gap"].as_f64().unwrap() < 1e-6);
-        assert_eq!(r.as_object().unwrap().len(), 4);
-        if s == 500 {
-            assert!(r["match"]["nextSeq"].is_null());
-        }
-    }
-    assert!(scan(fix(100, 600.), 130001).is_null());
-    assert!(scan(fix(300, 200.), 300000).is_null());
-    assert!(scan(json!({"ll":point(600.),"acc":8,"t":100000,"course":180,"speed":4}), 100000).is_null());
-}
-
-#[test]
-fn nearby_uses_vehicle_position_now_and_drops_finished_or_distant_trips() {
-    let scan = |s, m, now| ask(json!({"ask":"nearby","fixes":[fix(s,m)],"cands":[trip("a",0)],"now":now*1000}));
-    for (s, m) in [(-60, 0.), (30, 300.), (70, 600.), (100, 800.), (340, 2000.)] {
-        assert_eq!(scan(s, m, s)["distM"], 0.);
-    }
-    assert_eq!(scan(30, 300., 50)["distM"], 200.);
-    assert!(scan(341, 2000., 341).is_null());
-    assert!(scan(0, 0., 91).is_null());
-    assert!(scan(-421, 0., -421).is_null());
-    assert!(scan(0, -801., 0).is_null());
-}
-
-#[test]
-fn rank_prefers_track_but_considers_every_rival_before_limiting_and_deduplicates() {
-    let rank = |cs: Vec<Value>| ask(json!({"ask":"rank","fixes":ride(),"now":100000,"cands":cs}));
-    let r = rank(vec![trip("later", 400), trip("a", 0), trip("a", 0)]);
-    assert_eq!(r["ranked"].as_array().unwrap().len(), 2);
-    assert_eq!(r["ranked"][0]["index"], 1);
-    assert_eq!(r["ranked"][0]["track"], true);
-    assert_eq!(r["moving"], true);
-    assert_eq!(r["pace"], "vehicle");
-    assert_eq!(r["sure"], true);
-    assert_eq!(rank(vec![trip("a", 0), trip("b", 15)])["sure"], false);
-    let mut cs = vec![trip("a", 45)];
-    cs.extend((0..7).map(|i| trip(&i.to_string(), 90)));
-    assert_eq!(rank(cs.clone())["sure"], true);
-    let mut starter = trip("start", 105);
-    starter["path"] = json!([point(800.), point(2800.)]);
-    cs.push(starter);
-    let r = rank(cs);
-    assert_eq!(r["ranked"].as_array().unwrap().len(), 8);
-    assert_eq!(r["ranked"][0]["match"]["key"], "a");
-    assert_eq!(r["sure"], false);
-}
-
-#[test]
-fn ranking_by_heading_then_destination_and_coarse_fix_when_stationary() {
-    let mut south = trip("south", 0);
-    south["path"] = json!([point(2000.), point(0.)]);
-    let rank = |fs: Vec<Value>, dest| {
-        ask(json!({"ask":"rank","fixes":fs,"now":120000,"dest":point(dest),
-        "cands":[south,trip("north",0)]}))
+    let c: Candidate = read(c);
+    let scan = |f: Value, now: i32| {
+        let z = [read::<Fix>(f)];
+        Trip::new(&c).unwrap().scan(&z[0], heading(&z), f64::from(now), None, false)
     };
+    for (s, m) in [(0, 0.), (30, 300.), (60, 585.), (300, 600.), (360, 615.), (500, 2000.)] {
+        let r = scan(fix(s, m), s * 1000).unwrap();
+        assert!(r.r#match.score < 0.01);
+        assert!(s != 500 || r.r#match.next_seq.is_none());
+    }
+    assert!(scan(fix(100, 600.), 130001).is_none());
+    assert!(scan(fix(300, 200.), 300000).is_none());
+    assert!(scan(json!({"ll":point(600.),"acc":8,"t":100000,"course":180,"speed":4}), 100000).is_none());
+}
+
+fn on(t: Value, fixes: Value, now: i32, last: Option<i32>) -> Option<Found> {
+    place(trips(&[t]).remove(0), read(fixes), f64::from(now * 1000), None, last)
+}
+
+#[test]
+fn a_vehicle_they_say_they_are_in_is_near_them_now() {
+    let scan = |s, m, now| on(whole("a", 0), json!([fix(s, m)]), now, None);
+    for (s, m) in [(-60, 0.), (30, 300.), (70, 600.), (100, 800.), (340, 2000.)] {
+        assert_eq!(scan(s, m, s).unwrap().metres, Some(0.));
+    }
+    assert_eq!(scan(30, 300., 50).unwrap().metres, Some(200.));
+    for (s, m, now) in [(341, 2000., 341), (0, 0., 91), (-421, 0., -421), (0, -801., 0)] {
+        assert_eq!(scan(s, m, now), None);
+    }
+}
+
+/// The list was open for a while: the vehicle has gone on with them since, and never back.
+#[test]
+fn the_one_they_picked_has_gone_on_since() {
+    let at = |fixes, last| on(whole("a", 0), fixes, 100, Some(last)).map(|f| (f.last, f.next)).unwrap();
+    assert_eq!(at(json!([fix(100, 800.)]), 3), (5, Some(9)));
+    assert_eq!(at(json!([fix(30, 300.)]), 5), (5, Some(9)), "by an old fix it is where it was");
+    assert_eq!(at(json!([]), 3), (3, Some(5)));
+    assert_eq!(at(json!([]), 9), (9, None));
+}
+
+#[test]
+fn those_that_move_with_them_come_first_and_each_once() {
+    let rank = |all: &[Value]| rank(trips(all), read(ride()), 100_000., None).0;
+    let r = rank(&[whole("later", 400), whole("a", 0), whole("a", 0)]);
+    assert_eq!(r.iter().map(|f| f.index).collect::<Vec<_>>(), [1, 0]);
+    assert_eq!((r[0].way, r[0].last, r[0].next), (Some(Way::WithThem), 5, Some(9)));
+    let mut all = vec![whole("b", 90)];
+    all.extend((0..8).map(|i| whole(&i.to_string(), 45)));
+    let r = rank(&all);
+    assert_eq!(r.len(), 8);
+    assert!(r.iter().all(|f| f.index > 0), "it fits worst");
+}
+
+#[test]
+fn those_at_a_stand_are_told_by_their_heading_then_by_where_they_want_to_go() {
+    let mut south = whole("south", 0);
+    for (call, m) in [2000., 1400., 0.].into_iter().enumerate() {
+        south["trip"]["calls"][call]["ll"] = json!(point(m));
+    }
+    let all = [south, whole("north", 0)];
+    let rank = |fs: Vec<Value>, dest| rank(trips(&all), read(fs), 120_000., Some(point(dest)));
+    let ways = |fs, dest| rank(fs, dest).0.iter().map(|f| (f.index, f.way.unwrap())).collect::<Vec<_>>();
     let one = fix(120, 1000.);
-    let r = rank(vec![one.clone()], 1200.);
-    assert_eq!(r["moving"], false);
-    assert_eq!(r["sure"], false);
-    assert_eq!(r["ranked"][0]["index"], 1);
-    assert_eq!(r["ranked"][0]["toward"], true);
-    assert_eq!(r["ranked"][1]["toward"], false);
-    assert_eq!(rank(vec![one.clone()], 0.)["ranked"][0]["index"], 0);
-    let r = rank(vec![one.clone(), fix(110, 940.), fix(126, 100.)], 0.);
-    assert_eq!(r["ranked"][0]["index"], 1);
-    assert_eq!(r["ranked"][0]["turn"], 0.);
-    assert_eq!(r["ranked"][1]["turn"], 180.);
-    assert!(r["ranked"][0]["toward"].is_null());
+    assert_eq!(ways(vec![one.clone()], 1200.), [(1, Way::Toward), (0, Way::Away)]);
+    assert_eq!(ways(vec![one.clone()], 0.)[0], (0, Way::Toward));
+    let by_course = vec![one.clone(), fix(110, 940.), fix(126, 100.)];
+    assert_eq!(ways(by_course, 0.), [(1, Way::Same), (0, Way::Opposite)]);
     let mut coarse = one;
     coarse["acc"] = json!(150);
     coarse["ll"][0] = json!(7.404);
-    let r = rank(vec![coarse.clone()], 2000.);
-    assert_eq!(r["ranked"][0]["track"], false);
-    assert!(r["ranked"][0]["distM"].as_f64().unwrap() > 250.);
-    assert!(ask(json!({"ask":"snapshot","now":120000,"fixes":[coarse],"cands":[trip("a",0)]})).is_null());
+    let (found, walks) = rank(vec![coarse.clone()], 2000.);
+    assert!(found[0].metres.unwrap() > 250. && walks, "none is close");
+    let gone = on(whole("a", 0), json!([coarse]), 120, Some(3)).unwrap();
+    assert_eq!(gone.last, 3, "it says nothing of the vehicle");
+}
+
+/// Who walks is first asked whether they do.
+#[test]
+fn who_walks_or_stands_where_no_vehicle_is_rather_walks() {
+    let walks =
+        |fixes: Vec<Value>, now: i32, all: &[Value]| rank(trips(all), read(fixes), f64::from(now * 1000), None).1;
+    assert!(walks(track(90, 1.4), 90, &[whole("a", 0)]));
+    assert!(walks(track(90, 0.), 90, &[]));
+    assert!(!walks(vec![fix(80, 600.)], 80, &[whole("a", 0)]), "one stands beside them");
+    assert!(!walks(ride(), 100, &[whole("a", 0)]));
+    assert!(!walks(ride(), 100, &[]), "nobody walks that fast");
+}
+
+/// The faster they go the wider it is looked, and not without knowing where they are.
+#[test]
+fn vehicles_are_looked_for_around_a_good_position_of_just_now() {
+    let half =
+        |fixes: Vec<Value>, now: i32| find::search(read(fixes), f64::from(now * 1000), None).map(|s| s.1.round());
+    assert_eq!(half(vec![fix(100, 0.)], 130), Some(1500.));
+    assert_eq!(half(track(100, 15.), 100), Some(2700.));
+    assert_eq!(half(track(100, 40.), 100), Some(4000.));
+    let mut coarse = fix(100, 0.);
+    coarse["acc"] = json!(101);
+    for (fixes, now) in [(vec![fix(100, 0.)], 131), (vec![coarse], 100), (vec![], 100)] {
+        assert_eq!(half(fixes, now), None);
+    }
 }
 
 #[derive(Default)]
@@ -362,7 +423,7 @@ impl Watch {
         for at in (105..=t).step_by(5) {
             fs.push(fix(at, (at - 20) as f64 * 10.))
         }
-        let q = serde_json::from_value(json!({"fixes":fs,"cands":found})).unwrap();
+        let q = watch::Around { fixes: read(fs), cands: read(found), crowded: false };
         let o = self.0.apply(f64::from(t * 1000), serde_json::from_value(event).unwrap(), q);
         let s = &self.0;
         let asked = s.pending.as_ref().filter(|_| o.plan).map(|p| p.id);
@@ -423,23 +484,6 @@ fn an_accepted_offer_survives_a_tunnel_and_reports_when_it_no_longer_helps() {
     let (mut w, id) = Watch::proposed();
     w.send(116, stop);
     assert!(w.answer_with(&id, true, way)["offer"].is_null());
-}
-
-#[test]
-fn an_offer_planned_again_is_taken_only_by_a_sensible_way() {
-    let (mut w, id) = Watch::proposed();
-    assert_eq!(w.answer(&id)["offer"], id);
-    let end = 990_000;
-    let mut take = |id: &Value, way: Value| w.send(116, json!({"kind":"take","id":id,"end":end,"way":way}));
-    let late = take(&id, json!({"arrival":end + 31 * 60_000,"exit":9}));
-    assert_eq!((&late["rejected"], &late["accepted"]), (&json!(true), &json!(false)));
-    assert_eq!(late["offer"], id, "it can still be taken as it was offered");
-    // Only the one they were asked about.
-    let other = take(&json!(id.as_u64().unwrap() + 1), json!({"arrival":end,"exit":9}));
-    assert_eq!((&other["rejected"], &other["accepted"], &other["offer"]), (&json!(false), &json!(false), &id));
-    let taken = take(&id, json!({"arrival":end + 30 * 60_000,"exit":9}));
-    assert_eq!((&taken["rejected"], &taken["accepted"]), (&json!(false), &json!(true)));
-    assert!(taken["offer"].is_null());
 }
 
 #[test]
@@ -596,10 +640,10 @@ fn a_whole_trip_is_followed_along_its_way_or_from_stop_to_stop() {
     let same = |t: &Value| {
         let d = on(t);
         assert_eq!(d["kind"], "ride", "{t}");
-        for key in ["boardSeq", "lastSeq", "nextSeq"] {
+        for key in ["lastSeq", "nextSeq"] {
             assert_eq!(d["match"][key], given["match"][key], "{key} {t}");
         }
-        assert!((d["match"]["km"].as_f64().unwrap() - given["match"]["km"].as_f64().unwrap()).abs() < 0.001, "{t}");
+        assert!((d["match"]["score"].as_f64().unwrap() - given["match"]["score"].as_f64().unwrap()).abs() < 0.1, "{t}");
     };
     same(&whole("a", 0));
     let mut way = whole("a", 0);
@@ -676,15 +720,18 @@ fn nobody_sits_in_a_cancelled_one_and_the_next_of_its_line_takes_its_place() {
 fn nearby_vehicles_are_picked_by_their_way_and_the_travellers() {
     let v = |key: &str, from: f64, to: f64| json!({"key":key,"from":point(from),"to":point(to)});
     let pick = |vehicles: Vec<Value>, more: Value| {
-        let mut q = json!({"here":point(0.),"heading":0,"limit":2,"vehicles":vehicles});
+        let mut q = json!({"here":point(0.),"heading":0,"limit":2});
         q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-        let out = ask(json!({"ask":"pick","now":0,"pick":q}));
-        let rows: Vec<_> = out["picks"].as_array().unwrap().iter().map(|p| p["index"].as_u64().unwrap()).collect();
-        (rows, out["crowded"] == true)
+        let vehicles = json!(vehicles).to_string();
+        read::<pick::Search>(q).picks(&serde_json::from_str::<Vec<pick::Vehicle>>(&vehicles).unwrap())
     };
-    let mut extra = v("extra", 0., 900.);
-    extra["extra"] = json!(true);
-    let all = vec![v("near", 300., 900.), v("back", 900., 0.), v("here", 0., 900.), extra, v("far", 401., 900.)];
+    let all = vec![
+        v("near", 300., 900.),
+        v("back", 900., 0.),
+        v("here", 0., 900.),
+        v("here", 0., 900.),
+        v("far", 401., 900.),
+    ];
     assert_eq!(pick(all.clone(), json!({})), (vec![2, 0], false));
     assert_eq!(pick(all.clone(), json!({"heading":null,"limit":5})).0, [1, 2, 0]);
     assert_eq!(pick(all, json!({"wide":800,"limit":5})).0, [2, 0, 4, 1]);

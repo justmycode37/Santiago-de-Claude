@@ -363,6 +363,17 @@ final class SeveralViasTests: XCTestCase {
         XCTAssertEqual(m.f.viasBehind(now: m.now), 1)
     }
 
+    func testWhatIsBehindIsSaid() {
+        XCTAssertEqual(
+            JourneyTrip.Message.behind(["Rosengarten"]),
+            "Rosengarten is behind you, so it was taken off the trip."
+        )
+        XCTAssertEqual(
+            JourneyTrip.Message.behind(["Lunch", "Shop"]),
+            "Lunch and Shop are behind you, so they were taken off the trip."
+        )
+    }
+
     func testThoseBehindAreTakenOffOnceEach() {
         XCTAssertEqual([lunch, shop, lunch].without([lunch]), [shop, lunch])
         XCTAssertEqual([shop].without([lunch, wankdorf]), [shop])

@@ -3,49 +3,41 @@ use super::line::{distance, km, Foot, Line, Point};
 use crate::live::vehicle::{timed, Due};
 use serde::{Deserialize, Serialize};
 
-/// A ride of the journey comes with its path and its stops along it, any other `trip` as the engine answers it.
-#[derive(Default, Deserialize)]
-pub(crate) struct Given {
-    pub key: String,
+/// What the engine on the device says of the vehicles around, as `follow` reads it. The apps only hand it on.
+#[derive(Default, Deserialize, Serialize)]
+pub struct Around {
+    /// There are more than those.
     #[serde(default)]
-    pub planned: bool,
-    #[serde(default)]
-    pub live: bool,
-    /// The ride planned does not run. A whole `trip` says so itself.
-    #[serde(default)]
-    pub cancelled: bool,
-    #[serde(default)]
-    pub path: Vec<Point>,
-    #[serde(default)]
-    pub stops: Vec<Stop>,
-    pub trip: Option<Whole>,
+    pub crowded: bool,
+    pub trips: Vec<Whole>,
 }
-
-#[derive(Default, Deserialize)]
+/// A trip as the engine answers it, its times in seconds. `path`: encoded, with the place in it of each call.
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
-pub(crate) struct Whole {
+pub struct Whole {
+    pub key: String,
+    pub live: bool,
     pub line: String,
     pub cancelled: bool,
-    /// Encoded, with the place in it of each call.
     pub path: String,
-    pub path_at: Vec<i64>,
+    pub path_at: Vec<u32>,
     pub calls: Vec<Call>,
 }
 
-#[derive(Deserialize)]
-pub(crate) struct Call {
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Call {
     pub seq: i32,
     pub arr: Option<f64>,
     pub dep: Option<f64>,
-    #[serde(default)]
     pub skipped: bool,
-    #[serde(default)]
     pub station: String,
     pub ll: Option<Point>,
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(from = "Given")]
+/// A ride of the journey, or any other trip (`Whole`), with its path and its stops along it.
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Deserialize), serde(from = "super::tests::Given"))]
 pub(crate) struct Candidate {
     pub key: String,
     pub planned: bool,
@@ -57,29 +49,27 @@ pub(crate) struct Candidate {
     pub unknown: bool,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Deserialize))]
 pub(crate) struct Stop {
     pub seq: i32,
     pub km: f64,
     pub arr: Option<f64>,
     pub dep: Option<f64>,
-    #[serde(default)]
+    #[cfg_attr(test, serde(default))]
     pub station: String,
 }
 
-impl From<Given> for Candidate {
-    fn from(g: Given) -> Self {
-        let Given { key, planned, live, cancelled, path, stops, trip } = g;
+impl From<Whole> for Candidate {
+    fn from(trip: Whole) -> Self {
+        let it = Self { key: trip.key.clone(), live: trip.live, ..Self::default() };
         // Nobody sits in it: what comes in its place at its time is another one.
-        if cancelled || trip.as_ref().is_some_and(|t| t.cancelled) {
-            return Self { key, planned, live, path: vec![], stops: vec![], line: String::new(), unknown: false };
+        if trip.cancelled {
+            return it;
         }
-        let Some(trip) = trip else {
-            return Self { key, planned, live, path, stops, line: String::new(), unknown: false };
-        };
         let line = trip.line.clone();
         let (path, stops) = trip.along().unwrap_or_default();
-        Self { key, planned, live, unknown: stops.is_empty(), path, stops, line }
+        Self { unknown: stops.is_empty(), line, path, stops, ..it }
     }
 }
 
@@ -89,7 +79,7 @@ impl Whole {
     fn along(self) -> Option<(Vec<Point>, Vec<Stop>)> {
         let mut path: Vec<Point> =
             crate::geo::decode_at(&self.path, crate::geo::FINE).iter().map(|p| [p.lon, p.lat]).collect();
-        let mut at: Vec<_> = self.path_at.iter().map_while(|&i| usize::try_from(i).ok()).collect();
+        let mut at: Vec<_> = self.path_at.iter().map(|&i| i as usize).collect();
         if path.len() < 2
             || at.len() != self.calls.len()
             || !at.is_sorted()
@@ -123,34 +113,26 @@ impl Whole {
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Serialize), serde(rename_all = "camelCase"))]
 pub(super) struct Match<'a> {
     pub key: &'a str,
     pub score: f64,
-    board_seq: i32,
     pub last_seq: i32,
     pub next_seq: Option<i32>,
-    km: f64,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(super) struct Hit<'a> {
     pub r#match: Match<'a>,
     score: f64,
-    d: f64,
-    gap: f64,
-    #[serde(flatten)]
     pub details: Option<Details>,
 }
 
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub(super) struct Details {
-    dist_m: Option<f64>,
-    turn: Option<f64>,
-    toward: Option<bool>,
+    pub dist_m: Option<f64>,
+    pub turn: Option<f64>,
+    pub toward: Option<bool>,
 }
 
 pub(super) struct Trip<'a> {
@@ -203,14 +185,7 @@ impl<'a> Trip<'a> {
         let stops = &self.c.stops;
         let i = stops.partition_point(|s| s.km <= km + 0.03);
         let last = stops[..i].last().or(board).unwrap_or(&stops[0]);
-        Match {
-            key: &self.c.key,
-            score,
-            board_seq: board.unwrap_or(last).seq,
-            last_seq: last.seq,
-            next_seq: stops.get(i).map(|s| s.seq),
-            km,
-        }
+        Match { key: &self.c.key, score, last_seq: last.seq, next_seq: stops.get(i).map(|s| s.seq) }
     }
 
     pub fn track(&self, win: &[Fix], now: f64) -> Option<Match<'a>> {
@@ -313,7 +288,7 @@ impl<'a> Trip<'a> {
                     return None;
                 }
                 let details = nearby.then_some(Details { dist_m, turn, toward });
-                Some(Hit { r#match: self.match_at(score, q.km, None), score, d: q.d, gap, details })
+                Some(Hit { r#match: self.match_at(score, q.km, None), score, details })
             })
             .min_by(|a, b| a.score.total_cmp(&b.score))
     }

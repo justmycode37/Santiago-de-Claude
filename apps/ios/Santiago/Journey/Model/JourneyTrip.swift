@@ -128,6 +128,12 @@ nonisolated struct JourneyTrip: Sendable {
                 localized: "\(name) is too close to the start or destination to route through it. Planned without it this time."
             )
         }
+        /// "Bern, Rosengarten is behind you, so it was taken off the trip."
+        static func behind(_ names: [String]) -> String {
+            let all = names.formatted(.list(type: .and))
+            return names.count == 1 ? String(localized: "\(all) is behind you, so it was taken off the trip.") :
+                String(localized: "\(all) are behind you, so they were taken off the trip.")
+        }
         static var sameEnds: String { String(localized: "Start and destination can't be the same") }
         static var noWay: String { String(localized: "No public transport connection found for this trip.") }
         static var wrong: String { String(localized: "Something went wrong while looking for connections.") }

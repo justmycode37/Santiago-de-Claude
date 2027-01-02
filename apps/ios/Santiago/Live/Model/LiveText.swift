@@ -127,3 +127,13 @@ nonisolated extension Kante_V1_Trip {
 nonisolated extension Kante_V1_Vehicle {
     var tripKey: String { "\(tripID)|\(serviceDate)" }
 }
+
+nonisolated extension Kante_V1_TripRequest {
+    /// For the trip with this `tripKey`.
+    init?(key: String) {
+        let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        self.init()
+        (id, date) = (parts[0], parts[1])
+    }
+}

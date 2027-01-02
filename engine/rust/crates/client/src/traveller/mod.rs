@@ -3,7 +3,7 @@
 mod chance;
 mod phone;
 mod scenes;
-mod town;
+pub(crate) mod town;
 mod world;
 
 use phone::Phone;

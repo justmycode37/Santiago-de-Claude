@@ -1,5 +1,5 @@
 //! Path distances follow the great circle. Projections and short distances use local metres.
-pub(crate) type Point = [f64; 2];
+pub type Point = [f64; 2];
 use crate::geo::{self, Place, M_PER_DEG as M};
 const BLOCK: usize = 32;
 

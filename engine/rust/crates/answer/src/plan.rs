@@ -1380,7 +1380,7 @@ impl App {
                 later: None,
                 took_ms: t0.elapsed().as_secs_f64() * 1e3,
                 realtime: live.is_some(),
-                choice: None,
+                ..Default::default()
             });
         }
 
@@ -1619,7 +1619,7 @@ impl App {
             later: pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60)),
             took_ms: t0.elapsed().as_secs_f64() * 1e3,
             realtime: live.is_some(),
-            choice: None,
+            ..Default::default()
         })
     }
 

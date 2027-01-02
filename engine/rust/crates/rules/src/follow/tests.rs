@@ -353,8 +353,13 @@ fn north(m: f64) -> [f64; 2] {
     [47. + (m / 6_371_000.).to_degrees(), 7.4]
 }
 fn trip(key: &str) -> Value {
-    json!({"key":key,"live":true,"line":"12","calls":[{"seq":3,"station":"x","at":north(0.),"dep":0},
-        {"seq":5,"station":"y","at":north(600.),"arr":60,"dep":60},{"seq":9,"station":"z","at":north(2000.),"arr":200}]})
+    let at = |m| json!([north(m)[1], north(m)[0]]);
+    json!({"key":key,"live":true,"line":"12","calls":[{"seq":3,"station":"x","ll":at(0.),"dep":0},
+        {"seq":5,"station":"y","ll":at(600.),"arr":60,"dep":60},{"seq":9,"station":"z","ll":at(2000.),"arr":200}]})
+}
+/// What the engine says to `look`.
+fn around(look: &Value, trip: &Value) -> Value {
+    json!({"trips":{"id":look["id"],"known":json!({"trips":[trip]}).to_string()}})
 }
 struct Other(App);
 impl Other {
@@ -375,15 +380,19 @@ impl Other {
     }
     /// They have gone with it for a while, and the engine has said what is around.
     fn looked(&mut self) {
-        let look = (0..=60).step_by(5).find_map(|s| Some(self.go(s)["look"].clone()).filter(|l| !l.is_null())).unwrap();
+        self.looked_until(60);
+    }
+    fn looked_until(&mut self, last: i64) {
+        let mut look = |s| Some((s, self.go(s)["look"].clone())).filter(|l| !l.1.is_null());
+        let (s, look) = (0..=last).step_by(5).find_map(&mut look).unwrap();
         assert!(look["half"].as_f64().unwrap() >= 900.);
-        self.did(61, json!({"trips":{"id":look["id"],"trips":[trip("a|d")]}}));
+        self.did(s.max(60) + 1, around(&look, &trip("a|d")));
     }
     fn plan_from(&mut self, from: i64) -> Option<(i64, Value)> {
         (from..=195).step_by(5).find_map(|s| Some((s, self.go(s)["plan"].clone())).filter(|p| !p.1.is_null()))
     }
     fn way() -> Value {
-        json!({"arrival":800_000,"exit":9})
+        json!({"arrival":800_000,"exit":9}).to_string().into()
     }
     fn offered() -> (Self, i64, Value) {
         let mut it = Self::new();
@@ -434,7 +443,7 @@ fn a_question_before_the_switch_outlives_a_tunnel() {
 fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
     type End = fn(&mut Other, i64, &Value) -> Value;
     let way = |id: &Value, way: Value| json!({"way":{"id":id,"way":way}});
-    let (install, late) = (Other::way(), json!({"arrival":9_000_000,"exit":9}));
+    let (install, late) = (Other::way(), json!(json!({"arrival":9_000_000,"exit":9}).to_string()));
     // `id`: of the offer while they are still asked something, of its plan after that.
     let anytime: [(&str, End); 5] = [
         ("lost", |it, s, _| {
@@ -477,11 +486,9 @@ fn what_they_accept_ends_in_exactly_one_of_install_rejected_and_lost() {
         it.did(s, json!({"accept":{"id":offer["id"]}}));
         ended(it, s, offer["id"].clone(), how, end);
     }
-    for (how, did) in [("install", &install), ("rejected", &late), ("rejected", &Value::Null), ("lost", &Value::Null)] {
+    for (how, did) in [("install", &install), ("rejected", &late), ("rejected", &Value::Null)] {
         let (mut it, s, plan) = Other::accepted();
-        let mut did = way(&plan["id"], did.clone());
-        did["way"]["missing"] = json!(how == "lost");
-        let out = it.did(s, did);
+        let out = it.did(s, way(&plan["id"], did.clone()));
         let told = ["install", "rejected", "lost"].map(|what| out[what] == true);
         assert_eq!(told, ["install", "rejected", "lost"].map(|what| what == how), "{out}");
         assert!((1..30).all(|k| ["install", "rejected", "lost"].iter().all(|what| it.go(s + k)[what] == false)));
@@ -557,11 +564,9 @@ fn another_vehicle_is_a_later_or_an_earlier_one() {
         (ride["t0"], ride["t1"], ride["line"]) = (json!(planned), json!(planned + 900_000), json!("12"));
         ride["calls"] = json!([{"at":planned,"dep":planned,"station":"x"},{"at":planned + 200_000,"station":"z"}]);
         it.looked();
-        let said = (65..=195).step_by(5).find_map(|s| {
-            let out = it.go(s);
-            ["replace", "plan"].map(|what| out[what].clone()).into_iter().find(|p| !p.is_null())
-        });
-        assert_eq!(said.as_ref().map(|p| &p["which"]), Some(&json!(which)), "{said:?}");
+        let (s, plan) = it.plan_from(65).unwrap();
+        let out = it.did(s, json!({"way":{"id":plan["id"],"way":Other::way()}}));
+        assert_eq!(out["show"]["offer"]["which"], which, "{out}");
     }
 }
 
@@ -617,23 +622,155 @@ fn a_slow_plan_does_not_stop_the_next_one_after_the_signal_was_gone() {
 }
 
 #[test]
-fn a_trip_gone_since_the_lookup_is_looked_for_again_at_once() {
-    let mut it = Other::new();
-    it.looked();
-    let (s, plan) = it.plan_from(65).unwrap();
-    let out = it.did(s, json!({"way":{"id":plan["id"],"missing":true}}));
-    assert!(out["show"]["offer"].is_null());
-    let look = it.go(s + 5)["look"].clone();
-    assert!(look["id"].is_number());
-    it.did(s + 5, json!({"trips":{"id":look["id"],"trips":[trip("a|d")]}}));
-    assert!(it.plan_from(s + 10).is_some());
-}
-
-#[test]
 fn nothing_is_asked_for_out_of_sight() {
     let mut it = Other::new();
     it.0.q["seen"] = json!(false);
     assert!((0..=60).step_by(5).all(|s| it.go(s)["look"].is_null()));
     it.0.q["seen"] = json!(true);
     assert!(!it.go(65)["look"].is_null());
+}
+
+/// A ride of the 12 by these stops (`north`), which the vehicle planned for it leaves at this second.
+fn ride_of_12(key: &str, stops: &[(&str, i64)], dep: i64) -> Value {
+    let (n, seq) = (stops.len(), [3, 5, 9]);
+    let calls: Vec<_> =
+        stops.iter().map(|(s, t)| json!({"at":(dep + t) * 1000,"dep":(dep + t) * 1000,"station":s})).collect();
+    json!({"t0":dep * 1000,"t1":(dep + stops[n - 1].1) * 1000,"key":key,"line":"12","calls":calls,
+        "legs":[{"key":key,"to":seq[n - 1],"stops":(0..n).map(|k| json!({"seq":seq[k],"call":k})).collect::<Vec<_>>()}]})
+}
+
+/// An offer says what it is, how the vehicle goes to the one planned, and how much later they arrive.
+#[test]
+fn an_offer_says_what_it_is() {
+    let stops = [("x", 0), ("y", 60), ("z", 200)];
+    let line =
+        |to: f64| json!({"mode":"local","points":[north(0.),north(to)],"km":[0,to / 1000.],"stops":[0,to / 1000.]});
+    let offer = |steps: Value, layout: Value, way: Value| {
+        let mut it = Other::new();
+        let (mut steps, mut layout) = (steps.as_array().unwrap().clone(), layout.as_array().unwrap().clone());
+        // (and a bus from there, far from where they are)
+        steps.push(it.0.q["steps"][0].clone());
+        layout.push(it.0.layout[0].clone());
+        (it.0.q["steps"], it.0.layout) = (json!(steps), json!(layout));
+        it.looked_until(120);
+        let (s, plan) = it.plan_from(65).unwrap();
+        let out = it.did(s, json!({"way":{"id":plan["id"],"way":way.to_string()}}));
+        let o = out["show"]["offer"].clone();
+        json!([o["kind"], o["which"], o["later"]])
+    };
+    let way = |rides: Value| json!({"arrival":800_000,"exit":9,"rides":rides});
+    assert_eq!(offer(json!([]), json!([]), way(json!([["12", "z"]]))), json!(["vehicle", "another", -2]));
+    assert_eq!(offer(json!([]), json!([]), way(json!([["R", "b"]]))), json!(["times", "another", -2]));
+    // The one they are in leaves the same stop ten minutes before theirs, but goes to another one with them.
+    let other = json!([ride_of_12("p|d", &[("x", 0), ("w", 200)], 600)]);
+    assert_eq!(offer(other, json!([line(1900.)]), way(json!([["12", "z"]]))), json!(["vehicle", "earlier", -2]));
+    // It goes as theirs does, and is theirs by now. The way on from it is another one.
+    let same = json!([ride_of_12("p|d", &stops, 600)]);
+    let mut lay = line(2000.);
+    (lay["points"], lay["km"], lay["stops"]) =
+        (json!([north(0.), north(600.), north(2000.)]), json!([0, 0.6, 2]), json!([0, 0.6, 2]));
+    assert_eq!(offer(same, json!([lay]), way(json!([["12", "z"]]))), json!(["taken", "earlier", -2]));
+    // They should have got off it at the stop before.
+    let past = json!([ride_of_12("a|d", &stops[..2], 0)]);
+    assert_eq!(offer(past, json!([line(600.)]), way(json!([["12", "z"]]))), json!(["still", "another", -2]));
+}
+
+/// What the engine said is handed on as it is. What nobody can read is refused, and nothing of it is quoted.
+#[test]
+fn only_the_words_of_the_engine_are_read() {
+    let mut it = Other::new();
+    for did in [json!({"trips":{"id":1,"known":"at 47.1234"}}), json!({"way":{"id":1,"way":"at 47.1234"}})] {
+        let mut q = it.0.q.clone();
+        (q["now"], q["did"], q["layout"]) = (json!(1000), did, it.0.layout.clone());
+        let wrong = ask("step", &q)["wrong"].clone();
+        assert!(wrong.is_string() && !wrong.to_string().contains("47"), "{wrong}");
+    }
+    assert!(it.go(5)["show"].is_object());
+}
+
+// MARK: Another way
+
+/// So many seconds after they want another way it is planned.
+fn waits(app: &mut App, from: i64, mut fix: impl FnMut(i64) -> Option<[f64; 2]>) -> Option<i64> {
+    let mut out = app.did(from, json!({"another":true}));
+    for s in 0..60 {
+        if out["another"] == true {
+            assert_eq!(app.tick(from + s * 1000)["another"], false, "once");
+            return Some(s);
+        }
+        let now = from + (s + 1) * 1000;
+        out = match fix(s + 1) {
+            Some(p) => app.at(now, p),
+            None => app.tick(now),
+        };
+    }
+    None
+}
+fn locatable() -> App {
+    let mut app = journey();
+    app.q["located"] = json!(true);
+    app
+}
+
+#[test]
+fn another_way_begins_where_they_are_by_now() {
+    let none = |_| None;
+    let mut app = locatable();
+    app.at(100_000, [0., 0.001]);
+    assert_eq!(waits(&mut app, 101_000, none), Some(0), "they are known");
+    // The phone was locked on the way: a moment for where they are after that, and not longer, as in a tunnel.
+    let unlocked = || {
+        let mut app = locatable();
+        app.at(100_000, [0., 0.001]);
+        app.q["seen"] = json!(false);
+        app.tick(250_000);
+        app.q["seen"] = json!(true);
+        app.tick(400_000);
+        app
+    };
+    assert_eq!(waits(&mut unlocked(), 400_000, |s| (s == 2).then_some([0., 0.0015])), Some(2));
+    assert_eq!(waits(&mut unlocked(), 400_000, none), Some(5));
+    assert_eq!(waits(&mut unlocked(), 403_000, none), Some(2), "by when the app came to the front");
+    assert_eq!(waits(&mut unlocked(), 420_000, none), Some(0), "none has come all the while");
+    let mut app = unlocked();
+    app.q["located"] = json!(false);
+    assert_eq!(waits(&mut app, 400_000, none), Some(0), "none will come");
+    // From a notification, with the app still out of sight.
+    let mut app = unlocked();
+    app.q["seen"] = json!(false);
+    assert_eq!(waits(&mut app, 420_000, none), Some(5));
+}
+
+/// The app was started for it: nobody has seen them yet, and the first position takes longer.
+#[test]
+fn the_first_position_is_waited_for_longer() {
+    let app = || {
+        let mut app = locatable();
+        app.q["planned"] = json!(1_000_000);
+        for (i, t) in [(0, 1_000_000), (1, 1_240_000), (2, 1_450_000)] {
+            let by = t - app.q["steps"][i]["t0"].as_i64().unwrap();
+            for k in ["t0", "t1"] {
+                app.q["steps"][i][k] = json!(app.q["steps"][i][k].as_i64().unwrap() + by);
+            }
+        }
+        app
+    };
+    assert_eq!(waits(&mut app(), 400_000, |_| None), Some(10));
+    assert_eq!(waits(&mut app(), 400_000, |s| (s == 7).then_some([0., 0.001])), Some(7));
+}
+
+/// Whatever they choose meanwhile ends the wait.
+#[test]
+fn another_choice_ends_the_wait_for_another_way() {
+    let after = |did: Value, journey: i64| {
+        let mut app = locatable();
+        app.q["seen"] = json!(false);
+        app.did(400_000, json!({"another":true}));
+        app.q["journey"] = json!(journey);
+        app.did(401_000, did);
+        (2..20).any(|s| app.tick(400_000 + s * 1000)["another"] == true)
+    };
+    assert!(after(json!({}), 1));
+    assert!(!after(json!({"cancel":true}), 1));
+    assert!(!after(json!({}), 2), "they go on by another plan");
 }

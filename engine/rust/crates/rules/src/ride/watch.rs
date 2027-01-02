@@ -9,20 +9,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The rides of the journey and what is near, as `observe` looks at them.
 #[derive(Default)]
-#[cfg_attr(test, derive(Deserialize))]
 pub(crate) struct Around {
     pub(crate) fixes: Vec<Fix>,
-    #[cfg_attr(test, serde(default))]
     pub(crate) cands: Vec<Candidate>,
-    #[cfg_attr(test, serde(default))]
     pub(crate) crowded: bool,
 }
 
 #[cfg_attr(test, derive(Deserialize), serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase"))]
 pub(crate) enum Action {
     Observe {
-        #[cfg_attr(test, serde(default))]
-        direct: bool,
         active: bool,
         available: bool,
         rides: Vec<Ride>,
@@ -39,18 +34,11 @@ pub(crate) enum Action {
         #[cfg_attr(test, serde(default))]
         down: bool,
     },
-    /// The trip offered is not at hand any more: it is looked for again at once.
-    Missing {
-        id: u64,
-    },
     Dismiss,
     // The rider accepts. Hosts that must ask something first send `refresh` after it.
     // An abandoned question then leaves the session watching as before.
-    // `way`: it was planned again since it was offered. One that is not sensible is rejected, and the offer stays.
     Take {
         id: u64,
-        end: Option<f64>,
-        way: Option<Way>,
     },
     Refresh {
         id: u64,
@@ -95,18 +83,20 @@ impl Candidate {
     }
 }
 
-/// The way on from an offered vehicle, as it was planned: when it arrives (ms), the number of the stop where they get off the vehicle, whether they stay
-/// on it under another number, where it was planned from, and the stops of the ride after it.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-pub(crate) struct Way {
-    arrival: f64,
-    exit: Option<i32>,
+/// The way on from a vehicle, as the engine on the device says it and the apps only hand on: when it arrives (ms), the number of the stop where they get off
+/// the vehicle, whether they stay on it under another number, the stop it had passed last, and the stops of the ride after it.
+/// `rides`: the line of each, and the station it goes to.
+#[derive(Clone, Default, Deserialize, Serialize)]
+pub struct Way {
+    pub arrival: f64,
+    pub exit: Option<i32>,
     #[serde(default)]
-    through: bool,
-    from: Option<Place>,
+    pub through: bool,
+    pub from: Option<Place>,
     #[serde(default)]
-    onward: Vec<Place>,
+    pub onward: Vec<Place>,
+    #[serde(default)]
+    pub rides: Vec<(String, String)>,
 }
 
 impl Way {
@@ -131,12 +121,23 @@ pub(crate) struct Request {
     pub(crate) last: i32,
     pub(crate) next: Option<i32>,
     planned: bool,
+    /// The way on that is offered.
+    pub(crate) way: Option<Way>,
+    pub(crate) which: Which,
+}
+/// How another vehicle goes to the ride they were to be on.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Which {
+    Later,
+    Earlier,
+    #[default]
+    Another,
 }
 
 #[derive(Clone, Default)]
 pub(crate) struct State {
-    // Hosts that install a cached plan keep it for 90s. Others refresh on acceptance.
-    direct: bool,
     last: Option<f64>,
     seen: Option<Seen>,
     none: Option<f64>,
@@ -205,14 +206,14 @@ impl State {
         fixes.retain(|f| f.t <= now + 5000.);
         fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
         let win = recent(fixes, now);
-        let Some(movement) = motion(win, now) else {
+        let Some(speed) = motion(win, now) else {
             self.seen = None;
             self.none = None;
             self.other = false;
             return;
         };
         let z = win.last().unwrap();
-        if self.last.is_some_and(|at| z.t <= at || self.direct && z.t - at < 5000.) {
+        if self.last.is_some_and(|at| z.t <= at) {
             return;
         }
         self.last = Some(z.t);
@@ -254,9 +255,6 @@ impl State {
             }
             return;
         }
-        if self.direct && matches!(d, Decision::Planned { .. }) {
-            self.offer = None;
-        }
         let mut hit = matches!(d, Decision::Unsure);
         if let Decision::Ride { index, r#match: m } = d {
             let allowed = !self.blocked(m.key, now);
@@ -297,6 +295,8 @@ impl State {
                         last: m.last_seq,
                         next: m.next_seq,
                         planned: mine.is_some() || same.is_some(),
+                        way: None,
+                        which: Which::default(),
                     });
                     o.plan = true;
                 }
@@ -316,7 +316,7 @@ impl State {
             self.hit = false;
             let id = ticket().into();
             self.look = Some(id);
-            let half = (movement.speed * 120.).clamp(900., 3000.);
+            let half = (speed * 120.).clamp(900., 3000.).round();
             o.look = Some(Look { id, center: z.ll, heading: heading(win), half });
         }
         self.hit |= hit;
@@ -327,13 +327,11 @@ impl State {
         let s = self;
         let mut o = Output::default();
         s.failed.retain(|_, until| *until > now);
-        let lifetime = if s.direct { 90_000. } else { 60_000. };
-        if now > 0. && !(0. ..=lifetime).contains(&(now - s.held)) {
+        if now > 0. && !(0. ..=60_000.).contains(&(now - s.held)) {
             s.offer = None
         }
         match action {
-            Action::Observe { direct, active, available, rides } => {
-                s.direct = direct;
+            Action::Observe { active, available, rides } => {
                 if active {
                     s.observe(now, &mut q, &rides, available, &mut o)
                 } else {
@@ -347,7 +345,7 @@ impl State {
                 o.accepted = true;
             }
             Action::Planned { id, active, end, way, down } if s.pending.as_ref().is_some_and(|p| p.id == id) => {
-                let p = s.pending.take().unwrap();
+                let mut p = s.pending.take().unwrap();
                 let taking = std::mem::take(&mut s.taking);
                 let own = s.taken.as_ref() == Some(&p.key);
                 let sensible = way.as_ref().is_some_and(|w| w.sensible(now, end, p.planned, p.next));
@@ -361,36 +359,24 @@ impl State {
                         }
                     } else {
                         let relevant = if own {
-                            way.is_some_and(|w| end.is_some_and(|t| w.arrival <= t - 60_000.))
+                            way.as_ref().is_some_and(|w| end.is_some_and(|t| w.arrival <= t - 60_000.))
                         } else {
                             s.seen.as_ref().is_some_and(|v| v.key == p.key)
                                 && s.last.is_some_and(|t| (-5000. ..=20_000.).contains(&(now - t)))
                         };
                         if relevant {
+                            p.way = way;
                             s.offer = Some(p);
                             s.held = now;
                         }
                     }
                 }
             }
-            Action::Missing { id } if s.pending.as_ref().is_some_and(|p| p.id == id) => {
-                (s.pending, s.seen, s.look) = (None, None, None);
-                (s.next_look, s.taking) = (now, false);
-            }
             Action::Dismiss => s.dismissed.extend(s.offer.take().map(|o| o.key)),
-            Action::Take { id, end, way: Some(way) }
-                if s.offer.as_ref().is_some_and(|p| p.id == id && !way.sensible(now, end, p.planned, p.next)) =>
-            {
-                o.rejected = true;
-            }
-            Action::Take { id, .. } if s.offer.as_ref().is_some_and(|p| p.id == id) => {
+            Action::Take { id } if s.offer.as_ref().is_some_and(|p| p.id == id) => {
                 s.accepted = s.offer.take();
                 s.seen = None;
                 o.accepted = true;
-                if s.direct {
-                    s.accepted = None;
-                    o.switch = true;
-                }
             }
             Action::Refresh { id } if s.accepted.as_ref().is_some_and(|p| p.id == id) => {
                 let mut p = s.accepted.take().unwrap();
@@ -414,12 +400,9 @@ impl State {
                 s.failed.clear();
             }
             // Old timestamps mean nothing on a new clock. The vehicles declined stay so.
-            Action::Clock => {
-                *s = State { direct: s.direct, dismissed: std::mem::take(&mut s.dismissed), ..State::default() }
-            }
+            Action::Clock => *s = State { dismissed: std::mem::take(&mut s.dismissed), ..State::default() },
             Action::Replan => {
                 *s = State {
-                    direct: s.direct,
                     last: s.last,
                     next_look: s.next_look,
                     idle: s.idle,

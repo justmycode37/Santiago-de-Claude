@@ -14,6 +14,7 @@ pub mod ffi;
 pub mod ground;
 #[cfg(any(target_os = "android", target_vendor = "apple"))]
 pub use kante_map::ffi as map;
+mod near;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pack;
 mod places;
@@ -562,13 +563,21 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
         Ok(r.map(|m| m.encode_to_vec()))
     }
     match method {
-        "Plan" => bytes(answers::Plan::asked(app, to(request)?).and_then(|p| p.whole(app))),
+        "Plan" => {
+            let r: pb::PlanRequest = to(request)?;
+            bytes(answers::Plan::asked(app, r.clone()).and_then(|p| p.whole(app)).map(|found| {
+                let onward = near::onward(app, &r, &found).unwrap_or_default();
+                pb::PlanResponse { onward, ..found }
+            }))
+        }
         "Prepare" => answers::Plan::prepare(app, &to(request)?).map_or_else(|e| Ok(Err(e)), |()| Ok(Ok(Vec::new()))),
         "PlanWalk" => bytes(answers::plan_walk(app, to(request)?).and_then(|f| f(app))),
         "Reach" => bytes(answers::reach(app, to(request)?).and_then(|f| f(app))),
         "Departures" => bytes(answers::departures(app, to(request)?).map(|f| f(app))),
         "GetTrip" => bytes(answers::get_trip(app, to(request)?)),
         "Vehicles" => bytes(answers::vehicles(app, to(request)?).map(|f| f(app))),
+        "Around" => bytes(near::around(app, to(request)?)),
+        "Aboard" => bytes(near::aboard(app, to(request)?)),
         "Match" => bytes(answers::match_trip(app, to(request)?).map(|f| f(app))),
         "Due" => bytes(answers::due(app, to(request)?).map(|f| f(app))),
         "Identify" => bytes(answers::identify(app, to(request)?).map(|f| f(app))),

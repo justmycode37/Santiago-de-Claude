@@ -88,6 +88,8 @@ export interface JourneyOptions {
   later: boolean;
   /** With live data. Without it, the walks may be guessed (docs/shared-trips.md#without-the-map). */
   realtime?: boolean;
+  /** From on board: what the rules of following are to know of it. */
+  onward?: string;
   /** Planned through these: the trip's vias may be fewer by now (those behind you are gone). */
   via?: JourneyVia | null;
   request: { body: PlanBody; earlier?: string | null; later?: string | null; choose?: Choose };
@@ -749,12 +751,13 @@ async function onboard(
       },
     },
   };
-  const first = (await ask({ ...body, choose: { afterSeq: fromSeq } }))?.journeys[0];
+  const res = await ask({ ...body, choose: { afterSeq: fromSeq } }),
+    first = res?.journeys[0];
   if (!first) return null;
   const best = journeyOf(fromStop(first, trip, fromSeq)),
     ride = best.parts[0];
   if (ride?.type === 'ride') (ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }), applyTrip(ride, 0, trip);
-  return { list: [best], walk: null, best, earlier: false, later: false, request: { body } };
+  return { list: [best], walk: null, best, earlier: false, later: false, onward: res.onward, request: { body } };
 }
 function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
   st.walkS = leg.durationS;

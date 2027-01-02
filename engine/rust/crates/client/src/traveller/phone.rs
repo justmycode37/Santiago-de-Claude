@@ -2,6 +2,7 @@
 //! Its engine is asked through the same session as theirs, and its rules through the same door.
 use super::town::{self, Files, Spot, RELEASE};
 use super::world::World;
+use crate::near::line_key;
 use crate::session::{Do, Rules, Said, Session};
 use crate::{pb, FORMAT};
 use pb::{leg::Kind, plan_request::Start};
@@ -116,7 +117,7 @@ impl Trip {
                 return json!({
                     "t0":t0,"t1":t1,"key":format!("{i}|{}", station(from)),"from":stands(from),"to":stands(to),
                     "cancelled":r.cancelled,"skipFrom":from.skipped,"skipTo":to.skipped,"onboard":r.onboard,
-                    "line":r.line.as_ref().unwrap().name,"live":from.live,"forecast":from.live,
+                    "line":line_key(r.line.as_ref()),"live":from.live,"forecast":from.live,
                     "measured":self.measured.contains(&i),
                     "legs":[{"key":key(r),"to":to.seq,"cancelled":r.cancelled,"end":t1,"heard":self.heard.get(&i).map(|h| h.0),
                         "live":self.heard.get(&i).is_some_and(|h| h.1),"plannedLive":calls(r).any(|c| c.live),
@@ -210,10 +211,7 @@ enum Asked {
     Live(u32, i64),
     Walk(Value),
     Around(Value),
-    /// A vehicle around, for this `look`, which has to come with so many others.
-    Vehicle(u64),
     Way(Value),
-    Swap(Value),
 }
 
 pub struct Phone {
@@ -224,8 +222,8 @@ pub struct Phone {
     /// Answers of the engine that reach the app at this time.
     answers: Vec<(i64, u64, Option<Vec<u8>>)>,
     asked: BTreeMap<u64, Asked>,
-    /// The vehicles around that were asked for: how many are still to come.
-    around: (usize, Vec<Value>, bool),
+    /// The trips of the vehicles around, as they were asked for last.
+    around: Vec<pb::Trip>,
 
     /// The planner's state (`plan-flow`), and how often it was asked for a journey.
     planner: Value,
@@ -238,8 +236,6 @@ pub struct Phone {
     pub show: Value,
     /// Where each plan under way for an offer would lead.
     way: Option<Vec<pb::Leg>>,
-    /// Another way is wanted as soon as there is a position, until then.
-    waits: Option<i64>,
     pub seen: bool,
     pub options: u32,
     fixes: Vec<Value>,
@@ -267,7 +263,7 @@ impl Phone {
             files: vec![],
             answers: vec![],
             asked: BTreeMap::new(),
-            around: Default::default(),
+            around: vec![],
             planner: Value::Null,
             questions: 0,
             trip: None,
@@ -276,7 +272,6 @@ impl Phone {
             version: 0,
             show: Value::Null,
             way: None,
-            waits: None,
             seen: true,
             options: 0,
             fixes: vec![],
@@ -418,62 +413,16 @@ impl Phone {
                 }
             }
             Asked::Around(q) => {
-                let Some(all) = read::<pb::VehiclesResponse>(&data) else {
-                    self.tell(w, json!({"trips":{"id":q["id"]}}));
-                    return;
-                };
-                let of = |v: &pb::Vehicle| {
-                    let p = |c: &Option<pb::Coord>| c.as_ref().map(|c| [ll(c)[1], ll(c)[0]]);
-                    json!({"key":format!("{}|{}", v.trip_id, v.service_date),"from":p(&v.from),"to":p(&v.to)})
-                };
-                let here = [&q["center"][1], &q["center"][0]];
-                let picks =
-                    rule(json!({"ride":{"ask":"pick","now":w.clock(),"pick":{"here":here,"heading":q["heading"],
-                    "limit":6,"vehicles":all.vehicles.iter().map(of).collect::<Vec<_>>()}}}));
-                let picked: Vec<_> =
-                    picks["picks"].as_array().unwrap().iter().map(|p| p["index"].as_u64().unwrap()).collect();
-                self.around = (picked.len(), vec![], picks["crowded"] == true);
-                for i in &picked {
-                    let v = &all.vehicles[*i as usize];
-                    let r = trip_request(w, &v.trip_id, &v.service_date);
-                    self.ask(w, "GetTrip", r, Asked::Vehicle(q["id"].as_u64().unwrap()));
-                }
-                if picked.is_empty() {
-                    self.tell(w, json!({"trips":{"id":q["id"],"trips":[]}}));
-                }
-            }
-            Asked::Vehicle(look) => {
-                self.around.0 = self.around.0.saturating_sub(1);
-                if let Some(t) = read::<pb::Trip>(&data) {
-                    let call = |c: &pb::StopCall| json!({"seq":c.seq,"arr":c.arr,"dep":c.dep,"skipped":c.skipped,"station":station(c),"at":stands(c)});
-                    self.around.1.push(
-                        json!({"key":format!("{}|{}", t.trip_id, t.service_date),"cancelled":t.cancelled,
-                        "live":t.live == pb::LiveState::Observed as i32 || t.live == pb::LiveState::Predicted as i32,
-                        "line":t.line.as_ref().unwrap().name,"path":t.path,"pathAt":t.path_at,
-                        "calls":t.calls.iter().map(call).collect::<Vec<_>>()}),
-                    );
-                }
-                if self.around.0 == 0 {
-                    let (_, trips, crowded) = std::mem::take(&mut self.around);
-                    self.tell(w, json!({"trips":{"id":look,"trips":trips,"crowded":crowded}}));
-                }
+                let found = read::<pb::AroundResponse>(&data);
+                let known = found.as_ref().map(|f| f.known.clone());
+                self.around = found.map(|f| f.trips).unwrap_or_default();
+                self.tell(w, json!({"trips":{"id":q["id"],"known":known}}));
             }
             Asked::Way(q) => {
                 let found = read::<pb::PlanResponse>(&data);
-                let down = found.is_none();
-                let legs = found.and_then(|p| Some(p.journeys.into_iter().next()?.legs));
-                let way = legs.as_ref().and_then(|legs| {
-                    let first = legs.iter().find_map(ride)?;
-                    let end = Trip::new(legs.clone(), 0).times().last()?.1;
-                    Some(json!({"arrival":end * 1000,"exit":first.to.as_ref()?.seq,"from":first.from.as_ref().map(stands)}))
-                });
-                self.way = legs;
-                self.tell(w, json!({"way":{"id":q["id"],"way":way,"down":down}}));
-            }
-            Asked::Swap(q) => {
-                let Some((trip, t)) = self.trip.as_mut().zip(read(&data)) else { return };
-                trip.swap(q["step"].as_u64().unwrap() as usize, &t);
-                self.tell(w, json!({}));
+                let (down, onward) = (found.is_none(), found.as_ref().map(|p| p.onward.clone()));
+                self.way = found.and_then(|p| Some(p.journeys.into_iter().next()?.legs));
+                self.tell(w, json!({"way":{"id":q["id"],"way":onward.filter(|o| !o.is_empty()),"down":down}}));
             }
         }
     }
@@ -518,7 +467,7 @@ impl Phone {
         w.installs(question);
         let kept = w.disk.trip.take().map(|t| t.1).unwrap_or_default();
         self.trip = Some(Trip::new(legs, question));
-        (self.plans, self.waits, self.returned, self.left, self.offers) = (self.plans + 1, None, false, None, false);
+        (self.plans, self.returned, self.left, self.offers) = (self.plans + 1, false, None, false);
         w.disk.trip = Some((self.trip.clone().unwrap(), kept));
         self.tell(w, json!({}));
     }
@@ -527,8 +476,10 @@ impl Phone {
         if self.trip.is_none() {
             return;
         }
-        self.tell(w, json!({"cancel":true}));
         self.owed = false;
+        self.tell(w, json!({"cancel":true,"another":true}));
+    }
+    fn goes_another_way(&mut self, w: &mut World) {
         let (trip, on) = (self.trip.as_ref().unwrap(), &self.show["onward"]);
         let point = |p: &Value| Start::From(at(serde_json::from_value(p.clone()).unwrap()));
         let mut after = None;
@@ -547,13 +498,10 @@ impl Phone {
                 let next_seq = on["aboard"]["nextSeq"].as_u64().map(|s| s as u32);
                 Start::Onboard(pb::OnboardRef { trip_id: id.into(), service_date: date.into(), next_seq })
             }
-            _ => {
-                self.waits.get_or_insert(w.now + 60_000);
-                return;
-            }
+            // (nobody knows where they are)
+            _ => return,
         };
         w.replans_from(trip, &self.show);
-        self.waits = None;
         self.plan(w, start, after);
     }
 
@@ -564,7 +512,7 @@ impl Phone {
         let times = trip.times();
         json!({
             "id":self.follow,"now":w.clock(),"offset":w.offset(),"seen":self.seen,"hidden":!self.seen,"online":w.online,"returned":self.returned,
-            "offers":true,"alight":true,"rings":true,
+            "offers":true,"located":true,"alight":true,"rings":true,
             "journey":self.plans,"version":self.version,"steps":trip.steps(),"planned":times[0].0 * 1000,
             "end":times[times.len() - 1].1 * 1000,"destination":town::place(town::GOAL),"pace":1.3,
             "options":self.options.to_string(),"fixes":self.fixes,"kept":w.disk.trip.as_ref().map(|t| &t.1),"did":did,
@@ -633,13 +581,11 @@ impl Phone {
             self.ask(w, "Plan", request, Asked::Walk(out["walk"].clone()));
         }
         if !out["look"].is_null() {
-            let (c, half) =
-                (town::spot(serde_json::from_value(out["look"]["center"].clone()).unwrap()), &out["look"]["half"]);
-            let half = half.as_f64().unwrap();
-            let corner = |k: f64| Some(town::coord(town::place([c[0] + k * half, c[1] + k * half])));
-            let bbox = Some(pb::BBox { south_west: corner(-1.), north_east: corner(1.) });
-            let r = pb::VehiclesRequest { bbox, t: Some(w.clock_s()) };
-            self.ask(w, "Vehicles", r.encode_to_vec(), Asked::Around(out["look"].clone()));
+            let (center, half_m) = (&out["look"]["center"], out["look"]["half"].as_f64().unwrap() as u32);
+            let center = Some(town::coord(serde_json::from_value(center.clone()).unwrap()));
+            let heading = out["look"]["heading"].as_f64().map(|h| h as f32);
+            let r = pb::AroundRequest { center, half_m, heading, t: Some(w.clock_s()) };
+            self.ask(w, "Around", r.encode_to_vec(), Asked::Around(out["look"].clone()));
         }
         if !out["plan"].is_null() {
             let (id, date) = out["plan"]["key"].as_str().unwrap().split_once('|').unwrap();
@@ -648,10 +594,13 @@ impl Phone {
             let request = plan_request(w, Start::Onboard(on), seq("lastSeq"));
             self.ask(w, "Plan", request, Asked::Way(out["plan"].clone()));
         }
-        if !out["replace"].is_null() {
-            let (id, date) = out["replace"]["key"].as_str().unwrap().split_once('|').unwrap();
-            let r = trip_request(w, id, date);
-            self.ask(w, "GetTrip", r, Asked::Swap(out["replace"].clone()));
+        if let Some(key) = out["replace"]["key"].as_str() {
+            let t = self.around.iter().find(|t| key == format!("{}|{}", t.trip_id, t.service_date)).unwrap();
+            self.trip.as_mut().unwrap().swap(out["replace"]["step"].as_u64().unwrap() as usize, t);
+            self.tell(w, json!({}));
+        }
+        if out["another"] == true {
+            self.goes_another_way(w);
         }
         Some(out)
     }
@@ -672,15 +621,10 @@ impl Phone {
         if w.now / 1000 % 2 == 0 {
             self.tell(w, json!({}));
         }
-        match self.waits {
-            Some(till) if till < w.now => self.waits = None,
-            Some(_) => self.replan(w),
-            None => {}
-        }
     }
     pub fn accept(&mut self, w: &mut World) {
         let id = json!({"id":self.show["offer"]["id"]});
-        if self.trip.is_none() || id["id"].is_null() || self.show["offer"]["taken"] == true {
+        if self.trip.is_none() || id["id"].is_null() || self.show["offer"]["kind"] == "taken" {
             return;
         }
         // (from the tap on, whatever else comes)
@@ -698,7 +642,7 @@ impl Phone {
         rule(json!({"follow":{"stop":{"id":self.follow,"kept":kept}}}));
         self.flow(json!({"event":"cancel"}));
         (self.trip, self.left, self.show, self.way) = (None, None, Value::Null, None);
-        (self.waits, self.owed, self.returned, self.offers) = (None, false, false, false);
+        (self.owed, self.returned, self.offers) = (false, false, false);
     }
 }
 impl Drop for Phone {

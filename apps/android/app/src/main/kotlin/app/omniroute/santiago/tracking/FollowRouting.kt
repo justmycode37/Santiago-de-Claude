@@ -17,7 +17,6 @@ import kante.v1.PlanOptions
 import kante.v1.PlanRequest
 import kante.v1.PlanResponse
 import kante.v1.Trip
-import kante.v1.VehiclesRequest
 import kante.v1.Via
 import kante.v1.Walk
 import kante.v1.WalkRequest
@@ -30,24 +29,17 @@ import kante.v1.WalkRequest
 internal class FollowRouting(val options: PlanOptions) {
     fun updated(next: PlanOptions) = if (next == options) this else FollowRouting(next)
 
-    suspend fun nearby(client: KanteClient, here: LL, half: Double, heading: Double?, limit: Int): NearbyTrips.Picked {
-        val box = NearbyTrips.boxAround(here, half)
-        val vehicles = client.vehicles(VehiclesRequest.newBuilder().setBbox(box).build())
-        return NearbyTrips.picks(here, heading, vehicles.vehiclesList, limit)
-    }
-
     suspend fun alternative(
         client: KanteClient,
         journey: Journey,
         trip: Trip,
-        nextSeq: Int?,
-        lastSeq: Int,
+        p: FollowWire.Plan,
         now: Long,
         state: FollowState?,
         been: Int? = null,
     ): PlanResponse? {
         val vias = state?.viasAhead(now, been) ?: journey.viaList
-        val request = fromVehicle(journey, trip, nextSeq, now, lastSeq, vias) ?: return null
+        val request = fromVehicle(journey, trip, p.nextSeq, now, p.lastSeq, vias) ?: return null
         return client.plan(request.withoutLabels()).asked(vias)
     }
 

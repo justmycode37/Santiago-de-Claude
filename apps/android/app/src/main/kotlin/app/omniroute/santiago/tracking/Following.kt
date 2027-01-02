@@ -7,12 +7,10 @@ import app.omniroute.santiago.live.isObserved
 import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.transfers.directionsUnavailable
 import java.util.concurrent.atomic.AtomicLong
-import kante.v1.Journey
 import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.PlanOptions
 import kante.v1.StopCall
-import kante.v1.Trip
 import kante.v1.WalkKind
 
 /**
@@ -38,6 +36,8 @@ internal class Following(kept: String? = null) {
         val isSeen: Boolean = true,
         val isHidden: Boolean = false,
         val isOnline: Boolean = true,
+        /** The phone may still say where they are, where no fix does now. */
+        val isLocated: Boolean = false,
         val lowPower: Boolean = false,
         /** When the engine last had news of each ride (s), by key. */
         val heard: Map<String, Long> = emptyMap(),
@@ -88,7 +88,7 @@ internal class Following(kept: String? = null) {
                 online = host.isOnline,
                 lowPower = host.lowPower,
                 offers = host.offers,
-                direct = true,
+                located = host.isLocated,
                 alight = host.alight,
                 journey = journey,
                 version = m.version.toLong(),
@@ -228,40 +228,3 @@ private fun Step.live(m: TripModel, now: Long, heard: Map<String, Long>): Live =
 private fun StopCall.place() = quay.takeIf { it.hasPos() }?.pos?.ll()?.place()
 
 internal fun lineKey(line: Line) = "${line.modeValue}|${line.category}|${line.name}"
-
-/** A trip of the engine as the rules take it, to say who is on it. */
-internal fun Trip.wire(): FollowWire.Trip {
-    fun time(has: Boolean, at: Int) = if (has) u32(at).toDouble() else null
-    return FollowWire.Trip(
-        key = tripKey(tripId, serviceDate),
-        live = isLive(if (hasLiveInfo()) liveInfo else null, live),
-        cancelled = cancelled,
-        line = lineKey(line),
-        path = path,
-        pathAt = pathAtList.map { it.toLong() },
-        calls =
-            callsList.map { c ->
-                FollowWire.TripCall(
-                    seq = c.seq,
-                    arr = time(c.hasArr(), c.arr),
-                    dep = time(c.hasDep(), c.dep),
-                    skipped = c.skipped,
-                    station = c.quay.stationId,
-                    at = c.place(),
-                )
-            },
-    )
-}
-
-/** The way on from an offered vehicle. */
-internal fun Journey.way(): FollowWire.Way {
-    val rides = legsList.filter { it.hasRide() }.map { it.ride }
-    val second = rides.getOrNull(1)
-    return FollowWire.Way(
-        arrival = secs(arr).toDouble(),
-        exit = rides.firstOrNull()?.to?.seq,
-        through = second?.stayOnBoard == true,
-        from = rides.firstOrNull()?.from?.place(),
-        onward = second?.let { listOf(it.from) + it.intermediateList + it.to }.orEmpty().mapNotNull { it.place() },
-    )
-}

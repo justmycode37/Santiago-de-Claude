@@ -1,6 +1,7 @@
 package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.lineLabel
+import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.transfers.PLATFORM_CHANGED
 import app.omniroute.santiago.transfers.directionsUnavailable
 import java.time.Instant
@@ -130,6 +131,26 @@ internal object FollowText {
     }
 
     /** The notification's title: what to do now. */
+    /** They are on another vehicle than planned, and it goes that way: "a later 10". */
+    fun onAnother(which: FollowWire.Which, line: String, tr: (String) -> String): String =
+        tr(
+                when (which) {
+                    FollowWire.Which.LATER -> "Looks like you are on a later {1}"
+                    FollowWire.Which.EARLIER -> "Looks like you are on an earlier {1}"
+                    FollowWire.Which.ANOTHER -> "Looks like you are on another {1}"
+                },
+            )
+            .replace("{1}", line)
+
+    fun offer(o: RideOffer, tr: (String) -> String): String =
+        when (o.says.kind) {
+            FollowWire.OfferKind.STILL -> tr("Still on {1}?").replace("{1}", o.line)
+            FollowWire.OfferKind.VEHICLE ->
+                "${tr("Looks like you are on")} ${o.line}" +
+                    if (o.headsign.isBlank()) "" else " ${tr("to")} ${o.headsign}"
+            else -> onAnother(o.says.which, o.line, tr)
+        }
+
     fun title(s: FollowState, tr: (String) -> String): String {
         val leg = s.journey.legsList.getOrNull(s.legIndex)
         return when {
