@@ -489,6 +489,10 @@ final class JourneyStepsTests: XCTestCase {
         var j = twoRides()
         j.viaLeftOut = true
         XCTAssertNil(JourneyTimeline(j, destination: "Home", via: gone).viaSpot)
+        // (the next journey is to go by it again)
+        let trip = FollowedTrip(to: JourneyEnd(title: "Home", latitude: 0, longitude: 0), via: gone)
+        XCTAssertEqual(trip.by([], after: j), trip)
+        XCTAssertNil(trip.by([], after: twoRides()).via)
     }
 
     // MARK: News

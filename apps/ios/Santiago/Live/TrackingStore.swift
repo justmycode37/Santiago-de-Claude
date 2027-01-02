@@ -1103,7 +1103,7 @@ final class TrackingStore {
 
     /// The way on from the vehicle they are in, or (`taking`) from the one they have said they are in.
     private func plan(_ p: FollowWire.Plan) {
-        guard let own = own?.by(p.vias) else { return }
+        guard let j = follower?.trip.journey, let own = own?.by(p.vias, after: j) else { return }
         guard !p.taking else { return take(p, for: own) }
         // (the rules wait for the last one they have asked for)
         run("offer", isLater: true) { [weak self] isMine in
@@ -1181,7 +1181,7 @@ final class TrackingStore {
         let gone = isChanged ? (own?.via?.all ?? []).prefix(way.been).map(\.place.title) : []
         findWay { [weak self] isMine in
             guard isMine(), let self, let f = follower else { return }
-            var next = trip.by(way.vias), isFromHere = false, hasFound = false
+            var next = trip.by(way.vias, after: f.trip.journey), isFromHere = false, hasFound = false
             if way.start == .vehicle, let on = f.ridesOn(now: now) { hasFound = await planOn(from: on, next, isMine) }
             else {
                 if way.start == .position, let at = f.position {

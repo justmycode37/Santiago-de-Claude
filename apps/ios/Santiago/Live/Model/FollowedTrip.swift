@@ -19,8 +19,11 @@ nonisolated struct FollowedTrip: Codable, Equatable, Sendable {
         t.via = .chain(vias)
         return t
     }
-    /// It by those the rules leave of them, each with what is left of its stay.
-    func by(_ stays: [FollowWire.Stay]) -> FollowedTrip {
+
+    /// It by those the rules leave of them, each with what is left of its stay. Of a journey that goes without them they know none: the next one
+    /// is to go by them again.
+    func by(_ stays: [FollowWire.Stay], after journey: Journey) -> FollowedTrip {
+        if journey.viaLeftOut { return self }
         let all = via?.all ?? []
         return by(stays.map { JourneyVia(place: all[$0.n].place, stayS: Int($0.stayS)) })
     }
