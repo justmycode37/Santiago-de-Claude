@@ -205,8 +205,8 @@ export const journeyShown = () => {
   stepLayer.closed();
   copyLoaded();
   entriesNoted();
-  // (without them it has no address yet)
-  if (!rulesNow()) loadRules().then(entriesNoted, () => {});
+  // (until they are loaded it has no address)
+  loadRules().then(entriesNoted, () => {});
 };
 const reopenPlan = (d: PlanData) =>
   d.to ? (queueMicrotask(() => replan(d)), true) : d.link ? openLink(d.link) : (setPlanOpen(true), true);
@@ -267,7 +267,9 @@ export function restored(found: boolean, quiet = false, gone = '') {
       )
     );
   if (want.follow && followLayer.isOpen())
-    (FollowWire.back(rulesNow()!, { now: nowMs(), end: journeyEnd() }) === 'over' ? followLayer.closed : startFollowing)();
+    (FollowWire.back(rulesNow()!, { now: nowMs(), end: journeyEnd() }) === 'over'
+      ? followLayer.closed
+      : startFollowing)();
   else if (want.saved) {
     if (optionCount() > 1 && LAYERS.top() === 'plan') tripOpened();
   } else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();

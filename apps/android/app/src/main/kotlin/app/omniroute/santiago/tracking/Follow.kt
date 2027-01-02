@@ -17,11 +17,8 @@ import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Did
 import app.omniroute.santiago.kante.KanteClient
 import app.omniroute.santiago.kante.KanteException
-import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.OwnEngine
 import app.omniroute.santiago.live.askRefresh
-import app.omniroute.santiago.live.delayMs
-import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.live.lowPower
 import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.live.withFirstWalkMoved
@@ -50,12 +47,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -416,12 +411,13 @@ object Follow {
                     startsElsewhere = p.getBoolean("startsElsewhere", true),
                     alarmKey = p.getString("alarmKey", null) ?: UUID.randomUUID().toString(),
                 )
-            // over: 30 min after its end. A journey without times (nothing to say when it ends) is let go 6 h after it
-            // began.
-            val over =
-                s.model.end?.let { EngineClock.nowMs() > it + 30 * 60_000 }
-                    ?: (started > 0 && System.currentTimeMillis() > started + 6 * 3_600_000L)
-            if (over) {
+            val back =
+                FollowWire.Back(
+                    now = EngineClock.nowMs().toDouble(),
+                    end = s.model.end?.toDouble(),
+                    since = started.takeIf { it > 0 }?.let { EngineClock.fromPhone(it).toDouble() },
+                )
+            if (FollowWire.back(back) == FollowWire.Return.OVER) {
                 s.close()
                 stop(app)
                 return
@@ -665,6 +661,7 @@ object Follow {
         private fun timetableNow() = System.currentTimeMillis() + clockOffset
 
         val trips = HashMap<String, LiveTrip>()
+        /** When the engine last had news of each ride (s), by key. */
         private val seen = HashMap<String, Long>()
         val reroutes = HashMap<Int, Reroute>()
         private val lines = HashMap<String, List<LL>>()
@@ -684,9 +681,9 @@ object Follow {
         /** The last fix as the phone gave it. */
         private var heard: Fix? = null
         private var liveAt: Long? = null
-        private var offline = false
-        private var arrivedAt: Long? = null
-        private var liveJob: Job? = null
+        private var connected = true
+        private var networkJob: Job? = null
+        private var hearing: FollowWire.Hear? = null
         private var tickJob: Job? = null
         private var transferJob: Job? = null
         private var transfersDue = false
@@ -780,18 +777,16 @@ object Follow {
         /** Measurements move with the clock: no departure or vehicle jumps, and no alarm comes of it. */
         private fun clockChanged(offset: Long) {
             if (closed) return
-            val oldNow = timetableNow()
             val shift = offset - clockOffset
             clockOffset = offset
             setRouting(FollowRouting(routing.options))
             liveAt = liveAt?.plus(shift)
+            seen.replaceAll { _, at -> at + shift / 1000 }
             trips.replaceAll { _, live -> live.copy(at = live.at + shift) }
             reroutes.replaceAll { _, r -> r.copy(etaMs = r.etaMs?.plus(shift)) }
             rebuild(geometry = false)
-            val now = timetableNow()
             noteKey = ""
             newsModel = null
-            if (model.live(now) != model.live(oldNow)) liveJob?.cancel()
             recompute(quiet = true, forceAlarms = true)
             syncJobs()
         }
@@ -806,7 +801,7 @@ object Follow {
         private fun syncJobs() {
             if (!visible && !serviceOn) {
                 tickJob?.cancel()
-                liveJob?.cancel()
+                networkJob?.cancel()
                 transferJob?.cancel()
                 ownJob?.cancel()
                 steps.stop()
@@ -820,7 +815,14 @@ object Follow {
                     }
                 }
             }
-            if (liveJob?.isActive != true) liveJob = scope.launch { liveLoop() }
+            if (networkJob?.isActive != true) {
+                networkJob = scope.launch {
+                    networkAvailability(app).collect {
+                        connected = it
+                        recompute()
+                    }
+                }
+            }
             if (transfersDue && transferJob?.isActive != true) refreshTransfers()
         }
 
@@ -857,6 +859,7 @@ object Follow {
         private fun ride(leg: Int, found: LiveTrip): Boolean {
             val next = journey.on(leg, found.trip) ?: return false
             trips[next.getLegs(leg).ride.key] = found
+            seen[next.getLegs(leg).ride.key] = found.at / 1000
             journey = next
             rebuild(geometry = true)
             // What was said of their stop was by the times of the other one.
@@ -865,8 +868,6 @@ object Follow {
             FollowAlarm.again(app, alarmKey, leg)
             FollowAlarm.again(app, alarmKey, leg, TimetableAlerts.STOP_ID)
             save(app, this)
-            liveJob?.cancel()
-            syncJobs()
             refreshTransfers()
             return true
         }
@@ -1138,48 +1139,17 @@ object Follow {
             }
         }
 
-        // A lost route cancels the current request. Reconnection bypasses the
-        // failure backoff. The trip still expires on time while disconnected.
-        private suspend fun liveLoop() =
-            networkAvailability(app).collectLatest { connected ->
-                val unavailable = !connected
-                if (offline != unavailable && !closed) {
-                    offline = unavailable
-                    recompute()
-                }
-                while (currentCoroutineContext().isActive && !closed) {
-                    val now = timetableNow()
-                    val first = model.first ?: now
-                    val end = model.end ?: first
-                    val poll =
-                        journey
-                            .livePoll(now, seen, startMs = first, endMs = end)
-                            .copy(
-                                followed = true,
-                                arrived = arrivedAt != null,
-                                offline = unavailable,
-                                lowPower = app.lowPower(),
-                            )
-                    val next = LiveWire.poll(poll) ?: return@collectLatest
-                    if (
-                        (!next.active && now >= end) ||
-                            (arrivedAt?.let { EngineClock.elapsedMs() - it > 10 * 60_000 } == true)
-                    ) {
-                        Follow.stop(app)
-                        return@collectLatest
-                    }
-                    if (!connected || !serviceOn && !visible || next.due.isEmpty()) {
-                        delay(next.delayMs())
-                        continue
-                    }
-                    val after =
-                        if (refresh(now)) next else LiveWire.poll(poll.copy(failed = true)) ?: return@collectLatest
-                    delay(after.delayMs())
-                }
-            }
+        /** What the rules want the live times for. They are asked for while the engine may be open. */
+        private fun hear() {
+            val ask = hearing ?: return
+            if (!visible && !serviceOn) return
+            hearing = null
+            scope.launch { refresh(ask.id) }
+        }
 
         /** Refresh returns an assessment for the full journey, including changes between its rides. */
-        private suspend fun refresh(now: Long): Boolean {
+        private suspend fun refresh(id: Long) {
+            val now = timetableNow()
             val answer =
                 try {
                     askRefresh(listOf(journey), seen, now, kante()::refresh)
@@ -1188,12 +1158,11 @@ object Follow {
                 } catch (_: Exception) {
                     null
                 }
-            if (closed) return false
+            if (closed) return
             val at = timetableNow()
             if (answer != null) {
                 answer.trips.forEach { (key, t) -> trips[key] = LiveTrip(t.trip, at) }
                 if (answer.freshFor(journey, now)) liveAt = at
-                offline = false
             }
             val previous = journey
             // Who has not set out yet is told to leave later for a late train, as in the trip itself.
@@ -1215,10 +1184,9 @@ object Follow {
                     }
                 publishJourney(safe)
             } else rebuild(geometry = false)
-            recompute()
+            recompute(did = Did(heard = FollowWire.Heard(id, answer != null)))
             if (previous !== source || (answer != null && transfersDue && transferJob?.isActive != true))
                 refreshTransfers()
-            return answer != null
         }
 
         /**
@@ -1322,7 +1290,10 @@ object Follow {
             Following.Host(
                 offset = clockOffset,
                 isSeen = visible || serviceOn,
-                isOnline = !offline,
+                isHidden = !visible,
+                isOnline = connected,
+                lowPower = app.lowPower(),
+                heard = seen,
                 offers = true,
                 startsElsewhere = startsElsewhere,
                 alight = prefs.alightBuzz && OwnSwitch.works,
@@ -1350,6 +1321,12 @@ object Follow {
                 return reply
             }
             val view = reply.show ?: return reply
+            if (view.over) {
+                Follow.stop(app)
+                return reply
+            }
+            reply.hear?.let { hearing = it }
+            hear()
             reply.walk?.let(::reroute)
             reply.look?.let(::lookAround)
             reply.plan?.let(::propose)
@@ -1381,14 +1358,11 @@ object Follow {
                         startedAt = startedAt,
                         rerouting = view.asking,
                         liveAt = liveAt,
-                        offline = offline,
                         rideOffer = onOffer?.offer,
                     ),
                 )
             val getOffAlerts = getOffAlerts(now)
             val s = described.copy(engineJourney = journey)
-            if (s.arrived && arrivedAt == null) arrivedAt = EngineClock.elapsedMs()
-            if (!s.arrived && !isOver) arrivedAt = null
             mutable.value = s
             val canAlert = prefs.alightBuzz && view.canAlert
             // Booked even while the service runs: its main-thread tick can sleep with the CPU, and an RTC_WAKEUP alarm

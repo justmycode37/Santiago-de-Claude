@@ -403,7 +403,7 @@ const heardAll = (): Promise<void> =>
   LE.askLive({
     id: 1,
     due: S.journey.steps.flatMap((st: FakeStep, step: number) =>
-      st.type === 'ride' ? st.s.legs.map((_: object, leg: number) => ({ step, leg })) : [],
+      (st.s?.legs ?? []).map((_: object, leg: number) => ({ step, leg })),
     ),
   });
 async function live(tripId: string, calls: StopCall[]) {

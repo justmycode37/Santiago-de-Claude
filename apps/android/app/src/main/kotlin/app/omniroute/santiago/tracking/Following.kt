@@ -3,6 +3,8 @@ package app.omniroute.santiago.tracking
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Did
 import app.omniroute.santiago.kante.FollowWire.Live
+import app.omniroute.santiago.live.isObserved
+import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.transfers.directionsUnavailable
 import java.util.concurrent.atomic.AtomicLong
 import kante.v1.Journey
@@ -34,7 +36,11 @@ internal class Following(kept: String? = null) {
     data class Host(
         val offset: Long = 0,
         val isSeen: Boolean = true,
+        val isHidden: Boolean = false,
         val isOnline: Boolean = true,
+        val lowPower: Boolean = false,
+        /** When the engine last had news of each ride (s), by key. */
+        val heard: Map<String, Long> = emptyMap(),
         val offers: Boolean = false,
         val startsElsewhere: Boolean = true,
         val alight: Boolean = false,
@@ -78,13 +84,15 @@ internal class Following(kept: String? = null) {
                 now = now.toDouble(),
                 offset = host.offset.toDouble(),
                 seen = host.isSeen,
+                hidden = host.isHidden,
                 online = host.isOnline,
+                lowPower = host.lowPower,
                 offers = host.offers,
                 direct = true,
                 alight = host.alight,
                 journey = journey,
                 version = m.version.toLong(),
-                steps = m.steps.map { it.live(m, now) },
+                steps = m.steps.map { it.live(m, now, host.heard) },
                 end = m.end?.toDouble(),
                 destination = m.destination?.place(),
                 startsElsewhere = host.startsElsewhere,
@@ -147,7 +155,7 @@ private fun Step.line(): FollowWire.Line {
     )
 }
 
-private fun Step.live(m: TripModel, now: Long): Live =
+private fun Step.live(m: TripModel, now: Long, heard: Map<String, Long>): Live =
     when (this) {
         is RideStep ->
             Live(
@@ -170,6 +178,9 @@ private fun Step.live(m: TripModel, now: Long): Live =
                             key = leg.key,
                             to = leg.to.seq,
                             stops = stops.mapIndexed { k, call -> FollowWire.LegStop(k, call.seq) },
+                            heard = heard[leg.key]?.times(1000.0),
+                            live = leg.isObserved() || leg.hasLiveForecast(),
+                            plannedLive = leg.hasLiveForecast(),
                         ),
                     ),
                 vehicleKm = vehicleKm(this, now),

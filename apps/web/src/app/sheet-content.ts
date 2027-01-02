@@ -2423,9 +2423,7 @@ export function renderFoot() {
     : kBtn('pill-btn start', null, startFollowing, kIcon('nav', 18), 'Start');
   const bar = dv(
     'actionbar',
-    following
-      ? kBtn('pill-btn', 'Stop following the trip', endFollowing, 'Stop')
-      : null,
+    following ? kBtn('pill-btn', 'Stop following the trip', endFollowing, 'Stop') : null,
     navBtn,
     following ? null : ticket,
     more,
