@@ -176,7 +176,7 @@ internal class TripSessionController(
                 }
             val nextFormationSeq =
                 uiState.selectedFormationSeq?.takeIf { seq ->
-                    loaded.callsList.any { it.seq == seq }
+                    loaded.callsList.any { it.seq == seq && !it.skipped }
                 }
                     ?: (if (uiState.trip == null) callSeqForHint(loaded, initialPlatform) else null)
                     ?: defaultFormationStopSeq(loaded, pos, engineNowSec)
