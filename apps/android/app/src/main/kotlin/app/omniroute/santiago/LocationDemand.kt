@@ -1,6 +1,7 @@
 package app.omniroute.santiago
 
 import app.omniroute.santiago.kante.AppWire
+import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.map.contains
 import kante.v1.BBox
 import kante.v1.Coord
@@ -19,6 +20,31 @@ internal enum class PositionMode {
 internal fun sheetHidesMap(panel: Panel?, exploring: Boolean, windowWidthDp: Float, sheetFraction: Float): Boolean =
     panel != null && panel != Panel.FollowRide && !exploring && windowWidthDp < 700f && sheetFraction >= .9f
 
+/** Keeps the last answer for one owner while the complete demand and rule source stay the same. */
+internal class LocationDemandCache {
+    private class Entry(
+        val demand: AppWire.Demand,
+        val rules: ((String) -> String?)?,
+        val answer: AppWire.Subscription,
+    )
+
+    @Volatile private var last: Entry? = null
+
+    fun ask(demand: AppWire.Demand): AppWire.Subscription {
+        val rules = Rules.forTests
+        last?.let { cached ->
+            if (cached.rules === rules && cached.demand == demand) return cached.answer
+        }
+        val immutable = demand.copy(needs = demand.needs.toList())
+        val answer = AppWire.location(immutable)
+        if (Rules.forTests === rules) last = Entry(immutable, rules, answer)
+        return answer
+    }
+}
+
+private fun askLocation(demand: AppWire.Demand, cache: LocationDemandCache?): AppWire.Subscription =
+    cache?.ask(demand) ?: AppWire.location(demand)
+
 internal fun positionSubscription(
     panel: Panel?,
     ready: Boolean,
@@ -35,9 +61,10 @@ internal fun positionSubscription(
     faceForward: Boolean = false,
     cameraHasSensor: Boolean = true,
     inVehicle: Boolean = false,
+    cache: LocationDemandCache? = null,
 ): Pair<PositionMode, Boolean> {
     val result =
-        AppWire.location(
+        askLocation(
             AppWire.Demand(
                 foreground = true,
                 tracking = if (following) AppWire.Tracking.PRECISE else AppWire.Tracking.OFF,
@@ -56,6 +83,7 @@ internal fun positionSubscription(
                 cameraSensor = cameraHasSensor,
                 needs = if (inVehicle) listOf("vehicle") else emptyList(),
             ),
+            cache,
         )
     val mode =
         when (result.mode) {
