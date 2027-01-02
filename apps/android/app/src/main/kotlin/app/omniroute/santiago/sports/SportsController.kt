@@ -140,6 +140,8 @@ internal class SportsController(
     private var positionSide: Side? = null
     private var routeJob: Job? = null
     private var areaJob: Job? = null
+    private var statusJob: Job? = null
+    private var fitPending = false
 
     /** The last box asked of the map, to show again when the sheet comes back (SportsSheetMemory). */
     private var lastFit: GeoBox? = null
@@ -189,6 +191,7 @@ internal class SportsController(
     fun openArea(info: AreaInfo) {
         skiDay = null
         areaJob?.cancel()
+        cancelStatus()
         routeJob?.cancel()
         positionSide = null
         keptChoice = null
@@ -216,16 +219,18 @@ internal class SportsController(
         areaJob = scope.launch {
             val loaded = repo.area(sport, info.id)
             if (open?.id != info.id) return@launch
+            val pendingRoute = planning && area == null
+            if (loaded != null) fit(GeoBox(loaded.west, loaded.south, loaded.east, loaded.north))
             area = loaded
             areaState = if (loaded == null) Load.FAILED else Load.READY
             if (loaded != null) {
-                fit(GeoBox(loaded.west, loaded.south, loaded.east, loaded.north))
+                // A route started while the map links load already uses this area.
+                if (pendingRoute) compute()
                 if (sport == Sport.SKI) {
                     pisteMap = repo.pisteMaps()[info.id].orEmpty()
                     pisteMapsAll = repo.pisteMapEntries()
                 }
                 if (liftStatusOn) readStatus(info, loaded)
-                if (planning) compute()
             }
         }
     }
@@ -233,6 +238,7 @@ internal class SportsController(
     fun closeArea() {
         skiDay = null
         areaJob?.cancel()
+        cancelStatus()
         routeJob?.cancel()
         positionSide = null
         keptChoice = null
@@ -331,6 +337,7 @@ internal class SportsController(
         query = s.query
         val info = s.open ?: return
         areaJob?.cancel()
+        cancelStatus()
         routeJob?.cancel()
         open = info
         area = repo.cached(sport, info.id)
@@ -349,7 +356,6 @@ internal class SportsController(
         note = s.note
         computing = false
         status = null
-        statusLoading = false
         pisteMap = emptyList()
         stepsOpen = s.stepsOpen
         skiDay = s.skiDay
@@ -369,7 +375,8 @@ internal class SportsController(
                 pisteMap = repo.pisteMaps()[info.id].orEmpty()
                 pisteMapsAll = repo.pisteMapEntries()
             }
-            if (liftStatusOn) readStatus(info, loaded) else if (planning && options.isEmpty()) compute()
+            if (liftStatusOn) readStatus(info, loaded, refreshWaits = true)
+            else if (planning && options.isEmpty()) compute()
         }
     }
 
@@ -604,30 +611,47 @@ internal class SportsController(
     }
 
     fun setLiftStatus(on: Boolean) {
-        keptChoice = null
-        preferredHardest = options.getOrNull(chosen)?.hardest
+        val changed = liftStatusOn != on
         liftStatusOn = on
         store.setLiftStatus(on)
         val info = open
         val a = area
         if (!on) {
+            cancelStatus()
             status = null
-            compute(fitCamera = false)
-        } else if (info != null && a != null) readStatus(info, a)
+            refreshRouteForLifts()
+        } else if (info != null && a != null) readStatus(info, a, changed)
     }
 
     /** A one-off Ski day inquiry never turns on lift busyness or changes routing. */
     suspend fun checkDayLifts(info: AreaInfo, area: Area): LiftStatus? =
         withContext(Dispatchers.IO) { radar?.status(info, area) }
 
-    private fun readStatus(info: AreaInfo, a: Area) {
+    private fun cancelStatus() {
+        statusJob?.cancel()
+        statusJob = null
+        statusLoading = false
+    }
+
+    private fun refreshRouteForLifts() {
+        // A swap or endpoint edit already in progress owns the next selection and camera.
+        if (!computing && options.isNotEmpty()) {
+            keptChoice = null
+            preferredHardest = options.getOrNull(chosen)?.hardest
+        }
+        compute(fitCamera = computing && fitPending)
+    }
+
+    private fun readStatus(info: AreaInfo, a: Area, refreshWaits: Boolean = false) {
         val r = radar ?: return
+        statusJob?.cancel()
         statusLoading = true
-        scope.launch {
+        statusJob = scope.launch {
             val s = withContext(Dispatchers.IO) { runCatching { r.status(info, a) }.getOrNull() }
             if (open?.id == info.id && liftStatusOn) {
+                val refresh = refreshWaits || status?.open != s?.open || (planning && options.isEmpty() && !computing)
                 status = s
-                compute(fitCamera = false)
+                if (refresh) refreshRouteForLifts()
             }
             statusLoading = false
         }
@@ -636,7 +660,7 @@ internal class SportsController(
     fun choose(i: Int, fitCamera: Boolean = true) {
         if (i in options.indices) {
             keptChoice = null
-            preferredHardest = null
+            preferredHardest = if (computing && !fitPending) options[i].hardest else null
             chosen = i
             if (fitCamera) boxOfLines(routeLines(sport, options, i, false))?.let(::fit)
         }
@@ -659,6 +683,7 @@ internal class SportsController(
             computing = false
             return
         }
+        fitPending = fitCamera
         computing = true
         val kmh = skiSpeedInUse
         val (bikeKmh, climb) = bikeSpeedInUse
@@ -707,12 +732,17 @@ internal class SportsController(
                 } catch (_: Exception) {
                     emptyList()
                 }
+            val previous = options.getOrNull(chosen)
             options = result
             val wantedHardest = preferredHardest
             preferredHardest = null
             val pick =
                 keptChoice?.takeIf { it in result.indices }
-                    ?: wantedHardest?.let { h -> result.indexOfFirst { it.hardest == h }.takeIf { it >= 0 } }
+                    ?: wantedHardest?.let { grade ->
+                        val matches = result.indices.filter { result[it].hardest == grade }
+                        if (matches.size < 2 || previous == null) matches.firstOrNull()
+                        else matches.firstOrNull { result[it].samePathAs(previous) } ?: matches.first()
+                    }
                     ?: 0
             chosen = pick
             note = if (lostAll) "This area could not be read." else if (result.isEmpty()) noWayNote(a, s, e) else null
@@ -721,6 +751,15 @@ internal class SportsController(
             computing = false
         }
     }
+
+    // Two alternatives can share a grade. The same run can have a different wait time.
+    private fun Route.samePathAs(other: Route): Boolean =
+        legs.size == other.legs.size &&
+            legs.indices.all { i ->
+                val a = legs[i]
+                val b = other.legs[i]
+                a.kind == b.kind && a.name == b.name && a.points == b.points
+            }
 
     private fun noWayNote(a: Area, s: Endpoint, e: Endpoint): String {
         if (distM(s.at, e.at) < 25) return "The start and the end are the same place."

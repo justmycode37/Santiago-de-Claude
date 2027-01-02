@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -81,29 +83,136 @@ class SportsUiParityTest {
     }
 
     @Test
-    fun speedChangeKeepsChosenDifficultyWhileSwapResetsToFirst() {
-        val c = controller()
-        until { c.indexState == Load.READY }
-        c.openArea(c.areas[0])
-        until { c.area != null }
-        c.beginRoute(to = bottom, from = top)
-        until { !c.computing && c.options.size == 2 }
-        c.choose(1)
-        val pickedHardest = c.options[1].hardest
-        val fitIdBeforeSpeed = c.fit!!.id
+    fun speedChangeKeepsChosenDifficultyWhileSwapResetsToFirst() = runBlocking {
+        withTimeout(5000) {
+            val readingMaps = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val finishMaps = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val source = SportsSource { path ->
+                if (path == "ski/maps.json") {
+                    readingMaps.complete(Unit)
+                    finishMaps.await()
+                }
+                files[path]
+            }
+            val c = SportsController(Sport.SKI, SportsRepository(source), SportsStore(null), this, null)
+            val jobs = coroutineContext.job
+            jobs.children.toList().joinAll()
+            assertEquals(Load.READY, c.indexState)
+            c.openArea(c.areas[0])
+            readingMaps.await()
+            assertNotNull(c.area)
+            val areaLoad = jobs.children.single()
+            suspend fun awaitRoute() {
+                jobs.children.filter { it !== areaLoad }.toList().joinAll()
+                assertFalse(c.computing)
+            }
 
-        val priorTime = c.options[1].s
-        c.setSkiSpeed(30.0)
-        until { !c.computing }
-        assertEquals(2, c.options.size)
-        assertTrue(c.options[1].s in 0.0..<priorTime)
-        assertEquals(pickedHardest, c.options[c.chosen].hardest)
-        assertEquals(fitIdBeforeSpeed, c.fit!!.id)
+            c.beginRoute(to = bottom, from = top)
+            awaitRoute()
+            assertEquals(2, c.options.size)
+            c.choose(1)
+            val pickedHardest = c.options[1].hardest
+            val fitIdBeforeSpeed = c.fit!!.id
+            val priorTime = c.options[1].s
 
-        c.swap()
-        until { !c.computing }
-        assertEquals("Bottom", c.start?.title)
-        assertEquals(0, c.chosen)
+            c.setSkiSpeed(30.0)
+            awaitRoute()
+            assertEquals(2, c.options.size)
+            assertTrue(c.options[1].s in 0.0..<priorTime)
+            assertEquals(pickedHardest, c.options[c.chosen].hardest)
+            assertEquals(fitIdBeforeSpeed, c.fit!!.id)
+
+            // Loading the list of piste maps must not replace the route the skier chose.
+            finishMaps.complete(Unit)
+            areaLoad.join()
+            awaitRoute()
+            assertEquals(fitIdBeforeSpeed, c.fit!!.id)
+            assertEquals(pickedHardest, c.options[c.chosen].hardest)
+
+            c.swap()
+            awaitRoute()
+            assertEquals("Bottom", c.start?.title)
+            assertEquals(0, c.chosen)
+        }
+    }
+
+    @Test
+    fun lateLiftClosureKeepsTheChosenRunButBlocksTheReturnTrip() = runBlocking {
+        withTimeout(5000) {
+            val requested = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val radar =
+                LiftRadar(
+                    JsonFetcher { url ->
+                        when {
+                            url.endsWith("/index.json") -> {
+                                requested.complete(Unit)
+                                release.await()
+                                MiniJson.parse(
+                                    """{"resorts":[{"id":"t","country":"ch","name":"Testhorn","linked_area":"testhorn","location":{"lat":46.005,"lon":7.005}}]}""",
+                                )
+                            }
+                            url.endsWith("/ch/t.json") -> MiniJson.parse("""{"details":"d/t.json"}""")
+                            else ->
+                                MiniJson.parse(
+                                    """{"updated_at":"${java.time.Instant.now()}","lifts":[{"name":"Testhorn-Express","type":"drag_lift","status":"closed"}]}""",
+                                )
+                        }
+                    },
+                )
+            val store = SportsStore(null).apply { setLiftStatus(true) }
+            // This lift only goes uphill. Both downhill runs are offered regardless of the time of day.
+            val area = UI_AREA.replace("gondola", "drag_lift")
+            val local = SportsRepository(SportsSource { if (it == "ski/testhorn.json") area else files[it] })
+            val c = SportsController(Sport.SKI, local, store, this, radar)
+            val jobs = coroutineContext.job
+            jobs.children.toList().joinAll()
+            c.openArea(c.areas.single())
+            requested.await()
+            val statusJob = jobs.children.single()
+            c.beginRoute(to = bottom, from = top)
+            jobs.children.filter { it !== statusJob }.toList().joinAll()
+            assertEquals(2, c.options.size)
+            c.choose(1)
+            val fit = c.fit!!.id
+            val chosen = c.options[1].points
+
+            release.complete(Unit)
+            statusJob.join()
+            jobs.children.toList().joinAll()
+            assertEquals(listOf(false), c.status?.open)
+            assertEquals(chosen, c.options[c.chosen].points)
+            assertEquals(fit, c.fit!!.id)
+
+            c.swap()
+            jobs.children.toList().joinAll()
+            assertTrue(c.options.isEmpty())
+        }
+    }
+
+    @Test
+    fun aTapDuringRecalculationUsesTheLatestSelection() = runBlocking {
+        withTimeout(5000) {
+            val area = UI_AREA.replace("gondola", "drag_lift")
+            val local = SportsRepository(SportsSource { if (it == "ski/testhorn.json") area else files[it] })
+            val store = SportsStore(null).apply { setLiftStatus(true) }
+            val c = SportsController(Sport.SKI, local, store, this, null)
+            val jobs = coroutineContext.job
+            jobs.children.toList().joinAll()
+            c.openArea(c.areas.single())
+            jobs.children.toList().joinAll()
+            c.beginRoute(to = bottom, from = top)
+            jobs.children.toList().joinAll()
+            assertEquals(2, c.options.size)
+            assertEquals(0, c.chosen)
+            c.setLiftStatus(false)
+            assertTrue(c.computing)
+            c.choose(1)
+            val red = c.options[c.chosen].points
+            jobs.children.toList().joinAll()
+            assertEquals(1, c.chosen)
+            assertEquals(red, c.options[c.chosen].points)
+        }
     }
 
     @Test
