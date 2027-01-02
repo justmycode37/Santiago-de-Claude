@@ -741,8 +741,9 @@ import XCTest
         // 5) Clear kept stops immediately when NearbyKept.forget runs.
         m.showKept()
         XCTAssertEqual(m.stops.count, 1)
+        let before = m.timesDeleted
         NearbyKept.forget(d)
-        XCTAssertEqual(m.timesDeleted, 1)
+        XCTAssertEqual(m.timesDeleted, before + 1)
         m.dropKept()
         XCTAssertTrue(m.stops.isEmpty && m.phase == .loading && !m.isShowingKept)
     }

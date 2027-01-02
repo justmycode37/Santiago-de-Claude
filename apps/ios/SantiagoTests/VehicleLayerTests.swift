@@ -227,6 +227,9 @@ struct VehicleLayerTests {
         #expect(was[0].accessibilityActivate() && source.openVehicle == "near")
         // moved to the other one, the map has that first once it rests
         model.setCamera(center: Self.at(60, 100), duration: 0)
+        // (it may count as resting before it has drawn that: what is on the screen then is the picture from before)
+        layer.cameraSettled(try #require(model.viewport))
+        #expect(spoken() == ["far", "near"])
         #expect(await until { spoken() == ["far", "near"] })
         // Without live data it says so.
         #expect(elements().first?.accessibilityValue == nil)

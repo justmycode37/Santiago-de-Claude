@@ -433,6 +433,23 @@ fn an_offer_is_taken_with_the_plan_made_last() {
     assert!(it.plan_from(s + 5).is_none());
 }
 
+/// A phone reads two clocks one after the other to say how far they are apart: that is never quite the same twice.
+#[test]
+fn a_fix_is_looked_at_once_however_the_clocks_are_read() {
+    let mut it = Other::new();
+    it.looked();
+    let (s, plan) = it.plan_from(65).unwrap();
+    let (s, look) = (s + 5..s + 90)
+        .step_by(5)
+        .find_map(|s| Some((s, it.go(s)["look"].clone())).filter(|l| !l.1.is_null()))
+        .unwrap();
+    // No vehicle is around any more: the next fix will say so, not the one that was with it.
+    let none = json!({"trips":{"id":look["id"],"answer":crate::timeline::known(r#"{"trips":[]}"#, vec![])}});
+    it.0.with(s * 1000, json!({"offset":0.4,"did":none}));
+    let out = it.did(s, json!({"way":{"id":plan["id"],"way":Other::way()}}));
+    assert_eq!(out["show"]["offer"]["key"], "a|d", "{out}");
+}
+
 #[test]
 fn a_question_before_the_switch_outlives_a_tunnel() {
     for (yes, vias) in [(true, json!([])), (false, json!([{"n":0,"stayS":0.}]))] {

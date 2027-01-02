@@ -394,7 +394,10 @@ final class VehicleLayer: MapLayer {
         for v in source.vehicles {
             guard let box = boxes[v.id], box.intersects(free),
                   !isAlone || v.id == source.focusedVehicle || v.id == source.openVehicle else { continue }
-            (seen[v.id], far[v.id]) = (v, hypot(box.midX - middle.x, box.midY - middle.y))
+            // (the boxes are those of the last picture, and the map may have been put elsewhere since)
+            let at = source.layout.mark(v.id).map { surface.point(for: $0.coordinate) }
+                ?? CGPoint(x: box.midX, y: box.midY)
+            (seen[v.id], far[v.id]) = (v, hypot(at.x - middle.x, at.y - middle.y))
         }
         let was = spokenOnes
         spokenOnes = [:]
