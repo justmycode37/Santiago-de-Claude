@@ -7,6 +7,8 @@ import { Engine, LocalEngine, ViaSchema } from '../../apps/web/src/gen/kante/v1/
 test('generated RPCs expose only metadata and formation and use one via representation', () => {
   assert.deepEqual(Object.keys(Engine.method).sort(), ['getFormation', 'getMeta']);
   assert.deepEqual(Object.keys(LocalEngine.method).sort(), [
+    'aboard',
+    'around',
     'departures',
     'due',
     'getTrip',
