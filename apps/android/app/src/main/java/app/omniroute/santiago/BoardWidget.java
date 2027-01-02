@@ -247,6 +247,8 @@ public class BoardWidget extends AppWidgetProvider {
             for (String k : KEYS) e.remove(k + id);
         }
         e.apply();
+        // One alarm serves all boards. The removed board may have been the earliest.
+        scheduleNext(ctx, new WidgetSnapshots(prefs(ctx), System.currentTimeMillis()));
     }
 
     /** Widgets restored from a backup (a new phone): new ids, the stops of the old ones. */
