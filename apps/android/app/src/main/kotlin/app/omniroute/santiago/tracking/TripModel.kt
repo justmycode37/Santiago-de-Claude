@@ -7,6 +7,7 @@ import app.omniroute.santiago.journeys.asPlanned
 import app.omniroute.santiago.journeys.by
 import app.omniroute.santiago.journeys.laid
 import app.omniroute.santiago.journeys.parts
+import app.omniroute.santiago.journeys.plan
 import app.omniroute.santiago.journeys.written
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.decodePath
@@ -209,6 +210,10 @@ internal class TripModel(private val written: Written, private val arranged: Arr
 
     val first: Long
         get() = laid.start.ms()
+
+    /** Earlier of the live start and the planned departure: a long delay never turns GPS or ticks off mid-wait. */
+    val activeFrom: Long
+        get() = journey.plan.dep.takeIf { it > 0 }?.let { minOf(first, secs(it)) } ?: first
 
     val end: Long
         get() = laid.end.ms()

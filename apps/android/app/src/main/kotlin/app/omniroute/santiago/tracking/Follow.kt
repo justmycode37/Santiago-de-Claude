@@ -573,7 +573,7 @@ object Follow {
         if (visible && activityLocationActive) return 0
         val s = session ?: return 0
         val st = mutable.value ?: return 1000
-        val ms = FixPolicy.intervalMs(st, s.model?.first, EngineClock.nowMs(), visible)
+        val ms = FixPolicy.intervalMs(st, s.model?.activeFrom, EngineClock.nowMs(), visible)
         return when {
             ms <= 1_000 -> ms
             own.status.isNearExit -> 1_000
@@ -827,7 +827,7 @@ object Follow {
             val now = timetableNow()
             val f = following.fix
             return when {
-                (model?.first ?: now) - now > 30 * 60_000 -> 60_000
+                (model?.activeFrom ?: now) - now > 30 * 60_000 -> 60_000
                 own.status.isNearExit || own.status.standsAt != null || onward != null -> 1000
                 f != null && now - f.t < 10_000 -> 10_000 // fixes drive it
                 else -> 5000
