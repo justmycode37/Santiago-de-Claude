@@ -6,7 +6,6 @@ import Foundation
 
 nonisolated enum TrackTuning {
     static let usableAcc = Double(StartupPolicy.trackingAccuracyM)
-    static let atStopKm = 0.05
     /// So good (m) and so new (ms) a fix has to be for metres to be said.
     static let metresAcc = 40.0, metresMs = 20000.0
     /// The trip is followed from this long before its start until this long after its end (s).
@@ -183,7 +182,6 @@ nonisolated struct TripFollower: Sendable {
             taken = fix
         }
         riding = Set(show.riding.compactMap { trip.steps[$0].ride })
-        trip.rolling.formUnion(show.rolling.compactMap { trip.steps[$0].ride })
         var isNews = false
         for (i, m) in show.marks.enumerated() {
             trip.steps[i].seen = m.seen.map { $0 / 1000 }

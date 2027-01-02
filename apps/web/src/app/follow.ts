@@ -19,7 +19,6 @@ import {
   legEnd,
   liveMs,
   modeOf,
-  rolling,
   routedSpan,
   spareOf,
   stopKms,
@@ -294,7 +293,6 @@ function show(view: FollowWire.Show | null, rings: boolean) {
     steps.forEach((st, i) => {
       if (st.type !== 'ride') return;
       ridden[view.riding.includes(i) ? 'add' : 'delete'](st.s);
-      rolling[view.rolling.includes(i) ? 'add' : 'delete'](st.s);
     });
     view.marks.forEach((m, i) => mark(steps[i], m));
   }

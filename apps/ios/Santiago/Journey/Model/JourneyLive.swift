@@ -252,26 +252,6 @@ nonisolated extension JourneyTimeline {
         }
     }
 
-    // MARK: Along a ride
-
-    /// Each stop's km along the ride's path.
-    func stopKms(_ i: Int) -> [Double] {
-        let st = steps[i], cum = LiveGeo.cumKm(st.path)
-        return st.stopAt.map { cum.indices.contains($0) ? cum[$0] : 0 }
-    }
-    static let atStopKm = 0.05
-    /// How far along the line the first stop goes: a train's platform is long. At most half way to the next stop.
-    func platformKm(_ i: Int, kms: [Double]) -> Double {
-        let long = rides[steps[i].ride!].line.mode == .train ? 0.3 : 0.1, k0 = kms.first ?? 0
-        return k0 + max(Self.atStopKm, min(long, ((kms.count > 1 ? kms[1] : .infinity) - k0) / 2))
-    }
-    /// On its way with you: past its first stop, or seen rolling there. Beside the line along the platform you may still be waiting for it.
-    func movedOff(_ i: Int, kmIn: Double, rolling: Bool = false) -> Bool {
-        let kms = stopKms(i), n = steps[i].ride!,
-            rolling = rolling || self.rolling.contains(n) || rides[n].legs[0].onboard
-        return kmIn > (rolling ? (kms.first ?? 0) + Self.atStopKm : platformKm(i, kms: kms))
-    }
-
     // MARK: The vias' stays
 
     /// Where the traveller is, from the part of the journey (`Journey.parts`) they are on.

@@ -377,7 +377,6 @@ nonisolated enum FollowWire {
         var progress: Position? = nil
         var question: ViaAsked? = nil
         var riding: [Int]
-        var rolling: [Int]
         var settled: Bool
         var share: Double
         var station: Int? = nil

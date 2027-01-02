@@ -883,7 +883,6 @@ impl Session {
             settled: m.permanent,
             fix: self.fix.map(|(raw, point, acc)| Reading { ll: point, t: raw.t + offset, acc, speed: raw.speed }),
             riding: m.riding.iter().copied().collect(),
-            rolling: m.rolling.iter().copied().collect(),
             boarding: m.boarding.result,
             early: m.early,
             gone: m.gone,

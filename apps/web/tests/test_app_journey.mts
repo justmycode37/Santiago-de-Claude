@@ -615,7 +615,6 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
         [
           'journey-steps.ts',
           {
-            movedOff: (_: object, km: number) => km > 0.1,
             journeyStart: () => now,
             journeyEnd: () => now,
             applyLiveTimes: nothing,
@@ -808,7 +807,6 @@ await testAsync('live-engine say, journey-actions copy, journey-map records & sk
           'journey-steps.ts',
           {
             isOnboard: () => false,
-            movedOff: (_: object, km: number) => km > 0.1,
             dayLabel: () => 'Today',
             fmtTime: fmtHm,
             journeyStart: () => T,
@@ -1012,7 +1010,6 @@ await testAsync('live-engine: features asked for at once when back online, vehic
               'viaStep',
               'locate',
               'endOfTrip',
-              'movedOff',
               'isRide',
               'liveMs',
               'lateMin',

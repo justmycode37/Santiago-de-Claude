@@ -406,9 +406,8 @@ pub struct Show {
     pub settled: bool,
     /// Where the fixes have them by themselves, off any line.
     pub fix: Option<Reading>,
-    /// The rides they have been on, and those that surely moved off with them.
+    /// The rides they have been on.
     pub riding: Vec<usize>,
-    pub rolling: Vec<usize>,
     pub boarding: BoardingAt,
     /// The rides that they got off too early, that left without them, and that they got off last where they were to.
     pub early: Option<usize>,

@@ -162,8 +162,6 @@ nonisolated struct JourneyTimeline: Sendable {
     /// The extra change time of Settings, minutes.
     var extraMin: Int
     var destination: String
-    /// The rides seen rolling with the traveller on board, though still beside the platform (set while a trip is followed).
-    var rolling: Set<Int> = []
 
     init(_ journey: Journey, destination: String, via: JourneyVia? = nil, extraMin: Int = 0) {
         self.journey = journey
@@ -477,8 +475,7 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     /// `origin`: what the start is called, where it may be the via itself.
-    func visit(_ n: Int, place: StepPlace? = nil, here: CLLocationCoordinate2D? = nil,
-               asking: TimelineWire.Asking = .init(), origin: String? = nil,
+    func visit(_ n: Int, place: StepPlace? = nil, origin: String? = nil,
                now: Double = AppClock.now.timeIntervalSince1970) -> TimelineWire.Spot?
     {
         guard let v = via?.numbered(n) else { return nil }
@@ -490,24 +487,9 @@ nonisolated struct JourneyTimeline: Sendable {
             }
             (frames[i].board, frames[i].alight) = (end(ride.from), end(ride.to))
         }
-        var moving = false
-        if let p = place, steps.indices.contains(p.i) {
-            if steps[p.i].kind == .ride {
-                frames[p.i].stopKm = stopKms(p.i)
-                moving = movedOff(p.i, kmIn: p.kmIn)
-            }
-            for i in steps.indices {
-                frames[i].point = steps[i].got.map { .init(lat: $0.coordinate.latitude, lon: $0.coordinate.longitude) }
-            }
-        }
         return TimelineWire.locate(.init(
-            about: v.place.timelineEnd, asking: asking, destination: destination, here: here.map { .init(
-                lat: $0.latitude,
-                lon: $0.longitude
-            ) },
-            kmIn: place.map { $0.kmIn.isFinite ? $0.kmIn : Double.greatestFiniteMagnitude } ?? 0,
-            movedOff: moving, n: n, now: now, origin: origin, place: place?.i, station: v.place.kanteID ?? "",
-            stayS: Double(v.stayS), steps: frames, vias: viaInputs
+            about: v.place.timelineEnd, destination: destination, n: n, now: now, origin: origin, place: place?.i,
+            station: v.place.kanteID ?? "", stayS: Double(v.stayS), steps: frames, vias: viaInputs
         ))
     }
 
