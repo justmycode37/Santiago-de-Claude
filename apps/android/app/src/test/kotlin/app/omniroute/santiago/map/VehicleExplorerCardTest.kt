@@ -40,10 +40,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import kante.v1.Basis
 import kante.v1.Line
 import kante.v1.Mode
+import kante.v1.Onward
 import kante.v1.Place
 import kante.v1.Position
 import kante.v1.PositionState
 import kante.v1.Quay
+import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
@@ -103,6 +105,7 @@ class VehicleExplorerCardTest {
             .setTo(park)
             .setNextStop("Kursaal")
             .build()
+    private val near = lineSearchBox(bern)
     private val live = VehiclesResponse.newBuilder().setT(now).addVehicles(arriving).addVehicles(leaving).build()
     private var opened: VehicleKey? = null
     private var board: Place? = null
@@ -116,9 +119,8 @@ class VehicleExplorerCardTest {
                     VehicleExplorerCard(
                         state,
                         client,
-                        live,
                         bern,
-                        vehicleWindow(bern),
+                        near,
                         bern,
                         { trip, date -> opened = VehicleKey(trip, date) },
                         { board = it },
@@ -143,12 +145,14 @@ class VehicleExplorerCardTest {
 
     @Test
     fun tappingVehicleThenLinePicksTheApproachingServiceAndReturnsToItsPeers() {
-        state.inspect(leaving, now)
+        state.inspect(leaving)
         show()
         ui.onNodeWithTag("vehicle-follow").assertIsDisplayed()
         ui.onNodeWithText("Kursaal").assertIsDisplayed()
         capture("vehicle-inspect")
         ui.onNodeWithTag("vehicle-line").performClick()
+        // (the map has both of them)
+        ui.runOnIdle { state.knows(state.line!!, listOf(arriving, leaving)) }
         ui.onNodeWithTag("vehicle-peer-1").assertIsDisplayed()
         capture("vehicle-line")
         ui.onNodeWithTag("vehicle-nearest").performClick()
@@ -201,10 +205,14 @@ class VehicleExplorerCardTest {
                 )
                 .build()
         state.followTrip(trip)
+        // (the map shows it by that trip)
+        val drawn =
+            arriving.toBuilder().setTripId("C").setArr(expected).setBasis(Basis.BASIS_TIMETABLE).build()
+        state.knows(trip.key, KnownVehicle(drawn, isStale = false, park))
         show()
         ui.onNodeWithText("Timetable only").assertIsDisplayed()
         ui.onNodeWithText("+8").assertIsDisplayed()
-        ui.runOnIdle { assertEquals(trip, state.overlay?.focus?.trip) }
+        ui.runOnIdle { assertEquals(trip, state.overlay?.trip) }
         ui.onNodeWithTag("vehicle-board").performClick()
         ui.runOnIdle {
             assertEquals(quay.stationId, board?.id)
@@ -233,8 +241,8 @@ class VehicleExplorerCardTest {
                     query.value,
                     client,
                     bern,
-                    vehicleWindow(bern),
-                    { line, vehicles, box, t -> state.explore(line, vehicles, box, t) },
+                    near,
+                    { line, vehicles, box -> state.explore(line, vehicles, box) },
                 )
             }
         }
@@ -271,58 +279,24 @@ class VehicleExplorerCardTest {
         ui.runOnIdle {
             assertEquals(2, boxes.size)
             assertEquals(line, state.line?.line)
-            assertEquals(listOf(leaving, arriving), state.line?.seed?.vehicles)
-            assertEquals(now, state.line?.seed?.time)
-            assertEquals(lineSearchBox(bern), state.queryBounds(null))
+            assertEquals(listOf(leaving, arriving), state.line?.seed)
+            assertEquals(lineSearchBox(bern), state.line?.area)
         }
     }
 
     @Test
-    fun wakeTimersSleepUntilRealStateAndMinuteBoundariesInsteadOfEverySecond() {
-        val freshFleet = TimedFleet(listOf(arriving), now, received = 10_000L)
-        val selected =
-            VehicleSelection(
-                key = arriving.key,
-                line = line,
-                headsign = arriving.headsign,
-                seed = TimedVehicle(arriving, now, received = 10_000L),
-            )
-
-        // Fresh vehicle sleeps until VEHICLE_DIM_MS (45_000 ms + 25 ms cushion), not 1_000 ms
-        val firstWake =
-            nextVehicleStateWakeMs(
-                selection = selected,
-                line = null,
-                source = freshFleet,
-                answer = null,
-                elapsedMs = 10_000L,
-                nowSec = now.toLong(),
-            )
-        assertEquals(VEHICLE_DIM_MS + 25L, firstWake)
-
-        // Once dimmed, sleeps until VEHICLE_EXPIRE_MS
-        val secondWake =
-            nextVehicleStateWakeMs(
-                selection = selected,
-                line = null,
-                source = freshFleet,
-                answer = null,
-                elapsedMs = 10_000L + VEHICLE_DIM_MS + 100L,
-                nowSec = now.toLong() + 46L,
-            )
-        assertEquals(VEHICLE_EXPIRE_MS - VEHICLE_DIM_MS - 100L + 25L, secondWake)
-
-        // Once expired with no pending hops/legs, returns null (zero idle wakeups)
-        val expiredWake =
-            nextVehicleStateWakeMs(
-                selection = selected,
-                line = null,
-                source = freshFleet,
-                answer = null,
-                elapsedMs = 10_000L + VEHICLE_EXPIRE_MS + 500L,
-                nowSec = now.toLong() + 130L,
-            )
-        assertNull(expiredWake)
+    fun theCardWakesOnlyWhenItSaysSomethingElse() {
+        val wabern = coord(46.935, 7.450)
+        val onward = Onward.newBuilder().setNextSeq(9).setTo(wabern).setDep(now + 190).setArr(now + 300)
+        val goesOn = arriving.toBuilder().setOnward(onward).build()
+        assertEquals("at the next stop", 190_025L, nextVehicleStateWakeMs(null, goesOn, now.toLong()))
+        assertNull("past it", nextVehicleStateWakeMs(null, goesOn, now + 190L))
+        assertNull("nothing will change", nextVehicleStateWakeMs(null, arriving, now.toLong()))
+        // A through train goes under another number from a stop on.
+        val join = StopCall.newBuilder().setSeq(1).setDep(now + 60)
+        val leg = RideLeg.newBuilder().setTripId("A2").setServiceDate(arriving.serviceDate).setFrom(join).build()
+        val through = VehicleSelection(arriving.key, line, arriving.headsign, legs = listOf(leg))
+        assertEquals(60_025L, nextVehicleStateWakeMs(through, goesOn, now.toLong()))
 
         // Stop ETA minute boundaries: 180 s remaining -> 3 min, next change in 60 s (not 1 s)
         assertEquals(3L, computeStopEtaMinutes(stopTimeSec = 1_000L, nowSec = 820L))
@@ -335,9 +309,9 @@ class VehicleExplorerCardTest {
 
     @Test
     fun darkRtl13xCardPreserves48dpTargetsAndDeduplicatesOverlayPublishesAcrossCameraMoves() {
-        state.inspect(leaving, now)
+        state.inspect(leaving)
         val dynamicCenter = mutableStateOf(bern)
-        val dynamicBounds = mutableStateOf(vehicleWindow(bern))
+        val dynamicBounds = mutableStateOf(near)
 
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val client = KanteClient()
@@ -352,7 +326,6 @@ class VehicleExplorerCardTest {
                     VehicleExplorerCard(
                         state = state,
                         client = client,
-                        live = live,
                         center = dynamicCenter.value,
                         bounds = dynamicBounds.value,
                         userLocation = bern,
@@ -379,239 +352,13 @@ class VehicleExplorerCardTest {
             val moved = coord(46.948 + step * 0.001, 7.44 + step * 0.001)
             ui.runOnIdle {
                 dynamicCenter.value = moved
-                dynamicBounds.value = vehicleWindow(moved)
+                dynamicBounds.value = lineSearchBox(moved)
             }
             ui.waitForIdle()
             assertSame(initialOverlay, state.overlay)
         }
         ui.onNodeWithTag("vehicle-follow").assertIsDisplayed()
         ui.onNodeWithTag("vehicle-trip").assertIsDisplayed()
-    }
-
-    @Test
-    fun effectiveTripSchedules45sDimAndOnwardMapVehicleBoundariesWithoutStaleGreen() {
-        val wabern = coord(46.935, 7.450)
-        val trip =
-            Trip.newBuilder()
-                .setLine(line)
-                .setHeadsign("Wabern")
-                .setTripId("T-onward")
-                .setServiceDate(arriving.serviceDate)
-                .addCalls(
-                    StopCall.newBuilder()
-                        .setSeq(7)
-                        .setArr(now - 70)
-                        .setDep(now - 60)
-                        .setQuay(
-                            Quay.newBuilder().setStationId("st:7").setStationName("Kursaal").setPos(park),
-                        ),
-                )
-                .addCalls(
-                    StopCall.newBuilder()
-                        .setSeq(8)
-                        .setArr(now + 20)
-                        .setDep(now + 30)
-                        .setQuay(
-                            Quay.newBuilder().setStationId("st:8").setStationName("Bern, Bahnhof").setPos(bern),
-                        ),
-                )
-                .addCalls(
-                    StopCall.newBuilder()
-                        .setSeq(9)
-                        .setArr(now + 120)
-                        .setDep(now + 120)
-                        .setQuay(
-                            Quay.newBuilder().setStationId("st:9").setStationName("Wabern").setPos(wabern),
-                        ),
-                )
-                .setPosition(
-                    Position.newBuilder()
-                        .setState(PositionState.POSITION_STATE_BETWEEN)
-                        .setT(now)
-                        .setSeq(7)
-                        .setNextSeq(8)
-                        .setFrom(park)
-                        .setTo(bern)
-                        .setDep(now - 60)
-                        .setArr(now + 20)
-                        .setFrac(0.5f)
-                        .setBasis(Basis.BASIS_OBSERVED_STOP),
-                )
-                .build()
-        val mapped = requireNotNull(trip.mapVehicle())
-        assertTrue(mapped.hasOnward())
-
-        val timedTrip = TimedTrip(trip, received = 10_000L)
-        val selectedFromTrip =
-            VehicleSelection(
-                key = trip.key,
-                line = line,
-                headsign = trip.headsign,
-                trip = timedTrip,
-            )
-
-        // Wakes at the mapVehicle() onward switch boundary (30 s) before 45 s dim
-        assertEquals(
-            30_025L,
-            nextVehicleStateWakeMs(
-                selection = selectedFromTrip,
-                line = null,
-                source = null,
-                answer = null,
-                elapsedMs = 10_000L,
-                nowSec = now.toLong(),
-            ),
-        )
-        assertEquals(
-            "Bern, Bahnhof",
-            vehicleReport(selectedFromTrip, null, null, false, 39_000L, now.toLong() + 29L).stop?.name,
-        )
-        assertEquals(
-            "Wabern",
-            vehicleReport(selectedFromTrip, null, null, false, 40_000L, now.toLong() + 30L).stop?.name,
-        )
-
-        // After onward switch, sleeps until 45 s VEHICLE_DIM_MS (not 120 s VEHICLE_EXPIRE_MS)
-        assertEquals(
-            15_025L,
-            nextVehicleStateWakeMs(
-                selection = selectedFromTrip,
-                line = null,
-                source = null,
-                answer = null,
-                elapsedMs = 40_000L,
-                nowSec = now.toLong() + 30L,
-            ),
-        )
-        assertEquals(
-            VehicleStatus.OBSERVED,
-            vehicleReport(selectedFromTrip, null, null, false, 10_000L + VEHICLE_DIM_MS - 1L, now.toLong() + 44L)
-                .status,
-        )
-        assertEquals(
-            VehicleStatus.PAUSED,
-            vehicleReport(selectedFromTrip, null, null, false, 10_000L + VEHICLE_DIM_MS, now.toLong() + 45L).status,
-        )
-
-        // Same 45 s dim schedule when supplied via fetched answer instead of selection.trip
-        val selectedBare = VehicleSelection(key = trip.key, line = line, headsign = trip.headsign)
-        assertEquals(
-            15_025L,
-            nextVehicleStateWakeMs(
-                selection = selectedBare,
-                line = null,
-                source = null,
-                answer = timedTrip,
-                elapsedMs = 40_000L,
-                nowSec = now.toLong() + 30L,
-            ),
-        )
-
-        // Once dimmed, sleeps until VEHICLE_EXPIRE_MS; once expired, returns null even with onward
-        assertEquals(
-            VEHICLE_EXPIRE_MS - VEHICLE_DIM_MS - 100L + 25L,
-            nextVehicleStateWakeMs(
-                selection = selectedFromTrip,
-                line = null,
-                source = null,
-                answer = null,
-                elapsedMs = 10_000L + VEHICLE_DIM_MS + 100L,
-                nowSec = now.toLong() + 46L,
-            ),
-        )
-        assertNull(
-            nextVehicleStateWakeMs(
-                selection = selectedFromTrip,
-                line = null,
-                source = null,
-                answer = null,
-                elapsedMs = 10_000L + VEHICLE_EXPIRE_MS + 100L,
-                nowSec = now.toLong(),
-            ),
-        )
-    }
-
-    @Test
-    fun staleSeedCannotReviveAfterLongFreshStreamAndOverlayStripsExpiredState() {
-        val initialClock = VehicleCardClock(elapsedMs = 10_000L, nowSec = now.toLong())
-        val selected =
-            VehicleSelection(
-                key = arriving.key,
-                line = line,
-                headsign = arriving.headsign,
-                seed = TimedVehicle(arriving, now, received = 10_000L),
-            )
-
-        // After 180 s of fresh live updates, the tracked vehicle disappears from the stream while
-        // the timer-driven clock had no dim/expire transitions and remained at 10_000 ms.
-        val disappearedFeed = TimedFleet(emptyList(), time = now + 180, received = 190_000L)
-        val effective =
-            effectiveVehicleCardClock(
-                clock = initialClock,
-                selection = selected,
-                source = disappearedFeed,
-            )
-        assertEquals(190_000L, effective.elapsedMs)
-        assertEquals(now.toLong() + 180L, effective.nowSec)
-
-        val reportAfterDisappearance =
-            vehicleReport(
-                target = selected,
-                live = disappearedFeed,
-                fetched = null,
-                failed = false,
-                elapsedMs = effective.elapsedMs,
-                now = effective.nowSec,
-            )
-        assertEquals(VehicleStatus.PAUSED, reportAfterDisappearance.status)
-        assertNull(reportAfterDisappearance.position)
-
-        // Dropping source to null after the high-water floor reached 190 s also cannot revive seed
-        val afterSourceNull =
-            effectiveVehicleCardClock(
-                clock = initialClock,
-                sampled = effective,
-                selection = selected,
-                source = null,
-            )
-        val reportAfterNull =
-            vehicleReport(
-                target = selected,
-                live = null,
-                fetched = null,
-                failed = false,
-                elapsedMs = afterSourceNull.elapsedMs,
-                now = afterSourceNull.nowSec,
-            )
-        assertEquals(VehicleStatus.PAUSED, reportAfterNull.status)
-        assertNull(reportAfterNull.position)
-
-        // Line mode likewise cannot revive a 180 s old line seed when an empty stream arrives
-        val lineSelection =
-            LineSelection(
-                line = line,
-                seed = TimedFleet(listOf(arriving), now, received = 10_000L),
-                area = vehicleWindow(bern),
-            )
-        assertTrue(lineReport(lineSelection, disappearedFeed, effective.elapsedMs).vehicles.isEmpty())
-
-        // Overlay publish guard returns same instance when fresh and strips expired focus/line
-        val overlay =
-            VehicleOverlay(
-                line = TimedFleet(listOf(arriving), now, received = 10_000L),
-                focus = TimedVehicle(arriving, now, received = 10_000L),
-                key = arriving.key,
-                following = true,
-                still = listOf(bern),
-                session = 1L,
-            )
-        assertSame(overlay, sanitizeVehicleOverlay(overlay, elapsedMs = 20_000L))
-        val sanitized = sanitizeVehicleOverlay(overlay, elapsedMs = 10_000L + VEHICLE_EXPIRE_MS)
-        assertNull(sanitized.focus)
-        assertTrue(sanitized.line?.vehicles.orEmpty().isEmpty())
-        assertEquals(overlay.key, sanitized.key)
-        assertEquals(overlay.session, sanitized.session)
-        assertEquals(overlay.still, sanitized.still)
     }
 
     @Test
@@ -631,8 +378,7 @@ class VehicleExplorerCardTest {
             calls.incrementAndGet()
             throw IOException("offline")
         }
-        val currentLive = mutableStateOf<VehiclesResponse?>(live)
-        state.inspect(leaving, now)
+        state.inspect(leaving)
 
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         host.get().setContent {
@@ -641,9 +387,8 @@ class VehicleExplorerCardTest {
                     VehicleExplorerCard(
                         state = state,
                         client = failingClient,
-                        live = currentLive.value,
                         center = bern,
-                        bounds = vehicleWindow(bern),
+                        bounds = near,
                         userLocation = bern,
                         onTrip = { trip, date -> opened = VehicleKey(trip, date) },
                         onBoard = { board = it },
@@ -671,7 +416,6 @@ class VehicleExplorerCardTest {
         // Unavailable live status + failed getTrip: header states unavailable once; banner states trip failure
         val callsBeforeSwitch = calls.get()
         ui.runOnIdle {
-            currentLive.value = null
             state.followDeparture("missing-trip", arriving.serviceDate, 8, line, "Wabern")
         }
         ui.waitForIdle()
@@ -739,8 +483,7 @@ class VehicleExplorerCardTest {
                 .setHeadsign("Basel SBB / Bern, Wankdorf Bahnhof")
                 .setNextStop("Bern, Bahnhof")
                 .build()
-        val icLive = VehiclesResponse.newBuilder().setT(now).addVehicles(icTrain).build()
-        state.inspect(icTrain, now)
+        state.inspect(icTrain)
 
         val dark = mutableStateOf(false)
         host = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -756,9 +499,8 @@ class VehicleExplorerCardTest {
                         VehicleExplorerCard(
                             state = state,
                             client = client,
-                            live = icLive,
                             center = bern,
-                            bounds = vehicleWindow(bern),
+                            bounds = near,
                             userLocation = bern,
                             onTrip = { trip, date -> opened = VehicleKey(trip, date) },
                             onBoard = { board = it },

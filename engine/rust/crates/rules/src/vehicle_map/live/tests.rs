@@ -135,6 +135,21 @@ fn an_answer_to_a_question_of_before_is_nothing_to_go_by() {
 }
 
 #[test]
+fn a_device_that_saves_its_battery_draws_them_ten_times_a_second() {
+    let mut m = Map::new(vec![bus("a")]);
+    m.view.scale = 10.;
+    m.run(3.);
+    let wait = |m: &Map| m.live.due().unwrap() - m.live.at;
+    let before = wait(&m);
+    m.tell(json!({"spares":true}));
+    m.frame();
+    assert!(before < SPARING && wait(&m) >= SPARING - 1e-9, "{before} {}", wait(&m));
+    m.tell(json!({"spares":false}));
+    m.frame();
+    assert!(wait(&m) < SPARING)
+}
+
+#[test]
 fn nothing_begins_under_another_page_and_all_ends_when_the_map_is_not_seen() {
     let mut m = Map::new(vec![bus("a")]);
     m.tell(json!({"seen":"away"}));

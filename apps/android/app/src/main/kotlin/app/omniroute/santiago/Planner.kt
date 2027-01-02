@@ -33,7 +33,6 @@ import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.journeys.told
 import app.omniroute.santiago.kante.*
 import app.omniroute.santiago.live.PlanLive
-import app.omniroute.santiago.live.networkAvailability
 import app.omniroute.santiago.map.*
 import app.omniroute.santiago.map.FLAT
 import app.omniroute.santiago.map.MapAlong

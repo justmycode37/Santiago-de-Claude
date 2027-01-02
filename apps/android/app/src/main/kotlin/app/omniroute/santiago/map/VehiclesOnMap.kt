@@ -7,6 +7,7 @@ import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
+import app.omniroute.santiago.tracking.LL
 import app.omniroute.santiago.tracking.OwnVehicle
 import app.omniroute.santiago.ui.readSystemHighContrast
 import java.util.Base64
@@ -25,7 +26,11 @@ import org.json.JSONObject
  */
 internal class VehiclesOnMap(
     private val context: Context,
-    private val engine: MapEngineView,
+    /** For the `live` channel. */
+    private val tell: (String) -> Unit,
+    /** What the map says of a part, as `vehicles.line`; or of the vehicles round a place ([MapEngineView.near]). */
+    private val read: (String, (String?) -> Unit) -> Unit,
+    private val near: (LL, (String?) -> Unit) -> Unit,
     private val own: OwnVehicle,
     /** The map has the vehicle of the ride that they are on, or no longer. */
     private val onRide: (Boolean) -> Unit,
@@ -48,7 +53,7 @@ internal class VehiclesOnMap(
     var savesData = false
 
     /** [from]: what it is made of. As long as that is the same, it is not told again. */
-    private fun tell(name: String, from: Any?, make: () -> Any? = { from }) {
+    private fun fact(name: String, from: Any?, make: () -> Any? = { from }) {
         if (name in told && told[name] == from) return
         told[name] = from
         news.put(name, make() ?: JSONObject.NULL)
@@ -58,7 +63,7 @@ internal class VehiclesOnMap(
         frame = next
         if (offset != EngineClock.offsetMs.value) {
             offset = EngineClock.offsetMs.value
-            engine.update(LIVE, """{"anew":true}""")
+            tell(JSONObject().put("anew", true).toString())
         }
         val explorer = next.explorer
         val overlay = next.overlay
@@ -66,22 +71,22 @@ internal class VehiclesOnMap(
         val rides = journey.rides()
         val now = EngineClock.nowS()
         val under = rides.indexOfFirst { ride -> ride.to.arrival?.let { it > now } == true }.coerceAtLeast(0)
-        tell("on", next.liveVehicles)
-        tell("seen", if (isRunning && !next.covered && !next.unseen) "yes" else "no")
-        tell("open", overlay?.key?.id?.takeIf { !overlay.following })
-        tell("line", explorer?.line?.takeIf { next.overlay != null }) {
+        fact("on", next.liveVehicles)
+        fact("seen", if (isRunning && !next.covered && !next.unseen) "yes" else "no")
+        fact("open", overlay?.key?.id?.takeIf { !overlay.following })
+        fact("line", explorer?.line?.takeIf { next.overlay != null }) {
             explorer?.line?.let { JSONObject().put("key", it.line.explorerKey).put("box", it.area?.wire()) }
         }
-        tell("trips", journey to under) { trips(rides.drop(under) + rides.take(under)) }
-        tell("told", journey.trips() + listOfNotNull(next.route.trip, overlay?.trip)) { files(journey, next) }
-        tell("mine", next.follow?.takeIf { it.onBoard && it.missedLeg == null }?.let { ridden(next) })
-        tell("goes", own.status.isGoing)
-        tell("aside", next.searchPins && (next.places.isNotEmpty() || next.selectedPlace != null))
-        tell("strong", readSystemHighContrast(context))
-        tell("dear", savesData)
-        tell("spares", spares)
+        fact("trips", journey to under) { trips(rides.drop(under) + rides.take(under)) }
+        fact("told", journey.trips() + listOfNotNull(next.route.trip, overlay?.trip)) { files(journey, next) }
+        fact("mine", next.follow?.takeIf { it.onBoard && it.missedLeg == null }?.let { ridden(next) })
+        fact("goes", own.status.isGoing)
+        fact("aside", next.searchPins && (next.places.isNotEmpty() || next.selectedPlace != null))
+        fact("strong", readSystemHighContrast(context))
+        fact("dear", savesData)
+        fact("spares", spares)
         if (news.length() > 0) {
-            engine.update(LIVE, news.toString())
+            tell(news.toString())
             news = JSONObject()
         }
         val rideNow = ridden(next)
@@ -127,15 +132,15 @@ internal class VehiclesOnMap(
             spares = isSparing
             bind(frame)
         }
-        own.looksRound?.let { at -> engine.near(at) { near -> near?.let(own::know) } }
+        own.looksRound?.let { at -> near(at) { all -> all?.let(own::know) } }
         val ride = ride
-        if (ride == null) had(false) else engine.read("vehicles.$ride") { said -> if (ride == this.ride) had(said != null) }
+        if (ride == null) had(false) else read("vehicles.$ride") { said -> if (ride == this.ride) had(said != null) }
         val explorer = frame.explorer ?: return
         val wants = explorer.wants
         asked = wants
         val (key, line) = wants ?: return
-        if (key != null) engine.read("vehicles.${key.id}") { explorer.knows(key, it?.let(::known)) }
-        if (line != null) engine.read("vehicles.line") { said -> peers(said)?.let { explorer.knows(line, it) } }
+        if (key != null) read("vehicles.${key.id}") { explorer.knows(key, it?.let(::known)) }
+        if (line != null) read("vehicles.line") { said -> peers(said)?.let { explorer.knows(line, it) } }
     }
 
     private fun had(ride: Boolean) {
@@ -145,8 +150,6 @@ internal class VehiclesOnMap(
     }
 
     companion object {
-        private const val LIVE = "live"
-
         private fun vehicle(sent: String): Vehicle = Vehicle.parseFrom(Base64.getDecoder().decode(sent))
 
         /** One as the map tells of it. */

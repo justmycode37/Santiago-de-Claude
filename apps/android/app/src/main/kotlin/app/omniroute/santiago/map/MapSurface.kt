@@ -172,7 +172,9 @@ internal class MapSurface(
 
     private val frameRate = MapFrameRate.of(surface)
     private val traveller = TravellerOnMap({ engine.update(FOLLOW, it) })
-    private val vehicles = VehiclesOnMap(context, engine, Follow.own) { traveller.hasRide = it }
+    private val vehicles = VehiclesOnMap(context, { engine.update("live", it) }, engine::read, engine::near, Follow.own) {
+            traveller.hasRide = it
+        }
     private val transit = TransitLayer(context, scope, engine::update, ::picked)
     private val reader =
         MarkReader(

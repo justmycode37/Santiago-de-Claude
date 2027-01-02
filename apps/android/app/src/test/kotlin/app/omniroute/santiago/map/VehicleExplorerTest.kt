@@ -27,26 +27,11 @@ import org.junit.Test
 class VehicleExplorerTest {
     @get:Rule val rules = SharedRules.use()
 
-    @Test
-    fun reopeningAnOldPositionDoesNotResetItsFreshness() {
-        val stamp = 1_797_501_200
-        val published = stamp * 1_000L
-        assertEquals(20_000L, vehicleReceipt(stamp, 20_000L, published))
-        assertEquals(20_000L, vehicleReceipt(stamp, 65_001L, published + 45_001L))
-        assertEquals(VEHICLE_EXPIRE_MS, 200_000L - vehicleReceipt(stamp, 200_000L, published + 180_000L))
-        // A reboot must not turn a stale sample into a fresh one.
-        assertEquals(-60_000L, vehicleReceipt(stamp, 3_000L, published + 63_000L))
-        assertEquals(50_000L, vehicleReceipt(stamp, 50_000L, published - 25L))
-        assertEquals(50_000L, vehicleReceipt(null, 50_000L, published))
-        assertEquals(50_000L, vehicleReceipt(0, 50_000L, published))
-        assertEquals(1_000L, vehicleReceipt(0x80000001.toInt(), 2_000L, 2_147_483_650_000L))
-    }
-
     private val bern = coord(46.95, 7.44)
     private val next = coord(46.95, 7.442)
     private val line =
         Line.newBuilder().setMode(Mode.MODE_TRAM).setCategory("T").setName("9").setOperator("BERNMOBIL").build()
-    private val window = vehicleWindow(bern)
+    private val window = lineSearchBox(bern)
     private val key = VehicleKey("tram-9-A", "2026-12-16")
     private val target = VehicleSelection(key, line, "Wabern", seq = 6)
 
@@ -106,16 +91,6 @@ class VehicleExplorerTest {
         assertEquals(line.explorerKey, same.explorerKey)
         assertNotEquals(line.explorerKey, same.toBuilder().setOperator("VBZ").build().explorerKey)
         assertNotEquals(line.explorerKey, same.toBuilder().setMode(Mode.MODE_BUS).build().explorerKey)
-        val seed = TimedFleet(listOf(tram().build()), 105, 1_000)
-        val selected = LineSelection(line, seed, window)
-        val other = tram("tram-9-ZH").setLine(line.toBuilder().setOperator("VBZ")).build()
-        val arriving = tram("tram-9-B").setLine(same).build()
-        val stream = TimedFleet(listOf(arriving, other, arriving), 106, 2_000)
-        assertEquals(listOf(arriving), lineReport(selected, stream, 2_000).vehicles)
-        assertEquals(seed, lineReport(selected, stream.copy(time = 103), 3_000))
-        assertEquals(seed, lineReport(selected, stream.copy(vehicles = emptyList()), 2_000))
-        assertTrue(lineReport(selected, stream.copy(vehicles = emptyList()), 4_000).vehicles.isEmpty())
-        assertTrue(lineReport(selected, stream, 122_000).vehicles.isEmpty())
     }
 
     @Test
@@ -150,107 +125,83 @@ class VehicleExplorerTest {
     }
 
     @Test
-    fun interpolatedTripUsesFullCurveAndSkipsCallsMarkedAsPassedThrough() {
-        val trip = trip().build()
-        val vehicle = requireNotNull(trip.mapVehicle())
-        val motion = VehicleMotion(vehicle, trip.position.t, trip)
-        val now = VehicleSample(motion, 0.0)
-        assertTrue(now.moving)
-        assertEquals(46.96, now.places[0], 1e-6)
-        assertEquals(7.441, now.places[1], 1e-6)
-        assertEquals(8, vehicle.nextSeq)
-        val malformed = trip.toBuilder().setPathAt(2, 700).build()
-        val fallback = VehicleMotion(vehicle, trip.position.t, malformed)
-        val straight = VehicleSample(fallback, 0.0).places
-        assertEquals(46.95, straight[0], 1e-6)
-        assertEquals(7.441, straight[1], 1e-6)
-    }
-
-    @Test
-    fun aTripStoppedAtThePlatformMovesOntoTheNextKnownPathWhenItLeaves() {
-        val trip =
-            trip(PositionState.POSITION_STATE_AT)
-                .setPosition(Position.newBuilder().setT(97).setState(PositionState.POSITION_STATE_AT).setSeq(6))
-                .build()
-        val motion = VehicleMotion(requireNotNull(trip.mapVehicle()), trip.position.t, trip)
-        val stands = VehicleSample(motion, 0.0)
-        assertFalse(stands.moving)
-        assertEquals(46.95, stands.places[0], 1e-7)
-        val drives = VehicleSample(motion, 8.0)
-        assertTrue(drives.moving)
-        assertEquals(46.96, drives.places[0], 1e-6)
-        val report = vehicleReport(target, null, TimedTrip(trip, 0), false, 0, 97)
-        assertEquals(110, report.stop?.time)
-        assertEquals("st:8", report.stop?.station?.id)
-    }
-
-    @Test
-    fun reportCombinesFreshFleetEtaWithTripStopAndServiceDate() {
-        val wrongDay = tram().setServiceDate("2026-12-15").build()
-        val moving =
-            tram()
-                .setArr(122)
-                .setLiveInfo(
-                    LiveInfo.newBuilder()
-                        .setState(LiveState.LIVE_STATE_PREDICTED)
-                        .setInaccurate(true)
-                        .setCongestion(true),
-                )
-                .build()
-        val stream = TimedFleet(listOf(wrongDay, moving), 105, 5_000)
-        val answer = TimedTrip(trip().build(), 3_000)
-        val report = vehicleReport(target, stream, answer, false, 6_000, 105)
-        assertEquals(moving, report.position?.vehicle)
-        assertNull(report.position?.trip)
+    fun whatTheMapHasOfItIsCompletedByItsTrip() {
+        val info = LiveInfo.newBuilder().setState(LiveState.LIVE_STATE_PREDICTED).setInaccurate(true).setCongestion(true)
+        val moving = tram().setArr(122).setLiveInfo(info).build()
+        val known = KnownVehicle(moving, isStale = false, bern)
+        val report = vehicleReport(target, known, trip().build(), false, 105)
+        assertEquals(moving, report.position)
         assertEquals("Bärenplatz", report.stop?.name)
         assertEquals("B", report.stop?.platform)
-        assertEquals(122, report.stop?.time)
+        assertEquals("the newer of the two", 122, report.stop?.time)
         assertEquals("Bahnhof", report.board?.name)
         assertEquals(VehicleStatus.PREDICTED, report.status)
         assertTrue(report.congestion && report.uncertain)
-        val fallback = vehicleReport(target, stream.copy(vehicles = listOf(wrongDay)), answer, false, 6_000, 105)
-        assertEquals(VehicleStatus.TIMETABLE, fallback.status)
-        assertEquals(answer.trip, fallback.position?.trip)
+        // Of another day it is not the same vehicle.
+        val other = trip().setServiceDate("2026-12-15").build()
+        assertNull(vehicleReport(target, known, other, false, 105).stop?.station)
+    }
+
+    @Test
+    fun pastItsStopItGoesToTheOneAfterThat() {
+        val third = coord(46.95, 7.45)
+        val onward = Onward.newBuilder().setNextSeq(9).setTo(third).setDep(115).setArr(140)
+        val known = KnownVehicle(tram().setOnward(onward).build(), isStale = false, next)
+        val trip = trip().addCalls(stop(9, "Zytglogge", third, 150, 139)).build()
+        assertEquals("Bärenplatz", vehicleReport(target, known, trip, false, 114).stop?.name)
+        val after = vehicleReport(target, known, trip, false, 115).stop
+        assertEquals("Zytglogge" to 140, after?.name to after?.time)
     }
 
     @Test
     fun noFalsePositionForCancelledMissingFutureOldOrEndedTrips() {
-        fun report(trip: Trip?, age: Long = 0L) =
-            vehicleReport(
-                target,
-                null,
-                trip?.let { TimedTrip(it, 0) },
-                false,
-                age,
-                105,
-            )
-        val cancelled = report(trip().setCancelled(true).build())
+        fun report(trip: Trip?, known: KnownVehicle? = null) = vehicleReport(target, known, trip, false, 105)
+        val stale = KnownVehicle(tram().build(), isStale = true, bern)
+        val cancelled = report(trip().setCancelled(true).build(), stale)
         assertEquals(VehicleStatus.CANCELLED, cancelled.status)
         assertNull(cancelled.position)
         assertEquals(listOf(bern), cancelled.still)
         val future = report(trip(PositionState.POSITION_STATE_BEFORE_START).build())
         assertEquals(VehicleStatus.BEFORE, future.status)
         assertEquals(listOf(bern), future.still)
-        val ended = report(trip(PositionState.POSITION_STATE_ENDED).build())
+        val ended = report(trip(PositionState.POSITION_STATE_ENDED).build(), stale)
         assertEquals(VehicleStatus.ENDED, ended.status)
         assertEquals(listOf(next), ended.still)
         assertEquals(VehicleStatus.SEARCHING, report(null).status)
         assertEquals(VehicleStatus.MISSING, report(trip().clearPosition().build()).status)
-        val stale = report(trip().build(), 120_000L)
-        assertEquals(VehicleStatus.PAUSED, stale.status)
-        assertNull(stale.position)
-        assertEquals(VehicleStatus.UNAVAILABLE, vehicleReport(target, null, null, true, 0, 0).status)
+        assertEquals("the map is about to have it", VehicleStatus.SEARCHING, report(trip().build()).status)
+        val given = vehicleReport(target, null, trip().build(), true, 105)
+        assertEquals("and has it no more", VehicleStatus.PAUSED, given.status)
+        assertNull(given.position)
+        assertEquals(VehicleStatus.UNAVAILABLE, vehicleReport(target, null, null, true, 0).status)
     }
 
     @Test
-    fun timedOutLiveDataDimsThenExpiresAndCanBeReplacedByAFresherTrip() {
-        val stream = TimedFleet(listOf(tram().build()), 105, 1_000)
-        val old = vehicleReport(target, stream, null, false, 46_000, 110)
-        assertEquals(VehicleStatus.PAUSED, old.status)
-        assertEquals(key, old.position?.vehicle?.key)
-        val replacement = vehicleReport(target, stream, TimedTrip(trip().build(), 45_000), false, 46_000, 110)
-        assertEquals(VehicleStatus.TIMETABLE, replacement.status)
-        assertNull(vehicleReport(target, stream, null, true, 121_000, 120).position)
+    fun anOldPositionIsSaidToBeOneAndTheOneTappedCountsUntilMoreIsKnown() {
+        val old = KnownVehicle(tram().build(), isStale = true, bern)
+        val report = vehicleReport(target, old, trip().build(), false, 110)
+        assertEquals(VehicleStatus.PAUSED, report.status)
+        assertEquals(key, report.position?.key)
+        val tapped = target.copy(seed = tram().build())
+        assertEquals(tapped.seed, vehicleReport(tapped, null, null, false, 105).position)
+        assertNull(vehicleReport(tapped, null, trip().clearPosition().build(), false, 105).position)
+    }
+
+    @Test
+    fun whatTheMapSaysLateOfAnotherCardIsNotTaken() {
+        val explorer = VehicleExplorer()
+        explorer.explore(line, listOf(tram().build()), window)
+        val first = explorer.line!!
+        explorer.knows(first, listOf(tram().build(), tram("tram-9-B").build()))
+        assertEquals(2, explorer.peers?.size)
+        explorer.explore(line, emptyList(), window)
+        assertNull(explorer.peers)
+        explorer.knows(first, listOf(tram().build()))
+        assertNull(explorer.peers)
+        explorer.close()
+        explorer.knows(key, KnownVehicle(tram().build(), isStale = false, bern))
+        assertNull(explorer.known)
+        assertNull(explorer.wants)
     }
 
     @Test

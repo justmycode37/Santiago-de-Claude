@@ -4,15 +4,12 @@ import app.omniroute.santiago.BuildConfig
 import app.omniroute.santiago.journeys.hearing
 import app.omniroute.santiago.kante.HOP_PRECISION
 import app.omniroute.santiago.kante.OwnWire
+import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.SharedRules
-import app.omniroute.santiago.map.Fleet
-import app.omniroute.santiago.map.FleetView
 import app.omniroute.santiago.map.OwnOnMap
 import app.omniroute.santiago.map.PlatformDetails
-import app.omniroute.santiago.map.VehicleBodies
-import app.omniroute.santiago.map.told
-import java.io.File
+import java.util.Base64
 import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
@@ -24,6 +21,7 @@ import kante.v1.RideLeg
 import kante.v1.StopCall
 import kante.v1.Trip
 import kante.v1.Vehicle
+import kante.v1.VehiclesResponse
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -36,7 +34,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -115,6 +112,10 @@ class OwnVehicleTest {
             .build()
     }
 
+    private fun answer(vararg all: Vehicle) = VehiclesResponse.newBuilder().setT(4600).addAllVehicles(all.asList()).build()
+
+    private fun OwnVehicle.onMap(): JSONObject? = drawn(anew = true)?.let(::JSONObject)?.optJSONObject("own")
+
     private fun own() = OwnVehicle({ device + 3600.0 }, { device.toDouble() }, { 0L })
 
     private fun OwnVehicle.at(p: LL, speed: Double, bearing: Float? = 90f) =
@@ -141,27 +142,52 @@ class OwnVehicleTest {
         var since = 0
         val metres =
             go(o, 50) {
-                if (device == 960) o.know(listOf(vehicle("a", 1), vehicle("b", 1, 0.0003)))
+                if (device == 960) o.know(answer(vehicle("a", 1), vehicle("b", 1, 0.0003)))
                 if (since == 0 && o.key != null) since = device
             }
         assertEquals(key, o.key)
         assertTrue("known at $since", since < 1012)
 
-        val fleet = Fleet()
-        val map = OwnOnMap(o, fleet) { null }.apply { start() }
-        fleet.told(listOf(vehicle("a", 1), vehicle("b", 1, 0.0003)), 4600, 0L)
-        fleet.step(FleetView(null, 16.0, 5L, 4600.0))
-        val hops = o.onMap!!.shown()
-        assertEquals(1, hops.getValue(key).first)
-        assertEquals(metres, hops.getValue(key).second * 900, 25.0)
-        assertTrue("the other one goes by its times", hops.getValue("b|$day").second < 0.01)
-        assertTrue(fleet.hasOwn)
-        assertNotNull(map.dot)
-        map.stop()
-        fleet.step(FleetView(null, 16.0, 6L, 4600.0))
-        assertFalse(fleet.hasOwn)
-        assertNull(map.dot)
-        assertNull(o.onMap)
+        val drawn = requireNotNull(o.onMap())
+        assertEquals(key, drawn.getString("id"))
+        assertEquals(metres, drawn.getDouble("share") * 900, 25.0)
+        assertTrue(drawn.has("dot") && drawn.getJSONObject("hop").getInt("seq") == 1)
+        val same = JSONObject(requireNotNull(o.drawn(anew = false))).getJSONObject("own")
+        assertTrue("its way is told once", same.isNull("hop"))
+    }
+
+    @Test
+    fun aMapTellsOfThoseThatMatterAndIsTakenAtItsWord() {
+        val door = Rules.forTests!!
+        val told = mutableListOf<String>()
+        Rules.forTests = { question ->
+            JSONObject(question).optJSONObject("own")?.optJSONObject("track")?.optString("known")?.let(told::add)
+            door(question)
+        }
+        val o = own()
+        assertNull("nobody knows where they are", o.looksRound)
+        o.at(east(0.0), 0.0)
+        assertEquals(east(0.0), o.looksRound)
+        // (as `vehicles.near` says it)
+        val sent = Base64.getEncoder().encodeToString(answer(vehicle("b", 1)).toByteArray())
+        val near = JSONObject().put("around", JSONObject().put("tracker", o.tracker).put("answer", sent))
+        val map = OwnOnMap(o)
+        assertNull("they are in none", map.tells(anew = false))
+        o.onMap = map
+        o.follow(plan)
+        val said = Rules.ask(RuleName.OWN, near).toString()
+        go(o, 50) { o.know(said) }
+        assertEquals(key, o.key)
+        assertEquals("unread", setOf(said), told.filter { it.isNotEmpty() }.toSet())
+        assertEquals("it may be another one", o.status.isLooking, requireNotNull(o.looksRound).lat > 0)
+        map.sees("""[{"id":"$key","seq":1,"share":0.5}]""", "[46.9,7.4]")
+        assertEquals(listOf(OwnWire.Shown(key, 1, 0.5)) to LL(46.9, 7.4), map.shown() to map.dot())
+        map.sees(null, null)
+        assertEquals(null to null, map.shown() to map.dot())
+        assertTrue(JSONObject(requireNotNull(map.tells(anew = false))).has("own"))
+        o.reset()
+        assertEquals("told once more: nobody", """{"own":null}""", map.tells(anew = false))
+        assertNull(map.tells(anew = false))
     }
 
     @Test
@@ -184,10 +210,11 @@ class OwnVehicleTest {
             )
         o.follow(plan)
         go(o, 60)
-        val told = requireNotNull(o.piece(requireNotNull(o.show()).middle)).marks
-        assertEquals(marks[0].lat, requireNotNull(told.to)[0], 2e-5)
-        assertEquals(marks[0].lon, told.to!![1], 2e-5)
-        assertNull(told.from)
+        val told = requireNotNull(o.onMap()).getJSONObject("hop").getJSONObject("marks")
+        val to = told.getJSONArray("to")
+        assertEquals(marks[0].lat, to.getDouble(0), 2e-5)
+        assertEquals(marks[0].lon, to.getDouble(1), 2e-5)
+        assertTrue(told.isNull("from"))
     }
 
     @Test
@@ -245,13 +272,13 @@ class OwnVehicleTest {
         o.follow(plan)
         device = 960
         while (device < 1100) {
-            if (device % 15 == 0) o.know(listOf(vehicle("a", 1), vehicle("b", 1, 0.0003)))
+            if (device % 15 == 0) o.know(answer(vehicle("a", 1), vehicle("b", 1, 0.0003)))
             o.at(east((device % 3).toDouble()), 0.0, null)
             device++
         }
         assertNull(o.key)
         assertFalse(o.status.isGoing)
-        assertNull(o.show())
+        assertNull(o.onMap())
     }
 
     @Test
@@ -278,7 +305,7 @@ class OwnVehicleTest {
         }
         assertNull(o.key)
         assertEquals(key to 2, o.status.gotOff?.let { it.id to it.seq })
-        assertNull(o.show())
+        assertNull(o.onMap())
     }
 
     @Test
@@ -313,24 +340,6 @@ class OwnVehicleTest {
     }
 
     @Test
-    fun theRideIsAsLongAsItsVehicleIsDrawn() {
-        val root =
-            generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "data/vehicles3d").isDirectory }
-        // (another test's map may have looked for them already)
-        VehicleBodies.forgetForTests()
-        val plain = VehicleBodies.forLine(tram).length
-        assertEquals(plain, plan!!.length, 0.0)
-        try {
-            VehicleBodies.learn { File(root, "data/$it").inputStream() }
-            val drawn = VehicleBodies.of(vehicle("a", 1)).length
-            assertNotEquals("the operator's own is another one", plain, drawn, 0.1)
-            assertEquals(drawn, plan!!.length, 0.0)
-        } finally {
-            VehicleBodies.forgetForTests()
-        }
-    }
-
-    @Test
     fun whoHasGotOffIsOnTheWayFromThere() {
         val m = TestTrips.model()
         val now = (TestTrips.T + 700) * 1000
@@ -360,18 +369,13 @@ class OwnVehicleTest {
         }
         val o = own()
         o.follow(plan)
-        go(o, 50) { o.know(listOf(vehicle("a", 1))) }
+        go(o, 50) { o.know(answer(vehicle("a", 1))) }
         o.motion(listOf(OwnWire.Felt(device.toDouble(), 0.0, 0.0, 9.81)), 1.0)
         o.look()
-        assertNull(o.show())
+        assertNull(o.onMap())
         assertEquals(0, asked)
         assertEquals(OwnStatus(), o.status)
         assertNull(o.plan)
-        val fleet = Fleet()
-        val map = OwnOnMap(o, fleet) { null }.apply { start() }
-        assertNull(fleet.own)
-        assertNull(o.onMap)
-        assertNull(map.dot)
     }
 
     @Test
@@ -380,9 +384,9 @@ class OwnVehicleTest {
         Rules.forTests = { null }
         val o = own()
         o.follow(plan)
-        go(o, 50) { o.know(listOf(vehicle("a", 1))) }
+        go(o, 50) { o.know(answer(vehicle("a", 1))) }
         assertEquals(OwnStatus(), o.status)
-        assertNull(o.show())
+        assertNull(o.onMap())
     }
 }
 

@@ -51,7 +51,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.rememberLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import app.omniroute.santiago.camera.CameraScreen
 import app.omniroute.santiago.community.CommunitySheet
 import app.omniroute.santiago.community.communityPins
@@ -96,7 +95,6 @@ import kotlin.math.log2
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 

@@ -1,7 +1,5 @@
 package app.omniroute.santiago.map
 
-import app.omniroute.santiago.journeys.lineColors
-import app.omniroute.santiago.journeys.lineLabel
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.decodePath
 import app.omniroute.santiago.kante.lat
@@ -11,9 +9,6 @@ import app.omniroute.santiago.tracking.FollowState
 import kante.v1.Coord
 import kante.v1.Journey
 import kante.v1.Leg
-import kante.v1.Line
-import kante.v1.Mode
-import kante.v1.RideLeg
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot

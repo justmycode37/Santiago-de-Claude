@@ -117,7 +117,7 @@ class FollowMarkerTest {
                 userLocation = walkA,
                 heading = 42f,
                 accuracy = 15f,
-                drawnFleetKeys = emptySet(),
+                hasRide = false,
             )
         assertNotNull(plan.gpsDot)
         assertEquals(walkA, plan.gpsDot!!.coord)
@@ -125,93 +125,11 @@ class FollowMarkerTest {
         assertEquals(15f, plan.gpsDot.accuracyM)
         assertFalse(plan.gpsDot.smooth)
         assertNull(plan.estimatedDot)
-        assertNull(plan.rideVehicle)
     }
 
     @Test
-    fun probe11NoGpsActiveRideShowsLineBadgeWithoutGpsDotOrHeadingCone() {
-        val journey = sampleJourney(live = true)
-        val state =
-            FollowState(
-                journey = journey,
-                legIndex = 1,
-                position = railMid,
-                gps = false,
-                accuracyM = null,
-                onBoard = true,
-                vehicle = railMid,
-                liveAtMs = 1_000_000L,
-                liveStale = false,
-                offline = false,
-            )
-        // Even if a caller passes the timetable position/bearing in userLocation/heading, no GPS dot is shown.
-        val plan =
-            resolveFollowMarkers(
-                follow = state,
-                userLocation = railMid,
-                heading = 12f,
-                accuracy = null,
-                drawnFleetKeys = emptySet(),
-            )
-        assertNull("must not draw solid GPS dot without GPS", plan.gpsDot)
-        assertNull("must not draw .route-now over an active ride", plan.estimatedDot)
-        val veh = checkNotNull(plan.rideVehicle)
-        assertEquals("IC 81", veh.label)
-        assertEquals(Mode.MODE_RAIL, veh.mode)
-        assertFalse("live ride badge should not be dimmed", veh.dim)
-        assertEquals(FollowVehicleHonesty.LIVE, veh.honesty)
-        assertEquals("Train IC 81", veh.accessibilityLabel)
-        assertEquals("", veh.tapMessage)
-    }
-
-    @Test
-    fun activeRideSuppressedWhenLiveFleetAlreadyDrawsSameTrip() {
-        val journey = sampleJourney(live = true)
-        val state =
-            FollowState(
-                journey = journey,
-                legIndex = 1,
-                position = railMid,
-                gps = false,
-                accuracyM = null,
-                onBoard = true,
-                vehicle = railMid,
-                liveAtMs = 1_000_000L,
-            )
-        val plan =
-            resolveFollowMarkers(
-                follow = state,
-                userLocation = null,
-                heading = null,
-                accuracy = null,
-                drawnFleetKeys = setOf(VehicleKey("ic81", "2026-12-17")),
-            )
-        assertNull(plan.gpsDot)
-        assertNull("must not duplicate live-fleet vehicle", plan.rideVehicle)
-        assertNull("live fleet already represents the active ride", plan.estimatedDot)
-    }
-
-    @Test
-    fun timetableOnlyAndPausedRideBadgesDimAndExplainHonesty() {
-        val timetableState =
-            FollowState(
-                journey = sampleJourney(live = false),
-                legIndex = 1,
-                position = railMid,
-                gps = false,
-                onBoard = true,
-                vehicle = railMid,
-            )
-        val timetableVeh =
-            checkNotNull(
-                resolveFollowMarkers(timetableState, null, null, null, emptySet()).rideVehicle,
-            )
-        assertTrue(timetableVeh.dim)
-        assertEquals(FollowVehicleHonesty.TIMETABLE_ONLY, timetableVeh.honesty)
-        assertEquals("Timetable only", timetableVeh.tapMessage)
-        assertEquals("Train IC 81: Timetable only", timetableVeh.accessibilityLabel)
-
-        val pausedState =
+    fun withoutAFixARideShowsItsVehicleOrWhereTheTimesHaveThem() {
+        val ride =
             FollowState(
                 journey = sampleJourney(live = true),
                 legIndex = 1,
@@ -219,17 +137,15 @@ class FollowMarkerTest {
                 gps = false,
                 onBoard = true,
                 vehicle = railMid,
-                liveAtMs = 1_000L,
-                liveStale = true,
             )
-        val pausedVeh =
-            checkNotNull(
-                resolveFollowMarkers(pausedState, null, null, null, emptySet()).rideVehicle,
-            )
-        assertTrue(pausedVeh.dim)
-        assertEquals(FollowVehicleHonesty.PAUSED, pausedVeh.honesty)
-        assertEquals("Live updates paused", pausedVeh.tapMessage)
-        assertEquals("Train IC 81: Live updates paused", pausedVeh.accessibilityLabel)
+        // Even if a caller passes the timetable position/bearing in userLocation/heading, no GPS dot is shown.
+        val without = resolveFollowMarkers(ride, railMid, 12f, null, hasRide = false)
+        assertNull("must not draw solid GPS dot without GPS", without.gpsDot)
+        assertEquals(railMid, checkNotNull(without.estimatedDot).coord)
+        assertEquals("the map draws it", FollowMarkerPlan(), resolveFollowMarkers(ride, railMid, 12f, null, hasRide = true))
+        // On foot they are not in the vehicle that the map has.
+        val walking = ride.copy(legIndex = 0, position = walkA, onBoard = false)
+        assertNotNull(resolveFollowMarkers(walking, null, null, null, hasRide = true).estimatedDot)
     }
 
     @Test
@@ -245,20 +161,19 @@ class FollowMarkerTest {
                 upcoming = false,
                 arrived = false,
             )
-        val plan = resolveFollowMarkers(walking, walkA, 90f, null, emptySet())
+        val plan = resolveFollowMarkers(walking, walkA, 90f, null, false)
         assertNull(plan.gpsDot)
-        assertNull(plan.rideVehicle)
         assertEquals(walkA, checkNotNull(plan.estimatedDot).coord)
 
-        val upcomingPlan = resolveFollowMarkers(walking.copy(upcoming = true), null, null, null, emptySet())
+        val upcomingPlan = resolveFollowMarkers(walking.copy(upcoming = true), null, null, null, false)
         assertNull(upcomingPlan.estimatedDot)
 
-        val arrivedPlan = resolveFollowMarkers(walking.copy(arrived = true), null, null, null, emptySet())
+        val arrivedPlan = resolveFollowMarkers(walking.copy(arrived = true), null, null, null, false)
         assertNull(arrivedPlan.estimatedDot)
     }
 
     @Test
-    fun gpsOnBoardUsesSolidBlueDotAndSuppressesRideBadge() {
+    fun gpsOnBoardUsesSolidBlueDot() {
         val journey = sampleJourney(live = true)
         val state =
             FollowState(
@@ -270,17 +185,16 @@ class FollowMarkerTest {
                 onBoard = true,
                 vehicle = railMid,
             )
-        val plan = resolveFollowMarkers(state, railMid, 45f, 12f, emptySet())
+        val plan = resolveFollowMarkers(state, railMid, 45f, 12f, false)
         val gps = checkNotNull(plan.gpsDot)
         assertEquals(railMid, gps.coord)
         assertEquals(12f, gps.accuracyM)
         assertEquals(45f, gps.heading)
-        assertNull("GPS on board is the vehicle; suppress duplicate .route-veh", plan.rideVehicle)
         assertNull(plan.estimatedDot)
     }
 
     @Test
-    fun gpsOffRouteOrWalkingWithRunningRideShowsBothGpsDotAndRideBadge() {
+    fun offTheRouteTheDotIsWhereTheirFixIs() {
         val journey = sampleJourney(live = true)
         val offRoute =
             FollowState(
@@ -292,9 +206,8 @@ class FollowMarkerTest {
                 offRoute = true,
                 vehicle = railMid,
             )
-        val plan = resolveFollowMarkers(offRoute, walkA, 180f, 20f, emptySet())
+        val plan = resolveFollowMarkers(offRoute, walkA, 180f, 20f, false)
         assertEquals(walkA, checkNotNull(plan.gpsDot).coord)
-        assertEquals(railMid, checkNotNull(plan.rideVehicle).coord)
         assertNull(plan.estimatedDot)
     }
 
@@ -302,8 +215,8 @@ class FollowMarkerTest {
     fun smoothMotionFollowsCurvedTrackWithoutJumpingAcrossLegsOrReversing() {
         val journey = sampleJourney(live = true, curvedRide = true)
         val controller = FollowMarkerController()
-        val start = coord(46.9500, 7.4405)
-        val aroundCorner = coord(46.9522, 7.4440)
+        val start = coord(46.9500, 7.4425)
+        val aroundCorner = coord(46.9508, 7.4440)
         val state1 =
             FollowState(
                 journey = journey,
@@ -314,16 +227,16 @@ class FollowMarkerTest {
                 vehicle = start,
                 liveAtMs = 100L,
             )
-        controller.bind(state1, null, null, null, emptySet(), reducedMotion = false, FollowMarkerText(), nowMs = 1_000L)
+        controller.bind(state1, null, null, null, false, reducedMotion = false, nowMs = 1_000L)
         val s1 = controller.sample(1_250L)
-        assertEquals(start, s1.vehicleCoord)
-        assertEquals(1f, s1.vehicleAlpha, 1e-3f)
+        assertEquals(start, s1.estimatedCoord)
+        assertEquals(FollowMarkerConstants.ESTIMATED_ALPHA, s1.estimatedAlpha, 1e-3f)
 
         // Advance along the curved L-track: midpoint should stay near the corner on the track, not cut diagonally.
         val state2 = state1.copy(position = aroundCorner, vehicle = aroundCorner)
-        controller.bind(state2, null, null, null, emptySet(), reducedMotion = false, FollowMarkerText(), nowMs = 3_000L)
+        controller.bind(state2, null, null, null, false, reducedMotion = false, nowMs = 3_000L)
         assertTrue(controller.animating)
-        val mid = checkNotNull(controller.sample(4_000L).vehicleCoord)
+        val mid = checkNotNull(controller.sample(4_000L).estimatedCoord)
         val corner = coord(46.9500, 7.4440)
         val chordMid = coord((start.lat + aroundCorner.lat) / 2, (start.lon + aroundCorner.lon) / 2)
         assertTrue(
@@ -332,29 +245,28 @@ class FollowMarkerTest {
         )
 
         // Repeated identical bind must not reset the active glide.
-        controller.bind(state2, null, null, null, emptySet(), reducedMotion = false, FollowMarkerText(), nowMs = 4_050L)
-        val afterRepeated = checkNotNull(controller.sample(4_500L).vehicleCoord)
+        controller.bind(state2, null, null, null, false, reducedMotion = false, nowMs = 4_050L)
+        val afterRepeated = checkNotNull(controller.sample(4_500L).estimatedCoord)
         assertTrue(metres(afterRepeated, aroundCorner) < metres(mid, aroundCorner))
 
         // Settle at target.
         val settled = controller.sample(5_200L)
-        assertEquals(aroundCorner.lat, settled.vehicleCoord!!.lat, 1e-5)
-        assertEquals(aroundCorner.lon, settled.vehicleCoord.lon, 1e-5)
+        assertEquals(aroundCorner.lat, settled.estimatedCoord!!.lat, 1e-5)
+        assertEquals(aroundCorner.lon, settled.estimatedCoord.lon, 1e-5)
         assertFalse(settled.animating)
 
         // Small backward delay correction on the same ride leg holds position instead of sliding backwards.
-        val slightlyBehind = coord(46.9512, 7.4440)
+        val slightlyBehind = coord(46.9505, 7.4440)
         controller.bind(
             state2.copy(position = slightlyBehind, vehicle = slightlyBehind),
             null,
             null,
             null,
-            emptySet(),
+            false,
             reducedMotion = false,
-            FollowMarkerText(),
             nowMs = 6_000L,
         )
-        val held = checkNotNull(controller.sample(6_500L).vehicleCoord)
+        val held = checkNotNull(controller.sample(6_500L).estimatedCoord)
         assertTrue(metres(held, aroundCorner) < 2.0)
 
         // Switching to leg 2 snaps immediately with no cross-leg glide.
@@ -373,13 +285,12 @@ class FollowMarkerTest {
             null,
             null,
             null,
-            emptySet(),
+            false,
             reducedMotion = false,
-            FollowMarkerText(),
             nowMs = 7_000L,
         )
         val snapped = controller.sample(7_000L)
-        assertEquals(ride2B, snapped.vehicleCoord)
+        assertEquals(ride2B, snapped.estimatedCoord)
         assertFalse("leg change must snap immediately without gliding across legs", snapped.animating)
     }
 
@@ -395,7 +306,7 @@ class FollowMarkerTest {
                 gps = true,
                 accuracyM = 10f,
             )
-        controller.bind(s1, walkA, 350f, 10f, emptySet(), reducedMotion = true, FollowMarkerText(), nowMs = 1_000L)
+        controller.bind(s1, walkA, 350f, 10f, false, reducedMotion = true, nowMs = 1_000L)
         val r1 = controller.sample(1_000L)
         assertEquals(1f, r1.gpsAlpha, 1e-3f)
         assertEquals(walkA, r1.gpsCoord)
@@ -404,7 +315,7 @@ class FollowMarkerTest {
 
         // Update position and heading across 360 -> 10: still snaps immediately under reduced motion.
         val s2 = s1.copy(position = walkB)
-        controller.bind(s2, walkB, 10f, 10f, emptySet(), reducedMotion = true, FollowMarkerText(), nowMs = 2_000L)
+        controller.bind(s2, walkB, 10f, 10f, false, reducedMotion = true, nowMs = 2_000L)
         val r2 = controller.sample(2_000L)
         assertEquals(walkB, r2.gpsCoord)
         assertEquals(10f, r2.gpsHeading!!, 1e-3f)
@@ -412,7 +323,7 @@ class FollowMarkerTest {
 
         // Dropping GPS switches immediately to .route-now at 0.55 alpha with no GPS ghost and no animation.
         val noGps = s2.copy(gps = false, accuracyM = null)
-        controller.bind(noGps, null, null, null, emptySet(), reducedMotion = true, FollowMarkerText(), nowMs = 3_000L)
+        controller.bind(noGps, null, null, null, false, reducedMotion = true, nowMs = 3_000L)
         val r3 = controller.sample(3_000L)
         assertNull(r3.gpsCoord)
         assertEquals(0f, r3.gpsAlpha, 1e-3f)
@@ -437,11 +348,11 @@ class FollowMarkerTest {
         val journey = sampleJourney(live = true)
         val controller = FollowMarkerController()
         val withGps = FollowState(journey = journey, legIndex = 0, position = walkA, gps = true, accuracyM = 12f)
-        controller.bind(withGps, walkA, 90f, 12f, emptySet(), reducedMotion = false, FollowMarkerText(), nowMs = 1_000L)
+        controller.bind(withGps, walkA, 90f, 12f, false, reducedMotion = false, nowMs = 1_000L)
         controller.sample(1_300L)
 
         val noGps = withGps.copy(position = walkB, gps = false, accuracyM = null)
-        controller.bind(noGps, null, null, null, emptySet(), reducedMotion = false, FollowMarkerText(), nowMs = 2_000L)
+        controller.bind(noGps, null, null, null, false, reducedMotion = false, nowMs = 2_000L)
         val midFade = controller.sample(2_110L)
         assertTrue("GPS dot fades out in place", midFade.gpsAlpha in 0.1f..0.9f)
         assertEquals("GPS dot must not slide toward timetable position while fading out", walkA, midFade.gpsCoord)

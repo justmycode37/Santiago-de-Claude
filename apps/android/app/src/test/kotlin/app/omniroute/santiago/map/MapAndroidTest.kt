@@ -4,10 +4,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Parcel
 import app.omniroute.santiago.community.communityPinBitmap
-import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
-import kante.v1.HopWay
 import kante.v1.Journey
 import kante.v1.Leg
 import kante.v1.Line
@@ -34,34 +32,23 @@ class MapAndroidTest {
     @get:Rule val rules = SharedRules.use()
 
     @Test
-    fun cameraSubscriptionStaysStableAcrossPanAndBackReturnsToTheOriginalLine() {
+    fun backFromAVehicleIsItsLineAndWhatWasLoadedForItIsDropped() {
         val state = VehicleExplorer()
         val line = Line.newBuilder().setMode(Mode.MODE_TRAM).setName("9").build()
         val center = coord(46.95, 7.44)
-        val box = vehicleWindow(center)
+        val box = lineSearchBox(center)
         val vehicle =
-            Vehicle.newBuilder()
-                .setLine(line)
-                .setTripId("A")
-                .setServiceDate("2026-12-16")
-                .setPoint(center)
-                .setHeading(90f)
-                .build()
+            Vehicle.newBuilder().setLine(line).setTripId("A").setServiceDate("2026-12-16").setPoint(center).build()
         assertFalse(state.active)
         state.explore(line, listOf(vehicle), box)
-        assertEquals(box, state.queryBounds(null))
+        val opened = state.line
         state.follow(vehicle)
         assertTrue(state.following)
-        state.recenter(coord(46.956, 7.448))
-        assertEquals(box, state.queryBounds(vehicleWindow(coord(46.96, 7.47))))
-        val outside = coord(46.99, 7.44)
-        state.recenter(outside)
-        assertEquals(vehicleWindow(outside), state.queryBounds(null))
-        val late = VehicleOverlay(null, null, vehicle.key, true, emptyList(), state.session)
+        val late = VehicleOverlay(vehicle.key, true, center, null, state.session)
         assertTrue(state.back())
         assertTrue(state.active)
         assertFalse(state.following)
-        assertEquals(box, state.queryBounds(null))
+        assertEquals(box to opened, state.line?.area to state.line)
         state.publish(late)
         assertTrue(state.overlay == null)
         assertTrue(state.back())
