@@ -2514,4 +2514,55 @@ mod tests {
         roads(json!("lay"));
         assert_eq!(id(&see(&map, 30., json!({}))), raw, "at once")
     }
+
+    #[test]
+    fn vehicles_on_a_bridge_do_not_brake_for_those_underneath() {
+        let reg = |points: &[[f64; 2]], levels: Option<&[u8]>| {
+            let mut q = json!({"points": points});
+            if let Some(l) = levels {
+                q["levels"] = json!(l);
+            }
+            let r = ask(json!({"register": q}));
+            json!({"id": r[0], "start": 0., "end": 1.})
+        };
+        let crossing_back = |east_pts: &[[f64; 2]],
+                             east_lv: Option<&[u8]>,
+                             north_pts: &[[f64; 2]],
+                             north_lv: Option<&[u8]>|
+         -> f64 {
+            let map = Map::new();
+            let east = reg(east_pts, east_lv);
+            let north = reg(north_pts, north_lv);
+            map.put(json!([
+                {"id": "a", "mode": 1, "from": east_pts[0], "to": east_pts.last().unwrap(), "seq": 2, "dep": 0, "arr": 100,
+                 "way": east, "motion": {"accel": 0, "brake": 0, "cruise": 0, "lenM": 150},
+                 "make": {"parts": [25., 25.], "gap": 0.5, "width": 3.}},
+                {"id": "b", "mode": 1, "from": north_pts[0], "to": north_pts.last().unwrap(), "seq": 2, "dep": 0, "arr": 100,
+                 "way": north, "motion": {"accel": 0, "brake": 0, "cruise": 0, "lenM": 150},
+                 "make": {"parts": [25., 25.], "gap": 0.5, "width": 3.}},
+            ]));
+            map.step(50., 1.);
+            let rows = map.place(1.)["rows"].clone();
+            num(&rows[0]["lie"]["back"]).max(num(&rows[1]["lie"]["back"]))
+        };
+        let east = &[[47., 7.], [47., 7.001], [47., 7.002]];
+        let north = &[[46.9993, 7.001], [47., 7.001], [47.0007, 7.001]];
+        // 1. Bridge (level 2) crossing ground (levels omitted, as roads.rs and railway/matcher.rs do for all-ground ways).
+        let over_ground = crossing_back(east, Some(&[2, 2, 2]), north, None);
+        assert_eq!(over_ground, 0., "bridge over ground must not brake: back={over_ground} m");
+        // 2. Bridge approach: ground (0) up to the abutment right at the crossing, then bridge (2).
+        let approach = crossing_back(east, Some(&[0, 0, 2]), north, Some(&[0, 0, 0]));
+        assert_eq!(approach, 0., "bridge approach crossing at abutment must not brake: back={approach} m");
+        // 3. Two vehicles on the same bridge still yield to each other.
+        let same_bridge = crossing_back(east, Some(&[2, 2, 2]), north, Some(&[2, 2, 2]));
+        assert!(same_bridge > 1., "two vehicles on the same bridge must still yield: back={same_bridge} m");
+        // 4. Ground intersection 20 m before a bridge still yields.
+        let east_early = &[[47., 7.], [47., 7.0013], [47., 7.002]];
+        let before_bridge = crossing_back(east_early, Some(&[0, 0, 2]), north, None);
+        assert!(before_bridge > 1., "ground crossing before bridge must still yield: back={before_bridge} m");
+        // 5. Short single-sample abutment dip (as in swisstopo road tiles: ...20222...) stays on the bridge.
+        let east_dip = &[[47., 7.], [47., 7.0008], [47., 7.00095], [47., 7.00105], [47., 7.002]];
+        let with_dip = crossing_back(east_dip, Some(&[0, 0, 2, 0, 2]), north, None);
+        assert_eq!(with_dip, 0., "short abutment dip inside bridge must not brake: back={with_dip} m");
+    }
 }
