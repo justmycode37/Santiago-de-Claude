@@ -1322,17 +1322,22 @@ private fun FocusStop(
                     ) {
                         Text(
                             text = clockText,
-                            color = if (delay != null && delay > 0) palette.alert else palette.ink,
+                            color =
+                                when {
+                                    delay != null && delay > 0 -> palette.alert
+                                    delay != null && delay < 0 -> palette.warnTextOnTint
+                                    else -> palette.ink
+                                },
                             fontSize = 14.5.sp,
                             lineHeight = 18.sp,
                             fontWeight = FontWeight.Bold,
                             style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                         )
-                        if (delay != null && delay > 0) {
+                        if (delay != null && delay != 0) {
                             Text(
-                                text = "+$delay",
-                                color = palette.alert,
+                                text = if (delay > 0) "+$delay" else "−${-delay}",
+                                color = if (delay > 0) palette.alert else palette.warnTextOnTint,
                                 fontSize = 13.sp,
                                 lineHeight = 16.sp,
                                 fontWeight = FontWeight.Bold,

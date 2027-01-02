@@ -132,7 +132,11 @@ internal fun stopDescription(
             item.stationName,
             if (item.skipped) words["Skipped"] else null,
             if (both) "$arrTime – $depTime" else primaryTime,
-            if (!item.skipped && primaryDelay > 0) "+$primaryDelay ${words["min"]}" else null,
+            when {
+                item.skipped || primaryDelay == 0 -> null
+                primaryDelay > 0 -> "+$primaryDelay ${words["min"]}"
+                else -> "−${-primaryDelay} ${words["min"]} ${words["early"]}"
+            },
             if (item.skipped) null
             else platformDescription(words, item.nounKey, item.platformLabel, item.plannedLabel, item.sectors),
             if (item.skipped) null else words.access(item.access),
