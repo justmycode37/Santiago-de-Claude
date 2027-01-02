@@ -16,14 +16,17 @@ import { viaVisit } from './via-host.ts';
 import * as LiveWire from '../live-wire.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { platformOf, platformWord, vehUpdate } from './live-vehicles.ts';
-import { queueSheet, renderHead, renderSheet } from './sheet-content.ts';
+import { queueSheet, refreshList, renderHead, renderSheet } from './sheet-content.ts';
 import { askWithMap, updatePillTimes, updateProgress } from './pill.ts';
 import { refineWalks } from './routing.ts';
 import { follow, hosts, lastView } from './follow.ts';
 import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import type { Journey, JourneyRide } from '../engine-journey.ts';
+import { show, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
+import { journeyRules } from '../plan-flow.ts';
+import * as Timeline from '../timeline-wire.ts';
+import { STARTUP } from '../startup-policy.ts';
 import { announce, type Said } from '../announce.ts';
 import { saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
@@ -156,6 +159,36 @@ export const rideTrip = (s: JourneyRide | null | undefined, n: number, anyState?
 export function livePoll() {
   if (!document.hidden) void askWithMap();
   if (journey.conn) follow();
+  void askList();
+}
+/** A page over the list: it is not seen. */
+const OVER_LIST = ['trip-away', 'places-open', 'searching'];
+let listAsked: JourneyOptions | null = null,
+  listAskedAt = 0;
+/** Brings the other connections of the list on show up to date, with one question for all that the rules say are due, as often as Android does. The
+ *  open one is asked for as ever (askLive). */
+export async function askList() {
+  const { options, list, tab } = journey;
+  if (!options || !list || tab !== 'pt' || !liveRules()) return; // (no rules yet: at the next tick)
+  if (document.hidden || navigator.onLine === false || OVER_LIST.some((c) => document.body.classList.contains(c)))
+    return;
+  const now = nowMs();
+  if (options === listAsked && Math.abs(now - listAskedAt) < STARTUP.journeyPollS * 1000) return;
+  const conns = options.list.filter((c) => c !== journey.conn),
+    journeys = conns.map((c) => c.words),
+    { requests } = Timeline.ask(journeyRules(), { journeys, now: now / 1000 });
+  if (!requests.length) return;
+  [listAsked, listAskedAt] = [options, now];
+  for (const { question, of } of requests) {
+    const answer = await KANTE.refresh(question).catch(() => null);
+    if (!answer || journey.options !== options) return; // (or it is another search by now)
+    const asked = { journeys: of.map((i) => journeys[i]), answer, now: now / 1000 };
+    Timeline.hear(journeyRules(), asked).forEach((news, n) => {
+      const conn = conns[of[n]];
+      if (news && conn !== journey.conn) show(conn, news.shown); // (opened meanwhile: askLive has it)
+    });
+    refreshList();
+  }
 }
 /** Brings the open trip up to date with one question: the engine answers with its trains and with what the trip says by them. */
 export async function askLive({ id, question }: FollowWire.Hear) {

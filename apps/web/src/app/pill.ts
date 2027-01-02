@@ -70,7 +70,7 @@ import {
 } from './tracking.ts';
 import { openSteps, refineJourney } from './routing.ts';
 import { loadRules, rulesNow } from '../rules.ts';
-import { livePoll } from './live-engine.ts';
+import { askList, livePoll } from './live-engine.ts';
 import {
   MODE_NAME,
   h,
@@ -498,6 +498,7 @@ export function updateProgress() {
 let gpsPolling = false;
 function tick() {
   updateProgress();
+  void askList();
   refreshList();
   if (
     !journey.conn ||
