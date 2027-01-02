@@ -209,6 +209,16 @@ internal class LocalEngine(private val parts: Parts) {
         soon = null
     }
 
+    /**
+     * A job started the process and the app has not been on the screen, so nobody says `isInFront`: questions do not
+     * wait for that, and held rides are answered from what is on the device.
+     */
+    fun wokenInBackground() {
+        tell(starts = true) { woken(it) }
+        soon?.isSaid?.complete(Unit)
+        soon = null
+    }
+
     /** Closed, and it stays so until `isInFront` is said again: the app ended too often with it open. */
     fun leaveAlone() {
         isInFront(false)

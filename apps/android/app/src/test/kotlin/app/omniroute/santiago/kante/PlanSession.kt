@@ -96,6 +96,8 @@ internal class PlanSession(private val respond: (PlanRequest) -> LocalEngine.Ans
 
     override fun next(now: Long) = tasks.poll() ?: EngineTask.Wait(-1)
 
+    override fun woken(now: Long) {}
+
     override fun again(online: Boolean, now: Long) {}
 
     override fun memoryIsShort(now: Long) {}

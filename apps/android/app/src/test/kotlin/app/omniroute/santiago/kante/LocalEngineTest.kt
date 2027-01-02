@@ -117,6 +117,8 @@ class LocalEngineTest {
             says += EngineTask.Is(if (on) State.Open else State.Closed)
         }
 
+        override fun woken(now: Long) {}
+
         override fun again(online: Boolean, now: Long) {
             world.agains.incrementAndGet()
         }

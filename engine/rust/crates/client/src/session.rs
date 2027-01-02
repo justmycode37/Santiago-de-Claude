@@ -372,6 +372,14 @@ impl<S: Source> Session<S> {
         self.wanted.is_some() || !matches!(self.opening, Opening::No)
     }
 
+    /// The system started the app for a job, and it has not been on the screen: held rides are asked as while the phone is locked.
+    pub fn woken(&mut self, now: i64) {
+        self.now = now;
+        if self.visibility == Visibility::Inactive {
+            self.visibility = Visibility::Background;
+        }
+    }
+
     /// It is worth another try before long, where it is closed.
     pub fn may_open(&self) -> bool {
         self.may_open

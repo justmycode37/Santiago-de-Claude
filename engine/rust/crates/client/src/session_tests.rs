@@ -977,6 +977,28 @@ fn a_locked_phone_refreshes_held_rides_and_loads_no_timetable() {
 }
 
 #[test]
+fn woken_by_a_job_held_rides_are_refreshed_and_nothing_else_is_loaded() {
+    // A new process, started by the system's scheduler: the app is never on the screen.
+    let noted = r#"{"format":2,"release":"00000000000000aa"}"#;
+    let mut a = App::with(true, Some(noted), false);
+    a.w().kept = vec![A.into()];
+    a.s.woken(a.t);
+    assert_eq!(a.answer("Refresh", true).0, "Refresh  live");
+    assert_eq!(a.answer("Plan", true).0, "None");
+    assert_eq!((a.is(), a.times("base.bin"), a.times("release.json")), (State::Closed, 0, 0));
+    assert!(a.s.core.is_none());
+    // Where the timetable is gone, no other one is loaded.
+    a.w().kept.clear();
+    assert_eq!(a.answer("Refresh", true).0, "None");
+    assert_eq!(a.times("base.bin"), 0);
+    // For an app on the screen it changes nothing.
+    let mut a = App::open();
+    a.s.woken(a.t);
+    assert_eq!(a.answer("Plan", true).0, "Plan  live");
+    assert_eq!(a.is(), State::Open);
+}
+
+#[test]
 fn a_locked_phone_hears_of_delays_though_it_cannot_read_the_lines() {
     let mut a = App::open();
     a.w().wants = vec!["shapes/1"];

@@ -105,13 +105,13 @@ internal class RoomAgain(private val clockMs: () -> Long = EngineClock::elapsedM
 }
 
 /**
- * The engine in the app is open while the app is in front. In the background it stays closed unless a followed trip
- * refreshes its kept timetable.
+ * The engine in the app is open while the app is in front. In the background it stays closed unless a followed trip or
+ * the departure bell refreshes its kept timetable.
  */
 internal class EngineInFront private constructor(private val app: Context, private val engine: LocalEngine) {
     // One thing after the other.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1, "engine in front"))
-    private val kept by lazy { app.getSharedPreferences("santiago.engine", Context.MODE_PRIVATE) }
+    private val kept by lazy { app.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     private var ends: EngineEnds? = null
     private var turning: Job? = null
 
@@ -246,6 +246,18 @@ internal class EngineInFront private constructor(private val app: Context, priva
         /** Returns the active controller without constructing one (for background trim / stop). */
         @Synchronized fun existing(): EngineInFront? = one
 
+        /**
+         * For a job of the system. Where the app has been on the screen in this process it has said how it is itself,
+         * and where the engine is left alone it stays so.
+         */
+        fun wakeForJob(context: Context, engine: LocalEngine) {
+            if (existing() != null) return
+            val kept = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val ends = EngineEnds.read(kept.getString(ENDS, null))
+            if (ends.started(System.currentTimeMillis(), BuildConfig.VERSION_CODE) { false }.isTooOften) return
+            engine.wokenInBackground()
+        }
+
         /** One for the process, as the engine is; null where there is none. */
         @Synchronized
         fun of(context: Context): EngineInFront? {
@@ -253,6 +265,7 @@ internal class EngineInFront private constructor(private val app: Context, priva
             return one ?: EngineInFront(context.applicationContext, local).also { one = it }
         }
 
+        private const val PREFS = "santiago.engine"
         private const val ENDS = "ends"
         private const val AFTER_MS = 250L
         private const val LEAVE_MS = 5_000L
