@@ -88,6 +88,19 @@ internal fun resolveSwissDateTime(
     }
 }
 
+/** A clock time that looks earlier may still be ahead on the day the Swiss clock goes back. */
+internal fun swissRangeEnd(start: SwissTimeResolution, until: TripTimeDraft): SwissTimeResolution {
+    val day = start.zoned.toLocalDate()
+    fun on(date: LocalDate) = resolveSwissDateTime(date, until.time, until.date == date && until.preferLaterOverlap)
+    val first = on(day)
+    if (first.epochSeconds > start.epochSeconds) return first
+    if (first.isAutumnOverlap) {
+        val second = resolveSwissDateTime(day, until.time, preferLaterOverlap = true)
+        if (second.epochSeconds >= start.epochSeconds) return second
+    }
+    return if (first.epochSeconds == start.epochSeconds) first else on(day.plusDays(1))
+}
+
 /**
  * Seeds the time picker from existing planner state, matching `src/app/time-picker.ts` `openTimeSheet()`:
  * - When an explicit query [requestedTimeSeconds] is set, open on its mode and exact Swiss instant.

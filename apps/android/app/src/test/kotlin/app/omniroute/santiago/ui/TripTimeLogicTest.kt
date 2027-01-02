@@ -16,6 +16,20 @@ import org.junit.Test
 class TripTimeLogicTest {
 
     @Test
+    fun editedEndUsesTheNextOccurrenceOfTheClockTimeBeforeRollingToTomorrow() {
+        val day = LocalDate.of(2026, 10, 25)
+        val first = resolveSwissDateTime(day, LocalTime.of(2, 50))
+        val until = TripTimeDraft(day, LocalTime.of(2, 10))
+        assertEquals(1200L, swissRangeEnd(first, until).epochSeconds - first.epochSeconds)
+
+        val ordinary = resolveSwissDateTime(day.plusDays(1), until.time)
+        assertEquals(ordinary, swissRangeEnd(ordinary, until))
+        val spring = resolveSwissDateTime(LocalDate.of(2026, 3, 29), LocalTime.of(1, 30))
+        val afterGap = swissRangeEnd(spring, until.copy(time = LocalTime.of(3, 30)))
+        assertEquals(3600L, afterGap.epochSeconds - spring.epochSeconds)
+    }
+
+    @Test
     fun initialDraftSeedsFromExplicitTimeAndPreservesAutumnLaterOffset() {
         // 2026-10-25 02:30 CET (+01:00) is the second occurrence during autumn DST fallback.
         val secondOccurrence =

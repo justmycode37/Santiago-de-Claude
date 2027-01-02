@@ -667,4 +667,47 @@ class TripTimeSheetTest {
                 .toInt()
         assertEquals(expectedSec to true, submitted)
     }
+
+    private fun checkAutumnRange(anchor: String, arrive: Boolean, initialWindow: Int, expectedWindow: Int) {
+        val seconds = Instant.parse(anchor).epochSecond.toInt()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        host = controller
+        val activity = controller.get()
+        activity.getSharedPreferences("santiago.shared", 0).edit().clear().commit()
+        val model = Planner(activity.application)
+        model.time = seconds
+        model.arriveBy = arrive
+        model.windowS = initialWindow
+        model.push(Panel.Time)
+        activity.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                SantiagoTheme("en", dark = false) { TripTimeSheet(model) }
+            }
+        }
+        ui.waitForIdle()
+        if (initialWindow == 0) ui.onNodeWithText("Time range").performScrollTo().performClick()
+        ui.onNodeWithText("Until tomorrow").assertDoesNotExist()
+        ui.onNodeWithTag("trip-time-submit").performScrollTo().assertIsEnabled().performClick()
+        ui.runOnIdle {
+            assertEquals(seconds, model.time)
+            assertEquals(arrive, model.arriveBy)
+            assertEquals(expectedWindow, model.windowS)
+            assertNull(model.panel)
+        }
+    }
+
+    @Test
+    fun defaultRangeFromFirstAutumnHalfPastTwoLastsOneHour() {
+        checkAutumnRange("2026-10-25T00:30:00Z", arrive = false, initialWindow = 0, expectedWindow = 3600)
+    }
+
+    @Test
+    fun reopeningAutumnArrivalFrom0250SummerTimeTo0210WinterTimeKeepsBothInstants() {
+        checkAutumnRange("2026-10-25T01:10:00Z", arrive = true, initialWindow = 1200, expectedWindow = 1200)
+    }
+
+    @Test
+    fun reopeningRangeWithinSecondAutumnHourPreservesLaterOffset() {
+        checkAutumnRange("2026-10-25T01:10:00Z", arrive = false, initialWindow = 1800, expectedWindow = 1800)
+    }
 }
