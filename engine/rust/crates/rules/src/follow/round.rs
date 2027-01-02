@@ -200,8 +200,9 @@ struct Journey {
 }
 impl Journey {
     fn of(q: &Now, steps: &[Live]) -> Self {
+        let start = steps.iter().find_map(|s| s.t0).map(|a| a.min(q.planned.unwrap_or(a))).or(q.planned);
         let end = q.end.or_else(|| steps.iter().rev().find_map(|s| s.t1));
-        Self { start: steps.iter().find_map(|s| s.t0), end, legs: rides_asked(steps) }
+        Self { start, end, legs: rides_asked(steps) }
     }
     fn times(&self, q: &Now, now: f64) -> live::Poll {
         let start = self.start.unwrap_or(now);
