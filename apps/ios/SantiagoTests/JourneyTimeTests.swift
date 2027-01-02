@@ -185,11 +185,19 @@ final class JourneyTimeTests: XCTestCase {
             dep("a", Fx.line("S3", category: "S", mode: .rail), to: "Belp", at: Fx.at(2), quay: "qs"),
             dep("c", Fx.line("", category: "IC", mode: .rail), to: "Basel", at: Fx.at(12), number: "1345"),
             dep("d", Fx.tram9, to: "Wabern", at: Fx.at(14), cancelled: true),
+            dep(
+                "e",
+                Fx.line("10", category: "B", mode: .bus),
+                to: "Ostermundigen",
+                at: Fx.at(16),
+                aimed: Fx.at(18),
+                live: true
+            ),
         ]
         let board = DepartureBoard.board(res)
         XCTAssertEqual(
             board.map(\.id.first),
-            ["a", "b", "c", "d"].map { Character($0) }.map { Optional($0) },
+            ["a", "b", "c", "d", "e"].map { Character($0) }.map { Optional($0) },
             "soonest first"
         )
         XCTAssertEqual(board[0].line.label, "S3")
@@ -201,6 +209,7 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(board[3].line.label, "9")
         XCTAssertEqual(board[3].noun, "Bay")
         XCTAssertTrue(board[3].cancelled)
+        XCTAssertEqual(board[4].lateMinutes, -2)
         XCTAssertEqual(DepartureBoard.platforms(board), ["7AB"])
         let now = Date(kante: Fx.noon)
         XCTAssertEqual(DepartureBoard.countdown(Date(kante: Fx.at(0, 20)), now: now), "now")

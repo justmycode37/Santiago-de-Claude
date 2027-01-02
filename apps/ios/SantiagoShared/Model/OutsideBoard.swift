@@ -24,15 +24,20 @@ nonisolated struct OutsideDeparture: Codable, Hashable, Sendable {
 
     var date: Date { Date(timeIntervalSince1970: TimeInterval(dep)) }
     var line: ShownLine { ShownLine(category: category, number: number, operator: `operator`, to: isSigned ? to : "") }
-    var late: Int { live && aimed > 0 ? max(0, OutsideClock.delay(dep, aimed)) : 0 }
+    var late: Int { live && aimed > 0 ? OutsideClock.delay(dep, aimed) : 0 }
     var time: String { OutsideClock.hm(date) }
 
     /// All of it in one sentence, for VoiceOver.
     func spoken(_ w: OutsideWords) -> String {
         var parts = [time, "\(w.mode(line.mode)) \(line.label)", OutsideWords.fill(w.to, to)]
-        if cancelled { parts.append(w.cancelled) } else if late > 0 { parts.append(OutsideWords.fill(
+        if cancelled { parts.append(w.cancelled) }
+        else if late > 0 { parts.append(OutsideWords.fill(
             w.late,
             String(late)
+        )) } else if late < 0 { parts.append(SignedNumber.text(
+            late,
+            amount: "\(abs(late)) \(w.minutes)",
+            isRightToLeft: false
         )) }
         if let platform { parts.append("\(w.noun(kind)) \(platform)"); if let planned { parts.append(OutsideWords.fill(
             w.instead,

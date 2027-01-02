@@ -12,10 +12,11 @@ nonisolated struct NowKept: Codable, Sendable {
 
         /// Its times are some that a card can say. A walk starts whenever it is looked at: there it is how long it takes that counts.
         var isSound: Bool {
-            let times = 0 ... Double(UInt32.max), counts = 0 ... Int(Int32.max), month = 30 * 86_400.0
+            let times = 0 ... Double(UInt32.max), counts = 0 ... Int(Int32.max),
+                delays = Int(Int32.min) ... Int(Int32.max), month = 30 * 86_400.0
             return times.contains(asked) && options.allSatisfy { o in
                 times.contains(o.leave) && times
-                    .contains(o.arrive) && (!o.isWalk || abs(o.arrive - o.leave) <= month) && counts
+                    .contains(o.arrive) && (!o.isWalk || abs(o.arrive - o.leave) <= month) && delays
                     .contains(o.late) && counts.contains(o.changes)
             }
         }

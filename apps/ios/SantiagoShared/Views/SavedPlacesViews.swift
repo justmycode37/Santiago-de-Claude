@@ -234,6 +234,7 @@ struct PlaceSmall: View {
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
     @Environment(\.shownAt) private var at
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -255,12 +256,10 @@ struct PlaceSmall: View {
                         Text(verbatim: "\(words.arrival) \(OutsideClock.hm(Date(timeIntervalSince1970: way.arrive)))")
                             .lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(ink.quiet)
                     }
-                    if let late = way.ride?.late,
-                       late >
-                       0
-                    {
-                        Text(verbatim: "+\(late)").font(.subheadline.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(ink.alert)
+                    if let late = way.ride?.late, late != 0 {
+                        Text(verbatim: SignedNumber.text(late, isRightToLeft: direction == .rightToLeft))
+                            .font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(late > 0 ? ink.alert : ink.quiet)
                     }
                 }
                 .font(.callout).monospacedDigit()
@@ -300,6 +299,7 @@ struct PlacesWide: View {
     let places: [PlaceShown]
     let words: OutsideWords
     @Environment(\.tripInk) private var ink
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         let isTight = places.count > 2
@@ -374,11 +374,10 @@ struct PlacesWide: View {
                 Text(verbatim: (hasStop && p.asOf == nil ? "" : way.about) + OutsideClock
                     .hm(Date(timeIntervalSince1970: r.dep)))
                     .monospacedDigit().fixedSize()
-                if r
-                    .late >
-                    0
-                {
-                    Text(verbatim: "+\(r.late)").fontWeight(.semibold).monospacedDigit().foregroundStyle(ink.alert)
+                if r.late != 0 {
+                    Text(verbatim: SignedNumber.text(r.late, isRightToLeft: direction == .rightToLeft))
+                        .fontWeight(.semibold).monospacedDigit()
+                        .foregroundStyle(r.late > 0 ? ink.alert : ink.quiet)
                         .fixedSize()
                 }
                 if hasStop {

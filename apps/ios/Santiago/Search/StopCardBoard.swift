@@ -134,12 +134,10 @@ private struct StopBoardRow: View {
                 if !isLarge { towards }
                 Spacer(minLength: 0)
                 if d.cancelled { Text("Cancelled").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert) }
-                else if d
-                    .lateMinutes >
-                    0
-                {
+                else if d.lateMinutes != 0 {
                     Text(verbatim: SwissTime.shortDelay(d.lateMinutes, mark: "′"))
-                        .font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.alert)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(d.lateMinutes > 0 ? Palette.alert : .secondary)
                         .fixedSize()
                 }
                 if let p = row.platform { platform(p) }
@@ -180,8 +178,7 @@ private struct StopBoardRow: View {
             SwissTime.clock(d.api.dep),
             "\(d.line.mode.word) \(d.line.label)",
             d.towards,
-            d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime
-                .spoken(late: d.lateMinutes) : nil,
+            d.cancelled ? String(localized: "Cancelled") : SheetTime.spoken(late: d.lateMinutes),
             row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }
         ].compactMap { $0 }.joined(separator: ", ")
     }
