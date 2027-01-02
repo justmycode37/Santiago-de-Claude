@@ -515,6 +515,8 @@ class MapEngineView(
 
     /** …with a vehicle. [near]: it was not chosen where the map is, which goes near it. */
     fun goAlong(vehicle: String, near: Boolean) {
+        // (it forgets where the last one was)
+        toldAlong.remove("at")
         val who = JSONObject().put("who", "vehicle").put("id", vehicle).put("near", near)
         update(ALONG, JSONObject().put("follow", who).toString())
     }

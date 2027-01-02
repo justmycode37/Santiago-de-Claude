@@ -655,6 +655,7 @@ export class MapEngine {
     const json = typeof told === 'object' && 'trip' in told && told.trip ? told.trip : JSON.stringify(told),
       what = told === 'press' ? 'follow' : Object.keys(told)[0];
     if (what !== 'follow' && this.along.get(what) === json) return;
+    if (what === 'follow') this.along.delete('at'); // (it forgets where the last vehicle was)
     this.along.set(what, json);
     if (!this.map?.update('along', json)) return;
     this.listenTo(this.map);

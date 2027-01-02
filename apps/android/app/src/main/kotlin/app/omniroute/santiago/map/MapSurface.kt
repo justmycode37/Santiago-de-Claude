@@ -105,6 +105,8 @@ internal class MapSurface(
                     follows = who
                     val explorer = frame.explorer
                     if (before == MapFollows.VEHICLE && who != before && explorer?.following == true) {
+                        // (the map has somebody else already, and is not to be told to let go of it)
+                        vehicle = null
                         explorer.back()
                         lineCamera.keep(explorer)
                     }

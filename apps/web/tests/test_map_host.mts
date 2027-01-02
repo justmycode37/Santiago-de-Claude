@@ -201,6 +201,18 @@ test('it says who it may go along with, each thing once, and hears at once with 
       ['along', '{"trip":{"here":null}}'],
     ],
   );
+  // The engine forgets with each vehicle where the last one was: the next may stand at the same stop.
+  engine.told = [];
+  for (const id of ['a', 'b']) {
+    map.goAlong({ follow: { who: 'vehicle', id } });
+    map.goAlong({ at: [46.6, 8.6] });
+    map.goAlong({ at: [46.6, 8.6] });
+  }
+  deepEq(
+    engine.told.map(([, , json]) => Object.keys(JSON.parse(json as string))[0]),
+    ['follow', 'at', 'follow', 'at'],
+  );
+  map.goAlong({ follow: { who: 'here' } });
   frame([8.6, 46.6, 13, 0, 0], true);
   frame([8.6, 46.6, 13, 0, 0], false);
   eq(news(), 'starts, rests');
