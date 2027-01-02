@@ -11,7 +11,7 @@ The three apps share a Rust query engine and application rules. Native apps link
 | [Planning](../engine/rust/crates/rules/src/plan_flow.rs) | Request construction, retry, restore, pagination, cancellation, response reconciliation and loss of file permissions | User selections, source evidence, opaque cursors, cancellation handles, storage and rendering |
 | [The map's files](../engine/rust/crates/rules/src/map_files.rs) | Which files are kept and on which shelf, what is loaded ahead, what is trimmed, and what goes with the permission for the position | Folders or caches and their protection, the network, the permission, positions and the ways of the followed journey |
 | [Live journeys](../engine/rust/crates/rules/src/live.rs) | Due legs, retry delays, reminder intervals, stale notices and which changes to announce | Clock samples, connection state, timers, trip objects and localized speech |
-| [Following](../engine/rust/crates/rules/src/follow.rs) ([how](#following-live)) | Where they are on the journey, by fixes, clock, station and vehicle. When to look around, reroute or plan on, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one, when "Get off now" comes | How things stand, one call at a time. Local queries, timers, storage of one text, notifications, wording |
+| [Following](../engine/rust/crates/rules/src/follow.rs) ([how](#following-live)) | Where they are on the journey, by fixes, clock, station and vehicle. When to ask for live times, look around, reroute or plan on, how closely to watch the position, when it is over and what becomes of it after the app was ended, retry delays, which reply still counts, offers and when they lapse, the vehicle that replaces a planned one, when "Get off now" comes | How things stand, one call at a time. Local queries, timers, storage of one text, notifications, wording |
 | [Query session](../engine/rust/crates/client/src/session.rs) | Release activation, which files are loaded, search stages, live data freshness, estimates and memory pressure | Timers, cancellation, file IO and resource limits |
 | [Journey timeline](../engine/rust/crates/rules/src/timeline.rs) | Through rides, display steps, where each via is, whose row says it and whether to ask if one has been there, live calls and restored stops, step times, stays, changes, the walks between refreshed rides, the walks a moved platform leaves to be routed again, whether the answer for a walk asked for earlier still fits, another vehicle of the line, the part of a trip a leg covers, where a plan from on board begins | Protobuf legs, trips and coordinates in; the returned indexes applied to those records, observed times and GPS place, drawing and words |
 | [Journey](../engine/rust/crates/rules/src/journey.rs) and [station changes](../engine/rust/crates/rules/src/ways/transfer.rs) | Plan answers, row warnings, countdowns, next stop, platform replacement, path selection and access evidence | Protobuf rows, selected graph revision, map drawing, translations and screen reader output |
@@ -35,12 +35,13 @@ The [Rust registry](../engine/rust/crates/rules/src/lib.rs), [transport policy](
 
 ### Following live
 
-A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/follow/wire.rs). The rules keep everything they know of it in memory, under a number the host picks, and decide the order of things. `step` tells them how things stand now, with at most one thing that happened. `stop` ends it and says which alarms to take back. The types are generated for each app ([`follow-wire.ts`](../apps/web/src/follow-wire.ts), `FollowWire.swift`, `FollowWire.kt`).
+A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/follow/wire.rs). The rules keep everything they know of it in memory, under a number the host picks, and decide the order of things. `step` tells them how things stand now, with at most one thing that happened. `stop` ends it and says which alarms to take back. `back` is asked [after the app was ended](#after-the-app-was-ended). The types are generated for each app ([`follow-wire.ts`](../apps/web/src/follow-wire.ts), `FollowWire.swift`, `FollowWire.kt`).
 
-**Call `step`** with each fix, about once a second, and whenever something below happened. Send all of it each time: both clocks, what the settings are, whether the app is seen, the steps with their live times, the last fixes as the phone gave them. The rules find out what is new. A clock put right, other settings, the app out of sight or another plan (`journey` counts them) need no message of their own. What nobody knows yet is not "no": leave `alight` out while they are still being asked whether notices may be shown. A message that was refused (`wrong`) was not heard: send its fixes again with the next.
+**Call `step`** with each fix, about once a second, and whenever something below happened. Send all of it each time: both clocks, what the settings are, whether the app is seen or `hidden`, whether the phone is `online`, saves its battery (`lowPower`) or knows only roughly where it is (`rough`), the steps with their live times (of each leg also when it was `heard` last and whether that was `live`), the last fixes as the phone gave them. The rules find out what is new. A clock put right, other settings, the app out of sight or another plan (`journey` counts them) need no message of their own. What nobody knows yet is not "no": leave `alight` out while they are still being asked whether notices may be shown. A message that was refused (`wrong`) was not heard: send its fixes again with the next.
 
 | Something happened | `did` |
 | --- | --- |
+| The engine has answered `hear`, and that is written on the journey, or it failed to | `heard` with the `id`, and whether it is `ok` |
 | The engine has answered `walk`, `look` or `plan`, or failed to | `walk`, `trips` or `way`, with the `id` of the request |
 | They take the offer, or decline it | `accept`, `dismiss` |
 | All is asked that had to be (stops they want to make), after `accept` | `refresh` |
@@ -55,6 +56,9 @@ A followed journey is one question, [`follow`](../engine/rust/crates/rules/src/f
 | --- | --- |
 | `needsLayout` | Nothing was done. Send the same again with `layout`, the lines as they are drawn. Raise `version` whenever those change |
 | `show` | Draw it. `marks` has one entry for each step |
+| `over`, `elsewhere` in `show` | It is over: stop following. They are clearly somewhere else than on a journey that went on by itself (`returned`): stop, and ask them whether to go on |
+| `notice`, `precision`, `awake` in `show` | Say that the live times are old, or that there is no network. Ask for positions so closely (`off`, `coarse`, `ride`, `precise`). Keep the screen on |
+| `hear` | Ask the engine **on this device** what it knows of these vehicles now, and always say that it has answered or not. When to ask again is decided here, also after a failure, for a saving phone, and as soon as the app is seen or the network is back |
 | `walk`, `look`, `plan` | Ask the engine **on this device**: a walk from `from`, the vehicles around `center` (`ride.pick` says whose trips to read), the way on from the vehicle `key`. Return whatever came of it. When to ask again is decided here |
 | `take` | The way asked for is theirs. Put it in place of the step's line, after `walked`, and call again |
 | `replace` | The ride goes by the times of the vehicle `key` from now on. `which`, as in `plan`, says whether that is a `later` or an `earlier` one than planned, or just `another` |
@@ -69,7 +73,11 @@ Another way to the destination begins where `show.onward.start` says: `vehicle` 
 **A new platform** builds `Now` from its own journey (some 150 lines in [`follow.ts`](../apps/web/src/app/follow.ts)), carries out the table above, and has no rule of its own. What it needs beside this:
 
 - [`own`](own-vehicle.md), the vehicle they are in. Give the number of its tracker as `own`; nothing else is passed on.
-- `live.poll` for when to ask for live times, and `live.news` for what of them to announce. Call the latter with the `state` it returned last, `unseen` while nobody sees the journey, and for each ride whether they are in it (`aboard`) or past it (`behind`). Show `alerts` anew when `alerted` or `withdrawn` is set, with a sound only for `alerted`, take the notice away when none is left, and drop each at its `until`.
+- `live.news` for what of the live times to announce. (`live.poll` says when to ask for those of a journey that is only looked at.) Call the latter with the `state` it returned last, `unseen` while nobody sees the journey, and for each ride whether they are in it (`aboard`) or past it (`behind`). Show `alerts` anew when `alerted` or `withdrawn` is set, with a sound only for `alerted`, take the notice away when none is left, and drop each at its `until`.
+
+#### After the app was ended
+
+A journey under way is stored. When the app starts, `back` says what becomes of it: `go` on with it, `hear` its live times first and ask again with `heard`, `offer` it to them, or it is `over`. Say when it ends (`end`; or `since` when it is followed, without an end), and what the app knows: that it cannot be shown as it was (`partial`), that the phone is `elsewhere` (`peek` with one fix and `returned`), that they are `busy` with something else, or that they have said themselves that it goes on (`wanted`). An app that can neither offer it nor ask the engine yet leaves out `asks`.
 
 The scenarios are tested [through this door](../engine/rust/crates/rules/src/follow/tests.rs) in milliseconds. An app tests only what it does itself.
 
@@ -79,6 +87,8 @@ Somebody also [uses all of it for a day](../engine/rust/crates/client/src/travel
 - Another way begins where they were seen, or at a stop or in a vehicle that they can have come to from there.
 - The app starts again with the same journey, and with what was known of its rides.
 - An offer they took ends in exactly one of `install`, `rejected` and `lost`.
+- A journey ends by itself, half an hour after its last time at the latest, and never while they are in one of its vehicles.
+- It is taken for one they are not on only where they really are somewhere else.
 
 A day is the same each time. One that goes wrong is made as short as it can be, and the test says how to go through it again:
 

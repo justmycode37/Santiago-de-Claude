@@ -40,6 +40,10 @@ nonisolated struct TripFollower: Sendable {
         /// How far the trip's clock is ahead of the phone's (ms), which the fixes have.
         var offset = 0.0
         var isSeen = true
+        /// The phone has a network; it saves its battery; it says only roughly where it is.
+        var isOnline = true, isLowPower = false, isRough = false
+        /// It went on by itself after the app was ended.
+        var hasReturned = false
         /// Another vehicle than planned may be offered.
         var offers = false
         /// "Get off now" is wanted (nil: not known yet); and iOS says those that are booked.
@@ -138,18 +142,20 @@ nonisolated struct TripFollower: Sendable {
         return reply
     }
     /// How it is at this time. Nothing comes of it.
-    func trackingView(now: Double) -> FollowWire.Show? {
-        viewAt == now ? view : ask(now, peek: true)?.show
+    func trackingView(now: Double, fixes: [LiveFix] = []) -> FollowWire.Show? {
+        viewAt == now && fixes.isEmpty ? view : ask(now, .init(), fixes, peek: true)?.show
     }
     private func ask(_ now: Double, _ did: FollowWire.Did = .init(), _ fixes: [LiveFix] = [],
                      peek: Bool = false) -> FollowWire.Reply?
     {
         var q = FollowWire.Now(
             alight: host.alight, destination: destination.map(FollowWire.point), did: did, end: trip.end * 1000,
-            fixes: fixes.map(FollowWire.Fix.init), id: session.id, journey: journey, kept: kept,
-            marginS: Double(options.extraMin * 60), now: now * 1000, offers: host.offers, offset: host.offset,
-            online: true, options: options.words, own: host.own, pace: options.paceMps, peek: peek,
-            planned: Double(trip.journey.dep) * 1000, rings: host.rings, seen: host.isSeen,
+            fixes: fixes.map(FollowWire.Fix.init), hidden: !host.isSeen, id: session.id, journey: journey, kept: kept,
+            lowPower: host.isLowPower, marginS: Double(options.extraMin * 60), now: now * 1000, offers: host.offers,
+            offset: host.offset,
+            online: host.isOnline, options: options.words, own: host.own, pace: options.paceMps, peek: peek,
+            planned: Double(trip.journey.dep) * 1000, returned: host.hasReturned, rings: host.rings,
+            rough: host.isRough, seen: host.isSeen,
             startsElsewhere: startsElsewhere, steps: trip.steps.indices.map { live($0, now: now) }, version: version
         )
         let reply = FollowWire.step(q)
@@ -233,13 +239,22 @@ nonisolated struct TripFollower: Sendable {
         row.line = RideOfferText.key(r.legs[0].line)
         row.live = r.live.contains { LiveText.isLive($0.trip?.liveInfo) }
         row.legs = r.legs.enumerated().map { k, leg in
-            .init(cancelled: r.live[k].trip?.cancelled ?? leg.cancelled, key: "\(leg.tripID)|\(leg.serviceDate)",
+            .init(cancelled: r.live[k].trip?.cancelled ?? leg.cancelled, end: trip.legEnd(r, k) * 1000,
+                  heard: r.live[k].at.timeIntervalSince1970 * 1000, key: "\(leg.tripID)|\(leg.serviceDate)",
+                  live: r.live[k].trip?.isLive == true, plannedLive: r.stops.contains(where: \.live),
                   stops: r.seqIndex[k].map { .init(call: $0.value, seq: Int($0.key)) }, to: Int(leg.to.seq))
         }
         row.calls = r.stops.map { c in
             .init(at: c.live(arrival: true).map { $0 * 1000 }, dep: c.live(arrival: false).map { $0 * 1000 },
                   skipped: c.skipped, station: c.quay.stationID)
         }
+    }
+
+    /// The journey as it is asked for when the rules want to `hear` of it.
+    func question(_ due: [FollowWire.LegAt]) -> JourneyTimeline.LiveQuestion {
+        .init(journey: trip.journey.asked(), asks: due.compactMap { at in
+            trip.steps[at.step].ride.map { trip.ask($0, at.leg) }
+        })
     }
 
     // MARK: The walk from where they are

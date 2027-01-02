@@ -37,92 +37,6 @@ final class LiveTripBarTests: XCTestCase {
         )
     }
 
-    func testGPSIsAskedForAsCloselyAsTheStepNeeds() {
-        var m = traveller()
-        let trip = m.f.trip
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: trip.start - 7200), .off)
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: trip.start - 3000), .coarse)
-        XCTAssertEqual(m.f.gpsMode(isHidden: false, now: trip.start - 3000), .precise)
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: trip.start - 600), .precise)
-        for s in stride(from: 0.0, through: 230, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: m.now), .precise)
-        for s in stride(from: 0.0, through: 100, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: m.now), .ride)
-        XCTAssertEqual(m.f.gpsMode(isHidden: false, now: m.now), .precise)
-        for s in stride(from: 110.0, through: 300, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: m.now), .precise) // (soon to get off)
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, now: trip.end + 1801), .off)
-        // (its times have yet to be asked for once more: out of sight the app runs on for that, with as little as it needs, and no longer)
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, askedAt: trip.end + 1700, now: trip.end + 1801), .coarse)
-        XCTAssertEqual(m.f.gpsMode(isHidden: false, askedAt: trip.end + 1700, now: trip.end + 1801), .off)
-        XCTAssertEqual(m.f.gpsMode(isHidden: true, askedAt: trip.end + 1790, now: trip.end + 1801), .off)
-        XCTAssertEqual(
-            m.f.gpsMode(isHidden: false, isPrecise: false, now: m.now),
-            .coarse,
-            "a rough position is not worth the battery"
-        )
-        XCTAssertEqual(m.f.gpsMode(isHidden: false, isPrecise: false, now: trip.end + 1801), .off)
-    }
-
-    func testFollowingEndsByItself() {
-        let f = traveller().f, end = f.trip.end
-        XCTAssertFalse(f.isOver(arrivedAt: nil, now: end + 1700))
-        XCTAssertTrue(f.isOver(arrivedAt: nil, now: end + 1801))
-        XCTAssertFalse(f.isOver(arrivedAt: nil, askedAt: end + 1700, now: end + 9000), "it may have become later since")
-        XCTAssertTrue(f.isOver(arrivedAt: nil, askedAt: end + 8990, now: end + 9000))
-        XCTAssertFalse(f.isOver(arrivedAt: end, now: end + 599))
-        XCTAssertTrue(f.isOver(arrivedAt: end, now: end + 601))
-        XCTAssertTrue(f.keepsScreenOn(now: end + 60))
-        XCTAssertFalse(f.keepsScreenOn(now: end + 121))
-        XCTAssertFalse(f.keepsScreenOn(now: f.trip.start - 7200))
-    }
-
-    /// They stayed behind on the way, with a position all along, and nothing is heard of the ride: it is over half an hour after its end all the same, and
-    /// does not go on with the clock.
-    func testATripNothingIsHeardOfIsOverForWhoStayedBehind() {
-        for isUnknown in [false, true] {
-            var m = traveller(), askedAt = -Double.infinity
-            for s in stride(from: 0.0, through: 230, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
-            for s in stride(from: 0.0, through: 200, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
-            let end = m.f.trip.end
-            var over: Double?
-            for t in stride(from: m.now + 30, through: end + 4 * 3600, by: 30) where over == nil {
-                m.fix(2300, 0, t)
-                if let q = m.f.trip.question(now: t, isFollowed: true) {
-                    _ = m.f.took(isUnknown ? SaidStandIn.refresh([q.journey], []) : nil, to: q, at: t, now: t)
-                }
-                m.f.rewalked([(step: 2, walk: nil)], watch: &m.watch, now: t)
-                askedAt = t
-                if m.f.isOver(arrivedAt: nil, askedAt: askedAt, now: t) { over = t }
-            }
-            XCTAssertLessThan(over ?? .infinity, end + 1800 + 300, "unknown: \(isUnknown)")
-            XCTAssertEqual(m.f.gpsMode(isHidden: false, askedAt: askedAt, now: m.now), .off)
-            XCTAssertFalse(m.f.keepsScreenOn(now: m.now))
-        }
-    }
-
-    func testTheScreenStaysOnWhereItIsLookedAt() {
-        var m = traveller()
-        let trip = m.f.trip
-        XCTAssertFalse(m.f.keepsScreenOn(now: trip.start - 301), "not yet")
-        XCTAssertTrue(m.f.keepsScreenOn(now: trip.start - 300))
-        XCTAssertFalse(
-            m.f.keepsScreenOn(isSaving: true, now: trip.start - 200),
-            "Low Power Mode: they have yet to set off"
-        )
-        for s in stride(from: 0.0, through: 120, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
-        XCTAssertTrue(m.f.keepsScreenOn(now: m.now) && m.f.keepsScreenOn(isSaving: true, now: m.now), "on foot")
-        for s in stride(from: 130.0, through: 230, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
-        for s in stride(from: 0.0, through: 50, by: 10) { m.fix(300, 0, start + 300 + s) }
-        XCTAssertTrue(m.f.keepsScreenOn(now: m.now), "at the stop")
-        XCTAssertFalse(m.f.keepsScreenOn(isSaving: true, now: m.now), "they wait")
-        for s in stride(from: 0.0, through: 100, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
-        XCTAssertFalse(m.f.keepsScreenOn(now: m.now), "five minutes to go")
-        for s in stride(from: 110.0, through: 300, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
-        XCTAssertTrue(m.f.keepsScreenOn(now: m.now), "soon to get off")
-        XCTAssertTrue(m.f.keepsScreenOn(isSaving: true, now: m.now), "it is looked at then")
-    }
-
     /// In a pocket, before the trip: seldom, but not a moment late for what matters.
     func testBeforeTheTripItIsLookedAtLessOften() throws {
         let f = traveller().f, live = try XCTUnwrap(f.liveFrom)
@@ -137,18 +51,6 @@ final class LiveTripBarTests: XCTestCase {
         XCTAssertEqual(f.pauseS(isHidden: true, now: live), 1)
         XCTAssertTrue(f.isLive(now: live + 1) && !f.isLive(now: live - 1))
         XCTAssertEqual(f.pauseS(isHidden: true, now: f.trip.end + 60), 1)
-    }
-
-    /// With location off the clock says whether they ride.
-    func testWithoutAPositionTheScreenGoesByTheTimetable() {
-        let f = traveller().f
-        XCTAssertTrue(f.keepsScreenOn(now: start + 100) && f.keepsScreenOn(isSaving: true, now: start + 100), "on foot")
-        XCTAssertTrue(f.keepsScreenOn(now: start + 320))
-        XCTAssertFalse(f.keepsScreenOn(isSaving: true, now: start + 320), "they wait")
-        XCTAssertFalse(f.keepsScreenOn(now: start + 400))
-        XCTAssertTrue(f.keepsScreenOn(now: start + 760 - 170), "soon to get off")
-        XCTAssertTrue(f.keepsScreenOn(isSaving: true, now: start + 760 - 170))
-        XCTAssertTrue(f.keepsScreenOn(now: start + 800) && f.keepsScreenOn(isSaving: true, now: start + 800), "on foot")
     }
 
     func testTheMapShowsHowFarTheyAreAndOnlyTheWalksThatMoved() throws {

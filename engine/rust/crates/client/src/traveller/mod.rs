@@ -38,6 +38,8 @@ enum Event {
     Hop,
     Seen(bool),
     Restart,
+    /// They are asked whether to go on with the journey of before the restart, and want to.
+    GoOn,
     Replan,
     Accept,
     Dismiss,
@@ -113,17 +115,19 @@ impl Day {
             Hop => w.me.hops = w.me.aboard.is_none(),
             Seen(on) => p.seen = on,
             Restart => {
-                let held = |p: &Phone| p.trip.as_ref().map(|t| (t.keys(), on(&p.show)));
-                let before = held(p);
+                let held = |t: &Option<phone::Trip>| t.as_ref().map(|t| t.keys());
+                let (before, known) = (held(&p.trip), on(&p.show));
+                let goes_on = p.trip.as_ref().is_some_and(|t| t.end() > w.clock() / 1000);
                 // (no place is kept on the disk, on purpose: by the timetable alone they may be anywhere on the way)
                 w.fixes.clear();
                 *p = Phone::new(w);
-                p.tell(w, json!({}));
-                let after = held(p);
-                if before != after {
+                // (one that should be over is asked for first)
+                let after = held(if goes_on { &p.trip } else { &p.left });
+                if before.is_some() && (before != after || goes_on && known != on(&p.show)) {
                     w.breaks(format!("a restart made {after:?} of {before:?}"));
                 }
             }
+            GoOn => p.goes_on(w),
             Replan => p.replan(w),
             Accept => p.accept(w),
             Dismiss => drop(p.tell(w, json!({"dismiss":true}))),

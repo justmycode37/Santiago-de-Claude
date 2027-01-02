@@ -30,8 +30,9 @@ pub struct Trip {
     pub asked: u32,
     /// Walks asked for again on the way: what is behind them, and the line from there.
     walks: BTreeMap<usize, (Value, Vec<[f64; 2]>)>,
-    /// It was measured leaving, by ride.
+    /// It was measured leaving, by ride. When its times were heard last (ms), and whether they were live.
     measured: Vec<usize>,
+    heard: BTreeMap<usize, (i64, bool)>,
 }
 pub fn ride(l: &pb::Leg) -> Option<&pb::RideLeg> {
     match &l.kind {
@@ -74,13 +75,17 @@ fn station(c: &pb::StopCall) -> &str {
 
 impl Trip {
     fn new(legs: Vec<pb::Leg>, asked: u32) -> Self {
-        Self { legs, asked, walks: BTreeMap::new(), measured: vec![] }
+        Self { legs, asked, walks: BTreeMap::new(), measured: vec![], heard: BTreeMap::new() }
     }
     pub fn rides(&self) -> impl Iterator<Item = (usize, &pb::RideLeg)> {
         self.legs.iter().enumerate().filter_map(|(i, l)| Some((i, ride(l)?)))
     }
     pub fn keys(&self) -> Vec<String> {
         self.rides().map(|r| key(r.1)).collect()
+    }
+    /// When it is over by what is known now (s).
+    pub fn end(&self) -> i64 {
+        self.times().last().unwrap().1
     }
     /// When each leg begins and ends by what is known now (s).
     fn times(&self) -> Vec<(i64, i64)> {
@@ -113,7 +118,8 @@ impl Trip {
                     "cancelled":r.cancelled,"skipFrom":from.skipped,"skipTo":to.skipped,"onboard":r.onboard,
                     "line":r.line.as_ref().unwrap().name,"live":from.live,"forecast":from.live,
                     "measured":self.measured.contains(&i),
-                    "legs":[{"key":key(r),"to":to.seq,"cancelled":r.cancelled,
+                    "legs":[{"key":key(r),"to":to.seq,"cancelled":r.cancelled,"end":t1,"heard":self.heard.get(&i).map(|h| h.0),
+                        "live":self.heard.get(&i).is_some_and(|h| h.1),"plannedLive":calls(r).any(|c| c.live),
                         "stops":all().map(|(k, c)| json!({"seq":c.seq,"call":k})).collect::<Vec<_>>()}],
                     "calls":all().map(|(_, c)| json!({"at":when(c.arr.or(c.dep)),"dep":when(c.dep),"skipped":c.skipped,
                         "station":station(c)})).collect::<Vec<_>>(),
@@ -163,14 +169,16 @@ impl Trip {
         };
         self.legs.iter().enumerate().map(line).collect()
     }
-    /// The live times of one of its vehicles.
-    fn hear(&mut self, t: &pb::Trip) {
+    /// The live times of one of its vehicles, asked for at this time.
+    fn hear(&mut self, t: &pb::Trip, at: i64) {
         for (i, l) in self.legs.iter_mut().enumerate() {
             let Some(Kind::Ride(r)) = &mut l.kind else { continue };
             if (&r.trip_id, &r.service_date) != (&t.trip_id, &t.service_date) {
                 continue;
             }
             r.cancelled = t.cancelled;
+            let live = [pb::LiveState::Observed, pb::LiveState::Predicted].iter().any(|l| t.live == *l as i32);
+            self.heard.insert(i, (at, live));
             let from = r.from.as_ref().unwrap().seq;
             for c in r.from.iter_mut().chain(&mut r.intermediate).chain(&mut r.to) {
                 let Some(now) = t.calls.iter().find(|n| n.seq == c.seq) else { continue };
@@ -198,7 +206,8 @@ impl Trip {
 enum Asked {
     /// A journey to go by, for the planner's ticket.
     Trip(u64, u32),
-    Live,
+    /// The live times of one of its vehicles, for this `hear` and asked for at this time.
+    Live(u32, i64),
     Walk(Value),
     Around(Value),
     /// A vehicle around, for this `look`, which has to come with so many others.
@@ -234,7 +243,12 @@ pub struct Phone {
     pub seen: bool,
     pub options: u32,
     fixes: Vec<Value>,
-    live_at: i64,
+    /// The live times that were asked for last: how many are still to come, and whether any came.
+    hearing: (u32, usize, bool),
+    /// It went on by itself. Or they are asked whether to go on with the one that was left off, once its times were heard.
+    returned: bool,
+    pub left: Option<Trip>,
+    pub offers: bool,
     /// They took an offer, and nobody has said yet what came of it. Then what was said of it.
     pub owed: bool,
     pub ends: Vec<&'static str>,
@@ -247,21 +261,16 @@ impl Phone {
         let rules = Rules { format: FORMAT, sleeps: true };
         let mut engine = Session::new(Files, rules, noted.as_deref().map(str::as_bytes), false, w.now);
         engine.front(true, w.now);
-        let trip = w.disk.trip.as_ref().map(|t| t.0.clone());
-        let mut planner = Value::Null;
-        if trip.is_some() {
-            planner = rule(json!({"plan-flow":{"event":"restore"}}))["state"].clone();
-        }
-        Self {
+        let mut phone = Self {
             engine,
             ids: 0,
             files: vec![],
             answers: vec![],
             asked: BTreeMap::new(),
             around: Default::default(),
-            planner,
-            questions: trip.as_ref().map_or(0, |t| t.asked),
-            trip,
+            planner: Value::Null,
+            questions: 0,
+            trip: None,
             follow: FOLLOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             plans: 1,
             version: 0,
@@ -271,9 +280,42 @@ impl Phone {
             seen: true,
             options: 0,
             fixes: vec![],
-            live_at: 0,
+            hearing: (0, 0, false),
+            returned: false,
+            left: w.disk.trip.as_ref().map(|t| t.0.clone()),
+            offers: false,
             owed: false,
             ends: vec![],
+        };
+        phone.comes_back(w, false, false);
+        phone
+    }
+    /// What becomes of the journey that was followed when the app was ended.
+    fn comes_back(&mut self, w: &mut World, heard: bool, wanted: bool) {
+        let Some(trip) = &self.left else { return };
+        let end = trip.end() * 1000;
+        let q = json!({"now":w.clock(),"end":end,"asks":true,"heard":heard,"wanted":wanted});
+        let is = rule(json!({"follow":{"back":q}}));
+        self.offers = is == "offer";
+        match is.as_str().unwrap() {
+            "go" => {
+                self.planner = rule(json!({"plan-flow":{"event":"restore"}}))["state"].clone();
+                self.questions = self.questions.max(trip.asked);
+                (self.trip, self.returned) = (self.left.take(), !wanted);
+                self.tell(w, json!({}));
+            }
+            "hear" => {
+                let all = trip.rides().map(|r| r.0).collect();
+                self.hear(w, 0, all);
+            }
+            "over" => self.end(w),
+            _ => {}
+        }
+    }
+    /// They want to go on with the one that was left off.
+    pub fn goes_on(&mut self, w: &mut World) {
+        if self.offers {
+            self.comes_back(w, true, true);
         }
     }
 
@@ -342,10 +384,23 @@ impl Phone {
         }
         match asked {
             Asked::Trip(ticket, question) => self.planned(w, ticket, question, read(&data)),
-            Asked::Live => {
-                let Some((trip, t)) = self.trip.as_mut().zip(read(&data)) else { return };
-                trip.hear(&t);
-                self.tell(w, json!({}));
+            Asked::Live(id, at) => {
+                let found = read(&data);
+                if let Some((trip, t)) = self.trip.as_mut().or(self.left.as_mut()).zip(found.as_ref()) {
+                    trip.hear(t, at);
+                }
+                if self.hearing.0 != id {
+                    return;
+                }
+                self.hearing = (id, self.hearing.1 - 1, self.hearing.2 || found.is_some());
+                if self.hearing.1 > 0 {
+                    return;
+                }
+                if self.trip.is_some() {
+                    self.tell(w, json!({"heard":{"id":id,"ok":self.hearing.2}}));
+                } else {
+                    self.comes_back(w, true, false);
+                }
             }
             Asked::Walk(q) => {
                 // (the valley has no map of its ways: here there is always one, straight to where the walk leads)
@@ -463,7 +518,7 @@ impl Phone {
         w.installs(question);
         let kept = w.disk.trip.take().map(|t| t.1).unwrap_or_default();
         self.trip = Some(Trip::new(legs, question));
-        (self.plans, self.waits, self.live_at) = (self.plans + 1, None, 0);
+        (self.plans, self.waits, self.returned, self.left, self.offers) = (self.plans + 1, None, false, None, false);
         w.disk.trip = Some((self.trip.clone().unwrap(), kept));
         self.tell(w, json!({}));
     }
@@ -508,7 +563,8 @@ impl Phone {
         let trip = self.trip.as_ref().unwrap();
         let times = trip.times();
         json!({
-            "id":self.follow,"now":w.clock(),"offset":w.offset(),"seen":self.seen,"online":true,"offers":true,"alight":true,"rings":true,
+            "id":self.follow,"now":w.clock(),"offset":w.offset(),"seen":self.seen,"hidden":!self.seen,"online":w.online,"returned":self.returned,
+            "offers":true,"alight":true,"rings":true,
             "journey":self.plans,"version":self.version,"steps":trip.steps(),"planned":times[0].0 * 1000,
             "end":times[times.len() - 1].1 * 1000,"destination":town::place(town::GOAL),"pace":1.3,
             "options":self.options.to_string(),"fixes":self.fixes,"kept":w.disk.trip.as_ref().map(|t| &t.1),"did":did,
@@ -552,6 +608,25 @@ impl Phone {
         if out["rejected"] == true || out["lost"] == true {
             self.owed = false;
         }
+        if self.show["over"] == true {
+            w.ends_by_itself(self.trip.as_ref().unwrap());
+            self.end(w);
+            return Some(out);
+        }
+        if self.show["elsewhere"] == true {
+            w.is_elsewhere(self.trip.as_ref().unwrap());
+            rule(json!({"follow":{"stop":{"id":self.follow}}}));
+            (self.left, self.returned, self.offers, self.show) = (self.trip.take(), false, true, Value::Null);
+            return Some(out);
+        }
+        if !out["hear"].is_null() {
+            let due = out["hear"]["due"].as_array().unwrap().iter();
+            self.hear(
+                w,
+                out["hear"]["id"].as_u64().unwrap() as u32,
+                due.map(|d| d["step"].as_u64().unwrap() as usize).collect(),
+            );
+        }
         if !out["walk"].is_null() {
             let from = serde_json::from_value(out["walk"]["from"].clone()).unwrap();
             let request = plan_request(w, Start::From(at(from)), None);
@@ -580,22 +655,20 @@ impl Phone {
         }
         Some(out)
     }
+    /// Asks for the live times of these rides.
+    fn hear(&mut self, w: &World, id: u32, steps: Vec<usize>) {
+        self.hearing = (id, steps.len(), false);
+        for i in steps {
+            let r = ride(&self.trip.as_ref().or(self.left.as_ref()).unwrap().legs[i]).unwrap();
+            let request = trip_request(w, &r.trip_id, &r.service_date);
+            self.ask(w, "GetTrip", request, Asked::Live(id, w.clock()));
+        }
+    }
     /// A second later. The rules are told of it with each fix, every other one.
     pub fn tick(&mut self, w: &mut World) {
         self.wake(w);
         let Some(trip) = &self.trip else { return };
-        if w.now >= self.live_at {
-            self.live_at = w.now + 30_000;
-            let now = w.now / 1000;
-            let over = |r: &pb::RideLeg| r.to.as_ref().unwrap().arr.is_some_and(|t| i64::from(t) < now - 60);
-            let due: Vec<_> =
-                trip.rides().filter(|r| !over(r.1)).map(|r| (r.1.trip_id.clone(), r.1.service_date.clone())).collect();
-            for (id, date) in due {
-                let r = trip_request(w, &id, &date);
-                self.ask(w, "GetTrip", r, Asked::Live);
-            }
-            self.pump(w);
-        }
+        w.should_be_over(trip);
         if w.now / 1000 % 2 == 0 {
             self.tell(w, json!({}));
         }
@@ -624,7 +697,8 @@ impl Phone {
         let kept = w.disk.trip.take().map(|t| t.1);
         rule(json!({"follow":{"stop":{"id":self.follow,"kept":kept}}}));
         self.flow(json!({"event":"cancel"}));
-        (self.trip, self.show, self.waits, self.owed, self.way) = (None, Value::Null, None, false, None);
+        (self.trip, self.left, self.show, self.way) = (None, None, Value::Null, None);
+        (self.waits, self.owed, self.returned, self.offers) = (None, false, false, false);
     }
 }
 impl Drop for Phone {

@@ -43,8 +43,7 @@ nonisolated extension JourneyTimeline {
     /// All times use Unix seconds. The schedule uses the end of each individual leg for
     /// refreshing it, and the end of its through ride for the notice on the sheet.
     private func liveSchedule(
-        now: Double, early: Bool = false, followed: Bool = false,
-        offline: Bool = false, asking: Bool = false, arrived: Bool = false,
+        now: Double, early: Bool = false, offline: Bool = false, asking: Bool = false,
         failed: Bool = false, lowPower: Bool = false, includeLegs: Bool = false
     ) -> LiveWire.Schedule? {
         var legs: [LiveWire.Leg] = []
@@ -64,8 +63,8 @@ nonisolated extension JourneyTimeline {
             }
         }
         return LiveWire.poll(.init(
-            arrived: arrived, asking: asking, early: early, end: end, failed: failed,
-            followed: followed, legs: legs, lowPower: lowPower, now: now, offline: offline, start: start
+            asking: asking, early: early, end: end, failed: failed, legs: legs, lowPower: lowPower, now: now,
+            offline: offline, start: start
         ))
     }
 
@@ -73,8 +72,8 @@ nonisolated extension JourneyTimeline {
         liveSchedule(now: now)?.active == true
     }
 
-    func pollDelay(now: Double, failed: Bool, lowPower: Bool, followed: Bool = false) -> Double {
-        liveSchedule(now: now, followed: followed, failed: failed, lowPower: lowPower)?.delayS ?? Self.pollS
+    func pollDelay(now: Double, failed: Bool, lowPower: Bool) -> Double {
+        liveSchedule(now: now, failed: failed, lowPower: lowPower)?.delayS ?? Self.pollS
     }
 
     func awaitedS(now: Double, failed: Bool = false, lowPower: Bool = false) -> Double {
@@ -85,8 +84,8 @@ nonisolated extension JourneyTimeline {
     /// The journey as it is asked for again, and of which rides news is waited for.
     struct LiveQuestion: Sendable { var journey: Kante_V1_HeldJourney; var asks: [LiveAsk] }
     /// What to ask the engine now; nil: nothing.
-    func question(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> LiveQuestion? {
-        let asks = toAsk(now: now, isEarly: isEarly, isFollowed: isFollowed)
+    func question(now: Double, isEarly: Bool = false) -> LiveQuestion? {
+        let asks = toAsk(now: now, isEarly: isEarly)
         return asks.isEmpty ? nil : LiveQuestion(journey: journey.asked(), asks: asks)
     }
     /// All of it, whenever it runs.
@@ -95,12 +94,14 @@ nonisolated extension JourneyTimeline {
     }
 
     private var allAsks: [LiveAsk] {
-        rides.enumerated().flatMap { i, r in
-            r.legs.enumerated().map { LiveAsk(ride: i, leg: $0, trip: $1.tripID, date: $1.serviceDate) }
-        }
+        rides.indices.flatMap { n in rides[n].legs.indices.map { ask(n, $0) } }
+    }
+    func ask(_ ride: Int, _ leg: Int) -> LiveAsk {
+        let l = rides[ride].legs[leg]
+        return LiveAsk(ride: ride, leg: leg, trip: l.tripID, date: l.serviceDate)
     }
     /// When leg `n` of a ride gets there: with a train change one sits through, each ends where the next begins.
-    private func legEnd(_ r: JourneyRide, _ n: Int) -> Double {
+    func legEnd(_ r: JourneyRide, _ n: Int) -> Double {
         let to = r.legs[n].to
         return (n == r.legs.count - 1 ? r.to : r.live[n].trip?.calls.first { $0.seq == to.seq } ?? to)
             .live(arrival: true) ?? 0
@@ -112,8 +113,8 @@ nonisolated extension JourneyTimeline {
         return (r.live[n].told?.calls.first { $0.seq == to.seq } ?? to).live(arrival: true) ?? 0
     }
     /// The schedule returns indices in the same ride and leg order as the held journey.
-    func toAsk(now: Double, isEarly: Bool = false, isFollowed: Bool = false) -> [LiveAsk] {
-        guard let poll = liveSchedule(now: now, early: isEarly, followed: isFollowed, includeLegs: true)
+    func toAsk(now: Double, isEarly: Bool = false) -> [LiveAsk] {
+        guard let poll = liveSchedule(now: now, early: isEarly, includeLegs: true)
         else { return [] }
         let asks = allAsks
         return poll.due.map { asks[$0] }
@@ -147,11 +148,14 @@ nonisolated extension JourneyTimeline {
         rides.indices.contains(n) && rides[n].live.allSatisfy { $0.trip != nil }
     }
 
-    func stale(now: Date, offline: Bool, asking: Bool = false, arrived: Bool = false) -> String? {
+    func stale(now: Date, offline: Bool, asking: Bool = false) -> String? {
         guard let poll = liveSchedule(
-            now: now.timeIntervalSince1970, offline: offline, asking: asking, arrived: arrived, includeLegs: true
+            now: now.timeIntervalSince1970, offline: offline, asking: asking, includeLegs: true
         ) else { return nil }
-        switch poll.notice {
+        return Self.words(poll.notice)
+    }
+    static func words(_ notice: LiveWire.Notice) -> String? {
+        switch notice {
         case .none: return nil
         case .offline: return String(localized: "Offline · check times at the stop")
         case .stale: return String(localized: "Live times unavailable")

@@ -217,12 +217,8 @@ nonisolated enum SaidStandIn {
 
 nonisolated extension JourneyTimeline {
     /// The engine has been asked, and has these trips; nil: no answer came.
-    mutating func hear(
-        _ trips: [Kante_V1_Trip]?,
-        at: Double,
-        isFollowed: Bool = false
-    ) {
-        guard let q = question(now: at, isFollowed: isFollowed) else { return }
+    mutating func hear(_ trips: [Kante_V1_Trip]?, at: Double) {
+        guard let q = question(now: at) else { return }
         take(trips.map { SaidStandIn.refresh([q.journey], $0) }, to: q, at: Date(timeIntervalSince1970: at))
     }
     /// The engine has this trip for leg `n` of a ride, and says what the journey is by it. `requay` and `applyLiveTimes` follow.

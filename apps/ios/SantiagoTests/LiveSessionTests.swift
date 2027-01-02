@@ -679,56 +679,42 @@ final class LiveSessionTests: XCTestCase {
         await until("it is opened") { app.mapPath.last == .tracking("old") }
     }
 
-    /// Opened again at home, two hours after the app was ended on the way: nobody knows at first where they are, so it goes on; two good fixes that agree end it, and they are asked. Its alarm stays until they have answered.
+    /// It went on by itself, and the rules say by the fixes that they are somewhere else (`two_fixes_say_that_they_are_somewhere_else` there): it ends, and they are
+    /// asked. Its alarm stays until they have answered, and their own wish is not ended a second time.
     func testItIsOfferedAsSoonAsAFixHasThemElsewhere() async throws {
-        func fix(_ p: CLLocationCoordinate2D, accuracy: Double = 10, ago: Double = 0) {
+        func fix(ago: Double) {
             app.location.pretend(CLLocation(
-                coordinate: p,
+                coordinate: Town.at(0, 20_000),
                 altitude: 0,
-                horizontalAccuracy: accuracy,
+                horizontalAccuracy: 10,
                 verticalAccuracy: 5,
                 timestamp: AppClock.now - ago
             ))
         }
-        for isAway in [true, false] {
-            fromHereToZug()
-            list("old", in: 5)
-            tracking.start(journeyID: "old")
-            await until("it is kept") { KeptTrip(defaults) != nil }
-            openAgain()
-            XCTAssertNil(app.location.location)
-            await until("it goes on at once") { app.mapPath.last == .tracking("old") }
-            tracking.start(journeyID: "old") // (as its screen does)
-            XCTAssertTrue(tracking.isTracking)
-            fix(Town.at(0, 20_000), accuracy: 900)
-            await turns()
-            XCTAssertTrue(tracking.isTracking, "a rough one says nothing")
-            fix(Town.at(0, 20_000), ago: 12)
-            await turns()
-            XCTAssertTrue(tracking.isTracking, "a single one may be wrong")
-            await until("its alarm is booked") { notices.stops.count == 1 }
-            fix(isAway ? Town.at(0, 20_010) : Town.at(0, 0), ago: 4)
-            if isAway {
-                await until("it is offered") { tracking.leftOff != nil }
-                await turns()
-                XCTAssertEqual(notices.stops.count, 1, "until they have answered")
-                XCTAssertFalse(tracking.isTracking)
-                XCTAssertFalse(app.mapPath.contains(.tracking("old")))
-                XCTAssertNotNil(KeptTrip(defaults), "also after another start")
-                // their own wish counts: it is not ended a second time
-                tracking.resume()
-                await until("it goes on") { app.mapPath.last == .tracking("old") }
-                tracking.start(journeyID: "old")
-                fix(Town.at(0, 20_010))
-            }
-            await turns()
-            XCTAssertTrue(tracking.isTracking)
-            // later on it is never ended for that
-            fix(Town.at(0, 20_020))
-            await turns()
-            XCTAssertTrue(tracking.isTracking)
-            tracking.stop()
-        }
+        fromHereToZug()
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        await until("it is kept") { KeptTrip(defaults) != nil }
+        openAgain()
+        await until("it goes on at once") { app.mapPath.last == .tracking("old") }
+        tracking.start(journeyID: "old") // (as its screen does)
+        fix(ago: 12)
+        XCTAssertTrue(tracking.isTracking, "a single one may be wrong")
+        await until("its alarm is booked") { notices.stops.count == 1 }
+        fix(ago: 4)
+        await until("it is offered") { tracking.leftOff != nil }
+        await turns()
+        XCTAssertEqual(notices.stops.count, 1, "until they have answered")
+        XCTAssertFalse(tracking.isTracking)
+        XCTAssertFalse(app.mapPath.contains(.tracking("old")))
+        XCTAssertNotNil(KeptTrip(defaults), "also after another start")
+        tracking.resume()
+        await until("it goes on") { app.mapPath.last == .tracking("old") }
+        tracking.start(journeyID: "old")
+        fix(ago: 8)
+        fix(ago: 0)
+        await turns()
+        XCTAssertTrue(tracking.isTracking)
     }
 
     func testAJourneyNotFoundAgainKeepsItsAlarm() async throws {
@@ -753,31 +739,6 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(tracking.leftOff)
         XCTAssertFalse(tracking.isGone)
         await until("only the new one's is left") { notices.stops.count == 1 && notices.stops[0] != old }
-    }
-
-    func testAJourneyThatIsOverIsNotOffered() async throws {
-        var asked = 0
-        await leaveOff { _ in asked += 1; return .unanswered }
-        // (the app stays open until long after it; one kept by an earlier version, which cannot be asked for once more)
-        var k = try XCTUnwrap(KeptTrip(defaults))
-        (k.end, k.plan) = (now - 60, nil)
-        k.keep(defaults)
-        restart { _ in asked += 1; return .unanswered }
-        tracking.resume()
-        await turns()
-        XCTAssertEqual(asked, 0)
-        XCTAssertNil(KeptTrip(defaults))
-        XCTAssertEqual(notices.stops, [])
-    }
-
-    func testTheQuestionGoesWhenTheJourneyIsOverMeanwhile() async throws {
-        await leaveOff { _ in .unanswered }
-        EngineClock.ahead = 3600
-        defer { EngineClock.ahead = 0 }
-        tracking.lookBack() // (it is back in front)
-        await rides.open() // (the engine knows of no delay)
-        await until("it is over") { tracking.leftOff == nil && KeptTrip(defaults) == nil }
-        await until("so is its alarm") { notices.stops.isEmpty }
     }
 
     func testTheQuestionStaysAwayWhileItIsAnswered() async throws {
@@ -1103,147 +1064,17 @@ final class LiveSessionTests: XCTestCase {
         }
     }
 
-    /// The app slept through the arrival, and the train is far later than it knew: it is asked for before the trip is taken to be over.
-    func testATripIsNotOverBeforeItWasAskedFor() async throws {
+    /// As the rules say that it is over, out of sight: all that goes with it ends. (When that is: engine/rust/crates/rules/src/follow/rounds.rs.)
+    func testATripEndsByItself() async throws {
         defer { EngineClock.ahead = 0 }
-        let there = try await followed(late: 0), later = try said(late: 45)
+        _ = try await followed(late: 0)
         tracking.setHidden(true)
-        EngineClock.ahead = 70 * 60 // (35 after the arrival)
-        await rides.tell(later)
-        tracking.setHidden(false)
-        XCTAssertTrue(tracking.isTracking)
-        await until("the delay is there") { tracking.trip.map { abs($0.end - there - 45 * 60) < 60 } == true }
-        XCTAssertNotNil(KeptTrip(defaults))
-        // without a delay it ends by itself
-        EngineClock.ahead = 200 * 60
-        tracking.setHidden(true)
-        tracking.setHidden(false)
+        EngineClock.ahead = 66 * 60
         await until("it is over") { !tracking.isTracking }
+        XCTAssertEqual(app.location.tracking, .off)
+        XCTAssertFalse(tracking.keepsScreenOn)
         XCTAssertNil(KeptTrip(defaults))
-    }
-
-    /// Out of sight, half an hour after the arrival: it is asked for once more at once, and the app is kept running for that alone. Then it ends by itself,
-    /// without anybody opening the app, and without a network too.
-    func testOutOfSightItEndsByItself() async throws {
-        defer { EngineClock.ahead = 0 }
-        for isDown in [false, true] {
-            let what = "down: \(isDown)"
-            EngineClock.ahead = 0
-            rides = Rides()
-            restart()
-            _ = try await followed(late: 0)
-            let said = try said()
-            rides = Rides() // (it does not answer yet)
-            EngineClock.ahead = 30 * 60
-            openAgain { self.restart(isDown: isDown) }
-            await goOn()
-            if !isDown {
-                await until("it is asked for") { await rides.asked.count == 1 }
-                await rides.tell(said)
-                await rides.answer()
-            }
-            await turns()
-            tracking.setHidden(true)
-            EngineClock.ahead = 66 * 60
-            if !isDown {
-                await until("it is asked for once more") { await rides.asked.count == 2 }
-                await until("the app is kept running") { app.location.tracking == .coarse }
-                XCTAssertTrue(tracking.isTracking)
-                await rides.answer()
-            }
-            await until("it is over, \(what)") { !tracking.isTracking }
-            XCTAssertEqual(app.location.tracking, .off, what)
-            XCTAssertNil(KeptTrip(defaults), what)
-            await until("so are its alarms, \(what)") { notices.stops.isEmpty }
-            let count = await rides.asked.count
-            XCTAssertEqual(count, isDown ? 0 : 2, what)
-        }
-    }
-
-    private enum Said { case onTime, late10, late40, noNetwork, unknown, cancelled }
-    /// The clock goes on by the minute from shortly before the arrival, whatever is heard of the train, and wherever they are: the trip ends by itself, with all
-    /// that goes with it.
-    private func endsByItself(_ said: Said) async throws {
-        defer { EngineClock.ahead = 0 }
-        for isHidden in [false, true] {
-            for hasArrived in [true, false] {
-                let what = "\(said), hidden: \(isHidden), arrived: \(hasArrived)",
-                    late = said == .late10 ? 10.0 : said == .late40 ? 40 : 0
-                EngineClock.ahead = 0
-                rides = Rides()
-                app = made()
-                app.location.beExact()
-                app.map.opened()
-                app.settings.settings
-                    .tripNotice =
-                    isHidden // (in front no Live Activity: the simulator can take 3 s to refuse one, again and again. The alarms are on by the buzz)
-                fromHereToZug()
-                restart(online: { said != .noNetwork }, isDown: said == .noNetwork, knowsNone: said == .unknown)
-                // (half an hour by train, and 200 m on foot)
-                let t = now + 300, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(
-                    2,
-                    "b",
-                    "Zug",
-                    Town.at(19_800, 0),
-                    at: t + 1800
-                )
-                app.journeys.showOnboard(.init(journey: Journey(Fx.journey("old", [
-                    Town.ride("old", a, b, category: "IC", mode: .rail), Town.walk(
-                        .egress,
-                        [Town.at(19_800, 0), Town.at(20_000, 0)],
-                        dep: t + 1800,
-                        seconds: 180,
-                        from: b
-                    ),
-                ])), via: nil))
-                tracking.start(journeyID: "old")
-                if said != .cancelled { await rides.tell(try self.said(late: late)) }
-                await rides.open()
-                await turns()
-                if isHidden { tracking.setHidden(true) }
-                let end = 300 + 1800 + 180 + late * 60
-                var over: Double?
-                for s in stride(from: 1980.0, through: end + 4 * 3600, by: 60) {
-                    EngineClock.ahead = s
-                    let isThere = hasArrived && s >= end
-                    app.location.pretend(CLLocation(
-                        coordinate: Town.at(isThere ? 20_000 : 10_000, 0),
-                        altitude: 0,
-                        horizontalAccuracy: 5,
-                        verticalAccuracy: 5,
-                        timestamp: AppClock.now
-                    ))
-                    tracking.tick()
-                    for _ in 0 ..< 30 { await Task.yield() }
-                    try? await Task.sleep(for: .milliseconds(2))
-                    if !tracking.isTracking { over = s; break }
-                }
-                XCTAssertLessThanOrEqual(over ?? .infinity, end + (hasArrived ? 600 : 1800) + 300, what)
-                XCTAssertGreaterThanOrEqual(over ?? 0, end, what)
-                XCTAssertEqual(app.location.tracking, .off, what)
-                XCTAssertFalse(tracking.keepsScreenOn, what)
-                XCTAssertNil(KeptTrip(defaults), what)
-                await until("no alarm is left, \(what)") { notices.pending.isEmpty }
-            }
-        }
-    }
-    func testATripEndsByItselfOnTime() async throws {
-        try await endsByItself(.onTime)
-    }
-    func testATripEndsByItselfTenMinutesLate() async throws {
-        try await endsByItself(.late10)
-    }
-    func testATripEndsByItselfFortyMinutesLate() async throws {
-        try await endsByItself(.late40)
-    }
-    func testATripEndsByItselfWithoutANetwork() async throws {
-        try await endsByItself(.noNetwork)
-    }
-    func testATripEndsByItselfUnknownToTheEngine() async throws {
-        try await endsByItself(.unknown)
-    }
-    func testATripEndsByItselfCancelled() async throws {
-        try await endsByItself(.cancelled)
+        await until("no alarm is left") { notices.pending.isEmpty }
     }
 
     /// "Go on", while it is still being asked whether it is over at all: what comes of that is too late.
@@ -1270,47 +1101,10 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(tracking.isTracking)
     }
 
-    /// The engine knows nothing of a ride: it is asked for while the ride is ahead, once more when it should be over (it may be late), and then no more.
-    func testARideTheEngineKnowsNothingOfIsNotAskedForForEver() async throws {
-        defer { EngineClock.ahead = 0 }
-        _ = try await followed(late: 0)
-        rides = Rides()
-        EngineClock.ahead = 30 * 60
-        openAgain { self.restart(knowsNone: true) }
-        await goOn()
-        await until("it is asked for") { await rides.asked.count == 1 }
-        await turns()
-        for (minutes, count) in [(31.0, 2), (40, 3), (45, 3), (50, 3)] {
-            tracking.setHidden(true)
-            EngineClock.ahead = minutes * 60
-            tracking.setHidden(false) // (back in front it asks at once)
-            await turns()
-            let asked = await rides.asked.count
-            XCTAssertEqual(asked, count, "after \(minutes) min")
-            XCTAssertTrue(tracking.isTracking)
-        }
-    }
-
-    /// It was asked for before the app slept, and the answer comes long after the arrival: that is not how the train is by then, and it is asked for again.
-    func testAnAnswerFromBeforeTheAppSleptIsAnOldOne() async throws {
-        defer { EngineClock.ahead = 0 }
-        list("old", in: 5)
-        tracking.start(journeyID: "old")
-        await until("it is asked for") { await rides.asked.count == 1 }
-        await rides.tell(try said())
-        EngineClock.ahead = 70 * 60
-        await rides.answer()
-        await until("it is asked for again") { await rides.asked.count == 2 }
-        XCTAssertTrue(tracking.isTracking)
-        await rides.tell(try said(late: 45))
-        await rides.open()
-        await until("the delay is there") { tracking.trip.map { abs($0.end - now - 80 * 60) < 60 } == true }
-        XCTAssertTrue(tracking.isTracking)
-    }
-
     /// Another platform, and the way there; then no network, and the app is opened again twice: platform, way and alarm are as they were, and the
     /// station is asked for the way to the new platform.
     func testAMovedPlatformStaysAfterTheAppWasEnded() async throws {
+        defer { EngineClock.ahead = 0 }
         // (where the walk begins: from the simulator's own place, inside the station, the way would be another one)
         let street = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
         app.location.pretend(CLLocation(
@@ -1339,7 +1133,6 @@ final class LiveSessionTests: XCTestCase {
                 online: { false },
                 isDown: true
             ) }
-            tracking.network.offlineS = 0.3
             await goOn("a")
             func check() throws {
                 let t = try XCTUnwrap(tracking.trip)
@@ -1352,6 +1145,7 @@ final class LiveSessionTests: XCTestCase {
                 XCTAssertEqual(alarm, before)
             }
             try check()
+            EngineClock.ahead += 11 // (so long the network has to be away before it is said)
             await until("it is said that the times are old") { tracking.stale?.isOffline == true }
             await until("the station is asked") { !platforms.isEmpty }
             XCTAssertEqual(Set(platforms), ["3"])
@@ -2253,31 +2047,6 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound, .list])
     }
 
-    /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once.
-    func testOutOfATunnelTheLiveTimesAreAskedForAtOnce() async throws {
-        var isOnline = true
-        restart(online: { isOnline })
-        list("a", in: 5)
-        await rides.tell(.with { t in
-            t.tripID = "trip-a"
-            t.liveInfo.state = .predicted
-        })
-        tracking.start(journeyID: "a")
-        await until("it is asked for") { await rides.asked.count == 1 }
-        await rides.answer()
-        await until("its live times are there") { tracking.trip?.hasHeard(ride: 0) == true }
-        XCTAssertNil(tracking.stale)
-        (tracking.network.offlineS, tracking.network.askS) = (0.5, 0)
-        isOnline = false
-        await until("it is said") { tracking.stale == .init(text: "Offline · check times at the stop", isOffline: true)
-        }
-        let asked = await rides.asked.count
-        XCTAssertEqual(asked, 1, "not half a minute later yet")
-        isOnline = true
-        await until("they are asked for") { await rides.asked.count == 2 }
-        await until("nothing is old") { tracking.stale == nil }
-    }
-
     /// They go on every second, on the same step: what lists the steps hears nothing of it.
     func testOnTheSameStepTheListOfStepsIsLeftAlone() async throws {
         list("a", in: -5)
@@ -2291,24 +2060,6 @@ final class LiveSessionTests: XCTestCase {
         tracking.stop()
         XCTAssertNil(tracking.currentStep)
         XCTAssertNil(tracking.mapProgress)
-    }
-
-    /// What was asked for before the network went is not given up when it is back.
-    func testWhatIsAskedForIsNotGivenUpInATunnel() async throws {
-        var isOnline = true
-        restart(online: { isOnline })
-        list("a", in: 5)
-        tracking.start(journeyID: "a")
-        await until("it is asked for") { await rides.asked.count == 1 }
-        tracking.network.askS = 0
-        isOnline = false
-        try await Task.sleep(for: .seconds(1.3))
-        isOnline = true
-        try await Task.sleep(for: .seconds(1.3))
-        let asked = await rides.asked.count
-        XCTAssertEqual(asked, 1)
-        await rides.answer()
-        await until("its answer counts") { tracking.trip?.rides[0].trouble() == .cancelled }
     }
 
     /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.

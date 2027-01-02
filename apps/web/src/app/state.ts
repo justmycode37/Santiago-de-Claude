@@ -75,7 +75,7 @@ export const journey = {
   tab: 'pt' as JourneyTab,
   more: null as JourneyMoreDir | null,
   progressTimer: null as number | null,
-  liveTimer: null as number | null,
+  mapTimer: null as number | null,
   overview: true,
   routeKey: '',
 };

@@ -5,6 +5,7 @@ import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { cumOf, lengthKm } from '../geo.ts';
 import { coord, type Walk, type WalkRequestSchema } from '../kante-api.ts';
 import { KANTE_LIVE } from '../live.ts';
+import { isLiveTrip } from '../live-position.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { lngLat } from '../own.ts';
 import { loadRules, rulesNow } from '../rules.ts';
@@ -15,6 +16,7 @@ import {
   footEnd,
   hasForecast,
   journeyEnd,
+  legEnd,
   liveMs,
   modeOf,
   rolling,
@@ -136,6 +138,10 @@ function rideNow(st: JourneyRideStep, i: number, now: number): FollowWire.Live {
       key: tripKey(leg),
       to: leg.to?.seq ?? 0,
       cancelled: s.live?.[n]?.trip?.cancelled ?? leg.cancelled ?? false,
+      end: legEnd(s, n),
+      heard: s.live?.[n]?.at || null,
+      live: !!s.live?.[n]?.trip && isLiveTrip(s.live[n].trip),
+      plannedLive: s.stops.some((c) => c.live),
       stops: [...(s.seqIdx?.[n] ?? [])].flatMap(([seq, k]) => {
         const call = st.stopIdx.indexOf(k);
         return call < 0 ? [] : [{ seq, call }];
@@ -189,16 +195,20 @@ function ask(now: number, more: Partial<FollowWire.Now>): FollowWire.Reply | nul
     return null;
   }
   if (!planNo.has(steps)) planNo.set(steps, ++plans);
-  const options = KanteJourney.options(),
+  const following = document.body.classList.contains('following'),
+    options = KanteJourney.options(),
     { extraChangeMin, alightBuzz } = SETTINGS.prefs();
   const q: FollowWire.Now = {
     id: ID,
     now,
     offset: CLOCK.offset(),
     seen: !document.hidden,
-    online: !!KANTE?.available(),
+    hidden: document.hidden,
+    online: navigator.onLine !== false,
+    timetableOnly: !!KANTE?.timetableOnly?.(),
+    browsing: !following,
     offers: !!conn && !!dest && !journey.list && gpsOn(),
-    alight: ownOn && !!alightBuzz && document.body.classList.contains('following'),
+    alight: ownOn && !!alightBuzz && following,
     journey: planNo.get(steps)!,
     version: tracking.geoVersion,
     steps: steps.map((st, i) => (st.type === 'ride' ? rideNow(st, i, now) : footNow(st, i))),
@@ -232,6 +242,9 @@ export const hosts = {
   /** Another vehicle than planned: the offer of it that stands, and one they took that came to nothing (pill.ts). */
   offer: (_offer: FollowWire.Offer | null): void => {},
   lost: (): void => {},
+  /** The live times are due; and it is over (journey-nav.ts). */
+  hear: (_ask: FollowWire.Hear): unknown => null,
+  over: (): void => {},
   look: (_ask: FollowWire.Look): unknown => null,
   plan: (_ask: FollowWire.Plan): unknown => null,
   replace: (_ask: FollowWire.Replace): void => {},
@@ -255,10 +268,12 @@ export function follow(did: Partial<FollowWire.Did> = {}): FollowWire.Reply | nu
   if (reply?.take) return reply;
   show(reply?.show ?? null, !!reply?.alarms.some((a) => a.kind === 'now'));
   if (!reply) return null;
+  if (reply.hear) hosts.hear(reply.hear);
   if (reply.walk) askWalk(reply.walk);
   if (reply.replace) hosts.replace(reply.replace);
   if (reply.look) hosts.look(reply.look);
   if (reply.plan) hosts.plan(reply.plan);
+  if (reply.show?.over) hosts.over();
   return reply;
 }
 function show(view: FollowWire.Show | null, rings: boolean) {

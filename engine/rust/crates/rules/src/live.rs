@@ -5,7 +5,7 @@ pub(crate) mod vehicle;
 use serde::{Deserialize, Serialize};
 pub const POLL_S: u32 = 30;
 pub const STILL_S: u32 = 6 * 3600;
-const WINDOW: f64 = 1800.;
+pub(crate) const WINDOW: f64 = 1800.;
 
 pub fn active(now: f64, start: f64, end: f64) -> bool {
     now > start - WINDOW && now < end + WINDOW
@@ -23,49 +23,51 @@ pub enum Question {
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Poll {
-    now: f64,
-    start: f64,
-    end: f64,
+    pub(crate) now: f64,
+    pub(crate) start: f64,
+    pub(crate) end: f64,
     #[serde(default)]
-    legs: Vec<Leg>,
+    pub(crate) legs: Vec<Leg>,
     #[serde(default)]
-    early: bool,
+    pub(crate) early: bool,
+    // (the followed one is asked for by `follow`, which knows this of it)
+    #[serde(skip)]
+    pub(crate) followed: bool,
     #[serde(default)]
-    followed: bool,
+    pub(crate) offline: bool,
     #[serde(default)]
-    offline: bool,
+    pub(crate) asking: bool,
+    #[serde(skip)]
+    pub(crate) arrived: bool,
+    #[serde(skip)]
+    pub(crate) timetable_only: bool,
     #[serde(default)]
-    asking: bool,
+    pub(crate) failed: bool,
     #[serde(default)]
-    arrived: bool,
-    #[serde(default)]
-    timetable_only: bool,
-    #[serde(default)]
-    failed: bool,
-    #[serde(default)]
-    low_power: bool,
+    pub(crate) low_power: bool,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Leg {
-    end: f64,
-    at: Option<f64>,
-    ride_end: Option<f64>,
+pub(crate) struct Leg {
+    pub(crate) end: f64,
+    pub(crate) at: Option<f64>,
+    pub(crate) ride_end: Option<f64>,
     #[serde(default)]
-    live: bool,
+    pub(crate) live: bool,
     #[serde(default)]
-    planned_live: bool,
+    pub(crate) planned_live: bool,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Notice {
+pub(crate) enum Notice {
+    #[default]
     None,
     Offline,
     Stale,
@@ -74,15 +76,15 @@ enum Notice {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Schedule {
-    active: bool,
-    due: Vec<usize>,
-    notice: Notice,
-    delay_s: f64,
+pub(crate) struct Schedule {
+    pub(crate) active: bool,
+    pub(crate) due: Vec<usize>,
+    pub(crate) notice: Notice,
+    pub(crate) delay_s: f64,
 }
 
 impl Poll {
-    fn schedule(self) -> Schedule {
+    pub(crate) fn schedule(self) -> Schedule {
         let now = self.now;
         let active = active(now, self.start, self.end);
         let refresh = active || self.early && now < self.start || self.followed && now >= self.end;
@@ -160,8 +162,9 @@ mod tests {
     }
     #[test]
     fn offline_gap_does_not_end_a_ride_but_there_is_a_six_hour_limit() {
-        let reply = run(json!({"now":30000,"start":0,"end":10000,"followed":true,
-        "legs":[{"end":8400},{"end":8401},{"end":9200,"at":9320},{"end":9300,"at":9419}]}));
+        let input = json!({"now":30000,"start":0,"end":10000,
+        "legs":[{"end":8400},{"end":8401},{"end":9200,"at":9320},{"end":9300,"at":9419}]});
+        let reply = Poll { followed: true, ..serde_json::from_value(input).unwrap() }.schedule();
         assert!(!reply.active);
         assert_eq!(reply.due, [1, 3]);
         assert!(!active(-1800., 0., 100.));
@@ -173,13 +176,13 @@ mod tests {
         assert_eq!(run(input.clone()).notice, Notice::Stale);
         input["now"] = json!(99);
         assert_eq!(run(input.clone()).notice, Notice::None);
-        input["asking"] = json!(true);
-        input["timetableOnly"] = json!(true);
-        assert_eq!(run(input.clone()).notice, Notice::None);
-        input["offline"] = json!(true);
-        assert_eq!(run(input.clone()).notice, Notice::Offline);
-        input["arrived"] = json!(true);
-        assert_eq!(run(input).notice, Notice::None);
+        let poll = |offline: bool, arrived: bool| {
+            let known = serde_json::from_value::<Poll>(input.clone()).unwrap();
+            Poll { asking: true, timetable_only: true, offline, arrived, ..known }.schedule().notice
+        };
+        assert_eq!(poll(false, false), Notice::None);
+        assert_eq!(poll(true, false), Notice::Offline);
+        assert_eq!(poll(true, true), Notice::None);
         assert_eq!(
             run(json!({"now":1,"start":0,"end":10,"legs":[{"end":10,"plannedLive":true}],"offline":true})).notice,
             Notice::Offline

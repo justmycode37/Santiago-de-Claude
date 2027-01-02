@@ -101,13 +101,19 @@ pub(crate) struct Live {
 }
 #[derive(Clone, Default, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub(crate) struct Leg {
     /// "trip|date", and the number of the stop where they get off it.
     pub(crate) key: String,
     pub(crate) to: i32,
     pub(crate) cancelled: bool,
     pub(crate) stops: Vec<LegStop>,
+    /// When it gets there by what was heard last, and when that was.
+    pub(crate) end: Option<f64>,
+    pub(crate) heard: Option<f64>,
+    /// Its vehicle is seen or foretold, and its times were live when the journey was planned.
+    pub(crate) live: bool,
+    pub(crate) planned_live: bool,
 }
 /// A stop of a vehicle: its number there, and which call of the step it is.
 #[derive(Clone, Copy, Deserialize)]

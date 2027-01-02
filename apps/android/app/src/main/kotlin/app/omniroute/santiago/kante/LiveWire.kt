@@ -114,32 +114,26 @@ internal object LiveWire {
             .put("stop", stop?.let { it })
     }
     data class Poll(
-        val arrived: Boolean = false,
         val asking: Boolean = false,
         val early: Boolean = false,
         val end: Double,
         val failed: Boolean = false,
-        val followed: Boolean = false,
         val legs: List<Leg> = emptyList(),
         val lowPower: Boolean = false,
         val now: Double,
         val offline: Boolean = false,
-        val start: Double,
-        val timetableOnly: Boolean = false
+        val start: Double
     ) {
         fun write(): JSONObject = JSONObject()
-            .put("arrived", arrived)
             .put("asking", asking)
             .put("early", early)
             .put("end", end)
             .put("failed", failed)
-            .put("followed", followed)
             .put("legs", JSONArray(legs.map { it.write() }))
             .put("lowPower", lowPower)
             .put("now", now)
             .put("offline", offline)
             .put("start", start)
-            .put("timetableOnly", timetableOnly)
     }
     data class Position(
         val arr: Double? = null,

@@ -93,7 +93,7 @@ export function installSheetMocks(
       planClosed: nothing,
       tripClosed: nothing,
       tripOpened: () => tripOpened(),
-      followLayer: { isOpen: () => false, close: nothing },
+      endFollowing: nothing,
       planLayer: { isOpen: () => false },
     },
     'journey-actions.ts': {

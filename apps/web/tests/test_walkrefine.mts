@@ -212,7 +212,8 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     },
   ],
   ['station-walk.ts', [], { s3Plan: () => page.plan, s3Prefs: () => ({}) }],
-  ['follow.ts', ['follow', 'trackingView']],
+  // (when the live times are due say the rules: crates/rules/src/follow/rounds.rs)
+  ['follow.ts', ['follow', 'lastView', 'trackingView'], { hosts: {} }],
   [
     'live-vehicles.ts',
     ['vehUpdate'],
@@ -397,9 +398,17 @@ async function show(legs: Leg[], dest: LngLat, planKey?: string | false): Promis
   R.refineWalks(1);
   return S.journey.steps;
 }
+/** All of the open journey is asked for, and the answer is there. */
+const heardAll = (): Promise<void> =>
+  LE.askLive({
+    id: 1,
+    due: S.journey.steps.flatMap((st: FakeStep, step: number) =>
+      (st.s?.legs ?? []).map((_: object, leg: number) => ({ step, leg })),
+    ),
+  });
 async function live(tripId: string, calls: StopCall[]) {
   page.trips[tripId] = create(TripSchema, { tripId, serviceDate: '2026-11-23', calls });
-  await LE.livePoll();
+  await heardAll();
   await settle();
 }
 async function askWalk(from: LngLat, to: LngLat, ans: FakeEngineWalk | Error, ends?: [FakeEnd, FakeEnd]) {
@@ -1270,7 +1279,7 @@ await testAsync(
           said: [{ leave: T(leave), rides: [{}] }],
           realtime: true,
         });
-      await LE.livePoll();
+      await heardAll();
       await settle();
     };
     const leaving = (walkDep: number, rideDep: number, secs = 120) => [
@@ -1359,64 +1368,6 @@ await testAsync(
 );
 
 await testAsync(
-  '38: a delay that built up while the phone was locked is asked for, and a ride known to be over no more',
-  async () => {
-    const S1 = east(A, 100),
-      q1 = qSt('q1', S1, '1'),
-      real = Date.now,
-      online = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
-    const calls = (late: number): [StopCall, StopCall] => [
-      create(StopCallSchema, { seq: 0, quay: q1, dep: T(-30), aimedDep: T(-30), live: true }),
-      create(StopCallSchema, { seq: 1, quay: Q7, arr: T(-10 + late), aimedArr: T(-10), live: true }),
-    ];
-    let asked = 0,
-      late = 0,
-      down = false;
-    const poll = async (min: number) => {
-      Date.now = () => Tms(min);
-      asked = 0;
-      await LE.livePoll();
-      await settle();
-      return asked;
-    };
-    try {
-      Date.now = () => Tms(-20);
-      await show([rideLeg('t2', ...calls(0))], B);
-      page.refresh = async () => {
-        asked++;
-        if (down) throw new Error('down');
-        const liveInfo = { state: LiveState.PREDICTED },
-          trips = [{ tripId: 't2', serviceDate: '2026-11-23', calls: calls(late), liveInfo }];
-        return create(RefreshResponseSchema, { trips, realtime: true });
-      };
-      eq([await poll(-20), LE.liveStale(Tms(-20))], [1, null], 'riding, on time');
-      [late, down] = [15, true];
-      eq(
-        [await poll(-5), LE.liveStale(Tms(-5))],
-        [1, 'Live times unavailable'],
-        'unlocked 5 min after the planned arrival, no answer: said',
-      );
-      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
-      eq(LE.liveStale(Tms(-5)), 'Offline · check times at the stop', 'offline: said');
-      Object.defineProperty(globalThis, 'navigator', online);
-      down = false;
-      eq([await poll(-5), JS.journeyEnd(), LE.liveStale(Tms(-5))], [1, Tms(5), null], 'an answer: 15 min late');
-      eq(
-        [await poll(6), await poll(7.5), await poll(8)],
-        [1, 1, 0],
-        'there: asked once more after two minutes, then no more',
-      );
-      await show([rideLeg('t2', ...calls(0))], B, false);
-      late = 0;
-      eq([await poll(-5), await poll(-5), LE.liveStale(Tms(-5))], [1, 0, null], 'really over: asked once');
-    } finally {
-      Date.now = real;
-      Object.defineProperty(globalThis, 'navigator', online);
-    }
-  },
-);
-
-await testAsync(
   '39: an open trip is brought up to date with one question, and shows what the engine says of it',
   async () => {
     const SAID = await loadMod('../said.ts'),
@@ -1448,7 +1399,7 @@ await testAsync(
       },
       poll = async (answer: () => Promise<RefreshResponse>) => {
         page.refresh = answer;
-        await LE.livePoll();
+        await heardAll();
         await settle();
         const walks = S.journey.steps.filter((x: FakeStep) => x.type === 'walk');
         return walks.map((w: FakeStep) => (w.t0! - Tms(0)) / 60000);
@@ -1504,10 +1455,7 @@ await testAsync(
       await poll(async () => Object.assign(news(5), { realtime: false }));
       eq([ride.live[0].at, ride.live[0].fails], [at, 0], 'nor is it over by the timetable');
       await poll(none);
-      eq([ride.live[0].fails, ride.live[0].at, LE.liveStale(Tms(40))], [0, Tms(38), null], 'there');
-      const asked = page.held.length;
-      await poll(none);
-      eq(page.held.length, asked, 'and asked for no more');
+      eq([ride.live[0].fails, ride.live[0].at], [0, Tms(38)], 'there');
     } finally {
       Date.now = real;
     }
@@ -1516,17 +1464,15 @@ await testAsync(
     ride = await open();
     const [first, second] = [defer<RefreshResponse>(), defer<RefreshResponse>()],
       count = page.held.length;
-    const one = poll(() => first.p),
-      again = poll(() => first.p);
+    const one = poll(() => first.p);
     await settle();
-    eq(page.held.length - count, 1, 'not asked twice for the same');
     ride.live[0] = { at: Tms(0), fails: 0 };
     SAID.unsay(ride);
     const two = poll(() => second.p);
     second.res(news(5));
     await two;
     first.res(news(9));
-    await Promise.all([one, again]);
+    await one;
     eq([page.held.length - count, SAID.saidLate(ride), ride.live[0].trip.calls[0].dep], [2, 5, T(15)], 'the newest');
     await poll(async () => news(6));
     eq(SAID.saidLate(ride), 6, 'and it goes on being asked for');
@@ -1539,14 +1485,12 @@ await testAsync(
     JS.applyLiveTimes(S.journey.steps);
     eq((last.t0 - Tms(0)) / 60000, 37, 'seen getting out at :37');
 
-    // Opened when it is over already: asked for once.
+    // Opened when it is over already.
     try {
       Date.now = () => Tms(33);
       ride = await open();
       await poll(none);
       eq([page.held.length, ride.live[0].at], [1, Tms(33)], 'and the engine has nothing more of it');
-      await poll(none);
-      eq(page.held.length, 1, 'over');
       eq(
         [SAID.held(S.journey.conn).legs[1].kind.value.lastArr],
         [T(30)],
@@ -1584,7 +1528,7 @@ await testAsync('40: two trains: what is said of one stands while the other chan
     down = async () => Promise.reject(new Error('down')),
     poll = async (refresh: () => Promise<RefreshResponse>) => {
       page.refresh = refresh;
-      await LE.livePoll();
+      await heardAll();
       await settle();
     },
     open = async () => {
@@ -1626,7 +1570,11 @@ await testAsync('40: two trains: what is said of one stands while the other chan
     await poll(answer({ trips: both, said: [S.journey.conn.said] }));
     Date.now = () => Tms(34);
     await poll(answer({ trips: [both[1]], said: [S.journey.conn.said] }));
-    eq([ride.live.map((k: { fails: number }) => k.fails), LE.liveStale(Tms(35))], [[0, 0], null], 'and not missed');
+    eq(
+      ride.live.map((k: { fails: number }) => k.fails),
+      [0, 0],
+      'and not missed',
+    );
   } finally {
     Date.now = real;
   }

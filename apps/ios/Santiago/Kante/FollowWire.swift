@@ -4,6 +4,17 @@ nonisolated enum FollowWire {
         var id: Int
         var way: Way? = nil
     }
+    struct Back: Codable, Sendable {
+        var asks: Bool = false
+        var busy: Bool = false
+        var elsewhere: Bool = false
+        var end: Double? = nil
+        var heard: Bool = false
+        var now: Double
+        var partial: Bool = false
+        var since: Double? = nil
+        var wanted: Bool = false
+    }
     struct Call: Codable, Sendable {
         var at: Double? = nil
         var dep: Double? = nil
@@ -15,6 +26,7 @@ nonisolated enum FollowWire {
         var cancel: Bool = false
         var dismiss: Bool = false
         var forget: Forget? = nil
+        var heard: Heard? = nil
         var rebook: Bool = false
         var refresh: Ticket? = nil
         var station: Matched? = nil
@@ -32,9 +44,17 @@ nonisolated enum FollowWire {
     struct Forget: Codable, Sendable {
         var switched: Bool = false
     }
+    struct Heard: Codable, Sendable {
+        var id: UInt32
+        var ok: Bool
+    }
     struct Leg: Codable, Sendable {
         var cancelled: Bool = false
+        var end: Double? = nil
+        var heard: Double? = nil
         var key: String = ""
+        var live: Bool = false
+        var plannedLive: Bool = false
         var stops: [LegStop] = []
         var to: Int = 0
     }
@@ -99,15 +119,18 @@ nonisolated enum FollowWire {
     enum Mode: String, Codable, Sendable { case foot, train, local, other }
     struct Now: Codable, Sendable {
         var alight: Bool? = nil
+        var browsing: Bool = false
         var destination: [Double]? = nil
         var did: Did = .init()
         var direct: Bool = false
         var end: Double? = nil
         var fixes: [Fix] = []
+        var hidden: Bool = false
         var id: UInt32
         var journey: Int
         var kept: String? = nil
         var layout: [Line]? = nil
+        var lowPower: Bool = false
         var marginS: Double = 0.0
         var now: Double
         var offers: Bool = false
@@ -118,11 +141,14 @@ nonisolated enum FollowWire {
         var pace: Double
         var peek: Bool = false
         var planned: Double? = nil
+        var returned: Bool = false
         var ridesSince: Double? = nil
         var rings: Bool = false
+        var rough: Bool = false
         var seen: Bool = false
         var startsElsewhere: Bool = false
         var steps: [Live]
+        var timetableOnly: Bool = false
         var version: Int
     }
     struct Piece: Codable, Sendable {
@@ -195,6 +221,7 @@ nonisolated enum FollowWire {
         var onward: [[Double]] = []
         var through: Bool = false
     }
+    enum Return: String, Codable, Sendable { case go, hear, offer, over }
     struct Aboard: Codable, Sendable {
         var key: String
         var lastSeq: Int
@@ -230,8 +257,16 @@ nonisolated enum FollowWire {
         var prompt: Bool
         var soon: Bool
     }
+    struct Hear: Codable, Sendable {
+        var due: [LegAt]
+        var id: UInt32
+    }
     struct LastStop: Codable, Sendable {
         var call: Int? = nil
+        var step: Int
+    }
+    struct LegAt: Codable, Sendable {
+        var leg: Int
         var step: Int
     }
     struct Look: Codable, Sendable {
@@ -251,6 +286,7 @@ nonisolated enum FollowWire {
         var walkS: Double? = nil
         var walked: Bool
     }
+    enum Notice: String, Codable, Sendable { case none, offline, stale }
     struct Offer: Codable, Sendable {
         var id: Int
         var key: String
@@ -290,6 +326,7 @@ nonisolated enum FollowWire {
         var i: Int
         var kmIn: Double
     }
+    enum Precision: String, Codable, Sendable { case off, coarse, ride, precise }
     struct Reading: Codable, Sendable {
         var acc: Double
         var ll: [Double]
@@ -306,6 +343,7 @@ nonisolated enum FollowWire {
         var ahead: [StepCall]
         var arrived: Bool
         var asking: Bool
+        var awake: Bool
         var below: Bool
         var boarded: Bool
         var boardedKm: Double
@@ -316,6 +354,7 @@ nonisolated enum FollowWire {
         var dot: [Double]? = nil
         var due: Bool
         var early: Int? = nil
+        var elsewhere: Bool
         var ended: Bool
         var exits: [Exit]
         var fix: Reading? = nil
@@ -330,13 +369,16 @@ nonisolated enum FollowWire {
         var live: Bool
         var marks: [Mark]
         var missed: Int? = nil
+        var notice: Notice
         var notices: [String]
         var off: Bool
         var offer: Offer? = nil
         var onward: Onward
         var other: Bool
+        var over: Bool
         var passed: Int? = nil
         var position: [Double]? = nil
+        var precision: Precision
         var progress: Position? = nil
         var riding: [Int]
         var rolling: [Int]
@@ -379,6 +421,7 @@ nonisolated enum FollowWire {
     struct Reply: Codable, Sendable {
         var accepted: Bool
         var alarms: [Alarm]
+        var hear: Hear? = nil
         var install: Bool
         var keep: String? = nil
         var look: Look? = nil
@@ -391,6 +434,7 @@ nonisolated enum FollowWire {
         var take: Take? = nil
         var walk: WalkAsk? = nil
     }
+    static func back(_ input: Back) -> Return? { Rules.ask(.follow, ["back": input]) }
     static func step(_ input: Now) -> Reply? { Rules.ask(.follow, ["step": input]) }
     static func stop(_ input: Stop) -> [Alarm]? { Rules.ask(.follow, ["stop": input]) }
 }

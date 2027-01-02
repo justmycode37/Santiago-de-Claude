@@ -80,9 +80,6 @@ class PlanLiveTest {
         val poll = first.livePoll(now + 800_000L, seen)
         assertEquals(listOf(1), LiveWire.poll(poll)?.due)
         assertEquals(listOf(0, 1), LiveWire.poll(first.livePoll(now + 800_000L))?.due)
-        val early = first.livePoll(now - 3_600_000L).copy(followed = true)
-        assertEquals(300_000L, LiveWire.poll(early)?.delayMs())
-        assertTrue(checkNotNull(LiveWire.poll(early)).due.isEmpty())
         assertEquals(120_000L, LiveWire.poll(poll.copy(failed = true, lowPower = true))?.delayMs())
     }
 
@@ -93,7 +90,6 @@ class PlanLiveTest {
         assertEquals(LiveWire.Notice.STALE, LiveWire.poll(poll)?.notice)
         assertEquals(LiveWire.Notice.NONE, LiveWire.poll(poll.copy(now = poll.now - 0.001))?.notice)
         assertEquals(LiveWire.Notice.OFFLINE, LiveWire.poll(poll.copy(offline = true))?.notice)
-        assertEquals(LiveWire.Notice.NONE, LiveWire.poll(poll.copy(arrived = true))?.notice)
         assertEquals(LiveWire.Notice.NONE, LiveWire.poll(first.livePoll(now + 75_000, liveAtMs = now))?.notice)
     }
 

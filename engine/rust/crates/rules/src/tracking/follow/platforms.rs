@@ -21,7 +21,7 @@ impl Step {
     pub(super) fn end(&self) -> Option<Place> {
         self.points.last().map(point)
     }
-    pub(super) fn length(&self) -> f64 {
+    pub(crate) fn length(&self) -> f64 {
         self.points.last().map_or(0., |p| p[2])
     }
     pub(crate) fn done(&self) -> f64 {

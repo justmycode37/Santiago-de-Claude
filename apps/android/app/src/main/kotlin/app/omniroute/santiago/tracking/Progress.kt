@@ -2,9 +2,7 @@ package app.omniroute.santiago.tracking
 
 import app.omniroute.santiago.journeys.endsWithSteps
 import app.omniroute.santiago.kante.FollowWire
-import app.omniroute.santiago.kante.LiveWire
 import app.omniroute.santiago.kante.StartupPolicy
-import app.omniroute.santiago.live.livePoll
 import app.omniroute.santiago.transfers.directionsUnavailable
 
 /** What a session knows beside the model and the tracker. */
@@ -14,7 +12,6 @@ internal data class Extras(
     val startedAt: Long = 0,
     val rerouting: Boolean = false,
     val liveAt: Long? = null,
-    val offline: Boolean = false,
     /**
      * A confirmed other vehicle with a journey from on board it (shown instead of the plain "other vehicle" notice).
      */
@@ -84,13 +81,6 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
     val notices = view.notices.mapTo(HashSet(), FollowNotice::valueOf)
     if (!arrived && view.other && x.rideOffer == null) notices += FollowNotice.OTHER_VEHICLE
 
-    val notice =
-        LiveWire.poll(
-                m.journey
-                    .livePoll(now, liveAtMs = x.liveAt, startMs = m.first ?: now, endMs = m.end ?: now)
-                    .copy(followed = true, offline = x.offline, arrived = arrived),
-            )
-            ?.notice
     return FollowState(
         journey = m.journey,
         legIndex = i,
@@ -122,8 +112,8 @@ internal fun describe(m: TripModel, view: FollowWire.Show?, fix: Fix?, now: Long
                 ?.let { shownArrivalMs(m, it) },
         walk = guidance,
         liveAtMs = x.liveAt,
-        liveStale = notice == LiveWire.Notice.STALE || notice == LiveWire.Notice.OFFLINE,
-        offline = notice == LiveWire.Notice.OFFLINE,
+        liveStale = view.notice != FollowWire.Notice.NONE,
+        offline = view.notice == FollowWire.Notice.OFFLINE,
         notices = notices,
         startedAtMs = x.startedAt,
         rideOffer = if (arrived) null else x.rideOffer,
