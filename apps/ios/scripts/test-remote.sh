@@ -18,6 +18,15 @@ there="${SANTIAGO_MAC_DIR:-Developer/logic-$(basename "$root" | tr -cd 'A-Za-z0-
 work="$ios/.cache/remote"
 mkdir -p "$work"
 
+# The app is only drawn on a screen that somebody has open: behind a locked one, tests fail for what they wait for.
+if [ "$what" = app ]; then
+  # (-u: as if somebody were at it, so that it does not go off while Rust is built)
+  # shellcheck disable=SC2016
+  $SANTIAGO_MAC caffeinate -u bash -c '[ "$(stat -f %Su /dev/console)" = "$(id -un)" ] && ! ioreg -n Root -d1 | grep -q "CGSSessionScreenIsLocked\"=Yes"' || {
+    echo "FAILED: the app tests need the Mac's screen: log in there, or unlock it" >&2; exit 1
+  }
+fi
+
 # The messages in Swift. Their generator is a Swift program: it stays on the Mac, where generate-proto.mjs would keep it too, and is asked through the pipe.
 messages() {
   local pins="$ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" pin
@@ -73,7 +82,7 @@ if [ "$what" = app ]; then
   $SANTIAGO_MAC bash -c "cd '$there' && new=\$(shasum libkante_client.a) && if [ \"\$new\" != \"\$(cat library.sum 2>/dev/null)\" ]; then
       cd repo/apps/ios/KanteEngine && rm -rf KanteEngine.xcframework && xcodebuild -create-xcframework -library ../../../../libkante_client.a -headers include -output KanteEngine.xcframework >/dev/null &&
       cd ../../../.. && echo \"\$new\" >library.sum; fi"
-  $SANTIAGO_MAC bash -c "cd '$there' && export SANTIAGO_GENERATED=1 SANTIAGO_DERIVED=\"\$PWD/dd\" && exec caffeinate -i repo/apps/ios/scripts/test-app.sh $given" || ok=$?
+  $SANTIAGO_MAC bash -c "cd '$there' && export SANTIAGO_GENERATED=1 SANTIAGO_DERIVED=\"\$PWD/dd\" && exec caffeinate -di repo/apps/ios/scripts/test-app.sh $given" || ok=$?
   rm -rf "$work/app-tests"
   mkdir -p "$work/app-tests"
   $SANTIAGO_MAC sh -c "cd '$there/dd/app-tests' && tar -cf - *.log *.json" 2>/dev/null | tar -xf - -C "$work/app-tests" || true

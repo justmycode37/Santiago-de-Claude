@@ -112,7 +112,7 @@ cd apps/ios
 scripts/dev.sh build                 # errors and warnings only; the build must stay free of warnings
 scripts/test-logic.sh                # what needs no app; after a change --filter the suites it concerns
 scripts/build-engine.sh aarch64-apple-ios-macabi && scripts/test-app.sh   # what needs the app, built for macOS (or: test-app.sh NowStoreTests)
-scripts/test-remote.sh logic         # either of them from a computer that is no Mac (or: app)
+scripts/test-remote.sh logic         # either of them from a computer that is no Mac (or: app, with the Mac's screen unlocked)
 scripts/dev.sh shot home /tmp/home.png --dark
 scripts/mac-tests.sh                 # before a merge, if you have a Mac: the pushed commit, tested there
 ```
