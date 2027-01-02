@@ -256,6 +256,8 @@ pub struct Session<S: Source> {
     /// What it is of, or was when it was open last (perhaps at another start).
     release: Option<String>,
     checked: i64,
+    /// A hint of another release came while the app was away.
+    hinted: bool,
     /// The server has something for it, or did not say.
     may_open: bool,
     wanted: Option<String>,
@@ -318,6 +320,7 @@ impl<S: Source> Session<S> {
             visibility: Visibility::Inactive,
             // (whether there is a newer one is found out a minute later)
             checked: if is_there { now - CHECK + HINT } else { NEVER },
+            hinted: false,
             release: noted,
             may_open: true,
             wanted: None,
@@ -358,7 +361,11 @@ impl<S: Source> Session<S> {
         }
         // Why it could not be opened may be over by now, storage above all: what comes of this is said in any case.
         let was_off = is_back && !self.may_open;
-        if was_off || now - self.checked > CHECK || self.release.is_none() && self.may_open {
+        if was_off
+            || self.hinted && now - self.checked > HINT
+            || now - self.checked > CHECK
+            || self.release.is_none() && self.may_open
+        {
             self.check();
         }
         // (the one of last time, until there is a newer one)
@@ -439,7 +446,7 @@ impl<S: Source> Session<S> {
         }
         if self.visibility != Visibility::Background {
             self.nothing_ahead();
-            if now - self.checked > CHECK {
+            if now - self.checked > CHECK || self.hinted && now - self.checked > HINT {
                 self.check();
             }
         }
@@ -752,6 +759,7 @@ impl<S: Source> Session<S> {
         self.gets.iter().any(|g| g.what == For::Release)
     }
     fn check(&mut self) {
+        self.hinted = false;
         if !self.is_checking() {
             (self.checked, self.may_open) = (self.now, true);
             self.get(For::Release, "client/release.json".into(), String::new(), CHECK_PAUSE, CHECK_PAUSE + 1000);
@@ -759,7 +767,9 @@ impl<S: Source> Session<S> {
     }
     /// Perhaps the server has another release by now.
     fn hint(&mut self) {
-        if self.now - self.checked > HINT {
+        if self.visibility != Visibility::Foreground {
+            self.hinted = true;
+        } else if self.now - self.checked > HINT {
             self.check();
         }
     }
@@ -1012,7 +1022,10 @@ impl<S: Source> Session<S> {
         // The server's clock now: what it said when it answered, and the time since then.
         let clock = (date > 0).then(|| date + (self.now - came) / 1000);
         match core.live(Some(&data), clock) {
-            Ok(()) => (self.live.came, self.live.etag, self.live.there) = (came, etag, true),
+            Ok(()) => {
+                (self.live.came, self.live.etag, self.live.there) = (came, etag, true);
+                self.hinted = false;
+            }
             Err(Fault::Broken) => self.is_broken(),
             Err(Fault::Failed(why)) => {
                 self.log(&format!("Live data: {why}"));

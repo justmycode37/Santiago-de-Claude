@@ -878,6 +878,42 @@ fn live_data_of_another_timetable_is_a_hint() {
 }
 
 #[test]
+fn a_background_hint_waits_for_the_app_to_come_back() {
+    let mut a = App::open();
+    a.s.front(false, a.t);
+    a.w().says.insert("live/now".into(), (200, "other"));
+    a.w().release = release(B);
+    for _ in 0..3 {
+        a.run(HINT + 1_000);
+        assert_eq!(a.answer("Refresh", true).0, "None");
+    }
+    // No release check while in the background.
+    assert_eq!(a.times("release.json"), 1);
+    // Coming back looks for the new timetable at once.
+    a.w().says.clear();
+    a.s.front(true, a.t);
+    a.run(1_000);
+    assert_eq!((a.times("release.json"), a.s.release.as_deref(), a.is()), (2, Some(B), State::Open));
+}
+
+#[test]
+fn a_background_hint_is_not_forgotten_by_who_is_back_within_a_minute() {
+    let mut a = App::open();
+    a.s.front(false, a.t);
+    a.w().says.insert("live/now".into(), (200, "other"));
+    a.w().release = release(B);
+    a.run(1_000);
+    assert_eq!(a.answer("Refresh", true).0, "None");
+    a.w().says.clear();
+    a.s.front(true, a.t);
+    a.run(HINT + 1_000);
+    assert_eq!(a.times("release.json"), 1);
+    a.answer("Search", true);
+    a.run(1_000);
+    assert_eq!((a.times("release.json"), a.s.release.as_deref()), (2, Some(B)));
+}
+
+#[test]
 fn rests_then_sleeps_and_wakes_with_the_next_question() {
     let mut a = App::open();
     a.w().wants = vec!["ground/1"];
