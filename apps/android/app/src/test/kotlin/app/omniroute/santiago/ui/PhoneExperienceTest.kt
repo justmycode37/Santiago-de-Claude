@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -483,6 +484,20 @@ class PhoneExperienceTest {
         assertRectsDoNotOverlap("search", searchBounds, "locate", locateBounds)
         assertRectsDoNotOverlap("search", searchBounds, "bar", barBounds)
         saveExperienceScreenshot(ui, "ux_light_chrome")
+    }
+
+    @Test
+    fun keyboardSearchUsesTheResultForTheTextJustEntered() {
+        mountPhoneExperience(host.get(), ui, model)
+        ui.runOnIdle { model.search(start = true) }
+        val input = ui.onNode(hasSetTextAction())
+        input.performTextInput("Zurich")
+        ui.waitUntil(12_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            !model.searchWaiting && model.searchReply?.items?.firstOrNull()?.id == PhoneExperienceFixtures.zurich.id
+        }
+        input.performImeAction()
+        ui.runOnIdle { assertEquals(PhoneExperienceFixtures.zurich.id, model.origin?.id) }
     }
 
     private fun assertBoardReachable(tag: String) {
