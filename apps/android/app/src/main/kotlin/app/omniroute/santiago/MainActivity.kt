@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
         backgroundTrimJob?.cancel()
         backgroundTrimJob = null
         Follow.setAppVisible(true)
+        AppLocalization.setForeground(true)
         EngineInFront.of(this)?.started()
         if (Follow.state.value != null) Follow.restore(this)
         if (model.ready) model.library.refreshTrips()
@@ -276,6 +277,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         Follow.setAppVisible(false)
         if (!isChangingConfigurations) {
+            AppLocalization.setForeground(false)
             EngineInFront.existing()?.stopped()
             MemoryTrim.onUiHidden()
             backgroundTrimJob?.cancel()
