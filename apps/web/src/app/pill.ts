@@ -899,10 +899,10 @@ export async function startJourney(
   // To the destination only while the start is not known: from the plan on, both are in view
   if (!replanned && !journey.origin)
     waitFix ? setTimeout(() => !stale() && !journey.origin && flyTo(r.lngLat, 14), LOOK_THERE_MS) : flyTo(r.lngLat, 14);
-  [journey.progressTimer, journey.liveTimer].forEach(clearInterval);
+  [journey.progressTimer, journey.mapTimer].forEach(clearInterval);
   Object.assign(journey, {
     progressTimer: setInterval(tick, 5000),
-    liveTimer: setInterval(livePoll, STARTUP.journeyPollS * 1000),
+    mapTimer: setInterval(() => !document.hidden && void askWithMap(), STARTUP.journeyPollS * 1000),
   });
   vehStop();
   if (waitFix) {

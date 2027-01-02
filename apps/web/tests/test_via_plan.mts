@@ -510,6 +510,7 @@ const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK, FOLLOW] = a
   ].map((m) => loadMod(m, SRC_URL)),
 );
 const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
+FOLLOW.hosts.hear = LIVE.askLive;
 interface Sent {
   to: { id?: string };
   from: { id?: string; lat?: number; lon?: number };
@@ -2953,13 +2954,13 @@ group(
     trip = new Promise<object>((r) => (answered = r));
     st.s.legs[0].tripId = '12-plan';
     refreshes = 0;
-    const polled = LIVE.livePoll();
+    LIVE.livePoll();
     st.s.legs[0].tripId = '12-plan-2';
     LIVE.rideOn(st.s, own, clock);
     eq(refreshes, 2, '32h. the ride they are on is asked about at once');
     const late = tripOf('12-plan', t + 3000);
     answered(late);
-    await polled;
+    await settle();
     deepEq(
       [st.t1 / 1000 - t, st.s.legs[0].tripId],
       [120, '12-own'],

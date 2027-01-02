@@ -195,6 +195,12 @@ export const liveMs = (c: StopCall | null | undefined, which: StopTime) => ms(c?
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
   c && hasForecast(c, which) ? delayMinutes(c[which]!, c[AIMED[which]]!) : 0;
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => p?.type === 'ride';
+/** When one of its trains gets there: with a train change one sits through, each ends where the next begins. */
+export const legEnd = (s: JourneyRide, n: number) => {
+  const to = s.legs[n].to!,
+    known = s.live?.[n]?.trip?.calls?.find((c) => c.seq === to.seq);
+  return n === s.legs.length - 1 ? liveMs(s.to, 'arr') || 0 : (known?.arr ?? to.arr ?? 0) * 1000;
+};
 /** Planned from on board: it starts on the vehicle you are on. */
 export const isOnboard = (conn: Journey | null | undefined) => !!conn?.parts.find(isRide)?.legs[0].onboard;
 /** The trip's vias at this step (with one via: that one, wherever it is). */

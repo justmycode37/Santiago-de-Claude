@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub(super) struct App {
     pub(super) q: Value,
     layout: Value,
-    offset: i64,
+    pub(super) offset: i64,
     pub(super) kept: Value,
 }
-fn ask(what: &str, q: &Value) -> Value {
+pub(super) fn ask(what: &str, q: &Value) -> Value {
     serde_json::from_str(&crate::answer(&json!({"follow":{what:q}}).to_string())).unwrap()
 }
 fn send(q: &Value) -> Value {
@@ -41,21 +41,21 @@ impl App {
         }
         out
     }
-    fn did(&mut self, now: i64, did: Value) -> Value {
+    pub(super) fn did(&mut self, now: i64, did: Value) -> Value {
         self.with(now, json!({ "did": did }))
     }
     pub(super) fn tick(&mut self, now: i64) -> Value {
         self.with(now, json!({}))
     }
     /// A fix of this moment.
-    fn at(&mut self, now: i64, p: [f64; 2]) -> Value {
+    pub(super) fn at(&mut self, now: i64, p: [f64; 2]) -> Value {
         let fix = json!({"ll":p,"t":now - self.offset,"acc":6});
         self.with(now, json!({ "fixes": [fix] }))
     }
 }
 
 /// A walk of 222 m to the east, a train of two hops, and a walk to the north.
-fn journey() -> App {
+pub(super) fn journey() -> App {
     let line = |mode: &str, points: Value, km: Value| json!({"mode":mode,"points":points,"km":km});
     let mut ride = line("train", json!([[0, 0.002], [0, 0.012], [0, 0.022]]), json!([0, 1.112, 2.224]));
     ride["stops"] = json!([0, 1.112, 2.224]);
@@ -370,7 +370,7 @@ impl Other {
     fn go(&mut self, s: i64) -> Value {
         self.0.at(s * 1000, north(s as f64 * 10.))
     }
-    fn did(&mut self, s: i64, did: Value) -> Value {
+    pub(super) fn did(&mut self, s: i64, did: Value) -> Value {
         self.0.did(s * 1000, did)
     }
     /// They have gone with it for a while, and the engine has said what is around.

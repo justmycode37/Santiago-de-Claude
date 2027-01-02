@@ -1,5 +1,6 @@
 //! What an app tells of a followed journey, and what it gets back. Times are milliseconds on the clock the journey is followed by, but where it says otherwise.
 use crate::geo::Place;
+use crate::live::Notice;
 use crate::motion::Fix;
 use crate::ride::watch::Way;
 use crate::tracking::follow::{BoardingAt, Live, Reading, View};
@@ -14,11 +15,13 @@ pub enum Action {
     Step(Box<Now>),
     /// Nothing is followed any more. The answer: the alarms to take back.
     Stop(Stop),
+    /// The app was started, and a journey was followed when it ended. What becomes of that.
+    Back(Back),
 }
 #[cfg(feature = "bindings")]
 pub fn schema() -> serde_json::Value {
     use schemars::schema_for;
-    serde_json::json!({"intent":schema_for!(Action),"actions":{"step":schema_for!(Reply),"stop":schema_for!(Vec<Alarm>)}})
+    serde_json::json!({"intent":schema_for!(Action),"actions":{"step":schema_for!(Reply),"stop":schema_for!(Vec<Alarm>),"back":schema_for!(Return)}})
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -42,11 +45,28 @@ pub struct Now {
     /// Only to look: nothing of it counts, nothing is asked for, and `show` is how it would be then.
     #[serde(default)]
     pub peek: bool,
-    /// Somebody sees the app, and queries can be answered.
+    /// Somebody sees the app, or will see what it says.
     #[serde(default)]
     pub seen: bool,
+    /// Nobody looks at it just now, though it goes on.
+    #[serde(default)]
+    pub hidden: bool,
+    /// The phone has a network; and its engine has no live times to give.
     #[serde(default)]
     pub online: bool,
+    #[serde(default)]
+    pub timetable_only: bool,
+    /// The phone saves its battery. It gives the app only rough positions.
+    #[serde(default)]
+    pub low_power: bool,
+    #[serde(default)]
+    pub rough: bool,
+    /// The journey is open, and nobody follows it: it does not end.
+    #[serde(default)]
+    pub browsing: bool,
+    /// It went on by itself after the app was ended. They may be somewhere else by now.
+    #[serde(default)]
+    pub returned: bool,
     /// Another vehicle than planned may be offered. `direct`: its plan is installed as it was made, without a `refresh`.
     #[serde(default)]
     pub offers: bool,
@@ -120,6 +140,8 @@ pub struct Span {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Did {
+    /// The answer to `hear` has come, and is written on the journey.
+    pub heard: Option<Heard>,
     /// The answers to `walk`, `look` and `plan`.
     pub walk: Option<Walked>,
     pub trips: Option<Trips>,
@@ -135,6 +157,13 @@ pub struct Did {
     /// The device has forgotten the alarms.
     pub rebook: bool,
     pub station: Option<Matched>,
+}
+/// Not `ok`: none came.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Heard {
+    pub id: u32,
+    pub ok: bool,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -259,7 +288,8 @@ pub struct Reply {
     /// The way they went for is theirs: put it in the place of the step's line, after what is walked of it, and ask again with that.
     pub take: Option<Take>,
     pub show: Option<Show>,
-    /// Ask the engine on this device, and tell what it says in `did`.
+    /// Ask the engine on this device, and tell what it says in `did`. `hear`: the live times of the journey, and it is told that none came too.
+    pub hear: Option<Hear>,
     pub walk: Option<WalkAsk>,
     pub look: Option<Look>,
     pub plan: Option<Plan>,
@@ -275,6 +305,19 @@ pub struct Reply {
     pub alarms: Vec<Alarm>,
     /// To store with the journey, where it is other than before.
     pub keep: Option<String>,
+}
+/// Of these vehicles news is waited for.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Hear {
+    pub id: u32,
+    pub due: Vec<LegAt>,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Serialize)]
+pub struct LegAt {
+    pub step: usize,
+    pub leg: usize,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
@@ -387,6 +430,71 @@ pub struct Show {
     /// The ride of which "Get off now" was said.
     pub get_off: Option<usize>,
     pub marks: Vec<Mark>,
+    #[serde(flatten)]
+    pub care: Care,
+}
+/// How it is watched.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Default, Serialize)]
+pub struct Care {
+    /// It is over: they arrived a while ago, or it ended long ago.
+    pub over: bool,
+    /// It went on by itself, and they are clearly somewhere else: it ends, and is offered instead.
+    pub elsewhere: bool,
+    /// How closely positions are asked for, and whether the screen stays on for it.
+    pub precision: Precision,
+    pub awake: bool,
+    /// The live times shown are old: without a network, or because none have come for a while.
+    pub notice: Notice,
+}
+/// As little as the step under way allows, for the battery. `ride`: they are in a vehicle, with a while to go.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Precision {
+    #[default]
+    Off,
+    Coarse,
+    Ride,
+    Precise,
+}
+
+/// A journey that was followed when the app ended.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Back {
+    pub now: f64,
+    /// When it is over by what is known, and since when it was followed.
+    pub end: Option<f64>,
+    pub since: Option<f64>,
+    /// This app can ask whether to go on with it.
+    #[serde(default)]
+    pub asks: bool,
+    /// Only what it is was kept, and it has to be looked for.
+    #[serde(default)]
+    pub partial: bool,
+    /// Its live times have been asked for since. `end` is by them.
+    #[serde(default)]
+    pub heard: bool,
+    /// They said that they want to go on.
+    #[serde(default)]
+    pub wanted: bool,
+    /// They are somewhere else (`show` of a look at it), or have begun something else.
+    #[serde(default)]
+    pub elsewhere: bool,
+    #[serde(default)]
+    pub busy: bool,
+}
+/// `hear`: ask for its live times, and then this once more. It should be over, but the train may have become later. `offer`: ask them whether to go on.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Return {
+    Go,
+    Hear,
+    Offer,
+    Over,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]

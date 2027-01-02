@@ -3,6 +3,9 @@
 //! Here are the order of the steps, the numbers of what was asked for and which answers still count. docs/shared-logic.md
 #[cfg(test)]
 mod rides;
+mod round;
+#[cfg(test)]
+mod rounds;
 #[cfg(test)]
 mod tests;
 mod walked;
@@ -20,6 +23,7 @@ use crate::tracking::follow::{
 };
 use crate::tracking::projection::Step as Line;
 use crate::tracking::{Piece, Walk};
+use round::Round;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -87,6 +91,7 @@ fn answered(input: &str) -> Result<Value, String> {
             };
             json!(book.stop().into_iter().map(|o| alarm(o, &[])).collect::<Vec<_>>())
         }
+        Action::Back(q) => json!(round::back(&q)),
     })
 }
 
@@ -157,6 +162,7 @@ struct Session {
     recent: Vec<Fix>,
     fix: Option<(Fix, Place, f64)>,
     heard: f64,
+    round: Round,
 
     m: Memory,
     restore: Option<Restore>,
@@ -226,7 +232,14 @@ impl Session {
         if let Some(f) = &did.forget {
             self.forget(f.switched);
         }
-        self.hear(&q.fixes, q.now - q.offset);
+        let device = q.now - q.offset;
+        let fixes = self.hear(&q.fixes, device);
+        if q.returned {
+            self.round.check(&fixes, device, &self.layout, q.peek);
+        }
+        if let Some(h) = &did.heard {
+            self.round.heard(h);
+        }
         if let Some(w) = did.walk {
             out.take = self.walked(w, &q);
             if out.take.is_some() {
@@ -280,7 +293,9 @@ impl Session {
         self.observe(active, &q, &input.steps, &mut out);
 
         let said = self.alarms(&view, did.rebook, &q, &mut out);
-        out.show = Some(self.show(view, said, q.offset));
+        let care;
+        (care, out.hear) = self.round.goes_on(&q, &input.steps, &self.layout, &view, &self.m);
+        out.show = Some(self.show(view, said, care, q.offset));
         let keep = serde_json::to_string(&self.known()).unwrap();
         if keep != self.kept {
             self.kept.clone_from(&keep);
@@ -335,6 +350,7 @@ impl Session {
         self.book = known.get_off;
         self.m.last_seen = None;
         (self.off, self.found, self.near, self.crowded) = (None, Vec::new(), Arc::default(), false);
+        self.round.anew();
         self.watch.apply(q.now, watch::Action::Replan, Default::default());
     }
     /// The clock of the journey was put right, or the device's back: the moments kept move with it.
@@ -354,6 +370,7 @@ impl Session {
             off.at += by;
         }
         self.book.moved(by / 1000.);
+        self.round.clock_moved(by);
         self.rebook = true;
         let (known, moved) = (self.restore.take().unwrap_or_else(|| self.restoring()), self.m.moved(by));
         self.afresh(Some(known));
@@ -403,7 +420,8 @@ impl Session {
 
     // MARK: Fixes and the vehicle
 
-    fn hear(&mut self, fixes: &[Fix], device: f64) {
+    /// Those that are new.
+    fn hear(&mut self, fixes: &[Fix], device: f64) -> Vec<Fix> {
         // (the device's clock was put back: what comes now is new all the same)
         let ahead = device + 5000.;
         if self.heard > ahead {
@@ -411,9 +429,9 @@ impl Session {
             (self.filter, self.heard) = (Filter::default(), self.recent.last().map_or(f64::NEG_INFINITY, |f| f.t));
             self.fix = self.fix.filter(|f| f.0.t <= ahead);
         }
-        let mut fixes: Vec<_> = fixes.iter().filter(|f| f.t > self.heard && f.t <= ahead).collect();
+        let mut fixes: Vec<_> = fixes.iter().filter(|f| f.t > self.heard && f.t <= ahead).copied().collect();
         fixes.sort_by(|a, b| a.t.total_cmp(&b.t));
-        for f in fixes {
+        for f in &fixes {
             self.heard = f.t;
             let is = self.filter.update(*f);
             if is.taken {
@@ -422,6 +440,7 @@ impl Session {
             self.recent.push(*f);
         }
         self.recent.retain(|f| f.t > device - RECENT_MS);
+        fixes
     }
     fn vehicle(&mut self, q: &Now) -> Vehicle {
         let (steps, now) = (&q.steps, q.now);
@@ -682,7 +701,7 @@ impl Session {
         let action = watch::Action::Observe {
             direct: q.direct,
             active,
-            available: q.seen && q.online,
+            available: q.seen,
             rides: rides.iter().map(|&i| facts(&steps[i], steps.get(i + 1))).collect(),
         };
         let o = self.watch.apply(q.now, action, around);
@@ -750,7 +769,7 @@ impl Session {
         ahead.or_else(|| out.alarms.iter().rev().find(|a| a.kind == AlarmKind::Now)?.step)
     }
 
-    fn show(&self, view: View, get_off: Option<usize>, offset: f64) -> Show {
+    fn show(&self, view: View, get_off: Option<usize>, care: Care, offset: f64) -> Show {
         let m = &self.m;
         let offer = self.watch.offer.as_ref().map(|o| Offer {
             id: o.id,
@@ -786,6 +805,7 @@ impl Session {
             other: self.watch.other,
             get_off,
             marks: self.found.iter().map(|f| f.mark.clone()).collect(),
+            care,
         }
     }
 }

@@ -31,6 +31,9 @@ impl Chance {
                 return well;
             }
         }
+        if day.phone.offers && self.of(2) == 0 {
+            return GoOn;
+        }
         let Some(trip) = &day.phone.trip else {
             return [Go(1), Go(5), Go(60), Plan, Plan, Return][self.of(6)];
         };

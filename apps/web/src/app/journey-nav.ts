@@ -18,6 +18,8 @@ import { loadRules, rulesNow } from '../rules.ts';
 import { ll } from '../kante-api.ts';
 import { showToast } from '../toast.ts';
 import { nowMs } from '../now.ts';
+import * as FollowWire from '../follow-wire.ts';
+import { hosts } from './follow.ts';
 import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
@@ -67,7 +69,6 @@ interface PlanData {
   link?: string;
 }
 type JourneyData = SharedJourney;
-const ENDED_MS = 30 * 60_000;
 /** The address of the journey on show: the link Share sends. */
 const addressOf = (s: SharedJourney) => linkOf(journeyForAll(s)) ?? undefined;
 const allOf = () =>
@@ -100,6 +101,8 @@ export const followLayer = LAYERS.kind('follow', {
   address: (hash) =>
     !TRIP.look ? null : isLink(hash) ? (TRIP.look.keeps() ? 'kept' : null) : TRIP.look.leave() ? 'beside' : null,
 });
+/** "Stop", or it is over by itself. */
+export const endFollowing = () => void (followLayer.isOpen() ? followLayer.close() : setFollowing(false));
 const joinLayer = LAYERS.kind('join', { within: ['plan'], close: () => leaveJoin() });
 function leaveJoin() {
   const join = journey.join;
@@ -263,7 +266,8 @@ export function restored(found: boolean, quiet = false, gone = '') {
         showToast(gone || 'That journey isn’t offered any more. These are the journeys for the same trip.', 6000)
       )
     );
-  if (want.follow && followLayer.isOpen()) (nowMs() > journeyEnd() + ENDED_MS ? followLayer.closed : startFollowing)();
+  if (want.follow && followLayer.isOpen())
+    (FollowWire.back(rulesNow()!, { now: nowMs(), end: journeyEnd() }) === 'over' ? followLayer.closed : startFollowing)();
   else if (want.saved) {
     if (optionCount() > 1 && LAYERS.top() === 'plan') tripOpened();
   } else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();
@@ -328,7 +332,9 @@ function openLink(hash: string): boolean {
   return ((link = hash.slice(1)), true);
 }
 export const linkInAddress = () => isLink(location.hash);
-export const start = () =>
+export const start = () => {
+  hosts.over = endFollowing;
   LAYERS.readAddress(0, (url) =>
     isLink(url.hash) ? [{ k: 'plan', part: { d: { link: url.hash } satisfies PlanData, h: url.hash.slice(1) } }] : [],
   );
+};

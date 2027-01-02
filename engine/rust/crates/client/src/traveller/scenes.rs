@@ -21,9 +21,59 @@ fn a_day_without_trouble_ends_where_they_wanted_to_go() {
     day.go(&[Go(35 * 60)]);
     assert_eq!(day.w.me.aboard.as_ref().unwrap().0, "T1-510");
     assert_eq!(on(day.show())[0], json!([1]));
-    day.go(&[Go(40 * 60)]);
+    day.go(&[Go(30 * 60)]);
     assert!(town::apart(day.w.me.at, town::GOAL) < 5.);
     assert_eq!(day.show()["track"]["arrived"], true);
+    // Nobody has to end it.
+    day.go(&[Go(11 * 60)]);
+    assert!(day.phone.trip.is_none());
+    day.is_well();
+}
+
+/// The train became later while the app was closed. What should be over is asked for first, and offered.
+#[test]
+fn a_journey_that_became_later_is_offered_after_a_restart() {
+    for (net, offers) in [(true, true), (false, false)] {
+        let mut day = off_they_go();
+        day.go(&[Go(20 * 60), Net(false), Delay(1, 40), Go(50 * 60), Net(net), Slow(4000), Restart]);
+        assert!(day.phone.trip.is_none() && !day.phone.offers, "it is asked for");
+        day.go(&[Go(10)]);
+        assert_eq!(day.phone.offers, offers, "with a network: {net}");
+        day.go(&[GoOn, Go(5)]);
+        assert_eq!(day.keys().len(), if offers { 2 } else { 0 });
+        day.go(&[Go(40 * 60)]);
+        assert!(!offers || day.show()["track"]["arrived"] == true);
+        day.is_well();
+    }
+}
+
+/// They took a train the other way, and the app was ended: it goes on by itself, until the first fixes have them somewhere else.
+#[test]
+fn what_goes_on_by_itself_is_offered_once_they_are_seen_elsewhere() {
+    let mut day = off_they_go();
+    day.w.me.at = [town::HOME[0] - 4000., town::HOME[1] - 4000.];
+    day.go(&[Gps(false), Stray(225), Restart, Go(30)]);
+    assert_eq!(day.keys(), [TRAM, TRAIN]);
+    day.go(&[Gps(true), Go(10)]);
+    assert!(day.phone.offers && day.phone.trip.is_none());
+    day.go(&[GoOn, Go(60)]);
+    assert_eq!(day.keys(), [TRAM, TRAIN], "they wanted to go on with it");
+    day.is_well();
+}
+
+/// The live times are heard all along, out of a tunnel at once, and a short gap is not said.
+#[test]
+fn live_times_are_asked_for_again_as_soon_as_the_network_is_back() {
+    let mut day = off_they_go();
+    day.go(&[Delay(1, 1), Go(20 * 60), Net(false), Go(5)]);
+    assert_eq!(day.show()["notice"], "none");
+    day.go(&[Go(8)]);
+    assert_eq!(day.show()["notice"], "offline");
+    day.go(&[Delay(1, 3), Net(true), Go(4)]);
+    assert_eq!(day.show()["notice"], "none");
+    // (the engine reads its next file of them by then)
+    day.go(&[Go(60)]);
+    assert_eq!(phone::leaves(day.phone.trip.as_ref().unwrap().rides().nth(1).unwrap().1), town::at(8, 45));
     day.is_well();
 }
 
@@ -79,7 +129,7 @@ fn a_walk_goes_on_from_where_they_went() {
     let marks = &day.show()["marks"][0];
     assert!(marks["eta"].is_number(), "{marks}");
     assert_eq!((&day.show()["track"]["off"], &day.show()["asking"]), (&json!(false), &json!(false)));
-    day.go(&[Go(70 * 60)]);
+    day.go(&[Go(60 * 60)]);
     assert_eq!(day.show()["track"]["arrived"], true);
     day.is_well();
 }

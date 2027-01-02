@@ -521,7 +521,7 @@ export function endJourney(keepPlan?: boolean) {
   cancelSheetDrag();
   sheetOverSearch(false);
   setFollowing(false);
-  for (const t of [journey.progressTimer, journey.liveTimer]) clearInterval(t!);
+  for (const t of [journey.progressTimer, journey.mapTimer]) clearInterval(t!);
   Object.assign(journey, {
     conn: null,
     dest: null,

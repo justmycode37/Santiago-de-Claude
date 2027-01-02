@@ -5,7 +5,7 @@ pub(crate) mod vehicle;
 use serde::{Deserialize, Serialize};
 pub const POLL_S: u32 = 30;
 pub const STILL_S: u32 = 6 * 3600;
-const WINDOW: f64 = 1800.;
+pub(crate) const WINDOW: f64 = 1800.;
 
 pub fn active(now: f64, start: f64, end: f64) -> bool {
     now > start - WINDOW && now < end + WINDOW
@@ -23,49 +23,50 @@ pub enum Question {
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Poll {
-    now: f64,
-    start: f64,
-    end: f64,
+    pub(crate) now: f64,
+    pub(crate) start: f64,
+    pub(crate) end: f64,
     #[serde(default)]
-    legs: Vec<Leg>,
+    pub(crate) legs: Vec<Leg>,
     #[serde(default)]
-    early: bool,
+    pub(crate) early: bool,
     #[serde(default)]
-    followed: bool,
+    pub(crate) followed: bool,
     #[serde(default)]
-    offline: bool,
+    pub(crate) offline: bool,
     #[serde(default)]
-    asking: bool,
+    pub(crate) asking: bool,
     #[serde(default)]
-    arrived: bool,
+    pub(crate) arrived: bool,
     #[serde(default)]
-    timetable_only: bool,
+    pub(crate) timetable_only: bool,
     #[serde(default)]
-    failed: bool,
+    pub(crate) failed: bool,
     #[serde(default)]
-    low_power: bool,
+    pub(crate) low_power: bool,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Leg {
-    end: f64,
-    at: Option<f64>,
-    ride_end: Option<f64>,
+pub(crate) struct Leg {
+    pub(crate) end: f64,
+    pub(crate) at: Option<f64>,
+    pub(crate) ride_end: Option<f64>,
     #[serde(default)]
-    live: bool,
+    pub(crate) live: bool,
     #[serde(default)]
-    planned_live: bool,
+    pub(crate) planned_live: bool,
 }
 
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Notice {
+pub(crate) enum Notice {
+    #[default]
     None,
     Offline,
     Stale,
@@ -74,15 +75,15 @@ enum Notice {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Schedule {
-    active: bool,
-    due: Vec<usize>,
-    notice: Notice,
-    delay_s: f64,
+pub(crate) struct Schedule {
+    pub(crate) active: bool,
+    pub(crate) due: Vec<usize>,
+    pub(crate) notice: Notice,
+    pub(crate) delay_s: f64,
 }
 
 impl Poll {
-    fn schedule(self) -> Schedule {
+    pub(crate) fn schedule(self) -> Schedule {
         let now = self.now;
         let active = active(now, self.start, self.end);
         let refresh = active || self.early && now < self.start || self.followed && now >= self.end;

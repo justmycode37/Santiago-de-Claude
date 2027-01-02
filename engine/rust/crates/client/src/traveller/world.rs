@@ -123,6 +123,31 @@ impl World {
         }
     }
 
+    /// It ended by itself: not while they are on their way with it.
+    pub fn ends_by_itself(&mut self, trip: &Trip) {
+        let rides = self.me.aboard.as_ref().is_some_and(|on| trip.rides().any(|r| r.1.trip_id == on.0));
+        if rides {
+            self.breaks("it ended by itself while they were in one of its vehicles".into());
+        }
+        self.wanted = None;
+    }
+    /// It ends half an hour after its last time, once that was asked for again.
+    pub fn should_be_over(&mut self, trip: &Trip) {
+        if self.clock_s() as i64 > trip.end() + 35 * 60 {
+            self.breaks("it does not come to an end".into());
+        }
+    }
+    /// It went on by itself, and has them somewhere else.
+    pub fn is_elsewhere(&mut self, trip: &Trip) {
+        let here = self.me.at;
+        let way =
+            trip.rides().flat_map(|(_, r)| phone::calls(r).map(|c| town::spot(phone::stands(c))).collect::<Vec<_>>());
+        let way: Vec<_> = way.collect();
+        if way.windows(2).any(|s| off(here, s[0], s[1]) < 2900.) {
+            self.breaks("they are on the way, and were thought to be somewhere else".into());
+        }
+    }
+
     // ---- what they do
 
     /// So many seconds until the vehicle leaves that they wait for.

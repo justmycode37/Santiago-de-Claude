@@ -139,7 +139,7 @@ import { outside, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
-import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
+import { endFollowing, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
 import { follow } from './follow.ts';
 import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
@@ -1474,7 +1474,7 @@ function buildHead(): HTMLDivElement {
     const platform = a.quay && kPlat(a.quay, true, info?.sectors);
     if (platform) act.append(platform);
   }
-  const stale = following || rideNow ? liveStale(now) : null;
+  const stale = following || rideNow ? liveStale() : null;
   if (following) {
     if (!act.childNodes.length) act.append(actSpan('', nameSpan(journey.dest?.title || 'Journey')));
     head.classList.add('guidance');
@@ -2424,12 +2424,7 @@ export function renderFoot() {
   const bar = dv(
     'actionbar',
     following
-      ? kBtn(
-          'pill-btn',
-          'Stop following the trip',
-          () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false)),
-          'Stop',
-        )
+      ? kBtn('pill-btn', 'Stop following the trip', endFollowing, 'Stop')
       : null,
     navBtn,
     following ? null : ticket,

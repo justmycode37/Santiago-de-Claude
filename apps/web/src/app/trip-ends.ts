@@ -48,7 +48,7 @@ import {
 import { viaVisit } from './via-host.ts';
 import { MAX_VIAS, chainVias, sameEnds, sharedQuery, viasKept, viasOf, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
-import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
+import { endFollowing, followLayer, planLayer, viaDropped } from './journey-nav.ts';
 import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
@@ -587,7 +587,7 @@ export function start() {
       () => (has('plan-open') ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true)),
     ],
     ['tripClose', () => endJourney()],
-    ['jEdit', () => (TRIP.look?.leave() ? 0 : followLayer.isOpen() ? followLayer.close() : setFollowing(false))],
+    ['jEdit', () => (TRIP.look?.leave() ? 0 : endFollowing())],
     ['tDim', closeTimeSheet],
     ['viaChip', () => (journey.via ? ((viaMore = true), showVias(), inputs.via.focus()) : openVia())],
   ] as [string, () => void][])
