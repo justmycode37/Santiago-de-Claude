@@ -12,7 +12,6 @@ import * as esbuild from 'esbuild';
 import { cached as cachedModel, models } from './models.mts';
 import { rulesWasm } from './rules.mts';
 import { hfFile } from '../src/util.ts';
-import { decodeRailData, decodeRailSpeeds, partitionRailLines, railTile, RAIL_TILE_Z } from './rail-tiles.mts';
 import { stillHtml, stillWords } from '../src/shell/still.ts';
 import { LOOK_FILES, LOOK_STYLES, STATION_INDEX } from '../src/sw/names.ts';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
@@ -192,22 +191,8 @@ const dirFiles = (rel: string, re: RegExp) =>
         .sort()
         .map((f) => `${rel}/${f}`)
     : [];
-/** What the iPhone's app carries of the ground, made from surveys by apps/ios/scripts; the website has it in small tiles. */
+/** What the iPhone's app carries of the ground, made from surveys by apps/ios/scripts. */
 const IOS_MAP = 'apps/ios/Santiago/Resources/Data/Map';
-function railTileFiles(files: string[]): Map<string, string | Uint8Array> {
-  const out = new Map<string, string | Uint8Array>();
-  const raw = decodeRailData(new Uint8Array(readBin(files[0])));
-  if (!raw) throw new Error(`${files[0]}: invalid rails.bin`);
-  raw.speeds = decodeRailSpeeds(new Uint8Array(readBin(files[2])), raw.xs.length);
-  const parts = partitionRailLines(raw, RAIL_TILE_Z);
-  const keys = [...parts.keys()].sort();
-  out.set('index.json', JSON.stringify({ z: RAIL_TILE_Z, tiles: keys }));
-  out.set('platforms.bin', new Uint8Array(readBin(files[1])));
-  // (all of it in one, for who sits in a train: a tile would say where they are)
-  out.set('all.bin', railTile(raw, undefined, 9));
-  for (const key of keys) out.set(`${key}.bin`, railTile(raw, parts.get(key)!));
-  return out;
-}
 const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<string, string | Uint8Array>][] = [
   [
     'stations3d/layouts',
@@ -234,7 +219,7 @@ const NAMED_DIRS: [string, string, () => string[], (files: string[]) => Map<stri
     'rails',
     '__RAILS_DIR__',
     () => ['rails.bin', 'platform-tracks.bin', 'rail-speeds.bin'].map((f) => `${IOS_MAP}/${f}`),
-    railTileFiles,
+    (files) => new Map(files.map((f) => [path.basename(f), new Uint8Array(readBin(f))])),
   ],
 ];
 const output = (release: boolean) =>

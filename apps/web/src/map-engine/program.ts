@@ -11,6 +11,7 @@ export type Fingers =
   | ['carried' | 'dropped', number, number]
   | ['put back', boolean]
   | ['follows', number]
+  | ['vehicles', undefined?]
   | ['starts' | 'rests', undefined?];
 /** `travel`: at once, straight there, in a flight, as suits the way, and that only if it is not seen already. */
 export const HOW = { atOnce: 0, glides: 1, flies: 2, suits: 3, reveals: 4 } as const;
@@ -37,7 +38,8 @@ export interface WebMap {
   frame(now: number): boolean;
   asks(): { id: number; address?: string }[];
   answer(id: number, file: Uint8Array | undefined, failed: boolean): void;
-  job(): TileJob | undefined;
+  /** `isFirst`: of the workers that one which keeps the tracks and roads of the vehicles. */
+  job(isFirst: boolean): TileJob | undefined;
   built(
     stamp: number,
     z: number,

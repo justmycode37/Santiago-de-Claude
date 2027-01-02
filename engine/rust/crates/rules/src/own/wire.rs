@@ -1,5 +1,5 @@
 //! Typed tracker events. Only the caller's handle survives a call on the host.
-use super::hop::{Hop, Marks};
+use super::hop::Hop;
 use super::motion::Mode;
 use super::plan::*;
 use super::ride::{Entry, Out, Ride};
@@ -116,6 +116,8 @@ pub enum Op {
     Walks,
     Status,
     Show,
+    // As `show`, and what the map is told of it (`drawn`).
+    Draw,
     Times,
     Reset,
     Forget,
@@ -173,6 +175,8 @@ pub struct Track {
     /// Only of a recording: where the middle of the one they are in halted as it was drawn then. Else that follows from its way.
     stands: Option<Vec<Stand>>,
     probe: Option<bool>,
+    /// Of `draw`: the map did not take what it was told last, and needs all of it.
+    anew: Option<bool>,
     steps: Option<u32>,
     felt: Option<Vec<Felt>>,
     up: Option<f64>,
@@ -229,6 +233,22 @@ pub struct Reply {
     elsewhere: bool,
     /// The way of the ride as it is laid now: a drawn piece of it (`Geometry`) holds until this is another one. 0: they are in none.
     revision: u32,
+    /// Of `draw`: for the map's `live` channel, as it is.
+    drawn: Option<String>,
+}
+
+/// The vehicle they are in as a map draws it. Its way goes along only where that is another one than before.
+#[derive(Serialize)]
+struct Ridden<'a> {
+    id: &'a str,
+    share: f64,
+    speed: f64,
+    jumped: bool,
+    entry: bool,
+    hop: Option<Hop>,
+    /// Where in it they sit, metres ahead of its middle, and where their dot is as long as it is not there yet; none: they are somewhere else.
+    seat: f64,
+    dot: Option<Place>,
 }
 
 impl Seen {
@@ -315,7 +335,7 @@ impl Session {
                 self.walk.take(&felt, |n, t| tracker.step(n, q.up, (t + ahead).min(now)));
             }
             Op::Walks => reply.left = tracker.walks(now, q.steps, q.is_proven.unwrap_or_default()),
-            Op::Show => on = tracker.show(now),
+            Op::Show | Op::Draw => on = tracker.show(now),
             Op::Times => reply.times = tracker.times(now),
             Op::Said => {
                 // Recording must never advance the visible vehicle or smooth the timetable.
@@ -353,7 +373,22 @@ impl Session {
         reply.describe(t, now, on);
         reply.wants_gps = self.sense.wants(reply.is_going, now);
         reply.revision = self.revision();
+        if matches!(q.op, Op::Draw) {
+            reply.drawn = Some(json!({"own":self.ridden(&reply, q.anew.unwrap_or_default())}).to_string())
+        }
         Ok(reply)
+    }
+    fn ridden<'a>(&mut self, on: &'a Reply, anew: bool) -> Option<Ridden<'a>> {
+        let was = self.drew.take().filter(|_| !anew);
+        let (id, seq) = (on.id.as_deref()?, on.seq?);
+        let way = &self.tracker.ride.as_ref()?.way;
+        let is_on = |p: &way::Piece| (p.way.start - 0.01..=p.way.end + 0.01).contains(&on.share);
+        Some(way.piece(on.middle)).filter(|p| p.way.path.is_some() && is_on(p))?;
+        let now = (on.revision, seq);
+        let hop = if was == Some(now) { None } else { Some(way.hop(way.index(on.middle))) };
+        self.drew = Some(now);
+        let (seat, dot) = (on.seat_drawn, on.dot.filter(|_| !on.elsewhere));
+        Some(Ridden { id, share: on.share, speed: on.speed, jumped: on.jumped, entry: on.is_entering, hop, seat, dot })
     }
     fn revision(&self) -> u32 {
         self.tracker.ride.as_ref().map_or(0, |r| r.way.revision)
@@ -473,32 +508,8 @@ impl Session {
             let p = &way.pieces[i];
             out.start = p.start;
             out.length = p.length;
-            let hop = |p: &way::Piece| Hop {
-                seq: p.seq,
-                from: p.from,
-                to: p.to,
-                dep: p.dep(),
-                arr: p.arr(),
-                way: p.way.clone(),
-                mode: way.mode,
-                on_request: p.on_request,
-                name: p.name.clone(),
-                marks: Marks { from: p.marks[0], to: p.marks[1], onward: None },
-                behind: None,
-                onward: None,
-            };
-            out.before = i.checked_sub(1).map(|i| hop(&way.pieces[i]));
-            let mut current = hop(p);
-            current.marks.onward = way.pieces.get(i + 1).and_then(|n| n.marks[1]);
-            current.behind = out.before.as_ref().map(|h| h.way.clone());
-            current.onward = way.pieces.get(i + 1).map(|n| hop::Onward {
-                seq: n.seq,
-                to: n.to,
-                dep: n.dep(),
-                arr: n.arr(),
-                way: n.way.clone(),
-            });
-            out.hop = Some(current);
+            out.before = i.checked_sub(1).map(|i| way.plain(i));
+            out.hop = Some(way.hop(i));
         }
         Some(out)
     }

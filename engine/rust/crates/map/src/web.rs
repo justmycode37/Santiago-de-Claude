@@ -1,6 +1,6 @@
 //! The map for the browser: a canvas, and a worker that builds the tiles (apps/web/src/map-engine).
 use crate::aim::Goal;
-use crate::build::Built;
+use crate::build::{Built, What};
 use crate::camera::{lon_lat, mercator, Camera, TileId};
 use crate::flight::How;
 use crate::gpu::Gpu;
@@ -105,8 +105,9 @@ impl WebMap {
     }
 
     /// `{stamp, z, x, y, files}` for the worker (`WebTiles::build`), whose answer comes back in `built`.
-    pub fn job(&mut self) -> Option<Object> {
-        let Job { stamp, id, files, what, .. } = self.map.job()?;
+    /// - `is_first`: of the workers that one which keeps the tracks and roads of the vehicles
+    pub fn job(&mut self, is_first: bool) -> Option<Object> {
+        let Job { stamp, id, files, what, .. } = self.map.job_of(|what| is_first || what != What::Lines)?;
         let files: Array =
             files.iter().map(|f| f.as_ref().map_or(JsValue::NULL, |f| Uint8Array::from(&f[..]).into())).collect();
         let numbers = [("stamp", stamp), ("z", id.z.into()), ("x", id.x), ("y", id.y)];

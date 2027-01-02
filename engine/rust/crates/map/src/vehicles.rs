@@ -84,10 +84,9 @@ impl Scene {
     /// As the live ones are in this frame.
     fn of(live: &Live) -> Self {
         // (a train that is looked at shows where its doors will be)
-        let looked = live.focus().or(live.open());
         let platform = |id: &str, to| {
             let sectors = live.sectors(to);
-            (looked.is_some_and(|l| l == id) && !sectors.is_empty()).then(|| Platform { to, sectors: sectors.to_vec() })
+            (live.is_looked_at(id) && !sectors.is_empty()).then(|| Platform { to, sectors: sectors.to_vec() })
         };
         let rows = live.rows().map(|r| Row {
             marker: false,

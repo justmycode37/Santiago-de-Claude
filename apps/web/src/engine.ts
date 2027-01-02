@@ -339,6 +339,8 @@ export const KANTE = {
   /** The live times of journeys. The rules make the question, and read the answer. */
   refresh: (question: string, signal?: AbortSignal) => call((_, o, rpc) => rpc.refresh(question, { ...o, signal })),
   vehicles: (bbox: BBox, t?: number) => call((rpc, o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o)),
+  /** The same for the map, which makes the question and reads the answer. */
+  vehiclesOf: (question: Uint8Array) => call((_, o, rpc) => rpc.vehiclesOf(question, CLOCK.simS(), o)),
   /** The trips whose vehicles are close, for the rules of following, which alone read them. */
   around: (req: KanteAsk<typeof AroundRequestSchema>) =>
     call((_, o, rpc) => rpc.around({ ...req, t: CLOCK.simS() }, o)),

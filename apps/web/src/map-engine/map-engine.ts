@@ -45,6 +45,30 @@ export interface Said {
 export const FOLLOWS = { nothing: 0, here: 1, facing: 2, vehicle: 3, trip: 4, start: 5, away: 6 } as const;
 const WHO = ['nobody', 'here', 'facing', '', 'trip', 'trip', 'nobody'];
 type Place = [lat: number, lon: number];
+/** South, west, north, east. */
+type Within = [number, number, number, number];
+/** What the live vehicles are told of: each part when it is another one (`Live` in engine/rust/crates/rules/src/vehicle_map/live.rs). A vehicle goes by `trip|day`. */
+export interface LiveTold {
+  /** They are wanted on the map wherever it is near enough. */
+  on: boolean;
+  /** `away`: the map is under another page; `no`: nobody sees any of it. */
+  seen: 'yes' | 'away' | 'no';
+  /** Whose card is open; the one the traveller is on by their trip; they go in one. */
+  open: string | null;
+  mine: string | null;
+  goes: boolean;
+  /** The vehicles of the journey that is open, and where its rides go through, the one under way first. */
+  trips: { ids: string[]; ways: Within[] } | null;
+  /** The only line that is shown, and where it was found. */
+  line: { key: string; box: Within } | null;
+  /** More contrast; and data is to be saved. */
+  strong: boolean;
+  dear: boolean;
+  /** What the engine says of trips whose vehicle is to be there though no answer has it (`Trip`, base64). */
+  told: string[];
+  /** The ride that is followed: it comes back on its tracks (`hit('vehicles.plan')`). */
+  plan: { id: string; hops: unknown[] } | null;
+}
 /** What the engine is told of who it may go along with. What comes of it is its own. */
 export type Told =
   /** The button that brings the map to the traveller was pressed. */
@@ -52,8 +76,6 @@ export type Told =
   | { follow: { who: 'nobody' | 'here' | 'facing' } | { who: 'vehicle'; id: string; near?: boolean } }
   | { here: { at: Place; acc?: number; speed?: number | null } | null }
   | { compass: { deg: number; spread: number } | null }
-  /** Where the followed vehicle is while the map has none such. */
-  | { at: Place | null }
   | { trip: null };
 export type Does = 'drags' | 'zooms' | 'turns' | 'tilts';
 interface Heard {
@@ -74,8 +96,12 @@ interface Heard {
   /** The hand laid it flat, or tilted it. */
   tilted: boolean;
   resized: undefined;
-  /** A frame is drawn. */
+  /** A frame is about to be drawn: what it is to show has to be told now. */
+  draws: undefined;
+  /** …and is drawn. */
   drawn: undefined;
+  /** Other vehicles are known, or something else of them. */
+  vehicles: undefined;
   /** All in sight is drawn as it stays, and nothing moves. Also said when the map cannot be drawn: nothing more comes then. */
   whole: undefined;
   /** It cannot be drawn. What can be tried again is, and frames come when it is there after all. */
@@ -92,6 +118,10 @@ export interface EngineOptions {
   view: View;
   /** Whether fingers, the mouse and the wheel move it. */
   input?: boolean;
+  /** Where a file of the app's own is, by its name in the map; without it, under that name beside the page. */
+  own?: (name: string) => string;
+  /** What the engine on this device says to a question for vehicles. */
+  vehicles?: (question: Uint8Array) => Promise<Uint8Array>;
 }
 
 declare const __MAP_SCRIPT__: string, __MAP_WASM__: string, __TILES_WORKER__: string;
@@ -105,6 +135,9 @@ const NONE = new Float64Array();
 export const MOST_ZOOM = 20,
   LEAST_ZOOM = 6;
 export const NO_ROOM: Room = { left: 0, top: 0, right: 0, bottom: 0 };
+/** Base64 as an address has it. */
+const bytesOf = (text: string) =>
+  Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
 const room = ([left, top, right, bottom]: Edges): Room => ({ left, top, right, bottom }),
   edgesOf = ({ left, top, right, bottom }: Room): Edges => [left, top, right, bottom];
 
@@ -142,6 +175,8 @@ export class MapEngine {
   private hasTap = false;
   /** What it was told last of who it may go along with, by the word it begins with. */
   private readonly along = new Map<string, string>();
+  /** …and of the live vehicles. */
+  private readonly live = new Map<string, string>();
   /** What the camera goes along with: one of `FOLLOWS`. */
   follows: number = FOLLOWS.nothing;
   private told: number[] = [];
@@ -250,6 +285,7 @@ export class MapEngine {
     for (const [what, json] of this.along)
       if (what !== 'follow' || !follows || follows === FOLLOWS.vehicle) map.update('along', json);
     if (follows && WHO[follows]) map.update('along', JSON.stringify({ follow: { who: WHO[follows] } }));
+    if (this.live.size) map.update('live', `{${[...this.live].map(([what, json]) => `"${what}":${json}`).join()}}`);
     this.see();
     if (this.how.input) this.listen(this.face);
     canvas.addEventListener('webglcontextlost', (event) => {
@@ -359,6 +395,8 @@ export class MapEngine {
     this.frame = 0;
     const map = this.map;
     if (!map) return;
+    this.tell('draws', undefined);
+    if (this.map !== map) return;
     clearTimeout(this.alarm);
     let goesOn: boolean;
     try {
@@ -384,6 +422,7 @@ export class MapEngine {
     for (const [event, a, b] of map.events())
       if (event === 'taken') this.taken(a);
       else if (event === 'tilted') this.tell('tilted', a);
+      else if (event === 'vehicles') this.tell('vehicles', undefined);
       else if (event === 'follows') this.tell('follows', (this.follows = a));
       else if (event === 'carried' || event === 'dropped') this.tell(event, [a, b]);
       else if (event === 'put back') this.tell('dropped', undefined);
@@ -479,10 +518,19 @@ export class MapEngine {
       this.build();
       this.wake();
     };
+    const question = /^kante:vehicles\/(.*)$/.exec(address)?.[1];
+    if (question !== undefined) {
+      const { vehicles = () => Promise.reject(new Error('no engine')) } = this.how;
+      vehicles(bytesOf(question)).then(
+        (file) => answer(file, false),
+        () => answer(undefined, true),
+      );
+      return;
+    }
     // (`app:` is what comes with this site; of `#<from>-<to>` only those bytes)
     const [, own, from, to] = /^app:([^#]*)(?:#(\d+)-(\d+))?$/.exec(address) ?? [];
     const headers: HeadersInit = to ? { Range: `bytes=${from}-${Number(to) - 1}` } : {};
-    fetch(own ? new URL(own, document.baseURI) : address, { signal: stop.signal, headers })
+    fetch(own ? new URL(this.how.own?.(own) ?? own, document.baseURI) : address, { signal: stop.signal, headers })
       .then(async (r) => {
         if (r.ok && r.status !== 204) {
           const file = new Uint8Array(await r.arrayBuffer());
@@ -494,10 +542,10 @@ export class MapEngine {
   }
 
   private build(): void {
-    for (const w of this.workers) {
+    for (const [n, w] of this.workers.entries()) {
       if (w.busy) continue;
-      const job = this.map?.job();
-      if (!job) return;
+      const job = this.map?.job(!n);
+      if (!job) continue;
       w.busy = true;
       w.target = this.map;
       this.ask(
@@ -655,11 +703,28 @@ export class MapEngine {
     const json = typeof told === 'object' && 'trip' in told && told.trip ? told.trip : JSON.stringify(told),
       what = told === 'press' ? 'follow' : Object.keys(told)[0];
     if (what !== 'follow' && this.along.get(what) === json) return;
-    if (what === 'follow') this.along.delete('at'); // (it forgets where the last vehicle was)
     this.along.set(what, json);
     if (!this.map?.update('along', json)) return;
     this.listenTo(this.map);
     this.wake();
+  }
+  /** Something has changed for the live vehicles. What comes of it is the engine's. */
+  tellLive(told: Partial<LiveTold>): void {
+    const news = Object.entries(told).flatMap(([what, value]): [string, string][] => {
+      const json = JSON.stringify(value);
+      return this.live.get(what) === json ? [] : [[what, json]];
+    });
+    if (!news.length) return;
+    for (const [what, json] of news) this.live.set(what, json);
+    if (this.map?.update('live', `{${news.map(([what, json]) => `"${what}":${json}`).join()}}`)) this.wake();
+  }
+  /** The app has another time: no vehicle is where it was. */
+  beginAnew(): void {
+    if (this.map?.update('live', '{"anew":true}')) this.wake();
+  }
+  /** The vehicle the traveller is in, in the words of the rules (`OwnVehicle.draw`). - Returns: whether the map knows it; else it has to be told of all of it */
+  carry(told: string): boolean {
+    return !!this.map?.update('live', told);
   }
   /**
    * Something else lies over the edges: what the map was just sent to, or goes along with, comes to the middle of what that leaves free. Else the

@@ -1,6 +1,6 @@
 //! The way of the vehicle someone is on, stop after stop, as one line that is measured in metres: where the phone is becomes one number on it, and so does the vehicle. It is made of the hops that the engine's answers tell
 //! of, or of all of a planned ride at once, and grows as the vehicle goes on. A place on it is the middle of the vehicle: at a stop it stands at the end of a piece.
-use super::hop::{Hop, HopWay, Laid, Path};
+use super::hop::{Hop, HopWay, Laid, Marks, Onward, Path};
 use super::motion::{Mode, Motion};
 use crate::geo::{between, dist_m, off_segment, offset, seg_at, xy, Line, Place};
 use crate::vehicle_map::body;
@@ -287,6 +287,33 @@ impl Way {
     }
     pub fn piece(&self, s: f64) -> &Piece {
         &self.pieces[self.index(s)]
+    }
+    /// A piece as a hop by itself.
+    pub fn plain(&self, i: usize) -> Hop {
+        let p = &self.pieces[i];
+        Hop {
+            seq: p.seq,
+            from: p.from,
+            to: p.to,
+            dep: p.dep(),
+            arr: p.arr(),
+            way: p.way.clone(),
+            mode: self.mode,
+            on_request: p.on_request,
+            name: p.name.clone(),
+            marks: Marks { from: p.marks[0], to: p.marks[1], onward: None },
+            behind: None,
+            onward: None,
+        }
+    }
+    /// …and with the one before it and the one it goes on with, as a map draws it.
+    pub fn hop(&self, i: usize) -> Hop {
+        let next = self.pieces.get(i + 1);
+        let mut hop = self.plain(i);
+        hop.marks.onward = next.and_then(|n| n.marks[1]);
+        hop.behind = i.checked_sub(1).map(|i| self.pieces[i].way.clone());
+        hop.onward = next.map(|n| Onward { seq: n.seq, to: n.to, dep: n.dep(), arr: n.arr(), way: n.way.clone() });
+        hop
     }
     fn run_of(&self, k: usize) -> Option<usize> {
         self.runs.iter().position(|r| r.pieces.contains(&k))

@@ -3,6 +3,8 @@
 //! back is bytes, since a worker shares nothing with the page. `Lines` is the map's side: it collects what is to be laid, and has what was.
 use super::roads::{self, Match, Open, State, Tile};
 use crate::geo::Place;
+use crate::own::hop::Hop;
+use crate::own::motion::Mode;
 use crate::railway::{Going, Rails};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -28,10 +30,18 @@ struct Ask {
     leaves: bool,
     /// Each with the number of what the map has of it.
     rides: Vec<(Going, u64)>,
+    /// A ride that is followed, hop after hop.
+    plan: Option<Plan>,
     tiles: Vec<Tile>,
     drop: Vec<Tile>,
     version: u64,
     open: Vec<Open>,
+}
+/// The ride of a journey, all of its hops, by its vehicle.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plan {
+    pub id: String,
+    pub hops: Vec<Hop>,
 }
 #[derive(Serialize, Deserialize)]
 enum Laid {
@@ -46,6 +56,7 @@ struct Said {
     /// The worker has no survey, as it began anew.
     lost: bool,
     rides: Vec<Laid>,
+    plan: Option<Plan>,
     /// Those of the tiles that could be read.
     tiles: Vec<bool>,
     open: Vec<Match>,
@@ -122,7 +133,7 @@ impl Desk {
             }
             if ask.leaves {
                 kept.leave(ask.map)
-            } else if kept.rails.is_some() && (ask.opens || !rides.is_empty()) {
+            } else if kept.rails.is_some() && (ask.opens || !rides.is_empty() || ask.plan.is_some()) {
                 kept.needed.insert(ask.map);
             }
             let rails = kept.rails.clone().filter(|_| !ask.leaves);
@@ -131,7 +142,8 @@ impl Desk {
             read.into_iter().flatten().for_each(|r| roads.add(r));
             (rails, roads.layer())
         };
-        let lost = rails.is_none() && !rides.is_empty();
+        let lost = rails.is_none() && !(rides.is_empty() && ask.plan.is_none());
+        let plan = ask.plan.zip(rails.as_ref()).map(|(p, r)| Plan { hops: r.follow(&p.id, p.hops), id: p.id });
         let laid = rails.map(|r| r.lay(&mut rides)).unwrap_or_default();
         let rides = rides.into_iter().zip(laid).zip(had).map(|((ride, is_laid), had)| {
             let n = number(&ride);
@@ -141,7 +153,7 @@ impl Desk {
                 true => Laid::On(n, Box::new(ride)),
             }
         });
-        let said = Said { lost, rides: rides.collect(), tiles, open: lay(ask.open) };
+        let said = Said { lost, rides: rides.collect(), plan, tiles, open: lay(ask.open) };
         bincode::serialize(&said).ok()
     }
 }
@@ -203,6 +215,14 @@ impl Drop for Map {
     }
 }
 
+/// What is in the job under way, and the number of the roads' tiles.
+struct Away {
+    rides: Vec<Going>,
+    plan: Option<Plan>,
+    tiles: Vec<Tile>,
+    version: u64,
+}
+
 #[derive(Default)]
 pub struct Lines {
     map: Map,
@@ -214,17 +234,29 @@ pub struct Lines {
     wait: VecDeque<Going>,
     /// What the worker said last of each, by its number.
     had: HashMap<String, Had>,
+    /// The ride that is followed: as it was sent, as long as it is to be laid, and as it lies.
+    plan: Option<Plan>,
+    lies: Option<Plan>,
     /// Tiles of the map that are waited for, those that have come, and those that are dropped.
     tiles: HashSet<Tile>,
     here: Vec<(Tile, Vec<u8>)>,
     drop: Vec<Tile>,
-    /// The rides, tiles and number of the tiles of the job under way.
-    away: Option<(Vec<Going>, Vec<Tile>, u64)>,
+    away: Option<Away>,
 }
 impl Lines {
     /// These are to be laid; who waited before does no more.
     pub fn want(&mut self, rides: Vec<Going>) {
         self.wait = rides.into();
+    }
+    /// This ride is to be laid, all of it. What runs on no rails stays as it was sent.
+    pub fn follow(&mut self, plan: Option<Plan>) {
+        let is_railed =
+            |h: &Hop| matches!(h.mode, Mode::Rail | Mode::Tram | Mode::Metro | Mode::Funicular | Mode::Rack);
+        self.lies = None;
+        self.plan = plan.filter(|p| p.hops.iter().any(is_railed))
+    }
+    pub fn followed(&self) -> Option<&Plan> {
+        self.lies.as_ref()
     }
     pub fn waiting(&self) -> impl Iterator<Item = &str> {
         self.wait.iter().map(|g| g.id.as_str())
@@ -282,7 +314,7 @@ impl Lines {
             Survey::Failed(at) => clock >= at,
             _ => false,
         };
-        if is_due && !self.wait.is_empty() && !self.dear {
+        if is_due && !(self.wait.is_empty() && self.plan.is_none()) && !self.dear {
             self.survey = Survey::Comes(Default::default())
         }
         let Survey::Comes(files) = &self.survey else { return vec![] };
@@ -333,10 +365,11 @@ impl Lines {
         let has_rails = matches!(self.survey, Survey::Opens | Survey::Open);
         let n = if has_rails { self.wait.len().min(BATCH) } else { 0 };
         let rides: Vec<Going> = self.wait.drain(..n).collect();
-        if n > 0 {
+        let plan = self.plan.take_if(|_| has_rails);
+        if n > 0 || plan.is_some() {
             self.used = clock
         }
-        let leaves = has_rails && !opens && n == 0 && clock - self.used > LONG;
+        let leaves = has_rails && !opens && n == 0 && plan.is_none() && clock - self.used > LONG;
         if leaves {
             self.survey = Survey::Away;
             self.had.clear()
@@ -344,24 +377,28 @@ impl Lines {
         let here = std::mem::take(&mut self.here);
         let (version, open) = if here.is_empty() && roads.is_due() { roads.batch() } else { (0, vec![]) };
         let drop = std::mem::take(&mut self.drop);
-        if !opens && !leaves && rides.is_empty() && here.is_empty() && open.is_empty() && drop.is_empty() {
+        let has_rides = !rides.is_empty() || plan.is_some();
+        if !opens && !leaves && !has_rides && here.is_empty() && open.is_empty() && drop.is_empty() {
             return None;
         }
         let tiles: Vec<Tile> = here.iter().map(|t| t.0).collect();
         files.extend(here.into_iter().map(|t| Some(t.1)));
         let had = |r: &Going| self.had.get(&r.id).map_or(0, |h| h.number);
         let rides_had = rides.iter().map(|r| (r.clone(), had(r))).collect();
-        let ask = Ask { map: self.map.0, opens, leaves, rides: rides_had, tiles: tiles.clone(), drop, version, open };
+        let map = self.map.0;
+        let ask =
+            Ask { map, opens, leaves, rides: rides_had, plan: plan.clone(), tiles: tiles.clone(), drop, version, open };
         files[0] = bincode::serialize(&ask).ok();
-        self.away = Some((rides, tiles, version));
+        self.away = Some(Away { rides, plan, tiles, version });
         Some(files)
     }
     /// What it made; nothing: it went wrong. - Returns: the rides that were laid, and whether they are on tracks.
     pub fn made(&mut self, bytes: Option<&[u8]>, clock: f64, roads: &mut State) -> Vec<(String, Found)> {
-        let Some((rides, tiles, version)) = self.away.take() else { return vec![] };
+        let Some(Away { rides, plan, tiles, version }) = self.away.take() else { return vec![] };
         let said = bytes.and_then(|b| bincode::deserialize::<Said>(b).ok());
         let Some(said) = said else {
             self.survey = Survey::Failed(clock + AGAIN);
+            self.plan = self.plan.take().or(plan);
             tiles.into_iter().for_each(|t| _ = roads.failed(t, clock));
             return rides.into_iter().map(|r| (r.id, Found::Nowhere)).collect();
         };
@@ -382,6 +419,7 @@ impl Lines {
                 _ => Survey::Away,
             };
             self.had.clear();
+            self.plan = self.plan.take().or(plan);
             if let Survey::Failed(_) = self.survey {
                 return rides.into_iter().map(|r| (r.id, Found::Nowhere)).collect();
             }
@@ -391,6 +429,8 @@ impl Lines {
         if let Survey::Opens = self.survey {
             self.survey = Survey::Open
         }
+        // (another one is waited for by now)
+        self.lies = said.plan.filter(|_| self.plan.is_none()).or(self.lies.take());
         let mut out = vec![];
         for (ride, laid) in rides.into_iter().zip(said.rides) {
             let found = match laid {
@@ -411,7 +451,8 @@ impl Lines {
     }
     /// Whoever had the job is gone: it is given once more.
     pub fn again(&mut self, clock: f64, roads: &mut State) {
-        let Some((rides, tiles, _)) = self.away.take() else { return };
+        let Some(Away { rides, plan, tiles, .. }) = self.away.take() else { return };
+        self.plan = self.plan.take().or(plan);
         rides.into_iter().rev().for_each(|r| self.wait.push_front(r));
         tiles.into_iter().for_each(|t| _ = roads.failed(t, clock));
         if let Survey::Opens = self.survey {
@@ -423,12 +464,11 @@ impl Lines {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::own::hop::Hop;
 
     /// What a worker gets of a map that looks at a tile, and the survey with it.
     fn job(map: u64, more: impl FnOnce(&mut Ask)) -> Vec<Option<Vec<u8>>> {
-        let (rides, tiles, drop, open) = Default::default();
-        let mut ask = Ask { map, opens: false, leaves: false, rides, tiles, drop, version: 0, open };
+        let (rides, plan, tiles, drop, open) = Default::default();
+        let mut ask = Ask { map, opens: false, leaves: false, rides, plan, tiles, drop, version: 0, open };
         more(&mut ask);
         vec![bincode::serialize(&ask).ok()]
     }

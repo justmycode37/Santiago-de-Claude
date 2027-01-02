@@ -121,6 +121,8 @@ struct Session {
     pending: Option<tracker::Pending>,
     /// The tracker's clock and the device's as it was asked last.
     heard: Option<(f64, f64)>,
+    /// Which piece of which way a map was told of last.
+    drew: Option<(u32, i64)>,
 }
 
 static SESSIONS: Sessions<Session> = Sessions::new();
@@ -257,6 +259,28 @@ mod tests {
             let status = ask(id, "fix", fix(f64::from(t), metres, f64::from(t - 1000).clamp(0.0, 10.0))).unwrap();
             each(t, &status);
         }
+    }
+
+    /// A map is told of the way once, and again for each other piece, or where it has lost it.
+    #[test]
+    fn a_map_is_told_of_it_as_it_is_drawn() {
+        let id = 9061;
+        let draw = |t: i32, more: Value| -> Value {
+            let said = ask(id, "draw", at(f64::from(t), more)).unwrap();
+            serde_json::from_str(said["drawn"].as_str().unwrap()).unwrap()
+        };
+        assert_eq!(draw(899, json!({})), json!({"own": null}));
+        let mut told = vec![];
+        drive(id, 1130, |t, _| {
+            let own = draw(t, json!({"anew": t == 1040}))["own"].take();
+            assert!(t < 1020 || own["id"] == "a|2026-12-29" && own["dot"].is_array(), "{t}: {own}");
+            if let Some(seq) = own["hop"]["seq"].as_i64() {
+                told.push((t, seq))
+            }
+        });
+        assert!(told.len() == 3 && told[0].0 < 1020 && told[1] == (1040, 1) && told[2].1 == 2, "{told:?}");
+        assert_eq!(draw(9000, json!({})), json!({"own": null}));
+        ask(id, "forget", json!({})).unwrap();
     }
 
     #[test]

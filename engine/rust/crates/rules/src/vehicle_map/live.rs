@@ -6,11 +6,12 @@ use super::answer::{request, Line, Trip, Vehicle, Vehicles};
 use super::fleet::{
     Answer, Cover, Fleet, Known, Laying, Look, Onward, Own, Pace, Picture, Put, Record, Seat, Sees, Step,
 };
-use super::lines::{Found, Lines};
+use super::lines::{Found, Lines, Plan};
 use super::{roads, visibility::Bounds};
 use crate::formation::fleet as makes;
 use crate::geo::{dist_km, Place};
 use crate::own::hop::{Hop, Near};
+use crate::own::motion;
 use crate::railway::{Drawn, Going};
 use crate::vehicle_feed::next;
 use base64::{
@@ -63,7 +64,7 @@ struct Alone {
     #[serde(rename = "box")]
     within: Option<Bounds>,
 }
-/// The vehicle the traveller is in, where their phone has it (`own`, op `drawn`). `hop` comes with each other way.
+/// The vehicle the traveller is in, where their phone has it (`own`, op `draw`). `hop` comes with each other way.
 #[derive(Deserialize)]
 struct Ridden {
     id: String,
@@ -77,6 +78,8 @@ struct Ridden {
     /// Where in it they are, metres ahead of its middle.
     #[serde(default)]
     seat: f64,
+    /// Where their dot is while the two come together; none: they are somewhere else.
+    dot: Option<Place>,
 }
 
 /// What a frame has in view.
@@ -222,6 +225,12 @@ pub struct Halts {
     pub marks: HashMap<[i32; 2], HashMap<String, [f64; 2]>>,
     pub sectors: HashMap<[i32; 2], Vec<(String, [f64; 2])>>,
 }
+impl Halts {
+    /// Where a tram of that line halts at a stop.
+    fn mark(&self, line: &str, stop: Place) -> Option<Place> {
+        self.marks.get(&spot([stop.lat, stop.lon]))?.get(line).copied().map(Into::into)
+    }
+}
 /// The name of a stop's place, longitude first.
 pub fn spot([lat, lon]: [f64; 2]) -> [i32; 2] {
     [lon, lat].map(|v| (v * 1e5).round() as i32)
@@ -288,6 +297,18 @@ impl Live {
                     })
                     .collect();
                 is_read
+            }
+            "plan" => {
+                let mut plan: Option<Plan> = None;
+                let is_known = set(&mut plan, value);
+                for hop in plan.iter_mut().flat_map(|p| &mut p.hops).filter(|h| h.mode == motion::Mode::Tram) {
+                    let line = hop.name.clone().unwrap_or_default();
+                    let mark = |stop| self.halts.mark(&line, stop);
+                    (hop.marks.from, hop.marks.to) = (mark(hop.from), mark(hop.to));
+                    hop.marks.onward = hop.onward.as_ref().and_then(|o| mark(o.to))
+                }
+                self.lines.follow(plan);
+                is_known
             }
             "own" => self.ride(value),
             "anew" => {
@@ -559,10 +580,7 @@ impl Live {
     }
     fn going(&self, id: &str) -> Option<Going> {
         let m = self.members.get(id)?;
-        let hop = m.of.hop(|stop| {
-            let marks = self.halts.marks.get(&spot([stop.lat, stop.lon]))?;
-            marks.get(&m.of.line().name).copied().map(Into::into)
-        })?;
+        let hop = m.of.hop(|stop| self.halts.mark(&m.of.line().name, stop))?;
         Some(Going { id: id.into(), mode: m.of.mode(), hop, t: Some(m.t), point: m.of.point() })
     }
     /// These have news. What runs on rails is on its own tracks from the first moment it is seen.
@@ -758,13 +776,14 @@ impl Live {
         self.lines.job(self.at, &mut self.fleet.roads())
     }
     pub fn made(&mut self, bytes: Option<&[u8]>) {
-        let mut ready = vec![];
+        let (mut ready, lay) = (vec![], self.lines.followed().is_some());
         for (id, found) in self.lines.made(bytes, self.at, &mut self.fleet.roads()) {
             match found {
                 Found::On(laid) => ready.extend(self.recorded(&laid, true)),
                 Found::Nowhere => ready.extend(self.going(&id).and_then(|g| self.recorded(&g, false))),
             }
         }
+        self.has_changed |= !lay && self.lines.followed().is_some();
         if !ready.is_empty() {
             self.has_changed |= ready.iter().any(|r| self.tier(&r.id) < 2) || self.goes;
             self.put(ready, self.at)
@@ -882,6 +901,13 @@ impl Live {
 
     // ---- What a frame is told
 
+    /// The signs of its platform are shown: it is looked at, or, where none is, one of the journey.
+    pub fn is_looked_at(&self, id: &str) -> bool {
+        match self.focus().or(self.open.as_ref()) {
+            Some(one) => one == id,
+            None => self.trips.as_ref().is_some_and(|t| t.ids.contains(id)),
+        }
+    }
     /// The one that is looked at: it stands out.
     pub fn focus(&self) -> Option<&String> {
         self.follows.as_ref().or(self.mine.as_ref())
@@ -920,7 +946,13 @@ impl Live {
     /// Where the traveller is in the vehicle that carries them.
     pub fn seat(&self) -> Option<[f64; 2]> {
         let own = self.own.as_ref()?;
-        let at = self.fleet.seat(&Seat { id: own.id.clone(), metres: own.seat })?.at;
+        let (dot, mark) = (own.dot?, self.fleet.mark(&own.id)?);
+        // (it still comes to them, or goes over to where it is)
+        let at = if own.entry || mark.leaving {
+            dot
+        } else {
+            self.fleet.seat(&Seat { id: own.id.clone(), metres: own.seat })?.at
+        };
         Some([at.lat, at.lon])
     }
     /// The vehicles an app may ask for have changed since this was asked last.
@@ -930,7 +962,8 @@ impl Live {
 
     // ---- What an app asks for
 
-    /// `line`: those of the only line that is shown; `shown`: how far along which hop each is drawn; else the one of that name.
+    /// `line`: those of the only line that is shown; `shown`: how far along which hop each is drawn; `plan`: the ride that is followed, once it is
+    /// on its tracks; else the one of that name.
     pub fn tell(&self, part: &str) -> Option<String> {
         let sent = |m: &Member| {
             if m.bytes.is_empty() {
@@ -948,17 +981,20 @@ impl Live {
                 let share = |m: &super::fleet::Mark| if m.stands { 1. } else { m.f };
                 self.fleet.marks().map(|(id, m)| json!({"id":id,"seq":m.seq,"share":share(&m)})).collect()
             }
+            // (the ride that is followed, on its tracks)
+            "plan" => json!(self.lines.followed()?),
             id => {
                 let (m, mark) = (self.members.get(id)?, self.fleet.mark(id)?);
                 json!({
                     "vehicle":BASE64.encode(sent(m)),"stale":mark.stale,"at":[mark.at.lat, mark.at.lon],
-                    "seq":mark.seq,"share":mark.f
+                    "length":m.look.make.length()
                 })
             }
         };
         Some(all.to_string())
     }
-    /// The vehicles round a place, for who looks for the one they are in (`own`, op `know`): on their tracks, as far as these are known.
+    /// The vehicles round a place, for who looks for the one they are in (`own`, op `know`), and that one: on their tracks, as far as these are
+    /// known. No number: only that one.
     pub fn near(&self, [lat, lon]: [f64; 2]) -> Option<String> {
         let wide = ROUND / lat.to_radians().cos().max(0.2);
         let is_near = |h: &Hop| {
@@ -967,11 +1003,8 @@ impl Live {
         };
         let near = self.around.iter().filter_map(|(v, t)| {
             let id = v.id()?;
-            let hop = v.hop(|stop| {
-                let marks = self.halts.marks.get(&spot([stop.lat, stop.lon]))?;
-                marks.get(&v.line().name).copied().map(Into::into)
-            })?;
-            if !is_near(&hop) {
+            let hop = v.hop(|stop| self.halts.mark(&v.line().name, stop))?;
+            if !is_near(&hop) && !self.is_own(&id) {
                 return None;
             }
             let going = Going { id: id.clone(), mode: v.mode(), hop, t: Some(*t), point: v.point() };

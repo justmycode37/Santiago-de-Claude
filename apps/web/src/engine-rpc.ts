@@ -12,7 +12,14 @@ import {
   type Client,
 } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
-import { AroundRequestSchema, Engine, LocalEngine, MetaSchema, PlanRequestSchema } from './gen/kante/v1/engine_pb.js';
+import {
+  AroundRequestSchema,
+  Engine,
+  LocalEngine,
+  MetaSchema,
+  PlanRequestSchema,
+  VehiclesRequestSchema,
+} from './gen/kante/v1/engine_pb.js';
 type SessionClient = Client<typeof LocalEngine>;
 export interface EngineRpc {
   client: Client<typeof Engine> & SessionClient;
@@ -20,6 +27,8 @@ export interface EngineRpc {
   /** What only the shared rules read, as it comes (base64). The question for live times is theirs too. */
   refresh: (question: string, o?: CallOptions) => Promise<string>;
   around: (q: MessageInitShape<typeof AroundRequestSchema>, o?: CallOptions) => Promise<string>;
+  /** What only the map reads: the question is its own, but for the time. */
+  vehiclesOf: (question: Uint8Array, t?: number, o?: CallOptions) => Promise<Uint8Array>;
   errorOf: (e: unknown) => RpcFailure;
   local: LocalSide | null;
 }
@@ -132,6 +141,10 @@ export const engineRpc = (
     around: async (q, o) => {
       const question = toBinary(AroundRequestSchema, create(AroundRequestSchema, q));
       return base64Encode(await sent('Around', question, o?.signal, o?.timeoutMs));
+    },
+    vehiclesOf: (question, t, o) => {
+      const q = Object.assign(fromBinary(VehiclesRequestSchema, question), { t });
+      return sent('Vehicles', toBinary(VehiclesRequestSchema, q), o?.signal, o?.timeoutMs);
     },
     local,
     errorOf: (e) => {

@@ -378,7 +378,9 @@ impl Map {
 
     pub fn hit(&mut self, channel: &str, at: glam::DVec2) -> Option<String> {
         if channel == "along" {
-            let [lon, lat] = crate::camera::lon_lat(self.touch.along.traveller()?);
+            // (where the camera has them: one of the two ahead of the other would be seen as a tremble. Else in the vehicle that carries them)
+            let glides = self.touch.along.traveller().map(|at| lon_lat(at)).map(|[lon, lat]| [lat, lon]);
+            let [lat, lon] = glides.or_else(|| self.live.seat())?;
             return Some(format!("[{lat},{lon}]"));
         }
         if channel == "shapes" {
@@ -692,6 +694,10 @@ impl Map {
 
     /// The next tile to build, the nearest to the middle first; what stands on them comes after them.
     pub fn job(&mut self) -> Option<Job> {
+        self.job_of(|_| true)
+    }
+    /// The same for a worker that can do only some of them: the tracks and roads of the vehicles are kept by who is given them first.
+    pub fn job_of(&mut self, can: impl Fn(What) -> bool) -> Option<Job> {
         let far = |j: &Job| {
             if j.what.is_of_layers() {
                 return f64::MAX;
@@ -699,7 +705,8 @@ impl Map {
             let (low, side) = j.id.square();
             (low + side / 2. - self.camera.middle).length_squared()
         };
-        let (i, _) = self.jobs.iter().map(far).enumerate().min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let jobs = self.jobs.iter().enumerate().filter(|(_, j)| can(j.what)).map(|(i, j)| (i, far(j)));
+        let (i, _) = jobs.min_by(|a, b| a.1.total_cmp(&b.1))?;
         Some(self.jobs.swap_remove(i))
     }
 

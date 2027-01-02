@@ -258,7 +258,7 @@ fn the_vehicle_they_are_in_is_where_the_phone_has_it() {
     let mut m = Map::new(vec![bus("a")]);
     m.run(1.);
     let hop = bus("a").hop(|_| None).unwrap();
-    let own = |hop: Option<&Hop>, share| json!({"own":{"id":id("a"),"share":share,"speed":8.,"hop":hop}});
+    let own = |hop: Option<&Hop>, share| json!({"own":{"id":id("a"),"share":share,"speed":8.,"hop":hop,"dot":BERN}});
     assert!(!m.live.hear(&own(None, 0.5).to_string()), "its way was never told: it is to be said again");
     m.tell(own(Some(&hop), 0.5));
     m.run(1.);
@@ -327,9 +327,11 @@ fn a_train_runs_on_the_surveys_tracks_and_they_are_let_go_of_without_trains() {
     let path = [ends[0], [46.9530, 7.4600], [46.9300, 7.5000], ends[1]];
     let mut train = vehicle("a", line(1, "S", "1"), ends, [T - 200, T + 400], 0.3);
     samples::along(&mut train, &path);
+    let ride = train.hop(|_| None).unwrap();
     let mut m = Map::new(vec![train]);
+    m.tell(json!({"plan":{"id":id("a"),"hops":[ride]}}));
     m.run(0.5);
-    assert!(m.shown().is_empty());
+    assert!(m.shown().is_empty() && m.live.tell("plan").is_none());
     for f in m.live.files() {
         let file = f.strip_prefix("app:rails/").map(data);
         m.live.file(&f, file.as_deref())
@@ -342,6 +344,11 @@ fn a_train_runs_on_the_surveys_tracks_and_they_are_let_go_of_without_trains() {
     assert_eq!(m.shown(), ["a"]);
     let hop = m.live.near(BERN).unwrap();
     assert!(hop.contains(r#""survey":{"#), "{}", &hop[..200.min(hop.len())]);
+    // So does the ride they follow, for the rules that find out which vehicle they are in.
+    let plan = m.live.tell("plan").unwrap();
+    assert!(plan.contains(r#""survey":{"#) && m.live.has_changed());
+    m.tell(json!({"plan":null}));
+    assert!(m.live.tell("plan").is_none());
     // The next answer tells of the same way: it stays where it is, and the worker says so in a word.
     m.run(15.);
     let made = crate::vehicles::run(&m.live.job().unwrap()).unwrap();

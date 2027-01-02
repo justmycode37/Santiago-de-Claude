@@ -304,6 +304,7 @@ internal object OwnWire {
         WALKS("walks"),
         STATUS("status"),
         SHOW("show"),
+        DRAW("draw"),
         TIMES("times"),
         RESET("reset"),
         FORGET("forget"),
@@ -505,6 +506,7 @@ internal object OwnWire {
         ) }
     }
     data class Track(
+        val anew: Boolean? = null,
         val begin: Begin? = null,
         val device: Double? = null,
         val dot: List<Double>? = null,
@@ -527,6 +529,7 @@ internal object OwnWire {
         val up: Double? = null
     ) {
         fun write(): JSONObject = JSONObject()
+            .put("anew", anew?.let { it })
             .put("begin", begin?.let { it.write() })
             .put("device", device?.let { it })
             .put("dot", dot?.let { JSONArray(it.map { it }) })
@@ -635,6 +638,7 @@ internal object OwnWire {
         val course: Double? = null,
         val dot: List<Double>? = null,
         val doubt: Double,
+        val drawn: String? = null,
         val elsewhere: Boolean,
         val fixedAt: Double,
         val gotOff: GotOff? = null,
@@ -678,6 +682,7 @@ internal object OwnWire {
             course = data.get("course").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
             dot = data.get("dot").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
             doubt = (data.get("doubt") as Number).toDouble(),
+            drawn = data.get("drawn").takeUnless { it === JSONObject.NULL }?.let { it as String },
             elsewhere = data.get("elsewhere") as Boolean,
             fixedAt = (data.get("fixedAt") as Number).toDouble(),
             gotOff = data.get("gotOff").takeUnless { it === JSONObject.NULL }?.let { GotOff.read(it as JSONObject) },

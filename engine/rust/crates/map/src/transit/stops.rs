@@ -21,6 +21,8 @@ pub(super) struct Station {
     pub(super) edges: Vec<(Point, String)>,
 }
 
+/// Of a platform: its station, its name, and each of its sectors with its place.
+type Sectors = (String, String, Vec<(String, f64, f64)>);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Header {
@@ -28,7 +30,7 @@ struct Header {
     refs: Vec<String>,
     /// By the place of a platform ("lon,lat" in 1e-5 degrees, as all places here): its station, its name and its sectors.
     #[serde(default)]
-    sectors: HashMap<String, (String, String, Vec<(String, f64, f64)>)>,
+    sectors: HashMap<String, Sectors>,
     /// …where the trams of each line halt there.
     #[serde(default)]
     tram_marks: HashMap<String, HashMap<String, [f64; 2]>>,

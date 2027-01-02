@@ -575,6 +575,11 @@ impl Rails {
         let placed = lay(&self.session, None, &self.graph, self.platforms.as_ref(), &rows);
         rides.iter_mut().zip(placed).map(|(r, placed)| r.take(placed)).collect()
     }
+    /// The same of a ride of one vehicle, whose hops follow each other.
+    pub fn follow(&self, id: &str, hops: Vec<Hop>) -> Vec<Hop> {
+        let rides = hops.into_iter().map(|hop| Trip { id: id.into(), hop }).collect();
+        own(&self.session, None, &self.graph, self.platforms.as_ref(), rides, true).unwrap_or_default()
+    }
 }
 
 /// The ways that hops of one map lie on. The same way is the same line in every answer: then nothing is measured again.
