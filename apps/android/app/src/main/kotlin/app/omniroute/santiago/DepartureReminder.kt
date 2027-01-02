@@ -355,6 +355,13 @@ internal fun Context.forgetDeparture(destination: String? = null, otherDestinati
         true
     }
 
+/** Start ends the bell of the trip that is started, as that one is followed from here on. Any other bell stays. */
+internal fun Context.forgetStartedDeparture(trip: SharedTrip): Boolean =
+    synchronized(bellLock) {
+        val saved = keptDeparture() ?: return@synchronized false
+        sameDeparture(saved.trip, trip) && forgetDeparture()
+    }
+
 private enum class Delivery {
     EXACT,
     APPROXIMATE,

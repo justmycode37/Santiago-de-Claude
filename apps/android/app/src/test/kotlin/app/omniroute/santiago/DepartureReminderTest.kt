@@ -185,6 +185,16 @@ class DepartureReminderTest {
     }
 
     @Test
+    fun startEndsTheBellOfTheTripThatIsStartedAlone() {
+        app.toggleReminder(Effect.Reminder(a, plan()))
+        assertFalse(app.forgetStartedDeparture(b))
+        assertTrue(app.isReminderSet(a, plan()))
+        assertTrue(app.forgetStartedDeparture(a))
+        assertNull(app.keptDeparture())
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test
     fun aMissedTransferOrCancelledLaterRideKeepsTheBellAndUpdatesItsTime() {
         app.toggleReminder(Effect.Reminder(a, plan()))
         val original = requireNotNull(app.keptDeparture())
