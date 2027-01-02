@@ -808,6 +808,36 @@ message Journey {
   Outside outside = 10;
   // What the journey says, by the times it was answered with (feature "said").
   JourneySaid said = 11;
+
+  // What an app keeps with a journey, far above the engine's own numbers. Never sent by the engine, nor to it. The shared rules lay a journey out by `known`
+  // and write its legs by it (docs/shared-logic.md, "A journey and its live times").
+  // What it was asked to go through.
+  repeated Via via = 1001;
+  // What the engine is asked with, where another vehicle than planned is in it.
+  HeldJourney held = 1002;
+  Known known = 1003;
+  // As it was planned, and what was heard of it since.
+  message Known {
+    Journey plan = 1;
+    repeated Heard heard = 2;
+    repeated Way ways = 3;
+  }
+  message Heard {
+    Trip trip = 1;
+    // When it was asked for, in Unix seconds by the clock of its times.
+    double at = 2;
+    // How often it was asked for since without an answer.
+    uint32 fails = 3;
+  }
+  // What came of asking for the walk of a step once more, and what is to be said of it. Without a walk: nobody had one. ends, walked: as the rules had them.
+  message Way {
+    uint32 step = 1;
+    string ends = 2;
+    Walk walk = 3;
+    bool station = 4;
+    string notice = 5;
+    string walked = 6;
+  }
 }
 // Facts, no words, and every time as it is shown: written once here, the same in every app (docs/journeys.md, "What a journey says").
 message JourneySaid {

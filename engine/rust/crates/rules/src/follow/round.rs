@@ -1,5 +1,5 @@
 //! When the live times of a journey under way are asked for, how closely it is watched, when it is over, and what becomes of it after the app was ended.
-use super::wire::{Back, Care, Hear, Heard, LegAt, Now, Precision, Return};
+use super::wire::{Back, Care, Now, Precision, Return};
 use crate::geo::{dist_m, off_segment};
 use crate::live::{self, Notice, POLL_S, STILL_S};
 use crate::motion::Fix;
@@ -53,6 +53,8 @@ pub(super) struct Round {
     is_on: bool,
     away: Option<Fix>,
     elsewhere: bool,
+    /// When the engine last had live times of all of it.
+    pub(super) checked: Option<f64>,
 }
 impl Round {
     /// Another plan: it is asked for at once. What is known of the network stays.
@@ -60,7 +62,8 @@ impl Round {
         *self = Self { last: self.last, gone: self.gone, back: self.back, hidden: self.hidden, ..Self::default() };
     }
     pub(super) fn clock_moved(&mut self, by: f64) {
-        let moments = [&mut self.last, &mut self.asked, &mut self.since, &mut self.gone, &mut self.arrived];
+        let moments =
+            [&mut self.last, &mut self.asked, &mut self.since, &mut self.gone, &mut self.arrived, &mut self.checked];
         for t in moments.into_iter().flatten() {
             *t += by;
         }
@@ -68,12 +71,16 @@ impl Round {
             out.1 += by;
         }
     }
-    /// Only the answer to the question that is out counts.
-    pub(super) fn heard(&mut self, h: &Heard) {
-        let Some((_, at)) = self.out.take_if(|o| o.0 == h.id) else { return };
+    /// Only the answer to the question that is out counts, and only for the vehicles it was about. When that was asked.
+    pub(super) fn heard(&mut self, id: u32, ok: bool, vehicles: Option<Vec<String>>) -> Option<f64> {
+        if vehicles.is_some_and(|v| v != self.vehicles) {
+            return None;
+        }
+        let (_, at) = self.out.take_if(|o| o.0 == id)?;
         // (by when it was asked for: the phone may have slept until the answer came, and then it asks again at once)
-        (self.asked, self.since, self.failed) = (Some(at), Some(at), !h.ok);
-        self.back &= !h.ok;
+        (self.asked, self.since, self.failed) = (Some(at), Some(at), !ok);
+        self.back &= !ok;
+        Some(at)
     }
 
     /// A single fix may be wrong: only two that agree, some seconds apart, say that they are somewhere else. One on the way says that they are on it.
@@ -108,7 +115,7 @@ impl Round {
         lines: &[Line],
         view: &View,
         m: &Memory,
-    ) -> (Care, Option<Hear>) {
+    ) -> (Care, Option<u32>) {
         let now = q.now;
         match (q.online, self.gone) {
             (false, None) => (self.gone, self.back) = (Some(now), false),
@@ -124,10 +131,11 @@ impl Round {
             (self.vehicles, self.out, self.since) = (vehicles().cloned().collect(), None, None);
         }
         let trip = Journey::of(q, steps);
-        let hear = if self.is_due(q, &trip) { self.ask(now, trip.due(self, q, view)) } else { None };
+        let hear = if self.is_due(q, &trip) { self.ask(now, trip.is_due(self, q, view)) } else { None };
         // (while it is asked for the app waits with saying so, but what it says stays until the answer has come)
         self.notice = trip.poll(self, q, view).schedule().notice;
-        let mut care = Care { notice: self.notice, elsewhere: self.elsewhere, ..Care::default() };
+        let mut care =
+            Care { notice: self.notice, elsewhere: self.elsewhere, checked: self.checked, ..Care::default() };
         if q.browsing {
             return (care, hear);
         }
@@ -157,38 +165,43 @@ impl Round {
         };
         self.since.is_none_or(|t| q.now >= t + wait(t)) || self.back && self.last.is_none_or(|t| q.now - t >= FLICKER)
     }
-    fn ask(&mut self, now: f64, due: Vec<LegAt>) -> Option<Hear> {
+    /// The number of the question.
+    fn ask(&mut self, now: f64, is_due: bool) -> Option<u32> {
         (self.last, self.back) = (Some(now), false);
-        if due.is_empty() {
+        if !is_due {
             (self.asked, self.since, self.failed) = (Some(now), Some(now), false);
             return None;
         }
         let id = ticket();
         self.out = Some((id, now));
-        Some(Hear { id, due })
+        Some(id)
     }
 }
 
+/// Its rides, leg by leg, as their live times are asked for (in seconds).
+pub(crate) fn rides_asked(steps: &[Live]) -> Vec<live::Leg> {
+    let legs = steps.iter().enumerate().flat_map(|(step, s)| {
+        s.legs.iter().map(move |l| {
+            let end = l.end.or(s.t1).unwrap_or_default() / SECOND;
+            // (a train that goes on with them under another number has the end of that)
+            let on = steps[step + 1..].iter().take_while(|s| s.through).last().unwrap_or(s);
+            let at = l.heard.map(|t| t / SECOND);
+            let ride_end = on.t1.map(|t| t / SECOND);
+            live::Leg { end, at, ride_end, live: l.live, planned_live: l.planned_live }
+        })
+    });
+    legs.collect()
+}
 /// The journey as its live times are asked for. (Those rules go by seconds.)
 struct Journey {
     start: Option<f64>,
     end: Option<f64>,
-    legs: Vec<(live::Leg, LegAt)>,
+    legs: Vec<live::Leg>,
 }
 impl Journey {
     fn of(q: &Now, steps: &[Live]) -> Self {
-        let legs = steps.iter().enumerate().flat_map(|(step, s)| {
-            s.legs.iter().enumerate().map(move |(leg, l)| {
-                let end = l.end.or(s.t1).unwrap_or_default() / SECOND;
-                // (a train that goes on with them under another number has the end of that)
-                let on = steps[step + 1..].iter().take_while(|s| s.through).last().unwrap_or(s);
-                let at = l.heard.map(|t| t / SECOND);
-                let ride_end = on.t1.map(|t| t / SECOND);
-                (live::Leg { end, at, ride_end, live: l.live, planned_live: l.planned_live }, LegAt { step, leg })
-            })
-        });
         let end = q.end.or_else(|| steps.iter().rev().find_map(|s| s.t1));
-        Self { start: steps.iter().find_map(|s| s.t0), end, legs: legs.collect() }
+        Self { start: steps.iter().find_map(|s| s.t0), end, legs: rides_asked(steps) }
     }
     fn times(&self, q: &Now, now: f64) -> live::Poll {
         let start = self.start.unwrap_or(now);
@@ -202,7 +215,7 @@ impl Journey {
     }
     fn poll(&self, r: &Round, q: &Now, view: &View) -> live::Poll {
         live::Poll {
-            legs: self.legs.iter().map(|l| l.0.clone()).collect(),
+            legs: self.legs.clone(),
             offline: r.gone.is_some_and(|t| q.now - t >= OFFLINE),
             asking: r.notice == Notice::None && r.out.is_some(),
             arrived: view.arrived,
@@ -210,8 +223,8 @@ impl Journey {
             ..self.times(q, q.now)
         }
     }
-    fn due(&self, r: &Round, q: &Now, view: &View) -> Vec<LegAt> {
-        self.poll(r, q, view).schedule().due.into_iter().map(|i| self.legs[i].1).collect()
+    fn is_due(&self, r: &Round, q: &Now, view: &View) -> bool {
+        !self.poll(r, q, view).schedule().due.is_empty()
     }
 }
 

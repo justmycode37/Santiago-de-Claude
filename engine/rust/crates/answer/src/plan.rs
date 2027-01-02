@@ -843,7 +843,7 @@ impl App {
             said: Some(said),
             legs,
             alerts,
-            outside: None,
+            ..Default::default()
         }
     }
 
@@ -964,7 +964,7 @@ impl App {
             said: Some(pb::JourneySaid { leave: dep, arrive: arr, ..Default::default() }),
             alerts: unsure_alert(&w, Some(0), profile).into_iter().collect(),
             legs: vec![pb::Leg { kind: Some(pb::leg::Kind::Walk(w.walk)) }],
-            outside: None,
+            ..Default::default()
         })
     }
 

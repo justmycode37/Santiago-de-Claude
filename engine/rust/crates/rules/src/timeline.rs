@@ -1,11 +1,15 @@
 //! A journey is an ordered list of engine legs, a list of display parts, and
-//! a timeline. Indexes refer to the input of each operation. Keep payloads
-//! (protobuf messages, geometry, translations) on the caller's side.
+//! a timeline. An app hands over the engine's messages unread, and gets the
+//! journey back as it is to be shown.
 use crate::geo::{dist_km, Place};
 use serde::{Deserialize, Serialize};
 mod ends;
 mod followed;
+mod kept;
+mod open;
 mod pb;
+mod raw;
+pub(crate) mod record;
 mod rows;
 mod times;
 mod trip;
@@ -14,6 +18,13 @@ use ends::*;
 #[cfg(test)]
 pub(crate) use followed::Passed;
 pub(crate) use followed::{At, Followed};
+#[cfg(test)]
+pub(crate) use open::known;
+pub(crate) use open::{around, question, trip_key, Shown};
+use open::{Aboard, Ask, Board, Hear, Open, ShownPart};
+#[cfg(feature = "bindings")]
+use open::{Questions, Updated};
+pub(crate) use record::{Answer, OwnTimes, Record};
 pub(crate) use rows::{Found, Laid, Lay, When};
 pub(crate) use times::Asking;
 use times::*;
@@ -25,25 +36,25 @@ use vehicles::*;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Question {
-    Assemble(Plan),
-    Update(Update),
-    Aboard(Box<Aboard>),
+    Open(Open),
+    Ask(Ask),
+    Hear(Hear),
+    Aboard(Aboard),
+    Board(Board),
     Distinct(Distinct),
-    Turns(Turns),
-    Swap(Swap),
-    Cut(Cut),
+    Keep(kept::Keep),
 }
 
 impl Question {
     pub fn answer(self) -> serde_json::Value {
         match self {
-            Self::Assemble(q) => crate::json(q.parts()),
-            Self::Update(q) => crate::json(q.update()),
+            Self::Open(q) => crate::json(q.open()),
+            Self::Ask(q) => crate::json(q.questions()),
+            Self::Hear(q) => crate::json(q.heard()),
             Self::Aboard(q) => crate::json(q.along()),
+            Self::Board(q) => crate::json(q.leg()),
             Self::Distinct(q) => crate::json(q.distinct()),
-            Self::Turns(q) => crate::json(q.turns()),
-            Self::Swap(q) => crate::json(q.swap()),
-            Self::Cut(q) => crate::json(q.cut()),
+            Self::Keep(q) => crate::json(q.kept()),
         }
     }
 }
@@ -52,24 +63,21 @@ impl Question {
 pub fn schema() -> serde_json::Value {
     use schemars::schema_for;
     serde_json::json!({"intent":schema_for!(Question),"actions":{
-        "assemble":schema_for!(Assembly), "update":schema_for!(Merge),
-        "aboard":schema_for!(Option<Underway>),
-        "distinct":schema_for!(Vec<usize>), "turns":schema_for!(Vec<usize>),
-        "swap":schema_for!(Option<Span>), "cut":schema_for!(Option<Piece>)
+        "open":schema_for!(Option<Shown>), "ask":schema_for!(Questions), "hear":schema_for!(Vec<Option<Updated>>),
+        "aboard":schema_for!(Option<Shown>), "board":schema_for!(Option<String>),
+        "distinct":schema_for!(Vec<usize>), "keep":schema_for!(Option<String>)
     }})
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Plan {
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
+struct Plan {
     arr: f64,
     legs: Vec<Leg>,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Leg {
     calls: Vec<Call>,
     through: bool,
@@ -77,9 +85,8 @@ struct Leg {
     walk: Option<Foot>,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Call {
     seq: u32,
     arr: Option<u32>,
@@ -89,17 +96,15 @@ struct Call {
     skipped: bool,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Assembly {
     parts: Vec<Part>,
     arrival: f64,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Part {
     first: usize,
     last: usize,
@@ -109,9 +114,8 @@ struct Part {
     indices: Vec<Index>,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Index {
     leg: usize,
     seq: u32,
@@ -121,9 +125,8 @@ struct Index {
 /// Opaque fields come from (leg, call). For updates, 'old' indexes the
 /// previous stops, 'call' the incoming trip. Both trip ids at a through
 /// stop refer to a single row, but own different halves of its clock.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Stop {
     leg: usize,
     call: usize,
@@ -211,10 +214,9 @@ impl Plan {
     }
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Update {
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
+struct Update {
     stops: Vec<Call>,
     indices: Vec<Index>,
     leg: usize,
@@ -224,13 +226,11 @@ pub struct Update {
     calls: Vec<Call>,
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Merge {
     stops: Vec<Stop>,
     indices: Vec<Index>,
-    inserted: Vec<usize>,
 }
 
 impl Update {
@@ -238,7 +238,6 @@ impl Update {
         let mut indices = self.indices;
         let mut stops: Vec<_> =
             self.stops.iter().enumerate().map(|(i, c)| Stop { old: Some(i), ..Stop::new(0, i, c) }).collect();
-        let mut inserted = Vec::new();
         for (i, c) in self.calls.iter().enumerate() {
             let mut stop = Stop::new(self.leg, i, c);
             if let Some(k) = indices.iter().rev().find(|x| x.leg == self.leg && x.seq == c.seq).map(|x| x.stop) {
@@ -267,7 +266,6 @@ impl Update {
                 }
                 indices.push(Index { leg: self.leg, seq: c.seq, stop: k });
                 stops.insert(k, stop);
-                inserted.push(k);
             }
         }
         let mut last = 0;
@@ -277,7 +275,7 @@ impl Update {
                 *t = last;
             }
         }
-        Merge { stops, indices, inserted }
+        Merge { stops, indices }
     }
 }
 
@@ -299,9 +297,8 @@ impl WalkTime {
     }
 }
 
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(rename_all = "camelCase", default)]
+#[derive(Default, Clone)]
+#[cfg_attr(test, derive(Serialize, Deserialize), serde(rename_all = "camelCase", default))]
 struct Foot {
     kind: i32,
     dep: f64,
@@ -309,15 +306,10 @@ struct Foot {
     duration_s: f64,
     distance_m: f64,
     directions: bool,
-    #[cfg_attr(not(test), serde(skip))]
     wait_s: f64,
-    #[cfg_attr(not(test), serde(skip))]
     door: bool,
-    #[cfg_attr(not(test), serde(skip))]
     from: Option<Point>,
-    #[cfg_attr(not(test), serde(skip))]
     to: Option<Point>,
-    #[cfg_attr(not(test), serde(skip))]
     station: String,
 }
 impl Foot {
@@ -574,5 +566,9 @@ fn anchors(steps: &[Frame], ends: &[[Option<Point>; 2]], vias: &[Via]) -> Vec<Ve
 
 #[cfg(test)]
 mod laid_tests;
+#[cfg(test)]
+mod live_tests;
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod tests;

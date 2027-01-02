@@ -13,7 +13,6 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub enum Action {
     Prepare(Prepare),
-    Correct(Correct),
     Select(Select),
     Track(Box<Track>),
     Geometry(Geometry),
@@ -27,7 +26,7 @@ pub enum Action {
 pub fn schema() -> Value {
     use schemars::schema_for;
     json!({"intent":schema_for!(Action),"actions":{
-        "prepare":schema_for!(Prepared),"correct":schema_for!(Correction),"select":schema_for!(Option<usize>),
+        "prepare":schema_for!(Prepared),"select":schema_for!(Option<usize>),
         "track":schema_for!(Reply),"geometry":schema_for!(Sample),"nearby":schema_for!(Vec<usize>),
         "lay":schema_for!(Option<Vec<Hop>>),"ridden":schema_for!(Value)
     }})
@@ -36,7 +35,6 @@ impl Action {
     pub fn answer(self) -> Result<Value, String> {
         Ok(match self {
             Self::Prepare(q) => json!(q.build()),
-            Self::Correct(q) => json!(q.apply()),
             Self::Select(q) => json!(q.index()),
             Self::Track(q) => {
                 if matches!(q.op, Op::Forget) {
@@ -125,7 +123,6 @@ pub enum Op {
     Clock,
     Said,
     Attach,
-    RawTimes,
     Steady,
     Sense,
     // Drive a known vehicle directly for ride simulations.
@@ -321,13 +318,7 @@ impl Session {
             }
             Op::Walks => reply.left = tracker.walks(now, q.steps, q.is_proven.unwrap_or_default()),
             Op::Show => on = tracker.show(now),
-            Op::Times => {
-                let times = tracker.times(now);
-                if let Some(r) = &tracker.ride {
-                    reply.times = self.said.take(&times, &r.id);
-                }
-            }
-            Op::RawTimes => reply.times = tracker.times(now),
+            Op::Times => reply.times = tracker.times(now),
             Op::Said => {
                 // Recording must never advance the visible vehicle or smooth the timetable.
                 let mut copy = tracker.clone();

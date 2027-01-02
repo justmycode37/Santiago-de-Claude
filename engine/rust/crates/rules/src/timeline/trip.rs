@@ -12,16 +12,13 @@ use kante_ways::{Quay, Revision};
 use prost::Message;
 use std::collections::HashMap;
 
-/// A journey, in the engine's own messages (kante.v1, base64), and what only the phone knows of it. The rules lay it out by this alone.
+/// A journey as the app keeps it (kante.v1, base64), and what only the phone knows of it. The rules lay it out by this alone.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct Told {
-    /// `Journey` as it was planned. Of a ride by another vehicle than planned: that one's leg, in the same place.
-    journey: String,
-    /// `JourneySaid` of it, where that was heard since.
-    said: Option<String>,
-    heard: Vec<TripHeard>,
+    /// `Journey` as the engine planned it, or as the rules wrote it since.
+    pub(crate) journey: String,
     ways: Vec<WayTold>,
     vias: Vec<Wish>,
     edges: Vec<Edges>,
@@ -31,16 +28,6 @@ pub(crate) struct Told {
     /// What the start and the destination are called, where a via may be one of them.
     origin: Option<String>,
     destination: Option<String>,
-}
-/// The live times of one of its vehicles: a `Trip`, and when it was asked for (Unix s).
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize, Default, Clone)]
-#[serde(default)]
-struct TripHeard {
-    /// `Trip`. One without calls says only that the engine had nothing more of it then.
-    trip: String,
-    /// Unix seconds. 0: not with live times.
-    at: f64,
 }
 /// What came of asking for the walk of a step once more. The later ones count, and those that lead elsewhere by now do not.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -208,6 +195,12 @@ impl Ends {
 
 // ---- Rides ----
 
+/// The way of a leg, with the place of its calls in it, and the calls after which it goes straight (by `seq`).
+pub(super) struct Way {
+    pub(super) points: Vec<Place>,
+    pub(super) at: HashMap<u32, usize>,
+    pub(super) straight: Vec<u32>,
+}
 pub(super) struct RideLeg {
     pub(super) plan: pb::RideLeg,
     /// The trip as it was heard last, and when (Unix s).
@@ -221,6 +214,8 @@ pub(super) struct Ride {
     /// Where it stops, by what was heard last.
     pub(super) stops: Vec<StopCall>,
     pub(super) indices: Vec<Index>,
+    /// Where each of the stops is from: of which leg, the live trip or else the plan, and which of its calls.
+    pub(super) sources: Vec<(bool, usize, usize)>,
     /// As it was planned.
     was: [StopCall; 2],
     pub(super) cancelled: bool,
@@ -239,6 +234,7 @@ impl Ride {
         let calls: Vec<Vec<_>> = legs.iter().map(|l| l.plan.calls().cloned().collect()).collect();
         let mut stops: Vec<_> = part.stops.iter().map(|s| timed(calls[s.leg][s.call].clone(), s)).collect();
         let was = [stops[0].clone(), stops[stops.len() - 1].clone()];
+        let mut sources: Vec<_> = part.stops.iter().map(|s| (false, s.leg, s.call)).collect();
         let mut indices = part.indices.clone();
         let seq = |c: &Option<StopCall>| c.as_ref().map_or(0, |c| c.seq);
         for (n, l) in legs.iter().enumerate() {
@@ -255,6 +251,7 @@ impl Ride {
             .update();
             let is = |s: &Stop| s.old.map_or_else(|| trip.calls[s.call].clone(), |k| stops[k].clone());
             stops = merge.stops.iter().map(|s| timed(is(s), s)).collect();
+            sources = merge.stops.iter().map(|s| s.old.map_or((true, n, s.call), |k| sources[k])).collect();
             indices = merge.indices;
         }
         let word = said.rides.iter().find(|r| r.first_leg as usize == part.first);
@@ -267,7 +264,7 @@ impl Ride {
         let [from, to] = word
             .map_or_else(|| [stops[0].skipped, stops[stops.len() - 1].skipped], |r| [out(&r.board), out(&r.alight)]);
         let skips = [!cancelled && from, !cancelled && !from && to];
-        Self { first: part.first, legs, stops, indices, was, cancelled, skips, edges }
+        Self { first: part.first, legs, stops, indices, sources, was, cancelled, skips, edges }
     }
     pub(super) fn from(&self) -> &StopCall {
         &self.stops[0]
@@ -275,27 +272,33 @@ impl Ride {
     pub(super) fn to(&self) -> &StopCall {
         &self.stops[self.stops.len() - 1]
     }
-    /// The way of leg `n` with the place of its calls in it (by `seq`): the live trip's where it has one, else the plan's.
-    fn leg_way(&self, n: usize) -> Option<(Vec<Place>, HashMap<u32, usize>)> {
+    /// The way of leg `n`: the live trip's where it has one, else the plan's.
+    pub(super) fn leg_way(&self, n: usize) -> Option<Way> {
         let leg = &self.legs[n];
-        let (from, to) = (leg.plan.from.as_ref()?.seq, leg.plan.to.as_ref()?.seq);
+        let ends = (leg.plan.from.as_ref()?.seq, leg.plan.to.as_ref()?.seq);
         let stops: Vec<_> = self.indices.iter().filter(|x| x.leg == n).map(|x| x.seq).collect();
-        let part = |calls: Vec<u32>, way: &str, path_at: &[u32]| {
+        let part = |seqs: Vec<u32>, way: &str, path_at: &[u32], straight: &[u32]| {
             let path = decode_at(way, FINE);
-            let cut = Cut::new(calls.clone(), (from, to), path_at.to_vec(), path.len(), stops.clone()).cut()?;
+            let (path_at, straight_hops, points) = (path_at.to_vec(), straight.to_vec(), path.len());
+            let (calls, (from, to), stops) = (seqs.clone(), ends, stops.clone());
+            let cut = Cut { calls, from, to, path_at, straight_hops, points, stops }.cut()?;
             let (first, track) = (cut.first, cut.track?);
-            let at = track.path_at.iter().enumerate().map(|(k, &at)| (calls[first + k], at)).collect();
-            Some((path[track.first..=track.last].to_vec(), at))
+            Some(Way {
+                points: path[track.first..=track.last].to_vec(),
+                at: track.path_at.iter().enumerate().map(|(k, &at)| (seqs[first + k], at)).collect(),
+                straight: track.straight_hops.iter().map(|k| seqs[first + k]).collect(),
+            })
         };
-        let seqs = |c: &mut dyn Iterator<Item = &StopCall>| c.map(|c| c.seq).collect();
-        let live = leg.heard.as_ref().and_then(|(t, _)| part(seqs(&mut t.calls.iter()), &t.path, &t.path_at));
-        live.or_else(|| part(seqs(&mut leg.plan.calls()), &leg.plan.path, &leg.plan.path_at))
+        let all = |c: &mut dyn Iterator<Item = &StopCall>| c.map(|c| c.seq).collect();
+        let live = |t: &pb::Trip| part(all(&mut t.calls.iter()), &t.path, &t.path_at, &t.straight_hops);
+        let (plan, live) = (&leg.plan, leg.heard.as_ref().and_then(|(t, _)| live(t)));
+        live.or_else(|| part(all(&mut plan.calls()), &plan.path, &plan.path_at, &plan.straight_hops))
     }
     /// From boarding to getting off, with the place of each stop in it. None where a leg has no way.
     fn way(&self) -> Option<(Vec<Place>, Vec<usize>)> {
         let (mut path, mut at) = (Vec::new(), vec![None; self.stops.len()]);
         for n in 0..self.legs.len() {
-            let (way, known) = self.leg_way(n)?;
+            let Way { points: way, at: known, .. } = self.leg_way(n)?;
             let skip = usize::from(path.last() == way.first());
             let base = path.len() - skip;
             path.extend(&way[skip..]);
@@ -566,12 +569,15 @@ const CAREFUL: f64 = 1.25;
 const STOP_S: f64 = 30.;
 
 pub(crate) struct Trip {
+    pub(super) parts: Vec<ShownPart>,
     pub(super) rides: Vec<Ride>,
     pub(super) rows: Vec<Row>,
     pub(crate) lines: Vec<Line>,
     pub(super) vias: Vec<Via>,
     pub(super) places: Vec<End>,
     pub(super) said: pb::Said,
+    /// `JourneySaid` by the place of the vehicle they are in, where the engine on the phone says that.
+    pub(super) by_own: Option<Vec<u8>>,
     pub(super) changes: Vec<Option<Assessment>>,
     pub(super) margin_s: f64,
     pub(super) origin: Option<String>,
@@ -581,22 +587,29 @@ pub(crate) struct Trip {
     pub(super) arr: f64,
 }
 
-impl Told {
-    pub(crate) fn read(self) -> Result<Trip, String> {
-        let mut journey: pb::Journey = message(&self.journey)?;
-        let said = self.said.as_deref().map(message).transpose()?.or(journey.said.take()).unwrap_or_default();
-        let mut heard = HashMap::new();
-        for h in &self.heard {
-            let trip: pb::Trip = message(&h.trip)?;
-            heard.insert(format!("{}|{}", trip.trip_id, trip.service_date), (trip, h.at));
+/// What a journey is made of by what was heard of it.
+pub(super) struct Made {
+    pub(super) parts: Vec<Part>,
+    pub(super) rides: Vec<Ride>,
+    said: pb::Said,
+    pub(super) by_own: Option<Vec<u8>>,
+    /// As it was planned.
+    pub(super) arrival: f64,
+}
+impl Made {
+    /// `own`: by the place of the vehicle they are in, which knows better.
+    pub(super) fn of(record: &Record, edges: &[Edges], own: Option<&OwnTimes>) -> Result<Self, String> {
+        let journey = &record.journey;
+        let mut heard: HashMap<_, _> = record.heard.iter().map(|h| (h.trip.key(), (h.trip.clone(), h.at))).collect();
+        let mut by_own = None;
+        if let Some((trip, words)) = own.and_then(|own| record.corrected(own)) {
+            heard.entry(trip.key()).and_modify(|h| h.0 = trip);
+            by_own = record.said_by(words);
         }
-        // (a stop that is missing is one nothing is known of)
-        for l in &mut journey.legs {
-            if let Some(LegKind::Ride(r)) = &mut l.kind {
-                r.from.get_or_insert_default();
-                r.to.get_or_insert_default();
-            }
-        }
+        let said = match by_own.as_ref().or(record.said.as_ref()) {
+            Some(said) => pb::Said::decode(&**said).map_err(|_| "not the engine's message")?,
+            None => pb::Said::default(),
+        };
         let legs = journey.legs.iter().map(input).collect();
         let Assembly { mut parts, arrival } = Plan { arr: journey.arr.into(), legs }.parts();
         // (after another vehicle than planned nobody waits for the time of the planned one, and nothing is said of it until the engine has been asked)
@@ -610,21 +623,29 @@ impl Told {
         }
         let mut rides = Vec::new();
         for p in parts.iter().filter(|p| p.ride.is_some()) {
-            let legs = journey.legs[p.first..=p.last].iter().filter_map(|l| match &l.kind {
-                Some(LegKind::Ride(r)) => {
-                    let known = heard.get(&r.key());
-                    let trip = known.filter(|h| !h.0.calls.is_empty());
-                    Some(RideLeg {
-                        plan: r.clone(),
-                        heard: trip.cloned(),
-                        asked: known.map(|h| h.1).filter(|&t| t > 0.),
-                    })
-                }
-                _ => None,
+            let legs = journey.legs[p.first..=p.last].iter().filter_map(pb::Leg::ride).map(|r| {
+                let known = heard.get(&r.key());
+                let trip = known.filter(|h| !h.0.calls.is_empty());
+                RideLeg { plan: r.clone(), heard: trip.cloned(), asked: known.map(|h| h.1).filter(|&t| t > 0.) }
             });
-            let edges = self.edges.iter().find(|e| e.ride == rides.len()).cloned();
+            let edges = edges.iter().find(|e| e.ride == rides.len()).cloned();
             rides.push(Ride::new(p, legs.collect(), &said, edges));
         }
+        Ok(Self { parts, rides, said, by_own, arrival })
+    }
+}
+
+impl Told {
+    /// Without the journey, which is read by itself, and how it stands by that.
+    pub(crate) fn opened(mut self) -> Result<(Self, Record, Trip), String> {
+        let record = Record::read(&std::mem::take(&mut self.journey))?;
+        let trip = self.clone().read(&record, None)?;
+        Ok((self, record, trip))
+    }
+    /// By what was heard of it, and by the place of the vehicle they are in.
+    pub(crate) fn read(self, record: &Record, own: Option<&OwnTimes>) -> Result<Trip, String> {
+        let journey = &record.journey;
+        let Made { parts, rides, said, by_own, arrival } = Made::of(record, &self.edges, own)?;
         let vias: Vec<_> = self
             .vias
             .iter()
@@ -677,6 +698,7 @@ impl Told {
         let change = |n: usize| said.changes.get(n).filter(|c| c.level != 0 && is_told(n) && is_told(n + 1));
         let changes = (0..rides.len().saturating_sub(1)).map(|n| change(n).map(assessment)).collect();
         let mut trip = Trip {
+            parts: parts.iter().map(|p| ShownPart::of(p, &rides)).collect(),
             rides,
             rows,
             lines,
@@ -689,12 +711,33 @@ impl Told {
             dep: journey.dep.into(),
             arr: arrival,
             said,
+            by_own,
         };
         trip.note_rooms();
         Ok(trip)
     }
 }
 impl Trip {
+    pub(crate) fn keys(&self) -> impl Iterator<Item = String> + '_ {
+        self.rides.iter().flat_map(|r| &r.legs).map(|l| l.plan.key())
+    }
+    /// Nothing of it is missing in what the engine answered.
+    pub(crate) fn is_whole_by(&self, answer: &Answer, now: f64) -> bool {
+        answer.is_whole(&self.rides, now)
+    }
+    /// The times of this vehicle by its place are worth another look at the journey.
+    pub(crate) fn is_news(&self, own: &OwnTimes) -> bool {
+        let leg = self.rides.iter().flat_map(|r| &r.legs).find(|l| l.plan.key() == own.id);
+        leg.and_then(|l| l.heard.as_ref()).is_some_and(|h| own.is_news(&h.0.calls))
+    }
+    /// The ride of this step goes by `words` (a `Trip`), which was asked for at this time, in place of the vehicle planned. False: it is none for it.
+    pub(crate) fn swap(&self, record: &mut Record, step: usize, words: &[u8], at: f64) -> bool {
+        let ride = self.rows.get(step).and_then(|r| r.is.ride);
+        ride.is_some_and(|n| record.swap(&self.rides[n], words, at))
+    }
+    pub(crate) fn walks_to_a_ride(&self, step: usize) -> bool {
+        self.rows.get(step).is_some_and(|r| r.is.ride.is_none() && !r.is.final_walk && r.is.next_ride.is_some())
+    }
     /// Where the walk of a step leads now, for a way from where they are.
     pub(crate) fn ends(&self, step: usize) -> String {
         let foot = self.rows.get(step).and_then(|r| r.foot.as_ref());

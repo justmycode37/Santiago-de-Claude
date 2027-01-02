@@ -66,6 +66,7 @@ mod slope;
 mod station;
 mod station_steps;
 mod timeline;
+pub use timeline::record::BY_OWN;
 mod tracking;
 mod trails;
 pub mod transport;

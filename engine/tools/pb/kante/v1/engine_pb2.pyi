@@ -775,30 +775,69 @@ class IdentifyResponse(_message.Message):
     def __init__(self, t: _Optional[int] = ..., result: _Optional[_Union[IdentifyResult, str]] = ..., confidence: _Optional[float] = ..., candidates: _Optional[_Iterable[_Union[IdentifyCandidate, _Mapping]]] = ...) -> None: ...
 
 class Journey(_message.Message):
-    __slots__ = ["alerts", "arr", "dep", "duration_s", "id", "legs", "outside", "said", "transfers", "walk_m", "walk_s"]
+    __slots__ = ["alerts", "arr", "dep", "duration_s", "held", "id", "known", "legs", "outside", "said", "transfers", "via", "walk_m", "walk_s"]
+    class Heard(_message.Message):
+        __slots__ = ["at", "fails", "trip"]
+        AT_FIELD_NUMBER: _ClassVar[int]
+        FAILS_FIELD_NUMBER: _ClassVar[int]
+        TRIP_FIELD_NUMBER: _ClassVar[int]
+        at: float
+        fails: int
+        trip: Trip
+        def __init__(self, trip: _Optional[_Union[Trip, _Mapping]] = ..., at: _Optional[float] = ..., fails: _Optional[int] = ...) -> None: ...
+    class Known(_message.Message):
+        __slots__ = ["heard", "plan", "ways"]
+        HEARD_FIELD_NUMBER: _ClassVar[int]
+        PLAN_FIELD_NUMBER: _ClassVar[int]
+        WAYS_FIELD_NUMBER: _ClassVar[int]
+        heard: _containers.RepeatedCompositeFieldContainer[Journey.Heard]
+        plan: Journey
+        ways: _containers.RepeatedCompositeFieldContainer[Journey.Way]
+        def __init__(self, plan: _Optional[_Union[Journey, _Mapping]] = ..., heard: _Optional[_Iterable[_Union[Journey.Heard, _Mapping]]] = ..., ways: _Optional[_Iterable[_Union[Journey.Way, _Mapping]]] = ...) -> None: ...
+    class Way(_message.Message):
+        __slots__ = ["ends", "notice", "station", "step", "walk", "walked"]
+        ENDS_FIELD_NUMBER: _ClassVar[int]
+        NOTICE_FIELD_NUMBER: _ClassVar[int]
+        STATION_FIELD_NUMBER: _ClassVar[int]
+        STEP_FIELD_NUMBER: _ClassVar[int]
+        WALKED_FIELD_NUMBER: _ClassVar[int]
+        WALK_FIELD_NUMBER: _ClassVar[int]
+        ends: str
+        notice: str
+        station: bool
+        step: int
+        walk: Walk
+        walked: str
+        def __init__(self, step: _Optional[int] = ..., ends: _Optional[str] = ..., walk: _Optional[_Union[Walk, _Mapping]] = ..., station: bool = ..., notice: _Optional[str] = ..., walked: _Optional[str] = ...) -> None: ...
     ALERTS_FIELD_NUMBER: _ClassVar[int]
     ARR_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
     DURATION_S_FIELD_NUMBER: _ClassVar[int]
+    HELD_FIELD_NUMBER: _ClassVar[int]
     ID_FIELD_NUMBER: _ClassVar[int]
+    KNOWN_FIELD_NUMBER: _ClassVar[int]
     LEGS_FIELD_NUMBER: _ClassVar[int]
     OUTSIDE_FIELD_NUMBER: _ClassVar[int]
     SAID_FIELD_NUMBER: _ClassVar[int]
     TRANSFERS_FIELD_NUMBER: _ClassVar[int]
+    VIA_FIELD_NUMBER: _ClassVar[int]
     WALK_M_FIELD_NUMBER: _ClassVar[int]
     WALK_S_FIELD_NUMBER: _ClassVar[int]
     alerts: _containers.RepeatedCompositeFieldContainer[JourneyAlert]
     arr: int
     dep: int
     duration_s: int
+    held: HeldJourney
     id: str
+    known: Journey.Known
     legs: _containers.RepeatedCompositeFieldContainer[Leg]
     outside: Outside
     said: JourneySaid
     transfers: int
+    via: _containers.RepeatedCompositeFieldContainer[Via]
     walk_m: int
     walk_s: int
-    def __init__(self, id: _Optional[str] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., duration_s: _Optional[int] = ..., transfers: _Optional[int] = ..., walk_s: _Optional[int] = ..., walk_m: _Optional[int] = ..., legs: _Optional[_Iterable[_Union[Leg, _Mapping]]] = ..., alerts: _Optional[_Iterable[_Union[JourneyAlert, _Mapping]]] = ..., outside: _Optional[_Union[Outside, _Mapping]] = ..., said: _Optional[_Union[JourneySaid, _Mapping]] = ...) -> None: ...
+    def __init__(self, id: _Optional[str] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., duration_s: _Optional[int] = ..., transfers: _Optional[int] = ..., walk_s: _Optional[int] = ..., walk_m: _Optional[int] = ..., legs: _Optional[_Iterable[_Union[Leg, _Mapping]]] = ..., alerts: _Optional[_Iterable[_Union[JourneyAlert, _Mapping]]] = ..., outside: _Optional[_Union[Outside, _Mapping]] = ..., said: _Optional[_Union[JourneySaid, _Mapping]] = ..., via: _Optional[_Iterable[_Union[Via, _Mapping]]] = ..., held: _Optional[_Union[HeldJourney, _Mapping]] = ..., known: _Optional[_Union[Journey.Known, _Mapping]] = ...) -> None: ...
 
 class JourneyAlert(_message.Message):
     __slots__ = ["kind", "leg", "severity", "text"]

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub fn rule(q: Value) -> Value {
-    let mut said: Value = serde_json::from_str(&kante_rules::answer(&q.to_string())).unwrap();
+    let mut said: Value = serde_json::from_slice(&crate::rules(q.to_string().as_bytes())).unwrap();
     assert!(said["wrong"].is_null(), "{} of {q}", said["wrong"]);
     said["is"].take()
 }
@@ -27,14 +27,13 @@ pub struct Disk {
 /// A followed journey.
 #[derive(Clone)]
 pub struct Trip {
-    /// As the engine planned it, and by what was heard last.
-    plan: pb::Journey,
+    /// As the rules want it kept, and what is shown of it.
+    pub journey: String,
+    pub dep: u32,
     pub legs: Vec<pb::Leg>,
     /// The number of the question that it came of.
     pub asked: u32,
-    /// What the engine said of it last, what was heard of its vehicles, and the walks that were asked for again on the way, as the rules are told of them.
-    said: Option<pb::JourneySaid>,
-    heard: BTreeMap<String, Value>,
+    /// The walks that were asked for again on the way, as the rules are told of them.
     ways: Vec<Value>,
 }
 pub fn ride(l: &pb::Leg) -> Option<&pb::RideLeg> {
@@ -66,96 +65,35 @@ pub fn leaves(r: &pb::RideLeg) -> i64 {
     let from = r.from.as_ref().unwrap();
     from.dep.or(from.arr).unwrap().into()
 }
-fn key(r: &pb::RideLeg) -> String {
-    format!("{}|{}", r.trip_id, r.service_date)
-}
 fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
     town::apart(town::spot(a), town::spot(b))
 }
-fn station(c: &pb::StopCall) -> &str {
-    &c.quay.as_ref().unwrap().station_id
-}
 
 impl Trip {
-    fn new(plan: pb::Journey, asked: u32) -> Self {
-        Self { legs: plan.legs.clone(), said: plan.said.clone(), plan, asked, heard: BTreeMap::new(), ways: vec![] }
+    fn new(journey: String, asked: u32) -> Self {
+        let mut trip = Self { journey: String::new(), dep: 0, legs: vec![], asked, ways: vec![] };
+        trip.become_(journey);
+        trip
+    }
+    /// It is that now.
+    fn become_(&mut self, journey: String) {
+        let is = pb::Journey::decode(&*STANDARD.decode(&journey).unwrap()).unwrap();
+        (self.journey, self.dep, self.legs) = (journey, is.dep, is.legs);
     }
     pub fn rides(&self) -> impl Iterator<Item = (usize, &pb::RideLeg)> {
         self.legs.iter().enumerate().filter_map(|(i, l)| Some((i, ride(l)?)))
     }
-    pub fn dep(&self) -> u32 {
-        self.plan.dep
-    }
     pub fn keys(&self) -> Vec<String> {
-        self.rides().map(|r| key(r.1)).collect()
+        self.rides().map(|(_, r)| format!("{}|{}", r.trip_id, r.service_date)).collect()
     }
     /// As the rules are told of it.
     fn told(&self) -> Value {
-        json!({"journey":base64(&self.plan),"said":self.said.as_ref().map(base64),"heard":self.heard.values().collect::<Vec<_>>(),"ways":self.ways,"pace":1.3})
+        json!({"journey":self.journey,"ways":self.ways,"pace":1.3})
     }
     /// When it is over by what is known now (s).
     pub fn end(&self, now: i64) -> i64 {
         rule(json!({"follow":{"lay":{"trip":self.told(),"now":now / 1000,"bare":true}}}))["end"].as_f64().unwrap()
             as i64
-    }
-    /// The live times of one of its vehicles, asked for at this time.
-    fn hear(&mut self, t: &pb::Trip, at: i64) {
-        let id = format!("{}|{}", t.trip_id, t.service_date);
-        self.heard.insert(id.clone(), json!({"trip":base64(t),"at":at / 1000}));
-        for l in &mut self.legs {
-            let Some(Kind::Ride(r)) = l.kind.as_mut().filter(|k| matches!(k, Kind::Ride(r) if key(r) == id)) else {
-                continue;
-            };
-            r.cancelled = t.cancelled;
-            for c in r.from.iter_mut().chain(&mut r.intermediate).chain(&mut r.to) {
-                let Some(now) = t.calls.iter().find(|n| n.seq == c.seq) else { continue };
-                *c = now.clone();
-            }
-        }
-    }
-    /// The ride of this leg by another vehicle that stops at both of its ends.
-    fn swap(&mut self, leg: usize, t: &pb::Trip) {
-        let Some(Kind::Ride(r)) = &mut self.plan.legs[leg].kind else { return };
-        let find = |c: &Option<pb::StopCall>| t.calls.iter().position(|n| station(n) == station(c.as_ref().unwrap()));
-        let Some((a, b)) = find(&r.from).zip(find(&r.to)).filter(|(a, b)| a < b) else { return };
-        (r.trip_id, r.service_date, r.cancelled) = (t.trip_id.clone(), t.service_date.clone(), t.cancelled);
-        (r.from, r.to) = (Some(t.calls[a].clone()), Some(t.calls[b].clone()));
-        r.intermediate = t.calls[a + 1..b].to_vec();
-        self.legs[leg] = self.plan.legs[leg].clone();
-        self.said.iter_mut().for_each(|s| s.rides.retain(|r| r.first_leg as usize != leg));
-    }
-    /// It as the engine is asked for it again.
-    fn held(&self) -> pb::HeldJourney {
-        let leg = |(was, l): (&pb::Leg, &pb::Leg)| match (ride(l), walk(l)) {
-            (Some(r), _) => {
-                let ends = |r: &pb::RideLeg| (r.from.clone().unwrap_or_default(), r.to.clone().unwrap_or_default());
-                let ((from, to), (now, then)) = (ends(ride(was).unwrap()), ends(r));
-                let at = self.heard.get(&key(r)).map(|h| h["at"].as_u64().unwrap() as u32);
-                pb::held_leg::Kind::Ride(pb::HeldRide {
-                    trip_id: r.trip_id.clone(),
-                    service_date: r.service_date.clone(),
-                    from_seq: from.seq,
-                    to_seq: to.seq,
-                    dep: from.dep,
-                    arr: to.arr,
-                    stay_on_board: r.stay_on_board,
-                    onboard: r.onboard,
-                    last_dep: now.dep.filter(|_| at.is_some()),
-                    last_arr: then.arr.filter(|_| at.is_some()),
-                    last_at: at,
-                    cancelled: r.cancelled,
-                })
-            }
-            (_, w) => pb::held_leg::Kind::Walk(w.map_or_else(Default::default, |w| pb::HeldWalk {
-                kind: w.kind,
-                dep: w.dep,
-                duration_s: w.duration_s,
-                distance_m: w.distance_m,
-                door: w.door.is_some(),
-            })),
-        };
-        let legs = self.plan.legs.iter().zip(&self.legs).map(|l| pb::HeldLeg { kind: Some(leg(l)) }).collect();
-        pb::HeldJourney { legs, said: self.said.clone() }
     }
 }
 /// The valley has no map. Each walk in it is a road straight there.
@@ -176,8 +114,9 @@ fn base64(m: &impl Message) -> String {
 enum Asked {
     /// A journey to go by, for the planner's ticket.
     Trip(u64, u32),
-    /// Its live times, for this `hear`, asked for at this time and of these vehicles.
-    Live(u32, i64, Vec<String>),
+    /// Its live times, for this `hear`. Or those of the one that was left off, asked for at this time.
+    Live(u32),
+    Left(i64),
     Walk(Value),
     Around(Value),
     Way(Value),
@@ -191,8 +130,6 @@ pub struct Phone {
     /// Answers of the engine that reach the app at this time.
     answers: Vec<(i64, u64, Option<Vec<u8>>)>,
     asked: BTreeMap<u64, Asked>,
-    /// The trips of the vehicles around, as they were asked for last.
-    around: Vec<pb::Trip>,
 
     /// The planner's state (`plan-flow`), and how often it was asked for a journey.
     planner: Value,
@@ -208,6 +145,8 @@ pub struct Phone {
     pub seen: bool,
     pub options: u32,
     fixes: Vec<Value>,
+    /// The tracker of the vehicle they are in.
+    pub own: Option<u32>,
     /// It went on by itself. Or they are asked whether to go on with the one that was left off, once its times were heard.
     returned: bool,
     pub left: Option<Arc<Trip>>,
@@ -230,7 +169,6 @@ impl Phone {
             files: vec![],
             answers: vec![],
             asked: BTreeMap::new(),
-            around: vec![],
             planner: Value::Null,
             questions: 0,
             trip: None,
@@ -242,6 +180,7 @@ impl Phone {
             seen: true,
             options: 0,
             fixes: vec![],
+            own: None,
             returned: false,
             left: w.disk.trip.as_ref().map(|t| t.0.clone()),
             offers: false,
@@ -266,7 +205,10 @@ impl Phone {
                 self.tell(w, json!({}));
             }
             "hear" => {
-                self.hear(w, 0);
+                let q = json!({"journeys":[trip.journey],"now":w.clock_s(),"whole":true});
+                let q = rule(json!({"timeline":{"ask":q}}));
+                let question = STANDARD.decode(q["requests"][0]["question"].as_str().unwrap()).unwrap();
+                self.ask(w, "Refresh", question, Asked::Left(w.clock()));
             }
             "over" => self.end(w),
             _ => {}
@@ -344,21 +286,17 @@ impl Phone {
         }
         match asked {
             Asked::Trip(ticket, question) => self.planned(w, ticket, question, read(&data)),
-            Asked::Live(id, at, of) => {
-                let found: Option<pb::RefreshResponse> = read(&data).filter(|f: &pb::RefreshResponse| f.realtime);
-                if let Some((trip, f)) = self.trip.as_mut().or(self.left.as_mut()).zip(found.as_ref()) {
-                    let trip = Arc::make_mut(trip);
-                    f.trips.iter().for_each(|t| trip.hear(t, at));
-                    if let Some(said) = f.said.first().filter(|s| s.leave > 0 && trip.keys() == of) {
-                        trip.said = Some(said.clone());
-                    }
-                    self.version += 1;
+            Asked::Live(id) => {
+                self.tell(w, json!({"heard":{"id":id,"answer":data.map(|d| STANDARD.encode(d))}}));
+            }
+            Asked::Left(at) => {
+                if let Some(trip) = &mut self.left {
+                    let q =
+                        json!({"journeys":[trip.journey],"answer":data.map(|d| STANDARD.encode(d)),"now":at / 1000});
+                    let is = rule(json!({"timeline":{"hear":q}}));
+                    Arc::make_mut(trip).become_(is[0]["shown"]["journey"].as_str().unwrap().into());
                 }
-                if self.trip.is_some() {
-                    self.tell(w, json!({"heard":{"id":id,"ok":found.is_some()}}));
-                } else {
-                    self.comes_back(w, true, false);
-                }
+                self.comes_back(w, true, false);
             }
             Asked::Walk(q) => {
                 // (the valley has no map of its ways: here there is always one, straight to where the walk leads)
@@ -378,10 +316,7 @@ impl Phone {
                 }
             }
             Asked::Around(q) => {
-                let found = read::<pb::AroundResponse>(&data);
-                let known = found.as_ref().map(|f| f.known.clone());
-                self.around = found.map(|f| f.trips).unwrap_or_default();
-                self.tell(w, json!({"trips":{"id":q["id"],"known":known}}));
+                self.tell(w, json!({"trips":{"id":q["id"],"answer":data.map(|d| STANDARD.encode(d))}}));
             }
             Asked::Way(q) => {
                 let found = read::<pb::PlanResponse>(&data);
@@ -431,7 +366,7 @@ impl Phone {
     fn go_by(&mut self, w: &mut World, plan: pb::Journey, question: u32) {
         w.installs(question);
         let kept = w.disk.trip.take().map(|t| t.1).unwrap_or_default();
-        self.trip = Some(Arc::new(Trip::new(plan, question)));
+        self.trip = Some(Arc::new(Trip::new(base64(&plan), question)));
         (self.plans, self.returned, self.left, self.offers) = (self.plans + 1, false, None, false);
         w.disk.trip = Some((self.trip.clone().unwrap(), kept));
         self.tell(w, json!({}));
@@ -477,7 +412,7 @@ impl Phone {
             "id":self.follow,"now":w.clock(),"offset":w.offset(),"seen":self.seen,"hidden":!self.seen,"online":w.online,"returned":self.returned,
             "offers":true,"located":true,"alight":true,"rings":true,
             "journey":self.plans,"version":self.version,"destination":town::place(town::GOAL),"pace":1.3,
-            "options":self.options.to_string(),"fixes":self.fixes,"kept":w.disk.trip.as_ref().map(|t| &t.1),"did":did,
+            "options":self.options.to_string(),"fixes":self.fixes,"own":self.own,"kept":w.disk.trip.as_ref().map(|t| &t.1),"did":did,
         })
     }
     pub fn fix(&mut self, fix: Value) {
@@ -500,6 +435,9 @@ impl Phone {
             return Some(out);
         }
         self.show = out["show"].take();
+        if let Some(journey) = self.show["trip"]["shown"]["journey"].as_str() {
+            Arc::make_mut(self.trip.as_mut().unwrap()).become_(journey.into());
+        }
         if let Some(keep) = out["keep"].as_str() {
             w.disk.trip.as_mut().unwrap().1 = keep.into();
         }
@@ -530,7 +468,8 @@ impl Phone {
             return Some(out);
         }
         if !out["hear"].is_null() {
-            self.hear(w, out["hear"]["id"].as_u64().unwrap() as u32);
+            let question = STANDARD.decode(out["hear"]["question"].as_str().unwrap()).unwrap();
+            self.ask(w, "Refresh", question, Asked::Live(out["hear"]["id"].as_u64().unwrap() as u32));
         }
         if !out["walk"].is_null() {
             let from = serde_json::from_value(out["walk"]["from"].clone()).unwrap();
@@ -551,13 +490,6 @@ impl Phone {
             let request = plan_request(w, Start::Onboard(on), seq("lastSeq"));
             self.ask(w, "Plan", request, Asked::Way(out["plan"].clone()));
         }
-        if let Some(key) = out["replace"]["key"].as_str() {
-            let t = self.around.iter().find(|t| key == format!("{}|{}", t.trip_id, t.service_date)).unwrap();
-            let leg = self.legs_of(&out["replace"]["step"])[0];
-            Arc::make_mut(self.trip.as_mut().unwrap()).swap(leg, t);
-            self.version += 1;
-            self.tell(w, json!({}));
-        }
         if !out["another"].is_null() {
             self.goes_another_way(w);
         }
@@ -566,13 +498,6 @@ impl Phone {
     /// The legs of the journey that this step is made of.
     fn legs_of(&self, step: &Value) -> Vec<usize> {
         serde_json::from_value(self.show["trip"]["steps"][step.as_u64().unwrap() as usize]["legs"].clone()).unwrap()
-    }
-    /// Asks for the live times.
-    fn hear(&mut self, w: &World, id: u32) {
-        let trip = self.trip.as_ref().or(self.left.as_ref()).unwrap();
-        let (held, of) = (trip.held(), trip.keys());
-        let request = pb::RefreshRequest { journeys: vec![held], t: Some(w.clock_s()) };
-        self.ask(w, "Refresh", request.encode_to_vec(), Asked::Live(id, w.clock(), of));
     }
     /// A second later. The rules are told of it with each fix, every other one.
     pub fn tick(&mut self, w: &mut World) {
