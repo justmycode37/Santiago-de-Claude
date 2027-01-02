@@ -2129,6 +2129,23 @@ fn all_vehicles(tt: &Timetable, bbox: &BBox, date: Date, now: Secs, live: Option
             let arr = |i: usize| tt.arr(trip, i) + shift + l.map_or(0, |l| l.arr_delay_at(i));
             let dep = |i: usize| tt.dep(trip, i) + shift + l.map_or(0, |l| l.dep_delay_at(i));
             let pos = |i: usize| &tt.stops[tt.pattern_stops(tt.trips[trip as usize].pattern)[i] as usize].pos;
+            if n > 1 && now >= arr(n - 1) {
+                if let Some(until) =
+                    continuation_until(tt, trip, day, arr(n - 1) - shift, live).map(|u| u + shift).filter(|&u| now < u)
+                {
+                    if bbox.contains(pos(n - 1)) {
+                        out.push(VehicleSeg {
+                            trip,
+                            date: day,
+                            pos: (n - 1) as u16,
+                            dwell: true,
+                            dep: until,
+                            arr: until,
+                        });
+                    }
+                    continue;
+                }
+            }
             let Some(i) = (0..n).find(|&i| now < dep(i)).or((now < arr(n - 1) + END_SLACK).then_some(n - 1)) else {
                 continue;
             };
