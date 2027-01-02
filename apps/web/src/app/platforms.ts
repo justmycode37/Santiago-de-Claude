@@ -384,7 +384,7 @@ export async function openPlatform(f: PlatformTap) {
       const board = await KANTE_BOARD.load(uic, st, f.properties.i, request.signal);
       if (!request.finish(true)?.replace || !alive()) return;
       askedAt = nowMs();
-      stale.textContent = '';
+      stale.textContent = board.some((d) => d.isPaused) ? 'Live updates paused' : '';
       draw(board);
     } catch (error) {
       const failure = request.finish(false, { kept: !!drawn });

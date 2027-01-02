@@ -226,6 +226,8 @@ nonisolated struct RideItem: Sendable {
     var notes: [StepNote]
     /// No live times: "Timetable".
     var timetableOnly: Bool
+    /// Prior live times kept while the upstream feed has paused.
+    var livePaused = false
     var parts: [Part]
     var stand: Stand?
     /// A train still to board: the coach strip is offered ("Platform & coaches", else "Where to board").
@@ -745,6 +747,7 @@ nonisolated extension JourneyTimeline {
                 } :
                 nil,
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true),
+            livePaused: r.legs.contains { $0.live == .stale },
             parts: (0 ... shown.count).map(part),
             stand: stand, hasCoaches: train && r.mode == .rail,
             boardingTitle: train ? String(localized: "Platform & coaches") : stand != nil && !stand!

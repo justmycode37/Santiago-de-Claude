@@ -243,6 +243,9 @@ pub fn fits(h: &pb::HeldRide, trip: &pb::Trip) -> bool {
 /// The trip of the ride at leg `i`, when there is news in it: more than the timetable at these stops, where more was known.
 pub fn news<'a>(j: &pb::HeldJourney, i: usize, h: &pb::HeldRide, trips: &'a [pb::Trip]) -> Option<&'a pb::Trip> {
     let trip = trips.iter().find(|t| t.trip_id == h.trip_id && t.service_date == h.service_date)?;
+    if trip.live() == pb::LiveState::Stale {
+        return None;
+    }
     let live = |s: &pb::SaidStop| s.left_out || s.late_min.is_some() || s.moved_from.is_some();
     let was_live = h.cancelled || known(j, i).into_iter().flatten().any(live);
     // (a train under way can have live times only from its next stop on)
@@ -853,5 +856,33 @@ mod tests {
         assert_eq!(say(&legs(&r), T, T + 1000, &[]).late_min, Some(-1));
         r.from.as_mut().unwrap().live = false;
         assert_eq!(say(&legs(&r), T, T + 1000, &[]).rides[0].board.as_ref().unwrap().late_min, None);
+    }
+
+    #[test]
+    fn stale_trip_is_not_news_and_keeps_last_observation() {
+        let mut r = ride(T + 180, T + 900);
+        r.trip_id = "t1".into();
+        r.service_date = "2026-06-01".into();
+        r.from.as_mut().unwrap().seq = 0;
+        r.from.as_mut().unwrap().aimed_dep = Some(T);
+        r.to.as_mut().unwrap().seq = 1;
+        let j = holding(&[on(r)], &[]);
+        let stale = pb::Trip {
+            trip_id: "t1".into(),
+            service_date: "2026-06-01".into(),
+            live: pb::LiveState::Stale as i32,
+            calls: vec![
+                pb::StopCall { seq: 0, aimed_dep: Some(T), ..call(None, Some(T + 60)) },
+                pb::StopCall { seq: 1, aimed_arr: Some(T + 720), ..call(Some(T + 780), None) },
+            ],
+            ..Default::default()
+        };
+        let h = match j.legs[0].kind.as_ref().unwrap() {
+            pb::held_leg::Kind::Ride(h) => h,
+            _ => unreachable!(),
+        };
+        assert!(news(&j, 0, h, &[stale.clone()]).is_none());
+        let after = held(&j, &[stale]).unwrap();
+        assert_eq!(after.rides[0].board.as_ref().unwrap().late_min, Some(3));
     }
 }

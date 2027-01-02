@@ -800,6 +800,19 @@ await testAsync('a board without live data is shown, and says that it is by the 
     );
   }
 });
+await testAsync(
+  'a board whose live feed has paused keeps live rows and marks them paused, not timetable-only',
+  async () => {
+    const st = { name: 'Bern', edges: [] },
+      dep = { tripId: 't', dep: 2e9, quayId: 'q', headsign: 'There', live: true, line: { mode: Mode.BUS, name: '1' } };
+    depHandler = async () => ({ departures: [dep], quays: [], realtime: false });
+    const board = await KANTE_BOARD.load('paused', st);
+    deepEq(
+      board.map((d: { isPaused?: boolean; isPlanOnly?: boolean }) => [!!d.isPaused, !!d.isPlanOnly]),
+      [[true, false]],
+    );
+  },
+);
 await testAsync('a late departure cannot become a cached board after leaving the page', async () => {
   const st = { name: 'Bern', edges: [] },
     controller = new AbortController();

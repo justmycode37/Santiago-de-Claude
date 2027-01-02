@@ -170,6 +170,26 @@ pub struct FeedAges {
     pub gtfs: Option<i64>,
 }
 
+impl FeedAges {
+    /// True when at least one feed source contributing to `sources` is still fresh (`<= STALE_S`).
+    /// Synthetic test snapshots without feed timestamps stay fresh.
+    pub fn is_fresh(self, sources: u8) -> bool {
+        if self.siri.is_none() && self.gtfs.is_none() {
+            return true;
+        }
+        let fresh = |a: Option<i64>| a.is_some_and(|a| a <= STALE_S);
+        (sources & SOURCE_SIRI_ET != 0 && fresh(self.siri)) || (sources & SOURCE_GTFS_RT != 0 && fresh(self.gtfs))
+    }
+
+    /// True when at least one live feed is fresh (or no feed timestamps were recorded).
+    pub fn any_fresh(self) -> bool {
+        if self.siri.is_none() && self.gtfs.is_none() {
+            return true;
+        }
+        self.siri.is_some_and(|a| a <= STALE_S) || self.gtfs.is_some_and(|a| a <= STALE_S)
+    }
+}
+
 pub fn feed_age(app: &App) -> FeedAges {
     let (now, live) = (now_unix(), app.live.read());
     FeedAges { siri: live.siri_at.map(|t| now - t), gtfs: live.gtfs_at.map(|t| now - t) }
@@ -1050,7 +1070,7 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
             &Run::of_trip(app, v.trip, v.date, tl),
             app.line_badge(v.trip),
             head,
-            App::live_state_pb(tl),
+            App::live_state_pb(tl, ages),
             ages,
             t,
             bbox,
@@ -1063,7 +1083,13 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
                 break;
             }
             let run = Run::of_extra(x);
-            let st = if run.facts.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
+            let st = if !ages.is_fresh(SOURCE_SIRI_ET) {
+                pb::LiveState::Stale
+            } else if run.facts.observed_pos >= 0 {
+                pb::LiveState::Observed
+            } else {
+                pb::LiveState::Predicted
+            };
             let Some(v) = vehicle_of(app, &run, extra_badge(x), x.headsign.clone(), st, ages, t, bbox, false) else {
                 continue;
             };

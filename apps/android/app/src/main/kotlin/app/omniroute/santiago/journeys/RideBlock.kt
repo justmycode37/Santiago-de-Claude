@@ -872,13 +872,22 @@ private fun RideLine(leg: RideLeg, actions: JourneyActions, follow: Boolean) {
 
 /** Matches `.kj .live-tag` using a calm static concentric beacon (no per-frame composition pulse). */
 @Composable
-private fun LiveTag(live: Boolean) {
+private fun LiveTag(live: Boolean, paused: Boolean = false) {
     val kj = kjColors()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (live) {
+        if (paused) {
+            Icon(KIcons.Clock, contentDescription = null, modifier = Modifier.size(12.dp), tint = kj.ink2)
+            Text(
+                tr("Live updates paused"),
+                color = kj.ink2,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        } else if (live) {
             Box(
                 Modifier.size(11.dp).drawBehind {
                     drawCircle(kj.ok.copy(alpha = 0.22f), radius = size.minDimension / 2f)
@@ -1147,6 +1156,7 @@ private fun RideSection(
         }
     val paint = lineColors(part.first.line, part.first.headsign).stroke(kj.dark)
     val live = part.from.delay(true) != null || part.to.delay(false) != null
+    val paused = part.legs.any { it.live == LiveState.LIVE_STATE_STALE }
     val onboard = part.first.onboard
     val start = beforeLadder?.lastOrNull()?.board?.departure ?: part.from.departure ?: previous?.arrival
     val end = afterLadder?.firstOrNull()?.alight?.arrival ?: part.to.arrival
@@ -1315,7 +1325,7 @@ private fun RideSection(
                             lineHeight = 18.sp,
                         )
                     }
-                    if (previous == null) LiveTag(live)
+                    if (previous == null) LiveTag(live, paused)
                 }
             } else {
                 Row(
@@ -1342,7 +1352,7 @@ private fun RideSection(
                             lineHeight = 18.sp,
                         )
                     }
-                    if (previous == null) LiveTag(live)
+                    if (previous == null) LiveTag(live, paused)
                 }
             }
             if (showAlternatives && !onboard && part.first.otherWaysCount > 0) {

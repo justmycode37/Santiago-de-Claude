@@ -163,11 +163,13 @@ final class NearbyDepartures {
         for entry in snap.entries {
             guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: entry.board) else { continue }
             restoredBoards.append(response)
+            let paused = !response.realtime && response.departures.contains(where: \.live)
             let board = NearbyBoard(
                 departures: DepartureBoard.board(response),
                 at: savedDate,
                 isKept: true,
-                isTimetable: !response.realtime
+                isTimetable: !response.realtime && !paused,
+                isPaused: paused
             )
             if case .departures(let services, _) = NearbyBoard.shown(board, failed: false, every: Self.every, now: at),
                !services.isEmpty
@@ -407,19 +409,23 @@ final class NearbyDepartures {
                       let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 switch a.result {
                 case .success(let answer):
+                    let paused = answer.raw.map { !$0.realtime && $0.departures.contains(where: \.live) } ?? false
                     let new = NearbyBoard(
                         departures: answer.departures,
                         at: now(),
-                        isTimetable: answer.raw.map { !$0.realtime && !$0.departures.isEmpty } ?? false
+                        isTimetable: answer.raw.map { !$0.realtime && !$0.departures.isEmpty && !paused } ?? false,
+                        isPaused: paused
                     ), old = kept[id]
                     kept[id] = new
                     if let raw = answer.raw { (answers[id], since) = (raw, since ?? new.at) }
                     // (one that was shown with its age is live again)
                     if old
-                        .map({ !$0.looksLike(new, now: new.at) || $0.isTimetable != new.isTimetable || $0.isOld(
-                            new.at,
-                            every: Self.every
-                        ) }) ??
+                        .map({
+                            !$0.looksLike(new, now: new.at) || $0.isTimetable != new.isTimetable || $0.isPaused != new
+                                .isPaused || $0.isOld(
+                                    new.at,
+                                    every: Self.every
+                                ) }) ??
                         true { changes += 1 }
                     if stops[i].retry.isFailing { stops[i].retry = NowRetry() }
                 case .failure(let error): stops[i].retry.miss(error, at: secs())
@@ -619,12 +625,13 @@ private struct NearbyStopSection: View {
             case .departures(let services, let asOf):
                 ForEach(services) { d in
                     ThinLine()
-                    NearbyDepartureRow(departure: d, now: now, stale: asOf != nil) {
+                    NearbyDepartureRow(departure: d, now: now, stale: asOf != nil || board?.isPaused == true) {
                         if d.cancelled || d.api.tripID.isEmpty { openBoard() }
                         else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
-                if asOf == nil, board?.isTimetable == true { note(Text("By the timetable, no live data")) }
+                if asOf == nil, board?.isPaused == true { note(Text("Live updates paused")) }
+                else if asOf == nil, board?.isTimetable == true { note(Text("By the timetable, no live data")) }
                 if let asOf { note(Text(line: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
             }
         }

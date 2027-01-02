@@ -109,12 +109,21 @@ import XCTest
     }
 
     func testWithoutLiveDataTheBoardSaysSo() async {
-        var response = Self.response
-        response.realtime = false
-        for (answer, isTimetable) in [(response, true), (Self.response, false)] {
+        // (with the last known live times in it, the feed has only paused)
+        var paused = Self.response
+        paused.realtime = false
+        var timetable = paused
+        for i in timetable.departures.indices { timetable.departures[i].live = false }
+        for (answer, isTimetable, isPaused) in [
+            (timetable, true, false),
+            (paused, false, true),
+            (Self.response, false, false)
+        ] {
             let m = NearbyDepartures(now: { [unowned self] in time }, boards: DepartureBoardLoader { _ in answer })
             await m.refresh(near: bern, directory: stops)
-            XCTAssertEqual(m.stops.first.flatMap(m.board)?.isTimetable, isTimetable)
+            let board = m.stops.first.flatMap(m.board)
+            XCTAssertEqual(board?.isTimetable, isTimetable)
+            XCTAssertEqual(board?.isPaused, isPaused)
         }
     }
 

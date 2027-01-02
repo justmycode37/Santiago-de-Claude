@@ -468,12 +468,31 @@ impl App {
         )
     }
 
-    pub fn live_state_pb(live: Option<&TripLive>) -> pb::LiveState {
+    pub fn live_state_pb(live: Option<&TripLive>, ages: crate::liveapi::FeedAges) -> pb::LiveState {
         match live {
+            Some(l) if !ages.is_fresh(l.sources) => pb::LiveState::Stale,
             Some(l) if l.observed_pos >= 0 => pb::LiveState::Observed,
             Some(_) => pb::LiveState::Predicted,
             None => pb::LiveState::Timetable,
         }
+    }
+
+    fn plan_realtime(&self, live: Option<&dyn LiveView>, journeys: &[pb::Journey]) -> bool {
+        if live.is_none() {
+            return false;
+        }
+        let mut any_fresh = false;
+        let mut any_stale = false;
+        for leg in journeys.iter().flat_map(|j| &j.legs) {
+            if let Some(pb::leg::Kind::Ride(r)) = &leg.kind {
+                match r.live() {
+                    pb::LiveState::Observed | pb::LiveState::Predicted => any_fresh = true,
+                    pb::LiveState::Stale => any_stale = true,
+                    _ => {}
+                }
+            }
+        }
+        any_fresh || (!any_stale && crate::liveapi::feed_age(self).any_fresh())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -525,7 +544,7 @@ impl App {
             onboard,
             headway_s: (t.flags & TRIP_FREQUENCY != 0).then_some(u32::from(t.headway_s)),
             cancelled: tl.is_some_and(|l| l.cancelled),
-            live: Self::live_state_pb(tl) as i32,
+            live: Self::live_state_pb(tl, crate::liveapi::feed_age(self)) as i32,
             towards,
             bearing,
             other_ways: Vec::new(),
@@ -1371,6 +1390,7 @@ impl App {
                 None,
                 &via_ends,
             );
+            let realtime = self.plan_realtime(live, &journeys);
             return Ok(pb::PlanResponse {
                 from: Some(from_place),
                 to: Some(to_ep.place),
@@ -1379,7 +1399,7 @@ impl App {
                 earlier: None,
                 later: None,
                 took_ms: t0.elapsed().as_secs_f64() * 1e3,
-                realtime: live.is_some(),
+                realtime,
                 ..Default::default()
             });
         }
@@ -1610,6 +1630,7 @@ impl App {
         }
         let walk_only =
             (pg.is_none() && via.is_empty()).then(|| self.direct_walk(&from_end, &to_end, start, &profile)).flatten();
+        let realtime = self.plan_realtime(live, &journeys);
         Ok(pb::PlanResponse {
             from: Some(from_ep.place),
             to: Some(to_ep.place),
@@ -1618,7 +1639,7 @@ impl App {
             earlier: pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60)),
             later: pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60)),
             took_ms: t0.elapsed().as_secs_f64() * 1e3,
-            realtime: live.is_some(),
+            realtime,
             ..Default::default()
         })
     }

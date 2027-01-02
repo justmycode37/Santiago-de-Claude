@@ -137,14 +137,23 @@ fn board(
     (station, stops): (StationIdx, Vec<StopIdx>),
 ) -> pb::DeparturesResponse {
     let (tt, at) = (&app.tt, time.unwrap_or_else(Moment::now));
-    let ((date, secs), live_arc, limit) = (at.service_time(), app.live_view(), limit.unwrap_or(40).clamp(1, 200));
+    let ((date, secs), live_arc, ages, limit) =
+        (at.service_time(), app.live_view(), liveapi::feed_age(app), limit.unwrap_or(40).clamp(1, 200));
     let live = live_arc.as_deref();
+    let (mut any_fresh, mut any_stale) = (false, false);
     let mut departures: Vec<pb::Departure> = app
         .router
         .departures(&stops, date, secs, limit, live)
         .iter()
         .map(|e| {
             let (t, tl) = (&tt.trips[e.trip as usize], live.and_then(|l| l.trip(e.date, e.trip)));
+            if let Some(l) = tl {
+                if ages.is_fresh(l.sources) {
+                    any_fresh = true;
+                } else {
+                    any_stale = true;
+                }
+            }
             let actual = tl.map(|l| l.quay_at(e.pos as usize)).filter(|&q| q != NONE && q != e.stop);
             let (number, next) = (tt.str(t.short_name), tt.pattern_stops(t.pattern).get(e.pos as usize + 1).copied());
             pb::Departure {
@@ -170,7 +179,15 @@ fn board(
         let from = time::to_unix(date, secs);
         let until =
             if departures.len() >= limit { departures.last().map_or(from, |d| i64::from(d.dep)) } else { from + 7200 };
-        departures.extend(liveapi::extra_departures(app, l, &stops, from, until));
+        let extras = liveapi::extra_departures(app, l, &stops, from, until);
+        if !extras.is_empty() {
+            if ages.is_fresh(SOURCE_SIRI_ET) {
+                any_fresh = true;
+            } else {
+                any_stale = true;
+            }
+        }
+        departures.extend(extras);
         departures.sort_by_key(|d| d.dep);
     }
     let quays: Vec<pb::Quay> = tt.stations[station as usize].stops.iter().map(|&s| app.quay(s)).collect();
@@ -196,7 +213,7 @@ fn board(
         station: Some(app.station_place(station)),
         quays,
         departures,
-        realtime: live.is_some(),
+        realtime: live.is_some() && (any_fresh || (!any_stale && ages.any_fresh())),
         top_ups,
     }
 }
@@ -208,7 +225,7 @@ fn trip_of(
     t: Option<Moment>,
     live: Option<&dyn LiveView>,
 ) -> Result<pb::Trip, Status> {
-    let (tt, now) = (&app.tt, t.unwrap_or_else(Moment::now).unix());
+    let (tt, now, ages) = (&app.tt, t.unwrap_or_else(Moment::now).unix(), liveapi::feed_age(app));
     let date = time::parse_date(date).ok_or_else(|| Status::invalid_argument("date must be YYYY-MM-DD"))?;
     let (trip_id, service_date, line, headsign, number, calls, run, state, cancelled, headway_s, extra) =
         if id.starts_with("extra:") {
@@ -238,7 +255,13 @@ fn trip_of(
                     )
                 })
                 .collect::<Vec<_>>();
-            let state = if x.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
+            let state = if !ages.is_fresh(SOURCE_SIRI_ET) {
+                pb::LiveState::Stale
+            } else if x.observed_pos >= 0 {
+                pb::LiveState::Observed
+            } else {
+                pb::LiveState::Predicted
+            };
             (
                 x.id.clone(),
                 time::fmt_date(x.date),
@@ -270,7 +293,7 @@ fn trip_of(
                 (!number.is_empty()).then(|| number.to_string()),
                 calls,
                 run,
-                App::live_state_pb(tl),
+                App::live_state_pb(tl, ages),
                 tl.is_some_and(|l| l.cancelled),
                 (tr.flags & TRIP_FREQUENCY != 0).then_some(u32::from(tr.headway_s)),
                 false,
@@ -293,7 +316,7 @@ fn trip_of(
         live: state as i32,
         cancelled,
         headway_s,
-        live_info: Some(liveapi::live_info(&run.facts, liveapi::feed_age(app), now)),
+        live_info: Some(liveapi::live_info(&run.facts, ages, now)),
         position: liveapi::position(app, &run, now),
         extra,
         from_seq: None,
@@ -578,7 +601,7 @@ pub fn refresh(
     Ok(move |app: &App| {
         let mut r = r;
         // (all by one state of the live data, at one moment)
-        let (live, t) = (app.live_view(), t.or_else(|| Some(Moment::now())));
+        let (live, ages, t) = (app.live_view(), liveapi::feed_age(app), t.or_else(|| Some(Moment::now())));
         let mut trips: Vec<pb::Trip> = Vec::new();
         for l in r.journeys.iter().flat_map(|j| &j.legs) {
             let Some(pb::held_leg::Kind::Ride(h)) = &l.kind else { continue };
@@ -590,6 +613,8 @@ pub fn refresh(
                 trips.extend(trip_of(app, h.trip_id.clone(), &h.service_date, t, live.as_deref()));
             }
         }
+        let any_fresh = trips.iter().any(|t| matches!(t.live(), pb::LiveState::Observed | pb::LiveState::Predicted));
+        let any_stale = trips.iter().any(|t| t.live() == pb::LiveState::Stale);
         for j in &mut r.journeys {
             said::fill(j, &trips);
         }
@@ -605,7 +630,8 @@ pub fn refresh(
             .map(|h| (h.trip_id.as_str(), h.service_date.as_str()))
             .collect();
         trips.retain(|t| news.contains(&(t.trip_id.as_str(), t.service_date.as_str())));
-        Ok(pb::RefreshResponse { trips, said, realtime: live.is_some() })
+        let realtime = live.is_some() && (any_fresh || (!any_stale && ages.any_fresh()));
+        Ok(pb::RefreshResponse { trips, said, realtime })
     })
 }
 
@@ -697,4 +723,235 @@ pub fn match_trip(
     Ok(move |app: &App| {
         liveapi::match_trip(app, &liveapi::MatchQuery { from, dep, to, arr, line: &r.line, number: &r.number })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kante_core::geo::{BBox, LatLon};
+    use kante_raptor::Router;
+    use std::sync::Arc;
+
+    struct StaticLive(Vec<(time::Date, TripIdx, TripLive)>);
+    impl LiveView for StaticLive {
+        fn trip(&self, date: time::Date, trip: TripIdx) -> Option<&TripLive> {
+            self.0.iter().find(|(d, t, _)| *d == date && *t == trip).map(|(_, _, l)| l)
+        }
+        fn max_delay(&self) -> time::Secs {
+            self.0.iter().flat_map(|(_, _, l)| l.dep_delays().chain(l.arr_delays())).max().unwrap_or(0)
+        }
+        fn for_each_trip(&self, f: &mut dyn FnMut(time::Date, TripIdx, &TripLive)) -> bool {
+            self.0.iter().for_each(|(d, t, l)| f(*d, *t, l));
+            true
+        }
+    }
+
+    fn two_source_app() -> (App, time::Date) {
+        let day = time::from_unix(crate::moment::now_unix()).0;
+        let pos = [LatLon::from_deg(47.3779, 8.5402), LatLon::from_deg(47.4179, 8.5402)];
+        let stop = |i: u32| Stop {
+            gtfs_id: format!("q{i}"),
+            sloid: format!("ch:1:sloid:{}", i + 1),
+            label: format!("{}", i + 1),
+            sectors: String::new(),
+            pos: pos[i as usize],
+            station: i,
+            modes: 0,
+            precision: Precision::Edge,
+            compass: -1,
+            access: QuayAccess::Unknown,
+        };
+        let station = |i: u32| Station {
+            gtfs_id: format!("s{i}"),
+            name: format!("Stop {i}"),
+            pos: pos[i as usize],
+            didok: 8500000 + i,
+            stops: vec![i],
+            weight: 1,
+            modes: 0,
+        };
+        let mut tt = Timetable {
+            start_date: day - 1,
+            n_days: 3,
+            service_words: 1,
+            service_bits: vec![0b111].into(),
+            strings: ["", "siri-trip", "gtfs-trip", "Stop 1"].into_iter().collect(),
+            stations: (0..2).map(station).collect(),
+            stops: (0..2).map(stop).collect(),
+            agencies: vec![Agency { gtfs_id: "11".into(), name: "SBB".into() }],
+            lines: vec![Line {
+                gtfs_route_id: "S1".into(),
+                name: "S1".into(),
+                category: "S".into(),
+                mode: Mode::Rail,
+                route_type: 0,
+                agency: 0,
+            }],
+            patterns: vec![Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 2 }],
+            pattern_stops: vec![0, 1].into(),
+            pattern_flags: vec![0, 0].into(),
+            trips: vec![
+                Trip {
+                    pattern: 0,
+                    service: 0,
+                    headsign: 3,
+                    short_name: 0,
+                    gtfs_id: 1,
+                    sjyid: 0,
+                    flags: 0,
+                    headway_s: 0,
+                    pad: 0,
+                },
+                Trip {
+                    pattern: 0,
+                    service: 0,
+                    headsign: 3,
+                    short_name: 0,
+                    gtfs_id: 2,
+                    sjyid: 0,
+                    flags: 0,
+                    headway_s: 0,
+                    pad: 0,
+                },
+            ]
+            .into(),
+            stop_pattern_off: vec![0, 1, 2].into(),
+            stop_patterns: vec![(0, 0), (0, 1)],
+            ..Default::default()
+        };
+        // Trip 0 (SIRI-only): 10:00 -> 10:10; Trip 1 (GTFS-RT): 10:05 -> 10:15
+        tt.set_times(&[36_000, 36_000, 36_600, 36_600, 36_300, 36_300, 36_900, 36_900]);
+        let tt = Arc::new(tt);
+        (App::new(tt.clone(), Router::new(tt), true), day)
+    }
+
+    #[test]
+    fn paused_feed_marks_each_endpoint_stale_by_trip_source() {
+        let (app, day) = two_source_app();
+        let now = crate::moment::now_unix();
+        let dep0 = time::to_unix(day, 36_000);
+        let stale_at = now - 600; // 10 min old (> STALE_S=300, < EXPIRE_S=1800)
+        let fresh_at = now - 20;
+
+        let make_live = |sources, at, delay| {
+            let mut tl = TripLive::uniform(2, delay);
+            tl.sources = sources;
+            tl.observed_pos = 0;
+            tl.observed_kind = OBSERVED_DEP;
+            tl.first_live = 0;
+            tl.updated_at = at;
+            tl
+        };
+
+        // 1) Only SIRI-ET is stale (10 min old), GTFS-RT is fresh (20 s old).
+        {
+            let mut live = app.live.write();
+            live.view = Some(Arc::new(StaticLive(vec![
+                (day, 0, make_live(SOURCE_SIRI_ET, stale_at, 180)),
+                (day, 1, make_live(SOURCE_GTFS_RT, fresh_at, 120)),
+            ])));
+            live.siri_at = Some(stale_at);
+            live.gtfs_at = Some(fresh_at);
+        }
+
+        let date_str = time::fmt_date(day);
+        let siri_trip = get_trip(
+            &app,
+            pb::TripRequest { id: "siri-trip".into(), date: date_str.clone(), t: Some(wire::ts(dep0 + 240)) },
+        )
+        .unwrap();
+        let gtfs_trip = get_trip(
+            &app,
+            pb::TripRequest { id: "gtfs-trip".into(), date: date_str.clone(), t: Some(wire::ts(dep0 + 480)) },
+        )
+        .unwrap();
+        assert_eq!(siri_trip.live(), pb::LiveState::Stale);
+        assert_eq!(gtfs_trip.live(), pb::LiveState::Observed);
+
+        let bbox = BBox { min: LatLon::from_deg(47.35, 8.50), max: LatLon::from_deg(47.45, 8.58) };
+        let vehicles = liveapi::vehicles(&app, &bbox, dep0 + 480);
+        let v_siri = vehicles.vehicles.iter().find(|v| v.trip_id == "siri-trip").unwrap();
+        let v_gtfs = vehicles.vehicles.iter().find(|v| v.trip_id == "gtfs-trip").unwrap();
+        assert_eq!(v_siri.live(), pb::LiveState::Stale);
+        assert_eq!(v_gtfs.live(), pb::LiveState::Observed);
+
+        let held_of = |id: &str, dep_s: i32, arr_s: i32| pb::HeldJourney {
+            legs: vec![pb::HeldLeg {
+                kind: Some(pb::held_leg::Kind::Ride(pb::HeldRide {
+                    trip_id: id.into(),
+                    service_date: date_str.clone(),
+                    from_seq: 0,
+                    to_seq: 1,
+                    dep: Some(wire::ts(time::to_unix(day, dep_s))),
+                    arr: Some(wire::ts(time::to_unix(day, arr_s))),
+                    ..Default::default()
+                })),
+            }],
+            said: None,
+        };
+        let ref_siri = refresh(
+            &app,
+            pb::RefreshRequest { journeys: vec![held_of("siri-trip", 36_000, 36_600)], t: Some(wire::ts(dep0 + 240)) },
+        )
+        .unwrap()(&app)
+        .unwrap();
+        let ref_gtfs = refresh(
+            &app,
+            pb::RefreshRequest { journeys: vec![held_of("gtfs-trip", 36_300, 36_900)], t: Some(wire::ts(dep0 + 480)) },
+        )
+        .unwrap()(&app)
+        .unwrap();
+        assert!(!ref_siri.realtime && ref_siri.trips.is_empty());
+        assert!(ref_gtfs.realtime && ref_gtfs.trips.len() == 1);
+
+        // Board with one fresh GTFS trip and one stale SIRI trip still has fresh realtime data.
+        let mixed_board = departures(
+            &app,
+            pb::DeparturesRequest {
+                at: Some(pb::departures_request::At::Station("st:s0".into())),
+                time: Some(wire::ts(dep0)),
+                limit: Some(10),
+                top_up: None,
+            },
+        )
+        .unwrap()(&app);
+        assert!(mixed_board.realtime);
+
+        // 2) Both SIRI-ET and GTFS-RT are stale (10 min old): board, plan, refresh, trip, vehicles all agree.
+        app.live.write().gtfs_at = Some(stale_at);
+        let stale_board = departures(
+            &app,
+            pb::DeparturesRequest {
+                at: Some(pb::departures_request::At::Station("st:s0".into())),
+                time: Some(wire::ts(dep0)),
+                limit: Some(10),
+                top_up: None,
+            },
+        )
+        .unwrap()(&app);
+        assert!(!stale_board.realtime);
+        // Last-known live delays on today's trips are kept rather than silently reverting to timetable.
+        let today_deps: Vec<_> = stale_board.departures.iter().filter(|d| d.service_date == date_str).collect();
+        assert_eq!(today_deps.len(), 2);
+        assert!(today_deps.iter().all(|d| d.live && d.dep > d.aimed_dep.unwrap()));
+
+        let plan_req = pb::PlanRequest {
+            start: Some(pb::plan_request::Start::From(pb::PlaceRef { id: Some("st:s0".into()), ..Default::default() })),
+            to: Some(pb::PlaceRef { id: Some("st:s1".into()), ..Default::default() }),
+            time: Some(wire::ts(dep0)),
+            ..Default::default()
+        };
+        let planned = Plan::asked(&app, plan_req).unwrap().whole(&app).unwrap();
+        assert!(!planned.realtime);
+        let rides: Vec<_> = planned
+            .journeys
+            .iter()
+            .flat_map(|j| &j.legs)
+            .filter_map(|l| match &l.kind {
+                Some(pb::leg::Kind::Ride(r)) => Some(r.live()),
+                _ => None,
+            })
+            .collect();
+        assert!(!rides.is_empty() && rides.iter().all(|&s| s == pb::LiveState::Stale));
+    }
 }
