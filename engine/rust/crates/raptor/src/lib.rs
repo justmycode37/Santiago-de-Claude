@@ -17,7 +17,7 @@ use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::util::Fnv;
 use kante_core::{
     DayIndex, DelayBounds, FootpathEdge, Footpaths, LiveView, Mode, PatternIdx, StopIdx, Timetable, TripIdx,
-    FLAG_NO_PICKUP,
+    FLAG_NO_PICKUP, NONE,
 };
 use parking_lot::Mutex;
 use rayon::prelude::*;
@@ -40,6 +40,8 @@ const MAX_DAYS: usize = 10;
 const MAX_SETS: usize = 8;
 const BUCKET: Secs = 900;
 const END_SLACK: Secs = 60;
+/// Maximum dwell at a trip's last stop while waiting to continue under another trip ID.
+pub const MAX_CONT_DWELL: Secs = 15 * 60;
 /// Little memory rather than speed: no departure columns by stop, and few days kept. For the browser and the phone.
 const COMPACT: bool = cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android", feature = "compact"));
 /// How late a vehicle can be for `vehicles` to find it by the quarter hours; later ones are found pattern by pattern.
@@ -885,7 +887,57 @@ struct UnderWay {
 fn quarters(tt: &Timetable, t: TripIdx) -> (usize, usize) {
     let times = tt.trip_times(t);
     let b0 = (times.get(1).max(0) / BUCKET) as usize;
-    (b0, ((times.get(times.len() - 2).max(0) / BUCKET) as usize).max(b0))
+    let extra = if tt.continuations_from(t).is_empty() { 0 } else { MAX_CONT_DWELL };
+    (b0, (((times.get(times.len() - 2) + extra).max(0) / BUCKET) as usize).max(b0))
+}
+
+/// If `trip` continues as another active trip from the same station within [`MAX_CONT_DWELL`],
+/// returns the earliest live departure (service-day seconds of `date`) of that continuation.
+pub fn continuation_until(
+    tt: &Timetable,
+    trip: TripIdx,
+    date: Date,
+    arr_last: Secs,
+    live: Option<&dyn LiveView>,
+) -> Option<Secs> {
+    let conts = tt.continuations_from(trip);
+    if conts.is_empty() {
+        return None;
+    }
+    let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
+    let last_pos = stops.len().checked_sub(1)?;
+    let lv_a = live.and_then(|l| l.trip(date, trip));
+    if lv_a.is_some_and(|l| l.cancelled || l.is_stop_skipped(last_pos)) {
+        return None;
+    }
+    let last_st = tt.stops[stops[last_pos] as usize].station;
+    let day0 = service_day_start_unix(date);
+    let mut best: Option<Secs> = None;
+    for c in conts {
+        if c.service != NONE && !tt.service_active(c.service, date) {
+            continue;
+        }
+        let b_stops = tt.pattern_stops(tt.trips[c.to as usize].pattern);
+        if b_stops.is_empty() || tt.stops[b_stops[0] as usize].station != last_st {
+            continue;
+        }
+        for d_b in [date, date + 1] {
+            if !tt.trip_active(c.to, d_b) {
+                continue;
+            }
+            let lv_b = live.and_then(|l| l.trip(d_b, c.to));
+            if lv_b.is_some_and(|l| l.cancelled || l.is_stop_skipped(0)) {
+                continue;
+            }
+            let shift = (service_day_start_unix(d_b) - day0) as Secs;
+            let dep_b = tt.dep(c.to, 0) + shift + lv_b.map_or(0, |l| l.dep_delay_at(0));
+            let gap = dep_b - arr_last;
+            if gap > 0 && gap <= MAX_CONT_DWELL {
+                best = Some(best.map_or(dep_b, |cur| cur.min(dep_b)));
+            }
+        }
+    }
+    best
 }
 
 impl UnderWay {
@@ -1003,13 +1055,28 @@ fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn L
             let n = times.len() / 2;
             let arr = |i: usize| times.get(2 * i) + lv.map_or(0, |l| l.arr_delay_at(i));
             let dep = |i: usize| times.get(2 * i + 1) + lv.map_or(0, |l| l.dep_delay_at(i));
+            let stops = tt.pattern_stops(p);
+            let pos_of = |i: usize| &tt.stops[stops[i] as usize].pos;
+            if n > 1 && rt.trip_has_cont(trip) && t >= arr(n - 1) {
+                if let Some(until) = continuation_until(tt, trip, tdate, arr(n - 1), live).filter(|&u| t < u) {
+                    if bbox.contains(pos_of(n - 1)) {
+                        out.push(VehicleSeg {
+                            trip,
+                            date: tdate,
+                            pos: (n - 1) as u16,
+                            dwell: true,
+                            dep: until + shift,
+                            arr: until + shift,
+                        });
+                    }
+                    continue;
+                }
+            }
             let Some(i) =
                 (0..n).find(|&i| t < dep(i)).or_else(|| (n > 1 && t < arr(n - 1) + END_SLACK).then_some(n - 1))
             else {
                 continue;
             };
-            let stops = tt.pattern_stops(p);
-            let pos_of = |i: usize| &tt.stops[stops[i] as usize].pos;
             if i + 1 < n && t >= arr(i) {
                 if bbox.contains(pos_of(i)) {
                     out.push(VehicleSeg {

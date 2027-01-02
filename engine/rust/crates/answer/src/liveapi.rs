@@ -71,6 +71,7 @@ impl LiveFacts {
 }
 
 pub struct Run {
+    pub trip: Option<TripIdx>,
     pub mode: Option<Mode>,
     pub pattern: Option<PatternIdx>,
     pub line: String,
@@ -107,6 +108,7 @@ impl Run {
             .collect();
         let line = tt.trip_line(trip);
         Run {
+            trip: Some(trip),
             mode: Some(line.mode),
             pattern: Some(pat),
             line: line.name.clone(),
@@ -139,6 +141,7 @@ impl Run {
             })
             .collect();
         Run {
+            trip: None,
             mode: e.mode,
             pattern: None,
             line: e.line.clone(),
@@ -318,8 +321,16 @@ pub fn along(pts: &[LatLon], f: f32) -> (LatLon, Option<f32>) {
     (pts[k].lerp(&pts[k + 1], t), Some(pts[k].bearing_deg(&pts[k + 1]).round()))
 }
 
+fn continuation_until(app: &App, run: &Run, last_arr: i64, live: Option<&dyn LiveView>) -> Option<i64> {
+    let trip = run.trip?;
+    let arr_secs = (last_arr - time::service_day_start_unix(run.date)) as time::Secs;
+    kante_raptor::continuation_until(&app.tt, trip, run.date, arr_secs, live).map(|d| time::to_unix(run.date, d))
+}
+
 pub fn position(app: &App, run: &Run, now: i64) -> Option<pb::Position> {
-    let (mut p, way) = position_on(app, run, now, &served_at(app, run, now).0)?;
+    let served = served_at(app, run, now).0;
+    let until = served.last().and_then(|l| continuation_until(app, run, l.1, app.live_view().as_deref()));
+    let (mut p, way) = position_on(app, run, now, &served, until)?;
     if let Some(w) = way {
         p.way.get_or_insert_with(Default::default).path = Some(kante_shapes::encode(w));
     }
@@ -421,6 +432,7 @@ fn position_on(
     run: &Run,
     now: i64,
     served: &[(usize, i64, i64)],
+    until: Option<i64>,
 ) -> Option<(pb::Position, Option<Vec<LatLon>>)> {
     let pos = |i: usize| wire::ll_of(app.tt.stops[run.calls[i].stop as usize].pos);
     let (first, last, f, n) = (*served.first()?, *served.last()?, &run.facts, served.len());
@@ -462,6 +474,11 @@ fn position_on(
         ));
     }
     if now >= last.1 {
+        if let Some(dep) = until.filter(|&d| now < d) {
+            let mut p = at(n - 1, pb::PositionState::At, basis(last.0, OBSERVED_ARR));
+            p.dep = Some(wire::ts(dep));
+            return Some((p, None));
+        }
         return Some((at(n - 1, pb::PositionState::Ended, basis(last.0, OBSERVED_ARR)), None));
     }
     for (k, w) in served.windows(2).enumerate() {
@@ -954,6 +971,7 @@ fn vehicle_of(
     line: pb::Line,
     headsign: String,
     live: pb::LiveState,
+    live_view: Option<&dyn LiveView>,
     ages: FeedAges,
     t: i64,
     bbox: &BBox,
@@ -961,7 +979,8 @@ fn vehicle_of(
 ) -> Option<pb::Vehicle> {
     let (served, moved) = served_at(app, run, t);
     let forecast = |i: usize| moved.iter().find(|m| m.0 == i).map(|m| wire::ts(m.1));
-    let (p, way) = position_on(app, run, t, &served)?;
+    let until = served.last().and_then(|l| continuation_until(app, run, l.1, live_view));
+    let (p, way) = position_on(app, run, t, &served, until)?;
     let outside = near && !p.point.is_none_or(|c| grow_bbox(bbox, VEHICLE_WAY_PAD_M).contains(&c.lat_lon()));
     if matches!(p.state(), pb::PositionState::BeforeStart | pb::PositionState::Ended) || outside {
         return None;
@@ -1051,6 +1070,7 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
             app.line_badge(v.trip),
             head,
             App::live_state_pb(tl),
+            live,
             ages,
             t,
             bbox,
@@ -1064,7 +1084,8 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
             }
             let run = Run::of_extra(x);
             let st = if run.facts.observed_pos >= 0 { pb::LiveState::Observed } else { pb::LiveState::Predicted };
-            let Some(v) = vehicle_of(app, &run, extra_badge(x), x.headsign.clone(), st, ages, t, bbox, false) else {
+            let Some(v) = vehicle_of(app, &run, extra_badge(x), x.headsign.clone(), st, live, ages, t, bbox, false)
+            else {
                 continue;
             };
             if [v.from, v.to, v.point].into_iter().any(|c| c.is_some_and(|p| bbox.contains(&p.lat_lon()))) {
@@ -1182,5 +1203,150 @@ mod tests {
                 && !is_part(&parts, "Landquart")
         );
         assert!(divided_parts("Bern").len() == 1 && divided_parts("").is_empty());
+    }
+
+    #[test]
+    fn through_train_stays_at_platform_until_continuation_leaves() {
+        let mut tt = Timetable {
+            start_date: 20_820,
+            n_days: 1,
+            service_words: 1,
+            agencies: vec![Agency { gtfs_id: "sbb".into(), name: "SBB".into() }],
+            lines: vec![Line {
+                gtfs_route_id: "ic6".into(),
+                name: "IC6".into(),
+                category: "IC".into(),
+                mode: Mode::Rail,
+                route_type: 2,
+                agency: 0,
+            }],
+            patterns: vec![
+                Pattern { line: 0, stops_off: 0, n_stops: 2, trips_off: 0, n_trips: 2 },
+                Pattern { line: 0, stops_off: 2, n_stops: 2, trips_off: 2, n_trips: 3 },
+            ],
+            pattern_stops: vec![0, 1, 1, 2].into(),
+            pattern_flags: vec![0; 4].into(),
+            strings: ["", "a", "a_long", "b1", "b2", "b_long"].into_iter().collect(),
+            service_bits: vec![0b1].into(),
+            stop_pattern_off: vec![0, 1, 3, 4].into(),
+            stop_patterns: vec![(0, 0), (0, 1), (1, 0), (1, 1)],
+            continuations: vec![
+                // Splitting through-train: a (10:00-10:25) -> b1 (10:28) and b2 (10:30).
+                Continuation { from: 0, to: 2, service: NONE },
+                Continuation { from: 0, to: 3, service: NONE },
+                // Long 2 h layover: a_long (10:00-10:25) -> b_long (12:25).
+                Continuation { from: 1, to: 4, service: NONE },
+            ]
+            .into(),
+            ..Timetable::default()
+        };
+        for (i, (name, pos)) in [
+            ("Bern", LatLon::from_deg(46.949, 7.439)),
+            ("Spiez", LatLon::from_deg(46.686, 7.680)),
+            ("Brig", LatLon::from_deg(46.319, 7.988)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            tt.stations.push(Station {
+                gtfs_id: format!("st_{i}"),
+                name: name.into(),
+                pos,
+                didok: 0,
+                stops: vec![i as u32],
+                weight: 1,
+                modes: Mode::Rail.bit(),
+            });
+            tt.stops.push(Stop {
+                gtfs_id: format!("q_{i}"),
+                sloid: String::new(),
+                station: i as u32,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: Precision::Edge,
+                compass: -1,
+                access: QuayAccess::Unknown,
+                modes: 0,
+            });
+        }
+        let mk_trip = |pattern, gtfs_id| Trip {
+            pattern,
+            service: 0,
+            headsign: 0,
+            short_name: 0,
+            gtfs_id,
+            sjyid: 0,
+            flags: 0,
+            headway_s: 0,
+            pad: 0,
+        };
+        tt.trips = vec![mk_trip(0, 1), mk_trip(0, 2), mk_trip(1, 3), mk_trip(1, 4), mk_trip(1, 5)].into();
+        let hm = |h, m| h * 3600 + m * 60;
+        tt.set_times(&[
+            // 0: a (10:00 -> 10:25)
+            hm(10, 0),
+            hm(10, 0),
+            hm(10, 25),
+            hm(10, 25),
+            // 1: a_long (10:00 -> 10:25)
+            hm(10, 0),
+            hm(10, 0),
+            hm(10, 25),
+            hm(10, 25),
+            // 2: b1 (10:28 -> 10:50)
+            hm(10, 28),
+            hm(10, 28),
+            hm(10, 50),
+            hm(10, 50),
+            // 3: b2 (10:30 -> 10:52)
+            hm(10, 30),
+            hm(10, 30),
+            hm(10, 52),
+            hm(10, 52),
+            // 4: b_long (12:25 -> 12:50)
+            hm(12, 25),
+            hm(12, 25),
+            hm(12, 50),
+            hm(12, 50),
+        ]);
+        let app = App::bare(tt);
+        let d = app.tt.start_date;
+        let bbox = BBox::from_deg(46.0, 7.0, 47.5, 8.5);
+
+        // At 10:26 (during 3 min dwell at Spiez): only `a` stands (not `a_long`, not `b1`, not `b2`).
+        let at_1026 = vehicles_in(&app, None, &bbox, time::to_unix(d, hm(10, 26)));
+        let ids_1026: Vec<_> = at_1026.vehicles.iter().map(|v| v.trip_id.as_str()).collect();
+        assert_eq!(ids_1026, vec!["a"], "only the continuing train must stand at Spiez during dwell");
+        assert_eq!(at_1026.vehicles[0].from, at_1026.vehicles[0].to);
+        assert_eq!(at_1026.vehicles[0].dep, wire::ts(time::to_unix(d, hm(10, 28))));
+
+        // Its position is At (not Ended), and its last StopCall has no departure time (boards untouched).
+        let run_a = Run::of_trip(&app, 0, d, None);
+        assert_eq!(position(&app, &run_a, time::to_unix(d, hm(10, 26))).unwrap().state(), pb::PositionState::At);
+        assert_eq!(app.stop_call(0, d, 1, None).dep, None);
+
+        // At 10:28: `a` ends and `b1` leaves — never both at once.
+        let at_1028 = vehicles_in(&app, None, &bbox, time::to_unix(d, hm(10, 28)));
+        let ids_1028: Vec<_> = at_1028.vehicles.iter().map(|v| v.trip_id.as_str()).collect();
+        assert_eq!(ids_1028, vec!["b1"], "a must end the moment b1 departs");
+        assert_eq!(position(&app, &run_a, time::to_unix(d, hm(10, 28))).unwrap().state(), pb::PositionState::Ended);
+
+        // If b1 and b2 are cancelled in live data, `a` does not stay standing at Spiez.
+        struct CancelBoth(Date);
+        impl LiveView for CancelBoth {
+            fn trip(&self, date: Date, trip: TripIdx) -> Option<&TripLive> {
+                static CANCELLED: std::sync::LazyLock<TripLive> = std::sync::LazyLock::new(|| {
+                    let mut l = TripLive::with_stops(2);
+                    l.cancelled = true;
+                    l
+                });
+                (date == self.0 && matches!(trip, 2 | 3)).then_some(&*CANCELLED)
+            }
+            fn max_delay(&self) -> time::Secs {
+                0
+            }
+        }
+        assert!(vehicles_in(&app, Some(&CancelBoth(d)), &bbox, time::to_unix(d, hm(10, 26))).vehicles.is_empty());
     }
 }
