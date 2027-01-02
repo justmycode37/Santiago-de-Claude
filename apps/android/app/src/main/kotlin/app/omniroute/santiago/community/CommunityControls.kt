@@ -131,8 +131,10 @@ internal sealed interface CommunitySheetView {
         override val contentKey: String = "event:${event.id}"
     }
 
-    data class PlaceView(val pin: Place) : CommunitySheetView {
-        override val contentKey: String = "place:${pin.id}"
+    data class PlaceView(val result: Pins.PlaceResult) : CommunitySheetView {
+        constructor(pin: Place) : this(Pins.PlaceResult(pin))
+
+        override val contentKey: String = "place:${result.pin.id}"
     }
 }
 
