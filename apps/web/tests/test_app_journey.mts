@@ -1341,7 +1341,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
         ['toast.ts', stub(['showToast']), SRC_URL],
         ['engine.ts', stub(['KANTE']), SRC_URL],
         ['journey-actions.ts', stub(['planChanged'])],
-        ['tracking.ts', stub(['viaDone'])],
+        ['follow.ts', stub(['lastView'])],
         ['journey-notes.ts', stub(['kDur'])],
         ['journey-steps.ts', stub(['dayLabel', 'icon'])],
         ['now.ts', stub(['nowMs']), SRC_URL],

@@ -184,7 +184,10 @@ final class SeveralViasTests: XCTestCase {
         var w = traveller(.chain([m, x])!, legs)
         w.fix(400, -1000, t0 + 665)
         w.fix(400, -1000, t0 + 1260)
-        XCTAssertEqual(w.f.trip.spare(at: 2, place: w.f.view?.onward.sure.map(StepPlace.init), now: w.now)?.seconds, 180)
+        XCTAssertEqual(
+            w.f.trip.spare(at: 2, place: w.f.view?.onward.sure.map(StepPlace.init), now: w.now)?.seconds,
+            180
+        )
     }
 
     func testAStayAtTheStopWalkedToFromAPlace() {

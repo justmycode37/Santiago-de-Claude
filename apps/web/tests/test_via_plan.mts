@@ -489,7 +489,6 @@ const S = (await loadMod('app/state.ts', SRC_URL)) as {
     geoVersion: number;
     autoStep: number;
     userPickedAt: number;
-    viaAsk: number;
   };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
@@ -510,7 +509,7 @@ const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS, TRACK, FOLLOW] = a
   ].map((m) => loadMod(m, SRC_URL)),
 );
 const LIVE = await import(new URL('live-engine.ts?own', APP_URL).href); // (itself: the others have `given`'s)
-FOLLOW.hosts.hear = LIVE.askLive;
+Object.assign(FOLLOW.hosts, { hear: LIVE.askLive, question: TRACK.askVia, another: LL.goAnotherWay });
 interface Sent {
   to: { id?: string };
   from: { id?: string; lat?: number; lon?: number };
@@ -838,7 +837,7 @@ group('1-4: GPS short of via, reload/Earlier, 3 m start refusal & new destinatio
   check(!S.journey.steps[0].got, '1. GPS short of walk end not there');
   clock += 120000;
   await replan();
-  check(!!bodies.at(-1)?.via?.length && bodies.at(-1)!.via![0].stayS === 900, '1. replan asks full 900 s');
+  check(stays(bodies.at(-1)) === '[780]', '1. replan asks for what is left of the stay');
 
   const t2 = fresh();
   await planFrom(O, [t2], { earlier: 'e1' });
@@ -967,17 +966,6 @@ group('5: "Have you been to …?" toast confirmation');
   check(shown(), '5i. asks when stay over');
   await advance(10100, 2);
   check(!shown() && bodies.length === 1 && stays(bodies[0]) === '[900]', '5j. timeout keeps full 900 s');
-  await ready();
-  S.journey.list = true;
-  await clickBtn('No');
-  check(!bodies.length, '5k. list ignores stale answer');
-  S.journey.list = false;
-  await ready();
-  S.journey.list = true;
-  S.tracking.viaAsk++;
-  S.journey.list = false;
-  await clickBtn('Yes');
-  check(!bodies.length && S.journey.via?.title === 'Pin', '5l. viaAsk invalidates prior toast');
   await ready();
   toast.fire('pointerenter');
   button('Yes')!.fire('focus');
@@ -2478,7 +2466,7 @@ group('29: Several vias');
   answer = () => {
     throw Object.assign(new Error('down'), { reason: 'down' });
   };
-  TE.dropVia(false, 1);
+  TE.goOnBy(SJ.chainVias((SJ.viasOf(S.journey.via) as Via[]).slice(1)));
   deepEq(
     [S.journey.conn === conn, where()],
     [
@@ -2579,7 +2567,7 @@ group('29: Several vias');
   const t35 = await planned(SJ.chainVias([lunch, stop]) as Via, (t) =>
     trip((x) => legs(x).filter((_, i) => i !== 3 && i !== 4))(t),
   );
-  TE.dropVia(false, 1);
+  TE.goOnBy(SJ.chainVias((SJ.viasOf(S.journey.via) as Via[]).slice(1)));
   const built = STEPS.buildSteps(S.journey.conn, 'Home');
   deepEq(
     [t35 > 0, STEPS.viaStep(built, 'st:t', 1)?.k, built[0].toName],

@@ -1,3 +1,4 @@
+import type * as FollowWire from '../follow-wire.ts';
 import { rulesNow } from '../rules.ts';
 import { trainSplit } from '../train-split.ts';
 import { distM, rideStopLabel } from '../geo.ts';
@@ -13,7 +14,6 @@ import {
   spareOf,
   stopName,
   stopUic,
-  viaAhead,
   viaArrival,
   viaOnward,
   viaSpareOf,
@@ -22,28 +22,17 @@ import {
   type JourneyRideStep,
   type JourneyStep,
 } from './journey-steps.ts';
-import {
-  aboardNow,
-  askViasDone,
-  fromStop,
-  startAgain,
-  strayed,
-  gpsPlace,
-  journeyProgress,
-  rideGone,
-  tripLayout,
-  walkingGrade,
-} from './tracking.ts';
+import { aboardNow, fromStop, startAgain, journeyProgress, rideGone, tripLayout, walkingGrade } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
-import { follow, hosts, trackingView } from './follow.ts';
+import { follow, trackingView } from './follow.ts';
 import { keepShown, leaveFromHere, startJourney, updateProgress } from './pill.ts';
 import { journey, tracking } from './state.ts';
 import { viasOf } from '../shared-journey.ts';
-import { dropVia } from './trip-ends.ts';
+import { goOnBy, viasLeft } from './trip-ends.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -297,12 +286,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
       : off(kBadge(st.s.line), ' no longer stops at ', place(stopName(st.s[what])));
   }
   const walking = !!t && !t.arrived && steps[t.i].type !== 'ride' && !steps[t.i].final && !!steps[t.i].nextRide;
-  const g = gpsPlace(),
-    ahead = walking ? viaAhead(g.p, now, g.here) : null,
-    n = viasOf(ahead).length,
-    v = ahead && viasOf(journey.via).at(-n)!;
-  const via = v && viaArrival(steps, v.kanteId, v.stayS, undefined, undefined, n),
-    stayS = via && via.i <= t!.i ? ahead!.stayS : 0;
+  const stayS = (walking && trackingView(now)?.staying) || 0;
   const broken = brokenChange(now, t ? t.i + (walking && !stayS ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!,
@@ -436,34 +420,23 @@ export function liveParts(now: number, following = false): LiveLine | null {
     : null;
 }
 export const renderLive = () => void renderHead();
-/** The vehicle to go on from: not one cancelled, nor, without GPS to show you on it, one that leaves out the stop you get on at. */
-const rideOn = () => aboardNow(undefined, true);
+/** "Replan": from the vehicle they are on, else from where they are, leaving now. */
 export function replan() {
   if (!journey.dest) return;
-  const { req, conn } = journey;
-  const still = () => journey.req === req && journey.conn === conn && !journey.list,
-    underWay = document.body.classList.contains('following') || !!strayed();
-  follow({ cancel: true }); // (an offer they took goes with its question)
-  askViasDone(
-    false,
-    still,
-    (been) => {
-      const go = () => {
-        if (been) dropVia(false, been);
-        const back = keepShown(),
-          on = rideOn(),
-          from = on ? fromStop(on.last) : underWay ? startAgain() : null;
-        journey.join = null; // (another way for you, not onto your friend's trip again)
-        leaveFromHere(!!from);
-        void startJourney(journey.dest!, true, from ?? undefined, undefined, undefined, back, on);
-      };
-      hosts.another = () => still() && go();
-      const said = underWay && follow({ another: true });
-      if (!said) go();
-      else if (!said.another) onceHere(() => void follow());
-    },
-    true,
-  );
+  const said = follow({ cancel: true, another: {} }); // (an offer they took goes with its question)
+  if (!said) goAnotherWay();
+  else if (!said.another && !said.show?.question) onceHere(() => void follow());
+}
+/** Plans it as the rules say; without them, from where they are. */
+export function goAnotherWay(way?: FollowWire.Way) {
+  if (!journey.dest) return;
+  if (way) goOnBy(viasLeft(way.vias));
+  const back = keepShown(),
+    on = way?.start === 'vehicle' ? aboardNow(undefined, true) : null,
+    from = on ? fromStop(on.last) : way?.start ? startAgain() : null;
+  journey.join = null; // (another way for you, not onto your friend's trip again)
+  leaveFromHere(!!from);
+  void startJourney(journey.dest, true, from ?? undefined, undefined, undefined, back, on);
 }
 let progressQueued = false;
 export function scheduleProgress() {

@@ -23,7 +23,7 @@ import {
   routedSpan,
   spareOf,
   stopKms,
-  viaOnward,
+  viaInputs,
   wayKnown,
   type JourneyChangeStep,
   type JourneyRideStep,
@@ -158,7 +158,7 @@ function rideNow(st: JourneyRideStep, i: number, now: number): FollowWire.Live {
     }),
   };
 }
-function footNow(st: JourneyStep, i: number): FollowWire.Live {
+function footNow(st: JourneyStep): FollowWire.Live {
   if (!isFoot(st)) return { t0: st.t0, t1: st.t1 };
   const end = footEnd(st),
     climbs = (w: NonNullable<FootStep['walks']>[number]) =>
@@ -174,7 +174,8 @@ function footNow(st: JourneyStep, i: number): FollowWire.Live {
     climbs: !!st.floors?.length || !!st.walks?.some(climbs),
     locked: !!st._modelDrawn || !!(st.lines && st._askFor === st.lines && st._netFor !== st.lines),
     next: stepNo(st.nextRide),
-    via: stepNo(viaOnward(journey.steps, i)),
+    side: st.via,
+    stations: st.engineWalks?.map((w) => w.to?.quay?.stationId ?? ''),
     to: end && latLon(end),
     pieces: st.walked
       ? st.lines.map((line, k) => ({
@@ -212,7 +213,8 @@ function ask(now: number, more: Partial<FollowWire.Now>): FollowWire.Reply | nul
     alight: ownOn && !!alightBuzz && following,
     journey: planNo.get(steps)!,
     version: tracking.geoVersion,
-    steps: steps.map((st, i) => (st.type === 'ride' ? rideNow(st, i, now) : footNow(st, i))),
+    steps: steps.map((st, i) => (st.type === 'ride' ? rideNow(st, i, now) : footNow(st))),
+    vias: viaInputs(),
     planned: conn?.t0,
     end: conn && journeyEnd(),
     destination: destMarker.at && latLon(destMarker.at),
@@ -249,8 +251,9 @@ export const hosts = {
   look: (_ask: FollowWire.Look): unknown => null,
   plan: (_ask: FollowWire.Plan): unknown => null,
   replace: (_ask: FollowWire.Replace): void => {},
-  /** The other way they want is to be planned now (live-line.ts). */
-  another: (): void => {},
+  /** What only they know of a via, or nothing any more; and the other way they want, to be planned now (live-line.ts). */
+  question: (_ask: FollowWire.ViaAsked | null): void => {},
+  another: (_way: FollowWire.Way): void => {},
 };
 let shown: FollowWire.Show | null = null;
 /** How it was when it was last told. */
@@ -277,7 +280,8 @@ export function follow(did: Partial<FollowWire.Did> = {}): FollowWire.Reply | nu
   if (reply.look) hosts.look(reply.look);
   if (reply.plan) hosts.plan(reply.plan);
   if (reply.show?.over) hosts.over();
-  if (reply.another) queueMicrotask(hosts.another); // (it takes the journey away that is being drawn)
+  const way = reply.another;
+  if (way) queueMicrotask(() => hosts.another(way)); // (it takes the journey away that is being drawn)
   return reply;
 }
 function show(view: FollowWire.Show | null, rings: boolean) {
@@ -295,6 +299,7 @@ function show(view: FollowWire.Show | null, rings: boolean) {
     view.marks.forEach((m, i) => mark(steps[i], m));
   }
   hosts.offer(view?.offer ?? null);
+  hosts.question(view?.question ?? null);
   hosts.getOff(rideAt(view?.getOff)?.s ?? null, rings);
   if (on && !on.off && on.missed == null && on.i !== tracking.autoStep) {
     tracking.autoStep = on.i;

@@ -221,7 +221,7 @@ export function platformKm(st: JourneyRideStep, kms = stopKms(st), k0 = kms[0] |
 export const movedOff = (st: JourneyRideStep, kmIn: number) =>
   kmIn > (rolling.has(st.s) || st.s.legs[0]?.onboard ? (stopKms(st)[0] || 0) + AT_STOP_KM : platformKm(st));
 const seconds = (t?: number | null) => (t == null ? null : t / 1000);
-const viaInputs = (via = journey.via) =>
+export const viaInputs = (via = journey.via) =>
   viasOf(via).map((v) => ({
     station: v.kanteId,
     stayS: v.stayS,
@@ -360,31 +360,6 @@ export function viaArrival(
 ): { i: number; t: number; end: boolean } | null {
   const v = locate(steps, station, { n, stayS, p, now });
   return v?.arrival == null ? null : { i: v.step, t: v.arrival * 1000, end: v.ends };
-}
-export function viaNow(
-  steps: JourneyStep[],
-  station: string | undefined,
-  stayS: number,
-  p: Place | null,
-  now = nowMs(),
-  here: LngLat | null = null,
-  n = 1,
-) {
-  const v = locate(steps, station, { n, stayS, p, now, here });
-  const by = v?.by == null ? null : steps[v.by];
-  return {
-    behind: v?.behind ?? false,
-    at: ms(v?.since),
-    ll: by ? (by.got?.ll ?? (by.type === 'ride' ? by.arrLL : footEnd(by)) ?? null) : null,
-  };
-}
-/** The first via not behind you, with what is left of its stay. */
-export function viaAhead(p: Place | null, now = nowMs(), here: LngLat | null = null): JourneyVia | null {
-  for (const via of viasOf(journey.via)) {
-    const s = locate(journey.steps, via.kanteId, { n: viasOf(via).length, stayS: via.stayS, p, now, here });
-    if (!s?.behind) return s?.since == null ? via : { ...via, stayS: s.remaining };
-  }
-  return null;
 }
 function placeRide(s: JourneyRide) {
   // A new row can be built *after* a live update. Its walk still came

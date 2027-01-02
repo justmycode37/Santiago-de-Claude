@@ -1245,8 +1245,7 @@ export function showOptions() {
   if (optionCount() < 2) return tripClosed();
   for (const fn of [stopFollowing, resetSheetScroll]) fn();
   journey.list = true;
-  tracking.viaAsk++;
-  follow({ cancel: true }); // (an offer they took goes with its question)
+  follow({ cancel: true }); // (what they wanted goes with its question)
   for (const fn of [scheduleProgress, tripClosed]) fn();
   sheet.focus = null;
   if (!journey.overview) {
