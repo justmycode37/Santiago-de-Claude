@@ -50,7 +50,7 @@ await (await import('../src/rules.ts')).loadRules();
 noOwnVehicle();
 group('App journey UI');
 
-const say = await sayer();
+const say = await sayer(true);
 await testAsync('journey-nav: reload restore, follow expiry, openSaved races & via reload', async () => {
   const marker: { remove(): void; setLngLat(): typeof marker; addTo(): void } = {
     remove: nothing,
@@ -392,7 +392,7 @@ await testAsync('saved-places-ui: bookmark saving, removal, cap, expiry, delay e
           SRC_URL,
         ],
         ['toast.ts', { showToast: (m: string) => toasts.push(m) }, SRC_URL],
-        ['now.ts', { nowMs: () => now }, SRC_URL],
+        ['now.ts', { nowMs: () => now, toNow: (t: number) => t, CLOCK: {} }, SRC_URL],
         ['places.ts', { PlaceSearch: null }, SRC_URL],
         ['settings.ts', { SETTINGS: { prefs: () => ({}) } }, SRC_URL],
         [
@@ -2274,7 +2274,7 @@ await testAsync(
                   load: board,
                 },
               },
-              'now.ts': { nowMs: () => now },
+              'now.ts': { nowMs: () => now, CLOCK: {} },
               'geo.ts': { distM: () => 0 },
               'util.ts': { fmtDist: () => '0 m' },
               'journey-steps.ts': { fmtTime: fmtHm },

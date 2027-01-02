@@ -104,7 +104,11 @@ export const hosts = {
   over: (): void => {},
   look: (_ask: FollowWire.Look): unknown => null,
   plan: (_ask: FollowWire.Plan): unknown => null,
-  replace: (_ask: FollowWire.Replace): void => {},
+  /** They took the offer of another vehicle, which the trip goes by from now on. */
+  onto: (_on: FollowWire.Onto): void => {},
+  /** All that the page shows of the trip's times, and what is to be done where that was something else before. */
+  shows: (): string => '',
+  times: (_before: string): void => {},
   /** What only they know of a via, or nothing any more; and the other way they want, to be planned now (live-line.ts). */
   question: (_ask: FollowWire.ViaAsked | null): void => {},
   another: (_way: FollowWire.Way): void => {},
@@ -126,11 +130,13 @@ export function follow(did: Partial<FollowWire.Did> = {}): FollowWire.Reply | nu
   const reply = ask(nowMs(), { did });
   if (reply?.lost) hosts.lost();
   if (reply?.take) return reply;
+  const before = reply?.show?.trip?.shown?.journey ? hosts.shows() : null;
   show(reply?.show ?? null, !!reply?.alarms.some((a) => a.kind === 'now'));
   if (!reply) return null;
   if (reply.hear) hosts.hear(reply.hear);
   if (reply.walk) askWalk(reply.walk);
-  if (reply.replace) hosts.replace(reply.replace);
+  if (before != null) hosts.times(before);
+  if (reply.onto) hosts.onto(reply.onto);
   if (reply.look) hosts.look(reply.look);
   if (reply.plan) hosts.plan(reply.plan);
   if (reply.show?.over) hosts.over();

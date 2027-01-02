@@ -4,7 +4,6 @@ import { rulesNow } from '../rules.ts';
 import {
   fmtTime,
   isRide,
-  legEnd,
   lateMin,
   lineLabel,
   liveMs,
@@ -24,14 +23,12 @@ import { follow, hosts, lastView } from './follow.ts';
 import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { KanteJourney, type Journey, type JourneyRide } from '../engine-journey.ts';
+import type { Journey, JourneyRide } from '../engine-journey.ts';
 import { announce, type Said } from '../announce.ts';
-import { hear, held, saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
+import { saidChange, saidLeaveBy, saidOf, saidWith } from '../said.ts';
 import { nowMs } from '../now.ts';
-import type { Trip } from '../kante-api.ts';
 import { isOff } from './journey-notes.ts';
 import { ridden } from './ride-trouble.ts';
-import { correctTimes } from './own-ride.ts';
 
 const MODE_NAME: Record<string, string> = { tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
 let saidFor: Journey | null = null,
@@ -134,7 +131,7 @@ const liveSig = () =>
         liveMs(s.to, 'arr'),
         JSON.stringify([s.from, s.to].map(({ quay: q }) => [q?.id, q?.label, q?.sectors, q?.level, q?.pos])),
         s.stops.map((c) => (c.skipped ? 1 : 0)).join(''),
-        s.legs.map((l, n) => ((s.live[n]?.trip?.cancelled ?? l.cancelled) ? 1 : 0)).join(''),
+        s.legs.map((l) => (l.cancelled ? 1 : 0)).join(''),
         JSON.stringify([saidOf(s), saidChange(s), saidLeaveBy(s), saidWith(s)?.freeAt]),
       ].join(),
     )
@@ -161,50 +158,20 @@ export function livePoll() {
   if (journey.conn) follow();
 }
 /** Brings the open trip up to date with one question: the engine answers with its trains and with what the trip says by them. */
-export async function askLive({ id, due }: FollowWire.Hear) {
-  const { conn, req, steps } = journey,
-    legs = due.map(({ step, leg }) => ((s) => ({ s, n: leg, k: s.live[leg] }))((steps[step] as JourneyRideStep).s));
+export async function askLive({ id, question }: FollowWire.Hear) {
+  const { conn, req } = journey;
   seeLive(conn!);
-  const answer = await KANTE.refresh([held(conn!)]).catch(() => null);
-  if (journey.conn !== conn || journey.req !== req || legs.some(({ s, n, k }) => s.live[n] !== k))
-    return void follow({ heard: { id, ok: !!answer } }); // (another trip is open by now, or they are on another vehicle: that has been asked for)
-  const before = liveSig(),
-    now = nowMs();
-  for (const { s, n, k } of legs) {
-    if (KanteJourney.take(s, n, answer, now)) continue;
-    if (answer?.realtime && legEnd(s, n) < now)
-      k.at = now; // (there already, and the engine has nothing more of it)
-    else k.fails++;
-  }
-  hear(conn!, answer?.said[0]);
-  correctTimes(rides(conn!)); // (the vehicle they sit in goes by its place)
-  follow({ heard: { id, ok: !!answer } });
-  showLive(before);
+  const answer = await KANTE.refresh(question).catch(() => null);
+  follow({ heard: { id, answer } });
+  if (journey.conn !== conn || journey.req !== req) return; // (another trip is open by now)
   renderHead();
   sayLiveChanges(conn!);
   refineWalks(req);
 }
-/** They are on `trip` in place of the vehicle planned for the ride: it goes by that one's times at once, everywhere. */
-export function rideOn(s: JourneyRide, trip: Trip, tripAt: number) {
-  const before = liveSig();
-  KanteJourney.rideOn(s, trip, tripAt);
-  follow(); // (what the trip says with this one)
-  showLive(before);
-  renderHead();
-  refineWalks(journey.req);
-}
-/** The place of the vehicle they sit in makes other times (`correct`), or there is another word for it. */
-export function ownTimesCame(correct: boolean) {
-  if (!journey.conn) return;
-  const before = liveSig();
-  if (correct && !correctTimes(rides())) return;
-  follow();
-  showLive(before);
-  renderHead();
-}
-function showLive(before: string) {
+/** The trip goes by other times or another vehicle than it did (`liveSig`). */
+function timesCame(before: string) {
   if (!journey.conn || liveSig() === before) return;
-  [renderSheet, updatePillTimes, updateProgress].forEach((f) => f());
+  [renderSheet, updatePillTimes, updateProgress, renderHead].forEach((f) => f());
   globalThis.dispatchEvent?.(new Event('app:live-changed'));
 }
 export function liveStale(): string | null {
@@ -219,6 +186,8 @@ export function liveStale(): string | null {
 }
 export function start() {
   hosts.hear = askLive;
+  hosts.shows = liveSig;
+  hosts.times = timesCame;
   kanteConnect();
   KANTE?.onMeta(() => vehUpdate());
   addEventListener('offline', () => journey.conn && follow());

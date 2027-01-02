@@ -20,6 +20,7 @@ import {
   type WalkPointSchema,
 } from '../src/kante-api.ts';
 import {
+  JourneySchema,
   LegSchema,
   PlanResponseSchema,
   QuaySchema,
@@ -30,11 +31,13 @@ import {
 import { loadRules } from '../src/rules.ts';
 import { announce, type Said } from '../src/announce.ts';
 import {
+  base64,
   check,
   chosen,
   fakeModule,
   finish,
   group,
+  hearer,
   heardNow,
   type RideNow,
   loadMod,
@@ -326,9 +329,9 @@ if (isEntry(import.meta.url)) {
     },
   });
 
+  const hears = await hearer();
   const J: {
     plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
-    take(r: RideNow, n: number, answer: object, now: number): boolean;
   } = (await loadMod('../engine-journey.ts')).KanteJourney;
   const JS: {
     buildSteps(conn: object, destTitle: string): { type: string; via?: string }[];
@@ -337,6 +340,7 @@ if (isEntry(import.meta.url)) {
   const LOC: {
     onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void;
   } = await loadMod('location.ts');
+  const FOLLOW: { follow(did: object): unknown } = await loadMod('follow.ts');
   const TR: { trackJourney(): void } = await loadMod('tracking.ts');
   const SH: { openDirs: Set<number>; openWays: Set<string> } = await loadMod('sheet.ts');
   const SC: {
@@ -647,6 +651,7 @@ if (isEntry(import.meta.url)) {
       t1: base.t1 + hours * 3600_000,
       dep: base.t0 / 1000 + hours * 3600,
       arr: base.t1 / 1000 + hours * 3600,
+      words: base64(JourneySchema, { id, dep: base.t0 / 1000 + hours * 3600, arr: base.t1 / 1000 + hours * 3600 }),
       legs: [],
       parts: [],
     });
@@ -832,17 +837,16 @@ if (isEntry(import.meta.url)) {
     '6. the onward ride from the via leaving before you can get there: the warning names its stop, not sent to Google',
   );
   const leaves = (dep: number) => {
-    J.take(
-      rideStep.s,
-      0,
+    hears(
+      S.journey.conn,
       heardNow(rideStep.s, ([from]) => void (from.dep = dep)),
       clock,
     );
     JS.layAgain(steps);
   };
   leaves(DEP - 100);
-  S.tracking.track = null;
   clock = (NOW + 100 + STAY + 60) * 1000;
+  FOLLOW.follow({ forget: { switched: false } }); // (where they are is not known)
   SC.renderHead(true);
   await wait();
   const live6 = shown('.jhead-act .jrow-act').join(' | ');

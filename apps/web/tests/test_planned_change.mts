@@ -17,6 +17,7 @@ import {
   type RideNow,
   loadMod,
   nothing,
+  hearer,
   sayer,
   testAsync,
   withRules,
@@ -148,7 +149,7 @@ const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number): Leg =>
     },
   });
 const sayIt = await sayer();
-const SAID: { unsay(r: object): void } = await loadMod('said.ts', SRC_URL);
+const hears = await hearer();
 const SHEET: { quayOf(r: { s: object }, end: 'dep' | 'arr'): { planned: string | null } } = await loadMod('sheet.ts');
 /** The engine's word for its change. `stands`: it can be made as planned. */
 const change = (spareS: number, stands: boolean, stayS = 0) => {
@@ -194,8 +195,8 @@ async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
   sayIt(conn, {}, [], change(roomS - engineS - stayS, true, stayS));
   /** Its trains run so much later than planned now, and the engine says so with it. */
   const news = (firstS: number, secondS: number, stands: boolean) => {
-    heard(first, 'arr', firstS);
-    heard(second, 'dep', secondS);
+    heard(conn, first, 'arr', firstS);
+    heard(conn, second, 'dep', secondS);
     sayIt(conn, {}, [], change(roomS + secondS - firstS - engineS - stayS, stands, stayS));
   };
   const says = (measuredS: number | null = WALK_S) => {
@@ -240,7 +241,7 @@ async function journey(roomS = ROOM_S, engineS = ENGINE_S, stayS = 0) {
       replan: !!line?.replan,
     };
   };
-  return { conn, news, says, unsay: () => SAID.unsay(second) };
+  return { conn, news, says, unsay: () => sayIt(conn, { rides: [{ firstLeg: first.first }] }) };
 }
 type Said = ReturnType<Awaited<ReturnType<typeof journey>>['says']>;
 /** Everyone says the same; Now and the notes have the engine's walk, not the model's: with that one the change just works, and where the traveller is they do not know. */
@@ -274,13 +275,13 @@ function isMissed(got: Said, s: number, what: string, byTrains = true) {
   );
   if (byTrains) eq(`${note} ${now}`, 'missed false', what);
 }
-const heard = (r: RideNow, which: 'arr' | 'dep', s: number) => {
+const heard = (conn: object, r: RideNow, which: 'arr' | 'dep', s: number) => {
   const change = ([from, to]: StopCall[]) => {
     const c = which === 'arr' ? to : from;
     c[which] = c[which === 'arr' ? 'aimedArr' : 'aimedDep']! + s;
     c.live = true;
   };
-  J.take(r, 0, heardNow(r, change), clock);
+  hears(conn, heardNow(r, change), clock);
 };
 
 group('A change with too little time: tight while the engine holds it for one that can be made, else missed');

@@ -83,7 +83,7 @@ const lineName = (j: LineLike) =>
 const rideLeg = (s: JourneyRide, now = nowMs()) =>
   s.legs[
     legNow(
-      s.legs.map((l, x) => liveMs(s.stops[s.seqIdx[x].get(l.from?.seq ?? -1)!], 'dep')),
+      s.legs.map((l) => liveMs(l.from, 'dep')),
       now,
     )
   ];

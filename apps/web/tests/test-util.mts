@@ -5,9 +5,10 @@ import vm from 'node:vm';
 import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { clone, create, type MessageInitShape } from '@bufbuild/protobuf';
+import { clone, create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 import { rulesWasm } from '../scripts/rules.mts';
 import { rulesNow } from '../src/rules.ts';
+import * as Timeline from '../src/timeline-wire.ts';
 import { FakeCard, FakeMark, mapModule } from './fake-map.mts';
 import { stationFile } from '../src/station-layout-decode.ts';
 import {
@@ -35,11 +36,15 @@ import {
 import {
   ChangeLevel,
   HopWaySchema,
+  type JourneySaid,
   JourneySaidSchema,
+  JourneySchema,
   LegSchema,
   MotionSchema,
   OnwardSchema,
   QuaySchema,
+  RefreshRequestSchema,
+  RefreshResponseSchema,
   RideLegSchema,
   type SaidChangeSchema,
   type SaidRideSchema,
@@ -155,7 +160,7 @@ export function noOwnVehicle() {
     ownDot: () => null,
     start: nothing,
   });
-  fakeModule('own-ride.ts', { correctTimes: () => false, start: nothing });
+  fakeModule('own-ride.ts', { start: nothing });
 }
 /** The next time src/rules.ts loads the shared rules, it gets those made from engine/rust. */
 export const withRules = () =>
@@ -164,35 +169,64 @@ export const withRules = () =>
   });
 export const loadMod = (file: string, base: URL = APP_URL) => import(new URL(file, base).href);
 type Of<S extends Parameters<typeof create>[0]> = Exclude<MessageInitShape<S>, { $typeName: string }>;
-/** What the engine says of a journey, given by hand: it runs, with time enough at every change, but for `more` and what is given of its rides and its changes. */
-export async function sayer() {
-  const { hear } = await loadMod('said.ts', SRC_URL);
-  type Legs = readonly { kind: { case?: string; value?: unknown } }[];
-  return <J extends { parts: readonly { type?: string; legs?: readonly unknown[] }[]; legs?: Legs; t0?: number }>(
+/** A journey as the page has it; one put together by hand for what it is shown by alone has no `words`. */
+interface Conn {
+  parts: readonly { type?: string; first?: number; legs?: readonly unknown[] }[];
+  legs?: readonly { kind: { case?: string; value?: unknown } }[];
+  t0?: number;
+  words?: string;
+  said?: unknown;
+}
+export const base64 = <S extends DescMessage>(schema: S, m: MessageInitShape<S>) =>
+  Buffer.from(toBinary(schema, create(schema, m))).toString('base64');
+/** What the engine says of a journey, given by hand: it runs, with time enough at every change, but for `more` and what is given of its rides and its changes. `byHand`: no journey there has its `words`. */
+export async function sayer(byHand = false) {
+  const { hear } = await loadMod('said.ts', SRC_URL),
+    { show } = byHand ? {} : await loadMod('engine-journey.ts', SRC_URL);
+  return <J extends Conn>(
     conn: J,
-    more: Of<typeof JourneySaidSchema> = {},
+    more: MessageInitShape<typeof JourneySaidSchema> = {},
     rides: readonly Of<typeof SaidRideSchema>[] = [],
     changes: readonly Of<typeof SaidChangeSchema>[] = [],
   ): J => {
     const parts = conn.parts.filter((p) => p.type === 'ride'),
       n = parts.length,
-      first = (k: number) => conn.legs?.findIndex((l) => l.kind.value === parts[k].legs?.[0]) ?? k,
       list = <T, U>(m: number, f: (k: number) => T, xs: readonly U[]) =>
         Array.from({ length: Math.max(0, m) }, (_, k) => ({ ...f(k), ...xs[k] }));
-    return hear(
-      conn,
-      create(JourneySaidSchema, {
-        leave: Math.round((conn.t0 ?? 1000) / 1000),
-        rides: list(n, (k) => ({ firstLeg: first(k), lastLeg: first(k), board: {}, alight: {} }), rides),
-        changes: list(n - 1, () => ({ level: ChangeLevel.OK, spareS: 600, missedOverS: 700 }), changes),
-        ...more,
-      }),
-    );
+    parts.forEach((p, k) => (p.first ??= k));
+    const first = (k: number) => parts[k].first;
+    const said = create(JourneySaidSchema, {
+      leave: Math.round((conn.t0 ?? 1000) / 1000),
+      rides: list(n, (k) => ({ firstLeg: first(k), lastLeg: first(k), board: {}, alight: {} }), rides),
+      changes: list(n - 1, () => ({ level: ChangeLevel.OK, spareS: 600, missedOverS: 700 }), changes),
+      ...more,
+    });
+    if (conn.words == null) return hear(Object.assign(conn, { said }));
+    const words = base64(JourneySchema, { ...fromBinary(JourneySchema, Buffer.from(conn.words, 'base64')), said }),
+      shown = Timeline.open(rulesNow()!, { journey: words })!;
+    return show(conn, { ...shown, journey: shown.journey ?? words });
   };
 }
+/** The engine answers this to a question for the live times of a journey that is open (`now`: ms). */
+export async function hearer() {
+  const { show } = await loadMod('engine-journey.ts', SRC_URL);
+  return (
+    conn: object | null,
+    { trips, realtime, said }: { trips: Trip[]; realtime: boolean; said?: JourneySaid },
+    now: number,
+  ): void => {
+    const answer = refreshed({ trips, realtime, said: said ? [said] : [] }),
+      [news] = Timeline.hear(rulesNow()!, { journeys: [(conn as Conn).words!], answer, now: now / 1000 });
+    show(conn, news!.shown);
+  };
+}
+/** The engine's answer for live times, as the page hands it on; and its question, read. */
+export const refreshed = (r: MessageInitShape<typeof RefreshResponseSchema>) => base64(RefreshResponseSchema, r),
+  refreshAsked = (question: string) => fromBinary(RefreshRequestSchema, Buffer.from(question, 'base64'));
 /** A ride of a journey, as the page has it. */
 export interface RideNow {
   type: string;
+  first: number;
   legs: RideLeg[];
   from: StopCall;
   to: StopCall;

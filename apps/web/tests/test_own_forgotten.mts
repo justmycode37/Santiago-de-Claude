@@ -64,14 +64,13 @@ fakeModule('settings.ts', { SETTINGS: { prefs: () => ({ alightBuzz: true }), onC
 let forgot: boolean[] = [];
 fakeModule('tracking.ts', { tripLive: () => true });
 fakeModule('follow.ts', { follow: nothing, hosts: {}, lastView: () => null });
-fakeModule('live-engine.ts', { ownTimesCame: (correct: boolean) => void (correct && correctTimes([ride])) });
 fakeModule('ride-trouble.ts', { rideTrouble: () => null });
 fakeModule('journey-steps.ts', { stopName: () => 'Bern' });
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
 
 const geo = await loadMod('geo-core.ts'),
   vehicle = await loadMod('own-vehicle.ts'),
-  { correctTimes, start } = await loadMod('own-ride.ts'),
+  { start } = await loadMod('own-ride.ts'),
   { journey } = await loadMod('state.ts');
 /** The page opens, and the browser says what the permission is. */
 async function open() {
@@ -99,11 +98,10 @@ function tram(leaves: number) {
   return {
     type: 'ride',
     line: LINE,
-    legs: [{ ...of, from: calls[0], intermediate: [calls[1]], to: calls[2] }],
+    legs: [{ ...of, cancelled: false, from: calls[0], intermediate: [calls[1]], to: calls[2] }],
     stops: calls.map((c) => ({ ...c })),
     to: calls[2],
-    seqIdx: [new Map(calls.map((_, k) => [k, k]))],
-    live: [{ trip, engine: trip, at: 1, fails: 0 }],
+    live: [{ trip, at: 1, fails: 0 }],
   };
 }
 const fix = ([longitude, latitude]: LngLat, speed: number, simulated: boolean) => ({
@@ -130,31 +128,23 @@ function aboard(simulated: boolean) {
   }
   eq(vehicle.ownKey(), `a|${DAY}`, 'they are in it');
   assert(vehicle.ownShown(clock), 'it is drawn where the phone is');
-  assert(ride.live[0].trip !== ride.live[0].engine && by() > 0, 'its place makes the times');
   storage.setItem(MAP_PICTURE, '{}');
   if (!simulated) assert(kept()[0], 'the next start would open there');
   forgot = [];
 }
-/** How much later than the engine has it they come to their stop. */
-const by = () => ride.live[0].trip.calls[2].arr! - ride.live[0].engine.calls[2].arr!;
 /** The last place and the picture of the map there, and that the page might know them. The tiles are the worker's (test_map_keep.mts). */
 const kept = () => [LAST_LOCATION, MAP_PICTURE, MAP_GRANTED].map((name) => storage.getItem(name) !== null);
 /** Nothing of where they were is left, before anything else has come. */
 function gone(switched: boolean) {
   const { OWN } = vehicle;
-  eq(
-    [vehicle.ownKey(), vehicle.ownShown(clock), vehicle.ownDot(), OWN.times()],
-    [null, null, null, null],
-    'the vehicle',
-  );
+  eq([vehicle.ownKey(), vehicle.ownShown(clock), vehicle.ownDot()], [null, null, null], 'the vehicle');
   eq([!!OWN.status?.isGoing, !!OWN.status?.wantsGps], [false, false]);
-  eq([ride.live[0].trip === ride.live[0].engine, by()], [true, 0], 'the times of the engine');
   eq(forgot, [switched]);
 }
 /** Nor does anything come back by itself. */
 function stays() {
   for (let i = 0; i < 20; i++) second();
-  eq([vehicle.ownKey(), by()], [null, 0]);
+  eq(vehicle.ownKey(), null);
 }
 const allow = (state: string) => ((permission.state = state), permission.dispatchEvent(new Event('change')));
 
@@ -204,10 +194,10 @@ await testAsync('they are abroad', async () => {
 await testAsync('a simulated ride begins, and ends', async () => {
   aboard(false);
   give(ZERO, 0, true);
-  eq([vehicle.ownKey(), by(), forgot], [null, 0, [true]]);
+  eq([vehicle.ownKey(), forgot], [null, [true]]);
   aboard(true);
   geo.restorePosition();
-  eq([vehicle.ownKey(), by(), forgot.includes(true)], [null, 0, true]);
+  eq([vehicle.ownKey(), forgot.includes(true)], [null, true]);
   assert(!forgot.includes(false));
 });
 await testAsync('a permission taken back during a simulated ride leaves that alone', async () => {

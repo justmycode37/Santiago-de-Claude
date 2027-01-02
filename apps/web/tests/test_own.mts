@@ -164,20 +164,6 @@ test('a vehicle that the answer has only half of costs none of the others', () =
   eq(ids({ ...whole, onward: half }), 'a');
   eq(told[0][0].hop.onward, null, 'where it goes after that is not known then');
 });
-test('its place makes the times of the stops ahead', () => {
-  const o = own(),
-    t = trip();
-  o.follow(o.planOf(ride(), 0, t, 40));
-  go(o, 80);
-  const got = o.times()!;
-  eq(got.id, tripKey(t));
-  const next = o.corrected(t, got.times, got.isSeen);
-  eq(next.calls[1].aimedArr, t.calls[1].arr);
-  near(next.calls[1].arr!, 4600 + 95, 25);
-  eq([next.liveInfo?.state, next.position], [LiveState.OBSERVED, undefined]);
-  eq(t.calls[1].aimedArr, undefined, 'the engine’s own stays as it is');
-});
-
 group('On the tracks that were measured');
 /** The worker's answer: the tracks lie so many metres to the north of the line. */
 const north = (rides: wire.Trip[], metres: number): wire.Hop[] =>
@@ -279,7 +265,7 @@ test('no rules yet, no fix, or a question nobody can read: nothing is known, and
   );
   none.fix({ ll: ZERO, acc: 5, t: 0 }, {}, null);
   none.follow(null);
-  eq([none.status, none.show(), none.times()], [null, null, null]);
+  eq([none.status, none.show()], [null, null]);
   const o = own();
   known(o);
   eq(o.status, null);
@@ -296,13 +282,5 @@ test('no rules yet, no fix, or a question nobody can read: nothing is known, and
   known(deaf);
   const t = trip();
   eq([deaf.planOf(ride(), 0, t, 40), deaf.select([], { off: -1, from: 0, now: 0 })], [null, null]);
-  assert(deaf.corrected(t, [{ seq: 1, arr: 1, dep: null }], true) === t);
-});
-test('no times of its place: the trip stays the one it is', () => {
-  const o = own(),
-    t = trip();
-  assert(o.corrected(t, [], true) === t);
-  eq(o.isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 10, dep: null }]), false, 'ten seconds are no news');
-  eq(o.isNews(t, [{ seq: 1, arr: t.calls[1].arr! + 20, dep: null }]), true);
 });
 finish('own vehicle');

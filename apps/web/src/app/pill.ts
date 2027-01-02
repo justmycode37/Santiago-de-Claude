@@ -70,7 +70,7 @@ import {
 } from './tracking.ts';
 import { openSteps, refineJourney } from './routing.ts';
 import { loadRules, rulesNow } from '../rules.ts';
-import { livePoll, rideOn } from './live-engine.ts';
+import { livePoll } from './live-engine.ts';
 import {
   MODE_NAME,
   h,
@@ -150,8 +150,6 @@ const flyTo = (center: LngLat, zoom: number) => map.fly({ center, zoom, bearing:
 const setA = <E extends Element>(el: E, attrs: Record<string, string | number>) => (
   Object.entries(attrs).forEach(([k, v]) => el.getAttribute(k) !== String(v) && el.setAttribute(k, String(v))), el
 );
-/** The vehicles that were around last. */
-let around: { trips: Trip[]; at: number } = { trips: [], at: 0 };
 interface RideOffer {
   id: number;
   trip: Trip;
@@ -169,13 +167,8 @@ async function planAboard(on: Aboard) {
   return trip && planOnboard(trip, on);
 }
 async function lookAround({ id, center, heading, half }: FollowWire.Look) {
-  const res = await KANTE.around({
-    center: coord(lngLat(center)),
-    halfM: half,
-    heading: heading ?? undefined,
-  }).catch(() => null);
-  if (res) around = { trips: res.trips, at: Date.now() };
-  follow({ trips: { id, known: res?.known } });
+  const q = { center: coord(lngLat(center)), halfM: half, heading: heading ?? undefined };
+  follow({ trips: { id, answer: await KANTE.around(q).catch(() => null) } });
 }
 /** The way on from a vehicle they may be in, or (`taking`) from the one they said they are in. */
 async function planVehicle({ id, key, lastSeq, nextSeq, taking, vias }: FollowWire.Plan) {
@@ -201,14 +194,8 @@ async function planVehicle({ id, key, lastSeq, nextSeq, taking, vias }: FollowWi
   else routeNotUpdated();
 }
 const routeNotUpdated = () => showToast('Couldn’t update the route. Try again.', 5000);
-/** A ride goes by the times of the vehicle they are in from now on. */
-function replaceRide({ step, key, which }: FollowWire.Replace) {
-  const trip = around.trips.find((t) => tripKey(t) === key),
-    ride = journey.steps[step].s;
-  if (!trip || !ride) return;
-  rideOn(ride, trip, around.at);
-  showToast([`Looks like you're on ${WHICH[which]}`, { asIs: lineLabel(ride.line) }], 4000);
-}
+const ontoVehicle = ({ step, which }: FollowWire.Onto) =>
+  showToast([`Looks like you're on ${WHICH[which]}`, { asIs: lineLabel(journey.steps[step].s!.line) }], 4000);
 /** The offer that stands, if there is one. */
 function offered(o: FollowWire.Offer | null) {
   const now = [offer, made].find((x) => o && x?.id === o.id) ?? null;
@@ -1015,7 +1002,7 @@ export function start() {
     lost: routeNotUpdated,
     look: lookAround,
     plan: planVehicle,
-    replace: replaceRide,
+    onto: ontoVehicle,
     question: askVia,
     another: goAnotherWay,
   } satisfies Partial<typeof hosts>);

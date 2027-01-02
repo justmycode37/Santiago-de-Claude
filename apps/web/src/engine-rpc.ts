@@ -1,6 +1,7 @@
 import { startupSessions } from './startup-policy.ts';
 import { LOCAL_PLAN_MS, LOCAL_QUERY_MS, OPENING_MS, REOPEN_PLAN_MS } from './engine-policy.ts';
 import { create, fromBinary, toBinary, type MessageInitShape } from '@bufbuild/protobuf';
+import { base64Decode, base64Encode } from '@bufbuild/protobuf/wire';
 import {
   Code,
   ConnectError,
@@ -11,11 +12,14 @@ import {
   type Client,
 } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
-import { Engine, LocalEngine, MetaSchema, PlanRequestSchema } from './gen/kante/v1/engine_pb.js';
+import { AroundRequestSchema, Engine, LocalEngine, MetaSchema, PlanRequestSchema } from './gen/kante/v1/engine_pb.js';
 type SessionClient = Client<typeof LocalEngine>;
 export interface EngineRpc {
   client: Client<typeof Engine> & SessionClient;
   liveTrip: SessionClient['getTrip'];
+  /** What only the shared rules read, as it comes (base64). The question for live times is theirs too. */
+  refresh: (question: string, o?: CallOptions) => Promise<string>;
+  around: (q: MessageInitShape<typeof AroundRequestSchema>, o?: CallOptions) => Promise<string>;
   errorOf: (e: unknown) => RpcFailure;
   local: LocalSide | null;
 }
@@ -91,24 +95,21 @@ export const engineRpc = (
   // pass through that transport, even while opening, after a crash or without rules.
   const remote = createClient(Engine, createGrpcWebTransport({ baseUrl, useBinaryFormat: true, fetch }));
   const local = worker ? session(baseUrl, worker, wasm, onAlone, onReady) : null;
+  async function sent(name: string, bytes: Uint8Array, signal?: AbortSignal, timeoutMs?: number, needsLive = false) {
+    if (!local) throw new ConnectError('Local engine unavailable', Code.Unavailable);
+    const reply = await local.ask(name, bytes, signal, timeoutMs ?? (name === 'Plan' ? LOCAL_PLAN_MS : LOCAL_QUERY_MS));
+    const answer = bytesOf(reply, signal, !!startupSessions.get(name)?.live || needsLive);
+    if (name !== 'Search') local.live(reply.live);
+    return answer;
+  }
   const queries = createClient(LocalEngine, {
     stream() {
       throw new ConnectError('Unsupported operation', Code.Unimplemented);
     },
     async unary(method, signal, timeoutMs, _header, input, context) {
-      if (!local) throw new ConnectError('Local engine unavailable', Code.Unavailable);
       const bytes = toBinary(method.input, create(method.input, input));
-      const reply = await local.ask(
-        method.name,
-        bytes,
-        signal,
-        timeoutMs ?? (method.name === 'Plan' ? LOCAL_PLAN_MS : LOCAL_QUERY_MS),
-      );
-      const message = fromBinary(
-        method.output,
-        bytesOf(reply, signal, !!startupSessions.get(method.name)?.live || !!context?.get(LIVE_ONLY)),
-      );
-      if (method.name !== 'Search') local.live(reply.live);
+      const answer = await sent(method.name, bytes, signal, timeoutMs, !!context?.get(LIVE_ONLY));
+      const message = fromBinary(method.output, answer);
       return {
         stream: false,
         service: method.parent,
@@ -126,6 +127,12 @@ export const engineRpc = (
       getMeta: (r, o) => (local ? local.metadata(remote, r, o) : remote.getMeta(r, o)),
     },
     liveTrip: (r, o) => queries.getTrip(r, liveOnly(o)),
+    refresh: async (question, o) =>
+      base64Encode(await sent('Refresh', base64Decode(question), o?.signal, o?.timeoutMs)),
+    around: async (q, o) => {
+      const question = toBinary(AroundRequestSchema, create(AroundRequestSchema, q));
+      return base64Encode(await sent('Around', question, o?.signal, o?.timeoutMs));
+    },
     local,
     errorOf: (e) => {
       const err = ConnectError.from(e);

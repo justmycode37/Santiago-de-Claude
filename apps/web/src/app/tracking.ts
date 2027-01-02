@@ -94,34 +94,14 @@ export const nearestOnLine = (cs: LngLat[], p: LngLat): { d: number; km: number 
 const seconds = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 export function vehicleState(st: JourneyRideStep, now: number): VehicleState | null {
   const { s } = st,
-    kms = stopKms(st),
-    at = (n: number, seq: number | undefined) => s.seqIdx[n].get(seq ?? -1);
-  const tNow = engineNow() + (now - nowMs()) / 1000,
-    place = LiveWire.vehicle(journeyRules(), {
-      now: now / 1000,
-      engineNow: tNow,
-      stops: s.stops.map((c, k) => ({
-        km: kms[k],
-        arr: seconds(liveMs(c, 'arr')),
-        dep: seconds(liveMs(c, 'dep')),
-        skipped: c.skipped,
-      })),
-      legs: s.legs.map((leg, n) => {
-        const { trip, at: told } = s.live[n] ?? {};
-        return {
-          first: at(n, leg.from?.seq),
-          age: (nowMs() - (told ?? 0)) / 1000,
-          live: !!trip && isLiveTrip(trip),
-          position: trip?.position && enginePosition(trip.position),
-          calls: trip?.position && passings(trip.calls, (seq) => at(n, seq)),
-        };
-      }),
-    });
+    place = trackingView(now)?.trip?.steps[journey.steps.indexOf(st)]?.vehicle;
   if (!place) return null;
   const name = (m: number | null) => (m == null ? null : stopName(s.stops[m]));
   const { km, engine } = place,
     shownAt = { km, at: name(place.at), from: name(place.from), to: name(place.to) };
-  return engine ? { ...shownAt, engine, tNow, trip: s.live[place.leg].trip! } : shownAt;
+  return engine
+    ? { ...shownAt, engine, tNow: engineNow() + (now - nowMs()) / 1000, trip: s.live[place.leg].trip! }
+    : shownAt;
 }
 const timeProgress = (now = nowMs()): TimedPlace | null => {
   const view = trackingView(now);

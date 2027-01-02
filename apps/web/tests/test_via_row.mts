@@ -17,6 +17,7 @@ import {
   eq,
   finish,
   group,
+  hearer,
   loadMod,
   nothing,
   test,
@@ -106,10 +107,10 @@ const { journeyEl } = installSheetMocks(body, el, {
 });
 type End = { title: string; lngLat: LngLat; kanteId?: string };
 type Via = End & { stayS: number; next?: Via };
+const hears = await hearer();
 const G: { lengthKm(cs: LngLat[]): number } = await loadMod('geo.ts', SRC_URL);
 const J: {
   plans(from: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
-  take(s: object, n: number, answer: object, now: number): boolean;
 } = (await loadMod('engine-journey.ts', SRC_URL)).KanteJourney;
 const S: { journey: Record<string, unknown> } = await loadMod('state.ts');
 const JS: {
@@ -333,7 +334,11 @@ await testAsync('a stop it makes after all: each point is of its own stop, with 
   for (const path of [LINE, undefined]) {
     const { steps, st } = await live([Q.kreis], via('Zürich, Kreuzplatz', at(-2500, 0), 'kreis'), path);
     JS.stopKms(st);
-    J.take(st.s, 0, { trips: [trip([Q.olten, Q.kreis], path)], realtime: true }, 0);
+    hears(
+      S.journey.conn as Parameters<typeof hears>[0],
+      { trips: [trip([Q.olten, Q.kreis], path)], realtime: true },
+      0,
+    );
     JS.layAgain(steps);
     deepEq(st.s.stops.map((c) => c.quay.stationName).slice(1, 3), ['Olten', 'Zürich, Kreuzplatz']);
     deepEq(st.stops, LINE.map(posOf));

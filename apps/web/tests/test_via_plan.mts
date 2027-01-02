@@ -22,6 +22,7 @@ import {
   type Trip,
 } from '../src/kante-api.ts';
 import {
+  AroundResponseSchema,
   LegSchema,
   PlanResponseSchema,
   QuaySchema,
@@ -31,6 +32,7 @@ import {
   WalkSchema,
 } from '../src/gen/kante/v1/engine_pb.js';
 import {
+  base64,
   chosen,
   APP_URL,
   SRC_URL,
@@ -41,6 +43,7 @@ import {
   fakeModule,
   finish,
   group,
+  hearer,
   heardNow,
   type RideNow,
   loadMod,
@@ -273,11 +276,10 @@ const viaPins = [endPin(), endPin(), endPin()],
   pinsOn = () => viaPins.map((p) => !!p.at);
 let joined: object | null = null,
   aroundAsked = 0,
-  around: { trips: object[]; known: string } | null = null,
+  around: MessageInitShape<typeof AroundResponseSchema> | null = null,
   onboard = 'idle',
   cardsEnded = 0,
   trip: object | null = null;
-let refreshes = 0;
 let clockOff = 0;
 const clockSaid: (() => void)[] = [],
   settingsSaid: (() => void)[] = [],
@@ -304,10 +306,10 @@ const given: Record<string, Record<string, unknown>> = {
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       isSoon: (e: { isSoon?: boolean } | null) => !!e?.isSoon,
       available: () => true,
-      around: async () => (aroundAsked++, around),
+      around: async () => (aroundAsked++, around && base64(AroundResponseSchema, around)),
       trip: async () => trip,
       liveTrip: async () => trip,
-      refresh: async () => (refreshes++, null),
+      refresh: async () => null,
       reverse: async (id: string) => {
         const stop = [qQ, qR, quay('v', V, 'Via')].find((q) => q.stationId === id);
         if (stop) return { name: stop.stationName, pos: stop.pos };
@@ -396,7 +398,7 @@ const given: Record<string, Record<string, unknown>> = {
           (S.searchState.tripStart = null);
     },
   },
-  'live-engine.ts': { rideTrip: () => null, rideOn: (...a: unknown[]) => LIVE.rideOn(...a) },
+  'live-engine.ts': { rideTrip: () => null },
   'journey-map.ts': { friendPaths: () => [] },
   'live-vehicles.ts': {
     vehShowsTrip: () => false,
@@ -465,7 +467,8 @@ class Marker {
 type Via = { title: string; lngLat: LngLat; stayS: number; kanteId?: string };
 withRules();
 await (await loadMod('rules.ts', SRC_URL)).loadRules();
-const say = await sayer();
+const say = await sayer(),
+  hears = await hearer();
 const S = (await loadMod('app/state.ts', SRC_URL)) as {
   journey: {
     dest?: { title: string; lngLat: LngLat };
@@ -1968,7 +1971,7 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   const left = () => {
     const s = S.journey.steps.find((st) => st.type === 'ride') as unknown as { s: RideNow },
       seen = { state: LiveState.OBSERVED, observedSeq: 1, observedKind: ObservedKind.DEP };
-    J.take(s.s, 0, heardNow(s.s, nothing, seen), clock);
+    hears(S.journey.conn, heardNow(s.s, nothing, seen), clock);
   };
   dep = await atStop();
   clock = (dep + 100) * 1000;
@@ -2058,9 +2061,8 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   };
   const later = (by: number) => {
     const { s } = bus();
-    J.take(
-      s,
-      0,
+    hears(
+      S.journey.conn,
       heardNow(s, ([from, to]) => void ([from.dep, to.arr] = [from.dep! + by, to.arr! + by])),
       clock,
     );
@@ -2137,9 +2139,8 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
       'it leaves out the stop where they get off: the last one before',
       then(seenOn, () => {
         const { s } = bus();
-        J.take(
-          s,
-          0,
+        hears(
+          S.journey.conn,
           heardNow(s, (calls) => void (calls.at(-1)!.skipped = true)),
           clock,
         );
@@ -2935,33 +2936,6 @@ group(
     );
     deepEq([said, bodies.length], [[`Looks like you're on ${which} 12`], 0], '32b. said once, nothing is planned');
     eq(TRACK.aboardNow()?.leg.tripId, '12-own', '32c. Replan goes on from the vehicle they are on');
-  }
-  {
-    // What was asked of the planned one comes only now
-    const t = await go(
-        600,
-        () => [],
-        (t0) => tripOf('12-own', t0),
-      ),
-      st = rideStep(),
-      own = trip;
-    let answered = (_: object) => {};
-    trip = new Promise<object>((r) => (answered = r));
-    const plannedIs = (tripId: string) =>
-      (st.s.legs = [Object.assign(clone(RideLegSchema, st.s.legs[0] as RideLeg), { tripId })]);
-    plannedIs('12-plan');
-    refreshes = 0;
-    LIVE.livePoll();
-    plannedIs('12-plan-2');
-    LIVE.rideOn(st.s, own, clock);
-    eq(refreshes, 2, '32h. the ride they are on is asked about at once');
-    answered(tripOf('12-plan', t + 3000));
-    await settle();
-    deepEq(
-      [st.t1 / 1000 - t, st.s.legs[0].tripId],
-      [120, '12-own'],
-      '32i. an answer for the planned one is not for the one they are on',
-    );
   }
   const change = (t: number) => [ride('20', qC, t + 420, qE, t + 900)],
     early = (arr: number) => (t: number) => ({

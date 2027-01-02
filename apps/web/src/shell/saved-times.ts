@@ -1,11 +1,14 @@
 // The card uses the same journey and live answer as the open trip. Its shared name outlives a timetable.
 import { KANTE, type KanteError } from '../engine.ts';
-import { KanteJourney, journeyOf, type Journey, type JourneyRide, type RideTripLive } from '../engine-journey.ts';
+import { KanteJourney, show, type Journey, type JourneyRide } from '../engine-journey.ts';
 import { CODE, ChangeLevel } from '../kante-api.ts';
-import { held, hear, saidChange, saidLate, saidOf, saidWith } from '../said.ts';
+import { saidChange, saidLate, saidOf, saidWith } from '../said.ts';
+import { journeyRules } from '../plan-flow.ts';
 import { sharedQuery } from '../shared-journey.ts';
 import { SAVED_JOURNEYS, type SavedJourney } from '../saved-places.ts';
 import { restoreSnapshot, snapshotOf } from '../saved-snapshot.ts';
+import { hasWords, loadWords } from '../told.ts';
+import * as Timeline from '../timeline-wire.ts';
 import { lineLabel } from '../app/line-ui.ts';
 import { rideTrouble } from '../app/ride-trouble.ts';
 import { cardPlan, GRACE_S } from './now-rules.ts';
@@ -15,29 +18,22 @@ const rides = (j: Journey) => j.parts.filter((p): p is JourneyRide => p.type ===
 function resume(s: SavedJourney) {
   if (!s.snapshot || !s.j.rides) return null;
   try {
-    const plan = restoreSnapshot(s.snapshot);
-    if (!plan) return null;
-    const conn = journeyOf(plan),
-      parts = rides(conn);
-    for (const r of parts)
-      for (const [n, leg] of r.legs.entries()) {
-        const known = (leg as typeof leg & { known?: RideTripLive }).known;
-        if (known?.trip) KanteJourney.take(r, n, { realtime: true, trips: [known.trip] }, known.at);
-      }
-    return { conn, station: plan.station };
+    return restoreSnapshot(s.snapshot);
   } catch {
     return null;
   }
 }
 
 export function savedTimes(s: SavedJourney) {
-  let plan = resume(s),
+  let plan: ReturnType<typeof resume> = null,
     retried = false,
     busy = false;
   const stamps = () => (plan ? rides(plan.conn).flatMap((r) => r.live.map((k) => k.at / 1000)) : []);
   const state = {
     saved: s,
-    asked: Math.max(0, ...stamps()) || null,
+    asked: null as number | null,
+    /** Until then it is as it was written down. null: it is read already. */
+    opened: null as Promise<void> | null,
     // A partial answer can postpone the next poll, but cannot freshen a missing ride.
     get heard() {
       return plan ? Math.min(...stamps()) || null : null;
@@ -53,16 +49,14 @@ export function savedTimes(s: SavedJourney) {
       state.tried = now;
       const { conn } = plan;
       try {
-        const answer = await KANTE.refresh([held(conn)], signal),
-          said = answer?.said[0],
-          parts = rides(conn);
+        const q = { journeys: [conn.words], now },
+          [asks] = Timeline.ask(journeyRules(), { ...q, whole: true }).requests,
+          answer = await KANTE.refresh(asks.question, signal);
         if (!current()) return;
-        if (!answer?.realtime || answer.said.length !== 1 || !said?.leave || said.rides.length !== parts.length)
-          throw new Error('saved journey: incomplete live assessment');
-        const news = parts.flatMap((r) => r.legs.map((_, n) => KanteJourney.take(r, n, answer, now * 1000)));
+        const [news] = Timeline.hear(journeyRules(), { ...q, answer });
         // The engine can repeat the last assessment when no trip has a new observation.
-        if (!news.some(Boolean)) throw new Error('saved journey: no live observation');
-        hear(conn, said);
+        if (!news?.checked || news.news === 'none') throw new Error('saved journey: no live observation');
+        show(conn, news.shown);
         state.asked = now;
       } catch (e) {
         if ((e as KanteError)?.code !== CODE.NotFound || !current()) throw e;
@@ -93,6 +87,13 @@ export function savedTimes(s: SavedJourney) {
           state.saved;
     },
   };
+  const open = () => {
+    plan = resume(s);
+    state.asked = Math.max(0, ...stamps()) || null;
+  };
+  // (the page starts without what its journey is read with)
+  if (hasWords() || !s.snapshot) open();
+  else state.opened = loadWords().then(open);
   return state;
 }
 

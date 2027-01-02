@@ -49,6 +49,7 @@ import {
   fakeClassList,
   fakeModule,
   finish,
+  hearer,
   heardNow,
   type RideNow,
   group,
@@ -459,7 +460,7 @@ const ride = (
   });
 /** The engine says this of the trip of a ride now: its calls as they were heard last, changed. */
 function hearTrip(s: RideNow, change: (calls: StopCall[]) => void = nothing, liveInfo?: Partial<LiveInfo>) {
-  J.take(s, 0, heardNow(s, change, liveInfo), clock);
+  hears(S.journey.conn, heardNow(s, change, liveInfo), clock);
   FO.follow();
 }
 /** When they came to the end of a step. */
@@ -921,7 +922,8 @@ const doneLen = (stepIdx: number) => {
   });
 }
 
-const say = await sayer();
+const say = await sayer(),
+  hears = await hearer();
 s3PlanVal = null;
 follow = () => TR.trackJourney();
 clock += 3600 * 1000;
@@ -1995,7 +1997,7 @@ await testAsync('first steps off a through bus (live-line busExit & continuingSt
   gpsAt(Q, DEP);
   gpsAt(at(140, 2), DEP + 40, 4);
   assert(!guide().includes('of the bus'), 'no trip');
-  J.take(rideOf(), 0, { trips: [trip], realtime: true }, ARR * 1000);
+  hears(S.journey.conn, { trips: [trip], realtime: true }, ARR * 1000);
   assert(
     guide().includes('When you get off, head toward the back of the bus') &&
       !LL.liveParts(clock)?.parts.join('').includes('of the bus'),

@@ -2,7 +2,14 @@ import { samePlatform } from '../station-identity.ts';
 import { journeySummary, rowState } from './journey-clock.ts';
 import { trainSplit } from '../train-split.ts';
 import { KANTE } from '../engine.ts';
-import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
+import {
+  KanteJourney,
+  stopAt,
+  viaLeftOut,
+  type Journey,
+  type JourneyOptions,
+  type JourneyRide,
+} from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { loadTrain, sectionSectors, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
@@ -61,7 +68,6 @@ import {
   ACCESS,
   NEW_WAY_UNKNOWN,
   boardingNotice,
-  continuesAs,
   earlyText,
   headwayText,
   isGuessed,
@@ -406,14 +412,14 @@ function ladderOf(st: JourneyChangeStep): Shared[] {
 const ladderAt = (steps: { type: string }[], k: number) =>
   ((l) => (l.length ? l : null))(steps[k]?.type === 'change' ? ladderOf(steps[k] as JourneyChangeStep) : []);
 function ownStops(s: JourneyRide, before: Shared[] | null, after: Shared[] | null): [number, number] {
-  const lo = Math.max(1, before ? (s.seqIdx[0].get(before.at(-1)!.board.seq) ?? 0) + 1 : 1);
+  const lo = Math.max(1, before ? (stopAt(s, 0, before.at(-1)!.board.seq) ?? 0) + 1 : 1);
   return [
     lo,
     Math.max(
       lo,
       Math.min(
         s.stops.length - 1,
-        after ? (s.seqIdx.at(-1)!.get(after[0].alight.seq) ?? s.stops.length - 1) : s.stops.length - 1,
+        after ? (stopAt(s, s.legs.length - 1, after[0].alight.seq) ?? s.stops.length - 1) : s.stops.length - 1,
       ),
     ),
   ];
@@ -592,13 +598,16 @@ function ladderBlock(
   else {
     ladder.forEach((c, n) => {
       const prior = n ? ladder[n - 1].board.seq : -1;
-      for (const [seq, k] of b.seqIdx[0])
+      for (const { seq } of b.legs[0].intermediate)
         if (seq > prior && seq < c.board.seq && !ladder.some((x) => x.board.seq === seq))
           li.append(
             ladRow(
               '',
               [fullA, { line: lb, kind: 'full', dot: true }],
-              [sp('lad-only', nameSpan(stopName(b.stops[k]))), sm('lad-meta', `${lineLabel(lb)} only`)],
+              [
+                sp('lad-only', nameSpan(stopName(b.stops[stopAt(b, 0, seq)!]))),
+                sm('lad-meta', `${lineLabel(lb)} only`),
+              ],
               'mid',
             ),
           );
@@ -1951,12 +1960,15 @@ function rideBlock(st: JourneyRideStep, i: number) {
   const trouble = rideTrouble(s),
     headway = headwayText(s);
   const split = trainSplit(s.legs);
-  const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign))).map((l) => ({
-    split: l === split?.next,
-    k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1,
-    line: KanteJourney.line(l.line, l.headsign),
-    to: l.headsign,
-  }));
+  const turns = s.turns.map((n) => {
+    const { line, headsign, from } = s.legs[n];
+    return {
+      split: s.legs[n] === split?.next,
+      k: stopAt(s, n, from!.seq) ?? -1,
+      line: KanteJourney.line(line, headsign),
+      to: headsign,
+    };
+  });
   const viaKs = viasOf(journey.via).flatMap((v) =>
     ((at) => (at?.i === i && at.seated ? [at.stop!] : []))(viaVisit(journey.steps, v)),
   );

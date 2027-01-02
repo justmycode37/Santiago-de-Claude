@@ -198,7 +198,3 @@ export const headwayText = (ride: Pick<JourneyRide, 'legs'>) =>
   ((h) => (h ? `Runs about every ${kDur(h)}; times are approximate` : ''))(
     ride.legs.find((l) => l.headwayS && l.headwayS > 0)?.headwayS,
   );
-export const continuesAs = (ride: Pick<JourneyRide, 'legs'>, label: (l: RideLeg) => string) =>
-  Timeline.turns(journeyRules(), { legs: ride.legs.map((l) => ({ label: label(l), headsign: l.headsign })) }).map(
-    (n) => ride.legs[n],
-  );

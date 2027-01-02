@@ -37,6 +37,8 @@ import {
   loadMod,
   test,
   testAsync,
+  refreshAsked,
+  refreshed,
   sayer,
   withRules,
 } from './test-util.mts';
@@ -55,7 +57,7 @@ let depHandler: (req: { at: { case: string; value: string }; topUp?: number }) =
   quays: [],
 });
 let tripHandler: () => Promise<unknown> = async () => null;
-let refreshHandler: (held: unknown[]) => Promise<unknown> = async () => null;
+let refreshHandler: (held: PB.HeldJourney[]) => Promise<Parameters<typeof refreshed>[0] | null> = async () => null;
 let walkHandler: () => Promise<Walk> = async () => {
   throw Object.assign(new Error('no way'), { reason: 'refused' });
 };
@@ -68,7 +70,10 @@ fakeModule(
       stationIdOf: (uic: string | number) => `st:${uic}`,
       failure: (e: { reason?: string } | null) => e?.reason ?? null,
       trip: () => tripHandler(),
-      refresh: (held: unknown[]) => refreshHandler(held),
+      refresh: async (question: string) => {
+        const answer = await refreshHandler(refreshAsked(question).journeys);
+        return answer && refreshed(answer);
+      },
       walk: () => walkHandler(),
       plan: async (req: PlanRequest) => chosen(await planHandler(req), req),
       departures: (req: { at: { case: string; value: string }; topUp?: number }) => depHandler(req),
@@ -162,7 +167,7 @@ const journey = (legs: Leg[], alerts: AlertInit[] = [], id = 'j', extra: Record<
     dep,
     arr,
     durationS: arr - dep,
-    transfers: legs.filter((x) => x.kind.case === 'ride').length - 1,
+    transfers: Math.max(0, legs.filter((x) => x.kind.case === 'ride').length - 1),
     walkS: 0,
     walkM: 0,
     legs,
@@ -301,8 +306,7 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
       }),
     );
   const sameR = mkCont('RE1'),
-    othR = mkCont('RE2'),
-    lineName = (l: RideLeg) => l.line?.name || '';
+    othR = mkCont('RE2');
   const coupled = { ...re1, headsign: 'Domodossola (I) | Zweisimmen' };
   const branch = { ...sameR, headsign: 'Domodossola (I)' },
     other = { ...othR, headsign: 'Zweisimmen' };
@@ -341,8 +345,6 @@ await testAsync('rowNotes, cancelled/missed lists, alerts, walk features, rides 
       /^Stairs not checked/.test(N.stairsUnknown([{ approx: true }], { fewerStairs: true })!) &&
       !N.stairsUnknown([{ approxTo: 3 }], {}) &&
       !N.stairsUnknown([{}], { stepFree: true, fewerStairs: true }) &&
-      !N.continuesAs({ legs: [re1, sameR] }, lineName).length &&
-      N.continuesAs({ legs: [re1, othR] }, lineName)[0] === othR &&
       N.ACCESS[QuayAccess.AUTONOMOUS]!.text === 'Step-free boarding' &&
       N.ACCESS[QuayAccess.AUTONOMOUS]!.ok &&
       !N.ACCESS[QuayAccess.ASSISTED_ON_NOTICE]!.ok,
@@ -478,7 +480,7 @@ await testAsync('KanteJourney.onboard(): the ride on from here, and its via', as
       r.legs[0].straightHops.join() === '2' &&
       ob.best.dep === t0 + 240 &&
       ob.best.t0 === (t0 + 240) * 1000 &&
-      r.live[0].trip === trip &&
+      r.live[0].trip.tripId === trip.tripId &&
       r.live[0].at === 1234 &&
       ob.list.length === 1 &&
       !ob.earlier &&
@@ -1041,7 +1043,7 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     refreshHandler = (held) => {
       most1 = Math.max(
         most1,
-        (held as { legs: unknown[] }[]).reduce((n, h) => n + h.legs.length, 0),
+        held.reduce((n, h) => n + h.legs.length, 0),
       );
       return answered(held);
     };
@@ -1054,9 +1056,8 @@ await testAsync('joinPlans: engine failures, requests at a time, other ways, jou
     refreshHandler = async (held) => ({
       trips: [{ tripId: 'ic', serviceDate: rv(own).serviceDate, calls: now }],
       said: held.map((h) => {
-        const { dep, toSeq } = (h as { legs: { kind: { value: { dep: number; toSeq: number } } }[] }).legs[0].kind
-          .value;
-        return create(PB.JourneySaidSchema, { leave: dep - 60, rides: [{ cancelled: off(toSeq) }, {}] });
+        const { dep, toSeq } = h.legs[0].kind.value as PB.HeldRide;
+        return create(PB.JourneySaidSchema, { leave: dep! - 60, rides: [{ cancelled: off(toSeq) }, {}] });
       }),
       realtime: true,
     });
