@@ -244,7 +244,12 @@ pub fn closer(req: &pb::PlanRequest) -> Option<pb::PlanRequest> {
     };
     Some(pb::PlanRequest {
         options: Some(options),
-        choose: Some(pb::Choose { window_s: c.window_s, strict_walk: c.strict_walk, ..Default::default() }),
+        choose: Some(pb::Choose {
+            window_s: c.window_s,
+            strict_walk: c.strict_walk,
+            fewer_changes: c.fewer_changes,
+            ..Default::default()
+        }),
         ..req.clone()
     })
 }
