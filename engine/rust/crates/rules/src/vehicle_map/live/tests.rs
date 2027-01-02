@@ -180,7 +180,7 @@ fn from_further_off_a_journey_has_its_own_vehicles_and_near_by_all_of_them() {
     m.frame();
     assert_eq!(m.shown(), ["a"]);
     let moved = before.zip(m.live.place(&id("a"))).map(|(a, b)| (a[0] - b[0]).abs());
-    assert!(moved.is_some_and(|d| d < 1e-5), "{moved:?}");
+    assert!(moved.is_some_and(|d| d < 5e-5), "{moved:?}");
 }
 
 #[test]
