@@ -81,7 +81,7 @@ fn fallback_station_search(app: &App, q: &str, near: Option<LatLon>, limit: usiz
     }
     let tokens: Vec<&str> = q.split(' ').collect();
     let mut hits: Vec<(f32, u32)> = app
-        .station_norm
+        .station_norm()
         .iter()
         .enumerate()
         .filter(|(_, name)| tokens.iter().all(|t| name.split(' ').any(|w| w.starts_with(t))))

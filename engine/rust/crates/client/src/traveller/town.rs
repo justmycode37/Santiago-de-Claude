@@ -198,7 +198,17 @@ pub fn engine() -> anyhow::Result<Engine> {
         links: vec![crate::tests::no_link(); tt.stops.len()].into(),
         side_strings: Default::default(),
     };
-    Engine::of(1, base::Base { map, tt, links, paths: paths(), shapes: Default::default() })
+    Engine::of(
+        1,
+        base::Base {
+            indexes: Some((kante_raptor::Router::new(std::sync::Arc::new(tt.clone())).bounds(), Default::default())),
+            map,
+            tt,
+            links,
+            paths: paths(),
+            shapes: Default::default(),
+        },
+    )
 }
 
 /// How late each trip is, or that it does not run, by its id.

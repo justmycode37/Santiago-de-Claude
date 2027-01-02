@@ -22,7 +22,7 @@ struct Files {
     trips: OnceLock<u64>,
     now: Mutex<Made>,
     profiles: Mutex<Made>,
-    days: Mutex<HashMap<i32, (String, Bytes)>>,
+    days: Mutex<HashMap<(i32, bool), (String, Bytes)>>,
 }
 
 impl Files {
@@ -63,17 +63,22 @@ impl Files {
             file::write_one(0, &Overlay { occupancy, profiles, ..Overlay::of(&self.app, trips) })
         })
     }
-    fn day(&self, date: i32) -> anyhow::Result<Option<(String, Bytes)>> {
+    fn day(&self, date: i32, compact: bool) -> anyhow::Result<Option<(String, Bytes)>> {
         let Some((_, _, v)) = self.occupancy().filter(|o| (o.0..=o.1).contains(&date)) else { return Ok(None) };
         // One day at a time: who asks for the same one meanwhile takes it from here.
         let (tag, mut days) = (format!("{v:x}-{date}"), self.days.lock());
-        if let Some(f) = days.get(&date).filter(|f| f.0 == tag) {
+        if let Some(f) = days.get(&(date, compact)).filter(|f| f.0 == tag) {
             return Ok(Some(f.clone()));
         }
         let forecast = self.app.occupancy.read().clone();
-        let made = (tag, Bytes::from(file::write_one(0, &forecast.day(date))?));
+        let data = if compact {
+            file::write_one(0, &forecast.compact_day(date))?
+        } else {
+            file::write_one(0, &forecast.day(date))?
+        };
+        let made = (tag, Bytes::from(data));
         days.retain(|_, f| f.0.starts_with(&format!("{v:x}-")));
-        days.insert(date, made.clone());
+        days.insert((date, compact), made.clone());
         Ok(Some(made))
     }
 }
@@ -127,7 +132,11 @@ pub fn routes(app: Arc<App>, dir: &std::path::Path) -> Router {
         )
         .route(
             "/live/occupancy/{day}",
-            get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, move || f.day(day))),
+            get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, move || f.day(day, false))),
+        )
+        .route(
+            "/live/v4/occupancy/{day}",
+            get(|State(f): State<Arc<Files>>, Path(day): Path<i32>, h: HeaderMap| answer(h, move || f.day(day, true))),
         )
         .with_state(files)
         .merge(self::files(dir))

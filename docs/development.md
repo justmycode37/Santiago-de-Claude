@@ -5,7 +5,9 @@ files it imports, and what is used only now and then (the 3D station view, Scan,
 of its own that are fetched the first time they are needed. Source maps come with every file.
 
 ```bash
-npm install     # once; needs Node.js 22.18 or newer, and Rust with `rustup target add wasm32-unknown-unknown` (the rules shared with the phones)
+npm install     # once, needs Node.js 22.18 or newer
+rustup target add wasm32-unknown-unknown
+rustup toolchain install nightly --profile minimal --component rust-src
 cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
 engine/client/build.sh   # required for both development and release builds
 npm run dev     # builds apps/web/dist/, serves http://localhost:8000, rebuilds when you save a file

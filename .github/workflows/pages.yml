@@ -61,6 +61,7 @@ jobs:
         run: |
           [ -z "$TESTED" ] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_DEBUG=0
           rustup target add wasm32-unknown-unknown
+          rustup toolchain install nightly --profile minimal --component rust-src
           engine/client/build.sh
           node --input-type=module -e '
             import { copyFileSync } from "node:fs";
@@ -140,6 +141,7 @@ jobs:
       - name: Verify generated RPCs and local query routing in the shipped WebAssembly
         run: |
           test -s engine/client/program/kante_client_bg.wasm
+          test -s engine/client/program/threads/kante_client_bg.wasm
           test -s engine/client/map-program/kante_map_bg.wasm
           node --test engine/client/local.test.mjs
       - name: Types

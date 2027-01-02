@@ -9,7 +9,23 @@ const KEPT = 'santiago-engine-',
   ANEW_BYTES = 300e6,
   MAX_FILES = 4000,
   SPARE_FILES = 500;
-const program = kanteProgram as unknown as Program;
+declare const __KANTE_THREADS__: string;
+async function loadProgram(wasm: string): Promise<{ program: Program; memory: WebAssembly.Memory }> {
+  if (self.crossOriginIsolated && typeof Worker === 'function') {
+    try {
+      const dir = new URL(__KANTE_THREADS__, self.location.href);
+      const [pool, module] = await Promise.all([
+        import(new URL('pool.mjs', dir).href),
+        WebAssembly.compileStreaming(fetch(new URL('kante_client_bg.wasm', dir))),
+      ]);
+      return await pool.start(2, module);
+    } catch {
+      // The pool may be unavailable offline or nested workers may be blocked.
+    }
+  }
+  const program = kanteProgram as unknown as Program;
+  return { program, memory: (await program.default({ module_or_path: wasm })).memory };
+}
 const say = (m: EngineSaid, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 const none = () => undefined;
 const clock = steadyClock();
@@ -113,7 +129,7 @@ async function tidy(release: string): Promise<void> {
     all = (await kept?.keys().catch(() => [])) ?? [];
   if (all.length > MAX_FILES)
     for (const k of all
-      .filter((r) => /\/(ground|near|search)\//.test(r.url))
+      .filter((r) => /\/(ground|detail|near|search)\//.test(r.url))
       .slice(0, all.length - MAX_FILES + SPARE_FILES))
       await kept!.delete(k);
 }
@@ -156,7 +172,8 @@ async function start(wasm: string, again: boolean): Promise<void> {
     why = isNone ? 'the server has no files for it' : 'the server does not answer';
     return off(!isNone);
   }
-  ({ memory } = await program.default({ module_or_path: wasm }));
+  const { program, memory: programMemory } = await loadProgram(wasm);
+  memory = programMemory;
   const session = new program.Session(noted || undefined, again, clock());
   engine = runEngine(session, {
     clock,

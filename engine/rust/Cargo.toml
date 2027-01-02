@@ -45,7 +45,7 @@ chrono = "0.4"
 chrono-tz = "0.10"
 quick-xml = "0.42"
 osmpbf = "0.3"
-flate2 = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 parking_lot = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }

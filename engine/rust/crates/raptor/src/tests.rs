@@ -841,6 +841,17 @@ fn a_journey_of_many_rides() {
 }
 
 #[test]
+fn optimistic_access_includes_boardings_past_the_window() {
+    let w = net(2, &[(Mode::Rail, &[0, 1], &[hm(9, 25), hm(9, 40)])]);
+    let mut probe = w.pq(hm(8, 0), &[(0, 1200)], &[(1, 0)]).win(3600).late(&[1800]);
+    assert!(probe.0.plan(&probe.1).is_empty());
+    probe.1.access_max = 2400;
+    let js = probe.run();
+    assert_eq!(js.len(), 1);
+    assert_eq!(js[0].dep, hm(8, 30));
+}
+
+#[test]
 fn access_late_penalties() {
     let w = net(
         3,

@@ -45,6 +45,12 @@ const COMPACT: bool = cfg!(any(target_arch = "wasm32", target_os = "ios", target
 /// How late a vehicle can be for `vehicles` to find it by the quarter hours; later ones are found pattern by pattern.
 const COMMON_DELAY: Secs = BUCKET;
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Bounds {
+    spans: Vec<(Secs, Secs)>,
+    graph: lower_bounds::Graph,
+}
+
 pub struct Router {
     tt: Arc<Timetable>,
     pat_span: Vec<(Secs, Secs)>,
@@ -71,13 +77,23 @@ impl Router {
                 (first.iter().min().unwrap(), last.iter().max().unwrap())
             })
             .collect();
+        let graph = lower_bounds::Graph::new(&tt);
+        Self::with_bounds(tt, Bounds { spans: pat_span, graph }).expect("bounds of this timetable")
+    }
+
+    pub fn bounds(&self) -> Bounds {
+        Bounds { spans: self.pat_span.clone(), graph: self.lb_graph.clone() }
+    }
+
+    pub fn with_bounds(tt: Arc<Timetable>, bounds: Bounds) -> anyhow::Result<Self> {
+        let Bounds { spans: pat_span, graph: lb_graph } = bounds;
+        anyhow::ensure!(pat_span.len() == tt.patterns.len() && lb_graph.fits(&tt), "inconsistent timetable bounds");
         let mut has_cont = vec![0u64; tt.trips.len() / 64 + 1];
         for c in &tt.continuations {
             has_cont[c.from as usize >> 6] |= 1 << (c.from & 63);
         }
         assert!(plan::layers_fit(tt.stops.len()), "{} stops: too many for the via layers' keys", tt.stops.len());
-        let lb_graph = lower_bounds::Graph::new(&tt);
-        Router {
+        Ok(Router {
             tt,
             pat_span,
             has_cont,
@@ -88,7 +104,7 @@ impl Router {
             lb_graph,
             target_bounds: AtomicBool::new(true),
             memo: Default::default(),
-        }
+        })
     }
 
     pub fn set_target_bounds(&self, on: bool) {
@@ -229,6 +245,8 @@ pub struct Query<'a> {
     pub window: Secs,
     pub max_arr: Option<Secs>,
     pub access: &'a [(StopIdx, Secs)],
+    /// Upper end of an optimistic long walk. Zero for exact access times.
+    pub access_max: Secs,
     pub access_late: &'a [Secs],
     pub egress: &'a [(StopIdx, Secs)],
     pub onboard: Option<Onboard>,
@@ -276,6 +294,7 @@ impl<'a> Query<'a> {
             window: 0,
             max_arr: None,
             access,
+            access_max: 0,
             access_late: &[],
             egress,
             onboard: None,

@@ -17,6 +17,9 @@ use std::sync::{atomic::AtomicBool, Arc, OnceLock};
 pub mod restore;
 use restore::Wanted;
 
+/// Alighting stops to route exactly on the first pass. Keep the full
+/// boarding radius because access times also determine the departure window.
+pub const FIRST_EGRESS_S: Secs = 300;
 const LONG_WALK_SAVES: Secs = 30 * 60;
 const FARTHEST_REACH: Secs = 90 * 60;
 const LONGEST_WALK_M: f32 = 20_000.0;
@@ -981,7 +984,7 @@ impl App {
             Err(e) => e == NO_STOP,
         });
         let asked = longest_walk(&opt);
-        let first = self.plan_within(req, &opt, time, page, wanted, asked);
+        let first = self.plan_within(req, &opt, time, page, wanted, asked, Some(asked.min(FIRST_EGRESS_S)));
         if !nothing(&first) || req.choose.as_ref().is_some_and(|c| c.strict_walk) {
             return first;
         }
@@ -989,7 +992,7 @@ impl App {
         for reach in [2 * asked, FARTHEST] {
             if reach > tried && reach <= FARTHEST {
                 tried = reach;
-                let r = self.plan_within(req, &opt, time, page, wanted, reach);
+                let r = self.plan_within(req, &opt, time, page, wanted, reach, None);
                 if !nothing(&r) {
                     return r;
                 }
@@ -1101,6 +1104,71 @@ impl App {
         out
     }
 
+    // Stops outside the initial radius get optimistic times until the
+    // frontier and alternative rides prove they cannot affect the answer.
+    fn probe_walks(
+        &self,
+        ep: &Endpoint,
+        profile: &WalkProfile,
+        reach: Secs,
+        far: Secs,
+        radius_s: Secs,
+        to_here: bool,
+    ) -> (Arc<Reach>, Vec<(StopIdx, Secs)>) {
+        let mut near = self.reach_one(ep, profile, reach, radius_s, to_here, false).0;
+        let mut pending = Vec::new();
+        let mut beyond = Vec::new();
+        if self.short() {
+            return (near, beyond);
+        }
+        let speed = profile.speed_mps;
+        let radius = speed * far as f32;
+        // Same distance bound as the walking search, including possible lift shortcuts.
+        let rate = 0.995 / speed.max(ESCALATOR_MPS);
+        let saved = if profile.lifts {
+            self.walk.as_ref().unwrap().lifts().1.iter().map(|r| (rate * r - LIFT_S).max(0.0)).sum()
+        } else {
+            0.0
+        };
+        self.stop_grid.around(ep.pos, radius, |s| {
+            let d = self.tt.stops[s as usize].pos.dist_m(&ep.pos);
+            if d > radius || near.stops.binary_search_by_key(&s, |x| x.0).is_ok() {
+                return;
+            }
+            let link = self.link(s);
+            let secs = if near.end.joins.is_empty() || (link.is_none() && d <= 250.0) {
+                (d * 1.35 * self.guess / speed).ceil() as Secs
+            } else if let Some(link) = link {
+                let t = link.snap();
+                near.end
+                    .joins
+                    .iter()
+                    .map(|j| {
+                        let graph = (rate * j.snap.pos.dist_m(&t.pos) - saved).max(0.0);
+                        (graph + (j.extra_m + t.dist_m) / speed).floor() as Secs
+                    })
+                    .min()
+                    .unwrap()
+            } else {
+                return;
+            };
+            if d > speed * radius_s as f32 && d <= speed * reach as f32 && secs <= reach - ACCESS_BUFFER_S {
+                pending.push((s, secs + ACCESS_BUFFER_S));
+            } else if secs <= far - ACCESS_BUFFER_S {
+                beyond.push((s, secs + ACCESS_BUFFER_S));
+            }
+        });
+        if !pending.is_empty() {
+            // Keep the cached reach exact for retries and other requests.
+            let stops = &mut Arc::make_mut(&mut near).stops;
+            stops.extend(pending);
+            stops.sort_unstable();
+        }
+        beyond.sort_unstable();
+        (near, beyond)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn plan_within(
         &self,
         req: &pb::PlanRequest,
@@ -1109,6 +1177,7 @@ impl App {
         pg: Option<Page>,
         wanted: Option<&Wanted>,
         reach: Secs,
+        egress_radius: Option<Secs>,
     ) -> Result<pb::PlanResponse, String> {
         let (t0, tt, now) = (Instant::now(), &self.tt, Moment::now());
         let asked = match pg {
@@ -1142,12 +1211,25 @@ impl App {
         if via_ep.iter().any(|v| same(v, &to_ep) || matches!(&from_ep, Some(Ok(e)) if same(v, e))) {
             return Err("a via station or place is an end of the journey".into());
         }
+        let probe = self.ground.is_some()
+            && self.walk.is_some()
+            && far > reach
+            && pg.is_none()
+            && via_ep.is_empty()
+            && onboard.is_none()
+            && window == 0
+            && wanted.is_none_or(|w| w.rides.is_none());
+        let egress_radius = egress_radius.filter(|_| probe);
+        let endpoint = |ep: &Endpoint, to_here| {
+            if let Some(radius) = egress_radius {
+                self.probe_walks(ep, &profile, reach, far, if to_here { radius } else { reach }, to_here)
+            } else {
+                self.reach_and_beyond(ep, &profile, reach, far, to_here)
+            }
+        };
         let ends = || match &from_ep {
             Some(Ok(ep)) => {
-                let (e, a) = rayon::join(
-                    || self.reach_and_beyond(&to_ep, &profile, reach, far, true),
-                    || self.reach_and_beyond(ep, &profile, reach, far, false),
-                );
+                let (e, a) = rayon::join(|| endpoint(&to_ep, true), || endpoint(ep, false));
                 (e, Some(a))
             }
             _ => (self.reach_and_beyond(&to_ep, &profile, reach, far, true), None),
@@ -1279,6 +1361,7 @@ impl App {
             window: 0,
             max_arr: None,
             access: &[],
+            access_max: if egress_radius.is_some() { far } else { 0 },
             access_late: &[],
             egress: &egress.stops,
             onboard: None,
@@ -1356,7 +1439,8 @@ impl App {
                 modes: query.modes,
                 live,
                 access: &[],
-                egress: &egress.stops,
+                egress: &egress,
+                pending: AtomicBool::new(false),
             };
             let journeys = self.finish_journeys(
                 &shown,
@@ -1390,6 +1474,7 @@ impl App {
         let from_end =
             WalkEnd { name: from_ep.place.name.clone(), pos: from_ep.pos, stop: None, end: access.end.clone() };
         query.access = &access.stops;
+        let partial = egress.partial();
         let access_wide: Vec<(StopIdx, Secs)> = access.stops.iter().chain(&far_access).copied().collect();
         let access_late: Vec<Secs> =
             access.stops.iter().map(|_| 0).chain(far_access.iter().map(|_| LONG_WALK_SAVES)).collect();
@@ -1446,6 +1531,21 @@ impl App {
         let (mut picked, mut qdate) = (Vec::new(), 0);
         if search_near || search_wide {
             match dir {
+                Dir::After(t) if egress_radius.is_some() && (search_wide || partial) => {
+                    let (d, s) = time::from_unix(t);
+                    (qdate, query.date) = (d, d);
+                    picked = run_q(&query, true, s, 4 * 3600, 4);
+                    // Check the full frontier before truncating or displaying any
+                    // journey. Sparse service also needs the longer exact search.
+                    let safe = picked.iter().filter(|j| j.dep <= s + 4 * 3600 - 1800).count();
+                    if safe < 3 || picked.iter().any(is_long) {
+                        return self.plan_within(req, opt, time, pg, wanted, reach, None);
+                    }
+                    if partial && picked.iter().any(|j| matches!(j.legs.last(), Some(Leg::Egress { from, .. }) if !egress.via.contains_key(from))) {
+                        return self.plan_within(req, opt, time, pg, wanted, reach, Some(reach));
+                    }
+                    picked.truncate(safe);
+                }
                 Dir::After(t) if window > 0 => {
                     let (d, s) = time::from_unix(t);
                     (qdate, query.date) = (d, d);
@@ -1547,7 +1647,8 @@ impl App {
             modes: query.modes,
             live,
             access: &access.stops,
-            egress: &egress.stops,
+            egress: &egress,
+            pending: AtomicBool::new(false),
         };
         let arrive_limit = match dir {
             Dir::ArriveBy(t) => Some(t),
@@ -1566,6 +1667,9 @@ impl App {
             arrive_limit,
             &via_ends,
         );
+        if partial && lw.pending.load(std::sync::atomic::Ordering::Relaxed) {
+            return self.plan_within(req, opt, time, pg, wanted, reach, Some(reach));
+        }
         let start = match dir {
             Dir::After(t) => t,
             Dir::Before(t) | Dir::ArriveBy(t) => journeys.last().map_or(t, |j| i64::from(j.dep)),
@@ -2042,7 +2146,15 @@ pub struct Leeway<'a> {
     pub modes: u16,
     pub live: Option<&'a dyn LiveView>,
     pub access: &'a [(StopIdx, Secs)],
-    pub egress: &'a [(StopIdx, Secs)],
+    egress: &'a Reach,
+    pending: AtomicBool,
+}
+impl Leeway<'_> {
+    fn check_egress(&self, s: StopIdx) {
+        if self.egress.partial() && !self.egress.via.contains_key(&s) {
+            self.pending.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -2229,7 +2341,7 @@ impl App {
         }
         let margin_drop = if last { 0 } else { lw.margin as i64 };
         let (ends, by): (FxHashMap<StopIdx, i64>, i64) = if last {
-            (lw.egress.iter().map(|&(s, secs)| (s, secs as i64)).collect(), journey_arr + LAST_SLACK_S)
+            (lw.egress.stops.iter().map(|&(s, secs)| (s, secs as i64)).collect(), journey_arr + LAST_SLACK_S)
         } else {
             let nx = rides[i + 1];
             let at = self.trip_stops(nx.trip)[nx.from];
@@ -2265,6 +2377,9 @@ impl App {
                 continue;
             };
             let (ps, badge) = (tt.pattern_stops(pat), self.line_badge(trip));
+            if last {
+                lw.check_egress(ps[k]);
+            }
             found.push(Way {
                 at,
                 dep,
@@ -2306,6 +2421,9 @@ impl App {
         if let Some(p) = prev {
             let ps = self.trip_stops(p.trip);
             if let Some((at, k, w)) = self.best_alight(p.trip, p.date, p.to + 1, &ends, by, lw.live) {
+                if last {
+                    lw.check_egress(ps[k]);
+                }
                 let off = self.live_arr(p.trip, p.date, k, lw.live);
                 found.push(Way {
                     at,
@@ -2327,6 +2445,9 @@ impl App {
             }
             let off = self.live_arr(p.trip, p.date, p.to, lw.live);
             if let Some(&w) = ends.get(&ps[p.to]).filter(|&&w| w - margin_drop > 0 && off + w <= by) {
+                if last {
+                    lw.check_egress(ps[p.to]);
+                }
                 found.push(walk_way(off, off + w, w - margin_drop));
             }
         }
@@ -2769,6 +2890,32 @@ mod tests {
         tt.service_bits = vec![0b1, 0b1].into();
         (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3].into(), vec![(0, 0), (0, 1), (0, 2)]);
         tt
+    }
+
+    #[test]
+    fn an_optimistic_exit_is_verified_before_showing_an_alternative() {
+        let mut app = App::bare(transfer_timetable());
+        app.walk = Some(kante_walk::WalkRouter::new(Arc::new(WalkGraph::default())));
+        let (ep, profile) = (app.station_end(0), WalkProfile::normal(1.4));
+        let (egress, _) = app.probe_walks(&ep, &profile, 1200, 2400, FIRST_EGRESS_S, true);
+        assert!(egress.partial() && egress.stops.iter().any(|&(s, _)| s == 1));
+        let lw = Leeway {
+            date: 0,
+            footpaths: &app.fp_normal,
+            speed: 1.4,
+            margin: 0,
+            modes: 0,
+            live: None,
+            access: &[],
+            egress: &egress,
+            pending: AtomicBool::new(false),
+        };
+        lw.check_egress(0);
+        assert!(!lw.pending.load(std::sync::atomic::Ordering::Relaxed));
+        lw.check_egress(1);
+        assert!(lw.pending.into_inner());
+        let exact = app.reach(&ep, &profile, 1200, true);
+        assert!(!exact.partial() && exact.via.contains_key(&1));
     }
 
     fn transfer_with_egress(app: &App, profile: &WalkProfile) -> pb::Journey {

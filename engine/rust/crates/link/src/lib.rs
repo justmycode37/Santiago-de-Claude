@@ -1466,7 +1466,7 @@ pub mod doors {
         }
         fn within(&self, g: &FrozenGrid<u32>, bb: [f32; 4]) -> Vec<u32> {
             if let Some(ground) = &self.ground {
-                ground.covers(&kante_core::BBox {
+                ground.detail(&kante_core::BBox {
                     min: LatLon::from_xy(bb[0], bb[1]),
                     max: LatLon::from_xy(bb[2], bb[3]),
                 });

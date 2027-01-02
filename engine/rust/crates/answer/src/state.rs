@@ -74,7 +74,7 @@ pub struct App {
     pub search: Option<Box<dyn Places>>,
     pub stop_grid: PointGrid,
     ids: Ids,
-    pub station_norm: Vec<String>,
+    pub station_norm: std::sync::OnceLock<Vec<String>>,
     pub live: RwLock<LiveState>,
     pub profiles: RwLock<crate::profiles::Profiles>,
     pub occupancy: RwLock<Arc<crate::occupancy::Forecast>>,
@@ -89,26 +89,41 @@ pub struct App {
     pub guess: f32,
 }
 
-/// The timetable's stations and stops in the order of their ids, to find them by it without a second copy of all the ids.
+/// The timetable's stations and stops in the order of their ids, built lazily on first lookup.
 struct Ids {
-    stations: Vec<StationIdx>,
-    stops: Vec<StopIdx>,
-    sloids: Vec<StopIdx>,
+    with_sloids: bool,
+    stations: std::sync::OnceLock<Vec<StationIdx>>,
+    stops: std::sync::OnceLock<Vec<StopIdx>>,
+    sloids: std::sync::OnceLock<Vec<StopIdx>>,
 }
 impl Ids {
-    fn new(tt: &Timetable, with_sloids: bool) -> Ids {
-        fn sorted<'a>(all: impl Iterator<Item = u32>, id: impl Fn(u32) -> &'a str) -> Vec<u32> {
-            let mut v: Vec<u32> = all.collect();
-            v.sort_unstable_by_key(|&i| (id(i), i));
-            v
-        }
-        let stops = || 0..tt.stops.len() as u32;
-        let sloid = |s: u32| tt.stops[s as usize].sloid.as_str();
+    fn new(with_sloids: bool) -> Ids {
         Ids {
-            stations: sorted(0..tt.stations.len() as u32, |s| &tt.stations[s as usize].gtfs_id),
-            stops: sorted(stops(), |s| &tt.stops[s as usize].gtfs_id),
-            sloids: sorted(stops().filter(|&s| with_sloids && !sloid(s).is_empty()), sloid),
+            with_sloids,
+            stations: std::sync::OnceLock::new(),
+            stops: std::sync::OnceLock::new(),
+            sloids: std::sync::OnceLock::new(),
         }
+    }
+    fn sorted<'a>(all: impl Iterator<Item = u32>, id: impl Fn(u32) -> &'a str) -> Vec<u32> {
+        let mut v: Vec<u32> = all.collect();
+        v.sort_unstable_by_key(|&i| (id(i), i));
+        v
+    }
+    fn stations(&self, tt: &Timetable) -> &[StationIdx] {
+        self.stations.get_or_init(|| Self::sorted(0..tt.stations.len() as u32, |s| &tt.stations[s as usize].gtfs_id))
+    }
+    fn stops(&self, tt: &Timetable) -> &[StopIdx] {
+        self.stops.get_or_init(|| Self::sorted(0..tt.stops.len() as u32, |s| &tt.stops[s as usize].gtfs_id))
+    }
+    fn sloids(&self, tt: &Timetable) -> &[StopIdx] {
+        self.sloids.get_or_init(|| {
+            if !self.with_sloids {
+                return Vec::new();
+            }
+            let sloid = |s: u32| tt.stops[s as usize].sloid.as_str();
+            Self::sorted((0..tt.stops.len() as u32).filter(|&s| !sloid(s).is_empty()), sloid)
+        })
     }
     fn find<'a, 'b>(all: &'b [u32], id: &str, of: impl Fn(u32) -> &'a str) -> &'b [u32] {
         let from = all.partition_point(|&i| of(i) < id);
@@ -121,10 +136,18 @@ pub struct Endpoint {
     pub pos: LatLon,
     pub station: Option<StationIdx>,
 }
+#[derive(Clone)]
 pub struct Reach {
     pub stops: Vec<(StopIdx, Secs)>,
     pub end: End,
+    /// Only verified walks have an entry, including zero-time station walks.
     pub via: FxHashMap<StopIdx, &'static str>,
+}
+
+impl Reach {
+    pub(crate) fn partial(&self) -> bool {
+        self.stops.len() > self.via.len()
+    }
 }
 
 #[derive(PartialEq, Clone)]
@@ -134,6 +157,7 @@ struct ReachKey {
     name: String,
     profile: WalkProfile,
     max_s: Secs,
+    radius_s: Secs,
     to_here: bool,
 }
 
@@ -144,6 +168,7 @@ fn reach_key(ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -
         name: ep.place.name.clone(),
         profile: WalkProfile { at: None, ..*profile },
         max_s,
+        radius_s: max_s,
         to_here,
     }
 }
@@ -338,8 +363,8 @@ impl App {
             fp_step_free: Footpaths::default(),
             fp_few: Footpaths::default(),
             stop_grid: PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0),
-            ids: Ids::new(&tt, with_sloids),
-            station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
+            ids: Ids::new(with_sloids),
+            station_norm: std::sync::OnceLock::new(),
             live: RwLock::new(LiveState { view: None, meta: Default::default(), siri_at: None, gtfs_at: None }),
             profiles: Default::default(),
             occupancy: Default::default(),
@@ -378,8 +403,11 @@ impl App {
     pub fn trip_stops(&self, t: TripIdx) -> &[StopIdx] {
         self.tt.pattern_stops(self.tt.trips[t as usize].pattern)
     }
+    pub fn station_norm(&self) -> &[String] {
+        self.station_norm.get_or_init(|| self.tt.stations.iter().map(|s| text::normalize(&s.name)).collect())
+    }
     pub fn quays_of(&self, id: &str) -> Vec<StopIdx> {
-        let known = Ids::find(&self.ids.sloids, id, |s| &self.tt.stops[s as usize].sloid);
+        let known = Ids::find(self.ids.sloids(&self.tt), id, |s| &self.tt.stops[s as usize].sloid);
         if known.is_empty() {
             self.stop_by_id(id).into_iter().collect()
         } else {
@@ -387,10 +415,10 @@ impl App {
         }
     }
     pub fn stop_by_id(&self, id: &str) -> Option<StopIdx> {
-        Ids::find(&self.ids.stops, id, |s| &self.tt.stops[s as usize].gtfs_id).last().copied()
+        Ids::find(self.ids.stops(&self.tt), id, |s| &self.tt.stops[s as usize].gtfs_id).last().copied()
     }
     pub fn station_by_id(&self, id: &str) -> Option<StationIdx> {
-        Ids::find(&self.ids.stations, id, |s| &self.tt.stations[s as usize].gtfs_id).last().copied()
+        Ids::find(self.ids.stations(&self.tt), id, |s| &self.tt.stations[s as usize].gtfs_id).last().copied()
     }
     pub fn live_view(&self) -> Option<Arc<dyn LiveView>> {
         self.live.read().view.clone()
@@ -610,16 +638,17 @@ impl App {
         }
     }
 
-    fn reach_one(
+    pub(crate) fn reach_one(
         &self,
         ep: &Endpoint,
         profile: &WalkProfile,
         max_s: Secs,
+        radius_s: Secs,
         to_here: bool,
         warm: bool,
     ) -> (Arc<Reach>, usize) {
         let (key, closed) = (
-            reach_key(ep, profile, max_s, to_here),
+            ReachKey { radius_s, ..reach_key(ep, profile, max_s, to_here) },
             self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at)),
         );
         let (hit, deps) = self.reaches.lock().lookup(&key, &closed, warm);
@@ -627,7 +656,7 @@ impl App {
             return (r, 0);
         }
         let deps = deps.filter(|_| self.ground.is_none()); // (of a part of the map there may be more by now)
-        let (had, (search, best, near, end)) = (deps.is_some(), self.reach_ends(ep, profile, max_s, to_here));
+        let (had, (search, best, near, end)) = (deps.is_some(), self.reach_ends(ep, profile, radius_s, to_here));
         let (r, found) = match deps {
             Some(d) => {
                 (Arc::new(Reach { end: end.clone(), ..self.reach_now_from(ep, &search, best, &near, &end, max_s) }), d)
@@ -648,7 +677,7 @@ impl App {
     }
 
     pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Arc<Reach> {
-        self.reach_one(ep, profile, max_s, to_here, false).0
+        self.reach_one(ep, profile, max_s, max_s, to_here, false).0
     }
 
     fn pair_inner(
@@ -661,7 +690,7 @@ impl App {
         warm: bool,
     ) -> (Arc<Reach>, Arc<Reach>, usize) {
         if far <= reach {
-            let (r, n) = self.reach_one(ep, profile, reach, to_here, warm);
+            let (r, n) = self.reach_one(ep, profile, reach, reach, to_here, warm);
             return (r.clone(), r, n);
         }
         let (k_near, k_far) = (reach_key(ep, profile, reach, to_here), reach_key(ep, profile, far, to_here));
@@ -674,11 +703,11 @@ impl App {
         match (hit_n, hit_f) {
             (Some(rn), Some(rf)) => (rn, rf, 0),
             (Some(rn), None) => {
-                let (rf, n) = self.reach_one(ep, profile, far, to_here, warm);
+                let (rf, n) = self.reach_one(ep, profile, far, far, to_here, warm);
                 (rn, rf, n)
             }
             (None, Some(rf)) => {
-                let (rn, n) = self.reach_one(ep, profile, reach, to_here, warm);
+                let (rn, n) = self.reach_one(ep, profile, reach, reach, to_here, warm);
                 (rn, rf, n)
             }
             (None, None) => {
@@ -1014,6 +1043,7 @@ mod tests {
             name: "Pinned location".into(),
             profile: crate::plan::profile_from(&wire::PlanOptions::default()),
             max_s: 1200,
+            radius_s: 1200,
             to_here: false,
         }
     }

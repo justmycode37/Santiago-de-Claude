@@ -18,7 +18,7 @@ const BUDGET_PER_CALL: f64 = 1.0;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Csr<W> {
     off: Vec<u32>,
     from: Vec<Node>,
@@ -54,7 +54,9 @@ impl Csr<Secs> {
 }
 
 /// `stops`: a station's stops; `conts`: the patterns whose trips run on as one of a pattern's.
-pub(crate) struct Graph {
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Graph {
+    #[serde(skip, default = "next_id")]
     id: u64,
     st: Vec<Node>,
     csr: Csr<Secs>,
@@ -62,7 +64,27 @@ pub(crate) struct Graph {
     conts: Csr<()>,
 }
 
+fn next_id() -> u64 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Graph {
+    pub(crate) fn fits(&self, tt: &Timetable) -> bool {
+        fn valid<W>(c: &Csr<W>, n: usize, limit: usize) -> bool {
+            c.off.len() == n + 1
+                && c.off[0] == 0
+                && c.off.is_sorted()
+                && c.off[n] as usize == c.from.len()
+                && c.from.len() == c.w.len()
+                && c.from.iter().all(|&v| (v as usize) < limit)
+        }
+        let n = tt.stations.len();
+        self.st.iter().copied().eq(tt.stops.iter().map(|s| s.station))
+            && valid(&self.csr, n, n)
+            && valid(&self.stops, n, tt.stops.len())
+            && valid(&self.conts, tt.patterns.len(), tt.patterns.len())
+    }
+
     pub(crate) fn new(tt: &Timetable) -> Graph {
         let st: Vec<Node> = tt.stops.iter().map(|s| s.station).collect();
         let mut edges: Vec<(Node, Node, Secs)> = (0..tt.patterns.len())
@@ -107,7 +129,7 @@ impl Graph {
         let mut stops: Vec<(Node, Node, ())> = st.iter().enumerate().map(|(s, &v)| (v, s as Node, ())).collect();
         stops.sort_unstable();
         Graph {
-            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            id: next_id(),
             st,
             csr: Csr::build(tt.stations.len(), &edges),
             stops: Csr::build(tt.stations.len(), &stops),

@@ -191,7 +191,7 @@ impl Tile {
 }
 impl Square {
     pub fn ways(&self) -> usize {
-        self.ways.len()
+        self.ways.len().max(self.houses.len()).max(self.rails.len())
     }
 }
 
@@ -209,6 +209,9 @@ pub struct Ids {
     houses: Vec<(u32, u32)>,
 }
 impl Ids {
+    pub(super) fn take_houses(&mut self) -> Self {
+        Self { houses: std::mem::take(&mut self.houses), ..Self::default() }
+    }
     pub fn edge(&self, at: u32) -> Option<u32> {
         self.edges.get(at as usize).copied()
     }
@@ -313,6 +316,15 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) ->
     g.slopes = Slopes::from_edges(&slopes);
 
     crate::note("graph");
+    let mut stops: Vec<(StopIdx, u32)> =
+        tiles.iter().flat_map(|t| &t.stops).filter_map(|&(s, e)| Some((s, ids.edge_at(e)?))).collect();
+    stops.sort_unstable();
+    stops.dedup();
+    let doors = join_doors(tiles, ground, &mut ids);
+    Ok(Joined { walk: WalkRouter::part(Arc::new(g), ground.clone(), &marks, lifts.clone(), &turns), doors, stops, ids })
+}
+
+pub(super) fn join_doors(tiles: &[&Square], ground: &Arc<Ground>, ids: &mut Ids) -> DoorIndex {
     let mut houses: Vec<(u32, u32, u32)> = tiles
         .iter()
         .enumerate()
@@ -363,15 +375,11 @@ pub fn join(tiles: &[&Square], ground: &Arc<Ground>, lifts: &(f32, Vec<f32>)) ->
         }
     }
     d.addr = addr.into();
-    let mut stops: Vec<(StopIdx, u32)> =
-        tiles.iter().flat_map(|t| &t.stops).filter_map(|&(s, e)| Some((s, ids.edge_at(e)?))).collect();
-    stops.sort_unstable();
-    stops.dedup();
     crate::note("doors");
     let mut doors = DoorIndex::new(d);
     crate::note("doorindex");
     doors.ground = Some(ground.clone());
-    Ok(Joined { walk: WalkRouter::part(Arc::new(g), ground.clone(), &marks, lifts.clone(), &turns), doors, stops, ids })
+    doors
 }
 
 #[cfg(not(target_arch = "wasm32"))]

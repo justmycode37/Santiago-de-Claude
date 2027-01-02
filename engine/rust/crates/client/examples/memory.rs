@@ -18,13 +18,19 @@ fn hex(s: &str) -> Vec<u8> {
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let files = Path::new(&args[0]);
-    let release = std::fs::read_dir(files)?.filter_map(|e| e.ok()).find(|e| e.path().is_dir()).unwrap().path();
+    let header: serde_json::Value = serde_json::from_slice(&std::fs::read(files.join("release.json"))?)?;
+    let header = header.get("v4").unwrap_or(&header);
+    let release = files.join(header["release"].as_str().unwrap());
     let live = args.get(2).filter(|s| !s.is_empty()).map(Path::new);
     let threads = std::env::var("THREADS").map_or(4, |n| n.parse().unwrap());
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build()?;
     let read = |name: &str| {
         if name.starts_with("live/") || name.starts_with("occupancy/") {
-            let file = live?.join(name.trim_start_matches("live/"));
+            let file = if header["format"] == 4 && name.starts_with("occupancy/") {
+                live?.join("v4").join(name)
+            } else {
+                live?.join(name.trim_start_matches("live/"))
+            };
             let data = std::fs::read(&file).ok();
             if data.is_none() {
                 eprintln!("no {}", file.display());
@@ -98,8 +104,8 @@ fn main() -> anyhow::Result<()> {
             ("footpaths", e.app.fp_normal.edges.len(), e.app.fp_normal.edges.heap_bytes()),
             (
                 "station_norm",
-                e.app.station_norm.len(),
-                strings(&mut e.app.station_norm.iter().map(|k| k.capacity() + 24)),
+                e.app.station_norm.get().map_or(&[][..], Vec::as_slice).len(),
+                strings(&mut e.app.station_norm.get().map_or(&[][..], Vec::as_slice).iter().map(|k| k.capacity() + 24)),
             ),
         ] {
             println!("  {:6.1} MB {n:9} {what}", mem::mb(bytes));

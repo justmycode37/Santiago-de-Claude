@@ -25,8 +25,8 @@ mod traveller;
 use ground::{Square, Tile};
 use places::Local;
 
-/// Of the files: a program reads only those of its own format. One more with every change to what is in them.
-pub const FORMAT: u32 = 3;
+/// Latest packed format. The reader also accepts format 3 during rollout.
+pub const FORMAT: u32 = 4;
 /// Ways kept from one question to the next: in the network, a town, as all of it is put together anew when a square
 /// comes in; and unpacked.
 const WAYS_JOINED: usize = 15_000;
@@ -88,6 +88,7 @@ pub struct Engine {
 /// `asked`: the last question that needed it.
 struct Loaded {
     cell: Cell,
+    detail: bool,
     tile: Square,
     asked: u64,
 }
@@ -125,26 +126,41 @@ impl Engine {
         Ok(Some(e))
     }
     fn of(release: u64, base: base::Base) -> Result<Engine> {
-        let base::Base { map, tt, links, paths, shapes } = base;
+        let base::Base { indexes, mut map, tt, links, paths, shapes } = base;
         ensure!(
             links.links.len() == tt.stops.len() && paths.off.len() == tt.stops.len() + 1,
             "links or footpaths of another timetable"
         );
-        let (tt, ground) = (Arc::new(tt), Arc::new(Ground::new(map.cells.iter().copied())));
-        let mut app = App::new(tt.clone(), Router::new(tt), true);
+        let tt = Arc::new(tt);
+        let mut ground = Ground::new(map.cells.iter().copied());
+        ground.bundled_detail = indexes.is_none();
+        let ground = Arc::new(ground);
+        let (router, block_size) = if let Some((bounds, split)) = indexes {
+            if let Some(near) = &mut map.near {
+                near.split = split;
+            }
+            (Router::with_bounds(tt.clone(), bounds)?, kante_shapes::BLOCK)
+        } else {
+            (Router::new(tt.clone()), kante_shapes::LEGACY_BLOCK)
+        };
+        let mut app = App::new(tt, router, true);
         (app.links, app.fp_normal, app.walk_bbox, app.walks_abroad) =
             (Some(links), paths, map.walk_bbox, map.walks_abroad);
         if !shapes.is_empty() {
-            let blocks = (0..shapes.hop_kind.len().div_ceil(kante_shapes::BLOCK)).map(|_| None).collect();
+            let blocks = (0..shapes.hop_kind.len().div_ceil(block_size)).map(|_| None).collect();
             app.shapes = Some(kante_shapes::Shapes {
-                lazy: Some(kante_shapes::Lazy { ground: ground.clone(), blocks }),
+                lazy: Some(kante_shapes::Lazy { ground: ground.clone(), blocks, block_size }),
                 ..shapes
             });
         }
         let places = Local::new(map.near, map.text, ground.clone(), release);
         app.search = Some(Box::new(places.clone()));
         app.ground = Some(ground.clone());
-        let cells = map.cells.iter().map(|&c| (kante_core::ground::file_of(c), c)).collect();
+        let cells = map
+            .cells
+            .iter()
+            .flat_map(|&c| [(kante_core::ground::file_of(c), c), (kante_core::ground::detail_file(c), c)])
+            .collect();
         let mut e = Engine {
             app,
             ground,
@@ -197,12 +213,27 @@ impl Engine {
         let (joined, kept) = (upto(WAYS_JOINED), upto(WAYS_KEPT));
         self.tiles.truncate(kept);
         self.ways = self.tiles[..joined].iter().map(|t| t.tile.ways()).sum();
-        self.ground.set(self.tiles[..joined].iter().map(|t| t.cell));
+        let streets = self.ground.set(self.tiles[..joined].iter().filter(|t| !t.detail).map(|t| t.cell));
+        let detail = self.ground.set_detail(self.tiles[..joined].iter().filter(|t| t.detail).map(|t| t.cell));
+        let tiles: Vec<_> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
+        // A new entrance can renumber doors, but leaves edges, hours and stop snaps intact.
+        if !streets && self.app.walk.is_some() {
+            if detail {
+                let old = self.ids.take_houses();
+                self.app.doors = Some(ground::join_doors(&tiles, &self.ground, &mut self.ids));
+                self.app.reaches.get_mut().move_to(&Moved {
+                    edge: &Some,
+                    hours: &Some,
+                    door: &|d| self.ids.door_at(old.door(d)?),
+                });
+            }
+            self.stale = false;
+            return Ok(());
+        }
         // (the old network makes room for the new one)
         let hours = self.app.walk.take().map_or_else(Vec::new, |w| w.graph().attrs.edge_hours.to_vec());
         self.app.doors = None;
         note("tiles");
-        let tiles: Vec<&Square> = self.tiles[..joined].iter().map(|t| &t.tile).collect();
         let part = ground::join(&tiles, &self.ground, &self.lifts)?;
         let links = &mut self.app.links.as_mut().context("no links")?.links;
         for l in links.iter_mut() {
@@ -230,17 +261,14 @@ impl Engine {
     }
 
     /// How much of the map this question needs, so far.
-    fn asks_for(&self) -> usize {
-        self.tiles.iter().filter(|t| t.asked == self.question).map(|t| t.tile.ways()).sum()
-    }
-    fn is_too_much(&self) -> bool {
-        self.asks_for() > self.ways_at_most
+    fn is_too_much(&self, question: u64) -> bool {
+        self.tiles.iter().filter(|t| t.asked == question).map(|t| t.tile.ways()).sum::<usize>() > self.ways_at_most
     }
 
     /// Whether this square is here: then it will be in the network.
-    fn recall(&mut self, cell: Cell) -> bool {
-        let Some(t) = self.tiles.iter_mut().find(|t| t.cell == cell) else { return false };
-        (t.asked, self.stale) = (self.question, true);
+    fn recall(&mut self, cell: Cell, detail: bool, asked: u64) -> bool {
+        let Some(t) = self.tiles.iter_mut().find(|t| t.cell == cell && t.detail == detail) else { return false };
+        (t.asked, self.stale) = (asked, true);
         true
     }
 
@@ -251,7 +279,11 @@ impl Engine {
                 let (day, mut f) = (day.parse()?, self.app.occupancy.write());
                 let f = Arc::get_mut(&mut f).context("in use")?;
                 if let Some(d) = data {
-                    f.add(file::read_one(d, 0)?);
+                    if self.ground.bundled_detail {
+                        f.add(file::read_one(d, 0)?);
+                    } else {
+                        f.add_day(day, file::read_one(d, 0)?)?;
+                    }
                 }
                 f.have.get_or_insert_default().insert(day);
             }
@@ -264,14 +296,17 @@ impl Engine {
             (kind, rest) => {
                 let data = data.with_context(|| format!("{name} is missing"))?;
                 match kind {
-                    "ground" => {
+                    "ground" | "detail" => {
+                        let detail = kind == "detail";
                         let cell = *self.cells.get(name).context("no such square")?;
-                        // (of what is too much no more is unpacked: `ask` says so)
-                        if !self.is_too_much() && !self.recall(cell) {
+                        // Prefetch arrives before go_on starts the question.
+                        let asked = self.question + u64::from(self.was.is_none());
+                        if !self.is_too_much(asked) && !self.recall(cell, detail, asked) {
                             self.tiles.push(Loaded {
+                                detail,
                                 cell,
                                 tile: file::read_one::<Tile>(data, self.release)?.unpack()?,
-                                asked: self.question,
+                                asked,
                             });
                             self.stale = true;
                         }
@@ -326,6 +361,28 @@ impl Engine {
         Ok(())
     }
 
+    fn endpoint_files(&self, request: &[u8]) -> Vec<String> {
+        use kante_answer::{plan, wire};
+        let Ok(req) = pb::PlanRequest::decode(request) else { return Vec::new() };
+        let Some(pb::plan_request::Start::From(from)) = req.start else { return Vec::new() };
+        let opt = wire::options(req.options.as_ref());
+        let (profile, reach) = (plan::profile_from(&opt), plan::longest_walk(&opt));
+        let selective = req.page.is_none()
+            && req.via.is_empty()
+            && req.choose.as_ref().is_none_or(|c| !c.strict_walk && c.window_s == 0 && c.wanted.is_none())
+            && plan::far_reach(req.arrive_by, &profile, reach, reach) > reach;
+        let egress = if selective { reach.min(plan::FIRST_EGRESS_S) } else { reach };
+        for (place, secs) in [(Some(from), reach), (req.to, egress)] {
+            let Some(place) = place else { continue };
+            if let Ok(ep) = self.app.resolve(&place.into()) {
+                let radius = secs as f32 * profile.speed_mps;
+                self.app.ahead(kante_core::BBox::around(ep.pos, radius.min(1500.0)));
+                self.ground.detail(&kante_core::BBox::around(ep.pos, 80.0));
+            }
+        }
+        self.ground.take().into_iter().filter(|s| s != kante_search::near::OUTSIDE_COVERAGE).collect()
+    }
+
     /// `method`: a call of the API that needs nothing but the timetable, the map and the live data.
     pub fn ask(&mut self, method: &str, request: &[u8]) -> Result<Answer> {
         self.ask_with(method, request, true)
@@ -362,7 +419,7 @@ impl Engine {
         let answer = loop {
             // (also what was there already)
             self.note_used();
-            if self.is_too_much() {
+            if self.is_too_much(self.question) {
                 self.tiles.retain(|t| t.asked != self.question);
                 self.stale = true;
                 self.join()?;
@@ -383,7 +440,9 @@ impl Engine {
                 break answer;
             }
             // Some may only not be in the network.
-            wants.retain(|w| self.cells.get(w).copied().is_none_or(|c| !self.recall(c)));
+            wants.retain(|w| {
+                self.cells.get(w).copied().is_none_or(|c| !self.recall(c, w.starts_with("detail/"), self.question))
+            });
             if wants.is_empty() {
                 continue;
             }
@@ -602,22 +661,20 @@ fn answer(app: &App, method: &str, request: &[u8]) -> Result<Result<Vec<u8>, Sta
 #[cfg(all(target_arch = "wasm32", feature = "mem"))]
 mod mem {
     use std::alloc::{GlobalAlloc, Layout, System};
-    pub static mut LIVE: usize = 0;
-    pub static mut PEAK: usize = 0;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    static PEAK: AtomicUsize = AtomicUsize::new(0);
     struct Count;
     unsafe impl GlobalAlloc for Count {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             unsafe {
-                LIVE += l.size();
-                if LIVE > PEAK {
-                    PEAK = LIVE;
-                }
+                PEAK.fetch_max(LIVE.fetch_add(l.size(), Relaxed) + l.size(), Relaxed);
                 System.alloc(l)
             }
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
             unsafe {
-                LIVE -= l.size();
+                LIVE.fetch_sub(l.size(), Relaxed);
                 System.dealloc(p, l)
             }
         }
@@ -626,15 +683,11 @@ mod mem {
     static A: Count = Count;
     #[wasm_bindgen::prelude::wasm_bindgen]
     pub fn used() -> f64 {
-        unsafe { LIVE as f64 }
+        LIVE.load(Relaxed) as f64
     }
     #[wasm_bindgen::prelude::wasm_bindgen]
     pub fn peak() -> f64 {
-        unsafe {
-            let p = PEAK;
-            PEAK = LIVE;
-            p as f64
-        }
+        PEAK.swap(LIVE.load(Relaxed), Relaxed) as f64
     }
 }
 
@@ -644,11 +697,53 @@ mod web {
     use super::*;
     use wasm_bindgen::prelude::*;
 
+    // The host starts one instance per worker with the same memory, then
+    // hands each a Rayon thread. No pointers cross the JS boundary.
+    #[cfg(target_feature = "atomics")]
+    mod threads {
+        use parking_lot::{Condvar, Mutex};
+        use wasm_bindgen::prelude::*;
+
+        static READY: Condvar = Condvar::new();
+        static THREADS: Mutex<Vec<rayon::ThreadBuilder>> = Mutex::new(Vec::new());
+
+        #[wasm_bindgen]
+        pub fn start_pool(count: usize) -> Result<(), JsError> {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(count)
+                .use_current_thread()
+                .spawn_handler(|thread| {
+                    THREADS.lock().push(thread);
+                    READY.notify_one();
+                    Ok(())
+                })
+                .build_global()?;
+            Ok(())
+        }
+
+        #[wasm_bindgen]
+        pub fn run_worker() {
+            let mut threads = THREADS.lock();
+            while threads.is_empty() {
+                READY.wait(&mut threads);
+            }
+            let thread = threads.pop().unwrap();
+            drop(threads);
+            thread.run();
+        }
+    }
+
     // (what panics here ends the whole worker)
     fn failed(e: anyhow::Error) -> Fault {
         Fault::Failed(format!("{e:#}"))
     }
     impl Core for Engine {
+        fn legacy(&self) -> bool {
+            self.ground.bundled_detail
+        }
+        fn plan_files(&self, request: &[u8]) -> Vec<String> {
+            self.endpoint_files(request)
+        }
         fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault> {
             Engine::ask_with(self, method, request, lines).map_err(failed)
         }
@@ -1064,7 +1159,18 @@ mod tests {
             side_strings: Default::default(),
         };
         let paths = Footpaths { off: vec![0; tt.stops.len() + 1].into(), ..Default::default() };
-        Engine::of(1, base::Base { map, tt, links, paths, shapes: Default::default() }).unwrap()
+        Engine::of(
+            1,
+            base::Base {
+                indexes: Some((Router::new(Arc::new(tt.clone())).bounds(), Default::default())),
+                map,
+                tt,
+                links,
+                paths,
+                shapes: Default::default(),
+            },
+        )
+        .unwrap()
     }
 
     #[test]
@@ -1090,10 +1196,15 @@ mod tests {
         };
         pack::pack(&app, &links, &index, &meta, 1, &dir)?;
         let header: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("release.json"))?)?;
+        assert_eq!(header["format"], 3);
+        let old = dir.join(header["release"].as_str().unwrap());
+        assert!(Engine::new(&fs::read(old.join("base.bin"))?)?.ground.bundled_detail);
+        let header = &header["v4"];
         assert_eq!(header["format"], FORMAT);
         let files = dir.join(header["release"].as_str().unwrap());
         assert_eq!(pb::Meta::decode(fs::read(files.join("meta.pb"))?.as_slice())?, meta);
         let mut local = Engine::new(&fs::read(files.join("base.bin"))?)?;
+        assert!(!local.ground.bundled_detail);
         let request = pb::SearchRequest { q: "Bern".into(), ..Default::default() }.encode_to_vec();
         for _ in 0..5 {
             match local.ask("Search", &request)? {
@@ -1130,18 +1241,37 @@ mod tests {
     }
 
     #[test]
+    fn loading_detail_keeps_the_street_graph() {
+        let mut e = engine();
+        let cell = (0, 0, 1000);
+        e.tiles.push(Loaded { cell, detail: false, tile: with_stops(0, 1, vec![]), asked: e.question });
+        e.stale = true;
+        e.join().unwrap();
+        let graph = e.app.walk.as_ref().unwrap().graph().clone();
+        let detail = Tile {
+            houses: vec![House { id: 2, origin: LatLon::default(), ring: vec![[0, 0], [1, 0], [0, 1]], doors: vec![] }],
+            ..Default::default()
+        };
+        e.tiles.push(Loaded { cell, detail: true, tile: detail.unpack().unwrap(), asked: e.question });
+        e.stale = true;
+        e.join().unwrap();
+        assert!(Arc::ptr_eq(&graph, e.app.walk.as_ref().unwrap().graph()));
+        assert_eq!(e.app.doors.as_ref().unwrap().doors.buildings.len(), 2);
+    }
+
+    #[test]
     fn too_much_of_the_map_is_rejected_and_does_not_stay() {
         let mut e = engine();
         e.ways_at_most = 12;
         let bare = |from, to| with_stops(from, to, Vec::new());
-        let loaded = |x: i32, tile: Square, asked| Loaded { cell: (x, 0, 1), tile, asked };
+        let loaded = |x: i32, tile: Square, asked| Loaded { detail: false, cell: (x, 0, 1), tile, asked };
         // In the middle of a question, with one square of the question before.
         (e.question, e.was) = (5, Some(Default::default()));
         e.tiles = vec![loaded(1, bare(0, 9), 5), loaded(2, bare(20, 25), 5), loaded(3, bare(30, 32), 4)];
         let Answer::Wants(w) = e.ask("Prepare", &[]).unwrap() else { panic!("expected a coverage limit") };
         assert_eq!((w, e.ways, e.tiles.len()), (vec![kante_search::near::OUTSIDE_COVERAGE.to_owned()], 2, 1));
         // The next one is asked as ever, and a pause lets go of what is large.
-        assert!(e.was.is_none() && !e.is_too_much());
+        assert!(e.was.is_none() && !e.is_too_much(e.question));
         e.tiles = vec![loaded(1, bare(0, WAYS_KEPT as u32 + 1), 5)];
         (e.ways, e.stale) = (WAYS_KEPT + 1, false);
         e.rest();

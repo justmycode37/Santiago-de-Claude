@@ -29,10 +29,17 @@ pub fn file_of((x, y, side): Cell) -> String {
     format!("ground/{side}_{x}_{y}")
 }
 
+pub fn detail_file((x, y, side): Cell) -> String {
+    format!("detail/{side}_{x}_{y}")
+}
+
 #[derive(Default)]
 pub struct Ground {
+    /// Older map tiles include doors and tracks with the streets.
+    pub bundled_detail: bool,
     cells: FxHashSet<Cell>,
     have: RwLock<FxHashSet<Cell>>,
+    detail: RwLock<FxHashSet<Cell>>,
     wants: Mutex<BTreeSet<String>>,
     used: Mutex<FxHashSet<Cell>>,
     /// The pieces of the map that are missing cannot be had: they are not noted, and an answer that guesses there holds. (What else is missing is noted as
@@ -40,23 +47,48 @@ pub struct Ground {
     pub is_all: AtomicBool,
 }
 
+fn replace_cells(layer: &RwLock<FxHashSet<Cell>>, cells: impl IntoIterator<Item = Cell>) -> bool {
+    let new = cells.into_iter().collect();
+    let mut old = layer.write().unwrap();
+    let changed = *old != new;
+    *old = new;
+    changed
+}
+
 impl Ground {
     /// `cells`: those with anything in them.
     pub fn new(cells: impl IntoIterator<Item = Cell>) -> Ground {
         Ground { cells: cells.into_iter().collect(), ..Default::default() }
     }
-    pub fn set(&self, have: impl IntoIterator<Item = Cell>) {
-        *self.have.write().unwrap() = have.into_iter().collect();
+    /// Whether the set of loaded squares changed.
+    pub fn set(&self, have: impl IntoIterator<Item = Cell>) -> bool {
+        replace_cells(&self.have, have)
+    }
+
+    pub fn set_detail(&self, have: impl IntoIterator<Item = Cell>) -> bool {
+        replace_cells(&self.detail, have)
+    }
+    /// Only door and track lookups need building outlines and entrances.
+    pub fn detail(&self, area: &BBox) -> bool {
+        self.cover(area, !self.bundled_detail)
     }
 
     /// Whether all of `area` is loaded; notes what is not.
     pub fn covers(&self, area: &BBox) -> bool {
+        self.cover(area, false)
+    }
+    fn cover(&self, area: &BBox, detail: bool) -> bool {
         if area.min.lat > area.max.lat || area.min.lon > area.max.lon {
             return true;
         }
         let have = self.have.read().unwrap();
+        let details = detail.then(|| self.detail.read().unwrap());
         let mut all = true;
         for c in SIDES.iter().flat_map(|&s| cells(area, s)).filter(|c| self.cells.contains(c)) {
+            if details.as_ref().is_some_and(|d| !d.contains(&c)) {
+                self.want(detail_file(c));
+                all = false;
+            }
             if have.contains(&c) {
                 self.used.lock().unwrap().insert(c);
             } else {
@@ -102,6 +134,19 @@ impl Ground {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn walking_only_needs_the_street_layer() {
+        let cell = (0, 0, 1000);
+        let g = Ground::new([cell]);
+        g.set([cell]);
+        let area = BBox::around(LatLon::from_xy(100., 100.), 10.);
+        assert!(g.covers(&area) && !g.short());
+        assert!(!g.detail(&area));
+        assert_eq!(g.take(), [detail_file(cell)]);
+        g.set_detail([cell]);
+        assert!(g.detail(&area) && !g.short());
+    }
 
     #[test]
     fn notes_what_is_missing() {

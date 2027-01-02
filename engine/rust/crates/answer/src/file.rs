@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use bincode::Options;
 use flate2::{bufread::GzDecoder, write::GzEncoder, Compression};
 use serde::{de::DeserializeOwned, Serialize};
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 
 const MAGIC: &[u8; 8] = b"KANTE-B1";
 const LIMIT: u64 = 512 << 20;
@@ -28,25 +28,42 @@ pub fn put_steps(w: &mut impl Write, v: impl ExactSizeIterator<Item = i32>) -> R
     }
     Ok(())
 }
-/// A column beside one of `len` rows.
-pub fn get_steps(r: &mut impl Read, len: usize, mut each: impl FnMut(usize, i32)) -> Result<()> {
-    let (n, mut last): (usize, i32) = (get(r)?, 0);
-    ensure!(n == len, "columns of different lengths");
-    for i in 0..n {
-        last = last.wrapping_add(get(r)?);
-        each(i, last);
+// Most bincode deltas are single-byte zigzag values. Read those straight
+// from the buffer, leaving longer values and buffer boundaries to bincode.
+fn steps(r: &mut impl BufRead, len: usize, mut each: impl FnMut(usize, i32)) -> Result<()> {
+    let (mut i, mut last) = (0, 0i32);
+    while i < len {
+        let bytes = r.fill_buf()?;
+        let mut used = 0;
+        for &b in bytes.iter().take(len - i) {
+            if b > 250 {
+                break;
+            }
+            last = last.wrapping_add(i32::from(b >> 1) ^ -i32::from(b & 1));
+            each(i, last);
+            i += 1;
+            used += 1;
+        }
+        r.consume(used);
+        if i < len {
+            last = last.wrapping_add(get(r)?);
+            each(i, last);
+            i += 1;
+        }
     }
     Ok(())
 }
+/// A column beside one of `len` rows.
+pub fn get_steps(r: &mut impl BufRead, len: usize, each: impl FnMut(usize, i32)) -> Result<()> {
+    ensure!(get::<usize>(r)? == len, "columns of different lengths");
+    steps(r, len, each)
+}
 /// Made at its full size: memory a browser once gave to a page is never given back.
-pub fn get_vec<T>(r: &mut impl Read, of: impl Fn(i32) -> T) -> Result<Vec<T>> {
-    let (n, mut last): (usize, i32) = (get(r)?, 0);
+pub fn get_vec<T>(r: &mut impl BufRead, of: impl Fn(i32) -> T) -> Result<Vec<T>> {
+    let n: usize = get(r)?;
     ensure!(n as u64 <= LIMIT / size_of::<T>().max(1) as u64, "too long a column");
     let mut out = Vec::with_capacity(n);
-    for _ in 0..n {
-        last = last.wrapping_add(get(r)?);
-        out.push(of(last));
-    }
+    steps(r, n, |_, v| out.push(of(v)))?;
     Ok(out)
 }
 
@@ -88,4 +105,17 @@ pub fn read_one<T: DeserializeOwned>(data: &[u8], release: u64) -> Result<T> {
     let v = get(&mut r)?;
     ensure!(r.is_empty(), "more in the file than expected");
     Ok(v)
+}
+
+#[test]
+fn delta_columns_cross_buffers() -> Result<()> {
+    let values = [0, -1, 124, 250, -200, i32::MAX, i32::MIN, 7, 7];
+    let mut data = Vec::new();
+    put_steps(&mut data, values.into_iter())?;
+    for n in 1..=data.len() {
+        let mut r = BufReader::with_capacity(n, data.as_slice());
+        assert_eq!(get_vec(&mut r, |x| x)?, values);
+    }
+    assert!(get_vec(&mut &data[..data.len() - 1], |x| x).is_err());
+    Ok(())
 }

@@ -2,7 +2,7 @@
 
 Android and iOS link the native library. The browser and Node tools run the Rust engine compiled to WebAssembly. All three apps run transit queries in a [session](../rust/crates/client/src/session.rs). Only metadata and train formations have network RPCs.
 
-Build the browser program with `engine/client/build.sh` before building the site. The server needs files written by `kante client --data DATA --out DATA/client` after `kante build`. The packer writes immutable files and metadata before publishing `release.json`. A program accepts only its own format. When upgrading to format 3, make sure users can download a new timetable.
+Build the browser program with `engine/client/build.sh` before building the site. The server needs files written by `kante client --data DATA --out DATA/client` after `kante build`. The packer writes immutable files and metadata before publishing `release.json`. The top-level header and files still serve format 3 clients. Updated clients use format 3 until the server publishes the nested `v4` header, then download the new timetable. Publishing both formats takes about twice the server storage.
 
 ## Who answers
 
@@ -10,7 +10,7 @@ The host supplies file reads, timers and cancellation. Rust checks the release, 
 
 The [vehicle rule](../rust/crates/rules/src/vehicle_feed.rs) schedules snapshot queries. Vehicle views and ride refreshes require live data. The planner uses the station graphs embedded in the client when checking transfer times.
 
-A question loads the pieces of the map that it misses, and none that it does not need. A piece that cannot be had leaves a plan
+A plan can request endpoint files while waiting for live data. The engine collects missing files in batches as it works. A piece that cannot be had leaves a plan
 [estimated](#without-the-map) and ends any other question. The lines are only drawn: without them a ride goes straight from stop to stop.
 
 A phone releases the engine when the app leaves the screen. While the operating system lets guidance run,
@@ -80,13 +80,16 @@ the next (`raptor/src/memo.rs`), and walks round a place for later questions (`R
 Most of it happens before a trip is asked for: `prepare` loads and works out what is round the traveller and round the
 first place in the list of a search (`apps/web/src/app/ahead.ts`).
 
-| Files, by feed 20261219 | |
+For a first departure search with ordinary walking preferences, the planner computes exact walks inside the requested limit. It uses optimistic times for the extended walking range. If a longer walk appears on the frontier of possible journeys, or service is sparse, it repeats the search with exact walks throughout. Estimates from this probe never appear in the response.
+
+| Format 4 files | Contents |
 | --- | --- |
-| `release.json` | format, release and feed; asked for at the start and every half hour |
-| `<release>/base.bin` | timetable, links, footpaths, 14 MB, loaded once for each release |
-| `<release>/ground/…`, `near/…`, `search/…`, `footpaths/…`, `shapes/…` | squares and shards, 2 to 3 MB for a new trip |
+| `release.json` | format, release and feed, checked at startup and every half hour |
+| `<release>/base.bin` | timetable, links, footpaths and routing bounds, loaded once per release |
+| `<release>/ground/…`, `detail/…` | walkable streets and their geometry, with buildings, entrances and rail barriers stored separately |
+| `<release>/near/…`, `search/…`, `footpaths/…`, `shapes/…` | nearby places, text search, alternate walking profiles and route geometry. Dense place tiles split into 8 × 8 smaller squares |
 | `<release>/kinds/{y}_{x}.bin` | optional category squares on newer releases, fetched on demand |
-| `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | from the running server: delays, learned times, forecast |
+| `/live/now`, `/live/profiles`, `/live/occupancy/<day>` | delays, learned times and the format 3 forecast. Format 4 uses `/live/v4/occupancy/<day>` |
 
 [Suggestion pages](../rust/crates/client/src/suggest.rs) are optional. The packer uses station names and
 weights to select up to 16,384 names and prefixes, without using passenger history. It asks the full search
@@ -130,12 +133,32 @@ cd engine/rust && cargo run --release -p kante-client --features mem,kante-rapto
 
 ```sh
 rustup target add wasm32-unknown-unknown
+rustup toolchain install nightly --profile minimal --component rust-src
 cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
 engine/client/build.sh                                   # → engine/client/program/ (not in git)
 kante client --data engine/data --out engine/data/client  # after `kante build`
 kante serve --data engine/data
 node engine/client/two.mjs …                             # compares two local releases (see its first lines)
 ```
+
+### WASM threads
+
+The build compiles Rust’s standard library for both versions of the planner. Node uses two threads by default. The browser shares WASM memory between the engine worker and one additional worker when the page is cross-origin isolated. It falls back to the single-threaded program if shared memory or nested workers are unavailable or the pool fails to start.
+
+Both development servers enable isolation. Other hosts need HTTPS, `Cross-Origin-Opener-Policy: same-origin` on the page and `Cross-Origin-Embedder-Policy: credentialless` on the page and workers. GitHub Pages serves the single-threaded fallback without these headers.
+
+To compare the single-threaded and threaded builds, choose a day in the packed timetable. `THREADS` counts the engine worker too. The Node benchmark includes pool startup and reads both programs locally.
+
+```sh
+p=engine/client/program
+DAY=2026-12-07 THREADS=2 node engine/client/cold.mjs engine/data/client,$p engine/data/client,$p/threads
+```
+
+### Cold comparisons
+
+Run `DAY=2026-12-07 node engine/client/cold.mjs FILES_A,WASM_A FILES_B,WASM_B` with a date covered by both releases. Each pair names the packed release directory and the directory containing the generated WASM module. Each route starts a new worker with empty storage. The tool times opening the local program and timetable separately from the first plan and fails on any response difference except `tookMs`.
+
+Set `RTT=70 MBIT=20` to simulate 70 ms round trips and a shared 20 Mbps download link for data files. The WASM program itself is read locally. For live comparisons append `,LIVE` to each pair, using directories with the same `now` snapshot and the corresponding occupancy files.
 
 `delays.mjs` writes a feed with made-up delays, cancellations, platforms and extra trains to compare with.
 The decision tests run in `kante-rules`. `apps/web/tests/test_engine_browser.mts` checks the browser transport and worker.

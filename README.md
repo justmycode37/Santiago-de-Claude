@@ -25,6 +25,7 @@ git clone https://github.com/justmycode37/Santiago-de-Claude.git
 cd Santiago-de-Claude
 npm install
 rustup target add wasm32-unknown-unknown
+rustup toolchain install nightly --profile minimal --component rust-src
 cargo install wasm-bindgen-cli --locked --version "$(engine/client/build.sh --wants)"
 engine/client/build.sh
 npm run dev

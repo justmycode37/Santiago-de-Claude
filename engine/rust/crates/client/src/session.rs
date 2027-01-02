@@ -55,6 +55,13 @@ pub enum Fault {
 
 /// The engine, and in the tests one that is made up.
 pub trait Core {
+    fn legacy(&self) -> bool {
+        false
+    }
+    /// Immutable endpoint files that can arrive alongside the first live update.
+    fn plan_files(&self, _request: &[u8]) -> Vec<String> {
+        Vec::new()
+    }
     /// `lines`: it may want those the vehicles run on.
     fn ask(&mut self, method: &str, request: &[u8], lines: bool) -> Result<Answer, Fault>;
     /// A `Plan` without the map, its walks guessed.
@@ -139,6 +146,12 @@ pub struct Rules {
     pub format: u32,
     /// Closing gives its memory back. (In a browser it does not.)
     pub sleeps: bool,
+}
+
+impl Rules {
+    fn accepts(&self, format: u32) -> bool {
+        format == self.format || (self.format == 4 && format == 3)
+    }
 }
 
 struct Question {
@@ -297,16 +310,18 @@ fn is_release(name: &str) -> bool {
 struct Release {
     format: u32,
     release: String,
+    v4: Option<Box<Release>>,
 }
 
 fn read_release(json: &[u8]) -> Option<Release> {
-    serde_json::from_slice(json).ok()
+    let mut r: Release = serde_json::from_slice(json).ok()?;
+    Some(r.v4.take().map_or(r, |v| *v))
 }
 
 impl<S: Source> Session<S> {
     /// `noted`: what `Do::Note` said another time. `again`: in the place of another one that has just ended, whose files are there: it can be asked at once.
     pub fn new(source: S, rules: Rules, noted: Option<&[u8]>, again: bool, now: i64) -> Self {
-        let header = noted.and_then(read_release).filter(|r| r.format == rules.format && is_release(&r.release));
+        let header = noted.and_then(read_release).filter(|r| rules.accepts(r.format) && is_release(&r.release));
         let noted = header.map(|r| r.release);
         let is_there = again && noted.is_some();
         Session {
@@ -564,6 +579,17 @@ impl<S: Source> Session<S> {
                 let Some(n) =
                     self.work.as_ref().and_then(|q| q.files.iter().position(|f| f.1.is_none() && is_ours(&f.0)))
                 else {
+                    // A speculative miss is left for the normal request to handle.
+                    if status == 200 {
+                        let pending = self
+                            .line
+                            .iter()
+                            .enumerate()
+                            .find_map(|(i, q)| q.files.iter().position(|f| is_ours(&f.0)).map(|j| (i, j)));
+                        if let Some((i, j)) = pending {
+                            self.line[i].files[j].1 = Some(Some(data));
+                        }
+                    }
                     return;
                 };
                 let is_live = path.starts_with("live/");
@@ -739,6 +765,10 @@ impl<S: Source> Session<S> {
     }
 
     fn get(&mut self, what: For, path: String, etag: String, pause: i64, within: i64) {
+        // A cancelled question may already have put this file in flight.
+        if matches!(what, For::File(_) | For::Kept(_)) && self.gets.iter().any(|g| g.what == what) {
+            return;
+        }
         self.ids += 1;
         // (the server may not have the one of last time any more: what is here has to do)
         let kept_only = match &what {
@@ -782,7 +812,7 @@ impl<S: Source> Session<S> {
                 return;
             }
         };
-        if next.0 != self.rules.format || !is_release(&next.1) {
+        if !self.rules.accepts(next.0) || !is_release(&next.1) {
             self.may_open = false;
             self.log(&format!("Not open: the server has files of format {} (0: none)", next.0));
             return self.close();
@@ -934,14 +964,25 @@ impl<S: Source> Session<S> {
         }
         self.release = Some(release);
         let now = self.now;
-        self.line.iter_mut().for_each(|q| q.since = now);
+        for q in &mut self.line {
+            q.since = now;
+            q.files.clear(); // Prefetched files may belong to the previous release.
+        }
         // (also in place of another one: what was got ready is gone)
         self.state = State::Open;
         self.out.push_back(Do::State(State::Open));
     }
 
+    fn format(&self) -> u32 {
+        if self.core.as_ref().is_some_and(Core::legacy) {
+            3
+        } else {
+            self.rules.format
+        }
+    }
+
     fn note(&mut self, release: &str) {
-        let format = self.rules.format;
+        let format = self.format();
         self.out.push_back(Do::Note(format!("{{\"format\":{format},\"release\":\"{release}\"}}")));
     }
 
@@ -1036,6 +1077,15 @@ impl<S: Source> Session<S> {
                 self.want_live();
                 let q = &self.line[n];
                 if self.is_live_on_its_way() && !(q.alone && self.now >= q.is_patient_till()) {
+                    if n == 0 && q.method == TRIP && q.files.is_empty() && !q.ahead {
+                        let names = self.core.as_ref().unwrap().plan_files(&q.request);
+                        let files: Vec<_> = names.into_iter().filter(|s| is_name(s)).collect();
+                        for name in files.iter().take(FILES_AT_ONCE) {
+                            let path = self.path(name);
+                            self.get(For::File(path.clone()), path, String::new(), FILE_PAUSE, FILE);
+                        }
+                        self.line[n].files = files.into_iter().map(|name| (name, None)).collect();
+                    }
                     n += 1;
                     continue;
                 }
@@ -1061,6 +1111,7 @@ impl<S: Source> Session<S> {
     fn path(&self, name: &str) -> String {
         match name {
             _ if name.starts_with("live/") => name.into(),
+            _ if self.format() >= 4 && name.starts_with("occupancy/") => format!("live/v4/{name}"),
             _ if is_of_now(name) => format!("live/{name}"),
             _ => format!("client/{}/{name}.bin", self.release.as_deref().unwrap_or_default()),
         }
@@ -1074,9 +1125,6 @@ impl<S: Source> Session<S> {
         for path in missing.iter().take(FILES_AT_ONCE) {
             let what =
                 if is_locked && path != "live/profiles" { For::Kept(path.clone()) } else { For::File(path.clone()) };
-            if self.gets.iter().any(|g| g.what == what) {
-                continue;
-            }
             self.get(what, path.clone(), String::new(), FILE_PAUSE, FILE);
         }
         !missing.is_empty()
@@ -1085,7 +1133,10 @@ impl<S: Source> Session<S> {
     /// The question it is at misses its `n`th file.
     fn misses(&mut self, n: usize) {
         let Some(q) = &mut self.work else { return };
-        if q.files[n].0.starts_with(LINES) {
+        if q.rounds == 0 {
+            // Only a hint so far. The planner will ask again if it needs this file.
+            q.files.remove(n);
+        } else if q.files[n].0.starts_with(LINES) {
             q.files.remove(n);
             q.bare = true;
         } else if !self.goes_without() {
@@ -1113,6 +1164,7 @@ impl<S: Source> Session<S> {
     /// The files that came go to the engine, and it is asked again.
     fn round(&mut self) {
         let Some(q) = &mut self.work else { return };
+        let prefetched = q.rounds == 0;
         let files = std::mem::take(&mut q.files);
         for (name, file) in files {
             let Some(core) = &mut self.core else { return };
@@ -1123,6 +1175,9 @@ impl<S: Source> Session<S> {
                     self.log(&format!("{name} is no good"));
                     if !is_of_now(&name) {
                         self.out.push_back(Do::Drop(self.path(&name)));
+                    }
+                    if prefetched {
+                        continue;
                     }
                     if name.starts_with(LINES) {
                         self.work.as_mut().unwrap().bare = true;

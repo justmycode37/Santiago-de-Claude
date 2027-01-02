@@ -12,10 +12,19 @@ if [[ $have != "wasm-bindgen $want" ]]; then
   exit 1
 fi
 # The browser engine requires WebAssembly SIMD.
-RUSTFLAGS="-C target-feature=+simd128" cargo build --locked --release -p kante-client --lib --target wasm32-unknown-unknown
+build=(cargo +nightly build -Z build-std=std,panic_abort --locked --release -p kante-client --lib --target wasm32-unknown-unknown)
+RUSTFLAGS="-C target-feature=+simd128" "${build[@]}"
 out=../client/program tmp=../client/.program.$$
 trap 'rm -rf "$tmp"' EXIT
-wasm-bindgen --target web --no-typescript --out-dir "$tmp" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/kante_client.wasm"
+wasm="${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/kante_client.wasm"
+wasm-bindgen --target web --no-typescript --out-dir "$tmp" "$wasm"
+# Shared memory requires a standard library compiled with atomics.
+RUSTFLAGS="-C target-feature=+simd128,+atomics,+bulk-memory \
+  -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory \
+  -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base" \
+  "${build[@]}"
+wasm-bindgen --target web --no-typescript --out-dir "$tmp/threads" "$wasm"
+cp ../client/{pool,thread}.mjs "$tmp/threads/"
 # The browser and the Node evaluation tools load the same ES module.
 printf '%s\n' '{"type":"module"}' >"$tmp/package.json"
 rm -rf "$out" && mv "$tmp" "$out"

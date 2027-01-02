@@ -4,6 +4,7 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+serde.workspace = true
 kante-core.workspace = true
 anyhow.workspace = true
 rayon.workspace = true

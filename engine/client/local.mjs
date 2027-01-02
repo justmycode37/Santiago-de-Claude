@@ -10,11 +10,34 @@ import { runEngine } from '../../apps/web/src/local-engine.ts';
 import { startupSessions } from '../../apps/web/src/startup-policy.ts';
 
 const http = (value) => /^https?:\/\//.test(value);
-const programDir = fileURLToPath(new URL('program/', import.meta.url));
+const programDir = fileURLToPath(new URL('program/threads/', import.meta.url));
 const modules = new Map();
 // The example-trip tool installs a simulated page clock after importing this module.
 // Rust deadlines and idle cleanup must continue advancing in real time.
 const timers = { setTimeout, clearTimeout };
+export function loadProgram(wasm) {
+  const folder = resolve(wasm || programDir);
+  // Concurrent clients can share one compiled program. Each owns its Rust Session.
+  if (!modules.has(folder))
+    modules.set(
+      folder,
+      (async () => {
+        const program = await import(pathToFileURL(resolve(folder, 'kante_client.js')));
+        const bytes = await readFile(resolve(folder, 'kante_client_bg.wasm'));
+        if (program.start_pool) {
+          const { start } = await import(pathToFileURL(resolve(folder, 'pool.mjs')));
+          return start(Number(process.env.THREADS ?? 2), await WebAssembly.compile(bytes));
+        }
+        const { memory } = await program.default({ module_or_path: bytes });
+        return { program, memory };
+      })().catch((e) => {
+        modules.delete(folder);
+        throw e;
+      }),
+    );
+  return modules.get(folder);
+}
+
 /** Files and live can be directories containing release.json and now respectively, or a common site origin. */
 export async function open(files, wasm, live, now = 0, download = fetch) {
   if (!files) throw Error('Supply a client release directory or its site origin');
@@ -23,23 +46,7 @@ export async function open(files, wasm, live, now = 0, download = fetch) {
     if (live === files) live = site;
     files = site;
   }
-  const folder = resolve(wasm || programDir);
-  // Concurrent clients can share one compiled program. Each owns its Rust Session.
-  if (!modules.has(folder))
-    modules.set(
-      folder,
-      (async () => {
-        const program = await import(pathToFileURL(resolve(folder, 'kante_client.js')));
-        const { memory } = await program.default({
-          module_or_path: await readFile(resolve(folder, 'kante_client_bg.wasm')),
-        });
-        return { program, memory };
-      })().catch((e) => {
-        modules.delete(folder);
-        throw e;
-      }),
-    );
-  const { program, memory } = await modules.get(folder);
+  const { program, memory } = await loadProgram(wasm);
   const waiting = new Map(),
     stats = { files: 0, bytes: 0, engineMs: 0 };
   let closed = false,
