@@ -320,7 +320,7 @@ internal class VehicleMotion(
         return JSONObject()
             .put("id", id)
             .put("mode", vehicle.line.modeValue)
-            .put("raw", placed == null)
+            .put("raw", rail && placed == null)
             .put("bearing", if (hasHeading) Math.toRadians(vehicle.heading.toDouble()) else null)
             .put("from", if (hasEndpoints) vehicle.from.mapPoint() else null)
             .put("to", if (hasEndpoints) vehicle.to.mapPoint() else null)

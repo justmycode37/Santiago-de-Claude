@@ -163,4 +163,16 @@ class VehicleMotionTest {
         position.setState(PositionState.POSITION_STATE_ENDED)
         assertNull(trip.setCancelled(false).setPosition(position).build().mapVehicle())
     }
+
+    @Test
+    fun busesAreNotMarkedRawWhileUnplacedRailVehiclesAre() {
+        for (mode in listOf(Mode.MODE_BUS, Mode.MODE_ON_DEMAND)) {
+            val bus = train().setLine(Line.newBuilder().setMode(mode).setName("10")).build()
+            assertFalse(mode.name, VehicleMotion(bus, 105).record("bus").getBoolean("raw"))
+        }
+        for (mode in listOf(Mode.MODE_RAIL, Mode.MODE_TRAM)) {
+            val rail = train().setLine(Line.newBuilder().setMode(mode).setName("9")).build()
+            assertTrue(mode.name, VehicleMotion(rail, 105).record("rail").getBoolean("raw"))
+        }
+    }
 }
