@@ -863,7 +863,7 @@ internal fun WalkBlock(
                 lineHeight = 18.sp,
             )
         }
-        if (!isTransfer && next != null) {
+        if (!isTransfer && next != null && !next.cancelled) {
             val early = (next.from.departure ?: walk.arr) - walk.arr
             if (early >= 60) {
                 Text(
