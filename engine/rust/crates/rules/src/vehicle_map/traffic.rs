@@ -131,6 +131,9 @@ impl Course {
     fn is_under(&self, s: f64, zero: Place) -> bool {
         self.bed.is_under(self.rear + s, [self.track.place(s, zero), self.track.place(s + 10., zero)])
     }
+    fn is_on_bridge(&self, from: f64, to: f64) -> bool {
+        self.bed.is_on_bridge(self.rear + from, self.rear + to)
+    }
     fn probe(&self, id: &str, s: f64, zero: Place) -> Probe {
         Probe {
             id: id.to_owned(),
@@ -428,7 +431,19 @@ impl Fleet<'_> {
                 // (heights tell more: at a mouth one may be in the tunnel already and the other not)
                 let apart = match heights {
                     Some((x, y)) => (x - y).abs() > 3.5,
-                    None => a.is_under(s, zero) != b.is_under(t, zero),
+                    None => {
+                        let crossing = m.a.or(m.b).is_some_and(|c| c.turn.abs() < 0.7);
+                        let (a_lo, a_hi) = match m.a {
+                            Some(c) if crossing => (c.from, c.to),
+                            _ => (s, s),
+                        };
+                        let (b_lo, b_hi) = match m.b {
+                            Some(c) if crossing => (c.from, c.to),
+                            _ => (t, t),
+                        };
+                        a.is_under(s, zero) != b.is_under(t, zero)
+                            || a.is_on_bridge(a_lo, a_hi) != b.is_on_bridge(b_lo, b_hi)
+                    }
                 };
                 if apart {
                     continue;

@@ -34,8 +34,22 @@ pub struct Geometry {
     limits: Option<Arc<Vec<u8>>>,
     /// From where to where it is in a tunnel, metres, where whoever laid it knows.
     bored: Option<Arc<[[f64; 2]]>>,
+    /// From where to where it is on a bridge, metres, where whoever laid it knows.
+    bridges: Option<Arc<[[f64; 2]]>>,
     /// Else by the map's tunnels, once somebody has asked: as a train's way, and as a tram's.
     tunnels: Arc<[OnceLock<Vec<[f64; 2]>>; 2]>,
+}
+/// Spans on a bridge (`level == 2`), merging short single-sample abutment dips without dropping short overpasses.
+fn bridge_spans(levels: &[u8], along: &[f64]) -> Vec<[f64; 2]> {
+    const GAP: f64 = 15.;
+    let mut out: Vec<[f64; 2]> = vec![];
+    for (pair, _) in along.windows(2).zip(levels.iter().skip(1)).filter(|(_, &level)| level == 2) {
+        match out.last_mut() {
+            Some(o) if pair[0] - o[1] < GAP => o[1] = pair[1],
+            _ => out.push([pair[0], pair[1]]),
+        }
+    }
+    out
 }
 impl Geometry {
     /// `levels`: a number for each place, where whoever laid it knows: in a tunnel (1), on a bridge (2) or neither (0).
@@ -47,10 +61,16 @@ impl Geometry {
         limits: Option<Arc<Vec<u8>>>,
     ) -> Self {
         let levels: Option<Arc<[u8]>> = levels.filter(|l| l.len() == line.cum.len()).map(Into::into);
-        let bored = levels.as_ref().map(|levels| {
-            kante_tunnel::known(levels, &line.cum.iter().map(|km| km * 1000.).collect::<Vec<_>>()).into()
-        });
-        Self { line, loop_m, levels, limits, bored, tunnels: Arc::default() }
+        let along: Option<Vec<f64>> = levels.as_ref().map(|_| line.cum.iter().map(|km| km * 1000.).collect());
+        let bored =
+            levels.as_ref().zip(along.as_ref()).map(|(levels, along)| kante_tunnel::known(levels, along).into());
+        let bridges = levels
+            .as_ref()
+            .zip(along.as_ref())
+            .map(|(levels, along)| bridge_spans(levels, along))
+            .filter(|b| !b.is_empty())
+            .map(Into::into);
+        Self { line, loop_m, levels, limits, bored, bridges, tunnels: Arc::default() }
     }
     pub fn tunnels(&self, track: Option<Track>) -> &[[f64; 2]] {
         match (&self.bored, track) {
@@ -60,6 +80,9 @@ impl Geometry {
                 self.tunnels[usize::from(track == Track::Tram)].get_or_init(|| tunnels::along(&self.line, track))
             }
         }
+    }
+    pub fn bridges(&self) -> &[[f64; 2]] {
+        self.bridges.as_deref().unwrap_or(&[])
     }
 }
 
@@ -573,6 +596,22 @@ impl Bed {
         // (what sticks out over the end of a way that nothing leads on from is where that end is)
         let m = m.clamp(0., way.line.km() * 1000.);
         way.tunnels(self.track).iter().any(|&[from, to]| from <= m && m <= to)
+    }
+    /// Whether any part of `[from, to]` (metres along `now`) lies on a bridge.
+    pub fn is_on_bridge(&self, from: f64, to: f64) -> bool {
+        let [behind, now, next] = &self.ways;
+        let Some(now) = now else { return false };
+        let hits = |way: &Geometry, a: f64, b: f64| {
+            let end = way.line.km() * 1000.;
+            let (a, b) = (a.clamp(0., end), b.clamp(0., end));
+            way.bridges().iter().any(|&[lo, hi]| lo <= b && a <= hi)
+        };
+        let (lo, hi) = (from.min(to), from.max(to));
+        behind.as_ref().is_some_and(|b| lo < 0. && hits(b, self.ends[0] + lo, self.ends[0] + hi.min(0.)))
+            || (lo <= self.ends[1] && hi >= 0. && hits(now, lo, hi))
+            || next
+                .as_ref()
+                .is_some_and(|n| hi > self.ends[1] && hits(n, lo.max(self.ends[1]) - self.ends[1], hi - self.ends[1]))
     }
 }
 impl Body {
