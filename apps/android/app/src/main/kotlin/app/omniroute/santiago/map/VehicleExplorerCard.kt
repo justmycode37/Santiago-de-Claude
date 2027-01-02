@@ -99,10 +99,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Polls trip updates for the vehicle explorer card only while online, stops once the trip ends, and backs off
@@ -115,6 +119,7 @@ internal suspend fun runExplorerTripPolling(
     intervalMs: Long = 30_000L,
     maxBackoffMs: Long = 120_000L,
     randomUnit: () -> Double = { Random.nextDouble() },
+    wake: Flow<Unit> = emptyFlow(),
     fetch: suspend () -> Trip,
     onAnswer: (Trip) -> Unit,
     onFailed: () -> Unit,
@@ -131,7 +136,7 @@ internal suspend fun runExplorerTripPolling(
                 }
                 val age = initialAgeMs()
                 if (!wasOffline && !initiallyFailed() && age != null && age in 0L until intervalMs) {
-                    delay(intervalMs - age)
+                    withTimeoutOrNull(intervalMs - age) { wake.first() }
                 }
                 wasOffline = false
                 var failures = 0
@@ -152,7 +157,11 @@ internal suspend fun runExplorerTripPolling(
                             failures = (failures + 1).coerceAtMost(4)
                             ms
                         }
-                    delay(waitMs)
+                    if (failures == 0) {
+                        withTimeoutOrNull(waitMs) { wake.first() }
+                    } else {
+                        delay(waitMs)
+                    }
                 }
             }
         }
@@ -485,6 +494,21 @@ fun VehicleExplorerCard(
     }
 
     val appContext = LocalContext.current.applicationContext
+    val tripWake = remember(target?.key) { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val fleetVehicle = source?.vehicles?.firstOrNull { it.key == target?.key }
+    val fleetLiveStamp = fleetVehicle?.takeIf { it.hasLiveInfo() }?.let { it.liveInfo.updatedAt to it.liveInfo.state }
+    LaunchedEffect(target?.key, fleetLiveStamp) {
+        val currentAnswer = answer
+        if (
+            source != null &&
+                currentAnswer != null &&
+                source.received > currentAnswer.received &&
+                fleetVehicle != null &&
+                fleetVehicle.hasNewerLiveUpdateThan(currentAnswer.trip)
+        ) {
+            tripWake.tryEmit(Unit)
+        }
+    }
     LaunchedEffect(owner, target?.key, client, attempt, preview) {
         if (target == null || preview || target.cancelled) return@LaunchedEffect
         val trips = KanteBoardDataSource(client)
@@ -494,6 +518,7 @@ fun VehicleExplorerCard(
                 online = networkAvailability(appContext),
                 initialAgeMs = { answer?.let { EngineClock.elapsedMs() - it.received } },
                 initiallyFailed = { failed },
+                wake = tripWake,
                 fetch = { if (answer == null) trips.getTrip(request) else trips.liveTrip(request) },
                 onAnswer = { fresh ->
                     if (fresh.key == target.key) {
