@@ -24,6 +24,8 @@ pub(crate) struct Exit {
     pub(crate) ahead: bool,
     pub(crate) far: bool,
     #[serde(skip)]
+    pub(crate) remaining: Option<f64>,
+    #[serde(skip)]
     pub(crate) look: Look,
 }
 
@@ -178,6 +180,7 @@ impl Trip<'_> {
                     at_end: on.is_some() && km + 0.03 >= l.length(),
                     ahead: look.is_ahead,
                     far: look.is_far,
+                    remaining,
                     look,
                 })
             })

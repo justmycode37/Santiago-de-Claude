@@ -650,3 +650,63 @@ fn camera_and_alarm_share_the_current_ride_and_exit() {
     assert_eq!(closed["view"]["due"], false);
     assert!(closed["view"]["exits"][0]["prepare"].is_null());
 }
+
+#[test]
+fn due_waits_for_the_stop_to_be_near_and_survives_a_late_arrival() {
+    let min = 60_000_i64;
+    let arr = 56 * min; // non-stop 56-min ride over 100 km
+    let nonstop = || {
+        json!({
+            "now": 0, "version": 1, "end": arr, "pace": 1.3,
+            "layout": [{"start": 0.0, "mode": "train", "points": [[0.0, 0.0, 0.0], [0.0, 0.9, 100.0]], "stops": [0.0, 100.0]}],
+            "steps": [{
+                "t0": 0, "t1": arr, "key": "IC8|1", "line": "IC8", "from": [0.0, 0.0], "to": [0.0, 0.9],
+                "calls": [{"at": 0, "dep": 0, "station": "zh"}, {"at": arr, "station": "be"}]
+            }]
+        })
+    };
+    // Non-stop hour with GPS: not due 53 min early, not prematurely during a growing delay,
+    // still due past t1 while approaching before the stop, and off once at the stop past t1.
+    let mut q = nonstop();
+    advance(&mut q, 0, Some([0.0, 0.0]));
+    advance(&mut q, 2 * min, Some([0.0, 0.03]));
+    let early = advance(&mut q, 3 * min, Some([0.0, 0.05]));
+    assert_eq!((&early["view"]["boarded"], &early["view"]["due"]), (&json!(true), &json!(false)));
+    assert_eq!(advance(&mut q, 55 * min, Some([0.0, 0.74]))["view"]["due"], false);
+    assert_eq!(advance(&mut q, 60 * min, Some([0.0, 0.88]))["view"]["due"], true);
+    assert_eq!(advance(&mut q, 61 * min, Some([0.0, 0.90]))["view"]["due"], false);
+
+    // Early arrival by GPS: fires once measured position is within ~2 min even before t1 - 2 min.
+    let mut fast = nonstop();
+    advance(&mut fast, 0, Some([0.0, 0.0]));
+    advance(&mut fast, 2 * min, Some([0.0, 0.03]));
+    assert_eq!(advance(&mut fast, 50 * min, Some([0.0, 0.88]))["view"]["due"], true);
+
+    // GPS lost in a tunnel mid-ride: waits until 2 min before arrival.
+    let mut tunnel = nonstop();
+    advance(&mut tunnel, 0, Some([0.0, 0.0]));
+    advance(&mut tunnel, 2 * min, Some([0.0, 0.03]));
+    advance(&mut tunnel, 40 * min, Some([0.0, 0.64]));
+    assert_eq!(advance(&mut tunnel, 41 * min, None)["view"]["due"], false);
+    assert_eq!(advance(&mut tunnel, 54 * min, None)["view"]["due"], true);
+
+    // Short hop (<2 min) after an intermediate stop: does not fire while standing at the penultimate stop.
+    let mut short = json!({
+        "now": 0, "version": 1, "end": 180_000, "pace": 1.3,
+        "layout": [{"start": 0.0, "mode": "local",
+            "points": [[0.0, 0.0, 0.0], [0.0, 0.005, 0.556], [0.0, 0.010, 1.112]], "stops": [0.0, 0.556, 1.112]}],
+        "steps": [{
+            "t0": 0, "t1": 180_000, "key": "T|1", "line": "T", "from": [0.0, 0.0], "to": [0.0, 0.010],
+            "calls": [
+                {"at": 0, "dep": 0, "station": "a"},
+                {"at": 90_000, "dep": 100_000, "station": "b"},
+                {"at": 180_000, "station": "c"}
+            ]
+        }]
+    });
+    advance(&mut short, 0, Some([0.0, 0.0]));
+    advance(&mut short, 45_000, Some([0.0, 0.0025]));
+    let standing = advance(&mut short, 92_000, Some([0.0, 0.005]));
+    assert_eq!((&standing["view"]["getOffNext"], &standing["view"]["due"]), (&json!(true), &json!(false)));
+    assert_eq!(advance(&mut short, 110_000, Some([0.0, 0.006]))["view"]["due"], true);
+}
