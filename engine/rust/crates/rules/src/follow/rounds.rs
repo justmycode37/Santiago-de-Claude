@@ -339,3 +339,26 @@ fn what_becomes_of_it_after_the_app_was_ended() {
         assert_eq!(back(given.clone()), is, "{given}");
     }
 }
+
+#[test]
+fn a_long_delay_on_the_first_ride_keeps_live_times_and_notices_going() {
+    let mut app = journey();
+    app.q["planned"] = json!(0);
+    let first = asked(&mut app, 0).unwrap();
+    live(&mut app, 0);
+    answer(&mut app, 1000, &first, true);
+    let delay = 45 * MIN;
+    for i in 0..3 {
+        app.q["steps"][i]["t0"] = json!(app.q["steps"][i]["t0"].as_i64().unwrap() + delay);
+        app.q["steps"][i]["t1"] = json!(app.q["steps"][i]["t1"].as_i64().unwrap() + delay);
+    }
+    app.q["end"] = json!(END + delay);
+    // Still inside the planned trip window: live updates, stale/offline notices and screen-on continue.
+    let out = app.tick(40_000);
+    assert_eq!(out["show"]["live"], true);
+    assert!(out["hear"]["id"].is_number(), "polling must continue despite +45 min delay: {out}");
+    assert_eq!(out["show"]["awake"], true);
+    app.q["online"] = json!(false);
+    app.tick(41_000);
+    assert_eq!(app.tick(55_000)["show"]["notice"], "offline");
+}

@@ -1,5 +1,6 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.hearing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -99,5 +100,29 @@ class FixPolicyTest {
         assertEquals(3_000L, interval(ride, visible = true))
         assertEquals(1_000L, interval(ride.copy(getOffNext = true, legEndMs = now + 75_000)))
         assertEquals(1_000L, interval(ride.copy(offRoute = true)))
+    }
+
+    @Test
+    fun longDelayOnFirstRideKeepsGpsCadenceActive() {
+        val planned =
+            kante.v1.Journey.newBuilder()
+                .setId("j1")
+                .setDep((TestTrips.T + 300).toInt())
+                .setArr((TestTrips.T + 900).toInt())
+                .addLegs(kante.v1.Leg.newBuilder().setRide(TestTrips.ride()))
+                .build()
+        val delayedRide = TestTrips.ride(depOffset = 45 * 60, live = true)
+        val trip =
+            kante.v1.Trip.newBuilder()
+                .setTripId(delayedRide.tripId)
+                .setServiceDate(delayedRide.serviceDate)
+                .addCalls(delayedRide.from)
+                .addAllCalls(delayedRide.intermediateList)
+                .addCalls(delayedRide.to)
+                .build()
+        val delayed = TestTrips.model(planned.hearing(trip))
+        assertTrue(delayed.first - now > 30 * 60_000)
+        assertEquals((TestTrips.T + 300) * 1000L, delayed.activeFrom)
+        assertTrue(FixPolicy.intervalMs(delayed.state(now), delayed.activeFrom, now, visible = false) > 0L)
     }
 }
