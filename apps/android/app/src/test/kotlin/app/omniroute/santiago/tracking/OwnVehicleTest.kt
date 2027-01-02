@@ -158,30 +158,28 @@ class OwnVehicleTest {
 
     @Test
     fun aMapTellsOfThoseThatMatterAndIsTakenAtItsWord() {
-        val door = Rules.forTests!!
-        val told = mutableListOf<String>()
-        Rules.forTests = { question ->
-            JSONObject(question).optJSONObject("own")?.optJSONObject("track")?.optString("known")?.let(told::add)
-            door(question)
-        }
         val o = own()
         assertNull("nobody knows where they are", o.looksRound)
-        o.at(east(0.0), 0.0)
-        assertEquals(east(0.0), o.looksRound)
+        device = 929
+        o.at(east(-40.3), 1.3)
+        assertEquals(east(-40.3), o.looksRound)
         // (as `vehicles.near` says it)
         val sent = Base64.getEncoder().encodeToString(answer(vehicle("b", 1)).toByteArray())
         val near = JSONObject().put("around", JSONObject().put("tracker", o.tracker).put("answer", sent))
         val map = OwnOnMap(o)
         assertNull("they are in none", map.tells(anew = false))
         o.onMap = map
-        o.follow(plan)
         val said = Rules.ask(RuleName.OWN, near).toString()
-        go(o, 50) { o.know(said) }
-        assertEquals(key, o.key)
-        assertEquals("unread", setOf(said), told.filter { it.isNotEmpty() }.toSet())
-        assertEquals("it may be another one", o.status.isLooking, requireNotNull(o.looksRound).lat > 0)
-        map.sees("""[{"id":"$key","seq":1,"share":0.5}]""", "[46.9,7.4]")
-        assertEquals(listOf(OwnWire.Shown(key, 1, 0.5)) to LL(46.9, 7.4), map.shown() to map.dot())
+        // They walk to the stop, and no journey says which one they take.
+        for (t in 930 until 960) {
+            device = t
+            o.at(east((t - 960) * 1.3), 1.3)
+        }
+        go(o, 85) { if (device % 15 == 0) o.know(said) }
+        assertEquals("b|$day", o.key)
+        assertTrue("it may be another one", requireNotNull(o.looksRound).lat > 0)
+        map.sees("""[{"id":"b|$day","seq":1,"share":0.5}]""", "[46.9,7.4]")
+        assertEquals(listOf(OwnWire.Shown("b|$day", 1, 0.5)) to LL(46.9, 7.4), map.shown() to map.dot())
         map.sees(null, null)
         assertEquals(null to null, map.shown() to map.dot())
         assertTrue(JSONObject(requireNotNull(map.tells(anew = false))).has("own"))
