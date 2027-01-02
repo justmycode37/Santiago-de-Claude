@@ -289,7 +289,9 @@ impl Transition {
                         }
                         if matches!(old, Results | Service) && top.is_none() {
                             effects.push(Effect::RestoreViewport);
-                        } else if !state.stack().iter().any(|c| matches!(c.kind, Results | Details | Service)) {
+                        } else if !(choosing_start && old == Start && top.is_none())
+                            && !state.stack().iter().any(|c| matches!(c.kind, Results | Details | Service))
+                        {
                             effects.push(Effect::DiscardViewport);
                         }
                         if old == Settings || top.is_some_and(Screen::is_trip) {

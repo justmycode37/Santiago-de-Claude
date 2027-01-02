@@ -105,6 +105,16 @@ mod tests {
     }
 
     #[test]
+    fn choosing_a_start_on_the_map_keeps_the_saved_viewport() {
+        let state = json!({"page":"map","stacks":[[],[{"kind":"start","id":0}],[]]});
+        let mut pin = state.clone();
+        assert_eq!(run(&mut pin, json!({"type":"back","choosingStart":true})), json!(["clearSearch"]));
+        assert_eq!(pin["stacks"][1], json!([]));
+        let mut cancel = state;
+        assert_eq!(run(&mut cancel, json!({"type":"back"})), json!(["clearSearch", "returnOuting", "discardViewport"]));
+    }
+
+    #[test]
     fn back_navigates_to_board_and_restores_its_camera() {
         let mut s = json!({"page":"map","stacks":[[],[{"id":0,"kind":"board"},{"id":1,"kind":"service"}],[]]});
         assert_eq!(run(&mut s, json!({"type":"back"})), json!(["clearService", "fitBoard", "discardViewport"]));

@@ -21,7 +21,9 @@ import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.localClient
 import app.omniroute.santiago.map.MapPopup
+import app.omniroute.santiago.search.SEARCH_RESULTS_SURFACE_TAG
 import app.omniroute.santiago.system.Fix
+import app.omniroute.santiago.tracking.Follow
 import java.io.File
 import java.time.LocalDate
 import kante.v1.*
@@ -366,6 +368,273 @@ class PlannerUiTest {
         ui.runOnIdle {
             assertTrue(requireNotNull(model.camera).fit)
             assertFalse(requireNotNull(model.camera).revealOnly)
+        }
+    }
+
+    @Test
+    fun clearingStartHidesTheOldRouteWhileWaitingForLocation() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertNull(model.origin)
+            assertEquals(zurich, model.destination)
+            assertEquals(Locate.Start, model.waitingFor)
+            assertNull(model.active)
+            assertNull(model.plan)
+            assertNull(model.plannedFrom)
+            assertEquals(1, sent.size)
+            assertFalse(Panel.Results in model.stack)
+        }
+    }
+
+    @Test
+    fun clearingAnOriginWithoutADestinationLeavesTheCurrentSheetAlone() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.push(Panel.Board(bern))
+            model.clearStart()
+            assertNull(model.origin)
+            assertNull(model.waitingFor)
+            assertEquals(Panel.Board(bern), model.panel)
+        }
+    }
+
+    @Test
+    fun cancellingMapPinAfterLocationDenialRestoresTheOriginalCamera() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.bearing = 37.0
+            model.tilt = 31.0
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        val fit = ui.runOnIdle {
+            val camera = requireNotNull(model.camera)
+            assertTrue(camera.fit)
+            model.center = coord(47.1635, 7.9897)
+            model.zoom = 7.6
+            model.bearing = 0.0
+            model.tilt = 0.0
+            camera.id
+        }
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.locationDenied()
+            assertEquals(Panel.Search(true), model.panel)
+        }
+        ui.onNodeWithContentDescription("Choose on map").performClick()
+        ui.runOnIdle {
+            assertEquals(true, model.pinTarget)
+            assertNull(model.panel)
+            host.get().onBackPressedDispatcher.onBackPressed()
+        }
+        ui.runOnIdle {
+            assertNull(model.pinTarget)
+            assertNull(model.panel)
+            assertEquals(zurich, model.destination)
+            assertEquals(1, sent.size)
+            val camera = requireNotNull(model.camera)
+            assertEquals(bern.pos, camera.target)
+            assertTrue(camera.id > fit)
+            assertEquals(14.5, requireNotNull(camera.zoom), 0.0)
+            assertEquals(37.0, requireNotNull(camera.bearing), 0.0)
+            assertEquals(31.0, requireNotNull(camera.tilt), 0.0)
+        }
+    }
+
+    private fun clearStartOnOuting(sport: Panel.Addon) {
+        ui.runOnIdle {
+            model.settings.addon(sport.id, true)
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.push(sport)
+            model.origin = bern
+            model.sportDirections(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle { assertEquals(Locate.Start, model.waitingFor) }
+    }
+
+    private fun pressBack() {
+        ui.runOnIdle { host.get().onBackPressedDispatcher.onBackPressed() }
+        ui.waitForIdle()
+    }
+
+    @Test
+    fun closingThePlannerWhileWaitingForAReplacementStartReturnsToTheOuting() {
+        val sport = Panel.Addon("mtb")
+        clearStartOnOuting(sport)
+        ui.onNodeWithText("Close").performClick()
+        ui.runOnIdle {
+            assertSame(sport, model.panel)
+            assertNull(model.waitingFor)
+            assertNull(model.destination)
+            assertEquals(bern.pos, model.camera?.target)
+            assertEquals(14.5, model.camera?.zoom)
+            assertEquals(1, sent.size)
+        }
+    }
+
+    @Test
+    fun backAfterClosingOptionsStillReturnsToTheOuting() {
+        val sport = Panel.Addon("ski")
+        clearStartOnOuting(sport)
+        ui.onNodeWithText("Options").performClick()
+        ui.runOnIdle { assertEquals(Panel.Options, model.panel) }
+        pressBack()
+        ui.runOnIdle { assertNull(model.panel) }
+        pressBack()
+        ui.runOnIdle {
+            assertSame(sport, model.panel)
+            assertFalse(host.get().isFinishing)
+            assertNull(model.waitingFor)
+        }
+    }
+
+    @Test
+    fun denyingTheReplacementStartKeepsTheOutingAboveGuidance() {
+        val app = host.get().application
+        val sport = Panel.Addon("mtb")
+        try {
+            ui.runOnIdle {
+                Follow.start(app, offer().journeysList.single(), bern.name, zurich.name)
+                model.openGuidance()
+            }
+            clearStartOnOuting(sport)
+            ui.runOnIdle {
+                assertEquals(Panel.FollowRide, model.panel)
+                model.locationDenied()
+                assertEquals(Panel.Search(true), model.panel)
+            }
+            pressBack()
+            ui.runOnIdle {
+                assertSame(sport, model.panel)
+                assertTrue(model.back())
+                assertEquals(Panel.FollowRide, model.panel)
+                assertNotNull(Follow.state.value)
+                assertEquals(1, sent.size)
+            }
+        } finally {
+            Follow.stop(app)
+        }
+    }
+
+    @Test
+    fun cancellingTheWaitForAReplacementStartReturnsToTheOriginalMap() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.locationDenied()
+            assertEquals(Panel.Search(true), model.panel)
+            assertTrue(model.back())
+            assertNull(model.panel)
+            assertEquals(bern.pos, model.camera?.target)
+            assertEquals(14.5, model.camera?.zoom)
+        }
+    }
+
+    @Test
+    fun aLatePositionAfterClearingStartDoesNotCoverTheBoard() {
+        ui.runOnIdle {
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.show(bern)
+            org.robolectric.Shadows.shadowOf(host.get().application)
+                .grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            model.position(Fix(bern.pos, 15f, SystemClock.elapsedRealtime(), null, null))
+            assertEquals(Panel.Board(bern), model.panel)
+            assertNull(model.waitingFor)
+            assertEquals(1, sent.size)
+        }
+    }
+
+    @Test
+    fun clearingTheDestinationAfterCancellingLocateStillRestoresTheOriginalMap() {
+        ui.runOnIdle {
+            model.center = bern.pos
+            model.zoom = 14.5
+            model.origin = bern
+            model.choose(zurich)
+        }
+        awaitPlan()
+        ui.onNodeWithContentDescription("Start from where you are").performClick()
+        ui.onNodeWithContentDescription("Show my location").performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Center, model.waitingFor)
+            assertTrue(model.back())
+        }
+        ui.onNodeWithContentDescription("Clear the destination").performClick()
+        ui.runOnIdle {
+            assertEquals(bern.pos, model.camera?.target)
+            assertEquals(14.5, model.camera?.zoom)
+        }
+    }
+
+    @Test
+    fun showingTheSameStartSearchKeepsThePendingLocationRequest() {
+        ui.runOnIdle {
+            org.robolectric.Shadows.shadowOf(host.get().application)
+                .grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            model.destination = zurich
+            model.search(true)
+        }
+        ui.onNode(
+                hasText("Your location") and
+                    hasClickAction() and
+                    hasAnyAncestor(hasTestTag(SEARCH_RESULTS_SURFACE_TAG)),
+            )
+            .performClick()
+        ui.runOnIdle {
+            assertEquals(Locate.Start, model.waitingFor)
+            model.push(Panel.Search(true))
+            assertEquals(Locate.Start, model.waitingFor)
+            model.position(Fix(bern.pos, 15f, SystemClock.elapsedRealtime(), null, null))
+        }
+        awaitPlan()
+        ui.runOnIdle {
+            assertEquals(bern.pos, sent.single().from.pos)
+            assertEquals(zurich.id, sent.single().to.id)
+        }
+    }
+
+    @Test
+    fun clearingStartAboveGuidanceResumesFollowingTheTrip() {
+        val app = host.get().application
+        try {
+            ui.runOnIdle {
+                Follow.start(app, offer().journeysList.single(), bern.name, zurich.name)
+                model.openGuidance()
+                model.origin = bern
+                model.choose(zurich)
+            }
+            awaitPlan()
+            ui.onNodeWithContentDescription("Start from where you are").performClick()
+            ui.runOnIdle {
+                assertEquals(Panel.FollowRide, model.panel)
+                assertTrue(model.lockPosition && model.faceForward)
+            }
+        } finally {
+            Follow.stop(app)
         }
     }
 

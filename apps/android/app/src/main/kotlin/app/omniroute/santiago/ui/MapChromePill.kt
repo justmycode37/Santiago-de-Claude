@@ -126,7 +126,6 @@ import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import app.omniroute.santiago.Locate
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.R
@@ -586,14 +585,7 @@ internal fun PlannerBar(
                                     onPinClick = { armPin(true) },
                                     onPinDragBegin = { beginPinDrag(true) },
                                     onFieldClick = { model.search(true) },
-                                    onClear =
-                                        if (start != null) {
-                                            {
-                                                model.onboard = null
-                                                model.origin = null
-                                                if (model.destination != null) model.locate(Locate.Start)
-                                            }
-                                        } else null,
+                                    onClear = if (start != null) model::clearStart else null,
                                     fieldPress = shell?.fieldPress,
                                 )
                                 Box(
@@ -845,7 +837,7 @@ internal fun PlannerBar(
                                         onClick = {
                                             localExpanded = false
                                             onPlanExpandedChange?.invoke(false)
-                                            model.resetRoute()
+                                            model.closeResults()
                                         },
                                     )
                                 }

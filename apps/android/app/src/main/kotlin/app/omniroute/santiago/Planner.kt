@@ -802,6 +802,13 @@ constructor(
                 (samePlace(top.station, next.station) ||
                     (uicOf(next.station.id) != null && uicOf(next.station.id) == uicOf(top.station.id)))
         val event = AppWire.Event.Open(AppWire.Card(stack.size, next.screen), duplicate = top == next || sameBoard)
+        // Leave a pending start alone when navigation keeps the current panel.
+        val editingOuting =
+            outingReturn != null && waitingFor is Locate.PlanStart && (next == Panel.Time || next == Panel.Options)
+        if (!event.duplicate && (waitingFor == Locate.Start || editingOuting)) {
+            waitingFor = null
+            locateTimeout?.cancel()
+        }
         applyNavigation(stack.transition(event, next))
     }
 
@@ -816,6 +823,9 @@ constructor(
         faceForward = true
     }
 
+    internal val hasPendingOuting: Boolean
+        get() = panel == null && outingReturn != null && editingMissingStart()
+
     fun back(): Boolean = pop()
 
     private fun pop(choosingStart: Boolean = false): Boolean {
@@ -828,7 +838,17 @@ constructor(
                 preview = joinPreview != null,
                 choosingStart = choosingStart,
             )
-        return applyNavigation(stack.transition(event))
+        val editingStart = editingMissingStart()
+        val change = stack.transition(event)
+        if (editingStart && stack.isEmpty()) {
+            if (!canRestoreRouteViewport()) clearRouteReturnState()
+            else if (!choosingStart) restoreRouteReturnViewport()
+        }
+        val handled = applyNavigation(change)
+        // The results were removed while waiting for a start. Only the map or the ride may be left.
+        if (editingStart && !choosingStart && (panel == null || panel == Panel.FollowRide) && returnToOuting())
+            return true
+        return handled
     }
 
     private fun applyNavigation(change: AppWire.Update): Boolean {
@@ -1044,6 +1064,8 @@ constructor(
     }
 
     fun closeResults() {
+        // A temporary trip can be waiting for a start without a results sheet.
+        if (panel == null && returnToOuting()) return
         // Closing a temporary plan returns to the activity underneath it.
         // A direct detail opened from a ride or a mountain route has no list.
         if (panel == Panel.Details && stack.size > 1 && stack[stack.lastIndex - 1] != Panel.Results) {
@@ -1146,7 +1168,22 @@ constructor(
             camera?.id == routeAutoFitCameraId &&
             routeAutoFitExplorerSession == explorer.session
 
-    private fun shouldRestoreFromWorkspace(): Boolean = canRestoreRouteViewport() && stack.any { isRouteFitPanel(it) }
+    private fun editingMissingStart() =
+        destination != null &&
+            origin == null &&
+            onboard == null &&
+            active == null &&
+            trip == null &&
+            hikePins == null &&
+            trails.isEmpty() &&
+            !loading &&
+            (waitingFor == Locate.Start ||
+                panel == Panel.Search(true) ||
+                pinTarget == true ||
+                (waitingFor == null && panel == null))
+
+    private fun shouldRestoreFromWorkspace(): Boolean =
+        canRestoreRouteViewport() && (stack.any { isRouteFitPanel(it) } || editingMissingStart())
 
     private fun restoreRouteReturnViewport(): Boolean {
         val saved = routeReturnViewport ?: return false
@@ -1241,6 +1278,8 @@ constructor(
         cancelNearestBoard()
         frameNextSearch = false
         mapChosen = true
+        // A pan while picking a replacement start supersedes the view saved before the trip.
+        if (pinTarget == true && panel == null) clearRouteReturnState()
         clearPendingExplicitMove()
         routeAutoFitCameraId = null
         routeAutoFitExplorerSession = null
@@ -1665,6 +1704,20 @@ constructor(
             "work" -> if (savedPlace == null) search(false, role = key) else choose(savedPlace.place)
             "recent" -> if (recentItem == null) search(false) else startFromHistory(recentItem)
         }
+    }
+
+    fun clearStart() {
+        origin = null
+        onboard = null
+        onLine = ""
+        if (destination == null) return
+        if (outside || fix?.current != true || !getApplication<Application>().hasLocation()) {
+            // Leave guidance and outing state in place while the old origin's plan is no longer usable.
+            clearResult()
+            stack.removeAll { it == Panel.Results || it == Panel.Details }
+            if (panel == Panel.FollowRide) moveAlong()
+        }
+        locate(Locate.Start)
     }
 
     fun swap() {
