@@ -1069,6 +1069,7 @@ impl App {
         opt: &wire::PlanOptions,
         max_walk: Secs,
         arrive_limit: Option<i64>,
+        req: &pb::PlanRequest,
         vias: &[ViaEnd],
     ) -> Vec<pb::Journey> {
         let memo = PlanMemo::default();
@@ -1097,7 +1098,9 @@ impl App {
             out.retain(|j| i64::from(j.arr) <= t);
         }
         keep_forward(&mut out);
-        App::fold_other_ways(&mut out);
+        // Not one that is better in what was asked for: with fewer changes, or leaving later and still there in time.
+        let fewer = req.choose.as_ref().is_some_and(|c| c.fewer_changes);
+        App::fold_ways_but(&mut out, |x, y| (fewer && y.transfers < x.transfers) || (req.arrive_by && y.dep > x.dep));
         out
     }
 
@@ -1369,6 +1372,7 @@ impl App {
                 opt,
                 max_walk,
                 None,
+                req,
                 &via_ends,
             );
             return Ok(pb::PlanResponse {
@@ -1564,6 +1568,7 @@ impl App {
             opt,
             max_walk,
             arrive_limit,
+            req,
             &via_ends,
         );
         let start = match dir {
@@ -2459,6 +2464,10 @@ impl App {
     }
 
     pub fn fold_other_ways(journeys: &mut Vec<pb::Journey>) {
+        Self::fold_ways_but(journeys, |_, _| false);
+    }
+    /// `keep`: whether the second journey stays beside the first, though it is among its other ways.
+    fn fold_ways_but(journeys: &mut Vec<pb::Journey>, keep: impl Fn(&pb::Journey, &pb::Journey) -> bool) {
         let all: Vec<Vec<(&str, &str, u32, u32)>> = journeys
             .iter()
             .map(|j| {
@@ -2493,6 +2502,9 @@ impl App {
             for y in 0..journeys.len() {
                 let (jx, jy, ry) = (&journeys[x], &journeys[y], &all[y]);
                 if y == x || gone[y] || !(jy.arr > jx.arr || (jy.arr == jx.arr && jy.transfers >= jx.transfers)) {
+                    continue;
+                }
+                if keep(jx, jy) {
                     continue;
                 }
                 let covered = ways.iter().any(|w| match &w.way {
@@ -3170,6 +3182,55 @@ mod tests {
                 wire::ts(time::to_unix(d, 23 * H))
             ]
         );
+    }
+
+    #[test]
+    fn an_other_way_is_listed_where_it_is_better_in_what_was_asked_for() {
+        // Two lines of a trip each, from `q` to `b`; the second from `b` on to `c` or beside the first. `c` is 500 m from `b`.
+        let plan = |second: [StopIdx; 2], times: [Secs; 4], to: StopIdx, by: Option<Secs>, fewer_changes: bool| {
+            let mut tt = transfer_timetable();
+            let day = time::from_unix(Moment::now().unix()).0;
+            (tt.start_date, tt.n_days, tt.service_bits) = (day - 1, 4, vec![u64::MAX; 2].into());
+            tt.stops[2].pos = LatLon::from_deg(46.9625, 7.439);
+            tt.patterns =
+                [0, 1].map(|n| Pattern { line: 0, stops_off: 2 * n, n_stops: 2, trips_off: n, n_trips: 1 }).to_vec();
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, second[0], second[1]].into(), vec![0; 4].into());
+            tt.trips[1].pattern = 1;
+            tt.set_times(&times.iter().flat_map(|m| [m * M; 2]).collect::<Vec<_>>());
+            let at = [(0, 0, 0), (1, 0, 1), (second[0], 1, 0), (second[1], 1, 1)];
+            let of = |s| at.iter().filter(move |x| x.0 == s).map(|x| (x.1, x.2));
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0].into(), Vec::new());
+            for s in 0..3 {
+                tt.stop_patterns.extend(of(s));
+                tt.stop_pattern_off.push(tt.stop_patterns.len() as u32);
+            }
+            let place =
+                |s: StopIdx| pb::PlaceRef { pos: Some(wire::ll_of(tt.stops[s as usize].pos)), ..Default::default() };
+            let req = pb::PlanRequest {
+                start: Some(pb::plan_request::Start::From(place(0))),
+                to: Some(place(to)),
+                time: Some(wire::ts(time::to_unix(day, by.unwrap_or(598) * M))),
+                arrive_by: by.is_some(),
+                choose: Some(pb::Choose { fewer_changes, ..Default::default() }),
+                ..Default::default()
+            };
+            let mut app = App::bare(tt);
+            app.fp_normal.off = vec![0; 4].into();
+            let r = crate::answers::Plan::asked(&app, req).ok().unwrap().whole(&app).ok().unwrap();
+            let best = r.choice.unwrap().best;
+            let ride =
+                |j: &pb::Journey| crate::choose::rides_of(j).split(' ').map(|r| r[..2].to_string()).collect::<Vec<_>>();
+            r.journeys.iter().map(|j| (ride(j).join(" "), best.as_ref() == Some(&j.id))).collect::<Vec<_>>()
+        };
+        let is = |list: &[(&str, bool)]| list.iter().map(|&(r, best)| (r.to_string(), best)).collect::<Vec<_>>();
+        // A ride and a walk of nine minutes, or two minutes sooner with a change.
+        let hop = ([1, 2], [600, 610, 613, 615]);
+        assert_eq!(plan(hop.0, hop.1, 2, None, false), is(&[("t1 t2", true)]));
+        assert_eq!(plan(hop.0, hop.1, 2, None, true), is(&[("t1 t2", false), ("t1", true)]));
+        // Two lines side by side: the later one is there in time, too.
+        let beside = ([0, 1], [600, 610, 603, 613]);
+        assert_eq!(plan(beside.0, beside.1, 1, None, false), is(&[("t1", true)]));
+        assert_eq!(plan(beside.0, beside.1, 1, Some(615), false), is(&[("t1", false), ("t2", true)]));
     }
 
     #[test]

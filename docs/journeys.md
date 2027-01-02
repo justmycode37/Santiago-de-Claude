@@ -253,7 +253,8 @@ every journey it returns, keeping the rest of the journey as it is:
   same.
 - **One card per journey.** A journey that is only another way of one beside it (the same rides up to the last
   part, and that part among the other journey's other ways, arriving later) is left out of the list: "70 → 7 →
-  walk" is inside "70 → 7 → Polybahn", not a card of its own.
+  walk" is inside "70 → 7 → Polybahn", not a card of its own. It stays on the list where it is the better one in what was asked
+  for: with *Fewer changes* if it has fewer, and for a search that arrives by a time if it leaves later.
 
 The sheet shows this a step at a time. The list of journeys has nothing new. Under a ride, one quiet line says what
 else would do ("Or [6] [10] · walk"); a tap lists them with when each leaves, where you get on and off, and when it
