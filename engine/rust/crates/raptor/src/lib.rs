@@ -17,7 +17,7 @@ use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::util::Fnv;
 use kante_core::{
     DayIndex, DelayBounds, FootpathEdge, Footpaths, LiveView, Mode, PatternIdx, StopIdx, Timetable, TripIdx,
-    FLAG_NO_PICKUP,
+    FLAG_NO_PICKUP, NONE,
 };
 use parking_lot::Mutex;
 use rayon::prelude::*;
@@ -919,7 +919,13 @@ fn pattern_boxes(tt: &Timetable) -> Vec<BBox> {
         .map(|p| {
             let mut b = BBox::empty();
             for &s in tt.pattern_stops(p) {
-                b.extend(&tt.stops[s as usize].pos);
+                let stop = &tt.stops[s as usize];
+                b.extend(&stop.pos);
+                if let Some(st) = tt.stations.get(stop.station as usize) {
+                    for &q in &st.stops {
+                        b.extend(&tt.stops[q as usize].pos);
+                    }
+                }
             }
             b
         })
@@ -1003,39 +1009,106 @@ fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Option<&dyn L
             let n = times.len() / 2;
             let arr = |i: usize| times.get(2 * i) + lv.map_or(0, |l| l.arr_delay_at(i));
             let dep = |i: usize| times.get(2 * i + 1) + lv.map_or(0, |l| l.dep_delay_at(i));
-            let Some(i) =
-                (0..n).find(|&i| t < dep(i)).or_else(|| (n > 1 && t < arr(n - 1) + END_SLACK).then_some(n - 1))
-            else {
-                continue;
-            };
             let stops = tt.pattern_stops(p);
-            let pos_of = |i: usize| &tt.stops[stops[i] as usize].pos;
-            if i + 1 < n && t >= arr(i) {
-                if bbox.contains(pos_of(i)) {
+            let pos_of = |i: usize| {
+                let q = lv.map_or(NONE, |l| l.quay_at(i));
+                &tt.stops[if q != NONE { q } else { stops[i] } as usize].pos
+            };
+            if !lv.is_some_and(|l| l.has_skipped()) {
+                let Some(i) =
+                    (0..n).find(|&i| t < dep(i)).or_else(|| (n > 1 && t < arr(n - 1) + END_SLACK).then_some(n - 1))
+                else {
+                    continue;
+                };
+                if i + 1 < n && t >= arr(i) {
+                    if bbox.contains(pos_of(i)) {
+                        out.push(VehicleSeg {
+                            trip,
+                            date: tdate,
+                            pos: i as u16,
+                            dwell: true,
+                            dep: dep(i) + shift,
+                            arr: arr(i + 1) + shift,
+                        });
+                    }
+                } else if i > 0
+                    && (segment_hits(pos_of(i - 1), pos_of(i), bbox)
+                        || hop_boxes.is_some_and(|h| {
+                            let off = tt.patterns[p as usize].stops_off as usize;
+                            (i.saturating_sub(2)..=i.min(n - 2)).any(|k| h.hits(off + k, bbox))
+                        }))
+                {
                     out.push(VehicleSeg {
                         trip,
                         date: tdate,
-                        pos: i as u16,
-                        dwell: true,
-                        dep: dep(i) + shift,
-                        arr: arr(i + 1) + shift,
+                        pos: i as u16 - 1,
+                        dwell: false,
+                        dep: dep(i - 1) + shift,
+                        arr: arr(i) + shift,
                     });
                 }
-            } else if i > 0
-                && (segment_hits(pos_of(i - 1), pos_of(i), bbox)
+                continue;
+            }
+            let lv = lv.unwrap();
+            let served_arr = |i: usize| if i > 0 { arr(i) } else { dep(i) };
+            let served_dep = |i: usize| if i + 1 < n { dep(i).max(served_arr(i)) } else { served_arr(i) };
+            let (mut prev, mut cur, mut next) = (None, None, None);
+            for k in (0..n).filter(|&k| !lv.is_stop_skipped(k)) {
+                if cur.is_none() {
+                    if t < served_dep(k) {
+                        cur = Some(k);
+                    } else {
+                        prev = Some(k);
+                    }
+                } else {
+                    next = Some(k);
+                    break;
+                }
+            }
+            let (prev, i, next) = match cur {
+                Some(i) => (prev, i, next),
+                None => {
+                    let Some(last) = prev else { continue };
+                    if t >= served_arr(last) + END_SLACK {
+                        continue;
+                    }
+                    let before = (0..last).rev().find(|&k| !lv.is_stop_skipped(k));
+                    (before, last, None)
+                }
+            };
+            if let Some(j) = next {
+                if t >= served_arr(i) {
+                    if bbox.contains(pos_of(i)) {
+                        out.push(VehicleSeg {
+                            trip,
+                            date: tdate,
+                            pos: i as u16,
+                            dwell: true,
+                            dep: served_dep(i) + shift,
+                            arr: served_arr(j) + shift,
+                        });
+                    }
+                    continue;
+                }
+            } else if t >= served_arr(i) + END_SLACK {
+                continue;
+            }
+            if let Some(prev) = prev {
+                if segment_hits(pos_of(prev), pos_of(i), bbox)
                     || hop_boxes.is_some_and(|h| {
                         let off = tt.patterns[p as usize].stops_off as usize;
-                        (i.saturating_sub(2)..=i.min(n - 2)).any(|k| h.hits(off + k, bbox))
-                    }))
-            {
-                out.push(VehicleSeg {
-                    trip,
-                    date: tdate,
-                    pos: i as u16 - 1,
-                    dwell: false,
-                    dep: dep(i - 1) + shift,
-                    arr: arr(i) + shift,
-                });
+                        (prev.saturating_sub(1)..=i.min(n - 2)).any(|k| h.hits(off + k, bbox))
+                    })
+                {
+                    out.push(VehicleSeg {
+                        trip,
+                        date: tdate,
+                        pos: prev as u16,
+                        dwell: false,
+                        dep: served_dep(prev) + shift,
+                        arr: served_arr(i) + shift,
+                    });
+                }
             }
         }
     }
