@@ -183,7 +183,7 @@ impl Source for Files {
     }
     fn forget(&mut self, _: &str) {}
 }
-fn engine() -> anyhow::Result<Engine> {
+pub fn engine() -> anyhow::Result<Engine> {
     let tt = timetable();
     let map = base::Map {
         cells: Vec::new(),

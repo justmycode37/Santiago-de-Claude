@@ -1,24 +1,17 @@
 use super::line::{distance, place, Point};
 use crate::motion::{course, Fix as SensorFix, Need};
-use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use serde::Deserialize;
 
-#[derive(Clone, Copy, Deserialize)]
-pub(crate) struct Fix {
-    #[serde(skip)]
-    pub index: usize,
+/// Of the phone, when (ms) and to how many metres.
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct Fix {
     pub ll: Point,
     pub t: f64,
     pub acc: f64,
     pub speed: Option<f64>,
     pub course: Option<f64>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Motion {
-    disp_m: f64,
-    pub speed: f64,
-    span_ms: f64,
 }
 
 // Already sorted. Keep one fix per instant, starting after the last gap or wait.
@@ -43,7 +36,8 @@ pub(super) fn recent(all: &mut Vec<Fix>, now: f64) -> &[Fix] {
     win
 }
 
-pub(super) fn motion(win: &[Fix], now: f64) -> Option<Motion> {
+/// How fast they ride (m/s). None: they do not, as far as anybody can tell.
+pub(super) fn motion(win: &[Fix], now: f64) -> Option<f64> {
     let (a, z) = (win.first()?, win.last()?);
     let span_ms = z.t - a.t;
     if win.len() < 4 || span_ms < 40_000. || now - z.t > 20_000. {
@@ -62,7 +56,7 @@ pub(super) fn motion(win: &[Fix], now: f64) -> Option<Motion> {
         }
         let g = &win[j];
         if distance(f.ll, g.ll) / ((g.t - f.t) / 1000.) >= 6.5 {
-            return Some(Motion { disp_m, speed, span_ms });
+            return Some(speed);
         }
     }
     None

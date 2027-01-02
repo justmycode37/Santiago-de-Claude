@@ -2,7 +2,7 @@
 use crate::geo::Place;
 use crate::live::Notice;
 use crate::motion::Fix;
-use crate::ride::watch::Way;
+use crate::ride::watch::Which;
 use crate::tracking::follow::{BoardingAt, Live, Reading, View};
 use crate::tracking::projection::Mode;
 use serde::{Deserialize, Serialize};
@@ -67,11 +67,12 @@ pub struct Now {
     /// It went on by itself after the app was ended. They may be somewhere else by now.
     #[serde(default)]
     pub returned: bool,
-    /// Another vehicle than planned may be offered. `direct`: its plan is installed as it was made, without a `refresh`.
+    /// Another vehicle than planned may be offered.
     #[serde(default)]
     pub offers: bool,
+    /// The phone may still say where they are, where no fix does now.
     #[serde(default)]
-    pub direct: bool,
+    pub located: bool,
     /// "Get off now" is wanted. None: nobody knows yet, as while they are asked whether notices may be shown. That is not "no": what was said stays.
     /// `rings`: the device says those that were booked by itself, also while the app sleeps.
     pub alight: Option<bool>,
@@ -146,12 +147,14 @@ pub struct Did {
     pub walk: Option<Walked>,
     pub trips: Option<Trips>,
     pub way: Option<Planned>,
-    /// They take the offer. Without `direct`, `refresh` follows, once nothing is left to ask them.
-    pub accept: Option<Accept>,
+    /// They take the offer. `refresh` follows, once nothing is left to ask them.
+    pub accept: Option<Ticket>,
     pub refresh: Option<Ticket>,
     pub dismiss: bool,
     /// They chose something else meanwhile.
     pub cancel: bool,
+    /// They want another way from where they are, and nothing is left to ask them: `another` is the answer, now or later.
+    pub another: bool,
     /// Where they were counts no more.
     pub forget: Option<Forget>,
     /// The device has forgotten the alarms.
@@ -170,13 +173,6 @@ pub struct Heard {
 pub struct Ticket {
     pub id: u64,
 }
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-pub struct Accept {
-    pub id: u64,
-    /// The way on where it was planned again since.
-    pub way: Option<Way>,
-}
 /// The way on from here. No line: there is none (`refused`), or nobody answered.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
@@ -190,55 +186,21 @@ pub struct Walked {
     #[serde(default)]
     pub refused: bool,
 }
-/// The trips of the vehicles around. None: nobody answered.
+/// The vehicles around, in the engine's words (`AroundResponse.known`). None: nobody answered.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Trips {
     pub id: u64,
-    pub trips: Option<Vec<Trip>>,
-    /// There are more than those.
-    #[serde(default)]
-    pub crowded: bool,
+    pub known: Option<String>,
 }
-/// A trip as the engine answers it, its times in seconds. `path`: encoded, with the place in it of each call.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Trip {
-    pub key: String,
-    #[serde(default)]
-    pub live: bool,
-    #[serde(default)]
-    pub cancelled: bool,
-    pub line: String,
-    #[serde(default)]
-    pub path: String,
-    #[serde(default)]
-    pub path_at: Vec<i64>,
-    pub calls: Vec<TripCall>,
-}
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Deserialize)]
-pub struct TripCall {
-    pub seq: i32,
-    pub arr: Option<f64>,
-    pub dep: Option<f64>,
-    #[serde(default)]
-    pub skipped: bool,
-    #[serde(default)]
-    pub station: String,
-    pub at: Option<Place>,
-}
-/// The way on from a vehicle. None: there is none, nobody answered (`down`), or its trip is not at hand any more (`missing`).
+/// The way on from a vehicle, in the engine's words (`PlanResponse.onward`). None: there is none, or nobody answered (`down`).
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 pub struct Planned {
     pub id: u64,
-    pub way: Option<Way>,
+    pub way: Option<String>,
     #[serde(default)]
     pub down: bool,
-    #[serde(default)]
-    pub missing: bool,
 }
 /// `switched`: the fixes were of a simulation, or are from now on. Nothing they said holds.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -293,6 +255,8 @@ pub struct Reply {
     pub walk: Option<WalkAsk>,
     pub look: Option<Look>,
     pub plan: Option<Plan>,
+    /// Plan another way now, from where `onward` begins. It is waited a moment for a position that may be about to come.
+    pub another: bool,
     /// The ride of this step goes by the times of this vehicle from now on.
     pub replace: Option<Replace>,
     /// The offer was taken by this `accept`. `install`: its plan is installed now. `rejected`: it is of no use any more.
@@ -365,17 +329,6 @@ pub struct Plan {
     pub last_seq: i32,
     pub next_seq: Option<i32>,
     pub taking: bool,
-    pub which: Which,
-}
-/// How another vehicle goes to the ride they were to be on.
-#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Which {
-    Later,
-    Earlier,
-    #[default]
-    Another,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
@@ -520,10 +473,24 @@ pub struct On {
 pub struct Offer {
     pub id: u64,
     pub key: String,
-    pub last_seq: i32,
     pub next_seq: Option<i32>,
+    pub kind: OfferKind,
+    pub which: Which,
+    /// When they arrive by it, and how many minutes later than by the journey.
+    pub arrival: f64,
+    pub later: i64,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OfferKind {
     /// It goes in the place of a ride of the journey already.
-    pub taken: bool,
+    Taken,
+    /// It is a ride of the journey, which they did not get off.
+    Still,
+    /// The same rides as the journey's, at other times.
+    Times,
+    Vehicle,
 }
 /// What is known of a step: when it was seen ahead of them last, and when they came to its end and where that was.
 /// `walked`: some of a walk is behind them.

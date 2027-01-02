@@ -16,7 +16,11 @@ use crate::get_off::{self, Order};
 use crate::guidance;
 use crate::motion::{Filter, Fix};
 use crate::own;
-use crate::ride::{self, watch, Candidate};
+use crate::ride::{
+    self,
+    watch::{self, Which},
+    Candidate,
+};
 use crate::sessions::{lock, Sessions};
 use crate::tracking::follow::{
     Effects, Input, Live, Memory, Observation, Position, Reading, Restore, Station, StationAdvance, Vehicle, View,
@@ -35,6 +39,9 @@ use wire::*;
 const RECENT_MS: f64 = 150_000.;
 /// A clock put right by less than this (ms) is the same clock.
 const SAME_MS: f64 = 2000.;
+/// So long a position may take to come (ms), and the first one.
+const POSITION: f64 = 5_000.;
+const FIRST_POSITION: f64 = 10_000.;
 
 static SESSIONS: Sessions<Session> = Sessions::new();
 
@@ -177,6 +184,9 @@ struct Session {
     crowded: bool,
     /// They have taken an offer, and have not been told yet what came of it.
     owes: bool,
+    /// Since when they want another way, and since when the app is in front.
+    another: Option<f64>,
+    seen_from: f64,
     /// How the vehicle that a ride goes by now went to the one planned.
     which: Which,
 
@@ -225,8 +235,10 @@ impl Session {
             self.asked = None;
         }
         self.options = Some(std::mem::take(&mut q.options));
-        if std::mem::replace(&mut self.seen, q.seen) && !q.seen {
-            self.watch.apply(q.now, watch::Action::Suspend, Default::default());
+        match (std::mem::replace(&mut self.seen, q.seen), q.seen) {
+            (true, false) => drop(self.watch.apply(q.now, watch::Action::Suspend, Default::default())),
+            (false, true) => self.seen_from = q.now,
+            _ => {}
         }
         let did = std::mem::take(&mut q.did);
         if let Some(f) = &did.forget {
@@ -279,11 +291,11 @@ impl Session {
         self.note(&effects, &input, &mut out);
 
         let active = q.offers && view.watch;
-        self.answered(did.way, did.trips, active, &q, &mut out);
+        self.answered(did.way, did.trips, active, &q, &mut out)?;
         let taps = [
             did.dismiss.then_some(watch::Action::Dismiss),
             did.cancel.then_some(watch::Action::Cancel),
-            did.accept.map(|a| watch::Action::Take { id: a.id, end: q.end, way: a.way }),
+            did.accept.map(|t| watch::Action::Take { id: t.id }),
             did.refresh.map(|t| watch::Action::Refresh { id: t.id }),
         ];
         for tap in taps.into_iter().flatten() {
@@ -291,11 +303,19 @@ impl Session {
             self.watched(o, &mut out);
         }
         self.observe(active, &q, &input.steps, &mut out);
+        if did.cancel || out.accepted {
+            self.another = None;
+        }
+        if did.another {
+            self.another = Some(q.now);
+        }
+        out.another = self.goes_another_way(&q, &view);
 
         let said = self.alarms(&view, did.rebook, &q, &mut out);
         let care;
         (care, out.hear) = self.round.goes_on(&q, &input.steps, &self.layout, &view, &self.m);
-        out.show = Some(self.show(view, said, care, q.offset));
+        let offer = self.watch.offer.as_ref().and_then(|o| self.offer(o, &q, &input.steps));
+        out.show = Some(self.show(view, said, offer, care, q.offset));
         let keep = serde_json::to_string(&self.known()).unwrap();
         if keep != self.kept {
             self.kept.clone_from(&keep);
@@ -350,6 +370,7 @@ impl Session {
         self.book = known.get_off;
         self.m.last_seen = None;
         (self.off, self.found, self.near, self.crowded) = (None, Vec::new(), Arc::default(), false);
+        self.another = None;
         self.round.anew();
         self.watch.apply(q.now, watch::Action::Replan, Default::default());
     }
@@ -369,6 +390,8 @@ impl Session {
         if let Some(off) = &mut self.off {
             off.at += by;
         }
+        self.another = self.another.map(|t| t + by);
+        self.seen_from += by;
         self.book.moved(by / 1000.);
         self.round.clock_moved(by);
         self.rebook = true;
@@ -654,31 +677,36 @@ impl Session {
         out.rejected |= o.rejected;
         if let Some(p) = self.watch.pending.as_ref().filter(|_| o.plan) {
             let taking = self.watch.taking;
-            let which = self.which;
-            out.plan = Some(Plan { id: p.id, key: p.key.clone(), last_seq: p.last, next_seq: p.next, taking, which });
+            out.plan = Some(Plan { id: p.id, key: p.key.clone(), last_seq: p.last, next_seq: p.next, taking });
         }
     }
-    fn answered(&mut self, way: Option<Planned>, trips: Option<Trips>, active: bool, q: &Now, out: &mut Reply) {
+    fn answered(
+        &mut self,
+        way: Option<Planned>,
+        trips: Option<Trips>,
+        active: bool,
+        q: &Now,
+        out: &mut Reply,
+    ) -> Result<(), String> {
+        // (an error says nothing of a place)
+        fn read<T: serde::de::DeserializeOwned>(words: Option<String>) -> Result<Option<T>, String> {
+            words.map(|w| serde_json::from_str(&w)).transpose().map_err(|_| "not the engine's words".into())
+        }
         if let Some(w) = way {
-            let is_asked = self.watch.pending.as_ref().is_some_and(|p| p.id == w.id);
-            let o = if w.missing {
-                if is_asked {
-                    self.near = Arc::default();
-                }
-                self.watch.apply(q.now, watch::Action::Missing { id: w.id }, Default::default())
-            } else {
-                let planned = watch::Action::Planned { id: w.id, active, end: q.end, way: w.way, down: w.down };
-                self.watch.apply(q.now, planned, Default::default())
-            };
+            let planned = watch::Action::Planned { id: w.id, active, end: q.end, way: read(w.way)?, down: w.down };
+            let o = self.watch.apply(q.now, planned, Default::default());
             self.watched(o, out);
         }
         if let Some(t) = trips {
-            let looked = watch::Action::Looked { id: t.id, ok: t.trips.is_some() };
+            let around: Option<ride::Around> = read(t.known)?;
+            let looked = watch::Action::Looked { id: t.id, ok: around.is_some() };
             if self.watch.apply(q.now, looked, Default::default()).accepted {
-                self.crowded = t.crowded;
-                self.near = Arc::new(t.trips.unwrap_or_default().into_iter().map(candidate).collect());
+                let around = around.unwrap_or_default();
+                self.crowded = around.crowded;
+                self.near = Arc::new(around.trips.into_iter().map(Candidate::from).collect());
             }
         }
+        Ok(())
     }
     fn observe(&mut self, active: bool, q: &Now, steps: &[Live], out: &mut Reply) {
         let rides: Vec<_> = (0..steps.len()).filter(|&i| active && self.layout[i].ride()).collect();
@@ -686,20 +714,12 @@ impl Session {
         if active {
             around.crowded = self.crowded;
             around.fixes.extend(self.recent.iter().filter(|f| q.rides_since.is_none_or(|t| f.t >= t)).map(|f| {
-                ride::Fix {
-                    index: 0,
-                    ll: [f.ll.lon, f.ll.lat],
-                    t: f.t + q.offset,
-                    acc: f.acc,
-                    speed: f.speed,
-                    course: f.course,
-                }
+                ride::Fix { ll: [f.ll.lon, f.ll.lat], t: f.t + q.offset, acc: f.acc, speed: f.speed, course: f.course }
             }));
             around.cands.extend(rides.iter().filter_map(|&i| planned(&steps[i], &self.layout[i])));
             around.cands.extend(self.near.iter().cloned());
         }
         let action = watch::Action::Observe {
-            direct: q.direct,
             active,
             available: q.seen,
             rides: rides.iter().map(|&i| facts(&steps[i], steps.get(i + 1))).collect(),
@@ -716,10 +736,61 @@ impl Session {
             out.replace = Some(Replace { step: rides[i], key, which: self.which });
         }
         self.watched(o, out);
-        if let Some(p) = out.plan.as_mut().filter(|p| self.watch.taken.as_ref() != Some(&p.key)) {
-            let mine = rides.iter().map(|&i| &steps[i]).find(|s| s.t1.is_some_and(|t| t > q.now - 60_000.));
-            p.which = mine.map_or(Which::Another, |ride| self.which(&p.key, ride));
+        if out.plan.as_ref().is_none_or(|p| p.taking) {
+            return;
         }
+        let Some(p) = &self.watch.pending else { return };
+        let mine = rides.iter().map(|&i| &steps[i]).find(|s| ahead(s, q.now));
+        let which = match mine {
+            _ if self.watch.taken.as_ref() == Some(&p.key) => self.which,
+            Some(ride) => self.which(&p.key, ride),
+            None => Which::Another,
+        };
+        self.watch.pending.as_mut().unwrap().which = which;
+    }
+    /// What there is to say of it.
+    fn offer(&self, o: &watch::Request, q: &Now, steps: &[Live]) -> Option<Offer> {
+        let way = o.way.as_ref()?;
+        let mut rides: Vec<(String, String)> = vec![];
+        for s in steps.iter().filter(|s| !s.legs.is_empty() && ahead(s, q.now)) {
+            let to = s.calls.last().and_then(|c| c.station.clone()).unwrap_or_default();
+            match rides.last_mut().filter(|_| s.through) {
+                Some(ride) => ride.1 = to,
+                None => rides.push((s.line.clone().unwrap_or_default(), to)),
+            }
+        }
+        let kind = if self.watch.taken.as_ref() == Some(&o.key) {
+            OfferKind::Taken
+        } else if steps.iter().flat_map(|s| &s.legs).any(|l| l.key == o.key) {
+            OfferKind::Still
+        } else if !rides.is_empty() && rides == way.rides {
+            OfferKind::Times
+        } else {
+            OfferKind::Vehicle
+        };
+        let later = q.end.map_or(0., |end| ((way.arrival - end) / 60_000.).round()) as i64;
+        Some(Offer {
+            id: o.id,
+            key: o.key.clone(),
+            next_seq: o.next,
+            kind,
+            which: o.which,
+            arrival: way.arrival,
+            later,
+        })
+    }
+    /// Whether the other way they want is planned now. The phone asks for no position while it is locked: as the app comes to the front the last one is old, and a
+    /// new one may be a moment away. Of who has not been seen anywhere yet, as at the start of the app, it is waited for longer.
+    fn goes_another_way(&mut self, q: &Now, view: &View) -> bool {
+        let Some(wanted) = self.another else { return false };
+        let since = if q.seen { self.seen_from } else { wanted };
+        let known = view.onward.start.is_some() || view.onward.strayed.is_some();
+        let wait = if known { POSITION } else { FIRST_POSITION };
+        if q.located && !view.usable && q.now < since + wait {
+            return false;
+        }
+        self.another = None;
+        true
     }
     /// How the vehicle `key` goes to this ride, by when it leaves the stop where they get on.
     fn which(&self, key: &str, ride: &Live) -> Which {
@@ -769,15 +840,8 @@ impl Session {
         ahead.or_else(|| out.alarms.iter().rev().find(|a| a.kind == AlarmKind::Now)?.step)
     }
 
-    fn show(&self, view: View, get_off: Option<usize>, care: Care, offset: f64) -> Show {
+    fn show(&self, view: View, get_off: Option<usize>, offer: Option<Offer>, care: Care, offset: f64) -> Show {
         let m = &self.m;
-        let offer = self.watch.offer.as_ref().map(|o| Offer {
-            id: o.id,
-            key: o.key.clone(),
-            last_seq: o.last,
-            next_seq: o.next,
-            taken: self.watch.taken.as_ref() == Some(&o.key),
-        });
         Show {
             view,
             track: m.track.map(|t| On {
@@ -886,17 +950,18 @@ fn planned(st: &Live, l: &Line) -> Option<Candidate> {
         .collect();
     let path: Vec<_> = l.points.iter().map(|p| [p[1], p[0]]).collect();
     (path.len() > 1 && stops.len() > 1).then(|| {
-        let g = ride::Given {
-            key: first.key.clone(),
-            planned: true,
-            live: st.live,
-            cancelled: first.cancelled,
-            path,
-            stops,
-            trip: None,
-        };
-        g.into()
+        let it = Candidate { key: first.key.clone(), planned: true, live: st.live, ..Candidate::default() };
+        // (nobody sits in one that does not run)
+        if first.cancelled {
+            it
+        } else {
+            Candidate { path, stops, ..it }
+        }
     })
+}
+/// It is not over yet.
+fn ahead(st: &Live, now: f64) -> bool {
+    st.t1.is_some_and(|t| t > now - 60_000.)
 }
 fn facts(st: &Live, next: Option<&Live>) -> watch::Ride {
     watch::Ride {
@@ -907,17 +972,4 @@ fn facts(st: &Live, next: Option<&Live>) -> watch::Ride {
         line: st.line.clone(),
         stations: st.calls.iter().filter(|c| !c.skipped).map(|c| c.station.clone().unwrap_or_default()).collect(),
     }
-}
-fn candidate(t: Trip) -> Candidate {
-    let calls = t.calls.into_iter().map(|c| ride::Call {
-        seq: c.seq,
-        arr: c.arr,
-        dep: c.dep,
-        skipped: c.skipped,
-        station: c.station,
-        ll: c.at.map(|p| [p.lon, p.lat]),
-    });
-    let trip =
-        ride::Whole { line: t.line, cancelled: t.cancelled, path: t.path, path_at: t.path_at, calls: calls.collect() };
-    ride::Given { key: t.key, live: t.live, trip: Some(trip), ..Default::default() }.into()
 }

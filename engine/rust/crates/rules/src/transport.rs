@@ -13,11 +13,23 @@ pub const WAIT_TRIP_FILES_MS: u32 = 55_000;
 
 /// What an app asks its own engine about trips, vehicles and boards.
 #[cfg(not(target_arch = "wasm32"))]
-const METHODS: [&str; 10] =
-    ["Plan", "PlanWalk", "Vehicles", "Refresh", "Due", "Match", "GetTrip", "Departures", "Identify", "Reverse"];
+const METHODS: [&str; 12] = [
+    "Plan",
+    "PlanWalk",
+    "Vehicles",
+    "Around",
+    "Aboard",
+    "Refresh",
+    "Due",
+    "Match",
+    "GetTrip",
+    "Departures",
+    "Identify",
+    "Reverse",
+];
 
 pub fn requires_live(method: &str) -> bool {
-    matches!(method, "Refresh" | "Vehicles")
+    matches!(method, "Refresh" | "Vehicles" | "Around" | "Aboard")
 }
 
 /// Hosts use the same method and freshness policy when starting the session.

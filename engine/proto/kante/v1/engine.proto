@@ -17,6 +17,8 @@ service LocalEngine {
   rpc GetTrip(TripRequest) returns (Trip);
   rpc Refresh(RefreshRequest) returns (RefreshResponse);
   rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
+  rpc Around(AroundRequest) returns (AroundResponse);
+  rpc Aboard(AboardRequest) returns (AboardResponse);
   rpc Due(DueRequest) returns (DueResponse);
   rpc Identify(IdentifyRequest) returns (IdentifyResponse);
   rpc Match(MatchRequest) returns (MatchResponse);
@@ -467,6 +469,62 @@ message Onward {
   // As in Vehicle.
   optional uint32 forecast_dep = 6;
 }
+// The trips of the vehicles that someone may be in who follows a journey: `look` of the shared rules (docs/shared-logic.md, "Following live").
+message AroundRequest {
+  Coord center = 1;
+  uint32 half_m = 2;
+  optional float heading = 3;
+  optional uint32 t = 4;
+}
+message AroundResponse {
+  repeated Trip trips = 1;
+  // For the rules, which alone read it.
+  string known = 2;
+}
+// "Already on board?": which vehicle someone is in, whichever it is.
+message AboardRequest {
+  repeated PositionFix fixes = 1;
+  // Where they want to go.
+  Coord to = 2;
+  optional uint32 t = 3;
+  // Only this vehicle, which they say they are in. after_seq: when they said so it had passed that stop.
+  string trip_id = 4;
+  string service_date = 5;
+  optional uint32 after_seq = 6;
+}
+message PositionFix {
+  Coord pos = 1;
+  uint32 age_ms = 2;
+  uint32 accuracy_m = 3;
+  optional float speed = 4;
+  optional float course = 5;
+}
+message AboardResponse {
+  // The likeliest first.
+  repeated AboardPick picks = 1;
+  // They rather walk.
+  bool walks = 2;
+  // Nobody knows where they are, or not where on that vehicle.
+  bool unplaced = 3;
+}
+message AboardPick {
+  Trip trip = 1;
+  // The stops behind and ahead of them.
+  uint32 last_seq = 2;
+  optional uint32 next_seq = 3;
+  string next_stop = 4;
+  optional uint32 metres = 5;
+  Bound bound = 6;
+}
+// How a vehicle goes to them: by their own course, or by where they want to go.
+enum Bound {
+  BOUND_UNSPECIFIED = 0;
+  BOUND_WITH_YOU = 1;
+  BOUND_YOUR_WAY = 2;
+  BOUND_OTHER_WAY = 3;
+  BOUND_TOWARDS = 4;
+  BOUND_AWAY = 5;
+}
 message DueRequest {
   oneof at {
     string quay = 1;
@@ -733,6 +791,8 @@ message PlanResponse {
   bool realtime = 8;
   // To a request with choose. The journeys are then only the new ones to show.
   Choice choice = 9;
+  // From on board, the first of the journeys for the rules, which alone read it (docs/shared-logic.md, "Following live").
+  string onward = 10;
 }
 message Journey {
   string id = 1;
