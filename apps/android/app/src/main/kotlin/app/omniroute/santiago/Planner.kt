@@ -2355,6 +2355,7 @@ constructor(
         time = null
         showResults(Follow.state.value != null)
         loading = true
+        val opened = client.local?.opened?.value ?: 0
         // (not at once: an older link needs no answer, and its plan would be there before this job)
         linkPlanJob =
             viewModelScope.launch(Dispatchers.Main) {
@@ -2367,6 +2368,7 @@ constructor(
                     tell(UNREADABLE)
                 } catch (e: IOException) {
                     ensureActive()
+                    routeOpened = opened
                     planError = e.readable()
                 } finally {
                     if (isActive) loading = false

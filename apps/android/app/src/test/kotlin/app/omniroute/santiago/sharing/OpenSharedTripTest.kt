@@ -8,6 +8,7 @@ import app.omniroute.santiago.Effect
 import app.omniroute.santiago.Panel
 import app.omniroute.santiago.Planner
 import app.omniroute.santiago.incoming.previewKey
+import app.omniroute.santiago.isStillLoading
 import app.omniroute.santiago.journeys.VIA_ROLE
 import app.omniroute.santiago.journeys.moved
 import app.omniroute.santiago.journeys.offer
@@ -16,6 +17,7 @@ import app.omniroute.santiago.journeys.swissTime
 import app.omniroute.santiago.kante.EngineClock
 import app.omniroute.santiago.kante.KanteException
 import app.omniroute.santiago.kante.LocalEngine
+import app.omniroute.santiago.kante.NOT_READY
 import app.omniroute.santiago.kante.PlanSession
 import app.omniroute.santiago.kante.SharedRules
 import app.omniroute.santiago.kante.asRef
@@ -79,6 +81,7 @@ class OpenSharedTripTest {
     private val engine = PlanSession(LocalEngine.Answer.None)
     private var online = true
     private var refusal: String? = null
+    private var isReady = true
     private var answer: PlanResponse = PlanResponse.getDefaultInstance()
 
     private val dep = (EngineClock.nowS().toInt() / 60 + 120) * 60
@@ -125,6 +128,7 @@ class OpenSharedTripTest {
         val client =
             localClient(engine) { name, sent ->
                 if (!online) throw IOException("offline")
+                if (!isReady) throw KanteException(NOT_READY, "")
                 if (name == "Plan" || name == "Reverse" || name == "Refresh") asked += name
                 val body: MessageLite =
                     when (name) {
@@ -443,6 +447,20 @@ class OpenSharedTripTest {
             assertEquals("a", model.active?.id)
             assertTrue(plans.single().choose.hasWanted())
         }
+    }
+
+    /** Asked for again when the timetable was opened once more, and not over and over until then. */
+    @Test
+    fun aLinkWaitsForTheTimetableToBeOpenedAgain() {
+        val model = planner()
+        isReady = false
+        model.openLink(key())
+        model.settle()
+        val opened = requireNotNull(model.client.local).opened.value
+        assertTrue("it was open before", opened > 0)
+        assertTrue(isStillLoading(model.planError))
+        assertFalse(model.routeIsReady(opened))
+        assertTrue(model.routeIsReady(opened + 1))
     }
 
     @Test
