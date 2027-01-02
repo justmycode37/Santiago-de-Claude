@@ -22,10 +22,9 @@ import * as sheet from './app/sheet.ts';
 import * as sheetContent from './app/sheet-content.ts';
 import { mapCover } from './app/map-cover.ts';
 import * as pill from './app/pill.ts';
-import * as followCam from './app/follow-cam.ts';
 import * as scenery from './app/scenery.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
-import * as hereFollow from './app/here-follow.ts';
+import * as follows from './app/follows.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import { openRecent } from './app/search-history-ui.ts';
 import * as journeyActions from './app/journey-actions.ts';
@@ -75,16 +74,9 @@ function startMapControls() {
   let asking = false,
     chipTimer = 0;
   const setAsking = (on: boolean) => locateBtn.setAttribute('aria-busy', String((asking = on)));
-  const centreOn = (ll: LngLat) => (
-    vehicleFollow.stopFollowing(),
-    // (under way the map goes along with the trip: follow-cam.ts)
-    document.body.classList.contains('following')
-      ? void map.fly({ center: ll, zoom: Math.max(map.zoom, 16), room: mapCover() })
-      : hereFollow.begin(ll)
-  );
-  const centreIfIn = () => ((here) => !!here && !location.isOutside() && (centreOn(here), true))(location.hereNow());
+  // (what comes of it is the engine's: under way the map goes back to the trip)
+  const centreIfIn = () => !!location.hereNow() && !location.isOutside() && (void follows.press(), true);
   const locate = async () => {
-    if (hereFollow.hereFollowing() !== 'off') return hereFollow.turn();
     if (centreIfIn() || asking) return;
     const err = !window.isSecureContext
       ? 'Open this page over HTTPS to use your location.'
@@ -143,7 +135,7 @@ function startMapControls() {
   setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn);
   SETTINGS.onChange((patch) => 'twoFingerTurn' in patch && setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn));
   locateBtn.addEventListener('click', () => void locate());
-  hereFollow.start(locateBtn);
+  follows.start(locateBtn);
   document.addEventListener('click', (e) => (e.target as Element).closest?.('.clock-chip') && CLOCK.stop());
   byId('devClockStart').addEventListener('click', () =>
     ((at) =>
@@ -324,7 +316,7 @@ export function bootApp(look13: boolean, swNewer = false) {
   [
     () => pill.start(),
     keepResultsAboveKeyboard,
-    () => [followCam, scenery, vehicleFollow, journeyNav].forEach((m) => m.start()),
+    () => [scenery, vehicleFollow, journeyNav].forEach((m) => m.start()),
     () => searchPins.startLineSearch(),
     startMapControls,
     () => savedPlaces.start(),

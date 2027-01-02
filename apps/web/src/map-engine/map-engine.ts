@@ -37,11 +37,24 @@ export interface Showing {
   /** North is up, if nothing else is said. */
   bearing?: number;
 }
-/** Who moves the map: a hand, or a part of the app that knows its own movements by a word. */
+/** Who moves the map: a hand, or the app. */
 export interface Said {
   hand?: Event;
-  who?: string;
 }
+/** What the camera goes along with (engine/rust/crates/map/src/along.rs). `start`: a trip before anybody knows where they are on it; `away`: a trip goes on, and a hand or something else has the map. */
+export const FOLLOWS = { nothing: 0, here: 1, facing: 2, vehicle: 3, trip: 4, start: 5, away: 6 } as const;
+const WHO = ['nobody', 'here', 'facing', '', 'trip', 'trip', 'nobody'];
+type Place = [lat: number, lon: number];
+/** What the engine is told of who it may go along with. What comes of it is its own. */
+export type Told =
+  /** The button that brings the map to the traveller was pressed. */
+  | 'press'
+  | { follow: { who: 'nobody' | 'here' | 'facing' } | { who: 'vehicle'; id: string; near?: boolean } }
+  | { here: { at: Place; acc?: number; speed?: number | null } | null }
+  | { compass: { deg: number; spread: number } | null }
+  /** Where the followed vehicle is while the map has none such. */
+  | { at: Place | null }
+  | { trip: null };
 export type Does = 'drags' | 'zooms' | 'turns' | 'tilts';
 interface Heard {
   /** One movement from the first finger to the last glide: it is heard of once at its start, in every frame, and once at its end. */
@@ -56,6 +69,8 @@ interface Heard {
   /** Where the foot of what is held is now, or was let go; none: it goes back to where it was. */
   carried: LngLat;
   dropped: LngLat | undefined;
+  /** The camera goes along with something else now, or with nothing any more (`FOLLOWS`), whoever ended it. */
+  follows: number;
   /** The hand laid it flat, or tilted it. */
   tilted: boolean;
   resized: undefined;
@@ -125,8 +140,10 @@ export class MapEngine {
   private said: Said = {};
   private input: Event | undefined;
   private hasTap = false;
-  /** What covered the edges before the camera went along with something. */
-  private kept: Edges | undefined;
+  /** What it was told last of who it may go along with, by the word it begins with. */
+  private readonly along = new Map<string, string>();
+  /** What the camera goes along with: one of `FOLLOWS`. */
+  follows: number = FOLLOWS.nothing;
   private told: number[] = [];
   /** To be shown once the program is there. */
   private wanted: (() => void) | undefined;
@@ -229,6 +246,10 @@ export class MapEngine {
     this.choose(this.chosen);
     this.wanted?.();
     this.wanted = undefined;
+    const { follows } = this;
+    for (const [what, json] of this.along)
+      if (what !== 'follow' || !follows || follows === FOLLOWS.vehicle) map.update('along', json);
+    if (follows && WHO[follows]) map.update('along', JSON.stringify({ follow: { who: WHO[follows] } }));
     this.see();
     if (this.how.input) this.listen(this.face);
     canvas.addEventListener('webglcontextlost', (event) => {
@@ -350,20 +371,24 @@ export class MapEngine {
       due = at[NOW.due];
     for (const a of map.asks()) this.load(a.id, a.address);
     this.build();
-    for (const [event, a, b] of map.events())
-      if (event === 'taken') this.taken(a);
-      else if (event === 'tilted') this.tell('tilted', a);
-      else if (event === 'carried' || event === 'dropped') this.tell(event, [a, b]);
-      else if (event === 'put back') this.tell('dropped', undefined);
-      else if (event === 'tap' && this.hasTap)
-        this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
+    this.listenTo(map);
     if (this.map !== map) return; // (whoever heard of it has taken it away)
-    this.follows(at, goesOn);
+    this.goesOn(at, goesOn);
     if (goesOn) this.wake();
     // (nothing moves, but a file is to be asked for again, or the camera goes back to what it follows)
     else if (due > 0) this.alarm = window.setTimeout(() => this.wake(), Math.max(0, due * 1000 - now) + 1);
     this.tell('drawn', undefined);
     if (this.covered && !this.frame && !this.leads) this.tell('whole', undefined);
+  }
+  private listenTo(map: WebMap): void {
+    for (const [event, a, b] of map.events())
+      if (event === 'taken') this.taken(a);
+      else if (event === 'tilted') this.tell('tilted', a);
+      else if (event === 'follows') this.tell('follows', (this.follows = a));
+      else if (event === 'carried' || event === 'dropped') this.tell(event, [a, b]);
+      else if (event === 'put back') this.tell('dropped', undefined);
+      else if (event === 'tap' && this.hasTap)
+        this.tell('tap', { at: { x: a, y: b }, place: this.place({ x: a, y: b }) });
   }
   private taken(does: Does): void {
     const hand = this.input ?? new Event('pointerdown');
@@ -375,7 +400,7 @@ export class MapEngine {
     this.tell('hand', { hand, does });
   }
   /** Says what the engine has moved since the last frame. */
-  private follows(at: Float64Array, goesOn: boolean): void {
+  private goesOn(at: Float64Array, goesOn: boolean): void {
     const now = [...at.subarray(0, NOW.state)],
       was = this.told,
       moved = !was.length || now.some((v, i) => Math.abs(v - was[i]) > (i === NOW.elevation ? 0.05 : 1e-7)),
@@ -388,7 +413,7 @@ export class MapEngine {
     // (at rest it may still settle on the land: that is one movement, too)
     if (this.moves || (rises && goesOn)) return;
     this.end();
-    if (!this.kept) this.said = {};
+    this.said = {};
   }
   private begins(said: Said): void {
     if (this.leads) return;
@@ -400,7 +425,7 @@ export class MapEngine {
     if (!this.leads) return;
     this.leads = false;
     const said = this.said;
-    if (!this.kept) this.said = {}; // (what comes next by itself is not that movement)
+    this.said = {}; // (what comes next by itself is not that movement)
     this.tell('rests', said);
   }
 
@@ -435,7 +460,6 @@ export class MapEngine {
   private see(): Float64Array {
     const at = (this.at = this.map!.now());
     this.view = [...at.subarray(0, 5)] as View;
-    this.edges = [...at.subarray(NOW.covered, NOW.covered + 4)] as Edges;
     return at;
   }
 
@@ -514,25 +538,25 @@ export class MapEngine {
   }
 
   /** @param ms 0: at once. */
-  go(to: To, ms = 0, who?: Said | string): void {
+  go(to: To, ms = 0, who?: Said): void {
     this.travel(to, ms ? HOW.glides : HOW.atOnce, ms, who);
   }
   /** @param most ms; without it as long as suits the way. */
-  fly(to: To, most?: number, who?: Said | string): void {
+  fly(to: To, most?: number, who?: Said): void {
     this.travel(to, most === undefined ? HOW.suits : most ? HOW.flies : HOW.atOnce, most ?? 0, who);
   }
-  private travel(to: To, how: number, ms: number, who: Said | string = {}): void {
+  private travel(to: To, how: number, ms: number, who: Said = {}): void {
     const { center = [NaN, NaN], zoom = NaN, bearing = NaN, pitch = this.pitch, aside = [0, 0] } = to,
-      covered = { ...room(this.kept ?? this.edges), ...to.room };
+      covered = (this.edges = edgesOf({ ...this.room, ...to.room }));
     this.end();
-    this.kept = undefined;
     this.wanted = undefined;
     const view: View = [center[0], center[1], zoom, bearing, pitch];
-    this.sent(this.lead(view, edgesOf(covered), how, ms / 1000, to.center ? aside : [0, 0]), who);
+    this.sent(this.lead(view, covered, how, ms / 1000, to.center ? aside : [0, 0]), who);
   }
-  private sent(takes: number, who: Said | string): void {
+  private sent(takes: number, who: Said): void {
     this.said = {};
-    this.begins(typeof who === 'string' ? { who } : who);
+    this.begins(who);
+    if (this.map) this.listenTo(this.map);
     if (takes > 0) return;
     // (at once: whoever asked reads where it is now)
     this.told = this.at ? [...this.at.subarray(0, NOW.state)] : [];
@@ -540,11 +564,11 @@ export class MapEngine {
     this.end();
   }
   /** To a place that was chosen, but only if it is not well in sight already. */
-  reveal(to: To, who?: Said | string): void {
+  reveal(to: To, who?: Said): void {
     this.travel(to, HOW.reveals, 0, who);
   }
   /** As `fly`, to where all places are seen. Before the program is there it only waits for that. */
-  show(places: readonly LngLat[], how: Showing, most?: number, who: Said | string = {}): void {
+  show(places: readonly LngLat[], how: Showing, most?: number, who: Said = {}): void {
     if (!places.length) return;
     this.end();
     const room = how.room ?? this.room,
@@ -553,7 +577,7 @@ export class MapEngine {
           flies = most === undefined ? HOW.suits : most ? HOW.flies : HOW.atOnce;
         return this.map!.show(all.at, all.apart, all.nearest, how.bearing ?? 0, all.covered, flies, (most ?? 0) / 1000);
       };
-    this.kept = undefined;
+    this.edges = edgesOf(room);
     if (!this.map) this.wanted = go;
     const takes = this.map ? go() : 0;
     if (this.map) this.see();
@@ -607,6 +631,14 @@ export class MapEngine {
     this.wake();
     return takes;
   }
+  /** To that zoom, and what it goes along with it goes on with. */
+  near(zoom: number, ms: number, who: Said): void {
+    if (!this.map) return this.go({ zoom }, ms, who);
+    this.end();
+    this.map.zoom(zoom - this.zoom, ms / 1000, performance.now() / 1000);
+    this.begins(who);
+    this.wake();
+  }
   /** What is there is seen so many px further left and up. */
   pan([x, y]: readonly [number, number], ms = 500, who: Said = {}): void {
     this.end();
@@ -618,44 +650,28 @@ export class MapEngine {
   halt(): void {
     if (this.leads && this.map) this.go({ pitch: this.pitch });
   }
-  /**
-   * The camera goes along with a place, to be told again as that moves on.
-   * @param seconds until it is there, about
-   */
-  follow(to: To & { center: LngLat; seconds: number }, who: string): void {
-    const { center, zoom = NaN, bearing = NaN, seconds } = to;
-    if (!this.map) return this.go(to, 0, who);
-    if (!(this.leads && this.said.hand) && this.said.who !== who) {
-      this.end();
-      this.said = { who };
-    }
-    this.kept ??= this.edges;
-    const covered = edgesOf({ ...room(this.kept), ...to.room });
-    this.map.follow(...center, zoom, bearing, new Float64Array(covered), seconds);
+  /** Something has happened to who it may go along with. `trip`: in the words of the rules (`FollowWire.Show.lead`), as they are. */
+  goAlong(told: Told | { trip: string }): void {
+    const json = typeof told === 'object' && 'trip' in told && told.trip ? told.trip : JSON.stringify(told),
+      what = told === 'press' ? 'follow' : Object.keys(told)[0];
+    if (what !== 'follow' && this.along.get(what) === json) return;
+    this.along.set(what, json);
+    if (!this.map?.update('along', json)) return;
+    this.listenTo(this.map);
     this.wake();
-  }
-  /** It goes along no more. The picture stays where it is. */
-  letGo(): void {
-    if (!this.kept) return;
-    this.map?.follow(NaN, NaN, NaN, NaN, NONE, 0);
-    const was = room(this.kept);
-    this.kept = undefined;
-    this.cover(was);
   }
   /**
    * Something else lies over the edges: what the map was just sent to, or goes along with, comes to the middle of what that leaves free. Else the
    * picture stays, and only what is chosen comes out from under it.
    */
-  cover(by: Room, who?: string): void {
-    if (who && !this.leads) this.said = { who };
-    if (this.kept) this.kept = edgesOf(by);
+  cover(by: Room): void {
     if (this.map) this.map.cover(new Float64Array(edgesOf(by)));
     else {
       const { left, top, right, bottom } = by,
         [w, h] = this.size;
       this.view.splice(0, 2, ...this.place({ x: (w + left - right) / 2, y: (h + top - bottom) / 2 }));
-      this.edges = edgesOf(by);
     }
+    this.edges = edgesOf(by);
     if (this.map) this.see();
     this.wake();
   }

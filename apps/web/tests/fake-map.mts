@@ -114,8 +114,8 @@ export function fakeMap<T extends object>(own: T): T & FakeMap {
     isWhole: true,
     go: goes('go'),
     fly: goes('fly'),
-    follow: goes('follow'),
-    letGo: notes('letGo'),
+    follows: 0,
+    goAlong: notes('goAlong'),
     cover: notes('cover'),
     pan: notes('pan'),
     halt: notes('halt'),
@@ -154,6 +154,7 @@ export function fakeMap<T extends object>(own: T): T & FakeMap {
 export function mapModule(own: Record<string, unknown>): Record<string, unknown> {
   const map = own.map ?? {};
   return {
+    FOLLOWS: { nothing: 0, here: 1, facing: 2, vehicle: 3, trip: 4, start: 5, away: 6 },
     LIES: NaN,
     MOST_ZOOM: 20,
     LEAST_ZOOM: 6,
@@ -163,7 +164,6 @@ export function mapModule(own: Record<string, unknown>): Record<string, unknown>
       [10.5, 47.9],
     ],
     LAST_LOCATION_KEY: { get: nothing, set: nothing, remove: nothing },
-    SETTLES: 'settles',
     openedOnFallback: false,
     mapBox: {},
     setTwoFingerTurn: nothing,

@@ -8,7 +8,6 @@ import { scheduleProgress } from './live-line.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import type { Fix } from '../gps-filter.ts';
 import {
-  angDiff,
   askSensor,
   compassNow,
   courseOf,
@@ -33,6 +32,7 @@ import {
   inSwitzerland,
   isOutside,
   onFix,
+  onForgotten,
   onPosition,
   onPositionError,
   requestPosition,
@@ -67,6 +67,7 @@ export {
   inSwitzerland,
   isOutside,
   onFix,
+  onForgotten,
   onPosition,
   onPositionError,
   requestPosition,
@@ -91,8 +92,7 @@ export const userMarker = new Mark(dotEl);
 
 const COURSE_FRESH = 20000,
   DENIED = flagKey('compassDenied');
-const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 },
-  WALK_COURSE = { spread: 45, ageMs: 10000 };
+const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 };
 const S = {
   course: null as Course | null,
   anchor: null as Fix | null,
@@ -105,18 +105,6 @@ const S = {
 const finite = (x: number | null | undefined): x is number => x != null && Number.isFinite(x);
 const freshCourse = (): Course | null => (S.course && Date.now() - S.course.at < COURSE_FRESH ? S.course : null);
 const compassHeading = () => ((c) => (c && c.spread <= 45 ? { deg: c.deg, spread: c.spread } : null))(compassNow());
-
-export function headingFor(onRide: boolean): { deg: number; spread: number } | null {
-  const k = freshCourse(),
-    c = compassHeading();
-  if (onRide || !c || !k) return onRide ? k : c || k;
-  const d = angDiff(k.deg, c.deg),
-    wc = 1 / (c.spread * c.spread),
-    wk = 1 / (k.spread * k.spread);
-  return Math.abs(d) > 60
-    ? c
-    : { deg: (c.deg + (d * wk) / (wc + wk) + 360) % 360, spread: Math.min(c.spread, k.spread) };
-}
 
 function screenAngle(deg: number) {
   const flat = deg - map.bearing,
@@ -143,14 +131,6 @@ function drawBeam() {
 const redrawBeam = () => {
   if (!S.frame) S.frame = requestAnimationFrame(drawBeam);
 };
-
-export const walkCourse = (fixAt: number): number | null =>
-  S.course &&
-  fixAt - S.course.at <= WALK_COURSE.ageMs &&
-  S.course.at <= fixAt + 1000 &&
-  S.course.spread <= WALK_COURSE.spread
-    ? S.course.deg
-    : null;
 
 function noteFix(fix: Fix, _recent: readonly Fix[], taken: boolean) {
   setCompassPlace(fix.ll[0]);

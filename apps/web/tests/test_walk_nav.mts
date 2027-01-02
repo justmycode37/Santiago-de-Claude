@@ -136,8 +136,7 @@ const off = (b: LngLat, e: number, n: number): LngLat =>
 const o = (e: number, n = 0) => off(O, e, n);
 
 const dest = { at: O as LngLat | null, show: nothing };
-let follow = nothing,
-  course: number | null = null;
+let follow = nothing;
 let useRunOrWait = true,
   planned: object | null = null,
   s3PlanVal: { key: string } | null = null;
@@ -187,7 +186,7 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
     ['angDiff', 'askSensor', 'onCompass', 'sensorNeedsAsking', 'setCompassPlace'],
     {
       compassNow: () => null,
-      courseOf: () => (course == null ? null : { deg: course, spread: 10, at: Date.now() }),
+      courseOf: () => null,
     },
   ],
   [
@@ -994,8 +993,8 @@ await testAsync(
       await show(() => d.p);
       return d;
     };
-    const fix = async (e: number, n: number, when: number, accuracy = 10) => {
-      gpsAt(at(e, n), when, accuracy);
+    const fix = async (e: number, n: number, when: number, accuracy = 10, speed: number | null = null) => {
+      gpsAt(at(e, n), when, accuracy, speed);
       await imm();
       const t = S.tracking.track!,
         line = LL.liveParts(Date.now());
@@ -1009,11 +1008,11 @@ await testAsync(
     };
     const noOff = (xs: Shown[]) => xs.every((f) => !f.live.startsWith('Off the route')),
       isOff = (f: Shown) => f.live.startsWith('Off the route');
-    const walkOff = async (t0: number, upTo: number) => {
+    const walkOff = async (t0: number, upTo: number, speed: number | null = null) => {
       const out = await runN(10, (k) => fix(Math.min(k * 6.5, 60), 0, t0 + (k * 6.5) / 1.3));
       const stepsN = Math.floor((upTo + 0.01) / 1.3),
         tBase = t0 + 60 / 1.3;
-      out.push(...(await runN(stepsN, (k) => fix(60, 1.3 * (k + 1), tBase + k + 1))));
+      out.push(...(await runN(stepsN, (k) => fix(60, 1.3 * (k + 1), tBase + k + 1, 10, speed))));
       return { out, t: tBase + stepsN };
     };
     const step0 = () => S.journey.steps[0];
@@ -1040,14 +1039,12 @@ await testAsync(
     assert(asked.length === 1, 'accurate fixes can confirm another exit');
 
     await show();
-    course = 3;
     const w2 = await walkOff(NOW, 50);
-    course = null;
     const req2 = asked[0]?.req,
       [fe2, fn2] = en(ll(req2.from!.pos as Coord));
     assert(
       asked.length === 1 &&
-        req2.from!.heading === 3 &&
+        req2.from!.heading === 0 && // (north, as they walk)
         Math.abs(fe2 - 60) < 1 &&
         fn2 > 32 &&
         fn2 < 46 &&
@@ -1075,14 +1072,14 @@ await testAsync(
 
     await show(async (req) => engineWalk(req, { approxStart: 1 }));
     const bef3 = step0().lines,
-      w3 = await walkOff(NOW, 56),
+      w3 = await walkOff(NOW, 56, 0), // (a speed of 0 says nothing of which way)
       last3 = w3.out.at(-1)!,
       lo3 = TR.gpsPlace().p;
     assert(
       asked.length === 1 &&
         step0().lines === bef3 &&
         !step0().walked &&
-        asked[0].req.from!.heading == null &&
+        asked[0].req.from!.heading == null && // (not known is not north)
         last3.off &&
         isOff(last3) &&
         lo3?.i === 0 &&
@@ -1519,7 +1516,6 @@ await testAsync(
   'guessed tails, arrival hysteresis, Zytglogge tram, loops, coarse GPS, tunnels & extra journeys',
   async () => {
     useRunOrWait = false;
-    course = null;
     walkAnswer = () => new Promise(nothing);
     let NOW = Math.ceil(clock / 1000) + 3600,
       DEP = 0,

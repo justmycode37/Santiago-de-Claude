@@ -8,6 +8,7 @@ import { MapEngine, NO_ROOM } from '../map-engine/map-engine.ts';
 import { CH_BOUNDS, LAST_LOCATION_KEY } from './geo-core.ts';
 import { registerMap } from './app-bridge.ts';
 export {
+  FOLLOWS,
   LIES,
   MOST_ZOOM,
   LEAST_ZOOM,
@@ -21,8 +22,6 @@ export { CH_BOUNDS, LAST_LOCATION_KEY };
 
 const SAVED_LOC = LAST_LOCATION_KEY.get(),
   [lon, lat] = SAVED_LOC || FALLBACK;
-/** The word of a movement in which the map only finds its rest: who follows somebody goes on. */
-export const SETTLES = 'settles';
 export const openedOnFallback = !SAVED_LOC;
 
 /** (cards lie beside the face, or a press on one would be the map's) */

@@ -203,6 +203,11 @@ impl WebMap {
         let Some((foot, _)) = m.spot(mercator(lon, lat)) else { return false };
         m.touch.grip(&m.camera, foot, Grip::of(how), edges(covered))
     }
+    /// So many steps nearer, about the middle. What it goes along with it goes on with.
+    pub fn zoom(&mut self, steps: f64, takes: f64, now: f64) {
+        let m = &mut self.map;
+        m.touch.zoom(&m.camera, steps, m.camera.centre(), takes, now);
+    }
     /// What was in the middle is seen so many points from it.
     pub fn pan(&mut self, dx: f64, dy: f64, takes: f64) {
         self.map.touch.pan(&mut self.map.camera, DVec2::new(dx, dy), takes);

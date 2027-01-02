@@ -19,7 +19,8 @@ import {
   type JourneyStep,
 } from './journey-steps.ts';
 import { scheduleProgress } from './live-line.ts';
-import { fixComing, fixTime, gpsOn, recentFixList, walkCourse } from './location.ts';
+import { fixComing, gpsOn, recentFixList } from './location.ts';
+import { map } from './map.ts';
 import { OWN, ownOn } from './own-vehicle.ts';
 import { goToStep } from './pill.ts';
 import { ridden } from './ride-trouble.ts';
@@ -157,6 +158,8 @@ function show(view: FollowWire.Show | null, rings: boolean) {
     });
     if (view.trip) stepsNow(view.trip);
   }
+  if (view?.lead) map.goAlong({ trip: view.lead });
+  else if (!document.body.classList.contains('following')) map.goAlong({ trip: null });
   hosts.offer(view?.offer ?? null);
   hosts.question(view?.question ?? null);
   hosts.getOff(rideAt(view?.getOff)?.s ?? null, rings);
@@ -176,13 +179,12 @@ function stepsNow(trip: FollowWire.Laid) {
   if (says().some((now, i) => was[i] && now !== was[i])) queueSheet(true);
 }
 /** The way on from where they are, to where the walk goes. */
-function askWalk({ id, step, from, time, limitS }: FollowWire.WalkAsk) {
+function askWalk({ id, step, from, heading, time, limitS }: FollowWire.WalkAsk) {
   const { steps } = journey,
     st = steps[step],
-    [, end] = walkEnds(st),
-    deg = walkCourse(fixTime());
+    [, end] = walkEnds(st);
   const body: KanteAsk<typeof WalkRequestSchema> = {
-    from: { pos: coord(lngLat(from)), ...(deg != null && { heading: Math.round(deg) }) },
+    from: { pos: coord(lngLat(from)), ...(heading != null && { heading: Math.round(heading) }) },
     to: { pos: coord(lngLat(st.laid.goal!)), ...end },
     options: KanteJourney.options(),
     time,

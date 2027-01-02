@@ -33,7 +33,6 @@ import { h, nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { replanVia, startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
-import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import {
@@ -310,7 +309,7 @@ export function setFollowing(onFlag: boolean) {
   bodyCls.toggle('following', onFlag);
   bodyCls.remove('via-edit');
   keepScreenOn(onFlag);
-  onFlag ? closeSearch() : stopFollowCam();
+  onFlag ? closeSearch() : map.goAlong({ trip: null });
   if (journey.conn) renderHead(true), renderFoot();
   layoutTop();
   if (has('journey-mode')) placeSheet(!onFlag && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);

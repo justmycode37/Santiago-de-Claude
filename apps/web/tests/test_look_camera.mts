@@ -1,11 +1,11 @@
-// The new look's camera (apps/web/src/app/map13-camera.ts) on a map that only notes what it is told: following a vehicle goes on, and stays in 3D.
+// The new look's camera (apps/web/src/app/map13-camera.ts) on a map that only notes what it is told.
 //   node --experimental-test-module-mocks apps/web/tests/test_look_camera.mts
 import { assert, eq, fakeModule, finish, group, loadMod, test, testAsync } from './test-util.mts';
-import { fakeMap } from './fake-map.mts';
+import { fakeMap, mapModule } from './fake-map.mts';
 
 type To = { zoom?: number; pitch?: number };
-const moved: { to: To; who?: string }[] = [],
-  at = { zoom: 12.5, pitch: 0, moving: false, camera: false };
+const moved: { to: To }[] = [],
+  at = { zoom: 12.5, pitch: 0, moving: false, follows: 0 };
 Object.assign(globalThis, { matchMedia: () => ({ matches: false }) });
 // (the engine's own rule is tested where it is: engine/rust/crates/map/src/touch.rs)
 let tilted = true;
@@ -19,12 +19,14 @@ const map = fakeMap({
   get moves() {
     return at.moving;
   },
-  go: (to: To, _ms: number, who?: string) => void moved.push({ to, who }),
+  get follows() {
+    return at.follows;
+  },
+  go: (to: To) => void moved.push({ to }),
   tilt: (v: boolean) => (tilted = v),
   lies: (zoom: number) => (tilted && zoom >= 14 ? 45 : 0),
 });
-fakeModule('map.ts', { map });
-fakeModule('follow-cam.ts', { followCamOn: () => at.camera });
+fakeModule('map.ts', mapModule({ map }));
 const { in3D, set3D, start } = await loadMod('map13-camera.ts');
 start();
 const rest = async () => {
@@ -36,12 +38,12 @@ const rest = async () => {
 const asItLies = (why: string) => assert(Number.isNaN(moved.at(-1)!.to.pitch), why);
 const reset = (zoom: number, pitch: number) => {
   moved.length = 0;
-  Object.assign(at, { zoom, pitch, moving: false, camera: false });
+  Object.assign(at, { zoom, pitch, moving: false, follows: 0 });
 };
 
-group('Following a vehicle in the new look');
+group('The camera of the new look');
 await testAsync(
-  "the map that lies down or tilts by itself is not somebody else's movement, which would end it",
+  'the map lies down or tilts by itself where nobody has it, and as chosen along with somebody',
   async () => {
     for (const [zoom, pitch] of [
       [16, 0],
@@ -50,29 +52,22 @@ await testAsync(
       reset(zoom, pitch);
       await rest();
       eq(moved.length, 1, `at zoom ${zoom}`);
-      eq(moved[0].who, 'settles');
     }
     reset(16, 45);
     set3D(false);
     asItLies('the switch for 3D');
-    eq(moved.at(-1)!.who, 'settles');
     set3D(true);
+    for (const held of [{ moving: true }, { follows: 1 }, { follows: 4 }]) {
+      reset(16, 0);
+      Object.assign(at, held);
+      await rest();
+      eq(moved.length, 0, JSON.stringify(held));
+    }
   },
 );
-await testAsync('while somebody moves it, or has the camera of a trip, it is left alone', async () => {
-  for (const held of ['moving', 'camera'] as const) {
-    reset(16, 0);
-    at[held] = true;
-    await rest();
-    eq(moved.length, 0, held);
-  }
-});
-test('fingers that lay the map flat turn 3D off, but not while a trip has the camera', () => {
+test('fingers that lay the map flat turn 3D off, also on a trip', () => {
   reset(16, 45);
-  at.camera = true;
-  byFingers(false);
-  assert(in3D());
-  at.camera = false;
+  at.follows = 4;
   byFingers(false);
   assert(!in3D());
   byFingers(true);

@@ -10,7 +10,7 @@ import { nowMs } from '../now.ts';
 import { distM } from '../geo.ts';
 import { fmtDist, type Detent } from '../util.ts';
 import { SAVED_PLACES } from '../saved-places.ts';
-import { LIES, NO_ROOM, SETTLES, map } from './map.ts';
+import { LIES, NO_ROOM, map } from './map.ts';
 import { homeView } from './state.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { PLATFORMS, nearestStops, openBoardById, startPlatforms } from './platforms.ts';
@@ -313,7 +313,7 @@ export function start() {
       wrap.style.transform = wrap.style.transition = '';
       delete wrap.dataset.detent;
       if (pad.left === 444 || pad.bottom === parseFloat(body.style.getPropertyValue('--home-bottom')))
-        map.go({ room: NO_ROOM }, 0, SETTLES);
+        map.follows ? map.cover(NO_ROOM) : map.go({ room: NO_ROOM });
     }
     layoutTop();
   }
