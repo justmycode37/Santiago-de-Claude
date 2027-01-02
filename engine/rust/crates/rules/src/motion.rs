@@ -116,11 +116,11 @@ fn speed(fixes: &[Fix]) -> Option<f64> {
     Some((dist_m(a.ll, z.ll) - a.acc - z.acc).max(0.) * 1000. / (z.t - a.t))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Copy)]
 pub(super) struct Course {
     pub deg: f64,
-    spread: f64,
-    at: f64,
+    pub spread: f64,
+    pub at: f64,
 }
 
 pub(super) fn course(mut fixes: impl DoubleEndedIterator<Item = Fix>, need: Need) -> Option<Course> {

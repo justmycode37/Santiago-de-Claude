@@ -1,6 +1,7 @@
 //! Following a journey live: where they are on it, the walk asked for again from there, another vehicle than planned, and the word to get off.
 //! One session for each journey followed, by a number the app chose. The app tells how things stand (`Now`) and gets what to show and what to do (`Reply`).
 //! Here are the order of the steps, the numbers of what was asked for and which answers still count. docs/shared-logic.md
+mod lead;
 #[cfg(test)]
 mod rides;
 mod round;
@@ -32,6 +33,7 @@ use crate::tracking::follow::{
 };
 use crate::tracking::projection::Step as Line;
 use crate::tracking::{Piece, Walk};
+use lead::Course;
 use round::Round;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -188,6 +190,7 @@ struct Session {
     filter: Filter,
     recent: Vec<Fix>,
     fix: Option<(Fix, Place, f64)>,
+    course: Course,
     heard: f64,
     round: Round,
 
@@ -384,8 +387,11 @@ impl Session {
         let (care, hear) = self.round.goes_on(q, &input.steps, &self.layout, &view, &self.m);
         out.hear = hear.map(|id| Hear { id, question: self.held(q) });
         let offer = self.watch.offer.as_ref().and_then(|o| self.offer(o, q, &input.steps));
+        let lead = (!q.browsing).then(|| self.lead(&view, &input.steps, device));
         out.show = Some(self.show(view, said, offer, care, vias, q.offset));
-        out.show.iter_mut().for_each(|s| s.trip = laid.take().map(|l| l.0));
+        if let Some(show) = &mut out.show {
+            (show.trip, show.lead) = (laid.map(|l| l.0), lead);
+        }
         let keep = serde_json::to_string(&self.known()).unwrap();
         if keep != self.kept {
             self.kept.clone_from(&keep);
@@ -564,7 +570,7 @@ impl Session {
     /// Where they were counts no more: the journey goes by its times until there is another fix.
     /// What came of its rides stays, so that nobody is told to get off a ride they have left. Unless none of it was so.
     fn forget(&mut self, switched: bool) {
-        (self.filter, self.fix, self.off) = (Filter::default(), None, None);
+        (self.filter, self.fix, self.off, self.course) = Default::default();
         self.recent.clear();
         self.hushed.extend(self.book.said().cloned());
         let known = self.restore.take().unwrap_or_else(|| self.restoring());
@@ -613,6 +619,7 @@ impl Session {
         if self.heard > ahead {
             self.recent.retain(|f| f.t <= ahead);
             (self.filter, self.heard) = (Filter::default(), self.recent.last().map_or(f64::NEG_INFINITY, |f| f.t));
+            self.course = Course::default();
             self.fix = self.fix.filter(|f| f.0.t <= ahead);
         }
         let mut fixes: Vec<_> = fixes.iter().filter(|f| f.t > self.heard && f.t <= ahead).copied().collect();
@@ -622,6 +629,7 @@ impl Session {
             let is = self.filter.update(*f);
             if is.taken {
                 self.fix = Some((*f, is.ll, is.acc));
+                self.course.note(*f);
             }
             self.recent.push(*f);
         }
@@ -832,8 +840,9 @@ impl Session {
         if let Some(((from_km, b), fix)) = d.from_km.zip(d.budget).zip(input.fix) {
             let step = self.m.guide.step as usize;
             let laid = self.found[step].laid;
+            let heading = self.fix.and_then(|f| self.course.on_foot(f.0.t));
             self.asked = Some(Asked { id: d.id, step, goal: goal(&input.steps, step), from_km, laid, at: input.now });
-            out.walk = Some(WalkAsk { id: d.id, step, from: fix.point, time: b.time, limit_s: b.limit_s });
+            out.walk = Some(WalkAsk { id: d.id, step, from: fix.point, heading, time: b.time, limit_s: b.limit_s });
         }
     }
 
@@ -1052,6 +1061,7 @@ impl Session {
             question: self.question(),
             get_off,
             trip: None,
+            lead: None,
             #[cfg(test)]
             marks: self.found.iter().map(|f| f.mark.clone()).collect(),
             care,

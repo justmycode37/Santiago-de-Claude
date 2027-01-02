@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub(crate) struct App {
     pub(crate) q: Value,
     /// The lines by themselves, or the whole trip.
-    layout: Value,
+    pub(crate) layout: Value,
     pub(crate) offset: i64,
     pub(crate) kept: Value,
 }

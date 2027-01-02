@@ -424,6 +424,7 @@ nonisolated enum FollowWire {
         var gps: Bool
         var i: Int
         var kmIn: Double
+        var lead: String? = nil
         var legEnd: Double? = nil
         var live: Bool
         var missed: Int? = nil
@@ -481,6 +482,7 @@ nonisolated enum FollowWire {
     }
     struct WalkAsk: Codable, Sendable {
         var from: [Double]
+        var heading: Double? = nil
         var id: UInt32
         var limitS: UInt32? = nil
         var step: Int

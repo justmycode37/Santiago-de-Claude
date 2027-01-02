@@ -34,7 +34,11 @@ impl Step {
     pub(crate) fn ahead_of(&self, p: Place) -> Option<(f64, f64)> {
         project(self.points.get(self.walked..)?, p, 0.)
     }
-    pub(super) fn at(&self, km: f64) -> Option<Place> {
+    /// How far off all of it they are (m), and where that is (km).
+    pub(crate) fn beside(&self, p: Place) -> Option<(f64, f64)> {
+        project(&self.points, p, 0.)
+    }
+    pub(crate) fn at(&self, km: f64) -> Option<Place> {
         let k = self.points.partition_point(|p| p[2] < km);
         if k == 0 {
             return self.points.first().map(point);
