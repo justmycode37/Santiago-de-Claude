@@ -55,7 +55,7 @@ import {
 import { previewRoute } from './journey-map.ts';
 import { painted } from './painted.ts';
 import {
-  askViasDone,
+  askVia,
   nowMarker,
   placeUserDot,
   progressTime,
@@ -102,13 +102,22 @@ import {
 import { LIES, map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { dropVia, keepScreenOn, setField, setPlanOpen, setVia, syncViaPins, updateWhenChip } from './trip-ends.ts';
+import {
+  goOnBy,
+  keepScreenOn,
+  setField,
+  setPlanOpen,
+  setVia,
+  syncViaPins,
+  updateWhenChip,
+  viasLeft,
+} from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
 import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, friendPaths } from './journey-map.ts';
 import { focusOn } from '../announce.ts';
-import { redrawRoute, renderLive } from './live-line.ts';
+import { goAnotherWay, redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { TRIP } from '../shell/trip-seam.ts';
@@ -154,8 +163,8 @@ let made: RideOffer | null = null,
   offer: RideOffer | null = null,
   note: { el: HTMLElement; title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null = null;
 /** `trip` is as it was just now. */
-const planOnboard = (trip: Trip, m: { lastSeq: number; nextSeq: number | null }) =>
-  KanteJourney.onboard(trip, Date.now(), m.lastSeq, m.nextSeq, journey.dest!, nowMs() / 1000, journey.via);
+const planOnboard = (trip: Trip, m: { lastSeq: number; nextSeq: number | null }, via = journey.via) =>
+  KanteJourney.onboard(trip, Date.now(), m.lastSeq, m.nextSeq, journey.dest!, nowMs() / 1000, via);
 async function planAboard(on: Aboard) {
   const trip = await KANTE.trip(on.leg.tripId, on.leg.serviceDate).catch(() => null);
   return trip && planOnboard(trip, on);
@@ -170,21 +179,22 @@ async function lookAround({ id, center, heading, half }: FollowWire.Look) {
   follow({ trips: { id, known: res?.known } });
 }
 /** The way on from a vehicle they may be in, or (`taking`) from the one they said they are in. */
-async function planVehicle({ id, key, lastSeq, nextSeq, taking }: FollowWire.Plan) {
-  const [tripId, date] = key.split('|'),
+async function planVehicle({ id, key, lastSeq, nextSeq, taking, vias }: FollowWire.Plan) {
+  const via = viasLeft(vias),
+    [tripId, date] = key.split('|'),
     live = taking ? await KANTE.liveTrip(tripId, date).catch(() => null) : null,
     trip = live ?? (await KANTE.trip(tripId, date).catch(() => null));
   let opts: JourneyOptions | null = null,
     down = !trip;
   if (trip && journey.dest)
-    opts = await planOnboard(trip, { lastSeq, nextSeq }).catch((e) => {
+    opts = await planOnboard(trip, { lastSeq, nextSeq }, via).catch((e) => {
       down = taking || KANTE.failure(e) !== 'refused';
       return null;
     });
   if (trip && opts) made = { id, trip, opts };
   const said = follow({ way: { id, down, way: opts?.onward } });
   if (!taking || !said) return;
-  if (said.install) return updateRoute(opts!);
+  if (said.install) return (goOnBy(via), updateRoute(opts!));
   if (!said.rejected) return;
   const line = opts?.best.parts.find(isRide)?.line ?? (trip && KANTE_LIVE.journeyLike(trip.line));
   if (!down) showToast(`${lineLabel(line!)} no longer gets you there in time: route not changed`, 5000);
@@ -259,19 +269,7 @@ function showNote({ trip, opts }: RideOffer, { kind, which, arrival, later }: Fo
   bodyCls.add('ride-note-on');
   document.body.style.setProperty('--ride-note-h', note.el.offsetHeight + 'px');
 }
-function accept() {
-  const id = offer?.id;
-  if (id == null || !follow({ accept: { id } })?.accepted) return;
-  // (the offer itself is gone by now; whether it still counts once they have answered is the rules' to say)
-  const { dest } = journey;
-  askViasDone(
-    true,
-    () => journey.dest === dest,
-    (been) => {
-      if (follow({ refresh: { id } })?.plan?.taking && been) dropVia(false, been);
-    },
-  );
-}
+const accept = () => void (offer && follow({ accept: { id: offer.id } }));
 function updateRoute(opts: JourneyOptions) {
   foregroundPlan.cancel();
   const id = ++journey.req;
@@ -960,6 +958,7 @@ export function replanVia(was: JourneyVia | null, origin?: JourneyOrigin): boole
   const last = !journey.conn && viaPlan?.req === journey.req ? viaPlan : null,
     on = last ? last.on : aboardNow();
   if (!last && !on && !(journey.conn && bodyCls.contains('following'))) return false;
+  if (!last) follow({ cancel: true }); // (this way, then, and no offer or question of before)
   const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
   const begun = !last && (!!on || nowMs() >= journeyStart()),
     from = last ? last.from : on ? fromStop(on.last) : begun ? startAgain() : null;
@@ -1020,6 +1019,8 @@ export function start() {
     look: lookAround,
     plan: planVehicle,
     replace: replaceRide,
+    question: askVia,
+    another: goAnotherWay,
   } satisfies Partial<typeof hosts>);
   if (window.ResizeObserver) new ResizeObserver(() => renderBar()).observe(jBar);
   addEventListener('online', () => {

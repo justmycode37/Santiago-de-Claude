@@ -148,7 +148,7 @@ fun FollowSheet(
     onDetails: () -> Unit,
     onAr: () -> Unit,
     modifier: Modifier = Modifier,
-    /** "Update route" on the vehicle found (state.rideOffer): Planner.takeRideOffer(). */
+    /** "Update route" on the vehicle found (state.rideOffer): Follow.acceptRideOffer(). */
     onAcceptOffer: () -> Unit = {},
     /** "No": Follow.dismissRideOffer(). */
     onDismissOffer: () -> Unit = {},

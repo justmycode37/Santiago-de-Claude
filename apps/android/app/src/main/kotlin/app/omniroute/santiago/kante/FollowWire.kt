@@ -27,6 +27,14 @@ internal object FollowWire {
             .put("since", since?.let { it })
             .put("wanted", wanted)
     }
+    data class Been(
+        val id: Long,
+        val yes: Boolean
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("id", id)
+            .put("yes", yes)
+    }
     data class Call(
         val at: Double? = null,
         val dep: Double? = null,
@@ -41,13 +49,13 @@ internal object FollowWire {
     }
     data class Did(
         val accept: Ticket? = null,
-        val another: Boolean = false,
+        val another: Want? = null,
+        val been: Been? = null,
         val cancel: Boolean = false,
         val dismiss: Boolean = false,
         val forget: Forget? = null,
         val heard: Heard? = null,
         val rebook: Boolean = false,
-        val refresh: Ticket? = null,
         val station: Matched? = null,
         val trips: Trips? = null,
         val walk: Walked? = null,
@@ -55,13 +63,13 @@ internal object FollowWire {
     ) {
         fun write(): JSONObject = JSONObject()
             .put("accept", accept?.let { it.write() })
-            .put("another", another)
+            .put("another", another?.let { it.write() })
+            .put("been", been?.let { it.write() })
             .put("cancel", cancel)
             .put("dismiss", dismiss)
             .put("forget", forget?.let { it.write() })
             .put("heard", heard?.let { it.write() })
             .put("rebook", rebook)
-            .put("refresh", refresh?.let { it.write() })
             .put("station", station?.let { it.write() })
             .put("trips", trips?.let { it.write() })
             .put("walk", walk?.let { it.write() })
@@ -164,8 +172,10 @@ internal object FollowWire {
         val own: List<Double>? = null,
         val pieces: List<Piece> = emptyList(),
         val routed: Boolean = false,
+        val side: Side? = null,
         val skipFrom: Boolean = false,
         val skipTo: Boolean = false,
+        val stations: List<String> = emptyList(),
         val t0: Double? = null,
         val t1: Double? = null,
         val through: Boolean = false,
@@ -173,7 +183,6 @@ internal object FollowWire {
         val to: List<Double>? = null,
         val unavailable: Boolean = false,
         val vehicleKm: Double? = null,
-        val via: Int? = null,
         val walkMs: Double? = null,
         val walkRate: Double? = null
     ) {
@@ -200,8 +209,10 @@ internal object FollowWire {
             .put("own", own?.let { JSONArray(it.map { it }) })
             .put("pieces", JSONArray(pieces.map { it.write() }))
             .put("routed", routed)
+            .put("side", side?.let { it.wire })
             .put("skipFrom", skipFrom)
             .put("skipTo", skipTo)
+            .put("stations", JSONArray(stations))
             .put("t0", t0?.let { it })
             .put("t1", t1?.let { it })
             .put("through", through)
@@ -209,7 +220,6 @@ internal object FollowWire {
             .put("to", to?.let { JSONArray(it.map { it }) })
             .put("unavailable", unavailable)
             .put("vehicleKm", vehicleKm?.let { it })
-            .put("via", via?.let { it })
             .put("walkMs", walkMs?.let { it })
             .put("walkRate", walkRate?.let { it })
     }
@@ -270,7 +280,8 @@ internal object FollowWire {
         val startsElsewhere: Boolean = false,
         val steps: List<Live>,
         val timetableOnly: Boolean = false,
-        val version: Long
+        val version: Long,
+        val vias: List<Via> = emptyList()
     ) {
         fun write(): JSONObject = JSONObject()
             .put("alight", alight?.let { it })
@@ -305,6 +316,7 @@ internal object FollowWire {
             .put("steps", JSONArray(steps.map { it.write() }))
             .put("timetableOnly", timetableOnly)
             .put("version", version)
+            .put("vias", JSONArray(vias.map { it.write() }))
     }
     data class Piece(
         val km: Double,
@@ -327,6 +339,19 @@ internal object FollowWire {
             .put("down", down)
             .put("id", id)
             .put("way", way?.let { it })
+    }
+    data class Point(
+        val lat: Double = 0.0,
+        val lon: Double = 0.0
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("lat", lat)
+            .put("lon", lon)
+    }
+    enum class Side(val wire: String) {
+        TO("to"),
+        FROM("from");
+        companion object { fun read(wire: String) = entries.first { it.wire == wire } }
     }
     data class Span(
         val a: Double,
@@ -370,6 +395,16 @@ internal object FollowWire {
             .put("id", id)
             .put("known", known?.let { it })
     }
+    data class Via(
+        val point: Point? = null,
+        val station: String = "",
+        val stayS: Double = 0.0
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("point", point?.let { it.write() })
+            .put("station", station)
+            .put("stayS", stayS)
+    }
     data class Walked(
         val approximate: Boolean = false,
         val id: Long,
@@ -398,6 +433,14 @@ internal object FollowWire {
             levels = (data.get("levels") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } },
             points = (data.get("points") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } } }
         ) }
+    }
+    data class Want(
+        val behind: Int = 0,
+        val vias: List<Via>? = null
+    ) {
+        fun write(): JSONObject = JSONObject()
+            .put("behind", behind)
+            .put("vias", vias?.let { JSONArray(it.map { it.write() }) })
     }
     enum class Return(val wire: String) {
         GO("go"),
@@ -626,14 +669,16 @@ internal object FollowWire {
         val key: String,
         val lastSeq: Int,
         val nextSeq: Int? = null,
-        val taking: Boolean
+        val taking: Boolean,
+        val vias: List<Stay>
     ) {
         companion object { fun read(data: JSONObject) = Plan(
             id = (data.get("id") as Number).toLong(),
             key = data.get("key") as String,
             lastSeq = (data.get("lastSeq") as Number).toInt(),
             nextSeq = data.get("nextSeq").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
-            taking = data.get("taking") as Boolean
+            taking = data.get("taking") as Boolean,
+            vias = (data.get("vias") as JSONArray).let { a -> List(a.length()) { i -> Stay.read(a.get(i) as JSONObject) } }
         ) }
     }
     data class Position(
@@ -682,6 +727,7 @@ internal object FollowWire {
         val arrived: Boolean,
         val asking: Boolean,
         val awake: Boolean,
+        val been: Int,
         val below: Boolean,
         val boarded: Boolean,
         val boardedKm: Double,
@@ -718,12 +764,13 @@ internal object FollowWire {
         val position: List<Double>? = null,
         val precision: Precision,
         val progress: Position? = null,
+        val question: ViaAsked? = null,
         val riding: List<Int>,
-        val rolling: List<Int>,
         val settled: Boolean,
         val share: Double,
         val station: Int? = null,
         val stationFix: StationFix? = null,
+        val staying: Double,
         val track: On? = null,
         val upcoming: Boolean,
         val usable: Boolean,
@@ -735,6 +782,7 @@ internal object FollowWire {
             arrived = data.get("arrived") as Boolean,
             asking = data.get("asking") as Boolean,
             awake = data.get("awake") as Boolean,
+            been = (data.get("been") as Number).toInt(),
             below = data.get("below") as Boolean,
             boarded = data.get("boarded") as Boolean,
             boardedKm = (data.get("boardedKm") as Number).toDouble(),
@@ -771,12 +819,13 @@ internal object FollowWire {
             position = data.get("position").takeUnless { it === JSONObject.NULL }?.let { (it as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } } },
             precision = Precision.read(data.get("precision") as String),
             progress = data.get("progress").takeUnless { it === JSONObject.NULL }?.let { Position.read(it as JSONObject) },
+            question = data.get("question").takeUnless { it === JSONObject.NULL }?.let { ViaAsked.read(it as JSONObject) },
             riding = (data.get("riding") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } },
-            rolling = (data.get("rolling") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toInt() } },
             settled = data.get("settled") as Boolean,
             share = (data.get("share") as Number).toDouble(),
             station = data.get("station").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toInt() },
             stationFix = data.get("stationFix").takeUnless { it === JSONObject.NULL }?.let { StationFix.read(it as JSONObject) },
+            staying = (data.get("staying") as Number).toDouble(),
             track = data.get("track").takeUnless { it === JSONObject.NULL }?.let { On.read(it as JSONObject) },
             upcoming = data.get("upcoming") as Boolean,
             usable = data.get("usable") as Boolean,
@@ -799,6 +848,15 @@ internal object FollowWire {
             accuracy = (data.get("accuracy") as Number).toDouble(),
             point = (data.get("point") as JSONArray).let { a -> List(a.length()) { i -> (a.get(i) as Number).toDouble() } },
             speed = data.get("speed").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() }
+        ) }
+    }
+    data class Stay(
+        val n: Int,
+        val stayS: Double
+    ) {
+        companion object { fun read(data: JSONObject) = Stay(
+            n = (data.get("n") as Number).toInt(),
+            stayS = (data.get("stayS") as Number).toDouble()
         ) }
     }
     data class StepCall(
@@ -830,6 +888,15 @@ internal object FollowWire {
             kmIn = (data.get("kmIn") as Number).toDouble()
         ) }
     }
+    data class ViaAsked(
+        val id: Long,
+        val via: Int
+    ) {
+        companion object { fun read(data: JSONObject) = ViaAsked(
+            id = (data.get("id") as Number).toLong(),
+            via = (data.get("via") as Number).toInt()
+        ) }
+    }
     data class WalkAsk(
         val from: List<Double>,
         val id: Long,
@@ -845,6 +912,19 @@ internal object FollowWire {
             time = (data.get("time") as Number).toLong()
         ) }
     }
+    data class Way(
+        val been: Int,
+        val leave: Double? = null,
+        val start: Start? = null,
+        val vias: List<Stay>
+    ) {
+        companion object { fun read(data: JSONObject) = Way(
+            been = (data.get("been") as Number).toInt(),
+            leave = data.get("leave").takeUnless { it === JSONObject.NULL }?.let { (it as Number).toDouble() },
+            start = data.get("start").takeUnless { it === JSONObject.NULL }?.let { Start.read(it as String) },
+            vias = (data.get("vias") as JSONArray).let { a -> List(a.length()) { i -> Stay.read(a.get(i) as JSONObject) } }
+        ) }
+    }
     enum class Which(val wire: String) {
         LATER("later"),
         EARLIER("earlier"),
@@ -854,7 +934,7 @@ internal object FollowWire {
     data class Reply(
         val accepted: Boolean,
         val alarms: List<Alarm>,
-        val another: Boolean,
+        val another: Way? = null,
         val hear: Hear? = null,
         val install: Boolean,
         val keep: String? = null,
@@ -871,7 +951,7 @@ internal object FollowWire {
         companion object { fun read(data: JSONObject) = Reply(
             accepted = data.get("accepted") as Boolean,
             alarms = (data.get("alarms") as JSONArray).let { a -> List(a.length()) { i -> Alarm.read(a.get(i) as JSONObject) } },
-            another = data.get("another") as Boolean,
+            another = data.get("another").takeUnless { it === JSONObject.NULL }?.let { Way.read(it as JSONObject) },
             hear = data.get("hear").takeUnless { it === JSONObject.NULL }?.let { Hear.read(it as JSONObject) },
             install = data.get("install") as Boolean,
             keep = data.get("keep").takeUnless { it === JSONObject.NULL }?.let { it as String },

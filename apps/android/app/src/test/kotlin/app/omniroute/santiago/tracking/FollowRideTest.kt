@@ -167,12 +167,17 @@ class FollowRideTest {
         )
         val kept = Journey.parseFrom(android.util.Base64.decode(saved.getString("journey", null), 2))
         assertEquals(ridden.tripId, kept.getLegs(0).ride.tripId)
-        val again = Follow.replanRequest()!!.onboard
+        val again = replanned()!!.onboard
         assertEquals("another way goes on from the bus they are on", ridden.tripId, again.tripId)
         assertEquals(4, again.nextSeq)
         assertTrue(engine.remoteCalls.isEmpty())
         assertTrue("nothing to plan after it", engine.queries.isEmpty())
     }
+
+    private val question
+        get() = Follow.state.value!!.viaQuestion
+
+    private fun answer(yes: Boolean) = Follow.answerVia(question!!, yes)
 
     private fun Journey.through(station: String) =
         toBuilder().addVia(Via.newBuilder().setPlace(PlaceRef.newBuilder().setId(station).setName("Beta"))).build()
@@ -190,21 +195,21 @@ class FollowRideTest {
             val before = engine.queries.size
             act()
             pumpUntil(what) { engine.queries.size > before && !model.loading }
-            assertNull(model.viaQuestion)
+            assertNull(question)
             return engine.queries.last().viaList.map { it.place.id }
         }
 
         model.resumeDirections()
-        assertEquals("Beta", model.viaQuestion!!.via.place.name)
-        model.dismissViaQuestion()
+        assertEquals("Beta", question?.via?.place?.name)
+        Follow.keepRoute()
         pump(20)
-        assertNull(model.viaQuestion)
+        assertNull(question)
         assertTrue("put away, nothing is planned", engine.queries.isEmpty())
 
         model.resumeDirections()
-        assertEquals(listOf("st:Beta"), planned("they have not been there") { model.viaQuestion!!.answer(false) })
+        assertEquals(listOf("st:Beta"), planned("they have not been there") { answer(false) })
         model.resumeDirections()
-        assertEquals(emptyList<String>(), planned("they have") { model.viaQuestion!!.answer(true) })
+        assertEquals(emptyList<String>(), planned("they have") { answer(true) })
         assertTrue(engine.remoteCalls.isEmpty())
     }
 
@@ -239,7 +244,7 @@ class FollowRideTest {
     }
 
     /** They rode through Beta on another bus, which is on offer. */
-    private fun offeredPastBeta(): Planner {
+    private fun offeredPastBeta() {
         val left = now / 1000 - 285
         val other = FastBus.ride("trip-22", left, name = "22")
         offered(
@@ -248,20 +253,19 @@ class FollowRideTest {
             205..260 step 5,
             other.toBuilder().setFrom(other.getIntermediate(0)).clearIntermediate().build(),
         )
-        return Planner(app, Follow.client!!)
     }
 
     /** They are asked first, and it is planned once more by what they say. */
     @Test
     fun anOfferIsPlannedAgainWithoutThePlacesTheyHaveBeenAt() {
-        val model = offeredPastBeta()
+        offeredPastBeta()
         var taken = 0
         Follow.onTaken = { taken++ }
         val before = engine.queries.size
-        model.takeRideOffer()
-        assertEquals("Beta", model.viaQuestion!!.via.place.name)
+        Follow.acceptRideOffer()
+        assertEquals("Beta", question?.via?.place?.name)
         assertEquals("nothing is planned yet", before, engine.queries.size)
-        model.viaQuestion!!.answer(true)
+        answer(true)
         pumpUntil("they are on it") { rideNow.tripId == "trip-22" }
         assertEquals(1, taken)
         assertEquals(0, Follow.state.value!!.journey.viaCount)
@@ -273,11 +277,11 @@ class FollowRideTest {
 
     @Test
     fun aWayBackThatIsFarTooLateIsRefusedAndTheyAreTold() {
-        val model = offeredPastBeta()
+        offeredPastBeta()
         val back = FastBus.ride("trip-22", now / 1000 + 3_000, name = "22")
         plan = way(back)
-        model.takeRideOffer()
-        model.viaQuestion!!.answer(false)
+        Follow.acceptRideOffer()
+        answer(false)
         pumpUntil("they are told") { said.isNotEmpty() }
         assertEquals(listOf("22 no longer gets you there in time: route not changed"), said)
         assertEquals(listOf("st:Beta"), engine.queries.last().viaList.map { it.place.id })
@@ -286,10 +290,10 @@ class FollowRideTest {
 
     @Test
     fun anOfferIsNotPlannedAgainWhenTheyPutTheQuestionAway() {
-        val model = offeredPastBeta()
+        offeredPastBeta()
         val before = engine.queries.size
-        model.takeRideOffer()
-        model.dismissViaQuestion()
+        Follow.acceptRideOffer()
+        Follow.keepRoute()
         pump(30)
         assertNull(Follow.rideOffer)
         assertEquals("nothing is planned", before, engine.queries.size)

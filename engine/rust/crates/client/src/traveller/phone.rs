@@ -477,7 +477,7 @@ impl Phone {
             return;
         }
         self.owed = false;
-        self.tell(w, json!({"cancel":true,"another":true}));
+        self.tell(w, json!({"cancel":true,"another":{}}));
     }
     fn goes_another_way(&mut self, w: &mut World) {
         let (trip, on) = (self.trip.as_ref().unwrap(), &self.show["onward"]);
@@ -599,7 +599,7 @@ impl Phone {
             self.trip.as_mut().unwrap().swap(out["replace"]["step"].as_u64().unwrap() as usize, t);
             self.tell(w, json!({}));
         }
-        if out["another"] == true {
+        if !out["another"].is_null() {
             self.goes_another_way(w);
         }
         Some(out)
@@ -630,10 +630,7 @@ impl Phone {
         // (from the tap on, whatever else comes)
         self.ends.clear();
         self.owed = true;
-        let out = self.tell(w, json!({"accept":id})).unwrap();
-        if out["accepted"] == true {
-            self.tell(w, json!({"refresh":id}));
-        } else {
+        if self.tell(w, json!({"accept":id})).unwrap()["accepted"] == false {
             self.owed = false;
         }
     }

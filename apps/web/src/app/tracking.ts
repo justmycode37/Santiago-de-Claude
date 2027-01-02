@@ -10,7 +10,6 @@ import {
   lineLabel,
   lineVars,
   liveMs,
-  locate,
   modeOf,
   stopKms,
   stopName,
@@ -40,7 +39,7 @@ import { rulesNow } from '../rules.ts';
 import { journeyRules } from '../plan-flow.ts';
 import type { HillCue } from '../walk-start.ts';
 import type { RoutedWalk } from './routing.ts';
-import { journey, tracking, type JourneyOrigin, type JourneyVia } from './state.ts';
+import { journey, tracking, type JourneyOrigin } from './state.ts';
 import { viasOf } from '../shared-journey.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { follow, lastView, trackingView } from './follow.ts';
@@ -62,7 +61,6 @@ type VehicleState = { km: number; at?: string | null; from?: string | null; to?:
   | { engine: LiveWire.Moved; tNow: number; trip: Trip }
   | { engine?: undefined; tNow?: undefined; trip?: undefined }
 );
-const ASK_MS = 10000;
 const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumOf(cs), km) : null);
 export const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
 const activeTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null);
@@ -217,6 +215,24 @@ export function startAgain(now = nowMs()): JourneyOrigin | null {
     ? { ll: lngLat(at.ll), label: 'Your location', you: true, at: at.t - toNow(0) }
     : null;
 }
+let asked: number | null = null;
+/** Whether they have been at a via, which only they know. No answer is no. */
+export function askVia(q: FollowWire.ViaAsked | null) {
+  const via = q && viasOf(journey.via)[q.via];
+  if (asked === (q?.id ?? null)) return;
+  asked = q?.id ?? null;
+  if (!q || !via) return;
+  const say = (yes: boolean) => void follow({ been: { id: q.id, yes } });
+  showToast(
+    ['Have you been to', { asIs: `${via.title}?` }],
+    10000,
+    [
+      { label: 'Yes', run: () => say(true) },
+      { label: 'No', run: () => say(false) },
+    ],
+    () => say(false),
+  );
+}
 export const sayViaLeftOut = () =>
   void (
     journey.via &&
@@ -228,44 +244,6 @@ export const sayViaLeftOut = () =>
       6000,
     )
   );
-/** Whether to ask if you have been to a via, before a new plan leaves it out. `nth`: of several, from the first. */
-export function viaDone(onBoard = false, nth = 0, fromHere = false): boolean {
-  const v = viasOf(journey.via)[nth],
-    { t, p, here } = gpsPlace();
-  if (!v || !t) return false;
-  const n = viasOf(v).length;
-  return !!locate(journey.steps, v.kanteId, { n, stayS: v.stayS, p, here, asking: { onBoard, fromHere } })?.ask;
-}
-function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean | null) => void) {
-  const id = ++tracking.viaAsk,
-    say = (gone: boolean | null) => {
-      if (id !== tracking.viaAsk) return;
-      tracking.viaAsk++;
-      if (still()) then(gone);
-    };
-  showToast(
-    ['Have you been to', { asIs: `${via.title}?` }],
-    ASK_MS,
-    [
-      { label: 'Yes', run: () => say(true) },
-      { label: 'No', run: () => say(false) },
-    ],
-    () => say(null),
-  );
-}
-/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. `fromHere`: also about one you are at. */
-export function askViasDone(
-  onBoard: boolean,
-  still: () => boolean,
-  then: (been: number) => void,
-  fromHere = false,
-  been = 0,
-): void {
-  if (!viaDone(onBoard, been, fromHere)) return then(been);
-  askViaDone(viasOf(journey.via)[been], still, (gone) =>
-    gone ? askViasDone(onBoard, still, then, fromHere, been + 1) : then(been),
-  );
-}
 export const gpsPlace = () => {
   const t = userLngLat && gpsOn() ? tracking.track : null;
   return { t, p: t && t.sure, here: t ? userLngLat : null };

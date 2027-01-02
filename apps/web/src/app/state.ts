@@ -88,7 +88,6 @@ export const sheet = {
   s3Step: null as JourneyStep | null,
 };
 export const tracking = {
-  viaAsk: 0,
   geoVersion: 1,
   track: null as TrackState | null,
   autoStep: 0,

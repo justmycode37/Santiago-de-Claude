@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import UserNotifications
 import XCTest
 @testable import Santiago
 
@@ -290,4 +291,46 @@ struct Pocket {
             }
         }
     }
+}
+
+/// iOS's notifications: what is booked there, and what was asked of it.
+final class FakeNotices: NoticeCenter {
+    private(set) var attached = 0
+    private(set) var pending: [String: UNNotificationRequest] = [:]
+    weak var delegate: UNUserNotificationCenterDelegate?
+    func attach(_ d: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) {
+        (
+            attached,
+            delegate
+        ) = (attached + 1, d)
+    }
+    var denied = false
+    func isDenied() async -> Bool {
+        denied
+    }
+    private(set) var buttons: [String] = []
+    func name(_ categories: Set<UNNotificationCategory>) {
+        buttons = categories.flatMap { $0.actions.map(\.title) }
+    }
+    /// The question is on the screen: until it is answered iOS keeps nothing.
+    var isAsking = false
+    func authorize() async -> Bool {
+        while isAsking { try? await Task.sleep(for: .milliseconds(10)) }
+        return !denied
+    }
+    func add(_ r: UNNotificationRequest) {
+        guard !isAsking, !denied else { return }
+        pending[r.identifier] = r
+    }
+    /// (iOS takes a moment)
+    func book(_ r: UNNotificationRequest) async {
+        try? await Task.sleep(for: .milliseconds(20)); add(r)
+    }
+    func remove(_ ids: [String]) {
+        for id in ids { pending[id] = nil }
+    }
+    func pendingIDs() async -> [String] {
+        Array(pending.keys)
+    }
+    var stops: [String] { pending.keys.filter { $0.hasPrefix(TripReminders.stopPrefix) } }
 }

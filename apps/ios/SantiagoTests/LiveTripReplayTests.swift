@@ -143,7 +143,7 @@ final class LiveTripReplayTests: XCTestCase {
         XCTAssertEqual(m.says?.title, "Missed S1?")
         XCTAssertEqual(m.says?.details, ["It left at \(Guidance.clock(trainDep))"])
         XCTAssertTrue(m.says?.replan == true)
-        XCTAssertEqual(m.f.surePlace(now: m.now).place?.i, 2)
+        XCTAssertEqual(m.f.view?.onward.sure?.i, 2)
 
         // the next one, half an hour later, planned from where they are
         let next = trainDep + 1800

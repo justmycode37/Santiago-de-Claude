@@ -104,7 +104,7 @@ final class ReminderCenter: NSObject {
     /// Asks when it is first needed; whether notifications may be shown.
     @discardableResult
     func allow() async -> Bool {
-        #if DEBUG
+        #if DEBUG && canImport(UIKit)
             if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
         let may = await center.authorize()

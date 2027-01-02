@@ -119,9 +119,9 @@ internal fun Journey.trainRow(leg: Int, key: (Quay) -> String?): List<TrainRide>
 
 private val Part.Ride.isTrain
     get() = first.line.mode == Mode.MODE_RAIL
-private val Walk.toVia
+internal val Walk.toVia
     get() = kind == WalkKind.WALK_KIND_TO_VIA
-private val Walk.fromVia
+internal val Walk.fromVia
     get() = kind == WalkKind.WALK_KIND_FROM_VIA
 
 /** What the coaches are chosen for. */

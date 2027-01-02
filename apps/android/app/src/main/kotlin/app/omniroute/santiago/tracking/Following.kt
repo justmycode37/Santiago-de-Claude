@@ -1,8 +1,12 @@
 package app.omniroute.santiago.tracking
 
+import app.omniroute.santiago.journeys.fromVia
+import app.omniroute.santiago.journeys.toVia
 import app.omniroute.santiago.kante.FollowWire
 import app.omniroute.santiago.kante.FollowWire.Did
 import app.omniroute.santiago.kante.FollowWire.Live
+import app.omniroute.santiago.kante.lat
+import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.live.isObserved
 import app.omniroute.santiago.map.hasLiveForecast
 import app.omniroute.santiago.transfers.directionsUnavailable
@@ -11,6 +15,7 @@ import kante.v1.Line
 import kante.v1.Mode
 import kante.v1.PlanOptions
 import kante.v1.StopCall
+import kante.v1.Via
 import kante.v1.WalkKind
 
 /**
@@ -94,6 +99,7 @@ internal class Following(kept: String? = null) {
                 version = m.version.toLong(),
                 steps = m.steps.map { it.live(m, now, host.heard) },
                 end = m.end?.toDouble(),
+                vias = m.journey.viaList.map { it.wire() },
                 destination = m.destination?.place(),
                 startsElsewhere = host.startsElsewhere,
                 pace = options.walkSpeed.takeIf { it > 0 }?.toDouble() ?: 1.3,
@@ -206,6 +212,8 @@ private fun Step.live(m: TripModel, now: Long, heard: Map<String, Long>): Live =
                 walkMs = walkMs.toDouble(),
                 routed = routed,
                 change = walk.kind == WalkKind.WALK_KIND_TRANSFER,
+                side = side(m.steps.getOrNull(index + 1)),
+                stations = listOf(walk.to.quay.stationId),
                 finalWalk = final,
                 next = nextRide,
                 to = line.lastOrNull()?.place(),
@@ -224,6 +232,21 @@ private fun Step.live(m: TripModel, now: Long, heard: Map<String, Long>): Live =
                         ),
             )
     }
+
+/** A walk to a stop on the way at a place, or on from it. */
+private fun FootStep.side(next: Step?): FollowWire.Side? =
+    when {
+        walk.fromVia -> FollowWire.Side.FROM
+        walk.toVia || (next as? FootStep)?.walk?.fromVia == true -> FollowWire.Side.TO
+        else -> null
+    }
+
+private fun Via.wire() =
+    FollowWire.Via(
+        point = if (place.hasPos()) FollowWire.Point(place.pos.lat, place.pos.lon) else null,
+        station = place.id,
+        stayS = stayS.toDouble(),
+    )
 
 private fun StopCall.place() = quay.takeIf { it.hasPos() }?.pos?.ll()?.place()
 

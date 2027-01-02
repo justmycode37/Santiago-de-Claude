@@ -2616,14 +2616,10 @@ final class JourneyStoreTests: XCTestCase {
 
     /// "Replan" while journey `id` is followed.
     private func replan(_ id: String, here: CLLocationCoordinate2D?, been: Int = 0) throws {
-        let trip = try XCTUnwrap(store.followed(id)), t = try XCTUnwrap(store.timelines[id])
-        store.replan(
-            trip
-                .ahead(on: t, place: here.map { _ in
-                    StepPlace(i: 1, kmIn: 1)
-                }, here: here, been: been, now: engine.now.timeIntervalSince1970),
-            isFromHere: here != nil
-        )
+        var trip = try XCTUnwrap(store.followed(id))
+        trip = trip.by(Array((trip.via?.all ?? []).dropFirst(been)))
+        if let here { (trip.from, trip.startsHere) = (JourneyEnd(title: JourneyEnd.yourLocation, at: here), true) }
+        store.replan(trip, isFromHere: here != nil)
     }
 
     func testReplanningLeavesNowFromHere() async throws {

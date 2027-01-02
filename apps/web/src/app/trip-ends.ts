@@ -1,4 +1,5 @@
 // Trip origin/via/destination fields, search lifecycle, following transitions, time picker, and wake lock.
+import type * as FollowWire from '../follow-wire.ts';
 import { LIES, map } from './map.ts';
 import { setMenu } from './overlays.ts';
 import { fixTime, hereLately, onceHere, userLngLat } from './location.ts';
@@ -52,7 +53,7 @@ import { endFollowing, followLayer, planLayer, viaDropped } from './journey-nav.
 import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
-import { viaDone } from './tracking.ts';
+import { lastView } from './follow.ts';
 import { transitTaps } from './transit.ts';
 import { kDur } from './journey-notes.ts';
 import { dayLabel, icon } from './journey-steps.ts';
@@ -460,10 +461,12 @@ transitTaps.endpoint = ({ id }) => {
     id === 'start' ? searchState.tripStart : id === 'end' ? journey.dest : viasOf(journey.via)[+id.replace('via', '')];
   if (place) openPlaceResult({ kind: 'other', subtitle: '', ...place } as SearchResult);
 };
+/** So many of the vias look done with, from the first. */
+const viasBehind = () => lastView()?.been ?? 0;
 /** One of the vias goes to another place, and keeps its stay; false: it is behind you. */
 export function moveVia(i: number, v: Omit<JourneyVia, 'stayS'>): boolean {
   const vias = viasOf(journey.via);
-  if (!vias[i] || viaDone(false, i)) return false;
+  if (!vias[i] || i < viasBehind()) return false;
   return setVia(chainVias(vias.map((x, j) => (j === i ? { ...v, stayS: x.stayS } : x))));
 }
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
@@ -473,8 +476,7 @@ export function putVia(v: JourneyVia, more = false) {
   if (!more && viaAt >= 0 && vias.length > 1 && vias[viaAt])
     return void setVia(chainVias(vias.map((x, i) => (i === viaAt ? { ...v, stayS: x.stayS } : x))));
   if (at) return void setVia({ ...v, stayS: at.stayS });
-  let been = 0; // (one you rode past is not gone back to for the new one)
-  while (viaDone(false, been)) been++;
+  const been = viasBehind(); // (one you rode past is not gone back to for the new one)
   if (vias.length - been >= MAX_VIAS) return;
   setVia(chainVias([...vias.slice(been), v]));
   if (been)
@@ -506,16 +508,30 @@ export function setVia(v: JourneyVia | null, plan = true): true {
 export const openVia = () => (
   bodyCls.add('via-open', journey.via ? 'via-edit' : 'searching'), updateWhenChip(), journey.via || inputs.via.focus()
 );
-/** Takes the first via away, or the first `n`. */
-export function dropVia(plan = true, n = 1) {
+/** The vias that the rules leave, each with what is left of its stay. */
+export function viasLeft(left: FollowWire.Stay[]) {
+  const all = viasOf(journey.via),
+    isAll = left.length === all.length && left.every(({ n, stayS }, k) => n === k && stayS === all[n].stayS);
+  return isAll ? journey.via : chainVias(left.map(({ n, stayS }) => ({ ...all[n], stayS: Math.round(stayS) })));
+}
+/** The trip has only these vias from now on. Nothing is planned for it. */
+export function goOnBy(via: JourneyVia | null) {
+  if (via === journey.via) return;
+  setVia(via, false);
+  bodyCls.remove('via-edit');
+  viaDropped(via);
+  renderSheet();
+}
+/** Takes the first via away. */
+export function dropVia() {
   const was = journey.via,
-    rest = viasOf(was)[n] ?? null;
+    rest = was?.next ?? null;
   setVia(rest, false);
   bodyCls.remove('via-edit');
-  if (plan && journey.dest && replanVia(was, journey.origin?.query ? journey.origin : undefined)) return; // (it may come back with the journey)
+  if (journey.dest && replanVia(was, journey.origin?.query ? journey.origin : undefined)) return; // (it may come back with the journey)
   viaDropped(rest);
   renderSheet();
-  if (plan) setVia(rest);
+  setVia(rest);
 }
 export function choose(r: SearchResult, field = searchState.field) {
   haltSearch(true);

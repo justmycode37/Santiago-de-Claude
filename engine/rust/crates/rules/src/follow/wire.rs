@@ -3,7 +3,8 @@ use crate::geo::Place;
 use crate::live::Notice;
 use crate::motion::Fix;
 use crate::ride::watch::Which;
-use crate::tracking::follow::{BoardingAt, Live, Reading, View};
+use crate::timeline::Via;
+use crate::tracking::follow::{onward::Start, BoardingAt, Live, Reading, View};
 use crate::tracking::projection::Mode;
 use serde::{Deserialize, Serialize};
 
@@ -84,6 +85,9 @@ pub struct Now {
     /// One for each step. Only sent after `needsLayout`.
     pub layout: Option<Vec<Line>>,
     pub steps: Vec<Live>,
+    /// The stops they want to make on the way, in their order.
+    #[serde(default)]
+    pub vias: Vec<Via>,
     pub planned: Option<f64>,
     pub end: Option<f64>,
     pub destination: Option<Place>,
@@ -147,14 +151,15 @@ pub struct Did {
     pub walk: Option<Walked>,
     pub trips: Option<Trips>,
     pub way: Option<Planned>,
-    /// They take the offer. `refresh` follows, once nothing is left to ask them.
+    /// They take the offer.
     pub accept: Option<Ticket>,
-    pub refresh: Option<Ticket>,
     pub dismiss: bool,
+    /// They want another way from where they are: `another` is the answer, now or later.
+    pub another: Option<Want>,
+    /// What they say to the `question`. No answer is no.
+    pub been: Option<Been>,
     /// They chose something else meanwhile.
     pub cancel: bool,
-    /// They want another way from where they are, and nothing is left to ask them: `another` is the answer, now or later.
-    pub another: bool,
     /// Where they were counts no more.
     pub forget: Option<Forget>,
     /// The device has forgotten the alarms.
@@ -172,6 +177,20 @@ pub struct Heard {
 #[derive(Deserialize)]
 pub struct Ticket {
     pub id: u64,
+}
+/// Another way to the same place. `vias`: by these, where they changed them. `behind`: so many of the journey's were not shown them to be changed (`been`).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Want {
+    pub vias: Option<Vec<Via>>,
+    pub behind: usize,
+}
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Deserialize)]
+pub struct Been {
+    pub id: u32,
+    pub yes: bool,
 }
 /// The way on from here. No line: there is none (`refused`), or nobody answered.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -255,8 +274,8 @@ pub struct Reply {
     pub walk: Option<WalkAsk>,
     pub look: Option<Look>,
     pub plan: Option<Plan>,
-    /// Plan another way now, from where `onward` begins. It is waited a moment for a position that may be about to come.
-    pub another: bool,
+    /// Plan this other way now. It is waited a moment for a position that may be about to come.
+    pub another: Option<Way>,
     /// The ride of this step goes by the times of this vehicle from now on.
     pub replace: Option<Replace>,
     /// The offer was taken by this `accept`. `install`: its plan is installed now. `rejected`: it is of no use any more.
@@ -329,6 +348,26 @@ pub struct Plan {
     pub last_seq: i32,
     pub next_seq: Option<i32>,
     pub taking: bool,
+    /// By way of these of the journey's vias.
+    pub vias: Vec<Stay>,
+}
+/// The other way they want: from where `onward` says (`start`), by way of these. `leave`: it has not begun yet, and sets out from its own start at this time.
+/// `been`: so many of the journey's vias are behind them.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct Way {
+    pub start: Option<Start>,
+    pub leave: Option<f64>,
+    pub vias: Vec<Stay>,
+    pub been: usize,
+}
+/// The via `n`, from the first, of those they want, or else of the journey's, and how long they still want to stay there (s).
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stay {
+    pub n: usize,
+    pub stay_s: f64,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize)]
@@ -367,9 +406,8 @@ pub struct Show {
     pub settled: bool,
     /// Where the fixes have them by themselves, off any line.
     pub fix: Option<Reading>,
-    /// The rides they have been on, and those that surely moved off with them.
+    /// The rides they have been on.
     pub riding: Vec<usize>,
-    pub rolling: Vec<usize>,
     pub boarding: BoardingAt,
     /// The rides that they got off too early, that left without them, and that they got off last where they were to.
     pub early: Option<usize>,
@@ -380,11 +418,23 @@ pub struct Show {
     pub asking: bool,
     /// They are in a vehicle that is none of the journey.
     pub other: bool,
+    /// So many of the vias, from the first, look done with, and how long they still want to stay at the one where they are (s).
+    pub been: usize,
+    pub staying: f64,
+    /// Ask them this. What they wanted waits for the answer (`been`).
+    pub question: Option<ViaAsked>,
     /// The ride of which "Get off now" was said.
     pub get_off: Option<usize>,
     pub marks: Vec<Mark>,
     #[serde(flatten)]
     pub care: Care,
+}
+/// "Have you been there?", of the journey's via with this number from the first.
+#[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
+#[derive(Serialize)]
+pub struct ViaAsked {
+    pub id: u32,
+    pub via: usize,
 }
 /// How it is watched.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]

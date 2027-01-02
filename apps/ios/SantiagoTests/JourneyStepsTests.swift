@@ -489,16 +489,10 @@ final class JourneyStepsTests: XCTestCase {
         var j = twoRides()
         j.viaLeftOut = true
         XCTAssertNil(JourneyTimeline(j, destination: "Home", via: gone).viaSpot)
-    }
-
-    func testWhatIsLeftOfTheStay() {
-        let (j, pin) = viaWalk()
-        var l = JourneyTimeline(j, destination: "Home", via: pin)
-        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 0, kmIn: 0.2), now: t(3))?.stayS, 900, "on the way there")
-        l.steps[0].got = .init(at: t(5), coordinate: north(500))
-        XCTAssertEqual(l.viaAhead(place: StepPlace(i: 1, kmIn: 0), here: north(505), now: t(10))?.stayS, 600)
-        XCTAssertNil(l.viaAhead(place: StepPlace(i: 1, kmIn: 0.1), here: north(620), now: t(10)), "walked on")
-        XCTAssertNil(l.viaAhead(place: nil, now: t(21)), "the stay is over")
+        // (the next journey is to go by it again)
+        let trip = FollowedTrip(to: JourneyEnd(title: "Home", latitude: 0, longitude: 0), via: gone)
+        XCTAssertEqual(trip.by([], after: j), trip)
+        XCTAssertNil(trip.by([], after: twoRides()).via)
     }
 
     // MARK: News

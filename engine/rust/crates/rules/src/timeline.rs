@@ -4,13 +4,16 @@
 use crate::geo::{dist_km, Place};
 use serde::{Deserialize, Serialize};
 mod ends;
+mod followed;
 mod itinerary;
 mod moved;
 mod times;
 mod vehicles;
 use ends::*;
+pub(crate) use followed::{At, Followed, Passed};
 use itinerary::*;
 use moved::*;
+pub(crate) use times::Asking;
 use times::*;
 pub(crate) use vehicles::same_stops;
 use vehicles::*;
@@ -341,9 +344,9 @@ impl Foot {
     }
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
-struct Point {
+pub(crate) struct Point {
     lat: f64,
     lon: f64,
 }
@@ -355,9 +358,9 @@ impl Point {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase", default)]
-struct Via {
+pub(crate) struct Via {
     station: String,
-    stay_s: f64,
+    pub(crate) stay_s: f64,
     point: Option<Point>,
 }
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
@@ -397,7 +400,7 @@ enum Kind {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-enum Side {
+pub(crate) enum Side {
     To,
     From,
 }
@@ -516,68 +519,78 @@ impl Layout {
                 ..Default::default()
             })
             .collect();
-        let nearest = |i: usize, j: usize| {
-            let Some(st) = steps.get(i) else { return false };
-            let p = match st.via {
-                Some(Side::To) => st.walks.last().and_then(|&k| foot(k).to.as_ref()),
-                Some(Side::From) => st.walks.first().and_then(|&k| foot(k).from.as_ref()),
-                None => None,
-            };
-            let Some((p, v)) = p.zip(self.vias[j].point.as_ref()) else { return false };
-            self.vias.iter().filter_map(|x| x.point.as_ref()).all(|x| p.distance(v) <= p.distance(x))
-        };
-        let mut placements = vec![Vec::new(); steps.len()];
-        let (mut from, mut past) = (0, None);
-        for (j, v) in self.vias.iter().enumerate() {
-            let n = self.vias.len() - j;
-            let pos = if self.vias.len() == 1 {
-                single(&frames, &v.station)
-            } else {
-                let w = (from..steps.len()).find(|&i| nearest(i, j));
-                let station = (from..steps.len()).find_map(|i| {
-                    let f = &frames[i];
-                    if !v.station.starts_with("st:") {
-                        return None;
-                    }
-                    if f.change_at(&v.station) {
-                        return Some((i, None));
-                    }
-                    let k = f
-                        .stops
-                        .iter()
-                        .enumerate()
-                        .find(|(k, c)| (i > from || past.is_none_or(|p| *k > p)) && c.id == v.station)?
-                        .0;
-                    let last = k + 1 == f.stops.len();
-                    if v.stay_s > 0. && k > 0 && !last
-                        || last && steps.get(i + 1).is_some_and(|s| s.kind == Kind::Change)
-                    {
-                        return None;
-                    }
-                    Some((i, Some(k)))
-                });
-                w.filter(|&w| station.is_none_or(|(i, _)| i + 1 >= w)).map(|i| (i, None)).or(station)
-            };
-            let Some((i, stop)) = pos else { continue };
-            let walk = steps[i].via;
-            placements[i].push(Anchor { n, stop, walk });
-            (from, past) = (i, stop);
-            if walk.is_some() {
-                from += 1;
-                if walk == Some(Side::To)
-                    && steps.get(from).is_some_and(|s| s.via == Some(Side::From))
-                    && (self.vias.len() == 1 || nearest(from, j))
-                {
-                    placements[from].push(Anchor { n, stop: None, walk: Some(Side::From) });
-                    from += 1;
-                }
-            }
-        }
+        let ends: Vec<_> = steps
+            .iter()
+            .map(|s| {
+                let [first, last] = [s.walks.first(), s.walks.last()].map(|k| k.map(|&k| foot(k)));
+                [first.and_then(|w| w.from.clone()), last.and_then(|w| w.to.clone())]
+            })
+            .collect();
+        let placements = anchors(&frames, &ends, &self.vias);
         for (s, anchors) in steps.iter_mut().zip(placements) {
             s.vias = anchors;
         }
         steps
     }
+}
+
+/// Where each via is: on a walk to or from it, at a change, or at a stop of a ride. `ends`: where each step on foot begins and ends.
+fn anchors(steps: &[Frame], ends: &[[Option<Point>; 2]], vias: &[Via]) -> Vec<Vec<Anchor>> {
+    let nearest = |i: usize, j: usize| {
+        let p = match steps.get(i).and_then(|st| st.via) {
+            Some(Side::To) => ends[i][1].as_ref(),
+            Some(Side::From) => ends[i][0].as_ref(),
+            None => None,
+        };
+        let Some((p, v)) = p.zip(vias[j].point.as_ref()) else { return false };
+        vias.iter().filter_map(|x| x.point.as_ref()).all(|x| p.distance(v) <= p.distance(x))
+    };
+    let mut placements = vec![Vec::new(); steps.len()];
+    let (mut from, mut past) = (0, None);
+    for (j, v) in vias.iter().enumerate() {
+        let n = vias.len() - j;
+        let pos = if vias.len() == 1 {
+            single(steps, &v.station)
+        } else {
+            let w = (from..steps.len()).find(|&i| nearest(i, j));
+            let station = (from..steps.len()).find_map(|i| {
+                let f = &steps[i];
+                if !v.station.starts_with("st:") {
+                    return None;
+                }
+                if f.change_at(&v.station) {
+                    return Some((i, None));
+                }
+                let k = f
+                    .stops
+                    .iter()
+                    .enumerate()
+                    .find(|(k, c)| (i > from || past.is_none_or(|p| *k > p)) && c.id == v.station)?
+                    .0;
+                let last = k + 1 == f.stops.len();
+                if v.stay_s > 0. && k > 0 && !last || last && steps.get(i + 1).is_some_and(|s| s.kind == Kind::Change) {
+                    return None;
+                }
+                Some((i, Some(k)))
+            });
+            w.filter(|&w| station.is_none_or(|(i, _)| i + 1 >= w)).map(|i| (i, None)).or(station)
+        };
+        let Some((i, stop)) = pos else { continue };
+        let walk = steps[i].via;
+        placements[i].push(Anchor { n, stop, walk });
+        (from, past) = (i, stop);
+        if walk.is_some() {
+            from += 1;
+            if walk == Some(Side::To)
+                && steps.get(from).is_some_and(|s| s.via == Some(Side::From))
+                && (vias.len() == 1 || nearest(from, j))
+            {
+                placements[from].push(Anchor { n, stop: None, walk: Some(Side::From) });
+                from += 1;
+            }
+        }
+    }
+    placements
 }
 
 #[cfg(test)]

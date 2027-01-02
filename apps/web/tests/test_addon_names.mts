@@ -77,7 +77,8 @@ const { journeyEl } = installSheetMocks(body, el, {
     wrap: null,
   },
   'trip-ends.ts': {
-    dropVia: nothing,
+    goOnBy: nothing,
+    viasLeft: nothing,
     blurSearch: nothing,
     setField: nothing,
     setFollowing: nothing,

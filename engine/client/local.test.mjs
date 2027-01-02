@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { kanteClient } from '../../tools/lib.mts';
-import { Engine, LocalEngine, ViaSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
+import { fromBinary, toJson } from '@bufbuild/protobuf';
+import { FileDescriptorProtoSchema } from '@bufbuild/protobuf/wkt';
+import { Engine, file_kante_v1_engine, LocalEngine, ViaSchema } from '../../apps/web/src/gen/kante/v1/engine_pb.js';
 
 test('generated RPCs expose only metadata and formation and use one via representation', () => {
   assert.deepEqual(Object.keys(Engine.method).sort(), ['getFormation', 'getMeta']);
@@ -26,6 +28,22 @@ test('generated RPCs expose only metadata and formation and use one via represen
     ViaSchema.fields.map((f) => f.localName),
     ['stayS', 'place'],
   );
+});
+
+test('the schema for Python is the one the web app has', () => {
+  const python = readFileSync(new URL('../tools/pb/kante/v1/engine_pb2.py', import.meta.url), 'utf8');
+  // (a Python literal of bytes, in which each character is one)
+  const literal = /AddSerializedFile\(b'((?:[^'\\]|\\.)*)'\)/s.exec(python)[1];
+  const plain = { n: 10, r: 13, t: 9 };
+  const bytes = literal.replace(/\\(?:x([0-9a-f]{2})|([0-7]{1,3})|(.))/g, (_, hex, octal, one) =>
+    String.fromCharCode(hex ? parseInt(hex, 16) : octal ? parseInt(octal, 8) : (plain[one] ?? one.charCodeAt(0))),
+  );
+  const names = (k, v) => (k === 'jsonName' ? undefined : v); // (each generator has its own way with them)
+  const [theirs, ours] = [
+    fromBinary(FileDescriptorProtoSchema, Buffer.from(bytes, 'latin1')),
+    file_kante_v1_engine.proto,
+  ].map((d) => JSON.stringify(toJson(FileDescriptorProtoSchema, d), names));
+  assert.ok(theirs === ours, 'Run npm run proto after a change of engine/proto, and commit engine/tools/pb');
 });
 
 const program = new URL('program/kante_client_bg.wasm', import.meta.url);

@@ -162,15 +162,14 @@ both. The title of a saved journey names a station once (`placeNames()`). Walkin
 `stay`; a saved journey is another one through another via or with another stay), and a recent trip or place, or an app-icon shortcut, goes without one. Ski and bike add-ons' rows to a lift's
 top plan through it too.
 
-Every plan asks for all of the via's stay; the app never shortens it, nor drops the via on its own. Once GPS has you
-done with it (past it, or there and its stay over, or well on the way on from it; the timetable alone, without a fix on the trip,
-is no sign of it), or only you can know (a place you were at before you got on, or one of several that you stand at),
+A plan asks for what is left of the via's stay; the app never drops the via on its own. Once you look
+done with it (past it, or there and its stay over, or well on the way on from it; without a position by the timetable), or only you can know (a place you were at before you got on, or one of several that you stand at),
 "Replan" and "Update route" (a journey from on board while you follow one) ask "Have you been to …?". Yes drops it
 as its ✕ does (`dropVia()` in `apps/web/src/app/trip-ends.ts`: from the trip, the request Earlier and Later ask with, a link's
-journey and every history entry at once, before planning again); No, or no answer, keeps it, all of its stay. The
+journey and every history entry at once; with an offer only once that is really taken); No, or no answer, keeps it, all of its stay. The
 live line counts down what is left of the stay, for display only. When to ask is decided by the shared rules for every app
-(`Asking` and `Spot.ask` in `engine/rust/crates/rules/src/timeline/times.rs`; `viaDone()` on the web, `isViaDone()` on the iPhone, `FollowState.asks()`
-on Android, where putting the question away plans nothing and ends the offer). A saved journey from "Your location" keeps its
+(`engine/rust/crates/rules/src/follow/vias.rs`, as [the followed journey's](shared-logic.md#following-live) `question`; on Android it
+stays until it is answered, and putting it away plans nothing and ends the offer). A saved journey from "Your location" keeps its
 start when the via is the first station boarded or on the way to it. At a change at the via, the stay is not time to
 spare: "to spare", tight and missed count the wait less the stay. A stop at the via that the live data has the
 vehicle skip no longer counts as going through it: the sheet says "No longer goes through …".
@@ -217,7 +216,7 @@ Under way the fields are hidden: "Add a via stop" ("Change the via stop", for it
 (`openVia()` in `apps/web/src/app/trip-ends.ts`) until it is planned or you tap elsewhere, and the trip is still followed after.
 There is one via at a time there: another takes its place. A trip planned with several is followed with all of them, but
 they are changed only before you set off (the ⋯ button and "Via here" are not offered). Replan asks "Have you been to …?"
-of each GPS has you done with or at, from the first (`askViasDone()`), and plans on through the rest. A reload finds such a journey again from the stop passed last. While
+of each you look done with or stand at, from the first, and plans on through the rest. A reload finds such a journey again from the stop passed last. While
 the vehicle stands at a stop, the way on starts at its next stop, not there.
 
 Changing several vias under way, as the iPhone app does (`TripViasSheet`), is not built. It needs a list of its own in the trip's sheet
@@ -436,11 +435,11 @@ A ride whose time has passed is not "Missed" at once: trains and buses run late 
   8 min when it has only the timetable, and its vehicle (placed by its times) more than 400 m on: "Missed S1? It was
   due at 12:04", with Replan. Till then the line says it was due, not that it left.
 
-You may stand anywhere along the platform, so the start of a ride's line counts as its stop (`platformKm()` and
-`movedOff()` in `apps/web/src/app/journey-steps.ts`): the first 300 m for a train, 100 m for anything else, at most half way to
+You may stand anywhere along the platform, so the start of a ride's line counts as its stop
+(`threshold()` in `engine/rust/crates/rules/src/tracking/follow/platforms.rs`): the first 300 m for a train, 100 m for anything else, at most half way to
 the next stop. There you are neither "Off the route" nor on board, for the live line, the stop alarms' skipped stop, a
 via behind you and AR alike. You are on board further on, or, still beside the platform, once the fixes since a minute
-before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`noteRolling()` in `apps/web/src/app/tracking.ts`). Under a roof a
+before its time went 6 m/s along the line for 8 s, not in one jump of GPS (`rolling()` there). Under a roof a
 position drifts as fast, so only fixes good to 30 m count, to 60 m when the phone measures 6 m/s too, and none while it
 measures under 3 m/s.
 A journey planned from on board has you on it from the start.

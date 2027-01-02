@@ -168,9 +168,9 @@ const stubs: [string, string[], Record<string, unknown>?][] = [
         vias.push(v);
         S.journey.via = v;
       },
-      dropVia: () => {
-        vias.push(null);
-        S.journey.via = null;
+      viasLeft: (left: { n: number }[]) => (left.length ? S.journey.via : null),
+      goOnBy: (v: unknown) => {
+        if (v !== S.journey.via) vias.push((S.journey.via = v as null));
       },
     },
   ],
@@ -364,6 +364,9 @@ const LL = await loadMod('live-line.ts'),
   R = await loadMod('routing.ts'),
   S = await loadMod('state.ts');
 FO.start();
+Object.assign(FO.hosts, { question: TR.askVia, another: LL.goAnotherWay });
+/** The via looks done with. */
+const isBehind = () => FO.trackingView()!.been > 0;
 LOC.startHeading({ append: nothing, isConnected: false }, () => null);
 
 let clock = Math.floor(Date.now() / 60000) * 60000;
@@ -1219,7 +1222,7 @@ await testAsync(
       '7 via stay from arrival',
     );
     await fix(270, 60, (t7 += 5));
-    assert(!TR.viaDone() && !TR.viaDone(true), '7 via jump back');
+    assert(!isBehind(), '7 via jump back');
     for (const [e, n] of [
       [280, 75],
       [300, 200],
@@ -1236,16 +1239,12 @@ await testAsync(
       await fix(e, n, (t7 += 30));
     assert(ch.got?.at === thereAt && Math.round(JS.spareOf(ch).s) === Math.round(stayed), '7 via 40m beside');
     clock += 120000;
-    assert(!TR.viaDone(), '7 via GPS gone');
+    assert(!isBehind(), '7 via GPS gone');
     const toJ = ch.lines,
       wasGot = ch.got;
     ch.lines = [[toJ[0][0], at(300, 240)]];
-    assert(!TR.viaDone(), '7 via moved 200m');
     ch.got = { at: clock, ll: at(300, 240) };
-    assert(
-      !TR.viaDone() && Math.round(JS.spareOf(ch).s) === Math.round((depNow - clock - 900000) / 1000),
-      '7 via at new end',
-    );
+    eq(Math.round(JS.spareOf(ch).s), Math.round((depNow - clock - 900000) / 1000));
     Object.assign(ch, { got: wasGot, lines: toJ });
     S.journey.via = null;
     const eta7 = ch.reroute.eta;
@@ -1366,12 +1365,14 @@ await testAsync(
     gpsAt(at(0, 900), NOW);
     await imm();
     LL.replan();
+    await imm();
     assert(S.tracking.track === null && replans[0] === BERN && S.searchState.tripStart === BERN, '16a picked start');
     await fix(100, 0, NOW + 100 / 1.3);
     LL.replan();
+    await imm();
     assert(replans[1] === null && S.searchState.tripStart === null, '16b followed GPS');
 
-    // Via station/place navigation, spare time, live-line warnings & askViaDone (17-24)
+    // Via station/place navigation, spare time, live-line warnings & askViaDone (17-23)
     const press = (label: string) =>
       toasts
         .at(-1)
@@ -1478,110 +1479,8 @@ await testAsync(
         null,
       ],
     );
-    const lineV: LngLat[] = [
-      [0, 0],
-      [0.01, 0],
-      [0.02, 0],
-    ];
-    Object.assign(vs[1], { path: lineV, stops: lineV, stopIdx: [0, 1, 2], pathIdx: [0, 1, 2] });
-    Object.assign(vs[3], { path: [lineV[0], lineV[1]], stops: [lineV[0], lineV[1]], stopIdx: [0, 1], pathIdx: [0, 1] });
-    const past = (st: string, i: number, kmIn = 0) => JS.viaNow(vs, st, 0, { i, kmIn }).behind;
-    assert(
-      !past('st:v', 0) &&
-        !past('st:v', 1, 1.0) &&
-        past('st:v', 1, 1.1) &&
-        past('st:v', 3) &&
-        !past('st:b', 2, 0.1) &&
-        !past('st:b', 3, 0.1) &&
-        past('st:b', 3, 0.15) &&
-        past('st:b', 4) &&
-        !past('st:a', 1, 0.08) &&
-        past('st:a', 1, 0.15) &&
-        !past('st:c', 3, 99) &&
-        !past('st:c', 4),
-      'viaNow behind',
-    );
-    Object.assign(vs[3], { t1: 1, got: { at: 1, ll: lineV[1] } });
-    assert(past('st:c', 4) && !past('st:x', 4) && !JS.viaNow(vs, 'st:b', 0, null).behind, 'viaNow left');
-    delete (vs[3] as { got?: object }).got;
-
     const T = 1_800_000_000_000,
       MIN = 60000;
-    Object.assign(vs[0], {
-      t0: T - 10 * MIN,
-      t1: T,
-      lines: [
-        [
-          [0, -0.01],
-          [0, 0],
-        ],
-      ],
-    });
-    Object.assign(vs[1], { t0: T + 30 * MIN, t1: T + 60 * MIN });
-    Object.assign(vs[2], { t0: T + 60 * MIN, t1: T + 65 * MIN, walkMin: 5 });
-    Object.assign(vs[3], { t0: T + 95 * MIN, t1: T + 120 * MIN });
-    const vAt = (st: string, i: number | null, now: number) =>
-      JS.viaNow(vs, st, 1800, i == null ? null : { i, kmIn: 0 }, now).at;
-    eq([vAt('st:a', 0, T + 20 * MIN), vAt('st:a', 1, T + 20 * MIN)], [null, T]);
-    (vs[0] as { seen?: number }).seen = T + 15 * MIN;
-    eq([vAt('st:a', 1, T + 20 * MIN), vAt('st:a', null, T + 20 * MIN)], [T + 15 * MIN, T + 15 * MIN]);
-    delete (vs[0] as { seen?: number }).seen;
-    Object.assign(vs[0], { got: { at: T, ll: [0, 0] } });
-    eq([vAt('st:a', 0, T - 5 * MIN), vAt('st:a', 1, T + 20 * MIN), vAt('st:a', null, T + 20 * MIN)], [null, T, T]);
-    Object.assign(vs[0], {
-      lines: [
-        [
-          [0, -0.01],
-          [0, 0.002],
-        ],
-      ],
-    });
-    eq(vAt('st:a', 1, T + 20 * MIN), T);
-    eq([vAt('st:b', 1, T + 80.5 * MIN), vAt('st:b', 2, T + 80.5 * MIN)], [null, T + 60 * MIN]);
-    (vs[1] as { seen?: number }).seen = T + 70 * MIN;
-    eq(vAt('st:b', 2, T + 80.5 * MIN), T + 70 * MIN);
-    delete (vs[1] as { seen?: number }).seen;
-    Object.assign(vs[1], { got: { at: T + 60 * MIN, ll: lineV[2] } });
-    eq(
-      [vAt('st:b', 2, T + 80.5 * MIN), vAt('st:b', 1, T + 59 * MIN), vAt('st:b', null, T + 80.5 * MIN)],
-      [T + 60 * MIN, null, T + 60 * MIN],
-    );
-    eq([vAt('st:c', 3, T + 125 * MIN), vAt('st:c', 4, T + 125 * MIN)], [null, T + 120 * MIN]);
-    Object.assign(vs[3], { got: { at: T + 120 * MIN, ll: lineV[1] } });
-    Object.assign(vs[4], { t0: T + 150 * MIN, engineWalks: [{ waitS: 1800 }] });
-    const atC = { i: 4, kmIn: 0.04 };
-    assert(
-      !JS.viaNow(vs, 'st:c', 1800, atC, T + 130 * MIN).behind &&
-        JS.viaNow(vs, 'st:c', 1800, atC, T + 150 * MIN).behind &&
-        !JS.viaNow(vs, 'st:c', 1800, { i: 4, kmIn: 0.3 }, T + 130 * MIN, [0.0101, 0]).behind &&
-        JS.viaNow(vs, 'st:c', 1800, { i: 4, kmIn: 0.1 }, T + 130 * MIN, [0.0131, 0]).behind,
-      'viaNow st:c stay & dist',
-    );
-    (vs[3] as unknown as { got: { at: number } }).got.at = T + 130 * MIN;
-    assert(
-      JS.viaNow(vs, 'st:c', 1800, atC, T + 135 * MIN).at === T + 130 * MIN &&
-        !JS.viaNow(vs, 'st:c', 1800, atC, T + 155 * MIN).behind,
-      'st:c late',
-    );
-    const fromVia = [
-      {
-        type: 'ride',
-        s: { line: {}, legs: [], stops: [call('st:a'), call('st:b')] },
-        t0: T + 30 * MIN,
-        t1: T + 60 * MIN,
-        path: lineV,
-        stops: lineV,
-        stopIdx: [0, 1],
-        pathIdx: [0, 2],
-      },
-      { type: 'arrive' },
-    ];
-    assert(
-      !JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }).behind &&
-        JS.viaNow(fromVia, 'st:a', 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).at === T + 10 * MIN,
-      'fromVia',
-    );
-
     const chgV = {
       type: 'change',
       prev: { to: { ...call('st:b'), arr: T / 1000 } },
@@ -1649,40 +1548,6 @@ await testAsync(
       [JS.viaStep(pv), JS.viaStep(pv, 'st:b'), JS.viaStep([pv[0], pv[2], pv[3]]), JS.viaStep([pv[0], pv[3]])],
       [{ i: 1, walk: 'to' }, { i: 1, walk: 'to' }, { i: 1, walk: 'from' }, null],
     );
-    const pvAt = (i: number, kmIn: number, m: number, here: LngLat | null = null) =>
-      JS.viaNow(pv, undefined, 1800, { i, kmIn }, T + m * MIN, here);
-    (pv[1] as { seen?: number }).seen = T + 38 * MIN;
-    assert(
-      !pvAt(2, 0, 38).behind &&
-        pvAt(2, 0, 40).at === T + 38 * MIN &&
-        !pvAt(2, 0.2, 57).behind &&
-        pvAt(3, 0, 60).behind &&
-        pvAt(2, 0, 68).behind,
-      'pv seen',
-    );
-    delete (pv[1] as { seen?: number }).seen;
-    assert(pvAt(3, 0.15, 60).behind, 'pv rode');
-    Object.assign(pv[1], { got: { at: T + 25 * MIN, ll: [0, 0] } });
-    assert(
-      !pvAt(1, 0.4, 40).behind &&
-        !pvAt(2, 0, 40).behind &&
-        pvAt(2, 0, 55).behind &&
-        pvAt(2, 0.1, 40, [0, 0.002]).behind &&
-        !pvAt(2, 0.15, 40, [0, 0.0002]).behind &&
-        pvAt(2, 0, 35).at === T + 25 * MIN &&
-        JS.viaNow(pv, undefined, 1800, null, T + 35 * MIN).at === T + 25 * MIN,
-      'pv got',
-    );
-    delete (pv[1] as { got?: object }).got;
-    const fromOnly = [{ type: 'walk', via: 'from', t0: T + 30 * MIN, t1: T + 35 * MIN }, { type: 'arrive' }];
-    assert(
-      JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 0, kmIn: 0.1 }, T + 30 * MIN).at === null &&
-        JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0 }, T + 30 * MIN).at === T + 20 * MIN &&
-        !JS.viaNow([pv[0], pv[2], pv[3]], undefined, 1800, { i: 1, kmIn: 0.153 }, T + 30 * MIN, [0, 0.002]).behind &&
-        JS.viaNow(fromOnly, undefined, 1200, { i: 0, kmIn: 0 }, T + 15 * MIN).at === T + 10 * MIN,
-      'pv ride/pa',
-    );
-
     const PIN_VIA = { title: 'Pin', lngLat: [7.5, 46.9], stayS: 1800 };
     S.journey.via = PIN_VIA;
     const lateR = { from: { dep: T / 1000 }, to: { arr: T / 1000 + 1500 } };
@@ -1785,7 +1650,6 @@ await testAsync(
     r1.to.arr -= 300;
     on[1].got = { at: T + 25 * MIN, ll: at(0, 0) };
     JS.applyLiveTimes(on);
-    eq(LL.liveParts(clock)?.rest, `${Math.round(27 * 60 - 1200 - 295 / (4.68 / 3.6))} s spare`);
     Object.assign(on[1], { got: undefined, seen: T + 34 * MIN });
     JS.applyLiveTimes(on);
     assert(noTime(LL.liveParts(clock)), 'unsure missed');
@@ -1838,78 +1702,11 @@ await testAsync(
     [busTrip, clock, S.journey.steps, S.journey.via] = [null, was0, on, PIN_VIA];
     r1.to.arr += 3000;
     JS.applyLiveTimes(on);
-    assert(
-      !JS.viaNow(on, undefined, 1800, { i: 0, kmIn: 0 }, T + 70 * MIN).behind &&
-        (on[2].t0 as number) > (on[0].t1 as number),
-      'far later',
-    );
+    assert((on[2].t0 as number) > (on[0].t1 as number), 'far later');
 
-    // Replan & onBoard with via + lost GPS + broken via change
-    Object.assign(S.journey, {
-      dest: { title: 'Kunsthaus', lngLat: PIN },
-      steps: pv.map((st) =>
-        st.type === 'ride' ? { ...st, ...undrawn } : st.via === 'to' ? { ...st, lines: [[at(0, -250), at(0, 0)]] } : st,
-      ),
-    });
-    S.searchState.tripStart = S.tracking.track = null;
-    const replanAt = (v: object, m: number, tr: object | null = trAt(2), fixAt: LngLat = O) => {
-      S.journey.via = v;
-      clearV();
-      setGps(fixAt, T + m * MIN, tr);
-      LL.replan();
-      return how(v);
-    };
-    const stV = { ...PIN_VIA, kanteId: 'st:b' },
-      hereV = { ...PIN_VIA, lngLat: at(0, 0) };
-    assert(
-      replanAt(PIN_VIA, 22, trAt(1)) === 'planned' && replanAt(PIN_VIA, 35, trAt(1)) === 'planned',
-      'replan walking there',
-    );
-    (S.journey.steps[1] as { seen?: number }).seen = T + 34 * MIN;
-    assert(
-      replanAt(PIN_VIA, 35, trAt(2), at(0, 60)) === 'planned' && replanAt(stV, 35, trAt(2), at(0, 60)) === 'planned',
-      'replan seen',
-    );
-    delete (S.journey.steps[1] as { seen?: number }).seen;
-    assert(
-      replanAt(hereV, 35, trAt(2), at(0, 5)) === 'planned' && replanAt(hereV, 37, trAt(2), at(0, 20)) === 'planned',
-      'replan close',
-    );
-    S.searchState.tripStart = { title: 'Start', lngLat: at(0, 0) };
-    assert(replanAt(PIN_VIA, 35, null) === 'planned' && replanAt(stV, 35, null) === 'planned', 'replan picked start');
-    S.searchState.tripStart = null;
-    assert(
-      replanAt(stV, 35, trAt(1, 0, true, { i: 1, kmIn: 0.24 })) === 'planned' &&
-        replanAt(PIN_VIA, 35, trAt(1, 0, true, { i: 0, kmIn: 0 })) === 'planned' &&
-        replanAt(PIN_VIA, 35, trAt(1, 0, true)) === 'planned',
-      'replan off route',
-    );
-    (S.journey.steps[1] as { got?: object }).got = { at: T + 25 * MIN, ll: at(0, 0) };
-    assert(
-      replanAt(PIN_VIA, 35) === 'planned' &&
-        replanAt(stV, 35) === 'planned' &&
-        replanAt(PIN_VIA, 35, trAt(1, 0, true, { i: 2, kmIn: 0 })) === 'planned',
-      'replan got',
-    );
-    const onBoard = (v: object, m: number, tr: object | null, p: LngLat = O) => {
-      S.journey.via = v;
-      setGps(p, T + m * MIN, tr);
-      return TR.viaDone(true) ? null : v;
-    };
-    assert(
-      onBoard(PIN_VIA, 35, trAt(2)) === null && onBoard(stV, 35, trAt(2)) === stV && onBoard(stV, 60, trAt(2)) === null,
-      'onBoard got',
-    );
-    delete (S.journey.steps[1] as { got?: object }).got;
-    assert(
-      onBoard(PIN_VIA, 60, trAt(0, 0, true, { i: 0, kmIn: 0 })) === PIN_VIA &&
-        onBoard(PIN_VIA, 22, trAt(2)) === PIN_VIA &&
-        onBoard(PIN_VIA, 60, trAt(1, 0, true), PIN_VIA.lngLat as LngLat) === PIN_VIA,
-      'onBoard not got',
-    );
     [S.tracking.track, clock, S.journey.via] = [null, was0, null];
 
-    // Live line short of walk end, GPS lost on board before seated via, broken change at via station, 17-24
+    // Live line short of walk end, broken change at via station, 17-24
     const T2 = T + 100 * MIN;
     const rA = {
       type: 'ride',
@@ -1932,41 +1729,6 @@ await testAsync(
     S.tracking.geoVersion++;
     setGps(at(0, 0), T2 + 20 * MIN, trAt(0, 0.06));
     assert(LL.liveParts(clock)?.kind === 'gps' && !LL.liveParts(clock)?.rest, 'live short of walk end');
-    (wA as { got?: object }).got = { at: T2 + 10 * MIN, ll: at(0, 0) };
-    eq(LL.liveParts(clock)?.rest, `${Math.round(25 * 60 - 1200 - 40 / (4.68 / 3.6))} s spare`);
-
-    const T3 = T + 300 * MIN,
-      path3 = [at(0, 0), at(0, 1500), at(0, 3000)];
-    S.journey.steps = [
-      {
-        type: 'ride',
-        stops: path3,
-        stopIdx: [0, 1, 2],
-        pathIdx: [0, 1, 2],
-        t0: T3,
-        t1: T3 + 10 * MIN,
-        path: path3,
-        s: {
-          stops: [call('st:a'), call('st:v'), call('st:b')],
-          from: call('st:a'),
-          to: call('st:b'),
-          line: { name: 'S1' },
-          ...LEGS,
-        },
-      },
-      { type: 'arrive' },
-    ];
-    S.tracking.geoVersion++;
-    const v3 = { title: 'V', lngLat: at(0, 1500), kanteId: 'st:v', stayS: 0 };
-    for (const sLost of [14, 16]) {
-      S.journey.via = v3;
-      clearV();
-      setGps([path3[0][0], path3[0][1] + 1000 / KY], T3 + 12 * MIN, trAt(0, 1));
-      clock += sLost * 1000;
-      assert(!TR.viaDone(true), `lost ${sLost}s onBoard`);
-      LL.replan();
-      eq(how(v3), 'planned');
-    }
 
     const T4 = T + 500 * MIN,
       s4 = T4 / 1000,
@@ -2020,16 +1782,10 @@ await testAsync(
       { type: 'ride', s: outR4, t0: T4 + 10 * MIN, t1: T4 + 30 * MIN, path: [] },
       { type: 'arrive' },
     ];
-    assert(
-      saidB(12) &&
-        saidB(17) &&
-        !saidB(21) &&
-        JS.viaNow(S.journey.steps, 'st:b', 900, null, T4 + 17 * MIN).at === T4 + 5 * MIN,
-      'broken via change late got',
-    );
+    assert(saidB(12) && saidB(17) && !saidB(21), 'broken via change late got');
     S.journey.via = null;
 
-    // 18 & 20 & 21 & 22 & 23 & 24
+    // 18 & 20-23
     await show();
     let firstNear = 0;
     for (let e = 0; e <= 300; e += 6.5) {
@@ -2046,83 +1802,20 @@ await testAsync(
     await fix(300, -460, DEP + 290);
     assert(bus18.got?.at === (DEP + 290) * 1000 && G.lengthKm([bus18.got.ll, R0]) < 0.01, '18 bus got');
 
-    clock = Math.max(clock, LOC.fixTime()) + 60000;
-    const T19 = Math.floor(clock / 60000) * 60000 - 12 * MIN,
-      s19 = T19 / 1000,
-      qv19 = { stationId: 'st:v', stationName: 'Bahnhof' };
-    const s19a = liveS(s19 - 1200, s19, 'S1', qv19),
-      s19b = liveS(s19 + 600, s19 + 1800, 'S2', qv19, { seq: 1 });
-    Object.assign(s19b, {
-      legs: [{ from: { seq: 1 } }],
-      live: [],
-      seqIdx: [
-        new Map([
-          [1, 0],
-          [2, 1],
-        ]),
-      ],
-    });
-    s19b.stops = [s19b.from, s19b.to];
-    const r19a = { type: 'ride', s: s19a, t0: T19 - 20 * MIN, t1: T19, path: [], got: { at: T19, ll: at(0, 0) } };
-    const r19b = {
-      type: 'ride',
-      s: s19b,
-      t0: T19 + 10 * MIN,
-      t1: T19 + 30 * MIN,
-      path: [at(0, 0), at(0, 1000)],
-      stops: [at(0, 0), at(0, 1000)],
-      stopIdx: [0, 1],
-      pathIdx: [0, 1],
-    };
-    const v19 = { title: 'Bahnhof', lngLat: at(0, 0), kanteId: 'st:v', stayS: 900 };
-    Object.assign(S.journey, {
-      steps: [
-        r19a,
-        {
-          type: 'change',
-          prev: s19a,
-          next: s19b,
-          walkS: 0,
-          walkMin: 0,
-          t0: T19,
-          t1: T19,
-          prevRide: r19a,
-          nextRide: r19b,
-        },
-        r19b,
-        { type: 'arrive' },
-      ],
-      via: v19,
-    });
-    S.tracking.geoVersion++;
-    busTrip = { liveInfo: { observedSeq: 2, state: LiveState.PREDICTED } };
-    setGps(at(0, 60), clock, trAt(2, 0.06));
-    assert(!TR.viaDone(), '19 missed on platform');
-    S.tracking.track = trAt(2, 0.15);
-    assert(TR.viaDone(), '19 on board');
-    busTrip = null;
-    setGps(at(0, 120), clock + 10000, trAt(2, 0.12));
-    clearV();
-    LL.replan();
-    assert(TR.viaDone() && !vias.length && !replans.length, '24 asked');
-    press('No');
-    assert(S.journey.via === v19 && v19.stayS === 900 && replans.length === 1, '24 No keeps via');
-    S.tracking.track = S.journey.via = null;
-
     await show();
     S.journey.via = { title: 'Zytglogge', lngLat: Q, kanteId: 'st:q', stayS: 600 };
     for (let e = 0; e <= 200; e += 6.5) await fix(e, 0, NOW + e / 1.3);
     const t20 = step0().t1;
     await fix(300, 0, t20 / 1000 + 300);
-    assert(step0().got?.at === t20 && !TR.viaDone(), '20 gap');
+    assert(step0().got?.at === t20 && !isBehind(), '20 gap');
     for (let k = 1; k <= 4; k++) await fix(300, 100, t20 / 1000 + 300 + 10 * k);
     await fix(300, 2, t20 / 1000 + 350);
-    assert(step0().got?.at === t20 && !TR.viaDone(), '20 wander');
+    assert(step0().got?.at === t20 && !isBehind(), '20 wander');
     await fix(300, 300, t20 / 1000 + 420);
     await fix(305, 300, t20 / 1000 + 425);
-    const off20 = TR.viaDone();
+    const off20 = isBehind();
     await fix(310, 300, t20 / 1000 + 610);
-    assert(S.tracking.track.off && !off20 && TR.viaDone(), '20 off & stay over');
+    assert(S.tracking.track.off && !off20 && isBehind(), '20 off & stay over');
     for (const train of [true, false]) {
       await show();
       const r = S.journey.steps[1];
@@ -2131,7 +1824,7 @@ await testAsync(
       for (let k = 0; k <= 6; k++) await fix(300, -60 * k, DEP + 30 * k);
       await fix(300, -420, DEP + 300);
       await fix(301, -420, DEP + 360);
-      assert(train ? r.got?.at === r.t1 && !TR.viaDone() : !r.got && !TR.viaDone(), `20 ${train ? 'train' : 'bus'}`);
+      assert(train ? r.got?.at === r.t1 && !isBehind() : !r.got && !isBehind(), `20 ${train ? 'train' : 'bus'}`);
     }
     S.journey.via = null;
 
@@ -2170,9 +1863,11 @@ await testAsync(
     for (let e = 0; e <= 168; e += 6.5) await fix(e, 0, (t21 = NOW + e / 1.3));
     const sh21 = t21;
     await fix(200, 4, (t21 += 25));
+    await fix(200, 30, (t21 += 25));
+    eq([LL.liveParts(clock)?.rest, FO.trackingView()!.staying], ['147 s spare', 875]); // (what is left of the stay is kept)
     for (let n = 10; n <= 200; n += 10) await fix(200, n, (t21 += 7.7));
     assert(
-      !!st21[0].got && st21[0].got.at >= sh21 * 1000 && st21[0].got.at <= (sh21 + 25) * 1000 && TR.viaDone(),
+      !!st21[0].got && st21[0].got.at >= sh21 * 1000 && st21[0].got.at <= (sh21 + 25) * 1000 && isBehind(),
       '21 past without fix at it',
     );
 
@@ -2188,26 +1883,30 @@ await testAsync(
     S.journey.via = pin0;
     await fix(0, 0, (t21 = NOW));
     clock = st21[0].t1 + 120000;
-    assert(!askedV(askV()) && !TR.viaDone() && how(pin0) === 'planned', '22 GPS lost not asked');
+    assert(askedV(askV()) && !isBehind(), '22 asked by the times alone');
     st21 = await showVia(toV21, north21);
     S.journey.via = pin0;
     for (let e = 0; e <= 200; e += 6.5) await fix(Math.min(e, 199), 0, (t21 = NOW + e / 1.3));
     for (let n = 10; n <= 120; n += 10) await fix(200, n, (t21 += 7.7));
-    assert(askedV(askV()) && TR.viaDone(), '22 asked');
+    assert(askedV(askV()) && isBehind(), '22 asked');
     press('No');
+    await imm();
     assert(S.journey.via === pin0 && replans.length === 1, '22 No');
     askV();
     press('Yes');
+    await imm();
     assert(S.journey.via === null && vias.at(-1) === null && replans.length === 1, '22 Yes');
     const ag0 = { ...pin0 };
     S.journey.via = ag0;
     const qU = askV();
     assert(askedV(qU), '22 unanswered asked');
     qU?.gone?.();
+    await imm();
     assert(S.journey.via === ag0 && replans.length === 1, '22 unanswered kept');
     const qS = askV();
-    S.journey.req++;
+    FO.follow({ cancel: true });
     press('No');
+    await imm();
     assert(askedV(qS) && replans.length === 0, '22 superseded');
     S.journey.via = null;
 

@@ -36,7 +36,7 @@ for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do
   ln -s "$d" "$work/Sources/Santiago/Model$n"
 done
 # (the app's words in the language of Settings, and stores that need neither the app's model nor a screen)
-for f in Design/LocalizedControls Map/MapWatch Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore; do
+for f in Design/LocalizedControls Map/MapWatch Journey/TripAddons Now/SavedCardStore Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Ski/SkiDayStore Outdoors/Hiking/HikeStore Explore/ExploreStore Addons/Places/PlacesStore Live/NoticeCenter Live/ReminderCenter; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
 done
 # (a copy of the resources the logic reads)

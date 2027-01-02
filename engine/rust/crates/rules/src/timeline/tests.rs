@@ -214,6 +214,60 @@ fn a_change_goes_by_what_was_measured_and_offered() {
 }
 
 #[test]
+fn a_stop_on_the_way_is_reached_and_left_by_where_they_are_and_by_the_clock() {
+    let stops = |ids: &[&str]| ids.iter().map(|id| json!({"id":id})).collect::<Vec<_>>();
+    // On foot to a, by way of v to b, a change there, on to c, and a walk.
+    let trip = json!([
+        {"kind":"walk","t0":0,"t1":600},
+        {"kind":"ride","stops":stops(&["st:a","st:v","st:b"]),"stopKm":[0,1.1,2.2],"t0":2400,"t1":4200},
+        {"kind":"change","off":{"id":"st:b"},"on":{"id":"st:b"},"walkS":300,"minutes":5,"t0":4200,"t1":4500},
+        {"kind":"ride","stops":stops(&["st:b","st:c"]),"stopKm":[0,1.1],"t0":6300,"t1":7800},
+        {"kind":"walk","finalWalk":true,"t0":9600},
+        {"kind":"arrive"}]);
+    let spot = |station: &str, stay: u32, now: u32, place: Value, more: Value| {
+        let mut q = json!({"steps":trip,"station":station,"n":1,"stayS":stay,"now":now,"place":place});
+        q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        ask(json!({"locate":q}))
+    };
+    let on = |km: f64, moved: bool| json!({"kmIn":km,"movedOff":moved});
+    for (station, step, more, behind) in [
+        ("st:v", 1, on(1.0, true), false),
+        ("st:v", 1, on(1.1, true), true),
+        ("st:v", 3, on(0., false), true),
+        ("st:b", 2, on(0.1, false), false),
+        ("st:b", 3, on(0.1, false), false),
+        ("st:b", 3, on(0.15, true), true),
+        ("st:b", 4, on(0., false), true),
+        ("st:a", 1, on(0.08, false), false),
+        ("st:a", 1, on(0.15, true), true),
+        ("st:c", 3, on(99., true), false),
+        ("st:c", 4, on(0., false), false),
+    ] {
+        assert_eq!(spot(station, 0, 0, json!(step), more.clone())["behind"], behind, "{station} {step} {more}");
+    }
+    // They are at it once they were seen past the step that leads there, or by the times alone.
+    for (station, now, place, since) in [
+        ("st:a", 1800, json!(0), json!(null)),
+        ("st:a", 1800, json!(1), json!(600.)),
+        ("st:a", 1800, json!(null), json!(600.)),
+        ("st:b", 5400, json!(1), json!(null)),
+        ("st:b", 5400, json!(2), json!(4200.)),
+        ("st:c", 8100, json!(4), json!(7800.)),
+    ] {
+        assert_eq!(spot(station, 1800, now, place.clone(), json!({}))["since"], since, "{station} {place}");
+    }
+    // A stay is over when it was long enough, or when they have gone from there.
+    let here = |m: f64| json!({"kmIn":0.1,"here":{"lat":0.,"lon":0.01 + m / 111_195.}});
+    let mut trip = trip.clone();
+    (trip[3]["got"], trip[3]["point"]) = (json!(7800), json!({"lat":0.,"lon":0.01}));
+    for (now, more, behind) in [(8400, here(0.), false), (8400, here(340.), true), (9600, here(0.), true)] {
+        let mut more = more;
+        more["steps"] = trip.clone();
+        assert_eq!(spot("st:c", 1800, now, json!(4), more.clone())["behind"], behind, "{now} {more}");
+    }
+}
+
+#[test]
 fn each_via_of_an_itinerary_is_beside_its_ride_and_goes_by() {
     let mut q = json!({"now":900,"vias":[{"place":{"id":"st:b"},"stayS":120},{"place":{"id":"st:d"}}],"legs":[
         ride(0, 600, ["st:a", "st:b"]),foot(2, 600., 60.),

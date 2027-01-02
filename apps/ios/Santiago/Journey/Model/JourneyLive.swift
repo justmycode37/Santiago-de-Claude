@@ -252,34 +252,7 @@ nonisolated extension JourneyTimeline {
         }
     }
 
-    // MARK: Along a ride
-
-    /// Each stop's km along the ride's path.
-    func stopKms(_ i: Int) -> [Double] {
-        let st = steps[i], cum = LiveGeo.cumKm(st.path)
-        return st.stopAt.map { cum.indices.contains($0) ? cum[$0] : 0 }
-    }
-    static let atStopKm = 0.05
-    /// How far along the line the first stop goes: a train's platform is long. At most half way to the next stop.
-    func platformKm(_ i: Int, kms: [Double]) -> Double {
-        let long = rides[steps[i].ride!].line.mode == .train ? 0.3 : 0.1, k0 = kms.first ?? 0
-        return k0 + max(Self.atStopKm, min(long, ((kms.count > 1 ? kms[1] : .infinity) - k0) / 2))
-    }
-    /// On its way with you: past its first stop, or seen rolling there. Beside the line along the platform you may still be waiting for it.
-    func movedOff(_ i: Int, kmIn: Double, rolling: Bool = false) -> Bool {
-        let kms = stopKms(i), n = steps[i].ride!,
-            rolling = rolling || self.rolling.contains(n) || rides[n].legs[0].onboard
-        return kmIn > (rolling ? (kms.first ?? 0) + Self.atStopKm : platformKm(i, kms: kms))
-    }
-
     // MARK: The vias' stays
-
-    func viaNow(_ n: Int? = nil, place p: StepPlace?, here: CLLocationCoordinate2D? = nil,
-                now: Double) -> (behind: Bool, since: Double?)?
-    {
-        guard let n = n ?? via?.number, let spot = visit(n, place: p, here: here, now: now) else { return nil }
-        return (spot.behind, spot.since)
-    }
 
     /// Where the traveller is, from the part of the journey (`Journey.parts`) they are on.
     func place(part: Int, kmIn: Double) -> StepPlace? {
@@ -302,18 +275,6 @@ nonisolated extension JourneyTimeline {
             kmIn: .infinity
         ) : nil }
         return StepPlace(i: i, kmIn: kmIn)
-    }
-
-    /// The first via that is not behind the traveller, with those after it, as a new plan from here should ask for it: with what is left of a stay
-    /// begun; nil once all are behind. (One the journey does not go through any more is still to come.)
-    func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
-        for var v in via?.all ?? [] {
-            let s = visit(v.number, place: p, here: here, now: now)
-            if s?.behind == true { continue }
-            if let s { v.stayS = Int(s.remaining) }
-            return v
-        }
-        return nil
     }
 }
 

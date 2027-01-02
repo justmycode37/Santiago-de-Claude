@@ -53,7 +53,6 @@ import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.system.hasLocation
 import app.omniroute.santiago.tracking.Follow
 import app.omniroute.santiago.tracking.FollowState
-import app.omniroute.santiago.tracking.asks
 import app.omniroute.santiago.transfers.refineTransfers
 import java.io.IOException
 import kante.v1.*
@@ -1814,44 +1813,10 @@ constructor(
         push(Panel.TripInfo(TripRequest.newBuilder().setId(tripId).setDate(serviceDate).build(), quayId))
     }
 
-    /** "Have you been to …?", until they answer or put it away. */
-    class ViaQuestion(val via: Via, val answer: (Boolean) -> Unit)
-
-    var viaQuestion by mutableStateOf<ViaQuestion?>(null)
-        private set
-
-    fun dismissViaQuestion() {
-        if (viaQuestion != null) Follow.keepRoute()
-        viaQuestion = null
-    }
-
-    /**
-     * Asks whether they have been at each place on the way where only they can know, from the first up to one they have
-     * not been to. [then] gets how many they have been at, null if without a position there was nothing to ask by, and
-     * is not called when they put the question away.
-     */
-    private fun askVias(asking: TimelineWire.Asking, been: Int = 0, then: (Int?) -> Unit) {
-        viaQuestion = null
-        val trip = Follow.state.value ?: return
-        if (!trip.asks(been, asking, EngineClock.nowMs())) return then(been.takeIf { it > 0 || trip.gps })
-        viaQuestion =
-            ViaQuestion(trip.journey.getVia(been)) { yes ->
-                viaQuestion = null
-                val same = Follow.state.value?.startedAtMs == trip.startedAtMs
-                if (same) if (yes) askVias(asking, been + 1, then) else then(been)
-            }
-    }
-
     /** Another way from where they are. */
-    fun resumeDirections() =
-        askVias(TimelineWire.Asking(fromHere = true)) { been ->
-            val isNow = Follow.anotherWay { Follow.state.value?.let { resume(it, been ?: 0) } }
-            if (!isNow) tell("Finding where you are…")
-        }
-
-    /** "Update route": planned once more when they have answered. */
-    fun takeRideOffer() {
-        if (Follow.acceptRideOffer()) askVias(TimelineWire.Asking(onBoard = true), then = Follow::refreshRideOffer)
+    fun resumeDirections() {
+        val isNow = Follow.anotherWay { request -> Follow.state.value?.let { resume(it, request) } }
+        if (!isNow && Follow.state.value?.viaQuestion == null) tell("Finding where you are…")
     }
 
     /** The offer they took is followed now. */
@@ -1861,13 +1826,8 @@ constructor(
         faceForward = true
     }
 
-    private fun resume(state: FollowState, been: Int) {
-        val request =
-            Follow.replanRequest(been)
-                ?: run {
-                    tell("Waiting for your location")
-                    return
-                }
+    private fun resume(state: FollowState, request: PlanRequest?) {
+        if (request == null) return tell("Waiting for your location")
         fun PlaceRef.endpoint(label: String) =
             coordinatePlace(pos, name.ifBlank { label })
                 .toBuilder()

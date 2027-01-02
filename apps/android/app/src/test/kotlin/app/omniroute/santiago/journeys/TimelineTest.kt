@@ -187,37 +187,4 @@ class TimelineTest {
         assertEquals(T + 1200.0, walk.finish, 0.0)
         assertEquals(3, walk.next)
     }
-
-    @Test
-    fun placesStillAheadAreAskedForWithWhatIsLeftOfTheStay() {
-        val journey =
-            trip(
-                    "j",
-                    leg("a", stop("A", 1, dep = 0), stop("B", 2, arr = 600)),
-                    walk(600, 60),
-                    leg("b", stop("B", 1, dep = 1800), stop("C", 2, arr = 2400), stop("D", 3, arr = 3000)),
-                )
-                .through("st:B" to 900, "st:C" to 0)
-        fun ahead(leg: Int, at: Int, movedOff: Boolean = false, been: Int? = null) =
-            journey
-                .viasAhead(
-                    Wire.Whereabouts(leg = leg, movedOff = movedOff, stopKm = listOf(0.0, 5.0, 9.0)),
-                    (T + at) * 1000L,
-                    been,
-                )
-                .map { it.place.id to it.stayS }
-        assertEquals(listOf("st:B" to 900, "st:C" to 0), ahead(0, 300))
-        assertEquals("a stay begun", listOf("st:B" to 700, "st:C" to 0), ahead(1, 800))
-        assertEquals(listOf("st:C" to 0), ahead(2, 1900, movedOff = true))
-        // What they say goes before how it looks.
-        assertEquals("a stay begun", listOf("st:B" to 700, "st:C" to 0), ahead(1, 800, been = 0))
-        assertEquals("not been there", listOf("st:B" to 900, "st:C" to 0), ahead(2, 1900, movedOff = true, been = 0))
-        assertEquals(listOf("st:C" to 0), ahead(0, 300, been = 1))
-        assertEquals(0, ahead(0, 300, been = 2).size)
-        assertEquals(
-            "unknown to the journey",
-            1,
-            journey.toBuilder().clearVia().build().through("st:Z" to 0).viasAhead(null, T * 1000L).size,
-        )
-    }
 }

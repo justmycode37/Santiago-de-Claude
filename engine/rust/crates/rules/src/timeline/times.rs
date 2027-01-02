@@ -150,6 +150,13 @@ pub(super) fn by_way(spare: f64) -> &'static str {
     kante_ways::Change { room_s: spare, seen: true, ..Default::default() }.timing().level
 }
 
+/// The ride that a walk to or from a via goes on with. One to it says so only where no walk on from there does.
+pub(super) fn onward(steps: &[Frame], i: usize) -> Option<usize> {
+    let side = steps[i].via.filter(|_| steps[i].kind == Kind::Walk)?;
+    let ride = (i + 1..steps.len()).find(|&j| steps[j].kind == Kind::Ride)?;
+    (side == Side::From || ride == i + 1).then_some(ride)
+}
+
 impl Clock {
     pub(super) fn retime(mut self) -> Vec<Time> {
         let mut out = Vec::new();
@@ -220,13 +227,8 @@ impl Clock {
             out.push(Time { t0: s.t0, t1: s.t1, shift, end: there, ..Default::default() });
         }
         for (i, s) in self.steps.iter().enumerate().filter(|(_, s)| s.kind == Kind::Walk && s.via.is_some()) {
-            let Some((j, r)) = self.steps.iter().enumerate().skip(i + 1).find(|(_, r)| r.kind == Kind::Ride) else {
-                continue;
-            };
-            let to = s.via == Some(Side::To);
-            if to && j != i + 1 {
-                continue;
-            }
+            let Some(j) = onward(&self.steps, i) else { continue };
+            let (r, to) = (&self.steps[j], s.via == Some(Side::To));
             out[i].onward = Some(j);
             let at = if to { Some(i) } else { i.checked_sub(1) }.and_then(|k| out[k].end);
             if let Some((at, dep)) = at.zip(r.departure) {
@@ -267,13 +269,13 @@ pub struct Visit {
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Deserialize, Default, Clone, Copy)]
 #[serde(rename_all = "camelCase", default)]
-pub(super) struct Asking {
+pub(crate) struct Asking {
     /// It goes on from the vehicle they are on.
-    pub(super) on_board: bool,
+    pub(crate) on_board: bool,
     /// It goes on from where they stand: the engine plans nothing through one of several places from so near.
-    pub(super) from_here: bool,
+    pub(crate) from_here: bool,
     /// The via will be one of several.
-    pub(super) among: bool,
+    pub(crate) among: bool,
 }
 const AT_VIA_KM: f64 = 0.03;
 

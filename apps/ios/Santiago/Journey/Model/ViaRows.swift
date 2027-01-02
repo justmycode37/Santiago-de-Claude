@@ -44,11 +44,4 @@ nonisolated extension [JourneyVia] {
         enumerated()
             .reduce(JourneyVia.longestStay) { $0 - ($1.offset == i ? 0 : $1.element.stayS) }
     }
-    /// Without these, each taken off once.
-    func without(_ gone: [JourneyVia]) -> [JourneyVia] {
-        gone
-            .reduce(into: self) { left, v in
-                if let i = left.firstIndex(where: { $0.place == v.place }) { left.remove(at: i) }
-            }
-    }
 }
