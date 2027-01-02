@@ -48,18 +48,15 @@ nonisolated enum LiveWire {
         var stop: Int? = nil
     }
     struct Poll: Codable, Sendable {
-        var arrived: Bool = false
         var asking: Bool = false
         var early: Bool = false
         var end: Double
         var failed: Bool = false
-        var followed: Bool = false
         var legs: [Leg] = []
         var lowPower: Bool = false
         var now: Double
         var offline: Bool = false
         var start: Double
-        var timetableOnly: Bool = false
     }
     struct Position: Codable, Sendable {
         var arr: Double? = nil

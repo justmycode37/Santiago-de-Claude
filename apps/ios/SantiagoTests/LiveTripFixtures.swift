@@ -138,6 +138,8 @@ struct Traveller {
     var answer: (WalkAsk) -> Answer = { .walk(Town.way($0.request)) }
     /// Of "Get off now", since they were taken last.
     private(set) var alarms: [FollowWire.Alarm] = []
+    /// What the live times were asked for last.
+    private(set) var hearing: FollowWire.Hear?
 
     init(
         _ legs: [Kante_V1_Leg],
@@ -166,6 +168,7 @@ struct Traveller {
     }
     mutating func heed(_ reply: FollowWire.Reply?) {
         alarms += reply?.alarms ?? []
+        if let ask = reply?.hear { hearing = ask }
         guard let told = reply?.walk, let request = f.walkRequest(told) else { return }
         let ask = WalkAsk(told: told, step: told.step, request: request)
         asked.append((ask, now))
@@ -174,6 +177,10 @@ struct Traveller {
     mutating func takeAlarms() -> [FollowWire.Alarm] {
         defer { alarms = [] }
         return alarms
+    }
+    mutating func takeHearing() -> FollowWire.Hear? {
+        defer { hearing = nil }
+        return hearing
     }
     mutating func give(_ ask: WalkAsk, _ a: Answer) {
         guard let told = ask.told else { return }

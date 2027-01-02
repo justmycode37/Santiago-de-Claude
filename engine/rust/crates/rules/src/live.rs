@@ -33,15 +33,16 @@ pub struct Poll {
     pub(crate) legs: Vec<Leg>,
     #[serde(default)]
     pub(crate) early: bool,
-    #[serde(default)]
+    // (the followed one is asked for by `follow`, which knows this of it)
+    #[serde(skip)]
     pub(crate) followed: bool,
     #[serde(default)]
     pub(crate) offline: bool,
     #[serde(default)]
     pub(crate) asking: bool,
-    #[serde(default)]
+    #[serde(skip)]
     pub(crate) arrived: bool,
-    #[serde(default)]
+    #[serde(skip)]
     pub(crate) timetable_only: bool,
     #[serde(default)]
     pub(crate) failed: bool,
@@ -161,8 +162,9 @@ mod tests {
     }
     #[test]
     fn offline_gap_does_not_end_a_ride_but_there_is_a_six_hour_limit() {
-        let reply = run(json!({"now":30000,"start":0,"end":10000,"followed":true,
-        "legs":[{"end":8400},{"end":8401},{"end":9200,"at":9320},{"end":9300,"at":9419}]}));
+        let input = json!({"now":30000,"start":0,"end":10000,
+        "legs":[{"end":8400},{"end":8401},{"end":9200,"at":9320},{"end":9300,"at":9419}]});
+        let reply = Poll { followed: true, ..serde_json::from_value(input).unwrap() }.schedule();
         assert!(!reply.active);
         assert_eq!(reply.due, [1, 3]);
         assert!(!active(-1800., 0., 100.));
@@ -174,13 +176,13 @@ mod tests {
         assert_eq!(run(input.clone()).notice, Notice::Stale);
         input["now"] = json!(99);
         assert_eq!(run(input.clone()).notice, Notice::None);
-        input["asking"] = json!(true);
-        input["timetableOnly"] = json!(true);
-        assert_eq!(run(input.clone()).notice, Notice::None);
-        input["offline"] = json!(true);
-        assert_eq!(run(input.clone()).notice, Notice::Offline);
-        input["arrived"] = json!(true);
-        assert_eq!(run(input).notice, Notice::None);
+        let poll = |offline: bool, arrived: bool| {
+            let known = serde_json::from_value::<Poll>(input.clone()).unwrap();
+            Poll { asking: true, timetable_only: true, offline, arrived, ..known }.schedule().notice
+        };
+        assert_eq!(poll(false, false), Notice::None);
+        assert_eq!(poll(true, false), Notice::Offline);
+        assert_eq!(poll(true, true), Notice::None);
         assert_eq!(
             run(json!({"now":1,"start":0,"end":10,"legs":[{"end":10,"plannedLive":true}],"offline":true})).notice,
             Notice::Offline

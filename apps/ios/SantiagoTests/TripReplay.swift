@@ -77,7 +77,7 @@ struct TripReplay {
     private var known: [String: Kante_V1_Trip] = [:], booked: [String: (n: TripNotice, at: Double)] = [:]
     private var correctedAt = -Double.infinity, plannedBy: String?,
                 hops: [VehicleHop] = []
-    private var polledAt = -Double.infinity, arrivedAt: Double?, isOver = false, isHidden = false
+    private var isOver = false, isHidden = false
     private var fix: LiveFix?, fixes: [LiveFix] = [], glide: FollowGlide?, noted: (
         fixAt: Double?,
         at: CLLocationCoordinate2D,
@@ -166,7 +166,7 @@ struct TripReplay {
            let old = m { new.f = old.f.on(new.f.trip); feel.goOn(from: old.f.trip, to: new.f.trip) }
         else { feel = TripFeel() }
         new.now = t
-        (plan, m, isOver, arrivedAt, polledAt) = (p, new, false, nil, -.infinity)
+        (plan, m, isOver) = (p, new, false)
         (walkingAt, inside, began) = (nil, nil, false)
         // (the ways through the stations, as the page of the journey has worked them out)
         let models = models, walks = StationWalks(load: { key in
@@ -190,13 +190,13 @@ struct TripReplay {
     private mutating func tick(_ t: Double) async {
         guard m != nil, !isOver else { return ring(t) }
         m!.now = t
-        if t - polledAt >= JourneyTimeline.pollS {
-            polledAt = t
+        if let ask = m!.takeHearing() {
             for (n, r) in m!.f.trip.rides.enumerated() {
                 guard let l = r.legs.first, let trip = known["\(l.tripID)|\(l.serviceDate)"] else { continue }
                 if m!.hear(trip, ride: n) { m!.refineWalks() }
             }
             correctTimes(t, all: true)
+            m!.heed(m!.f.tell(.init(heard: .init(id: ask.id, ok: true)), now: t))
         }
         update(t)
     }
@@ -225,8 +225,7 @@ struct TripReplay {
         if m!.f.version != version { feel.rerouted() }
         let f = m!.f
         book(ReplayApp.offs(&reminders, &m!), t)
-        arrivedAt = f.view?.settled == true ? arrivedAt ?? t : nil
-        if f.isOver(arrivedAt: arrivedAt, askedAt: polledAt, now: t) {
+        if f.view?.over == true {
             isOver = true
             book(reminders.stop(), t)
             return planVehicle(isOver: true, t)

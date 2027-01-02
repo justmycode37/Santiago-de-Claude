@@ -62,6 +62,19 @@ fn nothing_is_asked_long_before_it_begins() {
 }
 
 #[test]
+fn what_the_engine_knows_nothing_of_is_not_asked_for_for_ever() {
+    // Its train is there at 600 s. Until it is heard of after that it may be late.
+    let mut app = journey();
+    on(&mut app, 0, 590_000);
+    app.q["steps"][1]["legs"][0]["heard"] = json!(590_000);
+    assert!(asked(&mut app, 630_000).is_some());
+    let mut app = journey();
+    on(&mut app, 0, 720_000);
+    app.q["steps"][1]["legs"][0]["heard"] = json!(721_000);
+    assert!(on(&mut app, 722_000, END + 20 * MIN).0.is_empty());
+}
+
+#[test]
 fn only_the_answer_to_the_last_question_counts() {
     let mut app = journey();
     let first = asked(&mut app, 0).unwrap();
