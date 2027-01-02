@@ -39,7 +39,7 @@ import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
-import { follow, trackingView } from './follow.ts';
+import { follow, hosts, trackingView } from './follow.ts';
 import { keepShown, leaveFromHere, startJourney, updateProgress } from './pill.ts';
 import { journey, tracking } from './state.ts';
 import { viasOf } from '../shared-journey.ts';
@@ -457,8 +457,10 @@ export function replan() {
         leaveFromHere(!!from);
         void startJourney(journey.dest!, true, from ?? undefined, undefined, undefined, back, on);
       };
-      // (the phone was locked, say: a new position is better than the last one of before)
-      underWay && (strayed() || !rideOn()) ? onceHere(() => still() && go()) : go();
+      hosts.another = () => still() && go();
+      const said = underWay && follow({ another: true });
+      if (!said) go();
+      else if (!said.another) onceHere(() => void follow());
     },
     true,
   );

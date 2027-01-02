@@ -67,6 +67,8 @@ nonisolated enum StartupPolicy {
         let seconds: Double
     }
     static let sessions: [String: Session] = [
+        "Aboard": .init(live: true, seconds: 10000.0 / 1000),
+        "Around": .init(live: true, seconds: 10000.0 / 1000),
         "Departures": .init(live: false, seconds: 10000.0 / 1000),
         "Due": .init(live: false, seconds: 10000.0 / 1000),
         "GetTrip": .init(live: false, seconds: 10000.0 / 1000),

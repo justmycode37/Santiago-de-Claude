@@ -480,15 +480,14 @@ pub struct Offer {
     pub arrival: f64,
     pub later: i64,
 }
+/// `Taken`: it goes in the place of a ride of the journey already. `Still`: it is a ride of the journey, which they did not get off.
+/// `Times`: the same rides as the journey's, at other times. `Vehicle`: any other.
 #[cfg_attr(feature = "bindings", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OfferKind {
-    /// It goes in the place of a ride of the journey already.
     Taken,
-    /// It is a ride of the journey, which they did not get off.
     Still,
-    /// The same rides as the journey's, at other times.
     Times,
     Vehicle,
 }

@@ -7,7 +7,6 @@ import { KANTE_LIVE } from '../live.ts';
 import { loadTrain, sectionSectors, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { loadRules, rulesNow } from '../rules.ts';
-import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import {
   journey,
   searchState,
@@ -120,17 +119,7 @@ import {
   ticketLink,
   type JourneyCopy,
 } from './journey-actions.ts';
-import {
-  candidateOf,
-  fitJourney,
-  goToStep,
-  nearTrips,
-  renderBar,
-  renderJourney,
-  retryJourney,
-  startJourney,
-  updatePillTimes,
-} from './pill.ts';
+import { fitJourney, goToStep, renderBar, renderJourney, retryJourney, startJourney, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { trainAtRide } from './station-walk.ts';
@@ -145,11 +134,13 @@ import { meetingOf, type Meeting } from '../join-trip.ts';
 import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import { wayBack } from './last-way-home.ts';
-import { speedOf } from '../gps-filter.ts';
 import {
   AlertSeverity,
+  Bound,
   Mode,
   WalkKind,
+  coord,
+  type AboardPick,
   type ChangeStop,
   type Line,
   type OtherWay,
@@ -195,7 +186,6 @@ const tlName = (...k: Kids[]) => sp('tl-name', ...k),
 const actSpan = (cls: string, ...kids: Kids[]) => sp(cls ? 'jrow-act ' + cls : 'jrow-act', ...kids),
   callAt = (c: StopCall) => liveMs(c, 'arr') || liveMs(c, 'dep');
 const rideSteps = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
-const liveFixes = () => recentFixList().map((f) => ({ ...f, t: toNow(f.t) }));
 const changesText = (rides: number, foot = 'On foot') =>
   !rides ? foot : rides === 1 ? 'Direct' : `${rides - 1} ${rides === 2 ? 'change' : 'changes'}`;
 function focusExpander<T>(
@@ -638,22 +628,12 @@ function ladderBlock(
   );
   return li;
 }
-export interface OnboardPick {
-  trip: Trip;
-  at: number;
-  match: RideMatch;
-  next: string | null;
-  distM: number | null;
-  track: boolean;
-  turn: number | null;
-  toward: boolean | null;
-}
 type OnboardState =
   | { kind: 'idle' }
   | { kind: 'busy'; what: 'find' | 'plan' }
-  | { kind: 'pick'; picks: OnboardPick[]; walkFirst: boolean }
+  | { kind: 'pick'; picks: AboardPick[]; walks: boolean }
   | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line }
-  | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
+  | { kind: 'chosen'; conn: Journey };
 let run: {
   key: JourneyOptions | JourneyDest;
   dest: JourneyDest;
@@ -699,41 +679,31 @@ export const endOnboard = () => {
 export const walkingOnboard = () =>
     isOnboard(journey.options?.best) ? void startJourney(journey.dest!, true) : resetOnboard(),
   lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
-const walkFirst = (pace: RidePace, picks: OnboardPick[]) =>
-  !picks.some((p) => p.track) &&
-  (pace === 'walk' || (pace === 'still' && !picks.some((p) => p.distM != null && p.distM <= 150)));
+/** The vehicles they may be on, or how `pick` of them goes by now. */
+const askAboard = (pick?: AboardPick) =>
+  KANTE.aboard({
+    fixes: recentFixList().map(({ ll, acc, t, speed, course }) => ({
+      pos: coord(ll),
+      ageMs: Math.max(0, Date.now() - t),
+      accuracyM: Math.round(acc),
+      speed: speed ?? undefined,
+      course: course ?? undefined,
+    })),
+    to: coord(journey.dest!.lngLat),
+    ...(pick && { tripId: pick.trip!.tripId, serviceDate: pick.trip!.serviceDate, afterSeq: pick.lastSeq }),
+  }).catch(() => null);
 export async function findOnboard() {
   const r = current();
   if (!r || r.state.kind === 'busy') return;
   const seq = ++r.seq;
   if (!gpsOn() || !userLngLat) return setOnboard(r, { kind: 'fail', why: 'gps' });
   setOnboard(r, { kind: 'busy', what: 'find' });
-  const rules = rulesNow() ?? (await loadRules().catch(() => null));
+  const res = await askAboard();
   if (!wanted(r, seq)) return;
-  if (!gpsOn() || !userLngLat) return setOnboard(r, { kind: 'fail', why: 'gps' });
-  const recent = rules && RIDE_DETECT.detect(rules, recentFixList(), Date.now());
-  if (!rules || !recent) return setOnboard(r, { kind: 'fail', why: 'down' });
-  const half = Math.min(4000, Math.max(1500, (speedOf(recent.win) ?? 0) * 180));
-  const res = await nearTrips(userLngLat, recent.heading, half, 12, { wayM: 800, dest: r.dest.lngLat });
-  if (!wanted(r, seq)) return;
-  if (!res || (!res.trips.length && res.missing)) return setOnboard(r, { kind: 'fail', why: 'down' });
-  const ranking = RIDE_DETECT.rank(
-    rules,
-    liveFixes(),
-    res.trips.map((t) => candidateOf(t.trip)),
-    nowMs(),
-    r.dest.lngLat,
-  );
-  if (!ranking) return setOnboard(r, { kind: 'fail', why: 'down' });
-  const picks = ranking.ranked.map(({ index, match, distM, track, turn, toward }): OnboardPick => {
-    const { trip, at } = res.trips[index];
-    const next =
-      match.nextSeq == null ? null : (trip.calls.find((c) => c.seq === match.nextSeq)?.quay?.stationName ?? null);
-    return { trip, at, match, next, distM, track, turn, toward };
-  });
-  setOnboard(r, { kind: 'pick', picks, walkFirst: walkFirst(ranking.pace, picks) });
+  if (!res || res.unplaced) return setOnboard(r, { kind: 'fail', why: res ? 'gps' : 'down' });
+  setOnboard(r, { kind: 'pick', picks: res.picks, walks: res.walks });
 }
-export async function pickOnboard(p: OnboardPick) {
+export async function pickOnboard(p: AboardPick) {
   const r = current();
   if (!r || r.state.kind === 'busy') return;
   const seq = ++r.seq,
@@ -743,28 +713,19 @@ export async function pickOnboard(p: OnboardPick) {
     if (run === r && seq === r.seq) setOnboard(r, { kind: 'idle' });
   };
   setOnboard(r, { kind: 'busy', what: 'plan' });
-  let { trip, at, match } = p;
-  if (Date.now() - at > 20000) {
-    const fresh = KANTE ? await KANTE.liveTrip(trip.tripId, trip.serviceDate).catch(() => null) : null;
-    if (!still()) return drop();
-    if (fresh) {
-      [trip, at] = [fresh, Date.now()];
-      const rules = rulesNow(),
-        s = rules && RIDE_DETECT.snapshot(rules, liveFixes(), candidateOf(trip), nowMs());
-      if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
-    }
-  }
+  const { trip, lastSeq, nextSeq } = (await askAboard(p))?.picks[0] ?? p;
+  if (!still()) return drop();
   let opts: JourneyOptions | null = null,
     down = false;
   try {
-    opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000, journey.via);
+    opts = await KanteJourney.onboard(trip!, Date.now(), lastSeq, nextSeq ?? null, r.dest, nowMs() / 1000, journey.via);
   } catch {
     down = true;
   }
   if (!still()) return drop();
   if (viaLeftOut(opts)) sayViaLeftOut();
-  if (!opts) return setOnboard(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line });
-  r.state = { kind: 'chosen', conn: opts.best, pick: { ...p, trip, at, match } };
+  if (!opts) return setOnboard(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip!.line });
+  r.state = { kind: 'chosen', conn: opts.best };
   onboardLayer.closed();
   openJourney(opts.best);
 }
@@ -1106,22 +1067,17 @@ const walkRow = () =>
     'Not on a vehicle · journeys from here',
     true,
   );
-function pickDetail(p: OnboardPick) {
-  const way = p.track
-    ? 'moving with you'
-    : p.turn != null
-      ? p.turn <= 45
-        ? 'your way'
-        : p.turn >= 135
-          ? 'the other way'
-          : null
-      : p.toward != null
-        ? p.toward
-          ? 'heading your way'
-          : 'heading away'
-        : null;
-  const rest = [p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
-  return p.next ? ['Next: ', h('b', 'stop-name', p.next), rest ? ` · ${rest}` : null] : [rest];
+const BOUND: Record<Bound, string | null> = {
+  [Bound.UNSPECIFIED]: null,
+  [Bound.WITH_YOU]: 'moving with you',
+  [Bound.YOUR_WAY]: 'your way',
+  [Bound.OTHER_WAY]: 'the other way',
+  [Bound.TOWARDS]: 'heading your way',
+  [Bound.AWAY]: 'heading away',
+};
+function pickDetail(p: AboardPick) {
+  const rest = [p.metres != null ? fmtDist(p.metres) : null, BOUND[p.bound]].filter(Boolean).join(' · ');
+  return p.nextStop ? ['Next: ', h('b', 'stop-name', p.nextStop), rest ? ` · ${rest}` : null] : [rest];
 }
 function onboardCard(): HTMLElement | null {
   const st = onboardState();
@@ -1141,12 +1097,12 @@ function onboardCard(): HTMLElement | null {
   if (st.kind === 'pick') {
     const walk = walkRow(),
       rows = st.picks.map((p) =>
-        obItem(() => pickOnboard(p), kBadge(lineOf(p.trip)), nameSpan(p.trip.headsign), pickDetail(p)),
+        obItem(() => pickOnboard(p), kBadge(lineOf(p.trip!)), nameSpan(p.trip!.headsign), pickDetail(p)),
       );
     return dv(
       'obcard',
       obQ(bold(pickMsg), kBtn('ob-x', 'Look again', findOnboard, kIcon('refresh', 16))),
-      h('ul', 'ob-picks', st.walkFirst ? [walk, ...rows] : [...rows, walk]),
+      h('ul', 'ob-picks', st.walks ? [walk, ...rows] : [...rows, walk]),
     );
   }
   if (st.kind === 'chosen')

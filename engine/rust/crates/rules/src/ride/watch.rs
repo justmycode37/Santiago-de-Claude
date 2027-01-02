@@ -316,7 +316,7 @@ impl State {
             self.hit = false;
             let id = ticket().into();
             self.look = Some(id);
-            let half = (speed * 120.).clamp(900., 3000.);
+            let half = (speed * 120.).clamp(900., 3000.).round();
             o.look = Some(Look { id, center: z.ll, heading: heading(win), half });
         }
         self.hit |= hit;

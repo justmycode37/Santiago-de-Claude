@@ -32,7 +32,7 @@ import {
 } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { scheduleProgress } from './live-line.ts';
-import { fixTime, gpsOn, recentFixList, walkCourse } from './location.ts';
+import { fixComing, fixTime, gpsOn, recentFixList, walkCourse } from './location.ts';
 import { OWN, ownOn } from './own-vehicle.ts';
 import { goToStep } from './pill.ts';
 import { lineKey, tripKey } from './ride-facts.ts';
@@ -205,6 +205,7 @@ function ask(now: number, more: Partial<FollowWire.Now>): FollowWire.Reply | nul
     seen: !document.hidden,
     hidden: document.hidden,
     online: navigator.onLine !== false,
+    located: fixComing(),
     timetableOnly: !!KANTE?.timetableOnly?.(),
     browsing: !following,
     offers: !!conn && !!dest && !journey.list && gpsOn(),
@@ -248,6 +249,8 @@ export const hosts = {
   look: (_ask: FollowWire.Look): unknown => null,
   plan: (_ask: FollowWire.Plan): unknown => null,
   replace: (_ask: FollowWire.Replace): void => {},
+  /** The other way they want is to be planned now (live-line.ts). */
+  another: (): void => {},
 };
 let shown: FollowWire.Show | null = null;
 /** How it was when it was last told. */
@@ -274,6 +277,7 @@ export function follow(did: Partial<FollowWire.Did> = {}): FollowWire.Reply | nu
   if (reply.look) hosts.look(reply.look);
   if (reply.plan) hosts.plan(reply.plan);
   if (reply.show?.over) hosts.over();
+  if (reply.another) queueMicrotask(hosts.another); // (it takes the journey away that is being drawn)
   return reply;
 }
 function show(view: FollowWire.Show | null, rings: boolean) {

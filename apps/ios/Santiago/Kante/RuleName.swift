@@ -26,7 +26,6 @@ nonisolated enum RuleName: String, Sendable {
     case railway = "railway"
     case ranking = "ranking"
     case reminders = "reminders"
-    case ride = "ride"
     case roads = "roads"
     case savedTrips = "saved-trips"
     case searchIntent = "search-intent"

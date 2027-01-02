@@ -2,11 +2,10 @@ import { STARTUP } from '../startup-policy.ts';
 import { KANTE } from '../engine.ts';
 import { foregroundPlan, planDecision } from '../plan-flow.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { boxAround, distM } from '../geo.ts';
-import { ll, lls, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
+import { distM } from '../geo.ts';
+import { coord, ll, lls, type StopCall, type Trip, type WantedChange } from '../kante-api.ts';
 import type * as FollowWire from '../follow-wire.ts';
 import { lngLat } from '../own.ts';
-import { RIDE_DETECT, type RideCandidate } from './ride-detect.ts';
 import { tripKey, lineKey } from './ride-facts.ts';
 import { developerMode } from '../dom.ts';
 import {
@@ -135,168 +134,70 @@ import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
 
 export { tripKey, lineKey };
-export const tripCache = new Map<string, { trip: Trip; at: number }>();
 const byId = (id: string) => document.getElementById(id)!,
   bodyCls = document.body.classList;
-const tripIsLive = (t: Trip) => KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(t));
 const clearOpen = () => [openDirs, openStops, openWays].forEach((s) => s.clear());
 const ridesOfConn = (c: Journey) => c.parts.filter(isRide);
 const flyTo = (center: LngLat, zoom: number) => map.fly({ center, zoom, bearing: 0, pitch: LIES });
 const setA = <E extends Element>(el: E, attrs: Record<string, string | number>) => (
   Object.entries(attrs).forEach(([k, v]) => el.getAttribute(k) !== String(v) && el.setAttribute(k, String(v))), el
 );
-async function tripOf(v: { tripId: string; serviceDate: string }): Promise<Trip | null> {
-  const k = tripKey(v),
-    had = tripCache.get(k);
-  if (had && Date.now() - had.at <= 60000) return had.trip;
-  const trip = KANTE ? await KANTE.trip(v.tripId, v.serviceDate).catch(() => null) : null;
-  if (trip) {
-    tripCache.set(k, { trip, at: Date.now() });
-    if (tripCache.size > 30) tripCache.delete(tripCache.keys().next().value!);
-  }
-  return trip;
-}
-/** The trip as the engine gives it. Where its way and its stops are is worked out in the shared rules. */
-export const candidateOf = (trip: Trip): RideCandidate => ({
-  key: tripKey(trip),
-  live: tripIsLive(trip),
-  trip: {
-    line: lineKey(trip.line),
-    cancelled: trip.cancelled,
-    path: trip.path ?? '',
-    pathAt: trip.pathAt,
-    calls: trip.calls.map((c) => ({
-      seq: c.seq,
-      arr: c.arr,
-      dep: c.dep,
-      skipped: c.skipped,
-      station: c.quay?.stationId ?? '',
-      ll: c.quay?.pos && ll(c.quay.pos),
-    })),
-  },
-});
-export async function nearTrips(
-  here: LngLat,
-  heading: number | null,
-  half: number,
-  max: number,
-  wide?: { wayM: number; dest: LngLat | null },
-): Promise<{ trips: { trip: Trip; at: number }[]; crowded: boolean; missing: number } | null> {
-  if (!KANTE?.available()) return null;
-  const res = await KANTE.vehicles(KANTE_LIVE.bboxOf(boxAround(here, half))).catch(() => null);
-  if (!res) return null;
-  const vehicles = res.vehicles || [];
-  const selected = RIDE_DETECT.pick(await loadRules(), {
-    here,
-    heading,
-    wide: wide?.wayM,
-    dest: wide?.dest,
-    limit: max,
-    vehicles: vehicles.map((v) => ({
-      key: tripKey(v),
-      extra: v.extra,
-      from: ll(v.from),
-      to: ll(v.to),
-      heading: v.heading,
-      next: v.onward && ll(v.onward.to),
-      point: v.point && ll(v.point),
-      path: v.way?.path,
-      onward: v.onward?.way?.path,
-      behind: v.behind?.path,
-    })),
-  });
-  if (!selected) return null;
-  const picks = selected.picks.map(({ index }) => vehicles[index]);
-  const now = Date.now();
-  for (const [k, t] of tripCache) if (now - t.at > 60000) tripCache.delete(k);
-  const got = await Promise.all(
-    picks.map(async (v) =>
-      ((trip) => (trip ? { trip, at: tripCache.get(tripKey(v))?.at ?? Date.now() } : null))(await tripOf(v)),
-    ),
-  );
-  const trips = got.filter((x): x is { trip: Trip; at: number } => !!x);
-  return { trips, crowded: selected.crowded, missing: got.length - trips.length };
-}
+/** The vehicles that were around last. */
+let around: { trips: Trip[]; at: number } = { trips: [], at: 0 };
 interface RideOffer {
   id: number;
-  key: string;
-  which: FollowWire.Which;
   trip: Trip;
-  tripAt: number;
   opts: JourneyOptions;
 }
 /** The way on from another vehicle, as it was planned last; and the one that is on show. */
 let made: RideOffer | null = null,
   offer: RideOffer | null = null,
   note: { el: HTMLElement; title: HTMLElement; body: HTMLElement; go: HTMLButtonElement } | null = null;
-const planOnboard = (trip: Trip, at: number, m: { lastSeq: number; nextSeq: number | null }) =>
-  KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, journey.dest!, nowMs() / 1000, journey.via);
+/** `trip` is as it was just now. */
+const planOnboard = (trip: Trip, m: { lastSeq: number; nextSeq: number | null }) =>
+  KanteJourney.onboard(trip, Date.now(), m.lastSeq, m.nextSeq, journey.dest!, nowMs() / 1000, journey.via);
 async function planAboard(on: Aboard) {
-  const trip = await tripOf(on.leg);
-  return trip && planOnboard(trip, tripCache.get(tripKey(on.leg))?.at ?? Date.now(), on);
+  const trip = await KANTE.trip(on.leg.tripId, on.leg.serviceDate).catch(() => null);
+  return trip && planOnboard(trip, on);
 }
 async function lookAround({ id, center, heading, half }: FollowWire.Look) {
-  const res = await nearTrips(lngLat(center), heading, half, 6).catch(() => null);
-  const trips = res?.trips.map(({ trip }) => ({
-    key: tripKey(trip),
-    live: tripIsLive(trip),
-    line: lineKey(trip.line),
-    cancelled: trip.cancelled,
-    path: trip.path ?? '',
-    pathAt: trip.pathAt,
-    calls: trip.calls.map(({ seq, arr, dep, skipped, quay }) => {
-      const at = quay?.pos && ll(quay.pos);
-      return { seq, arr, dep, skipped, station: quay?.stationId ?? '', at: at && [at[1], at[0]] };
-    }),
-  }));
-  follow({ trips: { id, trips, crowded: !!res && (res.crowded || !!res.missing) } });
+  const res = await KANTE.around({
+    center: coord(lngLat(center)),
+    halfM: half,
+    heading: heading ?? undefined,
+  }).catch(() => null);
+  if (res) around = { trips: res.trips, at: Date.now() };
+  follow({ trips: { id, known: res?.known } });
 }
 /** The way on from a vehicle they may be in, or (`taking`) from the one they said they are in. */
-async function planVehicle({ id, key, lastSeq, nextSeq, taking, which }: FollowWire.Plan) {
-  let had = tripCache.get(key) ?? (made?.key === key ? { trip: made.trip, at: made.tripAt } : null),
-    opts: JourneyOptions | null = null,
-    down = false;
-  if (taking && had) {
-    const trip = await KANTE.liveTrip(had.trip.tripId, had.trip.serviceDate).catch(() => null);
-    if (trip) tripCache.set(key, (had = { trip, at: Date.now() }));
-  }
-  if (had && journey.dest)
-    opts = await planOnboard(had.trip, had.at, { lastSeq, nextSeq }).catch((e) => {
+async function planVehicle({ id, key, lastSeq, nextSeq, taking }: FollowWire.Plan) {
+  const [tripId, date] = key.split('|'),
+    live = taking ? await KANTE.liveTrip(tripId, date).catch(() => null) : null,
+    trip = live ?? (await KANTE.trip(tripId, date).catch(() => null));
+  let opts: JourneyOptions | null = null,
+    down = !trip;
+  if (trip && journey.dest)
+    opts = await planOnboard(trip, { lastSeq, nextSeq }).catch((e) => {
       down = taking || KANTE.failure(e) !== 'refused';
       return null;
     });
-  if (had && opts) made = { id, key, which, trip: had.trip, tripAt: had.at, opts };
-  const [first, next] = opts ? ridesOfConn(opts.best) : [],
-    latLon = (c: StopCall) => (c.quay?.pos ? [((p) => [p[1], p[0]])(ll(c.quay.pos))] : []);
-  const said = follow({
-    way: {
-      id,
-      down,
-      missing: !had,
-      way: first && {
-        arrival: opts!.best.arr * 1000,
-        exit: first.legs[0].to?.seq,
-        through: first.legs.length > 1,
-        from: latLon(first.from)[0],
-        onward: next?.stops.flatMap(latLon),
-      },
-    },
-  });
+  if (trip && opts) made = { id, trip, opts };
+  const said = follow({ way: { id, down, way: opts?.onward } });
   if (!taking || !said) return;
   if (said.install) return updateRoute(opts!);
   if (!said.rejected) return;
-  const line = first ? first.line : KANTE_LIVE.journeyLike(had!.trip.line);
-  if (!down) showToast(`${lineLabel(line)} no longer gets you there in time: route not changed`, 5000);
+  const line = opts?.best.parts.find(isRide)?.line ?? (trip && KANTE_LIVE.journeyLike(trip.line));
+  if (!down) showToast(`${lineLabel(line!)} no longer gets you there in time: route not changed`, 5000);
   else if (developerMode()) showToast('The Kante engine isn’t answering: route not changed', 5000);
   else routeNotUpdated();
 }
 const routeNotUpdated = () => showToast('Couldn’t update the route. Try again.', 5000);
 /** A ride goes by the times of the vehicle they are in from now on. */
 function replaceRide({ step, key, which }: FollowWire.Replace) {
-  const had = tripCache.get(key),
+  const trip = around.trips.find((t) => tripKey(t) === key),
     ride = journey.steps[step].s;
-  if (!had || !ride) return;
-  rideOn(ride, had.trip, had.at);
+  if (!trip || !ride) return;
+  rideOn(ride, trip, around.at);
   showToast([`Looks like you're on ${WHICH[which]}`, { asIs: lineLabel(ride.line) }], 4000);
 }
 /** The offer that stands, if there is one. */
@@ -304,12 +205,12 @@ function offered(o: FollowWire.Offer | null) {
   const now = [offer, made].find((x) => o && x?.id === o.id) ?? null;
   if (now === offer) return;
   offer = now;
-  if (now) return showNote(now, o!.taken);
+  if (now) return showNote(now, o!);
   if (note) note.el.hidden = true;
   bodyCls.remove('ride-note-on');
 }
 const WHICH: Record<FollowWire.Which, string> = { later: 'a later', earlier: 'an earlier', another: 'another' };
-function showNote(o: RideOffer, isTaken: boolean) {
+function showNote({ trip, opts }: RideOffer, { kind, which, arrival, later }: FollowWire.Offer) {
   if (!note) {
     const go = Object.assign(h('button', 'pace-note-go', 'Update route'), { type: 'button' });
     const x = setA(
@@ -335,45 +236,25 @@ function showNote(o: RideOffer, isTaken: boolean) {
     document.body.appendChild(el);
     note = { el, title: name, body: text, go };
   }
-  const j = o.opts.best,
-    now = nowMs(),
-    r0 = j.parts.find(isRide);
-  const line = r0 ? r0.line : KANTE_LIVE.journeyLike(o.trip.line, o.trip.headsign),
+  const line = opts.best.parts.find(isRide)?.line ?? KANTE_LIVE.journeyLike(trip.line, trip.headsign),
     mode = MODE_NAME[modeOf(line.category)] || 'Vehicle',
-    badge = kBadge(line);
-  const arr = j.arr * 1000,
-    dt = Math.round((arr - journeyEnd()) / 60000);
-  const when = `Arrive ${fmtTime(arr)}${dt >= 1 ? ` (${dt} min later)` : dt <= -1 ? ` (${-dt} min earlier)` : ''}`;
-  const ridesSig = (parts: (JourneyRide | JourneyWalk)[]) =>
-    parts
-      .filter(isRide)
-      .filter((s) => (liveMs(s.to, 'arr') || 0) > now - 60000)
-      .map((s) => `${lineKey(s.legs[0].line)}>${s.to.quay?.stationId}`)
-      .join(' ');
-  const curRides = ridesOfConn(journey.conn!),
-    legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
-  const mine = curRides.find((s) => (liveMs(s.to, 'arr') || 0) > now - 60000),
-    on = [`Looks like you're on ${WHICH[o.which]} `, badge];
-  let title: (string | HTMLElement)[],
-    body = `Update the route? ${when}`,
-    go = 'Update route';
-  if (isTaken) title = on;
-  else if (legKeys.has(o.key)) [title, body] = [['Still on ', badge, '?'], `Update the route from here? ${when}`];
-  else if (
-    mine &&
-    ridesSig(j.parts) === ridesSig(journey.conn!.parts) &&
-    lineKey(mine.legs[0].line) === lineKey(o.trip.line)
-  ) {
-    [title, body, go] = [on, `Update the times? ${when}`, 'Update times'];
-  } else
-    title = [
-      `Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`,
-      badge,
-      ...(o.trip.headsign ? [' to ', nameSpan(o.trip.headsign)] : []),
-    ];
+    badge = kBadge(line),
+    dt = later >= 1 ? ` (${later} min later)` : later <= -1 ? ` (${-later} min earlier)` : '',
+    what =
+      kind === 'times' ? 'Update the times?' : kind === 'still' ? 'Update the route from here?' : 'Update the route?';
+  const title =
+    kind === 'still'
+      ? ['Still on ', badge, '?']
+      : kind !== 'vehicle'
+        ? [`Looks like you're on ${WHICH[which]} `, badge]
+        : [
+            `Looks like you're on ${mode === 'Train' ? '' : mode.toLowerCase() + ' '}`,
+            badge,
+            ...(trip.headsign ? [' to ', nameSpan(trip.headsign)] : []),
+          ];
   note.title.replaceChildren(...title);
-  note.body.textContent = body;
-  note.go.textContent = go;
+  note.body.textContent = `${what} Arrive ${fmtTime(arrival)}${dt}`;
+  note.go.textContent = kind === 'times' ? 'Update times' : 'Update route';
   note.el.hidden = false;
   bodyCls.add('ride-note-on');
   document.body.style.setProperty('--ride-note-h', note.el.offsetHeight + 'px');
