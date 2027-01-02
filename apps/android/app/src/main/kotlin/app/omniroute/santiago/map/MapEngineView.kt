@@ -57,7 +57,7 @@ enum class MapFollows {
 }
 
 /** What the camera is told to go along with. */
-enum class MapAlong(internal val message: String) {
+enum class MapAlong(internal val wireJson: String) {
     /** The button that leads to the traveller: again, and the map turns with them. During a trip it leads to that. */
     PRESS("\"press\""),
     HERE("""{"follow":{"who":"here"}}"""),
@@ -511,7 +511,7 @@ class MapEngineView(
     ) = tell { MapEngineLibrary.fit(map, places.numbers(), apart, nearest, bearing, how.ordinal, seconds) }
 
     /** From now on it goes along with them. */
-    fun goAlong(with: MapAlong) = update(ALONG, with.message)
+    fun goAlong(with: MapAlong) = update(ALONG, with.wireJson)
 
     /** …with a vehicle. [near]: it was not chosen where the map is, which goes near it. */
     fun goAlong(vehicle: String, near: Boolean) {
