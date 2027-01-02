@@ -1103,8 +1103,7 @@ final class TrackingStore {
 
     /// The way on from the vehicle they are in, or (`taking`) from the one they have said they are in.
     private func plan(_ p: FollowWire.Plan) {
-        guard let own else { return }
-        let own = own.by(p.vias)
+        guard let own = own?.by(p.vias) else { return }
         guard !p.taking else { return take(p, for: own) }
         // (the rules wait for the last one they have asked for)
         run("offer", isLater: true) { [weak self] isMine in

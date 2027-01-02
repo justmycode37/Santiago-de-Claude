@@ -202,7 +202,7 @@ at, without a position by the live times, and so with one coarser than 150 m, al
 Where the last good position had them off the way, or left behind at the stop (`strayed`), the live times put them only on a ride that leaves after that position, late ones by their live time, and whose stop they can have
 walked to by then at their own pace with a minute's room, or on one after it (`mayRide`); never on one that is cancelled or leaves out the stop where they get on,
 nor on those after it, unless a good position has shown them on one of these. Where there is none, both ways of planning on begin where the last good position had them, off the way or on it (`startAgain`); it is only in memory.
-Whether they wait for a new one first the rules say (`another`). It leaves now, unless the trip has not begun:
+Whether they wait for a new one first, where it begins, which vias are still to come and what is left of a stay the rules say (`another`). It leaves now, unless the trip has not begun:
 then its time stays. Vias that are behind are not listed; they go from the trip once there is a new way, and that is said. Of one they stand at, and
 want beside others, they are asked "Have you been to …?": the engine plans nothing through it from so near. Without a way on the journey stays as it was, with its vias, on the timetable page too. The list closes when another way is found while it is open.
 A journey from on board starts at the stop passed last (`boarded`): kept, saved and shared it is found again from there, while the page still says where the trip

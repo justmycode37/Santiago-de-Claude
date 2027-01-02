@@ -104,7 +104,7 @@ impl Session {
     }
 
     /// The vias of a plan from on board another vehicle. Before they have said that they are in it, as it looks.
-    pub(super) fn from_on_board(&self, rows: &Followed, view: &View, taking: bool) -> Vec<Stay> {
+    pub(super) fn stays_on_board(&self, rows: &Followed, view: &View, taking: bool) -> Vec<Stay> {
         ahead(rows, &Want::default(), if taking { self.been } else { been(rows, view) })
     }
     /// Another way from where they are. One that has not begun, and only goes by other vias, leaves from its start and when it did.

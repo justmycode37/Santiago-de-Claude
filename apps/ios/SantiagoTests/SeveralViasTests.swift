@@ -65,12 +65,6 @@ final class SeveralViasTests: XCTestCase {
         m.answer = { _ in .down }
         return m
     }
-    /// Walks to lunch, on the time of the plan: there, within 30 m of it, from 130 s on (`noteThere`), so that at 400 s 630 of its 900 are left.
-    private func atLunch(_ via: JourneyVia) -> Traveller {
-        var m = traveller(via, legs)
-        for k in 0 ... 30 { m.fix(200 * Double(k) / 30, 0, t0 + 5 * Double(k)) }
-        return m
-    }
 
     // MARK: The chain
 

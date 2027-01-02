@@ -322,7 +322,7 @@ impl Session {
         out.another = way.map(|(want, been)| Self::way(&rows, &want, been, &q, &view, begins));
         self.observe(active, &q, &input.steps, &mut out);
         if let Some(p) = &mut out.plan {
-            p.vias = self.from_on_board(&rows, &view, p.taking);
+            p.vias = self.stays_on_board(&rows, &view, p.taking);
         }
         let said = self.alarms(&view, did.rebook, &q, &mut out);
         let care;

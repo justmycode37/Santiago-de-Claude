@@ -72,8 +72,8 @@ impl Followed {
                 ..Default::default()
             });
         }
-        for i in 0..steps.len() {
-            steps[i].via = onward(&frames, i);
+        for (i, s) in steps.iter_mut().enumerate() {
+            s.via = onward(&frames, i);
         }
         if vias.len() > 1 {
             let end = |p: Option<&[f64; 3]>| p.map(|p| Point { lat: p[0], lon: p[1] });

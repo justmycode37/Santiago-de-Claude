@@ -232,4 +232,28 @@ final class JoinTripTests: XCTestCase {
         let gone = try await join(planner(Log(), way: .refused, solo: t - 60))
         XCTAssertNil(gone, "planned from now then")
     }
+
+    /// From where they stand, and at once.
+    func testWhereNobodyIsMetItIsPlannedFromNow() async throws {
+        let log = Log()
+        let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { r in
+            _ = await log.start(r)
+            return .init()
+        }, walk: Self.none, trip: Self.none, reverse: Self.none, refresh: Self.none)
+        let trip = JourneyTrip(
+            from: JourneyEnd(title: "Here", at: home),
+            to: dest,
+            query: .init(),
+            options: .init(),
+            friend: friend
+        )
+        _ = try await trip.plan(engine, now: Date(timeIntervalSince1970: Double(t)))
+        let asked = await log.asked
+        XCTAssertTrue(asked.contains { $0.arriveBy })
+        XCTAssertEqual(asked.last?.arriveBy, false)
+        XCTAssertTrue(asked.allSatisfy { $0.from.hasPos })
+    }
+    private nonisolated static func none<Q: Sendable, A: Sendable>(_: Q) async throws -> A {
+        throw KanteError(reason: .refused)
+    }
 }

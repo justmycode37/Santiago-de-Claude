@@ -38,6 +38,7 @@ const jobs: Job[] =
         { name: 'handwritten Rust boundary', args: ['tools/check-rust-boundary.mts'] },
         { name: 'where the files are', args: ['tools/check-layout.mts'] },
         { name: 'one renderer for all apps', args: ['tools/check-one-renderer.mts'] },
+        { name: 'the schema, and what is asked on the device', args: ['--test', 'engine/client/local.test.mjs'] },
       ]
     : what === 'test'
       ? fs
