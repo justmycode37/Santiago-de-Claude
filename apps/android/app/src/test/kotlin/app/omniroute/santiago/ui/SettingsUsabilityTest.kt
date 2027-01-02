@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -37,6 +39,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -277,6 +281,33 @@ class SettingsUsabilityTest {
         ui.onNodeWithText(SETTINGS_RESET_DIALOG_TEXT).assertIsDisplayed()
         ui.onNodeWithText("Cancel").performClick()
         ui.waitForIdle()
+    }
+
+    /** A finger on the slider changes the speed, and nothing that was set since the slider came on screen. */
+    @Test
+    fun theSpeedSliderLeavesTheOtherSettingsAlone() {
+        mountSantiago(reducedMotion = true)
+        ui.runOnIdle { model.push(Panel.Settings) }
+        ui.onNodeWithTag(SETTINGS_SECTION_NAV_TAG).performClick()
+        ui.onNodeWithTag("settings-nav-speed-head").performClick()
+        ui.waitForIdle()
+        val slider =
+            ui.onNode(
+                SemanticsMatcher("walking speed") {
+                    it.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith("km/h") == true
+                },
+            )
+        fun prefs() = ui.runOnIdle { model.settings.prefs }
+
+        ui.runOnIdle { model.settings.update(model.settings.prefs.copy(wheelchair = true)) }
+        slider.performTouchInput { click(Offset(2f, centerY)) }
+        assertEquals(paces.first(), prefs().walkKmh, 0.001)
+        assertTrue(prefs().wheelchair)
+
+        ui.runOnIdle { model.settings.update(model.settings.prefs.copy(lessWalking = true)) }
+        slider.performTouchInput { swipe(Offset(20f, centerY), Offset(width - 2f, centerY)) }
+        assertEquals(paces.last(), prefs().walkKmh, 0.001)
+        assertTrue(prefs().wheelchair && prefs().lessWalking)
     }
 
     @Test
