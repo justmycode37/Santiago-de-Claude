@@ -10,7 +10,16 @@ import kante.v1.FormationVehicle
 import kante.v1.FormationVehicleAt
 import kante.v1.Trip
 import kante.v1.TripRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -18,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FormationLogicTest {
     @get:org.junit.Rule val formationRules = app.omniroute.santiago.kante.SharedRules.use()
 
@@ -311,5 +321,165 @@ class FormationLogicTest {
         assertTrue(second is FormationLoadState.Loaded)
         assertEquals(3, calls)
         assertFalse(states.isEmpty())
+    }
+
+    private fun testFormation(tag: String): Formation =
+        Formation.newBuilder()
+            .addVehicles(FormationVehicle.newBuilder().setPosition(1).setEvn("CH-$tag-1").setSeatsSecond(60))
+            .build()
+
+    private fun fakeSource(client: Any? = null, block: suspend (FormationRequest) -> Formation): BoardDataSource =
+        object : BoardDataSource {
+            override val formationSource: Any
+                get() = client ?: this
+
+            override suspend fun departures(request: DeparturesRequest): DeparturesResponse = error("unused")
+
+            override suspend fun getTrip(request: TripRequest): Trip = error("unused")
+
+            override suspend fun getFormation(request: FormationRequest): Formation = block(request)
+        }
+
+    private suspend fun load(
+        source: BoardDataSource,
+        cache: FormationCache,
+        train: String = "1083",
+        force: Boolean = false,
+        delays: LongArray = longArrayOf(),
+        clock: () -> Long = { 1_000_000L },
+    ) =
+        loadFormationWithRetries(
+            source,
+            "Schweizerische Bundesbahnen SBB",
+            "2026-12-16",
+            train,
+            force,
+            cache,
+            delays,
+            clock,
+        ) {}
+
+    @Test
+    fun coalescesConcurrentFetchForOneClientAndIsolatesOthers() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val fA = testFormation("A")
+        val fB = testFormation("B")
+        val clientA = Any()
+        val gate = CompletableDeferred<Formation>()
+        val cache = FormationCache()
+        var callsA = 0
+        var callsB = 0
+        val (a, b) =
+            List(2) {
+                async(d) {
+                    load(
+                        fakeSource(clientA) {
+                            callsA++
+                            gate.await()
+                        },
+                        cache,
+                    )
+                }
+            }
+        val c =
+            async(d) {
+                load(
+                    fakeSource(Any()) {
+                        callsB++
+                        fB
+                    },
+                    cache,
+                )
+            }
+        runCurrent()
+        assertEquals(1 to 1, callsA to callsB)
+        assertEquals(FormationLoadState.Loaded(fB), c.await())
+        gate.complete(fA)
+        runCurrent()
+        assertEquals(listOf(FormationLoadState.Loaded(fA), FormationLoadState.Loaded(fA)), listOf(a.await(), b.await()))
+    }
+
+    @Test
+    fun cancelsUnderlyingFetchOnlyWhenLastWaiterCancels() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val f = testFormation("1083")
+        val gates = mapOf("1083" to CompletableDeferred<Formation>(), "719" to CompletableDeferred<Formation>())
+        val cancelled = mutableSetOf<String>()
+        val src = fakeSource { req ->
+            try {
+                gates.getValue(req.train).await()
+            } catch (ce: CancellationException) {
+                cancelled.add(req.train)
+                throw ce
+            }
+        }
+        val cache = FormationCache()
+        val owner = launch(d) { load(src, cache) }
+        val waiter = async(d) { load(src, cache) }
+        runCurrent()
+        owner.cancel()
+        runCurrent()
+        assertFalse("1083" in cancelled)
+        gates.getValue("1083").complete(f)
+        runCurrent()
+        assertEquals(FormationLoadState.Loaded(f), waiter.await())
+        val w1 = launch(d) { load(src, cache, "719") }
+        val w2 = launch(d) { load(src, cache, "719") }
+        runCurrent()
+        w1.cancel()
+        runCurrent()
+        assertFalse("719" in cancelled)
+        w2.cancel()
+        runCurrent()
+        assertTrue("719" in cancelled)
+    }
+
+    @Test
+    fun forceRefreshIgnoresStaleCompletion() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val stale = testFormation("stale")
+        val fresh = testFormation("fresh")
+        val cache = FormationCache(ttlMs = 180_000L)
+        for ((train, succeeds) in listOf("1083" to true, "719" to false)) {
+            val g0 = CompletableDeferred<Formation>()
+            val g1 = CompletableDeferred<Formation>()
+            var n = 0
+            val src = fakeSource { if (n++ == 0) g0.await() else g1.await() }
+            val slow = async(d) { load(src, cache, train) }
+            runCurrent()
+            val forced = async(d) { load(src, cache, train, force = true) }
+            runCurrent()
+            if (succeeds) g1.complete(fresh) else g1.completeExceptionally(RuntimeException("UNAVAILABLE"))
+            runCurrent()
+            val expected =
+                if (succeeds) FormationLoadState.Loaded(fresh)
+                else FormationLoadState.Unavailable(FormationMissing.FAILED)
+            assertEquals(expected, forced.await())
+            g0.complete(stale)
+            runCurrent()
+            assertEquals(FormationLoadState.Loaded(stale), slow.await())
+            assertEquals(if (succeeds) expected else null, cache.get("SBBP|2026-12-16|$train", 1_000_000L))
+        }
+    }
+
+    @Test
+    fun reusesCachedResultAfterNotWaitingForBackoff() = runTest {
+        val d = StandardTestDispatcher(testScheduler)
+        val f = testFormation("1083")
+        var calls = 0
+        val src = fakeSource { if (++calls == 1) throw RuntimeException("UNAVAILABLE") else f }
+        val cache = FormationCache()
+        val sleeper = async(d) { load(src, cache, delays = longArrayOf(40_000L)) { testScheduler.currentTime } }
+        runCurrent()
+        assertEquals(1, calls)
+        advanceTimeBy(5_000L)
+        val fresh = async(d) { load(src, cache, delays = longArrayOf(40_000L)) { testScheduler.currentTime } }
+        runCurrent()
+        assertEquals(FormationLoadState.Loaded(f), fresh.await())
+        assertEquals(2, calls)
+        advanceTimeBy(35_000L)
+        runCurrent()
+        assertEquals(FormationLoadState.Loaded(f), sleeper.await())
+        assertEquals(2, calls)
     }
 }

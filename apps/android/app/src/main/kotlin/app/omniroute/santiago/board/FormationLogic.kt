@@ -3,11 +3,19 @@ package app.omniroute.santiago.board
 import app.omniroute.santiago.kante.RuleName
 import app.omniroute.santiago.kante.Rules
 import app.omniroute.santiago.kante.StationWire
+import java.util.WeakHashMap
 import kante.v1.Formation
 import kante.v1.FormationRequest
 import kante.v1.FormationVehicle
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -262,40 +270,112 @@ internal sealed interface FormationLoadState {
     data class Unavailable(val reason: FormationMissing) : FormationLoadState
 }
 
+private fun FormationLoadState.isTransientFailure(): Boolean =
+    this is FormationLoadState.Unavailable && reason == FormationMissing.FAILED
+
 internal class FormationCache(
     private val ttlMs: Long = FORMATION_CACHE_TTL_MS,
     private val maxEntries: Int = 64,
 ) {
+    private data class Key(val sourceId: Long, val key: String)
+
     private data class Entry(val state: FormationLoadState, val atMs: Long)
 
-    private val entries = LinkedHashMap<String, Entry>()
-
-    @Synchronized
-    fun get(key: String, nowMs: Long): FormationLoadState? {
-        val entry = entries[key] ?: return null
-        if (nowMs - entry.atMs >= ttlMs) {
-            entries.remove(key)
-            return null
-        }
-        return entry.state
+    private class Flight(
+        val key: Key,
+        var waiters: Int = 1,
+        var stale: Boolean = false,
+        var settled: Boolean = false,
+    ) {
+        lateinit var deferred: Deferred<FormationLoadState>
     }
 
+    private val entries = LinkedHashMap<Key, Entry>()
+    private val inFlight = HashMap<Key, Flight>()
+    private val sources = WeakHashMap<Any, Long>()
+    private var nextSourceId = 0L
+
+    /** Inspect a cached train in a single-source test. Never choose between clients. */
     @Synchronized
-    fun put(key: String, state: FormationLoadState, nowMs: Long) {
-        if (state is FormationLoadState.Unavailable && state.reason == FormationMissing.FAILED) {
-            entries.remove(key)
-            return
+    fun get(key: String, nowMs: Long): FormationLoadState? =
+        entries.entries.singleOrNull { it.key.key == key && nowMs - it.value.atMs < ttlMs }?.value?.state
+
+    /** Share one request, not its caller's retry schedule or lifetime. The last waiter cancels it. */
+    internal suspend fun fetchOrJoin(
+        source: BoardDataSource,
+        key: String,
+        nowMs: () -> Long,
+        forceRefresh: Boolean,
+        onLoading: () -> Unit,
+        fetch: suspend () -> FormationLoadState,
+    ): FormationLoadState {
+        coroutineContext.ensureActive()
+        val checkAt = if (forceRefresh) 0L else nowMs()
+        val flight =
+            synchronized(this) {
+                val k = Key(sources.getOrPut(source.formationSource) { ++nextSourceId }, key)
+                if (forceRefresh) {
+                    entries.remove(k)
+                    inFlight.remove(k)?.stale = true
+                } else {
+                    entries[k]?.let { entry ->
+                        if (checkAt - entry.atMs < ttlMs) return entry.state else entries.remove(k)
+                    }
+                    inFlight[k]?.let { existing ->
+                        existing.waiters++
+                        return@synchronized existing
+                    }
+                }
+                Flight(k).also { f ->
+                    f.deferred =
+                        CoroutineScope(Dispatchers.Unconfined).async(start = CoroutineStart.LAZY) {
+                            var fetched: FormationLoadState? = null
+                            var at = 0L
+                            try {
+                                fetch().also { state ->
+                                    if (!state.isTransientFailure()) {
+                                        at = nowMs()
+                                        fetched = state
+                                    }
+                                }
+                            } finally {
+                                synchronized(this@FormationCache) {
+                                    f.settled = true
+                                    if (inFlight[k] === f) inFlight.remove(k)
+                                    fetched?.let { state -> if (!f.stale) putLocked(k, state, at) }
+                                }
+                            }
+                        }
+                    inFlight[k] = f
+                }
+            }
+        try {
+            onLoading()
+            return flight.deferred.await()
+        } finally {
+            synchronized(this) {
+                    if (--flight.waiters == 0 && !flight.settled) {
+                        flight.stale = true
+                        if (inFlight[flight.key] === flight) inFlight.remove(flight.key)
+                        flight.deferred
+                    } else {
+                        null
+                    }
+                }
+                ?.cancel()
         }
-        if (entries.size >= maxEntries && !entries.containsKey(key)) {
-            val oldest = entries.keys.firstOrNull()
-            if (oldest != null) entries.remove(oldest)
+    }
+
+    private fun putLocked(key: Key, state: FormationLoadState, nowMs: Long) {
+        if (maxEntries <= 0) return
+        entries.remove(key)
+        if (entries.size >= maxEntries) {
+            entries.entries.removeAll { nowMs - it.value.atMs >= ttlMs }
+            if (entries.size >= maxEntries) {
+                entries.keys.firstOrNull()?.let(entries::remove)
+            }
         }
         entries[key] = Entry(state, nowMs)
-    }
-
-    @Synchronized
-    fun invalidate(key: String) {
-        entries.remove(key)
     }
 }
 
@@ -331,43 +411,47 @@ internal suspend fun loadFormationWithRetries(
     }
 
     val cacheKey = "$evu|$serviceDate|$cleanNumber"
-    if (forceRefresh) {
-        cache.invalidate(cacheKey)
-    } else {
-        cache.get(cacheKey, clockMs())?.let { cached ->
-            onState(cached)
-            return cached
-        }
-    }
-
-    val request = FormationRequest.newBuilder().setEvu(evu).setDate(serviceDate).setTrain(cleanNumber).build()
+    var request: FormationRequest? = null
 
     var attempt = 0
     while (true) {
-        onState(FormationLoadState.Loading(retrying = attempt > 0))
         val outcome =
-            try {
-                val formation = dataSource.getFormation(request)
-                if (formation.vehiclesList.isEmpty()) {
-                    FormationLoadState.Unavailable(FormationMissing.NONE)
-                } else {
-                    FormationLoadState.Loaded(formation)
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                val missing =
-                    when (classifyRpcFailure(t)) {
-                        RpcFailureKind.NO_KEY -> FormationMissing.NO_KEY
-                        RpcFailureKind.NOT_FOUND -> FormationMissing.NONE
-                        RpcFailureKind.TRANSIENT -> FormationMissing.FAILED
+            cache.fetchOrJoin(
+                source = dataSource,
+                key = cacheKey,
+                nowMs = clockMs,
+                forceRefresh = forceRefresh && attempt == 0,
+                onLoading = { onState(FormationLoadState.Loading(retrying = attempt > 0)) },
+            ) {
+                val req =
+                    request
+                        ?: FormationRequest.newBuilder()
+                            .setEvu(evu)
+                            .setDate(serviceDate)
+                            .setTrain(cleanNumber)
+                            .build()
+                            .also { request = it }
+                try {
+                    val formation = dataSource.getFormation(req)
+                    if (formation.vehiclesList.isEmpty()) {
+                        FormationLoadState.Unavailable(FormationMissing.NONE)
+                    } else {
+                        FormationLoadState.Loaded(formation)
                     }
-                FormationLoadState.Unavailable(missing)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    val missing =
+                        when (classifyRpcFailure(t)) {
+                            RpcFailureKind.NO_KEY -> FormationMissing.NO_KEY
+                            RpcFailureKind.NOT_FOUND -> FormationMissing.NONE
+                            RpcFailureKind.TRANSIENT -> FormationMissing.FAILED
+                        }
+                    FormationLoadState.Unavailable(missing)
+                }
             }
 
-        val isTransientFailure = outcome is FormationLoadState.Unavailable && outcome.reason == FormationMissing.FAILED
-        if (!isTransientFailure || attempt >= retryDelaysMs.size) {
-            cache.put(cacheKey, outcome, clockMs())
+        if (!outcome.isTransientFailure() || attempt >= retryDelaysMs.size) {
             onState(outcome)
             return outcome
         }
