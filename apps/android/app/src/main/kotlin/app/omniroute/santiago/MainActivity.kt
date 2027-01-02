@@ -377,7 +377,8 @@ class MainActivity : ComponentActivity() {
             }
             is Effect.Follow -> {
                 val preview = model.joinPreview?.takeIf { it.journey === effect.journey }
-                if (preview == null && forgetDeparture()) model.reminderRevision++
+                val started = model.shareRecord()?.takeIf { preview == null }
+                if (started != null && forgetStartedDeparture(started)) model.reminderRevision++
                 Follow.start(
                     this,
                     effect.journey,
